@@ -141,7 +141,7 @@ describe('a shift with a break on the Time Sheet', () => {
     expect(worked[1].querySelector('td.ts-act').textContent).toBe('');
     // The break line itself opens the break fixer.
     const brk = lines[0].querySelector('button');
-    expect(brk.getAttribute('aria-label')).toContain('Fix the start or end of this break');
+    expect(brk.getAttribute('aria-label')).toContain('Change the start or end of this break');
     fireEvent.click(brk);
     expect(await screen.findByRole('dialog')).toBeTruthy();
     // A past day with no punches offers Add and the Log on its one quiet line.

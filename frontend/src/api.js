@@ -4,6 +4,7 @@ import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
+import { noteWrite } from './lib/dialogEdits';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -311,7 +312,19 @@ export function withFreshReads(fn) {
 }
 const freshPath = (path) => (/[?&]fresh=/.test(path) ? path : `${path}${path.includes('?') ? '&' : '?'}fresh=1`);
 
+// Every write tells the popups what it carried (lib/dialogEdits.js), so what is
+// saved is no longer asked about when the popup closes.
 async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
+  if (attempt > 1 || tokenRefreshed || (options.method || 'GET').toUpperCase() === 'GET') return send(path, options, attempt, tokenRefreshed);
+  const landed = noteWrite(path, options.body);
+  try {
+    const out = await send(path, options, attempt, tokenRefreshed);
+    landed();
+    return out;
+  } catch (e) { landed.failed(); throw e; }
+}
+
+async function send(path, options, attempt, tokenRefreshed) {
   if (_freshReads > 0 && attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && freshScoped(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
@@ -1712,6 +1725,10 @@ export const api = {
   timeHistoryUndo:   (email)     => req('/timeclock/history/undo', { method: 'POST', body: JSON.stringify({ email }) }),
   timeSplitLeave:    (id, data)  => req(`/timeclock/punches/${id}/split-leave`, { method: 'POST', body: JSON.stringify(data) }),
   timeAddPunch:      (data)      => req('/timeclock/punches', { method: 'POST', body: JSON.stringify(data) }),
+  // A shift's breaks, all of them, saved together (Neil, 12/23/2026); and a shift taken off with its breaks.
+  timeSetShiftBreaks: (inId, data) => req(`/timeclock/worked-shifts/${inId}/breaks`, { method: 'PUT', body: JSON.stringify(data) }),
+  timeAskShiftBreaks: (inId, data) => req(`/timeclock/worked-shifts/${inId}/break-request`, { method: 'POST', body: JSON.stringify(data) }),
+  timeDeleteShift:   (inId, outId) => req(`/timeclock/worked-shifts/${inId}/delete`, { method: 'POST', body: JSON.stringify({ out_id: outId || '' }) }),
   // HR / Global Admin: the period's time sheet as a PDF to sign on paper (Neil, Oct 23).
   printTimeSheet:    (email, start) => reqBlob(`/timesheet-review/print?email=${encodeURIComponent(email || '')}&start=${encodeURIComponent(start || '')}`),
   // Time Sheet exports (12/02/2026): who = one | active | all, no dates = all time. Two minutes: all time is a big file.
@@ -3443,6 +3460,7 @@ export const api = {
   perfGoalCreate: (data) => req("/performance/goals", { method: "POST", body: JSON.stringify(data) }),
   perfGoalUpdate: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfGoalCheckin: (id, data) => req(`/performance/goals/${encodeURIComponent(id)}/checkins`, { method: "POST", body: JSON.stringify(data) }),
+  perfCheckinUpdate: (goalId, id, data) => req(`/performance/goals/${encodeURIComponent(goalId)}/checkins/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfGoalArchive: (id, restore = false) => req(`/performance/goals/${encodeURIComponent(id)}/archive?restore=${restore ? "true" : "false"}`, { method: "POST" }),
   perfTeam: () => req("/performance/team"),
   perfPeople: () => req("/performance/people"),
@@ -3450,6 +3468,7 @@ export const api = {
   // The teammate's page, goals answered, wins and KPIs (12/21/2026) - perf_wins.py, perf_kpis.py.
   perfHome: () => req("/performance/home"),
   perfWinAdd: (text) => req("/performance/wins", { method: "POST", body: JSON.stringify({ text }) }),
+  perfWinUpdate: (id, text) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ text }) }),
   perfWinRemove: (id) => req(`/performance/wins/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfGoalAccept: (id) => req(`/performance/goals/${encodeURIComponent(id)}/accept`, { method: "POST" }),
   perfGoalTalk: (id, note = "") => req(`/performance/goals/${encodeURIComponent(id)}/talk`, { method: "POST", body: JSON.stringify({ note }) }),
@@ -3465,12 +3484,14 @@ export const api = {
   perfOneOnOne: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}`),
   perfOneOnOneCreate: (data) => req("/performance/one-on-ones", { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfOneOnOneEnd: (id) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/end`, { method: "POST", timeoutMs: 60000 }),
+  perfOneOnOneMove: (id, data) => req(`/performance/one-on-ones/${encodeURIComponent(id)}/reschedule`, { method: "POST", body: JSON.stringify(data), timeoutMs: 60000 }),
   perfMeetingUpdate: (id, data) => req(`/performance/meetings/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfAgendaAdd: (meetingId, text) => req(`/performance/meetings/${encodeURIComponent(meetingId)}/agenda`, { method: "POST", body: JSON.stringify({ text }) }),
   perfAgendaUpdate: (id, data) => req(`/performance/agenda/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   perfAgendaRemove: (id) => req(`/performance/agenda/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfActionAdd: (meetingId, data) => req(`/performance/meetings/${encodeURIComponent(meetingId)}/actions`, { method: "POST", body: JSON.stringify(data) }),
   perfActionUpdate: (id, data) => req(`/performance/actions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
+  perfActionRemove: (id) => req(`/performance/actions/${encodeURIComponent(id)}`, { method: "DELETE" }),
   perfSettings: (company = "") => req(`/performance/settings?company=${encodeURIComponent(company || "")}`),
   perfSettingsSave: (data) => req("/performance/settings", { method: "PUT", body: JSON.stringify(data) }),
   // KPI scorecards per department (Charmi, 10/30/2026) - routers/perf_scorecards.py.
@@ -4497,3 +4518,17 @@ api.whatsNewRelease = () => req('/whats-new/release');
 // Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
 api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
 api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });
+// The journal entry editor (Neil, 12/23/2026, routers/accounting_entry_edit.py): one Intacct entry, whole - read,
+// kept as it is typed, reviewed, posted once and read back.
+const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${encodeURIComponent(id)}${step}`, { method: 'POST', body: JSON.stringify(body || {}), ...more });
+api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
+api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });
+api.cancelEntryEdit = (id) => entryEdit(id, '/cancel');
+api.reviewEntryEdit = (id, rev) => entryEdit(id, '/review', { rev }, { timeoutMs: 120_000 });
+api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key }, { timeoutMs: 180_000 });
+api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 });
+api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
+api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });
+api.vendorHabits = ({ vendor, location = '', side = 1, date = '', entryNo = '' }) => req(`/accounting/entry-editor/habits?${new URLSearchParams({ vendor, location, side, date, entryNo })}`);

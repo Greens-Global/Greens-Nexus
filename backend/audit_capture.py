@@ -139,6 +139,9 @@ NOISE_TABLES: frozenset[str] = frozenset({
     "ops_tenants", "ops_lease_extras",
     # a kept copy of Intacct's own card descriptions (ama_card_memos.py)
     "accounting_ama_card_memos",
+    # the journal entry editor saves as you type; what is POSTED is kept for
+    # good in accounting_entry_versions, which is captured
+    "accounting_entry_drafts",
     # sessions, one-time codes, OAuth state and stored tokens (secrets + churn)
     "server_sessions", "stepup_sessions", "external_login_codes", "vault_otp_challenges",
     "vault_otp_sessions", "vault_personal_unlock_sessions", "vault_personal_auth",

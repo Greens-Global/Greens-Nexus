@@ -17,11 +17,14 @@ class Explain(unittest.TestCase):
     def test_entities_that_do_not_balance(self):
         out = h.explain(CROSS, row=ROW, other=h.other_side(BEFORE, ROW))
         self.assertEqual(out["what"], "This moves $1,200.00 from entity 30000 to 32000, but the other side (11455 VENMO-Archana) stays in 30000.")
-        self.assertEqual(out["fix"], "Book it in Intacct as an inter-entity entry, or change the location back to 30001 and push again.")
+        self.assertTrue(out["fix"].startswith("Push again"))
+        self.assertTrue(out["fix"].endswith("book it in Intacct as an inter-entity entry, or change the location back to 30001."))
         self.assertEqual(out["raw"], CROSS)
 
     def test_the_same_reason_held_by_nexus_reads_the_same(self):
-        own = ama_review.CROSS_ENTITY.format(keep="56000") + " (Entity 56000 would be 500.00 out, entity 77000 would be 500.00 out.)"
+        # As changes held before 12/24/2026 keep it.
+        own = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. Keep the line in entity 56000, "
+               "or change a line in the other entity to match. Nothing was sent. (Entity 56000 would be 500.00 out, entity 77000 would be 500.00 out.)")
         out = h.explain(own, row={"amount": 500, "location": "56001", "toLocation": "77000"})
         self.assertEqual(out["what"], "This moves $500.00 from entity 56000 to 77000, but the other side of the entry stays in 56000.")
         self.assertIn("back to 56001", out["fix"])
@@ -39,7 +42,7 @@ class Explain(unittest.TestCase):
             (f"Intacct: You do not have permission for API operation UPDATE on objects of type glbatch {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: API operation 'UPDATE' cannot be performed on objects of type cctransaction {SID}", "login isn't allowed", "Send it to IT"),
             (f"Intacct: Field Department key on line 1 is one of many fields that cannot be changed in a partially editable transaction. {SID}",
-             "so Department can't be changed", "see what is locking it"),
+             "refused Department on line 1", "If you picked a new Department, put the old one back and push again"),
         ]
         for error, what, fix in cases:
             out = h.explain(error)
@@ -47,6 +50,16 @@ class Explain(unittest.TestCase):
             self.assertIn(fix, out["fix"])
             self.assertEqual(out["raw"], error)
             self.assertNotIn("Support ID", out["what"] + out["fix"])
+
+    def test_locked_is_said_only_when_intacct_says_it(self):
+        """Charmi, 12/24/2026 (IA-1056361): nothing was locked in Intacct."""
+        for field in ("Field Department key on line 1 is one of many fields", "These are fields"):
+            out = h.explain(f"Intacct: {field} that cannot be changed in a partially editable transaction. {SID}")
+            self.assertIn("allows only some fields", out["what"])
+            self.assertNotIn("is locked", h.sentence(out))
+            self.assertNotIn("locking", h.sentence(out))
+        real = h.explain(f"Intacct: This transaction is locked by another user. {SID}")
+        self.assertEqual(real["what"], "This transaction is locked by another user.")
 
     def test_an_error_nobody_has_seen_keeps_intaccts_sentence(self):
         out = h.explain(f"Intacct: The widget is not valid {SID} - Could not update")
@@ -58,7 +71,7 @@ class Explain(unittest.TestCase):
         self.assertEqual(h.explain(own), {"what": own, "fix": "", "raw": ""})
         out = h.explain("R-360d11e9: No credit card transaction line matches this summary line (account and amount). Make this change in Intacct.")
         self.assertNotIn("R-360d11e9", out["what"])
-        self.assertIn("Make this change in Intacct", out["fix"])
+        self.assertIn("make this change in Intacct", out["fix"])
 
     def test_check_in_intacct_never_says_nothing_changed(self):
         moved = h.explain("The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched.", check=True)

@@ -75,7 +75,7 @@ export default function ScreenshotsAdmin({ onClose, onBack, embedded = false, in
             Screenshots{who ? ` - ${who.name}` : ''}
           </h3>
           <input className="form-input" type="date" value={date} onChange={e => setDate(e.target.value)} style={{ fontSize: 12, width: 150 }} />
-          {!embedded && <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>}
+          {!embedded && <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>}
         </div>
 
         <div style={{ flex: 1, overflowY: 'auto', padding: embedded ? '16px 0 0' : '16px 20px' }}>

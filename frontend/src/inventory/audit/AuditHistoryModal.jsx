@@ -42,7 +42,7 @@ export function AuditHistoryModal({ item, onClose, onOpenItem }) {
             <h3 style={{ margin:0, fontSize:15, fontWeight:700, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{item.name || 'Item History'}</h3>
             <p style={{ margin:'3px 0 0', fontSize:13, color:'var(--muted)' }}>Full activity timeline - newest at the bottom</p>
           </div>
-          <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4, flexShrink:0 }}><X size={18} /></button>
+          <button aria-label="Close" onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4, flexShrink:0 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY:'auto', padding:'18px 22px', flex:1 }}>
           {error ? <div style={{ color:'hsl(var(--color-red))', fontSize:13 }}>{error}</div>

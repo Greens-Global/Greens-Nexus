@@ -54,6 +54,22 @@ describe('Modal as a sheet', () => {
     expect(panel.querySelector('.nx-scroll').className).not.toContain('nx-cascade');
   });
 
+  // Neil, 12/23/2026: "this box is way too big" - a question was 72vw x 60vh.
+  it('a centered question is sized to its words: 480 wide unless asked, no floor, in the middle', () => {
+    render(<Modal title="Delete this?" placement="center" onClose={() => {}}><p>Sure?</p></Modal>);
+    const panel = panelOf();
+    expect(panel.style.width).toMatch(/480px/);
+    expect(panel.style.width).not.toMatch(/72vw/);
+    expect(panel.style.minHeight).toBe('');
+    expect(overlays()[0].style.alignItems).toBe('center');
+  });
+
+  it('a centered card keeps the width its caller asks for', () => {
+    render(<Modal title="Reject" placement="center" width={420} onClose={() => {}}><p>Sure?</p></Modal>);
+    expect(panelOf().style.width).toMatch(/420px/);
+    expect(panelOf().style.width).not.toMatch(/72vw/);
+  });
+
   it('a phone keeps the full-screen bottom sheet', () => {
     setViewport(true);
     render(<Modal title="Ticket" onClose={() => {}}><p>body</p></Modal>);

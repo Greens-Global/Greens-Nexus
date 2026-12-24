@@ -26,6 +26,7 @@ from sqlalchemy import text
 import models
 from database import engine, DATABASE_URL
 from routers import timeclock
+from routers import shift_breaks
 from routers import time_history as time_history_router
 from routers import time_export as time_export_router
 from routers import tasks, purchases, accounting, operations, unifi, dashboard, requisitions, roles, notifications, audit, groups, items as items_router, hr, property_assets, esign, dashboards as dashboards_router, myhr, hr_interviews, outlook_addin, accounting_dashboard, accounting_saved, pfs, leasing
@@ -1798,6 +1799,8 @@ def _run_migrations():
             "ALTER TABLE hr_perf_goals ADD COLUMN celebrated_at VARCHAR DEFAULT ''",
             "ALTER TABLE hr_perf_goals ADD COLUMN talk_note TEXT DEFAULT ''",
             "ALTER TABLE hr_perf_goals ADD COLUMN reached_note TEXT DEFAULT ''",
+            "ALTER TABLE hr_perf_goal_checkins ADD COLUMN edited_at VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_perf_meetings ADD COLUMN moved_from VARCHAR DEFAULT ''",
             "ALTER TABLE hr_perf_reviews ADD COLUMN second_reviews JSON DEFAULT '{}'",
             "ALTER TABLE hr_perf_kpis ADD COLUMN shared BOOLEAN DEFAULT 1",
             "ALTER TABLE cubby_daily_snapshots ADD COLUMN renters_total INTEGER DEFAULT 0",
@@ -1809,6 +1812,13 @@ def _run_migrations():
             # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
             "ALTER TABLE marketing_reviews ADD COLUMN replied_via VARCHAR DEFAULT ''",
             "ALTER TABLE marketing_review_actions ADD COLUMN via VARCHAR DEFAULT ''",
+            # 12/23/2026: one break change, decided as one (routers/shift_breaks.py).
+            "ALTER TABLE punch_requests ADD COLUMN fix_id VARCHAR DEFAULT ''",
+            "ALTER TABLE punch_requests ADD COLUMN fix_text VARCHAR DEFAULT ''",
+            "ALTER TABLE time_punches ADD COLUMN fix_id VARCHAR DEFAULT ''",
+            "ALTER TABLE time_punches ADD COLUMN fix_text VARCHAR DEFAULT ''",
+            # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
+            "ALTER TABLE accounting_ama_card_memos ADD COLUMN charges JSON",
             # iPhone push (APNs, Dec 2026): the bell's type and ref_id ride the outbox - see the Postgres list.
             "ALTER TABLE nexus_push_outbox ADD COLUMN ntype VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_push_outbox ADD COLUMN ref_id VARCHAR DEFAULT ''",
@@ -4354,9 +4364,16 @@ def _run_migrations():
         "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS celebrated_at VARCHAR DEFAULT ''",
         "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS talk_note TEXT DEFAULT ''",
         "ALTER TABLE hr_perf_goals ADD COLUMN IF NOT EXISTS reached_note TEXT DEFAULT ''",
+        "ALTER TABLE hr_perf_goal_checkins ADD COLUMN IF NOT EXISTS edited_at VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_perf_meetings ADD COLUMN IF NOT EXISTS moved_from VARCHAR DEFAULT ''",
         "ALTER TABLE hr_perf_reviews ADD COLUMN IF NOT EXISTS second_reviews JSON DEFAULT '{}'",
         "ALTER TABLE hr_perf_kpis ADD COLUMN IF NOT EXISTS shared BOOLEAN DEFAULT TRUE",
         "ALTER TABLE cubby_daily_snapshots ADD COLUMN IF NOT EXISTS renters_total INTEGER DEFAULT 0",
+        # 12/23/2026: one break change, decided as one (routers/shift_breaks.py).
+        "ALTER TABLE punch_requests ADD COLUMN IF NOT EXISTS fix_id VARCHAR DEFAULT ''",
+        "ALTER TABLE punch_requests ADD COLUMN IF NOT EXISTS fix_text VARCHAR DEFAULT ''",
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS fix_id VARCHAR DEFAULT ''",
+        "ALTER TABLE time_punches ADD COLUMN IF NOT EXISTS fix_text VARCHAR DEFAULT ''",
         # Push Reclasses > History > Undo (Neil, 12/21/2026): the push-log row a change puts back.
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS undo_of VARCHAR DEFAULT ''",
         "ALTER TABLE hr_perf_kpi_targets ENABLE ROW LEVEL SECURITY",
@@ -4370,10 +4387,15 @@ def _run_migrations():
         "ALTER TABLE accounting_ama_line_reviews ADD COLUMN IF NOT EXISTS answer_set_at VARCHAR DEFAULT ''",
         # Tax Returns (Neil, 12/22/2026): two new tables, RLS at boot.
         "ALTER TABLE accounting_tax_profiles ENABLE ROW LEVEL SECURITY",
+        # The journal entry editor (Neil, 12/23/2026): two new tables, RLS at boot.
+        "ALTER TABLE accounting_entry_drafts ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE accounting_entry_versions ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_tax_returns ENABLE ROW LEVEL SECURITY",
         # 12/22/2026: the assistant a Google reply was posted with (nexus_mcp_marketing.py).
         "ALTER TABLE marketing_reviews ADD COLUMN IF NOT EXISTS replied_via VARCHAR DEFAULT ''",
         "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
+        # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
+        "ALTER TABLE accounting_ama_card_memos ADD COLUMN IF NOT EXISTS charges JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6407,6 +6429,7 @@ app.include_router(documents_router.router)
 app.include_router(doc_comments_router.router)   # comments on a Documents editor page (Nov 2026)
 app.include_router(doc_word_link_router.router)   # a signed link Word on the computer opens (Nov 2026)
 app.include_router(timeclock.router)
+app.include_router(shift_breaks.router)   # Edit Breaks (12/23/2026)
 app.include_router(time_history_router.router)   # SwipeClock history load, Super Administrators (12/01/2026)
 app.include_router(time_export_router.router)   # Time Sheet exports: a person, active, everyone (12/02/2026)
 app.include_router(myhr.router)
@@ -6760,3 +6783,5 @@ from routers import hire_documents as hire_documents_router  # noqa: E402 - new 
 app.include_router(hire_documents_router.router)  # Documents We Need From Them: the list per country, a hire's uploads, Edit My Details (12/22/2026)
 from routers import accounting_tax_returns  # noqa: E402
 app.include_router(accounting_tax_returns.router)  # Accounting > Tax Returns: what each company files, the CPA's numbers, notes and estimates (Neil, 12/22/2026)
+from routers import accounting_entry_edit  # noqa: E402 - new tables accounting_entry_drafts / _versions: create_all + RLS lines above
+app.include_router(accounting_entry_edit.router)  # Accounting > a journal entry > Edit Entry: the whole entry changed, in balance, posted to Intacct and read back (Neil, 12/23/2026)

@@ -38,7 +38,7 @@ export function ReportModal({ onClose, checkouts, initial }) {
   }
 
   return (
-    <div role="dialog" aria-modal="true" className="modal-overlay" style={{ zIndex:4100 }}
+    <div role="dialog" aria-modal="true" className="modal-overlay" data-nx-noguard="" style={{ zIndex:4100 }}
       onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal-content nx-popup" style={{ display:'flex', flexDirection:'column', padding:28 }}>
         <h3 style={{ fontSize:15, fontWeight:700, marginBottom: (initial?.dept && initial.dept !== 'All') || (initial?.itemType && initial.itemType !== 'All') ? 6 : 16 }}>Export Report</h3>

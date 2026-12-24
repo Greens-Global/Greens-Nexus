@@ -230,7 +230,7 @@ export function HeaderFilter({ col, rows, filter, onChange }) {
           )}
           <div className="ops-hf-foot">
             <button type="button" className="ops-linkbtn" onClick={() => { onChange(null); setOpen(false); }} disabled={!on}>Clear</button>
-            <button type="button" className="secondary-btn ops-btn-sm" onClick={() => setOpen(false)}><Check size={13} aria-hidden="true" /> Done</button>
+            <button data-nx-keeps="" type="button" className="secondary-btn ops-btn-sm" onClick={() => setOpen(false)}><Check size={13} aria-hidden="true" /> Done</button>
           </div>
         </div>
       )}

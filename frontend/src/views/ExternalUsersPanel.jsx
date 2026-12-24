@@ -277,10 +277,10 @@ export function TestCodeDialog({ ext, result, onClose }) {
   if (!result) return null;
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 1450, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18 }} onClick={onClose}>
-      <div className="nx-popup" style={{ background: 'var(--card)', borderRadius: 16, border: '1px solid var(--line)', padding: 24, fontFamily: 'Inter,sans-serif' }} onClick={e => e.stopPropagation()}>
+      <div className="nx-popup nx-center" style={{ width: '100%', maxWidth: 480, background: 'var(--card)', borderRadius: 16, border: '1px solid var(--line)', padding: 24, fontFamily: 'Inter,sans-serif' }} onClick={e => e.stopPropagation()}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)' }}>Test Sign-In Code</div>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: 4 }}><X size={17} /></button>
+          <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: 4 }}><X size={17} /></button>
         </div>
         <p style={{ margin: '0 0 14px', fontSize: 13, lineHeight: 1.55, color: 'var(--muted)' }}>
           Sign in at the login page's <b>Partner Sign-In</b> as <b>{ext?.email}</b> with this code to walk their exact
@@ -290,7 +290,7 @@ export function TestCodeDialog({ ext, result, onClose }) {
           <span style={{ flex: 1, fontSize: 24, fontWeight: 800, letterSpacing: 6, color: 'var(--ink)', fontFamily: 'ui-monospace,monospace' }}>{result.code}</span>
           <CopyButton value={result.code} what="code" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 8, border: '1px solid var(--line)', background: 'var(--card)', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--ink)', fontFamily: 'Inter,sans-serif' }} />
         </div>
-        <button className="primary-btn" onClick={onClose} style={{ width: '100%' }}>Done</button>
+        <button data-nx-keeps="" className="primary-btn" onClick={onClose} style={{ width: '100%' }}>Done</button>
       </div>
     </div>
   );

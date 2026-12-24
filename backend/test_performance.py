@@ -203,6 +203,30 @@ class GoalTests(PerfCase):
         done = self.goal(U(EMP), measure="done")["id"]
         self.assertEqual(api.check_in(done, api.CheckinIn(value=1, status="on_track"), U(EMP), self.db)["status"], "done")
 
+    def test_whoever_wrote_an_update_can_correct_it(self):
+        g = self.goal(U(EMP), measure="number", start_value=0, target_value=40)["id"]
+        api.check_in(g, api.CheckinIn(value=10, note="Slow start"), U(EMP), self.db)
+        out = api.check_in(g, api.CheckinIn(value=40, note="Tehre"), U(EMP), self.db)
+        self.assertEqual(out["status"], "done")
+        new, old = out["checkins"]
+        self.assertEqual((new["mine"], new["newest"], old["newest"], new["editedAt"]), (True, True, False, ""))
+        # The newest one's number moves the goal with it, and a goal below its target is open again.
+        out = api.edit_check_in(g, new["id"], api.CheckinIn(value=20, note="There"), U(EMP), self.db)
+        self.assertEqual((out["currentValue"], out["checkins"][0]["value"], out["checkins"][0]["note"]), (20, 20, "There"))
+        self.assertNotEqual(out["status"], "done")
+        self.assertEqual(self.db.get(models.PerfGoal, g).reached_at, "")
+        self.assertTrue(out["checkins"][0]["editedAt"])
+        # An older one: its words, never its number.
+        out = api.edit_check_in(g, old["id"], api.CheckinIn(note="A slow start"), U(EMP), self.db)
+        self.assertEqual((out["checkins"][1]["note"], out["checkins"][1]["value"], out["currentValue"]), ("A slow start", 10, 20))
+        with self.assertRaises(HTTPException) as e:
+            api.edit_check_in(g, old["id"], api.CheckinIn(value=5), U(EMP), self.db)
+        self.assertEqual(e.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as e:                            # not even their manager rewrites it
+            api.edit_check_in(g, new["id"], api.CheckinIn(note="Mine"), U(MGR), self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.assertFalse(api.get_goal(g, U(MGR), self.db)["checkins"][0]["mine"])
+
     def test_status_from_progress_against_time(self):
         from datetime import date
         g = models.PerfGoal(id="x", level="personal", owner_email=EMP, measure="percent", current_value=0,
@@ -549,6 +573,50 @@ class OneOnOneTests(PerfCase):
         with self.assertRaises(HTTPException):
             api.add_action(mid, api.ActionIn(text="x", owner_email=PEER), BackgroundTasks(), U(MGR), self.db)
 
+    def test_an_action_item_can_be_changed_and_its_task_follows(self):
+        s = self.make()
+        mid = s["meetings"][0]["id"]
+        out = api.add_action(mid, api.ActionIn(text="Draft the plan", owner_email=EMP, due_on="2027-01-20"),
+                             BackgroundTasks(), U(MGR), self.db)
+        a = out["meetings"][0]["actions"][0]
+        tid = a["taskId"]
+        out = api.update_action(a["id"], api.ActionPatch(text="Draft the Q1 plan", owner_email=MGR, due_on="2027-01-25"),
+                                BackgroundTasks(), U(EMP), self.db)            # it is theirs to do, so theirs to change
+        a = out["meetings"][0]["actions"][0]
+        self.assertEqual((a["text"], a["owner"], a["dueOn"]), ("Draft the Q1 plan", MGR, "2027-01-25"))
+        t = self.db.get(models.Task, tid)
+        self.assertEqual((t.title, t.due_on, t.assignee_emails), ("Draft the Q1 plan", "2027-01-25", [MGR]))
+        self.assertIn(EMP, t.follower_emails)
+        # Now the manager's, added by the manager: the report reads it, ticks nothing off the words.
+        self.assertFalse(api.get_one_on_one(s["id"], U(EMP), self.db)["meetings"][0]["actions"][0]["canEdit"])
+        for call in (lambda: api.update_action(a["id"], api.ActionPatch(text="x y z"), BackgroundTasks(), U(EMP), self.db),
+                     lambda: api.remove_action(a["id"], U(EMP), self.db)):
+            with self.assertRaises(HTTPException) as e:
+                call()
+            self.assertEqual(e.exception.status_code, 403)
+        for bad in (api.ActionPatch(text="  "), api.ActionPatch(owner_email=PEER)):
+            with self.assertRaises(HTTPException) as e:
+                api.update_action(a["id"], bad, BackgroundTasks(), U(MGR), self.db)
+            self.assertEqual(e.exception.status_code, 400)
+        out = api.update_action(a["id"], api.ActionPatch(due_on=""), BackgroundTasks(), U(MGR), self.db)
+        self.assertEqual(out["meetings"][0]["actions"][0]["dueOn"], "")
+        self.assertFalse(self.db.get(models.Task, tid).due_on)
+        out = api.remove_action(a["id"], U(MGR), self.db)
+        self.assertEqual(out["meetings"][0]["actions"], [])
+        self.assertIsNotNone(self.db.get(models.Task, tid))                    # the task is Tasks' to delete
+
+    def test_an_action_item_without_a_task(self):
+        s = self.make()
+        out = api.add_action(s["meetings"][0]["id"], api.ActionIn(text="Call the vendor", owner_email=EMP, make_task=False),
+                             BackgroundTasks(), U(EMP), self.db)
+        aid = out["meetings"][0]["actions"][0]["id"]
+        out = api.update_action(aid, api.ActionPatch(text="Call both vendors", done=True), BackgroundTasks(), U(EMP), self.db)
+        a = out["meetings"][0]["actions"][0]
+        self.assertEqual((a["text"], a["done"], a["canEdit"]), ("Call both vendors", True, True))
+        with self.assertRaises(HTTPException) as e:                            # nobody outside the two of them
+            api.update_action(aid, api.ActionPatch(text="Hello there"), BackgroundTasks(), U(PEER), self.db)
+        self.assertEqual(e.exception.status_code, 404)
+
     def test_a_moved_report_makes_the_1on1_history(self):
         s = self.make()
         emp = self.db.query(models.NexusEmployee).filter_by(work_email=EMP).one()
@@ -592,6 +660,128 @@ class OneOnOneTests(PerfCase):
                            side_effect=lambda org, ev: seen.update({"org": org, "ev": ev}) or ""):
             api.update_meeting(mid, api.MeetingPatch(status="canceled"), U(MGR), self.db)
         self.assertEqual(seen, {"org": MGR, "ev": "occ-7"})
+
+    def _live(self, cadence="weekly"):
+        """A 1:1 with a Teams series, and a stand-in for Microsoft that keeps what it was sent."""
+        calls, made = [], []
+
+        class R:
+            def __init__(self, code=200, value=()):
+                self.status_code, self._v = code, list(value)
+
+            def json(self):
+                return {"value": self._v}
+
+        def create(*a, **k):
+            made.append({"start": a[5], "minutes": a[6], **k})
+            return {"eventId": f"ev-{len(made)}", "joinUrl": f"https://teams/{len(made)}"}
+
+        for target, new in (("routers.hr_interviews._graph_create_meeting", create), ("routers.hr._graph_token", lambda: "t"), ("routers.hr_interviews._graph_token", lambda: "t"),
+                            ("httpx.get", lambda url, **k: calls.append(("get", url, k.get("params"))) or R(200, [{"id": "occ-1"}])),
+                            ("httpx.patch", lambda url, **k: calls.append(("patch", url, k["json"])) or R(self.patch_code)),
+                            ("httpx.delete", lambda url, **k: calls.append(("delete", url, None)) or R(204))):
+            p = mock.patch(target, side_effect=new)
+            p.start()
+            self.addCleanup(p.stop)
+        self.patch_code = 200
+        start = datetime.now(timezone.utc) + timedelta(days=3)
+        s = api.create_one_on_one(api.OneOnOneIn(report_email=EMP, start_local=start.strftime("%Y-%m-%dT17:00"), time_zone="UTC",
+                                                 cadence=cadence), U(MGR), self.db)
+        return s, start.replace(hour=17, minute=0, second=0, microsecond=0), calls, made
+
+    def move(self, s, when, who=MGR, **more):
+        return api.reschedule_one_on_one(s["id"], api.RescheduleIn(meeting_id=s["meetings"][0]["id"], start_local=when.strftime("%Y-%m-%dT%H:%M"),
+                                                                   time_zone="UTC", **more), U(who), self.db)
+
+    def test_moving_just_this_one_keeps_the_series(self):
+        s, at, calls, made = self._live()
+        mid = s["meetings"][0]["id"]
+        api.add_agenda(mid, api.AgendaIn(text="Gate repair"), U(EMP), self.db)
+        out = self.move(s, at - timedelta(days=1))                              # a day EARLIER than its slot
+        m = out["meetings"][0]
+        self.assertEqual((m["id"], m["at"], m["movedFrom"]), (mid, perf.utc_str(at - timedelta(days=1)), perf.utc_str(at)))
+        self.assertEqual([a["text"] for a in m["agenda"]], ["Gate repair"])
+        self.assertEqual((calls[-1][0], calls[-1][1].endswith("/events/occ-1"), len(made)), ("patch", True, 1))
+        self.assertEqual(calls[-1][2]["start"], {"dateTime": (at - timedelta(days=1)).strftime("%Y-%m-%dT17:00:00"), "timeZone": "UTC"})
+        # Once it is over the next one is the FOLLOWING week, never the slot it left.
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        nxt = perf.ensure_upcoming(self.db, row, at - timedelta(hours=20))
+        self.assertEqual(nxt.at, perf.utc_str(at + timedelta(days=7)))
+        self.db.rollback()
+        bell = self.db.query(models.NexusNotification).filter_by(recipient=EMP).all()
+        self.assertEqual([n.title for n in bell if n.title.startswith("1:1")], ["1:1 Changed"])
+        # Back to its own time: moved from nowhere.
+        self.assertEqual(self.move(s, at)["meetings"][0]["movedFrom"], "")
+
+    def test_a_move_has_to_make_sense(self):
+        s, at, calls, _ = self._live()
+        for when, code in ((at + timedelta(days=7), 400), (datetime.now(timezone.utc) - timedelta(days=1), 400)):
+            with self.assertRaises(HTTPException) as e:
+                self.move(s, when)
+            self.assertEqual(e.exception.status_code, code)
+        for who, code in ((EMP, 403), (PEER, 404)):
+            with self.assertRaises(HTTPException) as e:
+                self.move(s, at + timedelta(days=1), who=who)
+            self.assertEqual(e.exception.status_code, code)
+        self.assertEqual(calls, [])
+        api.update_meeting(s["meetings"][0]["id"], api.MeetingPatch(status="done"), U(MGR), self.db)
+        with self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1))
+        self.assertEqual(e.exception.status_code, 409)
+
+    def test_microsoft_refusing_leaves_both_as_they_were(self):
+        s, at, _calls, _made = self._live()
+        self.patch_code = 503
+        with self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1))
+        self.assertEqual(e.exception.status_code, 502)
+        self.db.rollback()
+        with mock.patch("routers.hr_interviews._graph_create_meeting", side_effect=_graph_off), self.assertRaises(HTTPException) as e:
+            self.move(s, at + timedelta(days=1), scope="all", cadence="biweekly")
+        self.assertEqual(e.exception.status_code, 502)
+        out = api.get_one_on_one(s["id"], U(MGR), self.db)
+        self.assertEqual((out["meetings"][0]["at"], out["cadence"], out["joinUrl"]), (perf.utc_str(at), "weekly", "https://teams/1"))
+
+    def test_changing_this_one_and_every_one_after(self):
+        s, at, calls, made = self._live()
+        new = at + timedelta(days=1, hours=-2)
+        out = self.move(s, new, scope="all", cadence="biweekly", duration_min=45, title="Weekly with Erin")
+        self.assertEqual((out["cadence"], out["durationMin"], out["title"], out["joinUrl"]), ("biweekly", 45, "Weekly with Erin", "https://teams/2"))
+        self.assertEqual([m["at"] for m in out["meetings"]], [perf.utc_str(new)])      # the same meeting, moved
+        self.assertEqual((made[1]["start"], made[1]["minutes"], made[1]["recurrence"]["pattern"]["interval"]), (new.strftime("%Y-%m-%dT15:00:00"), 45, 2))
+        self.assertEqual((calls[-1][0], calls[-1][1].endswith("/events/ev-1")), ("delete", True))   # no old one had happened
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        self.assertEqual(perf.ensure_upcoming(self.db, row, new + timedelta(hours=2)).at, perf.utc_str(new + timedelta(days=14)))
+
+    def test_a_series_under_way_ends_the_day_before_the_change(self):
+        s, at, calls, _made = self._live()
+        row = self.db.get(models.PerfOneOnOne, s["id"])
+        row.first_local = (at - timedelta(days=28)).strftime("%Y-%m-%dT17:00")          # four weeks in
+        self.db.commit()
+        self.move(s, at + timedelta(days=1), scope="all")
+        rng = calls[-1][2]["recurrence"]["range"]
+        self.assertEqual((rng["startDate"], rng["endDate"]), ((at - timedelta(days=28)).date().isoformat(), datetime.now(timezone.utc).date().isoformat()))
+        self.assertLess(rng["endDate"], at.date().isoformat())
+
+    def test_an_old_series_that_would_not_go_is_said(self):
+        s, at, _calls, _made = self._live()
+        with mock.patch("httpx.delete", side_effect=OSError("down")):
+            out = self.move(s, at + timedelta(days=1), scope="all")
+        self.assertIn("still on your calendar", out["graphError"])
+        self.assertEqual(out["joinUrl"], "https://teams/2")
+
+    def test_only_the_length_or_the_name_keeps_the_same_teams_meeting(self):
+        s, at, calls, made = self._live()
+        out = self.move(s, at, scope="all", duration_min=60, title="Longer")
+        self.assertEqual((len(made), calls[-1][0], calls[-1][2]["subject"], out["durationMin"], out["joinUrl"]), (1, "patch", "Longer", 60, "https://teams/1"))
+        self.assertEqual(calls[-1][2]["end"]["dateTime"], (at + timedelta(minutes=60)).strftime("%Y-%m-%dT%H:%M:00"))
+
+    def test_a_one_off_moves_and_can_start_repeating(self):
+        s, at, calls, made = self._live("once")
+        out = self.move(s, at + timedelta(days=30))                             # nothing after it to run into
+        self.assertEqual((out["meetings"][0]["at"], len(made), calls[-1][0]), (perf.utc_str(at + timedelta(days=30)), 1, "patch"))
+        out = self.move(s, at + timedelta(days=2), scope="all", cadence="weekly")
+        self.assertEqual((out["cadence"], len(made), calls[-1][0]), ("weekly", 2, "delete"))
 
     def test_an_ended_1on1_is_read_only(self):
         s = self.make()

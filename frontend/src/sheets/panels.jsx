@@ -14,14 +14,15 @@ import { FONTS, BORDER_STYLES, CF_TYPES, DV_OPS, FILTER_OPS } from './model.js';
 const COLOR_ROWS = [THEME_COLORS.map((h) => [h]), STANDARD_COLORS.map((h) => [h])];
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-export function SidePanel({ title, onClose, children, foot, label }) {
+// `live`: every choice is on the sheet as it is made, so closing asks nothing (lib/dialogGuard.js).
+export function SidePanel({ title, onClose, children, foot, label, live = false }) {
   useEffect(() => {
     const k = (e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', k, true);
     return () => window.removeEventListener('keydown', k, true);
   }, [onClose]);
   return (
-    <div className="modal-overlay nxs-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-overlay nxs-overlay" data-nx-noguard={live ? '' : undefined} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="modal-content nx-popup nxs-panel" role="dialog" aria-modal="true" aria-label={label || title}>
         <div className="nxs-panel-head">
           <h2>{title}</h2>
@@ -65,7 +66,7 @@ export function FormatPanel({ s = {}, onStyle, onBorder, onClose }) {
   const [bColor, setBColor] = useState('#000000');
   const bk = (kind) => onBorder(kind, bStyle, bColor);
   return (
-    <SidePanel title="Format Cells" onClose={onClose}>
+    <SidePanel title="Format Cells" live onClose={onClose}>
       <h3 className="nxs-sub">Number</h3>
       <Row label="Format">
         <select className="form-input" value={s.nf || ''} onChange={(e) => onStyle({ nf: e.target.value || null, d: null })}>

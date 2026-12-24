@@ -177,7 +177,7 @@ export default function InvestorChart({ employees = [], toastOk, toastErr }) {
   };
 
   const addDirty = !!(adding && (adding.name.trim() || adding.email.trim() || adding.owner));
-  const addGuard = useUnsavedGuard(addDirty, () => setAdding(null), saveAdd);
+  const addGuard = useUnsavedGuard(addDirty, () => setAdding(null), saveAdd, !!adding);
 
   if (denied) return (
     <div style={{ textAlign: 'center', padding: '48px 20px', color: 'var(--muted)', border: '1px dashed var(--line)', borderRadius: 14 }}>
@@ -321,7 +321,7 @@ export default function InvestorChart({ employees = [], toastOk, toastErr }) {
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="wkc-chip"><Briefcase size={14} /></span>
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Add Investor</h3>
-              <button onClick={addGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
+              <button data-nx-asks="" aria-label="Close" onClick={addGuard.requestClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={16} /></button>
             </div>
             <div style={{ padding: '16px 20px', display: 'grid', gap: 10 }}>
               <div><label style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 4 }}>Name</label>

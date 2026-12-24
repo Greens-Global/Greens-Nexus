@@ -1764,7 +1764,7 @@ export function MreFromLedger({ entities = [], entityLabel = 'All Entities', onC
           )}
         </div>
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px' }}>
-          <button type="button" className="secondary-btn" onClick={done ? onCreated : onClose}>{done ? 'Done' : 'Cancel'}</button>
+          <button data-nx-keeps="" type="button" className="secondary-btn" onClick={done ? onCreated : onClose}>{done ? 'Done' : 'Cancel'}</button>
           {!done && rows.length > 0 && <button type="button" className="primary-btn" disabled={busy || !count} onClick={create}>{busy ? 'Adding...' : `Add ${count} ${count === 1 ? 'Expense' : 'Expenses'}`}</button>}
         </div>
       </div>

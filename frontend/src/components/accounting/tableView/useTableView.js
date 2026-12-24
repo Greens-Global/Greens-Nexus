@@ -74,12 +74,18 @@ export function useTableViewWith(store, tableKey, baseColumns, rows, { sort = nu
   // A one-time return to the built-in default for everyone (`resetOnce`, a
   // stamp: Neil, 12/14/2026 - Ask My Accountant's new column order "should
   // reset to the new default once"): the working arrangement and the view
-  // picked go back to the default, saved views stay in the list. Waits for the
+  // picked go back to the default, saved views stay in the list. The widths a
+  // person set stay too (12/23/2026), as Clear leaves them. Waits for the
   // person's layout to be read (`ready`), so it never writes over a newer one.
   useEffect(() => {
     if (!resetOnce || !ready || entry.reset === resetOnce) return;
-    write((e) => { e.active = ''; delete e.draft; e.reset = resetOnce; });
-  }, [resetOnce, ready, entry.reset, write]);
+    write((e) => {
+      const widths = e.draft?.widths || {};
+      e.active = '';
+      if (Object.keys(widths).length) e.draft = { ...base, widths }; else delete e.draft;
+      e.reset = resetOnce;
+    });
+  }, [resetOnce, ready, entry.reset, write, base]);
 
   const timer = useRef(null);
   const pending = useRef(null);

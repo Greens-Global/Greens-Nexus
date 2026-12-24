@@ -33,7 +33,6 @@ import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fiel
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
 import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer, recordSheetPx } from './components';
-import PersonActions from '../components/PersonActions';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
@@ -643,7 +642,7 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   );
 
   return createPortal(
-    <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }} style={{ position: 'fixed', inset: 0, zIndex, fontFamily: FONT }}>
+    <div data-nx-task-drawer="" className={`nx-tasks-portal${closing ? ' is-closing' : ''}`} data-nx-asks="all" onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }} style={{ position: 'fixed', inset: 0, zIndex, fontFamily: FONT }}>
       <aside ref={asideRef} className="nx-sheet-right" style={{ position: 'absolute', right: 0, top: 0, height: '100%', width: isMobile ? '100%' : width, maxWidth: '100%', display: 'flex', flexDirection: 'column', background: NX.surface, borderLeft: `1px solid ${NX.border}`, boxShadow: '-8px 0 40px rgba(0,0,0,0.18)' }}>
         {/* drag handle */}
         {!isMobile && (
@@ -1643,26 +1642,6 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
           <LocalTimeHint emails={taskAssignees(task)} me={myEmail} />
           <AwayHint emails={taskAssignees(task)} due={task.completed ? '' : task.dueOn} me={myEmail} />
           <TakeCubbyTask task={task} me={myEmail} patch={patch} />
-          {/* Message / Call each assignee on Teams (Frontline Reach, 11/02/2026):
-              the first name before each pair, so three assignees are not six
-              identical icons; only people in Nexus People, never yourself. */}
-          {(() => {
-            const rows = taskAssignees(task).map((e) => {
-              const p = people?.find((x) => (x.email || '').toLowerCase() === (e || '').toLowerCase());
-              return { e, p, show: !!p && !p.external && !!e && e.toLowerCase() !== (myEmail || '').toLowerCase() };
-            }).filter((r) => r.show);
-            if (!rows.length) return null;
-            return (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', marginTop: 6 }}>
-                {rows.map(({ e }) => (
-                  <span key={e} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--muted)' }}>
-                    <span>{(nameOf(e) || e).split(' ')[0]}</span>
-                    <PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" />
-                  </span>
-                ))}
-              </div>
-            );
-          })()}
         </div>
       </Row>
 
@@ -2146,7 +2125,8 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
   return (
     <div onMouseDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} data-nx-backdrop data-nx-prompt
       style={{ position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(17,24,39,0.25)', padding: 16, fontFamily: FONT }}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="nx-unsent-title" className="nx-popup" style={{
+      <div role="alertdialog" aria-modal="true" aria-labelledby="nx-unsent-title" className="nx-popup nx-center" style={{
+        width: '100%', maxWidth: 440,
         background: NX.surface, borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column',
         boxShadow: '0 24px 70px rgba(17,24,39,0.30)', border: `1px solid ${NX.border}`,
       }}>

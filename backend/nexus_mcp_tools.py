@@ -31,7 +31,7 @@ import underwriting_reading
 from routers import kb, my_work, tasks, tickets
 from routers import underwriting as uw
 from routers import underwriting_packages as uw_packages
-from routers.task_util import is_manager, task_assignees, visible_project_ids
+from routers.task_util import email_list, is_manager, task_assignees, visible_project_ids
 
 TEXT_MAX = 12000
 COMMENTS_MAX = 50
@@ -67,8 +67,12 @@ TOOLS = [
                                                  "(standard) or 420 (daylight), India -330. Default 0 = UTC."}})),
     _tool("search_tasks", "Search Tasks", "Open tasks and projects whose name or code matches, that the caller may see.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
-    _tool("get_task", "Get Task", "One task: its details and latest comments. Takes the id from my_work or search_tasks.",
+    _tool("get_task", "Get Task", "One task: its details, its assignees and collaborators, and its latest comments. Takes the id from my_work or search_tasks.",
           _obj({"id": _ID}, ("id",))),
+    _tool("find_people", "Find People",
+          "Look up people on the Nexus People list by name, email, job title or department: their name, work email, job "
+          "title, department and company. Use it to find who to assign or add as a collaborator on a task.",
+          _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
     _tool("search_tickets", "Search Tickets", "Tickets whose subject or code matches, that the caller may see.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
     _tool("get_ticket", "Get Ticket", "One ticket: its details and latest public replies. Takes the id from my_work or search_tickets.",
@@ -189,6 +193,81 @@ def _search_tasks(args, user, db):
             "totals": {k: got["totals"].get(k, 0) for k in ("tasks", "projects")}}
 
 
+# ── People ───────────────────────────────────────────────────────────────────
+# The People picker's own list (/myhr/directory): its company wall, no one who
+# left, and a guest only for someone the Tasks picker would show one to.
+def directory(user: dict, db: Session) -> list:
+    from routers import myhr
+    return myhr.people_directory(include_external=True, user=dict(user), db=db)
+
+
+def _words(text: str) -> list:
+    return re.findall(r"[^\W_]+", (text or "").lower())
+
+
+def _name_hit(asked: list, name: str) -> bool:
+    """Every word asked for starts a word of the name ("pri nair" = Priya Nair)."""
+    return bool(asked) and all(any(w.startswith(a) for w in _words(name)) for a in asked)
+
+
+def find_people(user: dict, db: Session, query: str) -> list:
+    """The directory rows `query` names, the closest first: the exact name or
+    email, then the name, then the email, job title or department."""
+    q, asked = " ".join((query or "").lower().split()), _words(query)
+    ranked = []
+    for p in directory(user, db):
+        email, name = (p["email"] or "").lower(), " ".join((p["name"] or "").lower().split())
+        if q in (email, name):
+            rank = 0
+        elif _name_hit(asked, name):
+            rank = 1
+        elif q in email or q in (p["title"] or "").lower() or q in (p["department"] or "").lower():
+            rank = 2
+        else:
+            continue
+        ranked.append(((rank, name), p))
+    return [p for _, p in sorted(ranked, key=lambda r: r[0])]
+
+
+def who_is(user: dict, db: Session, asked: str) -> str:
+    """The work email `asked` (an email or a name) stands for, else a 422
+    saying why - with the people it could be, so the next call can be right."""
+    text = (asked or "").strip()
+    me = user["email"].lower()
+    if text.lower() == me:
+        return me
+    if "@" in text:
+        if any((p["email"] or "").lower() == text.lower() for p in directory(user, db)):
+            return text.lower()
+        raise HTTPException(422, f"Not Nexus people: {text}. Look them up with find_people.")
+    hits = [p for p in find_people(user, db, text) if _name_hit(_words(text), p["name"])]
+    exact = [p for p in hits if _words(p["name"]) == _words(text)]
+    hits = exact or hits
+    if not hits:
+        raise HTTPException(422, f"Nobody on the Nexus People list is called \"{text}\". Look them up with find_people.")
+    if len(hits) > 1:
+        some = "; ".join(f"{p['name']} ({p['email']})" for p in hits[:5])
+        raise HTTPException(422, f"\"{text}\" could be more than one person: {some}. Use the email.")
+    return hits[0]["email"].lower()
+
+
+def names_of(db: Session, emails) -> dict:
+    """{email: name} for people already on a task, someone who has left included."""
+    from routers.myhr import _person_name
+    want = [e for e in {(e or "").lower() for e in emails} if e]
+    if not want:
+        return {}
+    rows = db.query(models.NexusEmployee).filter(func.lower(models.NexusEmployee.work_email).in_(want)).all()
+    return {e.work_email.lower(): _person_name(e) for e in rows}
+
+
+def _find_people(args, user, db):
+    hits = find_people(user, db, args["query"])
+    return {"people": [{"name": p["name"], "email": p["email"], "title": p["title"], "department": p["department"],
+                        "company": p["companyName"], "external": p["external"]} for p in hits[:args.get("limit", 10)]],
+            "total": len(hits)}
+
+
 def _get_task(args, user, db):
     u = _tasks_user(user, db)
     t = tasks._wall_task(db, u, args["id"])
@@ -197,10 +276,12 @@ def _get_task(args, user, db):
     project = db.get(models.TaskProject, t.project_id) if t.project_id else None
     if project is not None and not is_manager(u) and project.id not in visible_project_ids(db, u):
         project = None                        # seen through the task, not through its project
+    assignees, collaborators = sorted(task_assignees(t)), email_list(t.follower_emails)
     return {"id": t.id, "code": t.code or "", "title": t.title, "description": _plain(t.description or ""),
             "status": t.status or "", "priority": t.priority or "", "completed": bool(t.completed),
             "startOn": t.start_on or "", "dueOn": t.due_on or "", "project": project.name if project else "",
-            "assignees": sorted(task_assignees(t)), "comments": _comments(rows), "commentCount": len(rows)}
+            "assignees": assignees, "collaborators": collaborators, "names": names_of(db, [*assignees, *collaborators]),
+            "comments": _comments(rows), "commentCount": len(rows)}
 
 
 def _search_tickets(args, user, db):
@@ -374,7 +455,7 @@ def _uw_file_reading(args, user, db):
             "next": "A person reviews it in Nexus and keeps what they tick. Nothing in the deal has changed."}
 
 
-_RUN = {"whoami": _whoami, "my_work": _my_work, "search_tasks": _search_tasks, "get_task": _get_task,
+_RUN = {"whoami": _whoami, "my_work": _my_work, "search_tasks": _search_tasks, "get_task": _get_task, "find_people": _find_people,
         "search_tickets": _search_tickets, "get_ticket": _get_ticket, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,

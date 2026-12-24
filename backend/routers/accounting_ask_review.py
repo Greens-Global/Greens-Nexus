@@ -430,6 +430,8 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
     Bookkeeper. Once it waits, only a bookkeeper changes it (the answerer can
     never push - Charmi, 34:42)."""
     fields = _line_fields(body)
+    if ama_review.is_detail(fields["line_id"]):
+        raise HTTPException(status_code=409, detail=ama_review.DETAIL_WHY)
     await _limit(who, fields["entity_code"], None)
     to = _text(body.toAccount, 40)
     memo_to = _text(body.newMemo, 1000)
@@ -820,6 +822,24 @@ ENTRY_GONE = ("the ledger no longer has this entry - it was changed in Intacct a
 async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     """The entry an AMA line sits on, read in full: from Intacct when it is
     set up on this server, else the Nexus ledger copy (a dry run only)."""
+    if ama_review.is_detail(rv["lineId"]):
+        raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: {ama_review.DETAIL_WHY}")
+    charge = ama_review.charge_no(rv["lineId"])
+    if charge:
+        # One charge of a combined line (Charmi, 12/23/2026): read by its own number.
+        if not use_intacct or not assumptions.AMA_EDIT_CARD:
+            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: a card charge is changed on its card transaction, which this server cannot do. Make this change in Intacct.")
+        try:
+            txn = await asyncio.to_thread(intacct_client.read_card_charge, charge)
+        except intacct_client.IntacctError as e:
+            raise HTTPException(status_code=424, detail=f"Entry {rv['entryNo'] or '?'}: {e}") from e
+        batch = ama_review.charge_batch(txn, rv)
+        idx = ama_review.find_line(batch, rv, ama_review.CHARGE + charge)
+        # The charge must be the entity's the change was made for (its reach was checked on that).
+        at = batch["lines"][idx]["location"] if idx is not None else ""
+        if at and rv["entityCode"] and at not in (rv["entityCode"], ((rv["fields"] or {}).get("location") or {}).get("id")):
+            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: this card charge is on entity {at} in Intacct now, not {rv['entityCode']}. Nothing was sent. Refresh the list and look again.")
+        return batch, idx
     if not _UUID.match(rv["entryId"] or ""):
         raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: the line has no ledger entry to read. Make this change in Intacct.")
     try:
@@ -968,10 +988,14 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             if update and not ama_review.amounts_unchanged(b, update, memo_lines, changed):
                 g["problems"].append("The change would alter an amount or another field. Nothing was changed.")
             if update and ama_review.moves_location(b, g["targets"]):
-                # Entry 94919 (12/18/2026): a line moved into another entity is refused by Intacct.
+                # Entry 94919 (12/18/2026): a line moved into another entity needs
+                # the entry's source entity, or Intacct refuses it.
                 if parents is None:
                     parents = await _location_parents()
-                g["problems"] += ama_review.entity_balance_problems(b, update, parents)
+                source, why = ama_review.inter_entity(b, update, parents)
+                g["problems"] += why
+                if source:
+                    update["sourceEntity"] = source
         out.append({
             "key": g["key"], "entryNo": b.get("batchNo") or next((rv["entryNo"] for _, rv in g["targets"]), ""), "journal": b.get("journal") or "",
             "date": b.get("date") or "", "state": b.get("state") or "", "title": b.get("title") or "", "source": b.get("source") or "",
@@ -980,7 +1004,7 @@ async def _plan(rvs: list[dict], use_intacct: bool, closed: str, me: str) -> lis
             "alreadyDone": len(g["done"]) == len(g["targets"]) and bool(g["targets"]), "problems": g["problems"],
             "reviewIds": sorted(rv["id"] for _, rv in g["targets"]), "memoLines": sorted(memo_lines),
             "changedFields": {str(i): sorted(f) for i, f in changed.items()},
-            "ids": sorted(g["ids"]),
+            "ids": sorted(g["ids"]), "parents": parents or {},
         })
     for u in unread:
         rv = u["rv"]
@@ -1106,7 +1130,7 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
                 res["after"] = after
                 changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
-                off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed)
+                off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
                 off += ama_review.records_moved(f["before"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
@@ -1158,7 +1182,7 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
                     r.reclass_status, r.approved_by, r.approved_at = ama_review.PUSHED, me, now
                     bell_accounting.settle_reclass(db, r.id)
                     r.push_mode, r.intacct_ref, r.push_error = "edit", entry["key"], ""
-                    event = (f"Edited the original entry in Intacct - {what}" if res["outcome"] == "edited"
+                    event = (f"{ama_review.EDITED_EVENT} - {what}" if res["outcome"] == "edited"
                              else f"Already so in Intacct - {what}; marked pushed")
                     ama_review.log(r, me, event, now)
                     # A memo change alone does not answer the question: the line is still on the AMA account.
@@ -1170,7 +1194,7 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
                     ama_review.log(r, me, f"Dry run (the Intacct push is switched off) - would change {what}; nothing was sent", now)
                 elif res["outcome"] == "unconfirmed":
                     r.reclass_status, r.push_error = CHECK, res["error"][:500]
-                    ama_review.log(r, me, f"Intacct took the update but the entry read back differently - check entry {entry.get('entryNo') or entry['key']} in Intacct: {why}", now)
+                    ama_review.log(r, me, f"{ama_review.TOOK_EVENT} but the entry read back differently - check entry {entry.get('entryNo') or entry['key']} in Intacct: {why}", now)
                 elif res["outcome"] == "held":
                     r.reclass_status, r.push_error = rv.get("status") or ama_review.AWAITING, res["error"][:500]
                     ama_review.log(r, me, f"Held - nothing was sent: {why}", now)
@@ -1453,7 +1477,7 @@ async def export_csv(id: Optional[str] = None, who: dict = Depends(caller)):
 _PACIFIC = "America/Los_Angeles"
 _HISTORY_PAGE = 100
 # What a log row's outcome reads as, and the filter it answers to.
-OUTCOME_GROUP = {"edited": "pushed", "already_done": "pushed", "failed": "failed", "stale": "failed",
+OUTCOME_GROUP = {"edited": "pushed", "already_done": "pushed", "failed": "failed", "stale": "failed", "held": "failed",
                  "unconfirmed": "check", "dry_run": "dry_run"}
 
 
@@ -1714,10 +1738,30 @@ def _load_log(log_id: str, reach: Optional[set], me: str) -> tuple:
         db.close()
 
 
+async def _pushed_line_in_intacct(r: models.AccountingAmaLineReview, account: str) -> Optional[dict]:
+    """A pushed line read from Intacct itself, shaped as a ledger line, when
+    the ledger copy cannot show it (12/24/2026, Priyanka: Undo and Edit & Push
+    Again refused). A push edits the entry, so the ledger drops its copy and
+    stores it again under a new id, or still holds the old one - the same gap
+    a push reads around (_read_one). Only the ONE line on `account` with the
+    same amount counts; None when it cannot be told. Reads only."""
+    if not intacct_client.configured():
+        return None
+    got = await _read_from_intacct({**_rv(r), "accountNo": account, "toAccount": account})
+    if got is None:
+        return None
+    batch, idx = got
+    line = batch["lines"][idx]
+    amount = ama_review.signed(line)
+    return {"id": r.line_id, "gl_code": account, "account_name": line.get("accountTitle") or "", "description": line.get("memo") or "",
+            "location": line.get("location") or r.entity_code or "", "department": line.get("department") or "",
+            "debit": max(amount, 0.0), "credit": max(-amount, 0.0)}
+
+
 async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict]]:
     """Each line of a push as the books hold it now: (its log line, its
     review, the staged line fields). The line must still read as the push
-    left it - else the books have not caught up, or it was changed since."""
+    left it, in the ledger copy or in Intacct - else it was changed since."""
     from routers.accounting_reclassify import LinePick, _clean_line, _now_line
     out, behind = [], []
     for ln in row["lines"]:
@@ -1726,12 +1770,18 @@ async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict
             behind.append(row["entryNo"])
             continue
         acct_after = next((c["after"] for c in ln["changes"] if c["kind"] == "account"), "") or r.to_account or r.account_no
-        try:
-            data = await accounting._acct_get("/api/internal/entry", {"id": r.entry_id})
-        except HTTPException:
-            data = {}
+        if ama_review.charge_no(r.line_id):
+            # A charge is not a ledger line: it is read again, by its own number, when it is pushed.
+            data = {"lines": [ama_review.charge_now(r.line_id, acct_after, r.amount, r.entity_code or "", r.department_id or "", r.field_changes)]}
+        else:
+            try:
+                data = await accounting._acct_get("/api/internal/entry", {"id": r.entry_id})
+            except HTTPException:
+                data = {}
         hit = ama_review.line_now(data.get("lines") or [], r.line_id, acct_after, r.amount)
         if not hit or str(hit.get("gl_code") or "") != acct_after:
+            hit = await _pushed_line_in_intacct(r, acct_after)
+        if not hit:
             behind.append(r.entry_no or row["entryNo"])
             continue
         base = {"entryId": r.entry_id, "entryNo": r.entry_no, "date": r.entry_date, "vendor": "", "description": r.description or ""}

@@ -87,7 +87,7 @@ _PRIORITY = {"type": "string", "enum": ["urgent", "high", "medium", "low"]}
 _TEXT = {"type": "string", "minLength": 1, "maxLength": TEXT_MAX}
 _TITLE = {"type": "string", "minLength": 1, "maxLength": 300}
 _EMAILS = {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 3, "maxLength": 200},
-           "description": "Work emails of Nexus people."}
+           "description": "Nexus people, by work email or full name (find_people looks them up)."}
 _CONFIRM = {"type": "string", "minLength": 10, "maxLength": 600,
             "description": "Leave out to get a preview. To go ahead, send the confirm code the preview gave, "
                            "with exactly the same other arguments - only after the person has agreed."}
@@ -134,14 +134,17 @@ TOOLS = [
     _tool("create_task", "Create Task", 2,
           "A task assigned to other Nexus people (each gets the usual bell and email)." + _CONFIRM_NOTE,
           _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "assignee_emails": _EMAILS,
-                "due_on": _DATE, "priority": _PRIORITY, "project_id": _ID, "confirm": _CONFIRM},
+                "collaborators": _EMAILS, "due_on": _DATE, "priority": _PRIORITY, "project_id": _ID, "confirm": _CONFIRM},
                ("title", "assignee_emails"))),
     _tool("update_task", "Update Task", 2,
-          "Change a task's title, due date, priority, status or assignees, where the caller may edit it." + _CONFIRM_NOTE,
+          "Change a task's title, due date, priority, status or assignees, or add and remove collaborators, where the "
+          "caller may edit it. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
+          "only the people they name." + _CONFIRM_NOTE,
           _obj({"id": _ID, "title": _TITLE, "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
                                                          "description": "YYYY-MM-DD, or empty to clear."},
                 "priority": _PRIORITY, "status": {"type": "string", "enum": ["not_started", "in_progress", "completed"]},
-                "assignee_emails": _EMAILS, "confirm": _CONFIRM}, ("id",))),
+                "assignee_emails": _EMAILS, "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS,
+                "confirm": _CONFIRM}, ("id",))),
     _tool("file_ticket", "File a Ticket", 2,
           "Raise a ticket as the caller (never an Ask HR ticket). The desk is told and the caller gets the receipt. "
           "It cannot be undone from here." + _CONFIRM_NOTE,
@@ -356,14 +359,29 @@ def _tasks_user(user: dict, db: Session) -> dict:
     return nexus_mcp_tools._tasks_user(user, db)
 
 
-def _names(db: Session, emails: list) -> tuple[list, list]:
-    """(the emails that are current Nexus people, the ones that are not)."""
-    from sqlalchemy import func
-    clean = [e.strip().lower() for e in emails if e and e.strip()]
-    found = {(e or "").lower() for (e,) in db.query(models.NexusEmployee.work_email).filter(
-        func.lower(models.NexusEmployee.work_email).in_(clean),
-        models.NexusEmployee.status == "active").all()}
-    return [e for e in clean if e in found], [e for e in clean if e not in found]
+def _people(user: dict, db: Session, asked) -> list:
+    """Work emails for the people named (an email or a name each), in order
+    and once each; a 422 for one who is nobody, or could be several."""
+    import nexus_mcp_tools
+    return list(dict.fromkeys(nexus_mcp_tools.who_is(user, db, a) for a in asked or [] if a and a.strip()))
+
+
+def _on_list(db: Session, asked, emails: list) -> list:
+    """Which of `emails` (the people on the task now) the names given mean.
+    Read from the task, not the People list: someone who left can come off."""
+    import nexus_mcp_tools
+    names, out = nexus_mcp_tools.names_of(db, emails), []
+    for a in asked or []:
+        text = a.strip().lower()
+        words = nexus_mcp_tools._words(text)
+        hits = ([e for e in emails if e == text]
+                or [e for e in emails if nexus_mcp_tools._words(names.get(e, "")) == words]
+                or [e for e in emails if "@" not in text and nexus_mcp_tools._name_hit(words, names.get(e, ""))])
+        if len(hits) != 1:
+            raise HTTPException(422, f"\"{a.strip()}\" " + ("could be more than one collaborator: " + ", ".join(hits)
+                                                           + ". Use the email." if hits else "is not a collaborator on this task."))
+        out += hits
+    return out
 
 
 def _task_or_404(db: Session, u: dict, task_id: str) -> models.Task:
@@ -471,11 +489,10 @@ def _create_task(args, user, db, bg, go: bool):
     from routers.task_util import require_task_creator
     u = _tasks_user(user, db)
     require_task_creator(u, db)
-    people, unknown = _names(db, args["assignee_emails"])
-    if unknown:
-        raise HTTPException(422, f"Not Nexus people: {', '.join(unknown)}. Use their work emails.")
+    people = _people(user, db, args["assignee_emails"])
     if not people:
         raise HTTPException(422, "Name at least one person to assign it to.")
+    collaborators = _people(user, db, args.get("collaborators"))
     project = None
     if args.get("project_id"):
         project = db.get(models.TaskProject, args["project_id"])
@@ -485,12 +502,14 @@ def _create_task(args, user, db, bg, go: bool):
         bits = [f"Creates the task \"{args['title'].strip()}\"",
                 f"in the project {project.name}" if project else "with no project",
                 f"assigned to {', '.join(people)} (each gets a bell and an email)",
+                *([f"with {', '.join(collaborators)} as collaborators"] if collaborators else []),
                 f"due {_us(args['due_on'])}" if args.get("due_on") else "with no due date",
                 f"priority {args.get('priority') or 'medium'}"]
         return _preview(user, "create_task", args, ", ".join(bits) + ".")
     body = tasks.TaskCreate(title=args["title"].strip(), description=args.get("description") or "",
                             due_on=args.get("due_on") or "", priority=args.get("priority") or "medium",
-                            project_id=args.get("project_id") or "", assignee_emails=people)
+                            project_id=args.get("project_id") or "", assignee_emails=people,
+                            follower_emails=collaborators)
     t = tasks._create_task(body, bg, u, db, check_people=True)
     _record(db, user, "create_task", t["id"], 1, {"kind": "trash_tasks", "ids": [t["id"]]})
     return _done(f"Created {t.get('code') or ''} \"{t['title']}\" for {', '.join(people)}.".replace("  ", " "),
@@ -502,25 +521,34 @@ _FIELDS = ("title", "due_on", "priority", "status", "assignee_emails")
 
 def _update_task(args, user, db, bg, go: bool):
     from routers import tasks
-    from routers.task_util import require_task_role, task_assignees
+    from routers.task_util import email_list, require_task_role, task_assignees
     u = _tasks_user(user, db)
     t = _task_or_404(db, u, args["id"])
     require_task_role(db, u, t, "editor")
     change = {k: args[k] for k in _FIELDS if k in args}
-    if not change:
-        raise HTTPException(422, "Say what to change: title, due_on, priority, status or assignee_emails.")
     if "assignee_emails" in change:
-        people, unknown = _names(db, change["assignee_emails"])
-        if unknown:
-            raise HTTPException(422, f"Not Nexus people: {', '.join(unknown)}. Use their work emails.")
-        change["assignee_emails"] = people
+        change["assignee_emails"] = _people(user, db, change["assignee_emails"])
+    followers = email_list(t.follower_emails)
+    if args.get("add_collaborators") or args.get("remove_collaborators"):
+        off = _on_list(db, args.get("remove_collaborators"), followers)
+        after = [e for e in followers if e not in off]
+        after += [e for e in _people(user, db, args.get("add_collaborators")) if e not in after]
+        if after == followers and not change:
+            raise HTTPException(422, "They are already collaborators on this task.")
+        if after != followers:
+            change["follower_emails"] = after
+    if not change:
+        raise HTTPException(422, "Say what to change: title, due_on, priority, status, assignee_emails, "
+                                 "add_collaborators or remove_collaborators.")
     before = {"title": t.title, "due_on": t.due_on or "", "priority": t.priority or "",
-              "status": t.status or "", "assignee_emails": sorted(task_assignees(t))}
+              "status": t.status or "", "assignee_emails": sorted(task_assignees(t)),
+              "follower_emails": followers}
     before = {k: before[k] for k in change}
     if not go:
         def show(k, v):
             return _us(v) if k == "due_on" else (", ".join(v) or "nobody") if isinstance(v, list) else (v or "none")
-        lines = [f"{k.replace('_on', '').replace('_emails', 's').replace('_', ' ')}: {show(k, before[k])} -> "
+        label = {"follower_emails": "collaborators"}
+        lines = [f"{label.get(k) or k.replace('_on', '').replace('_emails', 's').replace('_', ' ')}: {show(k, before[k])} -> "
                  f"{show(k, change[k])}" for k in change]
         tell = " The people on the task are told as usual." if set(change) - {"title"} else ""
         return _preview(user, "update_task", args, f"Changes {_label(t)}: " + "; ".join(lines) + "." + tell)

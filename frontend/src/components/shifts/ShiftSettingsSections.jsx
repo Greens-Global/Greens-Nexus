@@ -734,7 +734,7 @@ export function ShiftTypesPanel({ toastOk, toastErr, company: scoped }) {
   const baseline = useRef(null);
   useEffect(() => { baseline.current = form || null; }, [!!form]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!form && baseline.current !== null && JSON.stringify(form) !== JSON.stringify(baseline.current);
-  const guard = useUnsavedGuard(dirty, () => setForm(null), save);
+  const guard = useUnsavedGuard(dirty, () => setForm(null), save, !!form);
 
   return (
     <div style={{ fontFamily: 'Inter,sans-serif' }}>
@@ -772,7 +772,7 @@ export function ShiftTypesPanel({ toastOk, toastErr, company: scoped }) {
             <div role="dialog" aria-label={form.id ? 'Edit Shift Type' : 'New Shift Type'} className="nx-popup" style={{ background: 'var(--card)', borderRadius: 14, padding: 20 }}>
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
                 <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>{form.id ? 'Edit Shift Type' : 'New Shift Type'}</span>
-                <button type="button" onClick={guard.requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+                <button data-nx-asks="" type="button" onClick={guard.requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
               </div>
               <div style={{ display: 'grid', gap: 12 }}>
                 <div style={{ display: 'flex', gap: 10 }}>
@@ -931,7 +931,7 @@ export function ShiftGroupsPanel({ toastOk, toastErr, company: scoped }) {
   const baseline = useRef(null);
   useEffect(() => { baseline.current = form || null; }, [!!form]);   // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = !!form && baseline.current !== null && JSON.stringify(form) !== JSON.stringify(baseline.current);
-  const guard = useUnsavedGuard(dirty, () => setForm(null), save);
+  const guard = useUnsavedGuard(dirty, () => setForm(null), save, !!form);
   const openForm = (g) => {
     setQ('');
     setForm(g ? { id: g.id, name: g.name, members: g.members, schedulers: g.schedulers || [], teamsChatId: g.chatId || '', teamsChatName: g.chatName || '',
@@ -999,7 +999,7 @@ export function ShiftGroupsPanel({ toastOk, toastErr, company: scoped }) {
             <div role="dialog" aria-label={form.id ? 'Edit Group' : 'New Group'} className="nx-popup" style={{ background: 'var(--card)', borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column' }}>
               <div style={{ display: 'flex', alignItems: 'center', marginBottom: 14 }}>
                 <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>{form.id ? 'Edit Group' : 'New Group'}</span>
-                <button type="button" onClick={guard.requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+                <button data-nx-asks="" type="button" onClick={guard.requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
               </div>
               <input className="form-input" placeholder="Group name (e.g. Construction)" aria-label="Group name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={{ fontSize: 13, marginBottom: 12 }} />
               {canPick && <div style={{ marginBottom: 12 }}><CompanySelect label="Group company" value={form.companyId} onChange={(v) => setForm({ ...form, companyId: v })} companies={companies} /></div>}

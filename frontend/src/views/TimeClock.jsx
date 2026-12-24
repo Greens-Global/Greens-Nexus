@@ -661,15 +661,18 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // (Neil, Oct 29 2026).
   const [showCleared, setShowCleared] = useState(false);
   const dismissReq = (id) => {
-    setMyReqs(rs => rs.map(r => (r.id === id ? { ...r, dismissed: true } : r)));
-    api.timeDismissPunchRequest(id).catch(() => loadMyRequests());
+    // A break change is one line made of several requests: they clear together.
+    const fix = myReqs.find(r => r.id === id)?.fixId;
+    const ids = fix ? myReqs.filter(r => r.fixId === fix).map(r => r.id) : [id];
+    setMyReqs(rs => rs.map(r => (ids.includes(r.id) ? { ...r, dismissed: true } : r)));
+    Promise.all(ids.map(x => api.timeDismissPunchRequest(x))).catch(() => loadMyRequests());
   };
   const dismissAllReqs = () => {
     setMyReqs(rs => rs.map(r => (r.status !== 'pending' ? { ...r, dismissed: true } : r)));
     api.timeDismissDecidedPunchRequests().catch(() => loadMyRequests());
   };
   const cancelReq = async (r) => {
-    const what = r.action === 'add' ? `the ${(KIND_LABEL[r.punchKind] || r.punchKind).toLowerCase()} at ${localTime(r.at)}` : 'this punch removal';
+    const what = r.fixText ? 'this change to your breaks' : r.action === 'add' ? `the ${(KIND_LABEL[r.punchKind] || r.punchKind).toLowerCase()} at ${localTime(r.at)}` : 'this punch removal';
     if (!await dialog.confirm(`Cancel your request for ${what}? Nothing on your time sheet changes.`,
       { title: 'Cancel Request', confirmText: 'Cancel Request', cancelText: 'Keep It', danger: true })) return;
     setReqBusy(r.id);
@@ -1593,7 +1596,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
         const day = (r) => r.localDate || today;
         const inPeriod = (r) => day(r) >= pStart && day(r) <= pEnd;
         const cleared = (r) => r.status !== 'pending' && (r.dismissed || dismissedReqs.has(r.id));
-        const periodReqs = myReqs.filter(r => r.status !== 'cancelled' && inPeriod(r));
+        // A break change is one line, however many punches it adds or removes.
+        const periodReqs = myReqs.filter(r => r.status !== 'cancelled' && inPeriod(r))
+          .filter((r, i, all) => !r.fixId || all.findIndex(x => x.fixId === r.fixId) === i);
         const clearedCount = periodReqs.filter(cleared).length;
         const visible = periodReqs.filter(r => showCleared || !cleared(r));
         if (!visible.length && !clearedCount) return null;
@@ -1630,7 +1635,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap', fontSize: 13, padding: '8px 12px', background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 10 }}>
                 <span style={{ fontWeight: 700, fontSize: 11, textTransform: 'capitalize', color: c, background: tint, padding: '2px 10px', borderRadius: 999, flexShrink: 0 }}>{r.status}</span>
                 {r.localDate && <span style={{ color: 'var(--muted)', fontWeight: 600, flexShrink: 0 }}>{formatWeekday(r.localDate + 'T12:00:00')} {formatDate(r.localDate + 'T12:00:00')}</span>}
-                <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{r.action === 'add' ? `Add ${(KIND_LABEL[r.punchKind] || r.punchKind).toLowerCase()}${when}` : 'Remove a punch'}</span>
+                <span style={{ color: 'var(--ink)', fontWeight: 600 }}>{r.fixText ? `Change breaks from ${r.fixText}` : r.action === 'add' ? `Add ${(KIND_LABEL[r.punchKind] || r.punchKind).toLowerCase()}${when}` : 'Remove a punch'}</span>
                 {r.reason && <span style={{ color: 'var(--muted)' }}>Your reason: “{r.reason}”</span>}
                 {/* The approver's note on an approval too - it carries a changed
                     Type ("Type changed from Personal to Sick"), which an approved
@@ -1945,7 +1950,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       {parked && lostModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1440, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
           <div role="alertdialog" aria-modal="true" aria-label="Your punch did not record"
-            className="nx-popup" style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: '0 24px 70px rgba(17,24,39,0.30)', fontFamily: 'var(--wk-font)' }}>
+            className="nx-popup nx-center" style={{ width: '100%', maxWidth: 480, background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, display: 'flex', flexDirection: 'column', boxShadow: '0 24px 70px rgba(17,24,39,0.30)', fontFamily: 'var(--wk-font)' }}>
             <div style={{ padding: '15px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="wkc-chip" style={{ color: 'hsl(var(--color-red))' }}><AlertTriangle size={14} /></span>
               <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Your Punch Did Not Record</h3>

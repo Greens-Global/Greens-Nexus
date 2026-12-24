@@ -742,7 +742,8 @@ def mirror_profile_to_entra(db: Session, row: NexusEmployee, fields, changes: di
             return out
         try:
             token = _graph_token()
-            written = _graph_writeback(token, row, db)
+            left_out = []
+            written = _graph_writeback(token, row, db, left_out)
             manager = _graph_set_manager(token, row) if "manager_email" in fields else None
             # The contact fields go through the two-way sync's push as well: it
             # clears a field HR emptied (the writeback above never blanks one)
@@ -755,6 +756,9 @@ def mirror_profile_to_entra(db: Session, row: NexusEmployee, fields, changes: di
                 db.commit()
             out = _with_backup(db, _serialize(row, db=db))
             out["entra"] = {"synced": True, "written": written, "manager": manager}
+            if left_out:
+                out["entra"]["leftOut"] = left_out
+                out["entra"]["note"] = m365_profile_sync.ADMIN_LOCKED_NOTE
         except Exception as e:
             out["entra"] = {"synced": False, "error": str(e)[:200]}
     return out
@@ -2660,11 +2664,12 @@ def _m365_job_title(title: str) -> str:
     return out or t
 
 
-def _graph_writeback(token: str, emp, db: Optional[Session] = None) -> list:
+def _graph_writeback(token: str, emp, db: Optional[Session] = None, left_out: Optional[list] = None) -> list:
     """Push the editable profile attributes from Nexus back onto the linked Entra
     user (the reverse of Sync-from-M365). Only sends fields that have a value, so
     an empty Nexus field never wipes an existing Entra one. Returns the attribute
-    names written. Needs User.ReadWrite.All (already consented for provisioning)."""
+    names written; `left_out`, when given, gets the ones Microsoft would not take
+    (an admin's phones). Needs User.ReadWrite.All (already consented for provisioning)."""
     first = (emp.first_name or "").strip()
     last  = (emp.last_name or "").strip()
     # Same rule as every other attribute below: only send names that have a
@@ -2701,12 +2706,16 @@ def _graph_writeback(token: str, emp, db: Optional[Session] = None) -> list:
     # Graph wants a full DateTimeOffset for hire date, not a bare ISO date
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", (emp.start_date or "").strip()):
         payload["employeeHireDate"] = f"{emp.start_date.strip()}T00:00:00Z"
-    resp = httpx.patch(f"{_GRAPH}/users/{emp.m365_id}",
-                       headers={"Authorization": f"Bearer {token}"},
-                       json=payload, timeout=20)
-    if not resp.is_success:
-        raise RuntimeError(f"Entra write-back failed: {resp.text[:200]}")
-    return list(payload.keys())
+    import m365_profile_sync
+    try:
+        refused = m365_profile_sync.patch_user(token, emp.m365_id, payload)
+    except RuntimeError as e:
+        raise RuntimeError(f"Entra write-back failed: {str(e)[:200]}") from e
+    # An admin's phones are Entra's to change (m365_profile_sync.ADMIN_LOCKED):
+    # the rest landed, the caller says which were left out.
+    if left_out is not None:
+        left_out.extend(refused)
+    return [k for k in payload if k not in refused]
 
 
 def _graph_set_manager(token: str, emp) -> Optional[bool]:
@@ -2953,7 +2962,8 @@ def push_to_entra(eid: str, user: dict = Depends(require_hr_write), db: Session 
     # a raw 500 bypasses CORSMiddleware and the browser only sees "Failed to fetch".
     try:
         token = _graph_token()
-        written = _graph_writeback(token, emp, db)
+        left_out = []
+        written = _graph_writeback(token, emp, db, left_out)
     except HTTPException:
         raise
     except Exception as e:
@@ -2978,7 +2988,11 @@ def push_to_entra(eid: str, user: dict = Depends(require_hr_write), db: Session 
         manager = _graph_set_manager(token, emp)
     except Exception:
         manager = None
-    return {"written": written, "manager": manager}
+    out = {"written": written, "manager": manager}
+    if left_out:
+        import m365_profile_sync
+        out["leftOut"], out["note"] = left_out, m365_profile_sync.ADMIN_LOCKED_NOTE
+    return out
 
 
 # ── Profile photos - public-read avatars bucket, WRITES ONLY via this endpoint

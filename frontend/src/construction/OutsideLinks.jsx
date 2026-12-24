@@ -64,7 +64,7 @@ export function SendLinkSheet({ project, kind, refId, what, defaultName = '', de
         <div data-outside-made="" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={quiet}>{made.emailed ? `Emailed to ${made.email}. ` : ''}Works until {formatDate(made.expiresAt?.slice(0, 10), '')}. This is the only time the link is shown - copy it now if you need it.</div>
           <CopyLink url={made.url} />
-          <div><button type="button" className="primary-btn" onClick={onClose}>Done</button></div>
+          <div><button data-nx-keeps="" type="button" className="primary-btn" onClick={onClose}>Done</button></div>
         </div>
       ) : (
         <>

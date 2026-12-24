@@ -25,6 +25,7 @@ import {
   ChevronDown, ChevronUp, Link2, ExternalLink,
   ListChecks, Hourglass, BarChart3,
   Target, UserCheck, CalendarClock, Send, Ban, DollarSign, Wrench,
+  PanelLeftClose,
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
@@ -86,7 +87,9 @@ import PayTab from '../people/PayTab';
 import ComplianceTab from '../people/ComplianceTab';
 import { guardRecordLeave } from '../people/useTabDraft';
 import { SummaryLine, SumCount, plural } from '../people/SummaryLine';
-import { daysUntil, INACTIVE_STATUSES, peopleTallies } from '../people/lib';
+import { daysUntil, INACTIVE_STATUSES, peopleTallies, PICK_BOX } from '../people/lib';
+import FoldedRail from '../components/timesheet/FoldedRail';
+import { readRailFolded, saveRailFolded } from '../components/timesheet/railFold';
 import FilterSelect from '../components/filters/FilterSelect';
 import FilterCount from '../components/filters/FilterCount';
 // Workforce Analytics Policy tab (Sep 19) - lazy so TimeTrackingAdmin's chunk
@@ -183,8 +186,6 @@ const pickRows = (list) => {
 };
 // Directory rows ({ email, name }) for the same picker.
 const dirPickRows = (list) => list.filter(p => p.email).map(p => ({ email: p.email.toLowerCase(), name: p.name || p.email, external: !!p.external }));
-// A picker trigger the height and shape of the form's other boxes.
-const PICK_BOX = { height: 38, padding: '0 13px', borderRadius: 10, fontSize: 13, fontWeight: 400 };
 const initials = e => `${(e.firstName || '?')[0]}${(e.lastName || '')[0] || ''}`.toUpperCase();
 const hueFor = e => AVATAR_HUES[(e.employeeCode || e.id || '').split('').reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_HUES.length];
 
@@ -533,8 +534,8 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
       onClick={ev => ev.target === ev.currentTarget && !busy && onClose()}>
       <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
-          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision Accounts - {fullName(e)}</h3>
-          <button onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision - {fullName(e)}</h3>
+          <button aria-label="Close" onClick={onClose} disabled={busy} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY: 'auto', flex: 1, padding: '18px 24px', display: 'flex', flexDirection: 'column' }}>
           {!result ? (<>
@@ -608,7 +609,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
               {busy ? <Spinner size={14} /> : <CheckCircle size={14} />}
               {busy ? 'Provisioning…' : 'Provision Now'}
             </button>
-          </>) : <button className="primary-btn" onClick={onClose}>Done</button>}
+          </>) : <button data-nx-keeps="" className="primary-btn" onClick={onClose}>Done</button>}
         </div>
       </div>
     </div>
@@ -985,7 +986,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   const meEmail = (e.workEmail || '').toLowerCase();
   const mgrEmail = (e.managerEmail || '').toLowerCase();
   const manager = mgrEmail ? employees.find(m => (m.workEmail || '').toLowerCase() === mgrEmail) : null;
-  const reports = meEmail ? employees.filter(r => (r.managerEmail || '').toLowerCase() === meEmail) : [];
+  const reports = meEmail ? employees.filter(r => r.status !== 'offboarded' && (r.managerEmail || '').toLowerCase() === meEmail) : [];
   // A manager looking at their team (Oct 6) gets a short read-only strip -
   // plus Pay & Benefits and Reimbursements for their DIRECT reports (Oct 7).
   // Tab order and names are Neil's (11/03/2026); the keys stay so links land.
@@ -1047,7 +1048,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         try {
           const r = await api.pushToEntra(e.id);
           const mgr = r.manager === true ? ' · manager' : '';
-          toastOk(`Pushed ${r.written.length} fields${mgr} to Microsoft 365.`);
+          toastOk(`Pushed ${r.written.length} fields${mgr} to Microsoft 365.${r.note ? ` Not the phone numbers: ${r.note}` : ''}`);
           onReload?.();
         } catch (err) { toastErr(err?.message || 'Could not push to Microsoft 365.'); }
         setPushBusy(false);
@@ -1108,7 +1109,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {e.workEmail && <PersonActions email={e.workEmail} name={fullName(e)} external={e.identityType !== 'internal'} myEmail={viewerEmail} variant="pill" />}
+          {e.workEmail && <PersonActions email={e.workEmail} name={fullName(e)} external={e.identityType !== 'internal'} myEmail={viewerEmail} variant="pill" style={HEAD_BTN} />}
           {isRemoved && isAdmin && (
             <button className="primary-btn" onClick={restoreToNexus} disabled={restoreBusy}
               title="Put this person back into Nexus with their full record"
@@ -1117,9 +1118,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             </button>
           )}
           {!isRemoved && !teamView && !e.m365Id && (
-            <button className="primary-btn" onClick={() => setProvisionOpen(true)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-              <CheckCircle size={13} /> Provision Accounts
+            <button className="primary-btn is-midnight" title="Create their Microsoft 365 account" onClick={() => setProvisionOpen(true)} style={HEAD_BTN}>
+              <CheckCircle size={13} /> Provision
             </button>
           )}
           {actions.length > 0 && <ActionsMenu items={actions} />}
@@ -1327,6 +1327,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
 
 // The record's Actions menu (11/08/2026): every action HR can take, the
 // ones that cannot be taken back last and in red. `null` is a divider.
+// The buttons in a person's header stand at one height.
+const HEAD_BTN = { height: 36, padding: '0 14px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box', flex: 'none' };
 function ActionsMenu({ items }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -1340,9 +1342,8 @@ function ActionsMenu({ items }) {
   }, [open]);
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button type="button" className="secondary-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}
-        style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-        Actions <ChevronDown size={14} />
+      <button type="button" className="primary-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} style={HEAD_BTN}>
+        Actions <ChevronDown size={15} />
       </button>
       {open && (
         <div role="menu" aria-label="Actions" className="header-user-dropdown" style={{ width: 250 }}>
@@ -2137,11 +2138,16 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       // Forgiving drops (Visesh, Aug 11): a drop doesn't have to land ON a
       // card - snap to the nearest card within reach, so "put them roughly
       // there" works. Excludes the dragged person's own card.
+      // Never their own team: a person at the top of a tree has their reports
+      // right under the card, and the snap took one of them - a loop the drop
+      // refused, so the card never moved (Neil, 12/23/2026: Shivani).
+      const own = st.own || (st.own = descendants((st.person.workEmail || '').toLowerCase()));
+      if (em && own.has(em)) em = null;
       if (!detach && (!em || em === (st.person.workEmail || '').toLowerCase())) {
         let best = null, bestD = 130;   // screen px reach
         for (const node of document.querySelectorAll('[data-email]')) {
           const ne = node.getAttribute('data-email');
-          if (!ne || ne === (st.person.workEmail || '').toLowerCase()) continue;
+          if (!ne || ne === (st.person.workEmail || '').toLowerCase() || own.has(ne)) continue;
           const r = node.getBoundingClientRect();
           const dx = Math.max(r.left - m.clientX, 0, m.clientX - r.right);
           const dy = Math.max(r.top - m.clientY, 0, m.clientY - r.bottom);
@@ -2261,7 +2267,12 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   const loose = visible.filter(e => !visHasManager(e) && !(visChildren.get((e.workEmail || '').toLowerCase()) || []).length);
   // No Manager = no "Reports to" at all; a manager who is only off screen
   // (a filter, External Users off, inactive) is not "no manager".
-  const visUnlinked = loose.filter(e => !(e.managerEmail || '').trim());
+  // The top of every other tree has no manager either - a team that never
+  // joined the company's tree (Neil, 12/23/2026: Shivani, whose reports are
+  // external users) - so it is listed here too, with its Reports To picker.
+  // The biggest tree's top is the company's own top and stays off the list.
+  const visUnlinked = [...loose.filter(e => !(e.managerEmail || '').trim()),
+    ...visRoots.slice(1).filter(e => !(e.managerEmail || '').trim())];
   const visManagerHidden = loose.filter(e => (e.managerEmail || '').trim());
   const entityName = id => (entities || []).find(en => en.id === id)?.name || '';
   const filtered = !!(orgCompany || orgDept || q);
@@ -3752,6 +3763,8 @@ function PendingRoleBadge({ req, onOpen }) {
 const FILTER_TRIGGER = { phone: { minHeight: 46, fontSize: 16 }, desk: { minHeight: 38, fontSize: 13 } }; // type-ok: iOS zooms a field under 16px
 const PHONE_FILTER = { flex: '1 1 calc(50% - 4px)', width: 'auto', minWidth: 0 };
 
+const LIST_FOLD_KEY = 'nx-people-rail';
+
 export default function HR({ activeSub, onSubChange }) {
   const waiting = useActionCounts();   // the tab counts - `counts` below is the people tallies
   // Legacy subviews (hr-ms / hr-asana / …) all collapse into People for now.
@@ -3777,9 +3790,10 @@ export default function HR({ activeSub, onSubChange }) {
   // the Time routes are the Manager tier's, so that tab is left out for them.
   // The top bar's order (Neil, 12/10/2026): People, Time, Hiring, Incidents,
   // Exits, Checklists, Analytics, Reports - for HR and the manager tier alike
-  // (it replaces the 12/09/2026 manager order). Org Chart, Investor Chart and
-  // Performance ride the People dropdown.
-  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits'].filter(k => k !== 'hr-time' || myLevel >= 3) : ['hr-people', 'hr-org', 'hr-investors', 'hr-performance', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-tools'];
+  // (it replaces the 12/09/2026 manager order). Org Chart and Investor Chart
+  // ride the People dropdown; Performance is its own tab after Incidents
+  // (Neil, 12/23/2026).
+  const SUBS = hrTeam ? ['hr-people', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-exits'].filter(k => k !== 'hr-time' || myLevel >= 3) : ['hr-people', 'hr-org', 'hr-investors', 'hr-time', 'hr-hiring', 'hr-incidents', 'hr-performance', 'hr-exits', 'hr-checklists', 'hr-analytics', 'hr-reports', 'hr-tools'];
   const sub = TIME_DEEP_LINKS[activeSub] ? 'hr-time'
     : SUBS.includes(activeSub) ? activeSub : 'hr-people';
   const isMobile = useIsMobile();
@@ -4067,6 +4081,17 @@ export default function HR({ activeSub, onSubChange }) {
   const paged = useMemo(() => filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE),
     [filtered, curPage]);
 
+  // The list folds to pictures, as People > Time's does; remembered in this browser.
+  const [listFolded, setListFoldedNow] = useState(() => readRailFolded(LIST_FOLD_KEY));
+  const setListFolded = (v) => { setListFoldedNow(v); saveRailFolded(v, LIST_FOLD_KEY); };
+  const searchBox = (
+    <div className="search-bar" style={{ flex: 1, minWidth: 0, ...(isMobile ? { width: '100%', flex: 'none' } : {}) }}>
+      <Search size={13} style={{ flexShrink: 0 }} />
+      <input placeholder="Search people…" aria-label="Search people" value={search} onChange={e => setSearch(e.target.value)} />
+      {search && <button type="button" aria-label="Clear Search" onClick={() => setSearch('')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={13} /></button>}
+    </div>
+  );
+
   const selected = (showingDeleted ? deletedEmployees : [...employees, ...extEmployees])
     .find(e => e.id === selectedId) || null;
 
@@ -4107,7 +4132,7 @@ export default function HR({ activeSub, onSubChange }) {
     // Profile edits auto-mirror to the linked Entra account (backend, best-effort)
     // - tell the user whether M365 actually took the change.
     if (saved.entra) {
-      if (saved.entra.synced) toastOk('Saved - profile synced to Microsoft 365.');
+      if (saved.entra.synced) toastOk(saved.entra.note ? `Saved - synced to Microsoft 365 except the phone numbers. ${saved.entra.note}` : 'Saved - profile synced to Microsoft 365.');
       // Dev/localhost never write to Entra (shared tenant - only prod is the
       // source of truth for M365), so that is a plain save, not a failure.
       else if (saved.entra.skipped) toastOk('Saved. Microsoft 365 is only updated from production.');
@@ -4118,7 +4143,7 @@ export default function HR({ activeSub, onSubChange }) {
   };
 
   // People is a dropdown (Neil, 11/03/2026): the directory itself, the
-  // Organizational Chart and Performance sit under it; a click on the tab
+  // Organizational Chart and the Investor Chart sit under it; a click on the tab
   // still opens the directory. The sub keys are unchanged, so every deep
   // link lands where it did.
   const PEOPLE_ITEMS = [
@@ -4127,10 +4152,11 @@ export default function HR({ activeSub, onSubChange }) {
     // The investor book by relationship owner (Neil, Aug 11) - its own entry
     // since 11/07/2026, not a switch inside the org chart.
     { key: 'hr-investors', label: 'Investor Chart', Icon: Briefcase },
-    { key: 'hr-performance', label: 'Performance', Icon: Target },
+    // Performance is its own tab after Incidents (Neil, 12/23/2026), no
+    // longer under the People dropdown.
   ].filter(t => SUBS.includes(t.key));
   // Drawn in SUBS order (Neil, 12/10/2026: People, Time, Hiring, Incidents,
-  // Exits, Checklists, Analytics, Reports) - listed here in the same order.
+  // then Performance (12/23/2026), Exits, Checklists, Analytics, Reports).
   const FLAT_TABS = [
     { key: 'hr-people', label: 'People',    Icon: Users },
     { key: 'hr-org',    label: 'Organizational Chart', Icon: Network },
@@ -4331,11 +4357,7 @@ export default function HR({ activeSub, onSubChange }) {
                 filtered={directoryFiltered} onClear={showingDeleted ? clearDirectoryFilters : clearAllFilters} style={{ marginLeft: 4 }} />
               {/* Phone (Oct 17): full-width search, then the four filters as a clean 2x2. */}
               <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', ...(isMobile ? { width: '100%' } : {}) }}>
-                <div className="search-bar" style={{ width: isMobile ? '100%' : 210 }}>
-                  <Search size={13} style={{ flexShrink: 0 }} />
-                  <input placeholder="Search people…" value={search} onChange={e => setSearch(e.target.value)} />
-                  {search && <button onClick={() => setSearch('')} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={13} /></button>}
-                </div>
+                {isMobile && searchBox}
                 {/* Worker-type filter (Neil, Aug 24): the directory is the master
                     list, this narrows it to a category. */}
                 <FilterSelect value={typeF} allValue="All" label="Worker Type" aria-label="Filter by Worker Type" onChange={v => { setTypeF(v); setSelectedId(null); }}
@@ -4424,7 +4446,7 @@ export default function HR({ activeSub, onSubChange }) {
                 <div style={{ fontSize: 14, fontWeight: 600 }}>No employees yet.</div>
                 <div style={{ fontSize: 13, marginTop: 4 }}>Add the first one - everything else in HR builds on these records.</div>
               </div>
-            ) : filtered.length === 0 ? (
+            ) : filtered.length === 0 && isMobile ? (
               <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>No matches.</div>
             ) : isMobile ? (
               <>
@@ -4488,9 +4510,24 @@ export default function HR({ activeSub, onSubChange }) {
               /* Desktop master-detail: names on the left, the profile opens in
                  place on the right - no back-navigation. The list paginates;
                  search/filters run over the WHOLE directory before paging. */
-              <div style={{ display: 'grid', gridTemplateColumns: '330px 1fr', alignItems: 'stretch' }}>
-                <div style={{ borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', minHeight: 460 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'stretch' }}>
+                <div className="ts-rail" style={{ width: listFolded ? 64 : 330, borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', minHeight: 460 }}>
+                  {listFolded ? (
+                    <div style={{ display: 'flex', maxHeight: '64vh' }}>
+                      <FoldedRail people={filtered.map(e => ({ email: e.id, name: fullName(e), line: e.jobTitle || e.externalCompany || '', e }))}
+                        email={selectedId} onPick={p => { setOpenTab('overview'); setSelectedId(p.email); }} onExpand={() => setListFolded(false)}
+                        avatar={(p, size) => <Avatar e={p.e} size={size} card={false} />} />
+                    </div>
+                  ) : (<>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 10px 10px 14px', borderBottom: '1px solid var(--line)' }}>
+                    {searchBox}
+                    <button type="button" className="ts-rail-toggle" onClick={() => { setListFolded(true); setSearch(''); }}
+                      aria-label="Show Pictures Only" title="Show Pictures Only - more room for the record">
+                      <PanelLeftClose size={16} aria-hidden="true" />
+                    </button>
+                  </div>
                   <div style={{ flex: 1, overflowY: 'auto', maxHeight: '64vh' }}>
+                    {!filtered.length && <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>No matches.</div>}
                     {paged.map(e => {
                       const sm = statusMetaOf(e);
                       const active = selectedId === e.id;
@@ -4533,6 +4570,7 @@ export default function HR({ activeSub, onSubChange }) {
                       <button className="secondary-btn" style={{ padding: '3px 9px', fontSize: 12 }} disabled={curPage >= totalPages} onClick={() => setPage(curPage + 1)}>Next</button>
                     </div>
                   )}
+                  </>)}
                 </div>
                 <div style={{ padding: '16px 18px', minWidth: 0 }}>
                   {selected ? (

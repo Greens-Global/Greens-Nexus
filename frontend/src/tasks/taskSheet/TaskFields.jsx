@@ -21,7 +21,6 @@ import { Ban, Check, CheckCircle2, ChevronDown, ChevronRight, Link2, UserPlus, X
 import { useTasks } from '../TasksContext';
 import { NX, FONT, PRIORITY_META, PRIORITY_ORDER } from '../theme';
 import { Avatar, DateField, useIsMobile } from '../components';
-import PersonActions from '../../components/PersonActions';
 import LocalTimeHint from '../../components/LocalTimeHint';
 import AwayHint from '../../components/AwayHint';
 import { PriorityMark } from '../../components/StatusLabel';
@@ -65,8 +64,12 @@ function Prop({ label, history, historyLabel, tall = false, children }) {
 
 // People as plain lines - a face and a name each - opening the one people
 // menu (the Collaborators menu, which Assignee now shares: Neil, Oct 14 2026,
-// "Collaborators looks like Assignee").
-function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null, onAdded = null }) {
+// "Collaborators looks like Assignee"). Each line ends in an x that takes that
+// person off in one press (Neil, 12/23/2026: "we aren't able to quickly remove
+// an assignee or a collaborator with an x"); the sheet's own Undo puts them back.
+// `canRemove` false = view only. No Message or Call here (Neil, 12/23/2026:
+// "we don't need the call and message option"); Discuss in Teams is the header's.
+function PeopleCell({ list, nameOf, people, empty, label, onChange, canRemove = false, onAdded = null }) {
   const isMobile = useIsMobile();
   return (
     <Pop width={260} style={{ flex: 1, minWidth: 0 }} trigger={(t) => (
@@ -83,7 +86,11 @@ function PeopleCell({ list, nameOf, people, empty, label, onChange, extra = null
               <span className="nx-cell-ic"><Avatar email={em} name={nameOf(em)} size={20} card={false} /></span>
               <span className="nx-cell-tx">{nameOf(em) || em}</span>
             </button>
-            {extra && extra(em)}
+            {canRemove && (
+              <button type="button" className="nx-cell-x" onClick={() => onChange(list.filter((e) => e !== em))} title={`Remove ${nameOf(em) || em}`} aria-label={`Remove ${nameOf(em) || em}`}>
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -129,11 +136,6 @@ export default function TaskFields({
 
   const row = { labelWidth: LABEL_W };
   const assignees = taskAssignees(task);
-  const actionRows = assignees.map((e) => {
-    const p = people?.find((x) => (x.email || '').toLowerCase() === (e || '').toLowerCase());
-    return { e, show: !!p && !p.external && !!e && e.toLowerCase() !== (myEmail || '').toLowerCase() };
-  }).filter((r) => r.show);
-
   return (
     <aside className="tsk-det" aria-label="Task Details" data-testid="task-fields">
       <div className="tsk-props"><FieldsLock readOnly={readOnly}>
@@ -143,8 +145,7 @@ export default function TaskFields({
             one size and weight. No boxes, no pills; a value lights on hover. */}
         <Prop label="Assignee" history="assigneeIds" historyLabel="Assignees" tall={assignees.length > 1}>
           <PeopleCell list={assignees} nameOf={nameOf} people={people} empty="Unassigned" label="Assignee" onAdded={noteRecentPerson}
-            onChange={(list) => patch({ assigneeIds: list })}
-            extra={(e) => actionRows.some((r) => r.e === e) ? <span className="nx-cell-act"><PersonActions email={e} name={nameOf(e)} myEmail={myEmail} size="sm" /></span> : null} />
+            onChange={(list) => patch({ assigneeIds: list })} canRemove={!readOnly} />
           <LocalTimeHint emails={assignees} me={myEmail} />
           <AwayHint emails={assignees} due={task.completed ? '' : task.dueOn} me={myEmail} />
           <TakeCubbyTask task={task} me={myEmail} patch={patch} />
@@ -179,7 +180,7 @@ export default function TaskFields({
 
         <Prop label="Collaborators" tall={followers.length > 1}>
           <PeopleCell list={followers} nameOf={nameOf} people={people} empty="Add People" label="Collaborators"
-            onChange={(next) => setFollowers(next)} />
+            onChange={(next) => setFollowers(next)} canRemove={!readOnly} />
         </Prop>
         {askBar('followers', true)}
 

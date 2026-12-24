@@ -23,6 +23,7 @@ import { formatDate, formatPacificDateTime } from '../lib/datetime';
 import PageTrail from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS } from '../ui/HoldButton';
+import { isBypassing, confirmDiscard, hasDirtyDialog } from '../lib/dialogGuard';
 
 // ── Testing module - interactive QA runs over the audit test cases, bug
 // reports with recorded steps + AI conversion, assignments with due dates.
@@ -141,7 +142,13 @@ function ResultPill({ result }) {
 function Modal({ title, wide, onClose, children, isDirty = false, onSave }) {
   const [confirming, setConfirming] = useState(false);
   const [saving, setSaving] = useState(false);
-  const requestClose = () => { if (isDirty) setConfirming(true); else onClose(); };
+  // Work the caller did not declare but the fields hold asks too (lib/dialogGuard.js).
+  const requestClose = () => {
+    if (isBypassing()) { onClose(); return; }
+    if (isDirty) { setConfirming(true); return; }
+    if (hasDirtyDialog()) { confirmDiscard().then((ok) => { if (ok) onClose(); }); return; }
+    onClose();
+  };
   useEffect(() => { const h = e => e.key === 'Escape' && requestClose(); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose, isDirty]);
   const saveAndClose = async () => {
     if (!onSave) { setConfirming(false); onClose(); return; }
@@ -154,16 +161,16 @@ function Modal({ title, wide, onClose, children, isDirty = false, onSave }) {
       <div className="nx-popup" style={{ background: 'var(--card)', borderRadius: 16, ...(wide ? { width: '80vw' } : null), display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>{title}</h3>
-          <button onClick={requestClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
+          <button onClick={requestClose} data-nx-asks="" aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ overflowY: 'auto', flex: 1, minHeight: 0, padding: '18px 22px', display: 'flex', flexDirection: 'column' }}>{children}</div>
       </div>
       {confirming && (
         <div onClick={e => e.stopPropagation()} style={{ position: 'fixed', inset: 0, zIndex: 1350, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.3)' }}>
-          <div className="nx-popup" style={{ background: 'var(--card)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20, display: 'flex', flexDirection: 'column' }}>
-            <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>Save your changes?</div>
+          <div className="nx-popup nx-center" style={{ width: '100%', maxWidth: 440, background: 'var(--card)', borderRadius: 14, boxShadow: 'var(--shadow-lg)', padding: 20, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ fontSize: 15, fontWeight: 700, marginBottom: 6 }}>{onSave ? 'Save your changes?' : 'Discard Unsaved Changes?'}</div>
             <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5, marginBottom: 18 }}>
-              You have unsaved changes. Closing now will discard them.
+              You have unsaved changes. If you close now, they will be lost.
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
               <button className="secondary-btn" onClick={() => setConfirming(false)}>Keep Editing</button>

@@ -26,6 +26,15 @@ request post (feature_requests.py): one inline attempt after the webhook
 answers, then teams_post's sweep retries, and a failure keeps its reason in
 send_error - never dropped silently. The ticket_id is also the dedupe key: a
 webhook GitHub redelivers is posted once.
+
+EVERY PROJECT (Neil, 12/23/2026: "all merges both dev and prod for the entire
+project ... and for the greens storage website project ... make it clear in
+the message if it is dev or prod"): `PROJECTS` lists each repository whose
+webhook points here, its name and what a merge into dev or main does. The
+first line of every post names the project and says DEV or PRODUCTION. Greens
+Nexus keeps its old dedupe key; another project's key carries its repository
+name, since PR numbers repeat across repositories. A repository not listed is
+ignored.
 """
 import html as html_lib
 import json
@@ -40,13 +49,30 @@ CHANNEL = ("IT", "-Announcements")          # Team, channel - as Teams shows the
 CHAT_ID_KEY = "merge_chat_id"
 SUMMARY_CHARS = 400
 
-# What the merge means for people testing, per branch.
-_EFFECT = {
-    "dev": ("Dev", "The dev site updates in about a minute and the dev API restarts for about 4 minutes - "
-                   "if you are testing on dev, expect a short interruption."),
-    "main": ("Production", "nexus.greensglobal.com updates in about a minute and the production API in a few "
-                          "minutes."),
+BRANCH_WORD = {"dev": "DEV", "main": "PRODUCTION"}
+
+NEXUS = "greens-global/greens-nexus"
+
+# Each repository whose merges are announced: (name, what a merge into each branch does).
+PROJECTS = {
+    NEXUS: ("Greens Nexus", {
+        "dev": "The dev site updates in about a minute and the dev API restarts for about 4 minutes - "
+               "if you are testing on dev, expect a short interruption.",
+        "main": "nexus.greensglobal.com updates in about a minute and the production API in a few minutes.",
+    }),
+    "greens-global/greens-storage": ("Greens Storage Website", {
+        "dev": "dev.greens-storage.pages.dev updates in a few minutes.",
+        "main": "The production branch: dev.greensstorage.com updates in a few minutes (it shows production "
+                "until the production site is set up).",
+    }),
 }
+
+
+def project_of(full_name) -> str:
+    """The PROJECTS key for a webhook's repository.full_name, '' when it is not
+    one we announce. A payload with no repository is Greens Nexus (its own hook)."""
+    key = str(full_name or NEXUS).strip().lower()
+    return key if key in PROJECTS else ""
 
 
 def posters(first: str = "") -> list:
@@ -79,8 +105,10 @@ def find_channel(token: str, team: str, channel: str) -> str:
     return ""
 
 
-def key_for(branch: str, number) -> str:
-    return f"github-pr:{branch}:{number}"
+def key_for(branch: str, number, repo: str = NEXUS) -> str:
+    if repo == NEXUS:
+        return f"github-pr:{branch}:{number}"
+    return f"github-pr:{repo.split('/')[-1]}:{branch}:{number}"
 
 
 # ── The message ────────────────────────────────────────────────────────────
@@ -117,9 +145,10 @@ def merger(pr: dict) -> tuple:
     return login, GITHUB_PEOPLE.get(login.lower(), ("", ""))
 
 
-def chat_html(pr: dict, branch: str) -> str:
+def chat_html(pr: dict, branch: str, repo: str = NEXUS) -> str:
     e = html_lib.escape
-    label, effect = _EFFECT.get(branch, (branch, ""))
+    project, effects = PROJECTS.get(repo, PROJECTS[NEXUS])
+    label, effect = BRANCH_WORD.get(branch, branch), effects.get(branch, "")
     number = pr.get("number", "?")
     title = pr.get("title") or "(untitled)"
     url = pr.get("html_url") or ""
@@ -128,26 +157,26 @@ def chat_html(pr: dict, branch: str) -> str:
     head = ((pr.get("head") or {}).get("ref") or "")
     pr_ref = f"<a href=\"{e(url)}\">PR #{e(str(number))}</a>" if url else f"PR #{e(str(number))}"
     about = summary(pr.get("body") or "")
-    return (f"<p><strong>Merged to {e(label)}</strong> · {pr_ref} · {e(title)}</p>"
+    return (f"<p><strong>{e(project)}: Merged to {e(label)}</strong> · {pr_ref} · {e(title)}</p>"
             + (f"<p>{e(about)}</p>" if about else "")
             + f"<p>Merged by {e(who)}" + (f" from {e(head)}" if head else "") + f". {e(effect)}</p>")
 
 
 # ── Queue and deliver ──────────────────────────────────────────────────────
 
-def queue(db, pr: dict, branch: str):
-    """Queue (not send) the merge notice for a PR merged into `branch`.
-    Commits. Returns the row, or None for a repeat delivery."""
+def queue(db, pr: dict, branch: str, repo: str = NEXUS):
+    """Queue (not send) the merge notice for a PR of `repo` merged into
+    `branch`. Commits. Returns the row, or None for a repeat delivery."""
     number = pr.get("number")
-    if number is None:
+    if number is None or repo not in PROJECTS:
         return None
     M = models.TicketTeamsMessage
-    key = key_for(branch, number)
+    key = key_for(branch, number, repo)
     if db.query(M.id).filter(M.ticket_id == key, M.kind == KIND).first() is not None:
         return None
     who = posters(merger(pr)[1][1])[0]
     row = M(id=gen_id(), ticket_id=key, agent_email=who, requester_email=who,
-            html=chat_html(pr, branch), created_at=now_iso(), kind=KIND)
+            html=chat_html(pr, branch, repo), created_at=now_iso(), kind=KIND)
     db.add(row)
     db.commit()
     return row

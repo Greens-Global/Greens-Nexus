@@ -28,7 +28,7 @@ export default function TemplatePicker({ onPick, onPickBoard, onClose, busy = fa
     return () => { alive = false; };
   }, [wantMine]);
   return (
-    <Modal title="New Board" onClose={onClose} placement="center" width="520px" minHeight="0">
+    <Modal title="New Board" onClose={onClose} placement="center" width="760px" minHeight="0">
       {mine.length > 0 && (<>
         <div className="nt-tpl-kicker">Your Templates</div>
         <div className="nt-tpl-grid" role="group" aria-label="Your Templates" style={{ marginBottom: 16 }}>

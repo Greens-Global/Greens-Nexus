@@ -21,6 +21,9 @@ _MOVED = "new record numbers"
 _NO_RETRY_IT = "Pushing again won't help. Send it to IT."
 _BANK_CHECK = ("In Cash Management > Bank transactions, find the amount. If it says Matched or Cleared, "
                "press Checked In Intacct.")
+# Since 12/24/2026 the push names the source entity (ama_review.inter_entity).
+_AGAIN = ("Push again: Nexus now asks Intacct to add the lines that balance each entity. "
+          "If it's still refused, book it in Intacct as an inter-entity entry,")
 _NAMES = {field: label for field, label in ama_review.LINE_FIELDS.values()}
 
 
@@ -58,9 +61,9 @@ def _cross_entity(text: str, row: dict, other: str) -> tuple[str, str]:
     if a and b and a != b:
         side = f"the other side ({other})" if other else "the other side of the entry"
         what = f"This moves {_money(row.get('amount'))} from entity {a} to {b}, but {side} stays in {a}."
-        return what, (f"Book it in Intacct as an inter-entity entry, or change the location back to {was} and push again.")
+        return what, f"{_AGAIN} or change the location back to {was}."
     return ("This change leaves the entry out of balance between two entities, and Intacct refuses that.",
-            "Book it in Intacct as an inter-entity entry, or change the location back and push again.")
+            f"{_AGAIN} or change the location back.")
 
 
 def _own_words(text: str) -> str:
@@ -97,11 +100,11 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
     if _CROSS.search(text):
         return _cross_entity(text, row, other)
     if "no credit card transaction line matches" in low:
-        return ("Nexus can't find the card transaction line behind this entry (same account and amount).",
-                "Make this change in Intacct. Pushing again won't help.")
+        return ("Nexus can't find one card charge with this account and amount: the line may be several charges together.",
+                "Refresh Ask My Accountant. If each charge now has its own row, push those; if not, make this change in Intacct.")
     if "credit card lines match this summary line" in low:
         return ("More than one card transaction line has this account and amount, so Nexus can't tell which one to change.",
-                "Make this change in Intacct. Pushing again won't help.")
+                "Refresh Ask My Accountant. If each charge now has its own row, push those; if not, make this change in Intacct.")
     if "changed in intacct since the preview" in low:
         return "The entry changed in Intacct after it was previewed. Nothing was sent.", "Push again."
     if not low.startswith("intacct:"):
@@ -115,9 +118,14 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
         return ("Intacct refused the exchange rate Nexus sent.",
                 "Push again; this was fixed on 12/22/2026. If it comes back, send it to IT.")
     if "partially editable" in low:
-        f = re.search(r"Field (.+?)(?: key)? on line", text)
-        return (f"Part of this card transaction is locked in Intacct, so {f.group(1) if f else 'a field'} can't be changed.",
-                "Pushing again won't help. Open the card transaction in Intacct to see what is locking it, and make the change there.")
+        # Not a lock (Charmi, 12/24/2026, IA-1056361: "could not find any card
+        # transactions are locked"): Intacct names a field it will not take and
+        # does not say why, so neither do we.
+        f = re.search(r"Field (.+?)(?: key)? on line (\d+)", text)
+        name = f.group(1) if f else "one of the fields"
+        return (f"Intacct allows only some fields of this transaction to be edited, and refused {name}{f' on line {f.group(2)}' if f else ''}. Nothing was changed.",
+                f"If you picked a new {f.group(1) if f else 'value for it'}, put the old one back and push again. If not, open the transaction in Intacct "
+                "and check whether it was reconciled or paid, which can limit editing without showing as locked.")
     if "do not have permission" in low or "cannot be performed on objects" in low:
         return "Nexus's Intacct login isn't allowed to change this kind of entry.", _NO_RETRY_IT
     return _own_words(text), "Nothing was changed. Try once more, then send IT the details."

@@ -296,9 +296,61 @@ def card_txn_problems(t: dict, closed_through: str) -> list[str]:
     return out
 
 
+# ── One charge of a combined line (Charmi, 12/23/2026) ──────────────────────
+# "If there are multiple entries in Credit card transaction, all of them need
+# to show up in AMA. We cannot do half in Intacct and few in Nexus." The list
+# shows each charge as a row of its own (ama_card_memos.split), named by
+# Intacct's own number for the card line; a push reads THAT card transaction
+# and changes THAT line - nothing is matched by amount.
+CHARGE, DETAIL = "cc:", "gd:"
+DETAIL_WHY = ("This is one part of an entry Intacct made from a bill, check or deposit. Nexus shows it but cannot change it - "
+              "make this change in Intacct on the bill, check or deposit itself.")
+
+
+def charge_no(line_id: str) -> str:
+    """Intacct's number of the card line a row stands on, '' for any other row."""
+    s = str(line_id or "")
+    return s[len(CHARGE):] if s.startswith(CHARGE) and s[len(CHARGE):].isdigit() else ""
+
+
+def is_detail(line_id: str) -> bool:
+    return str(line_id or "").startswith(DETAIL)
+
+
+def charge_now(line_id: str, account: str, amount, entity: str, department: str, picks: Optional[dict]) -> dict:
+    """A pushed charge as its push left it, shaped as a ledger line - for Undo
+    and Edit, which push reads and checks again on the card transaction."""
+    picks, amount = picks or {}, _r2(amount)
+    return {"id": line_id, "gl_code": account, "debit": max(amount, 0.0), "credit": max(-amount, 0.0),
+            "location": (picks.get("location") or {}).get("id") or entity, "department": (picks.get("department") or {}).get("id") or department}
+
+
+def charge_batch(txn: dict, rv: dict) -> dict:
+    """The card transaction a charge is on, read as an entry of its own: its
+    lines are the card lines, so the checks, the preview and the read-back are
+    the ones every card push goes through."""
+    mine = CHARGE + charge_no(rv["lineId"])
+    lines = []
+    for c in txn.get("lines") or []:
+        w, ref = c["write"], CHARGE + str(c.get("recordNo") or "")
+        raw = _r2(w.get("PAYMENTAMOUNT"))
+        # The list's side of the line it stands on (a refund may read either way).
+        side = _r2(rv["amount"]) if ref == mine else raw
+        lines.append({"recordNo": ref, "lineNo": c.get("lineNo") or "", "accountNo": w.get("GLACCOUNTNO") or "", "accountTitle": "",
+                      "trType": -1 if side < 0 else 1, "amount": abs(raw), "location": w.get("LOCATIONID") or "", "department": w.get("DEPARTMENTID") or "",
+                      "memo": w.get("DESCRIPTION") or "", "vendorId": w.get("VENDORID") or "", "customerId": w.get("CUSTOMERID") or "",
+                      "carry": {k: w[v] for k, v in _CARD_FIELD.items() if w.get(v)}, "uncarried": []})
+    return {"recordNo": f"card-{txn['recordNo']}", "batchNo": rv.get("entryNo") or "", "journal": "", "date": txn.get("date") or rv.get("date") or "",
+            "title": txn.get("description") or "", "state": txn.get("state") or "", "module": "11.CM", "source": "intacct",
+            "lines": lines, "card": [txn], "charge": True}
+
+
 def _card_hits(batch: dict, idx: int) -> list[tuple[int, int]]:
     """Every card line that could be behind summary line `idx`: the one match
-    rule, for a push and for the words the list shows."""
+    rule, for a push and for the words the list shows. A charge's own row IS
+    its card line."""
+    if batch.get("charge"):
+        return [(0, idx)]
     ln = batch["lines"][idx]
     loc, dept = str(ln.get("location") or "").strip(), str(ln.get("department") or "").strip()
     hits = []
@@ -583,15 +635,43 @@ def changes_of(batch: dict, targets: list[tuple[int, dict]]) -> list[dict]:
     return out
 
 
-def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, changed: Optional[dict] = None) -> list[str]:
+def _sent_lines(update: dict, got: list[dict]) -> Optional[list[dict]]:
+    """The lines read back that are the ones sent, in the order sent - by
+    record number, else by account, side, amount and location. What is left
+    over is what Intacct added. None when a sent line is not there."""
+    ids, left, out = update.get("lineRecords") or [], list(got), []
+    for n, s in enumerate(update.get("lines") or []):
+        hit = next((g for g in left if n < len(ids) and str(g.get("recordNo")) == ids[n]), None)
+        if hit is None:
+            hit = next((g for g in left if g.get("accountNo") == s.get("ACCOUNTNO") and str(g.get("trType")) == str(s.get("TR_TYPE"))
+                        and abs(_r2(g.get("amount")) - _r2(s.get("TRX_AMOUNT"))) < 0.005
+                        and line_value(g, "LOCATION") == str(s.get("LOCATION") or "").strip()), None)
+        if hit is None:
+            return None
+        left.remove(hit)
+        out.append(hit)
+    return out
+
+
+def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, changed: Optional[dict] = None,
+                 parents: Optional[dict] = None) -> list[str]:
     """What does not match when the entry is read again after the update
     ([] = Intacct holds exactly what was sent). The memo is checked on the
     lines whose memo was changed (`memo_lines`), and every other field that
-    was changed on its line (`changed`, changed_fields_of)."""
+    was changed on its line (`changed`, changed_fields_of). An update sent
+    with a source entity may come back with the inter-entity lines Intacct
+    added, and every entity must then balance."""
     sent, got = update.get("lines") or [], after.get("lines") or []
-    if len(sent) != len(got):
-        return [f"Intacct shows {len(got)} lines on the entry, {len(sent)} were sent."]
     out = []
+    if update.get("sourceEntity"):
+        nets, unknown = _nets([(line_value(g, "LOCATION"), signed(g)) for g in got], parents or {})
+        off = _off_words(nets)
+        if off or unknown:
+            out.append("The inter-entity lines Intacct adds could not be confirmed: "
+                       + (off or f"the entity of location {', '.join(unknown)} is not known") + ".")
+        got = _sent_lines(update, got) or got
+    if len(sent) != len(got):
+        return [f"Intacct shows {len(got)} lines on the entry, {len(sent)} were sent.", *out]
     for n, (s, g) in enumerate(zip(sent, got), start=1):
         if (g.get("accountNo") or "") != (s.get("ACCOUNTNO") or ""):
             out.append(f"Line {n}: account {g.get('accountNo')} in Intacct, {s.get('ACCOUNTNO')} sent.")
@@ -617,8 +697,8 @@ def records_moved(before: dict, after: dict) -> list[str]:
     if str(before.get("transactionSource") or "").upper() != "BANK":
         return []
     was = sorted(str(ln.get("recordNo") or "") for ln in before.get("lines") or [])
-    now = sorted(str(ln.get("recordNo") or "") for ln in after.get("lines") or [])
-    if was == now:
+    now = {str(ln.get("recordNo") or "") for ln in after.get("lines") or []}
+    if all(rec in now for rec in was):     # an inter-entity entry gains lines (verify_after checks the count)
         return []
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
@@ -629,13 +709,16 @@ def records_moved(before: dict, after: dict) -> list[str]:
 # entities." The entry was 1,200.00 debit in 30000 and 1,200.00 credit in
 # 30001 (a location of entity 30000 - one entity, balanced); the reclass
 # moved the credit line to location 32001 (entity 32000), so 30000 and 32000
-# were each 1,200.00 out. Nexus now works the entities out before anything
-# is sent: a change of location that leaves any entity out of balance stops
-# at Preview, and a location whose entity cannot be told stops too. Nexus
-# never adds a source entity of its own - that is an inter-entity entry, a
-# person's call in Intacct.
-CROSS_ENTITY = ("This change would leave the entry out of balance within each entity, and Intacct refuses that. "
-                "Keep the line in entity {keep}, or change a line in the other entity to match. Nothing was sent.")
+# were each 1,200.00 out. Nexus works the entities out before anything is
+# sent. Charmi, 12/24/2026 ("they should be also be able to be pushed"): such
+# a change goes as an inter-entity entry - the update names the entity the
+# entry was in as its source entity (GLBATCH BASELOCATION_NO, what Intacct's
+# refusal asks for) and Intacct adds the due-to / due-from lines from its own
+# inter-entity setup. Nexus never makes those lines. Only an entry that was
+# wholly in ONE entity goes this way: one already across entities may carry
+# Intacct's own inter-entity lines, which a second push would double up.
+MIXED_ENTITY = ("This change moves money between entities, and Nexus cannot tell one entity the entry was in before it, so it cannot ask "
+                "Intacct for the lines that balance each entity ({off}). Make this change in Intacct. Nothing was sent.")
 
 
 def entity_of(code: str, parents: dict) -> str:
@@ -661,16 +744,22 @@ def _nets(lines: list[tuple[str, float]], parents: dict) -> tuple[dict, list[str
     return nets, unknown
 
 
-def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[str]:
-    """Why an update must not be sent because of its entities ([] = fine).
-    Asked only when the update moves a line to another location: an entry
-    sent back with every location as read is the entry Intacct already took."""
+def _off_words(nets: dict) -> str:
+    """'entity 12000 is 5.00 out, entity 57000 is 5.00 out' ('' = all balance)."""
+    return ", ".join(f"entity {e} is {abs(v):,.2f} out" for e, v in sorted(nets.items()) if abs(v) >= 0.005)
+
+
+def inter_entity(batch: dict, update: dict, parents: dict) -> tuple[str, list[str]]:
+    """(the source entity the update must name, why it must not be sent).
+    ("", []) = every entity balances and it goes as it is. Asked only when the
+    update moves a line to another location: an entry sent back with every
+    location as read is the entry Intacct already took."""
     before = batch.get("lines") or []
     after = update.get("lines") or []
     if len(before) != len(after):
-        return []          # amounts_unchanged refuses this already
+        return "", []          # amounts_unchanged refuses this already
     if all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
-        return []
+        return "", []
     rows = []
     for a in after:
         try:
@@ -684,14 +773,14 @@ def entity_balance_problems(batch: dict, update: dict, parents: dict) -> list[st
         # not place held good changes. Intacct checks every entity balances
         # itself and refuses the whole entry, changing nothing, when one does
         # not (entry 94919) - so Nexus leaves that one to Intacct.
-        return []
-    off = {e: v for e, v in nets.items() if abs(v) >= 0.005}
+        return "", []
+    off = _off_words(nets)
     if not off:
-        return []
-    was, _ = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
-    keep = ", ".join(sorted(e for e in was if e)) or "it was in"
-    words = ", ".join(f"entity {e} would be {abs(v):,.2f} out" for e, v in sorted(off.items()))
-    return [CROSS_ENTITY.format(keep=keep) + f" ({words[0].upper() + words[1:]}.)"]
+        return "", []
+    was, lost = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
+    if len(was) != 1 or lost:
+        return "", [MIXED_ENTITY.format(off=off)]
+    return next(iter(was)), []
 
 
 def moves_location(batch: dict, targets: list[tuple[int, dict]]) -> bool:
@@ -754,6 +843,40 @@ def review_names(r: models.AccountingAmaLineReview) -> list:
 
 def log(r: models.AccountingAmaLineReview, by: str, event: str, at: Optional[str] = None) -> None:
     r.history = [*(r.history or []), {"at": at or _now(), "by": by, "event": event[:500]}]
+
+
+# Urmi, 12/24/2026 ("it should say who posted rather than only Nexus"): Intacct
+# stamps Modified By with the login a push signs in with, so it always reads
+# nexus. A journal entry's History comment names the person; a card transaction
+# update takes no comment. So the entry, opened in Nexus, says who - read from
+# the lines' own history, whose push events start with one of these.
+EDITED_EVENT = "Edited the original entry in Intacct"
+TOOK_EVENT = "Intacct took the update"
+_IA_NO = re.compile(r"^IA-\d+$")
+
+
+def changed_by(db: Session, entry_id: str, entry_no: str = "") -> list[dict]:
+    """[{by, at}]: who changed this entry in Intacct from Nexus, each person
+    once with their latest push, newest first. An entry the sync stored again
+    has a new id, so its Intacct number (IA-<n>) finds it too."""
+    R = models.AccountingAmaLineReview
+    same = R.entry_id == entry_id
+    if _IA_NO.match(str(entry_no or "")):
+        same = same | (R.entry_no == entry_no)
+    last: dict = {}
+    for (history,) in db.query(R.history).filter(same).all():
+        for h in history or []:
+            if isinstance(h, dict) and h.get("by") and str(h.get("event") or "").startswith((EDITED_EVENT, TOOK_EVENT)):
+                who = str(h["by"]).lower()
+                last[who] = max(last.get(who, ""), str(h.get("at") or ""))
+    # The journal entry editor (Neil, 12/23/2026) keeps its own changes.
+    V = models.AccountingEntryVersion
+    same = V.entry_id == entry_id
+    if _IA_NO.match(str(entry_no or "")):
+        same = same | (V.entry_no == entry_no)
+    for by, at in db.query(V.by, V.at).filter(same, V.outcome.in_(("posted", "check"))).all():
+        last[by] = max(last.get(by, ""), at or "")
+    return [{"by": who, "at": at} for who, at in sorted(last.items(), key=lambda x: x[1], reverse=True)]
 
 
 # ── Bookkeepers ──────────────────────────────────────────────────────────────

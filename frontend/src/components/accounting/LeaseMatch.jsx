@@ -58,7 +58,7 @@ export default function LeaseMatch({ fits, places, onClose, onTied }) {
         <div className="modal-footer" style={{ justifyContent: 'space-between' }}>
           <span style={quiet}>{done?.tied?.length ? `${done.tied.length} ${done.tied.length === 1 ? 'lease' : 'leases'} tied.` : ''}</span>
           <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-            <button type="button" className="secondary-btn" onClick={onClose}>{done?.tied?.length ? 'Done' : 'Cancel'}</button>
+            <button data-nx-keeps="" type="button" className="secondary-btn" onClick={onClose}>{done?.tied?.length ? 'Done' : 'Cancel'}</button>
             <LoadingButton onClick={send} disabled={!picked.length} busyLabel="Tying…" doneLabel="Tied">
               {picked.length ? `Tie ${picked.length} ${picked.length === 1 ? 'Lease' : 'Leases'}` : 'Tie Leases'}
             </LoadingButton>

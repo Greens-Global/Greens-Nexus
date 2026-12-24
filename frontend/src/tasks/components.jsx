@@ -1,7 +1,7 @@
 // Task Module - shared UI atoms (inline-styled to match the export's light theme).
 import { useEffect, useLayoutEffect, useState, useRef, useId, useContext } from 'react';
 import { LayerLift } from '../lib/layerLift';
-import { isBypassing, confirmDiscard } from '../lib/dialogGuard';
+import { isBypassing, confirmDiscard, dialogIsDirty, noteEdit } from '../lib/dialogGuard';
 import { useExit, MOTION } from '../lib/motion';
 import { useSheetStack, useSheetEntering, SHEET_SHADOW, SHEET_EDGE } from '../lib/sheetStack';
 import { createPortal } from 'react-dom';
@@ -181,6 +181,10 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 // `confirmText` / `saveText` (11/14/2026): a sheet whose unsaved work cannot
 // be saved from the close question (an offer half answered) passes
 // saveText={null} so the question offers Keep Editing and Discard only.
+// `noguard` (12/22/2026): a sheet of filters or of choices that apply as they
+// are made has nothing to lose, so closing it never asks (lib/dialogGuard.js).
+// `asks`: onClose asks about unsaved work itself, in its own words (the ticket
+// sheet keeps a reply as a draft), so nothing here asks first.
 // The standard width of a RECORD sheet - a task, a ticket (Neil, 12/11/2026:
 // "standardize it so it feels professional and familiar"): 72% of the window,
 // never under 960px or over 1320px, never wider than the window less 40px.
@@ -190,7 +194,7 @@ export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, M
 
 export { LayerLift };
 
-export function Modal({ title, onClose, children, footer, width = '72vw', minHeight = '60vh', isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes' }) {
+export function Modal({ title, onClose, children, footer, width = '72vw', minHeight = null, isDirty = false, onSave, placement = 'sheet', zIndex: zBase = 4000, backToClose = true, header = null, bodyStyle = null, footerStyle = null, confirmText = '', saveText = 'Save Changes', noguard = false, asks = false }) {
   // Phones get a full-screen sheet, the shape the task drawer already uses
   // there. A centered card sized in `vh` does not survive mobile Safari: `vh`
   // is the LARGE viewport (browser chrome hidden), so 7vh of padding plus an
@@ -226,7 +230,14 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
   // the exit first; a caller that closes from its own Save button is instant.
   // A sheet slides out over --dur-md (220ms); a centered card pops out in 150.
   const [closing, exit] = useExit(onClose, sheet ? MOTION.md : MOTION.exit);
-  const requestClose = () => { if (isDirty && !isBypassing()) setConfirmClose(true); else exit(); };
+  // Work the screen did not declare (`isDirty`) but the fields hold is asked
+  // about too - the app-wide guard keeps it (lib/dialogEdits.js).
+  const requestClose = () => {
+    if (asks || isBypassing()) { exit(); return; }
+    if (isDirty) { setConfirmClose(true); return; }
+    if (dialogIsDirty(overlayRef.current)) { confirmDiscard().then((ok) => { if (ok) exit(); }); return; }
+    exit();
+  };
   // With "Save your changes?" up, Escape is Keep Editing (the phone's Back
   // already was); it used to ask the same question again.
   useEscapeLayer(() => { if (confirmClose) setConfirmClose(false); else requestClose(); });
@@ -256,12 +267,7 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
   // (release smoke, 11/02/2026).
   useBackToClose(followViewport && backToClose, () => {
     if (confirmClose) { setConfirmClose(false); return; }
-    if (isDirty && !isBypassing()) { setConfirmClose(true); return; }
-    if (overlayRef.current?.hasAttribute('data-nx-dirty')) {
-      confirmDiscard().then((ok) => { if (ok) exit(); });
-      return;
-    }
-    exit();
+    requestClose();
   });
   // AFTER useBackToClose on purpose: its history entry must be pushed while
   // the page is still at its real scroll offset. Pushed under the lock, the
@@ -269,20 +275,23 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
   // is popped, undoing the lock's own restore (Support's table jumped to
   // the top on close).
   useScrollLock(isMobile);
+  // Offered only when the screen gave a way to save: until 12/22/2026 the button
+  // showed without one, and "Save Changes" closed the popup and lost the work.
   const saveAndClose = async () => {
-    if (!onSave) { setConfirmClose(false); exit(); return; }
     setSaving(true);
     try { await onSave(); } finally { setSaving(false); setConfirmClose(false); }
   };
   return createPortal(
     <div ref={overlayRef} className={`nx-tasks-portal nx-overlay${closing ? ' is-closing' : ''}`}
+      data-nx-noguard={noguard ? '' : undefined}
+      data-nx-dirty={isDirty ? '1' : undefined} data-nx-asks={asks ? 'all' : isDirty ? '' : undefined}
       onMouseDown={(e) => { pressInside.current = e.target !== e.currentTarget; }}
       onClick={(e) => { if (e.target === e.currentTarget && (!pressInside.current || isBypassing())) requestClose(); }} style={{
       position: 'fixed', background: 'rgba(17,24,39,0.45)', zIndex,
       ...(vv ? { left: 0, right: 0, top: vv.top, height: vv.height } : { inset: 0 }),
       // A sheet sits against the right edge and runs the full height; a
-      // centered card keeps the old top-aligned padding.
-      display: 'flex', alignItems: sheet ? 'stretch' : 'flex-start', justifyContent: sheet ? 'flex-end' : 'center',
+      // centered card sits in the middle, like every other question (12/23/2026).
+      display: 'flex', alignItems: sheet ? 'stretch' : 'center', justifyContent: sheet ? 'flex-end' : 'center',
       // Following the visual viewport (a landscape phone, a tablet) the
       // vertical padding comes out of what is visible, not 7 large-viewport
       // vh: with the keyboard up a landscape phone shows ~120-150px, and 7vh
@@ -315,15 +324,16 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
           // stands (Neil, 12/11/2026) - under the 72vw floor a ticket ran past
           // its 1320px cap on a window wider than 2200px.
           ? { width: width === RECORD_SHEET_WIDTH ? width : `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', height: '100%', maxHeight: '100%', borderRadius: '16px 0 0 16px', border: 'none', borderLeft: SHEET_EDGE }
-          // Never under 72vw (CLAUDE.md popup rule), whatever width a caller passes.
-          // 100% of the overlay's padded box. On a desktop that is the same
-          // 86vh as before; pinned to the visual viewport it is what fits.
-          : { width: `max(72vw, ${typeof width === 'number' ? `${width}px` : width})`, minWidth: 'min(420px, 100%)', maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
+          // A centered card is a QUESTION: the width the caller asks for (480
+          // unless it says), as tall as its words - never the 72% floor (Neil,
+          // 12/23/2026: "this box is way too big"). maxHeight is 100% of the
+          // overlay's padded box: 86vh on a desktop, what fits when pinned.
+          : { width: `min(${width === '72vw' ? '480px' : typeof width === 'number' ? `${width}px` : width}, 100%)`, maxWidth: '100%', maxHeight: vv ? '100%' : '86vh', borderRadius: 16, ...(minHeight && minHeight !== 'auto' && minHeight !== '0' && minHeight !== 0 ? { minHeight: `min(${minHeight}, 100%)` } : null) }),
       }}>
         {header ? header(titleId, requestClose) : (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 20px', borderBottom: `1px solid ${NX.border2}`, flexShrink: 0 }}>
           <div id={titleId} style={{ fontSize: 15, fontWeight: 700, color: NX.ink }}>{title}</div>
-          <button onClick={requestClose} style={{ ...btn('ghost'), padding: 6, borderRadius: 8 }} aria-label="Close"><X size={18} /></button>
+          <button onClick={requestClose} data-nx-asks="" style={{ ...btn('ghost'), padding: 6, borderRadius: 8 }} aria-label="Close"><X size={18} /></button>
         </div>
         )}
         {/* flex:1 + minHeight:0 is what makes THIS the part that scrolls; without
@@ -343,18 +353,19 @@ export function Modal({ title, onClose, children, footer, width = '72vw', minHei
           position: 'fixed', inset: 0, zIndex: 4600, display: 'flex', alignItems: 'center', justifyContent: 'center',
           background: 'rgba(17,24,39,0.25)',
         }}>
-          <div className="nx-popup" style={{
+          <div className="nx-popup nx-center" style={{
+            width: '100%', maxWidth: 440,
             background: NX.surface, borderRadius: 14, padding: 20, display: 'flex', flexDirection: 'column',
             boxShadow: '0 24px 70px rgba(17,24,39,0.30)', border: `1px solid ${NX.border}`,
           }}>
-            <div style={{ fontSize: 15, fontWeight: 700, color: NX.ink, marginBottom: 6 }}>Save your changes?</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: NX.ink, marginBottom: 6 }}>{onSave && saveText ? 'Save your changes?' : 'Discard Unsaved Changes?'}</div>
             <div style={{ fontSize: 13, color: NX.dim, marginBottom: 18, lineHeight: 1.5 }}>
-              {confirmText || 'You have unsaved changes. Closing now will discard them.'}
+              {confirmText || 'You have unsaved changes. If you close now, they will be lost.'}
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', marginTop: 'auto' }}>
-              <button style={btn('ghost')} onClick={() => setConfirmClose(false)}>Keep Editing</button>
+              <button style={btn(onSave && saveText ? 'ghost' : 'primary')} onClick={() => setConfirmClose(false)}>Keep Editing</button>
               <button style={btn('ghost')} onClick={exit}>Discard</button>
-              {saveText && <button style={{ ...btn('primary'), opacity: saving ? 0.6 : 1, pointerEvents: saving ? 'none' : 'auto' }} onClick={saveAndClose}>
+              {onSave && saveText && <button style={{ ...btn('primary'), opacity: saving ? 0.6 : 1, pointerEvents: saving ? 'none' : 'auto' }} onClick={saveAndClose}>
                 {saving ? 'Saving…' : saveText}
               </button>}
             </div>
@@ -740,7 +751,9 @@ export function parseTypedDate(text) {
 // MM/DD/YYYY on Enter or when the box is left; the calendar icon still opens
 // the calendar. A date that cannot be read is never handed on: the box turns
 // red and says how to type it (Escape puts the saved date back).
-export function DateField({ value, onChange, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false, typeable = false }) {
+export function DateField({ value, onChange: onChangeRaw, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false, typeable = false }) {
+  // Not a form field, so the popup it sits in is told what was picked (lib/dialogEdits.js).
+  const onChange = (v) => { noteEdit(btnRef.current, value, v); onChangeRaw(v); };
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
@@ -1439,7 +1452,8 @@ const UNASSIGNED_ROW = { email: '', name: 'Unassigned' };
  *  `style` merges into the trigger, so a form can match its other boxes.
  *  `id` puts the form's <label htmlFor> on the trigger; `ariaLabel` names it
  *  (with the chosen person) where there is no such label. */
-export function PersonSelect({ value, onChange, people, placeholder = 'Unassigned', disabled = false, addButton = false, allowNone = true, noneLabel = 'Unassigned', style = null, ariaLabel, id, autoFocus = false }) {
+export function PersonSelect({ value, onChange: onChangeRaw, people, placeholder = 'Unassigned', disabled = false, addButton = false, allowNone = true, noneLabel = 'Unassigned', style = null, ariaLabel, id, autoFocus = false }) {
+  const onChange = (v) => { noteEdit(ref.current, value, v); onChangeRaw(v); };   // the popup it sits in is told
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   const touch = useTouchUi();
@@ -1549,7 +1563,8 @@ export function PersonSelect({ value, onChange, people, placeholder = 'Unassigne
 // whole roster at once - see teamPicks.jsx; `onSaveTeam` lets the current
 // selection be kept as a team. Both are for the Collaborators field; an
 // assignee list leaves them off.
-export function PersonMultiSelect({ value, onChange, people, placeholder = 'Select people', addTitle = 'Add people', frequent = null, teams = null, onSaveTeam = null }) {
+export function PersonMultiSelect({ value, onChange: onChangeRaw, people, placeholder = 'Select people', addTitle = 'Add people', frequent = null, teams = null, onSaveTeam = null }) {
+  const onChange = (v) => { noteEdit(ref.current, value, v); onChangeRaw(v); };   // the popup it sits in is told
   const [open, setOpen] = useState(false);
   // Phones: the menu is a panel over the form, so it hides the very field it
   // just wrote to - close it once a name is picked. Desktop keeps it open,

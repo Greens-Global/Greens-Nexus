@@ -191,7 +191,7 @@ export function BatchPhotoModal({ items, usingSelection, onSwitchTab, onClose, o
         <div style={{ padding:'18px 24px 16px', borderBottom:'1px solid var(--line)', flexShrink:0 }}>
           <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:12 }}>
             <BatchTabs tab="photos" onTab={onSwitchTab} />
-            <button onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
+            <button aria-label="Close" onClick={onClose} style={{ background:'none', border:'none', cursor:'pointer', color:'var(--muted)', display:'flex', padding:4 }}><X size={18} /></button>
           </div>
           <h3 style={{ margin:0, fontSize:15, fontWeight:700 }}>Photos · {items.length} {usingSelection ? 'selected' : 'shown'} item{items.length !== 1 ? 's' : ''}</h3>
           <p style={{ margin:'3px 0 0', fontSize:13, color:'var(--muted)' }}>{withPhotos} / {items.length} have a photo · click a photo box and press <strong>Ctrl/Cmd+V</strong> to paste an image</p>

@@ -65,7 +65,7 @@ const send = (dialog) => {
 describe('Request a Missing Punch - Type', () => {
   it('shows every Type at once, Regular picked', async () => {
     const { group } = await openRequest();
-    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Regular', 'Break', 'Sick', 'Vacation', 'Personal']);
+    expect(within(group).getAllByRole('radio').map((r) => r.textContent)).toEqual(['Regular', 'Sick', 'Vacation', 'Personal']);
     expect(within(group).getByRole('radio', { name: 'Regular' }).getAttribute('aria-checked')).toBe('true');
   }, 20000);
 
@@ -91,9 +91,9 @@ describe('Request a Missing Punch - Type', () => {
     expect(radio('Regular').tabIndex).toBe(0);
     expect(radio('Sick').tabIndex).toBe(-1);
     fireEvent.keyDown(radio('Regular'), { key: 'ArrowRight' });
-    expect(radio('Break').getAttribute('aria-checked')).toBe('true');
-    expect(document.activeElement).toBe(radio('Break'));
-    fireEvent.keyDown(radio('Break'), { key: 'ArrowLeft' });
+    expect(radio('Sick').getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(radio('Sick'));
+    fireEvent.keyDown(radio('Sick'), { key: 'ArrowLeft' });
     fireEvent.keyDown(radio('Regular'), { key: 'ArrowLeft' });   // wraps to the last
     expect(radio('Personal').getAttribute('aria-checked')).toBe('true');
     expect(radio('Personal').tabIndex).toBe(0);
