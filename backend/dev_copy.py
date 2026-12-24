@@ -66,7 +66,8 @@ EMPTY = {
     "asana_user_tokens", "asana_oauth_states", "marketing_integration_tokens", "dev_note_tokens",
     "nexus_mcp_tokens", "nexus_mcp_grants", "teams_subscriptions", "vault_gate_passkeys",
     # waiting to be sent
-    "task_email_queue", "nexus_push_outbox", "nexus_push_subscriptions", "ticket_teams_message",
+    "task_email_queue", "nexus_push_outbox", "nexus_push_subscriptions", "nexus_apns_devices",
+    "ticket_teams_message",
     "nexus_idempotency_keys",
     # Passwords (every vault table)
     "vault_credentials", "vault_personal_credentials", "vault_share_requests", "vault_access_grants",

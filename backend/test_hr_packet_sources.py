@@ -89,7 +89,8 @@ class SourceTests(ReviewCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual([f["key"] for f in page["form"]], ["pan_number", "bank_name"])
         # a required question from the documents must be answered
-        values = {"first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+        values = {"first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
                   "answers": {"bank_name": "HDFC"}}
         self.assertEqual(self.client.post(f"/hr/intake/public/{token}", json={"values": values}).status_code, 400)
         values["answers"]["pan_number"] = "ABCDE1234F"
@@ -110,7 +111,7 @@ class SourceTests(ReviewCase):
         self.assertEqual(r.status_code, 200, r.text)
         out = r.json()
         self.assertEqual([f["key"] for f in out["standard"]][:4], ["first_name", "last_name", "preferred_name", "dob"])
-        self.assertTrue(next(f for f in out["standard"] if f["key"] == "address")["required"])
+        self.assertTrue(next(f for f in out["standard"] if f["key"] == "street")["required"])
         by = {f["key"]: f for f in out["form"]}
         self.assertEqual(list(by), ["nationality", "bank_name", "pan_number"])        # each once
         self.assertEqual((by["pan_number"]["documents"], by["pan_number"]["packetOnly"]), (["NDA"], False))

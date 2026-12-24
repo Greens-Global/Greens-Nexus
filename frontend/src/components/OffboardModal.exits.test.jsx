@@ -26,7 +26,7 @@ vi.mock('./PersonSearchSelect', () => ({
 vi.mock('./ESign', () => ({ SignModal: () => null, AttachmentPlacer: () => null, MERGE_FIELDS: [] }));
 
 const { OffboardModal, ChangeLastDayModal } = await import('./HrPersonActions');
-const erin = { id: 'e1', firstName: 'Erin', lastName: 'Lee', company: 'c1', jobTitle: 'Analyst', workEmail: 'erin@x.com', personalEmail: 'erin@home.com' };
+const erin = { id: 'e1', firstName: 'Erin', lastName: 'Lee', company: 'c1', jobTitle: 'Analyst', workEmail: 'erin@x.com', personalEmail: 'erin@home.com', managerEmail: 'boss@x.com' };
 
 beforeEach(() => {
   context.mockReset().mockResolvedValue({ reports: [], rolesHeld: [], today: '2026-11-14', scheduled: null });

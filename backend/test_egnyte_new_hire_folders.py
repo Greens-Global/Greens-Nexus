@@ -370,6 +370,7 @@ class JourneyTests(JourneyCase):
     """Offer -> signed -> hired -> the folder -> the signed offer and the
     hiring packet filed in it, through the real routes."""
 
+    @mock.patch("hr_packet_docs.FEDERAL_ALWAYS", ())   # signing the W-4 and I-9 is test_federal_forms_packets.py's
     def test_hired_by_signing_the_offer_gets_the_folder_and_both_signatures_land_in_it(self):
         offer = self._offer().json()
         self._send_and_sign(offer["id"])
@@ -383,7 +384,8 @@ class JourneyTests(JourneyCase):
         _to, _subject, html = self._wait_for_mail()
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jen", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jen", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
         ev = self._ev(packet.id)

@@ -84,7 +84,7 @@ describe('OfferModal', () => {
     expect(screen.getByLabelText('Offer Comes From')).toBeTruthy();
     // Work Location (Neil, 12/09/2026): Remote, Hybrid, or the company's own
     // locations - one or several. With more than one, nothing is ticked for you.
-    expect([...screen.getByLabelText('Work Location(s)').options].map(o => o.textContent)).toEqual(['At A Location', 'Remote', 'Hybrid']);
+    expect([...screen.getByLabelText('Work Location(s)').options].map(o => o.textContent)).toEqual(['On-Site', 'Remote', 'Hybrid']);
     next();
     expect(screen.getByText(/Tick where they will work - one location or several/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Irvine Office/));
@@ -92,6 +92,8 @@ describe('OfferModal', () => {
     expect(screen.getByText('Printed in the letter and shown in their emails as: Irvine Office, Poway Yard')).toBeTruthy();
     await pickBackup();
     fireEvent.change(screen.getByLabelText('Pay'), { target: { value: '85000' } });
+    expect(screen.queryByLabelText('Currency')).toBeNull();
+    expect(screen.queryByLabelText('Their Address')).toBeNull();
     expect([...screen.getByLabelText('Every').options].map(o => o.textContent)).toEqual(['Bi-Weekly', 'Per Month']);
     // Timings are always asked (Neil, 11/04/2026), whatever the letter prints.
     fireEvent.change(screen.getByLabelText('Or Describe The Timings'), { target: { value: 'Rotating shifts' } });
@@ -117,7 +119,9 @@ describe('OfferModal', () => {
       work_location: 'Irvine Office, Poway Yard', merge: { probation_period: '90 days' }, jd_template_id: 'jd-1',
       work_start: '09:00', work_end: '17:00', timings_text: 'Rotating shifts' });
     expect(body.pay_values).toEqual({ joining_bonus: '$2,000' });            // pay never goes in merge
-    expect(body.pay).toMatchObject({ base: 85000, payBasis: 'salary' });
+    // Bi-Weekly in the company's own currency, with no currency to pick; their address is never asked (Neil, 12/23/2026).
+    expect(body.pay).toEqual({ base: 85000, payBasis: 'salary', frequency: 'biweekly', currency: 'USD' });
+    expect(body.details).toEqual({ first_name: 'Jane', last_name: 'Doe' });
   });
 
   // Neil, Oct 22: Supervisor keeps its name with a Reports To tip; the offer
@@ -432,5 +436,19 @@ describe('OfferModal - the 12/18/2026 cleanup', () => {
     await waitFor(() => expect(startOffer).toHaveBeenCalled());
     expect(startOffer.mock.calls[0][1].inputs).toMatchObject({ jd_template_id: 'jd-an', manager_email: 'max@x.com',
       backup_manager_email: 'bea@x.com', work_location: 'Hybrid - Irvine Office' });
+  });
+
+  it('a contractor for the India company starts at Per Month, in rupees', async () => {
+    offerOptions.mockImplementation((...a) => opts()(...a).then(o => ({ ...o, country: 'IN', companyCountry: 'IN', offerLetter: letter, hiringPacket: packet, missing: '' })));
+    people.current = [{ email: 'bea@x.com', name: 'Bea Backup' }];
+    startOffer.mockClear();
+    render(<OfferModal candidate={cand} canSeePay onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Contractor' }));
+    fireEvent.change(screen.getByLabelText('Works In'), { target: { value: 'IN' } });
+    await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(screen.getByLabelText('Every').value).toBe('monthly');
+    expect(screen.getByText('INR - Indian Rupee')).toBeTruthy();
   });
 });

@@ -19,9 +19,9 @@ const type = (el, value, key = 'Enter') => { act(() => el.focus()); fireEvent.ch
 const show = async (more = {}, props = {}) => {
   api.openEntryEdit = vi.fn(async () => ({ ...opened(), ...more }));
   const got = render(<EntryEditor entryId="e1" entryNo="IA-5" onClose={props.onClose || vi.fn()} {...props} />);
-  // The title stands while the entry is still being read, so wait for the entry itself.
   await screen.findByText('Journal Entry IA-5');
-  await waitFor(() => expect(screen.queryByText(/Reading the entry/)).toBeNull());
+  // The heading is up while the entry is still being read, so wait for its lines too.
+  await waitFor(() => expect(screen.queryByText('Reading the entry from Intacct.')).toBeNull());
   return got;
 };
 

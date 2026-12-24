@@ -117,7 +117,8 @@ class PacketJourneyTests(OfferCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual([f["key"] for f in page["form"]], [])              # not asked any more
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St"}})
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199"}})
         self.assertEqual(r.status_code, 200, r.text)
         row = self.db.query(models.Document).filter_by(life_event_id=packet.id).one()
         self.assertEqual(row.merge_overrides["pan_number"], "AAAAA0000A")    # printed in the document

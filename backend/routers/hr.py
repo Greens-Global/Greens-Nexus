@@ -832,16 +832,28 @@ def delete_employee(eid: str, user: dict = Depends(require_hr_delete), db: Sessi
             removed_by=user["email"],
             removed_at=now,
         ))
+    # Out of their job role and Access Groups, tier back to Employee (Pranshu,
+    # 12/24/2026: a removed person was still listed in their role). The audit
+    # row keeps what they held; Restore does not give it back by itself.
+    import leaver_cleanup
+    access = {}
+    if not leaver_cleanup.works_elsewhere(db, row):
+        access = leaver_cleanup.drop_access(db, row, user["email"], reason="Removed from Nexus", via="delete")
     row.deleted_at = now
     row.deleted_by = user["email"]
     row.updated_at = now
     db.commit()
-    return {"ok": True}
+    if access:
+        leaver_cleanup.forget([row.work_email])
+    return {"ok": True, "access": access}
 
 
 @router.post("/employees/{eid}/restore")
 def restore_employee(eid: str, user: dict = Depends(require_hr_delete), db: Session = Depends(get_db)):
     """Put a removed person back, exactly as they were.
+
+    Except their job role and Access Groups: Remove took those away, and
+    access is given on purpose (as for a rehire), never by an undo.
 
     Clearing the tombstone matters as much as clearing the mark: leaving it
     would let the M365 sync keep treating this person as deliberately removed
@@ -1135,7 +1147,7 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
              if all_roles or not (r.company_id or "") or (r.company_id or "") == company_id]
     if all_roles and scope is not None:        # questionnaire links: every role HR can see
         roles = [r for r in roles if not (r.company_id or "") or r.company_id in scope]
-    depts, leads = [], {}
+    depts, leads, entity = [], {}, None
     if company_id:
         entity = db.query(HrEntity).filter(HrEntity.id == company_id).first()
         if entity:
@@ -1158,6 +1170,8 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                                                         HrJobOpening.status.in_(("draft", "open", "paused")))
                  .order_by(HrJobOpening.title).all()] if company_id else [])
     return {"openings": openings,
+            # Their pay is in this company's own currency (Neil, 12/23/2026).
+            "country": ((entity.country if entity else "") or "").strip().upper()[:2],
             "roles": [{"id": r.id, "name": r.name, "department": r.department or "",
                        "companyId": r.company_id or "", "companyName": names.get(r.company_id or "", ""),
                        # No default manager on the role: its department's head (Neil, Oct 22 -
@@ -1572,6 +1586,9 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
+        if emp.m365_id and _entra_writes_enabled():      # leaving renamed the account "Z #Inactive ..."
+            threading.Thread(target=_rename_back, daemon=True,
+                             args=(emp.m365_id, f"{emp.first_name} {emp.last_name or ''}".strip())).start()
     else:
         # A hiring packet built from Documents may have printed a number
         # already (Oct 14): use it while it is still free.
@@ -1593,6 +1610,9 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
             created_by=actor, created_at=now, updated_at=now,
         )
         db.add(emp)
+    if d.get("work_mode") in _WORK_MODES:       # picked on the offer: theirs alone, on Time & Scheduling
+        emp.work_remote = _WORK_MODES[d["work_mode"]]
+        _set_allowed_sites(emp, d.get("work_site_ids") or [])
     cand.employee_id = emp.id
     # Their job opening's seat is taken - the last one marks it Filled (Oct 27 2026).
     if (getattr(cand, "opening_id", "") or "").strip():
@@ -2679,7 +2699,7 @@ def _graph_writeback(token: str, emp, db: Optional[Session] = None, left_out: Op
         payload["givenName"] = first
     if last:
         payload["surname"] = last
-    if first or last:
+    if (first or last) and emp.status != "offboarded":     # a leaver keeps "Z #Inactive ..."
         payload["displayName"] = f"{first} {last}".strip()
     company_name = ""
     if db is not None and (emp.company or "").strip():
@@ -2787,7 +2807,7 @@ class ProvisionIn(BaseModel):
     work_email:      str
     license_sku_id:  Optional[str] = ""          # legacy single-select
     license_sku_ids: Optional[List[str]] = None  # multi-select (admin-center style)
-    usage_location:  Optional[str] = "US"        # ISO 3166 alpha-2 - license compliance keys off this
+    usage_location:  Optional[str] = ""          # ISO 3166 alpha-2 - blank = where they work (nobody is asked)
 
 
 @router.post("/employees/{eid}/provision")
@@ -2801,7 +2821,11 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     upn = body.work_email.strip().lower()
     if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", upn):
         raise HTTPException(400, "work_email must be a valid address in your tenant domain")
-    usage_location = (body.usage_location or "US").strip().upper()
+    usage_location = (body.usage_location or "").strip().upper()
+    if not usage_location:
+        from holiday_policies import person_country
+        ent = db.query(HrEntity).filter(HrEntity.id == emp.company).first() if emp.company else None
+        usage_location = person_country(emp, ent.country if ent else "") or "US"
     if not re.fullmatch(r"[A-Z]{2}", usage_location):
         raise HTTPException(400, "usage_location must be a 2-letter country code")
 
@@ -3056,6 +3080,14 @@ def _in_company_domain(addr: str, extra=()) -> bool:
     return any(addr.endswith("@" + d) for d in (*_COMPANY_DOMAINS, *extra))
 
 
+def _one_domain(value) -> str:
+    """The domain a company's work emails are made on: 'greensstorage.com', whatever was typed."""
+    first = _norm_domains(value or "").split(",")[0].strip()
+    if first and not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", first):
+        raise HTTPException(400, "Enter the work email domain like greensstorage.com")
+    return first
+
+
 def _norm_domains(s: str) -> str:
     """Normalize a comma-separated domain list: lowercase, no @, no blanks/dupes."""
     out = []
@@ -3178,6 +3210,10 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
     # accounts. Real importable people are that set minus the non-people.
     seen_ids     = {(g.get("id") or "").lower() for g in company if g.get("id")}
     nonperson_ids = {(g.get("id") or "").lower() for g in company if _is_non_person(g)}
+    # Someone who left, renamed "Z #Inactive ..." in Microsoft: a person all
+    # the same - their People record is never deleted for it (12/24/2026).
+    left_ids = {(g.get("id") or "").lower() for g in company if "#inactive" in (g.get("displayName") or "").lower()
+                and not _is_non_person({**g, "displayName": ""})}
     directory    = [g for g in company if not _is_non_person(g)]
 
     # Index existing rows so a directory user matches by Entra id or work email.
@@ -3250,7 +3286,8 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
     # Clean up existing rows. Only ever touch M365-sourced rows (have an m365_id)
     # so manually-added people are never disturbed:
     #   • non-people that slipped in on an earlier sync (shared mailboxes, rooms,
-    #     #Inactive accounts) are deleted outright;
+    #     rows imported as "#Inactive ...") are deleted outright - never someone
+    #     who left through Offboard, whatever Microsoft calls their account now;
     #   • people whose Entra account is gone get their stale M365 link dropped so
     #     the profile stops claiming M365 ✓ and can be re-provisioned.
     removed, unlinked = [], []
@@ -3258,7 +3295,7 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
         if not e.m365_id:
             continue
         name = f"{e.first_name} {e.last_name}".strip()
-        if e.m365_id.lower() in nonperson_ids or _emp_is_non_person(e):
+        if (e.status != "offboarded" and (e.m365_id.lower() in nonperson_ids - left_ids or _emp_is_non_person(e))):
             db.delete(e); removed.append(name); continue
         if e.m365_id.lower() not in seen_ids and _in_company_domain(e.work_email, extra_domains):
             e.m365_id = ""; e.updated_at = now
@@ -3564,6 +3601,7 @@ class EntityIn(BaseModel):
     instagram_url:      Optional[str] = ""
     notes:              Optional[str] = ""
     domains:            Optional[str] = ""   # comma-separated email domains
+    work_email_domain:  Optional[str] = ""   # the one new work emails are made on
     manager_email:      Optional[str] = ""   # legacy mirror - kept for callers still reading the single field
     manager_emails:     Optional[list] = None   # company manager(s) (Nexus people or external users, Sep 29) - source of truth
     hr_contact_email:   Optional[str] = ""      # signs + finalizes timesheets (timesheet_review.py)
@@ -3594,6 +3632,7 @@ class EntityUpdate(BaseModel):
     signature_color:    Optional[str] = None
     notes:              Optional[str] = None
     domains:            Optional[str] = None
+    work_email_domain:  Optional[str] = None
     manager_email:      Optional[str] = None
     manager_emails:     Optional[list] = None
     hr_contact_email:   Optional[str] = None
@@ -3692,7 +3731,7 @@ def _serialize_entity(e: HrEntity) -> dict:
         "twitterUrl": e.twitter_url or "", "instagramUrl": e.instagram_url or "",
         "signatureTemplate": e.signature_template or "classic",
         "signatureColor": e.signature_color or "",
-        "notes": e.notes, "domains": e.domains or "",
+        "notes": e.notes, "domains": e.domains or "", "workEmailDomain": e.work_email_domain or "",
         "managerEmail": e.manager_email or "",
         "managerEmails": e.manager_emails or ([e.manager_email] if e.manager_email else []),
         "hrContactEmail": e.hr_contact_email or "",
@@ -3739,7 +3778,7 @@ def create_entity(body: EntityIn, user: dict = Depends(require_hr_write), db: Se
         facebook_url=(body.facebook_url or "").strip(), linkedin_url=(body.linkedin_url or "").strip(),
         twitter_url=(body.twitter_url or "").strip(), instagram_url=(body.instagram_url or "").strip(),
         notes=body.notes or "",
-        domains=_norm_domains(body.domains or ""),
+        domains=_norm_domains(body.domains or ""), work_email_domain=_one_domain(body.work_email_domain),
         manager_email=mgr_email, manager_emails=mgr_emails,
         hr_contact_email=_check_hr_contacts(db, body.hr_contact_email or ""),
         it_contact_email=(body.it_contact_email or "").strip().lower(),
@@ -3794,6 +3833,8 @@ def update_entity(entity_id: str, body: EntityUpdate, user: dict = Depends(requi
             continue
         if key == "domains":
             value = _norm_domains(value)
+        elif key == "work_email_domain":
+            value = _one_domain(value)
         elif key == "hr_contact_email":
             value = _check_hr_contacts(db, value, row.hr_contact_email or "")
         elif key in ("manager_email", "it_contact_email"):
@@ -6244,7 +6285,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
     if pinned:
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
     sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
-             for s in pool if (s.latitude or "") and (s.longitude or "")]
+             for s in pool if ((s.latitude or "") and (s.longitude or "")) or s.id in allowed_site_ids(emp)]
     return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
 
@@ -6433,6 +6474,78 @@ def _graph_remove_all_licenses(token: str, m365_id: str) -> str:
         return (f"{removed} released" if removed else "0 released") + \
                f" · {len(group)} assigned via a group - remove them from the licensing group in M365"
     return f"{removed} released" if removed else "none to release"
+
+
+def _graph_rename(token: str, m365_id: str, name: str) -> None:
+    resp = httpx.patch(f"{_GRAPH}/users/{m365_id}", headers={"Authorization": f"Bearer {token}"},
+                       json={"displayName": name}, timeout=20)
+    if not resp.is_success:
+        raise RuntimeError(f"rename failed: {resp.text[:200]}")
+
+
+def _rename_back(m365_id: str, name: str) -> None:
+    try:
+        _graph_rename(_graph_token(), m365_id, name)
+    except Exception as e:   # noqa: BLE001 - never blocks a hire
+        print(f"[hr] {m365_id} not renamed back: {e}")
+
+
+def left_name(emp: NexusEmployee) -> str:
+    """What a leaver's Microsoft account is called: 'Z #Inactive First Last'."""
+    return f"Z #Inactive {emp.first_name or ''} {emp.last_name or ''}".strip()
+
+
+def _graph_mailbox_purpose(token: str, m365_id: str) -> str:
+    """'shared' once IT has converted the mailbox, 'user' before. '' = Nexus is not
+    allowed to ask (no MailboxSettings.Read), so HR's tick decides; 'unknown' =
+    no answer this time, so nothing is released on it."""
+    try:
+        resp = httpx.get(f"{_GRAPH}/users/{m365_id}/mailboxSettings/userPurpose",
+                         headers={"Authorization": f"Bearer {token}"}, timeout=20)
+        if resp.status_code == 403:
+            return ""
+        return (str(resp.json().get("value") or "").lower() if resp.is_success else "") or "unknown"
+    except (httpx.HTTPError, ValueError):
+        return "unknown"
+
+
+STILL_A_USER = ("Microsoft still has this as a person's mailbox. Convert it to a shared mailbox in Exchange first - "
+                "releasing the license before that would delete their mail.")
+
+
+def finish_shared_mailbox(db: Session, ev) -> bool:
+    """Kept as a shared mailbox (Pranshu, 12/24/2026): once IT has converted it
+    - Microsoft says so, or HR ticked the handover done and Microsoft cannot
+    say - release the license and rename the account "Z #Inactive ...". Never
+    before: without a license an unconverted mailbox is deleted. Only exits
+    made since (`releaseWhenShared`), only once they have left, only where
+    Nexus may write to Microsoft (production). The caller commits."""
+    d = ev.inputs or {}
+    off = d.get("offboarding") or {}
+    if not off.get("releaseWhenShared") or d.get("mailbox_released_at") or ev.apply_status != "applied":
+        return False
+    import exit_statement as xs
+    # Removed From Nexus while waiting: their license is still to be released.
+    emp = (db.query(NexusEmployee).execution_options(include_deleted=True)
+           .filter(NexusEmployee.id == ev.employee_id).first())
+    if emp is None or emp.status != "offboarded" or not emp.m365_id or not _entra_writes_enabled():
+        return False
+    if (xs.exit_of(db, emp) or {}).get("eventId") != ev.id:      # an earlier exit of someone who came back and left again
+        return False
+    token = _graph_token()
+    purpose = _graph_mailbox_purpose(token, emp.m365_id)
+    if purpose != "shared" and (purpose or not d.get("mailbox_handover_done")):
+        return False
+    try:
+        licenses = _graph_remove_all_licenses(token, emp.m365_id)
+        _graph_rename(token, emp.m365_id, left_name(emp))
+    except RuntimeError as e:
+        if d.get("mailbox_release_error") != str(e)[:200]:
+            ev.inputs = {**d, "mailbox_release_error": str(e)[:200]}
+        return False
+    ev.inputs = {**{k: v for k, v in d.items() if k != "mailbox_release_error"},
+                 "mailbox_released_at": datetime.now(timezone.utc).isoformat(), "mailbox_released": licenses}
+    return True
 
 
 OFFBOARD_ONLY = "Use Offboard to mark someone Left - it records the termination date and runs the leaver steps."
@@ -6657,6 +6770,11 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                     m365["sessions"] = "ended"
                 except Exception as e:
                     m365["sessions"] = f"not ended ({str(e)[:120]}) - press Revoke Sessions in Entra"
+            if off_block["mailboxAction"] == "remove" and body.status == "offboarded" and _entra_writes_enabled():
+                try:      # the same name a kept mailbox gets once it is converted
+                    _graph_rename(token, row.m365_id, left_name(row))
+                except Exception as e:   # noqa: BLE001 - said, never a reason to stop
+                    m365["name"] = f"not renamed ({str(e)[:120]})"
             # Mailbox order (Neil, 11/14/2026): with an export asked for, the
             # license stays until the export has finished - releasing it first
             # deletes the mailbox the export is still reading. The export
@@ -6711,6 +6829,8 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         try:
             _graph_set_signin(_graph_token(), row.m365_id, True)
             m365 = {"signIn": "re-enabled"}
+            if prev_status == "offboarded" and _entra_writes_enabled():
+                _graph_rename(_graph_token(), row.m365_id, f"{row.first_name} {row.last_name or ''}".strip())
         except Exception:
             pass
     # Left: their Egnyte folder goes to its bucket's #Inactive; back from Left,

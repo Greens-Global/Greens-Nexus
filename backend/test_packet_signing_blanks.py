@@ -8,9 +8,11 @@ the offer (pay excepted).
 """
 import io
 import re
+from unittest import mock
 
 from pypdf import PdfReader
 
+import hr_packet_docs as hpd
 import models
 from routers import esign
 from test_hr_offer import OfferCase, _tpl
@@ -100,6 +102,10 @@ def _blank_lines(page):
 class SigningBlankTests(OfferCase):
     def setUp(self):
         super().setUp()
+        # Signing the W-4 and I-9 is test_federal_forms_packets.py's.
+        forms = mock.patch.object(hpd, "FEDERAL_ALWAYS", ())
+        forms.start()
+        self.addCleanup(forms.stop)
         _tpl(self.db, "t-reg", "New Contractor Registration", REG, DEFS, category="hr")
         self.db.commit()
         hire = next(s for s in self.client.get("/hr/packets").json()["settings"] if s["id"] == "s-hire")
@@ -124,7 +130,8 @@ class SigningBlankTests(OfferCase):
         page = self.client.get(f"/hr/intake/public/{token}").json()
         self.assertEqual([f["key"] for f in page["form"]], ["pan_number"])
         r = self.client.post(f"/hr/intake/public/{token}", json={"values": {
-            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St",
+            "first_name": "Jane", "last_name": "Doe", "dob": "1990-04-12", "gender": "Female", "phone": "555-0100", "address": "12 Pine St", "emergency_name": "John Doe",
+            "emergency_relationship": "Brother", "emergency_phone": "555-0199",
             "answers": {"pan_number": "ABCDE1234F"}}})
         self.assertEqual(r.status_code, 200, r.text)
 
@@ -142,7 +149,7 @@ class SigningBlankTests(OfferCase):
         # Nexus Sign: one text box per blank, the new hire's, on the line the document printed.
         req = self.db.query(models.HrSignRequest).filter_by(id=self._ev(packet.id).sign_request_id).first()
         party = self._party(req.id, CAND)
-        doc = req.documents[0]              # the first document, after the contents page (12/18/2026)
+        doc = req.documents[1]              # the first document, after the contents and Employee Details pages
         fields = [f for f in doc["fields"] if f.get("type") == "text"]
         self.assertEqual(sorted((f["label"], f["required"], bool(f.get("sensitive"))) for f in fields),
                          [("Nationality", False, True), ("WhatsApp Number", True, False)])

@@ -1629,6 +1629,9 @@ class HrEntity(Base):
     # Email domains owned by this company (comma-separated, no @) - the M365 sync
     # imports accounts on these domains and auto-tags them to this company.
     domains            = Column(String, default="")
+    # The one domain a new hire's work email is made on (Provision fills in
+    # first.last@ it) - its own setting: `domains` above may hold several.
+    work_email_domain  = Column(String, default="")
     # Who runs this company operationally (a Nexus person's work email) - the
     # escalation target when a worker has no reports-to. Distinct from signatory.
     # `manager_emails` is the source of truth (Neil, Sep 22: "there can only be
@@ -6720,6 +6723,9 @@ class HrPacketSetting(Base):
     # for every hire), value, required, sensitive}}. A token not here keeps
     # what its template says; the templates themselves are never changed.
     field_sources    = Column(JSON, default=dict)
+    # The intake form as HR arranged it for this packet (12/24/2026):
+    # [{title, keys}] - [] = the usual sections (hire_details.sections).
+    intake_order     = Column(JSON, default=list)
     # Signs Once (Oct 14): the company signature a step marked `once` applies
     # to every packet, adopted ONCE by whoever holds that role for the
     # company. [{step, entityId, email, name, kind, data, digest, adoptedAt,
@@ -10277,6 +10283,26 @@ class NexusPushOutbox(Base):
     created_at  = Column(String, default="", index=True)
     sent_at     = Column(String, default="", index=True)           # '' = waiting
     error       = Column(String, default="")
+    # The bell row's type and ref_id (Dec 2026): the iPhone payload carries
+    # them so the app can group (thread-id) and route a tap. '' on older rows.
+    ntype       = Column(String, default="")
+    ref_id      = Column(String, default="")
+
+
+# Apple Push for the Nexus iPhone app (punch reminders + every bell, Dec 2026):
+# one row per device token the app registered (POST /push/apns), removed at
+# sign-out (POST /push/apns/remove) or when Apple says the token is gone.
+# push.py sends each outbox row to these beside the Web Push subscriptions.
+class NexusApnsDevice(Base):
+    __tablename__ = "nexus_apns_devices"
+    id          = Column(String, primary_key=True)                 # ad_ + hex
+    email       = Column(String, nullable=False, index=True)       # lowercased
+    token       = Column(String, nullable=False, unique=True)      # hex device token
+    bundle_id   = Column(String, default="")                       # com.greensglobal.nexus[.beta|.dev]
+    environment = Column(String, default="production")             # sandbox | production
+    created_at  = Column(String, default="")
+    updated_at  = Column(String, default="")
+    last_error  = Column(String, default="")
 
 
 class DocFormEntry(Base):

@@ -1,4 +1,4 @@
-"""Federal forms package (Neil, 11/02/2026): the bundled W-4 2026, I-9
+"""Federal forms package (Neil, 11/02/2026): the bundled W-4 2027, I-9
 01/20/25 and our direct deposit authorization prepare into flat PDFs plus
 Nexus Sign fields; formats, per-form rules and the edition watch.
     python -m pytest test_federal_forms.py
@@ -86,6 +86,8 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(w4[fid]["source"], "merge")
             self.assertEqual(w4[fid]["mergeKey"], key)
         self.assertEqual(w4["employer_ein"]["format"], "ein")
+        # Step 3's total is required (Neil, 12/23/2026) - 0 when there is none.
+        self.assertTrue(w4["step3_total"]["required"])
         # The I-9: Section 1 is the employee's, Section 2 is HR's, both on page 1.
         i9 = _by_id(prepare("i9")["fields"])
         for fid in ("last_name", "first_name", "ssn", "date_of_birth", "citizen_us",
@@ -150,7 +152,7 @@ class PrepareTests(unittest.TestCase):
             self.assertEqual(spec["worker_types"], ["employee"])
         self.assertEqual(FORMS["i9"]["roles"], ["employee", "hr"])
         self.assertEqual(FORMS["w4"]["roles"], ["employee"])
-        self.assertEqual(FORMS["w4"]["editionLabel"], "2026")
+        self.assertEqual(FORMS["w4"]["editionLabel"], "2027")
         self.assertEqual(FORMS["i9"]["editionLabel"], "01/20/25")
         self.assertIs(federal_forms.prepare, prepare)
 
@@ -228,27 +230,27 @@ class FormatTests(unittest.TestCase):
 
 class EditionTests(unittest.TestCase):
     def test_w4_edition_status_dates(self):
-        self.assertEqual(status("w4", date(2026, 11, 30))["state"], "ok")
+        self.assertEqual(status("w4", date(2027, 11, 30))["state"], "ok")
         # Review Focus 5: HR hears about the January update from 12/01 ...
-        s = status("w4", date(2026, 12, 1))
+        s = status("w4", date(2027, 12, 1))
         self.assertEqual(s["state"], "expiring")
         self.assertIn("January", s["message"])
-        self.assertEqual(s["message"], "The 2027 Form W-4 is due in January. The 2026 edition in Nexus "
-                                       "can be sent through 01/31/2027.")
-        self.assertEqual(s["expires"], "01/31/2027")
-        # ... January is the grace month (Neil, 11/02/2026): a 2026 W-4 registered
-        # on 01/15/2027 still goes out, and from 02/01/2027 it is refused.
-        s = status("w4", date(2027, 1, 15))
+        self.assertEqual(s["message"], "The 2028 Form W-4 is due in January. The 2027 edition in Nexus "
+                                       "can be sent through 01/31/2028.")
+        self.assertEqual(s["expires"], "01/31/2028")
+        # ... January is the grace month (Neil, 11/02/2026): a 2027 W-4 registered
+        # on 01/15/2028 still goes out, and from 02/01/2028 it is refused.
+        s = status("w4", date(2028, 1, 15))
         self.assertEqual(s["state"], "expiring")
-        self.assertEqual(status("w4", date(2027, 1, 31))["state"], "expiring")
-        s = status("w4", date(2027, 2, 1))
+        self.assertEqual(status("w4", date(2028, 1, 31))["state"], "expiring")
+        s = status("w4", date(2028, 2, 1))
         self.assertEqual(s["state"], "expired")
-        self.assertIn("2026", s["message"])
-        self.assertIn("01/31/2027", s["message"])
+        self.assertIn("2027", s["message"])
+        self.assertIn("01/31/2028", s["message"])
         self.assertIn("expired", s["message"])
         self.assertIn("administrator", s["message"])
         self.assertNotRegex(s["message"], r"\d{4}-\d{2}-\d{2}")   # MM/DD/YYYY, never ISO
-        self.assertEqual(status("w4", date(2027, 6, 1))["state"], "expired")
+        self.assertEqual(status("w4", date(2028, 6, 1))["state"], "expired")
 
     def test_i9_edition_expires_05_31_2027(self):
         self.assertEqual(FORMS["i9"]["expires"], "2027-05-31")
