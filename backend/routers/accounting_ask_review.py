@@ -1477,7 +1477,7 @@ async def export_csv(id: Optional[str] = None, who: dict = Depends(caller)):
 _PACIFIC = "America/Los_Angeles"
 _HISTORY_PAGE = 100
 # What a log row's outcome reads as, and the filter it answers to.
-OUTCOME_GROUP = {"edited": "pushed", "already_done": "pushed", "failed": "failed", "stale": "failed",
+OUTCOME_GROUP = {"edited": "pushed", "already_done": "pushed", "failed": "failed", "stale": "failed", "held": "failed",
                  "unconfirmed": "check", "dry_run": "dry_run"}
 
 
@@ -1738,10 +1738,30 @@ def _load_log(log_id: str, reach: Optional[set], me: str) -> tuple:
         db.close()
 
 
+async def _pushed_line_in_intacct(r: models.AccountingAmaLineReview, account: str) -> Optional[dict]:
+    """A pushed line read from Intacct itself, shaped as a ledger line, when
+    the ledger copy cannot show it (12/24/2026, Priyanka: Undo and Edit & Push
+    Again refused). A push edits the entry, so the ledger drops its copy and
+    stores it again under a new id, or still holds the old one - the same gap
+    a push reads around (_read_one). Only the ONE line on `account` with the
+    same amount counts; None when it cannot be told. Reads only."""
+    if not intacct_client.configured():
+        return None
+    got = await _read_from_intacct({**_rv(r), "accountNo": account, "toAccount": account})
+    if got is None:
+        return None
+    batch, idx = got
+    line = batch["lines"][idx]
+    amount = ama_review.signed(line)
+    return {"id": r.line_id, "gl_code": account, "account_name": line.get("accountTitle") or "", "description": line.get("memo") or "",
+            "location": line.get("location") or r.entity_code or "", "department": line.get("department") or "",
+            "debit": max(amount, 0.0), "credit": max(-amount, 0.0)}
+
+
 async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict]]:
     """Each line of a push as the books hold it now: (its log line, its
     review, the staged line fields). The line must still read as the push
-    left it - else the books have not caught up, or it was changed since."""
+    left it, in the ledger copy or in Intacct - else it was changed since."""
     from routers.accounting_reclassify import LinePick, _clean_line, _now_line
     out, behind = [], []
     for ln in row["lines"]:
@@ -1760,6 +1780,8 @@ async def _lines_now_of(row: dict, reviews: dict) -> list[tuple[dict, dict, dict
                 data = {}
         hit = ama_review.line_now(data.get("lines") or [], r.line_id, acct_after, r.amount)
         if not hit or str(hit.get("gl_code") or "") != acct_after:
+            hit = await _pushed_line_in_intacct(r, acct_after)
+        if not hit:
             behind.append(r.entry_no or row["entryNo"])
             continue
         base = {"entryId": r.entry_id, "entryNo": r.entry_no, "date": r.entry_date, "vendor": "", "description": r.description or ""}
