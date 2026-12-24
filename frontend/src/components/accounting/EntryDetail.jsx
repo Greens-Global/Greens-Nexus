@@ -8,6 +8,7 @@ import { useAccountingPrefs } from './prefs';
 import { formatAmount } from './Amount';
 import AskAccountantDialog, { AskButton, lineFromEntry } from './AskAccountantDialog';
 import { ENTRY_COLUMNS, EntryGrid, EntryHead, entryCell, entryFacts } from './EntryGrid';
+import EntryStatus, { LineMark, useEntryStatus } from './EntryStatus';
 import SidePanel from './SidePanel';
 import { EntryEditorSheet } from './entryEditor/EntryEditor';
 
@@ -90,8 +91,14 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     books.length === 1 ? BOOK_LABEL[books[0]] || '' : '',
   ].filter(Boolean).join(' · ') : '';
 
+  // Reconciled? Closed? (Neil, 12/24/2026) Asked of Intacct while the entry is read here.
+  const status = useEntryStatus({ entryId, entryNo: entryNo || entry?.entry_no || '', tick: reads, off: !data });
+  const marks = status.st?.lines;
+  const stands = data && <div className="acct-entry-stands"><EntryStatus {...status} numbers={Object.fromEntries(lines.map((l, i) => [l.intacct_record_no, i + 1]))} /></div>;
+
   const mayEdit = !isPhone && !!data?.mayEdit;
-  const editButton = mayEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>Edit Entry</button>;
+  const shut = status.st?.canChange === false;             // a closed period: there is only its history to open
+  const editButton = mayEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>{shut ? 'See History' : 'Edit Entry'}</button>;
   const editor = editing && <EntryEditorSheet entryId={entryId} entryNo={entryNo || entry?.entry_no || ''} onClose={() => setEditing(false)} onPosted={() => setReads((n) => n + 1)} />;
 
   const body = (
@@ -102,6 +109,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
           {asked.merged ? 'Added to the open question on this line' : 'Question sent'} to {asked.accountantName || asked.accountant}. It is on the AMA screen under Accounting - Reporting.
         </div>
       )}
+      {stands}
       {!data && !error && <SkeletonBlocks count={3} />}
       {data && isPhone && (
         <div style={{ border: '1px solid var(--border-color)', borderRadius: 10, overflow: 'hidden' }}>
@@ -111,7 +119,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
             return (
               <div key={l.id} style={{ padding: '10px 12px', borderBottom: '1px solid var(--border-color)' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
-                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{entryCell(l, g, 'account')}</span>
+                  <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600 }}>{entryCell(l, g, 'account')}<LineMark mark={marks?.[l.intacct_record_no]} /></span>
                   <span style={{ fontSize: 14, fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                     {Number(l.debit) > 0 ? formatAmount(l.debit) : Number(l.credit) > 0 ? `(${formatAmount(l.credit)})` : '0.00'}
                   </span>
@@ -135,7 +143,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       {data && (
         <>
           {!isPhone && <div className="acct-lines-wrap acct-entry-box" data-testid="entry-lines-box" style={{ maxHeight: 'none' }}>
-            <EntryGrid lines={lines} intacct={intacct} totals={data.totals} onAsk={ask} />
+            <EntryGrid lines={lines} intacct={intacct} totals={data.totals} onAsk={ask} marks={marks} />
           </div>}
           {Math.abs(data.totals.debit - data.totals.credit) >= 0.01 && (
             <div style={{ marginTop: 8, fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>This entry is out of balance by {formatAmount(data.totals.debit - data.totals.credit)}.</div>

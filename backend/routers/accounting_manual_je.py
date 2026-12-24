@@ -33,7 +33,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 import accounting_assumptions as assume
 import intacct_client
+import models
 from auth import require_module_grant
+from database import SessionLocal
 from routers import accounting
 from routers.accounting import entity_scope
 
@@ -74,19 +76,32 @@ def classify(entry: dict, excluded: Optional[set] = None) -> Optional[str]:
     return None
 
 
+def _made_in_nexus() -> dict:
+    """{Intacct's number: who} for every entry written in Nexus's own editor
+    (Neil, 12/24/2026). Intacct names the Web Services user as its creator, but
+    a person keyed it, so it is on this list under that person."""
+    db = SessionLocal()
+    try:
+        D = models.AccountingEntryDraft
+        return {k.split(":", 1)[1]: by for k, by in db.query(D.entry_key, D.created_by).filter(D.kind == "new", D.entry_key.like("gl:%")).all()}
+    finally:
+        db.close()
+
+
 def _read(from_: str, to: str, journals: tuple) -> dict:
     """Intacct's answer for one range (cached), every manual entry kept."""
     key = (from_, to, journals)
     hit = _CACHE.get(key)
     if hit and time.time() - hit[0] < accounting.fresh_ttl(assume.MANUAL_JE_CACHE_SECONDS):    # a table's Sync reads past the cache
         return hit[1]
-    excluded = _excluded()
+    excluded, ours = _excluded(), _made_in_nexus()
     seen = {"scanned": 0, "withCreator": 0}
 
     def keep(h: dict) -> bool:
         seen["scanned"] += 1
         if str(h.get("createdBy") or "").strip():
             seen["withCreator"] += 1
+        h["createdBy"] = ours.get(str(h.get("recordNo") or ""), h.get("createdBy"))
         kind = classify(h, excluded)
         h["kind"] = kind
         return kind is not None

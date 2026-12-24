@@ -4522,6 +4522,9 @@ api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURICompone
 // kept as it is typed, reviewed, posted once and read back.
 const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${encodeURIComponent(id)}${step}`, { method: 'POST', body: JSON.stringify(body || {}), ...more });
 api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.newEntryEdit = (body) => req('/accounting/entry-editor/new', { method: 'POST', body: JSON.stringify(body || {}), timeoutMs: 120_000 });
+api.entryDrafts = () => req('/accounting/entry-editor/drafts');
+api.entryStatus = ({ entryId, entryNo = '', chargeLine = '' }) => req(`/accounting/entry-editor/status?${new URLSearchParams({ entryId, entryNo, chargeLine })}`, { timeoutMs: 60_000 });
 api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
 api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
 api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });

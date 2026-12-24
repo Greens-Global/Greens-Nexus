@@ -14,7 +14,7 @@ const HABITS_AT_ONCE = 4;
 const isLost = (e) => e?.status === 409 || e?.status === 404 || e?.status === 403;
 const habitKey = (l) => `${l.vendor}|${l.location}|${l.side}`;
 
-export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null }) {
+export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh: start = null, onLeft = null }) {
   const [opened, setOpened] = useState(null);       // the server's answer to open
   const [choose, setChoose] = useState(null);
   const [error, setError] = useState('');
@@ -24,7 +24,9 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
   const [saveError, setSaveError] = useState('');
   const [names, setNames] = useState({});
   const [habits, setHabits] = useState({});
-  const s = useRef({ id: '', rev: 0, doc: null, kept: null, run: null, timer: 0, alive: true, seeded: false, asked: new Set(), charge: '' });
+  const s = useRef({ id: '', rev: 0, doc: null, kept: null, run: null, timer: 0, alive: true, seeded: false, asked: new Set(), charge: '', made: null });
+
+  useEffect(() => { s.current.onLeft = onLeft; });
 
   const learn = useCallback((kind, id, name) => { if (id && name) setNames((n) => (n[kind]?.[id] ? n : { ...n, [kind]: { ...(n[kind] || {}), [id]: name } })); }, []);
 
@@ -39,13 +41,17 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
   const open = useCallback(({ charge = '', fresh = false } = {}) => {
     if (charge) s.current.charge = charge;
     setError('');
-    return api.openEntryEdit({ entryId, entryNo, chargeLine, charge: s.current.charge, fresh }).then((d) => {
+    // A new entry (`start`) is its draft until Intacct has made it; from then on it is the entry with that number.
+    const { made } = s.current;
+    const ask = start && !made ? api.newEntryEdit({ draftId: s.current.id || start.draftId || '', journal: start.journal || '' })
+      : api.openEntryEdit({ entryId: made?.entryId || entryId, entryNo: made?.entryNo || entryNo, chargeLine, charge: s.current.charge, fresh });
+    return ask.then((d) => {
       if (!s.current.alive) return null;
       if (d.choose) { setChoose(d); return null; }
       setChoose(null); take(d);
       return d;
     }).catch((e) => { if (s.current.alive) setError(e?.message || 'Could not open the entry.'); return null; });
-  }, [entryId, entryNo, chargeLine, take]);
+  }, [entryId, entryNo, chargeLine, take, start]);
 
   // ── Keeping it ──
   const push = useCallback(() => {
@@ -110,7 +116,7 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
       clearInterval(ping);
       document.removeEventListener('visibilitychange', hide);
       // Leaving keeps the draft and lets the entry go to whoever needs it next.
-      push().finally(() => { if (c.id && c.mine) api.closeEntryEdit(c.id, c.hold).catch(() => { /* its hold runs out by itself */ }); });
+      push().finally(() => { return c.id && c.mine ? api.closeEntryEdit(c.id, c.hold).catch(() => { /* its hold runs out by itself */ }) : null; }).finally(() => c.onLeft?.());
     };
     // One opening per entry: the caller keys this by the entry.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -142,7 +148,7 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
 
   const replace = useCallback((r) => { const c = s.current; const next = { draft: r.draft, reason: r.reason || '', files: c.doc.files }; c.rev = r.rev; c.doc = next; c.kept = next; setDoc(next); setPast([]); }, []);
   /** The post's answer: the draft it was, or closed. */
-  const settle = useCallback((r) => { const c = s.current; c.rev = r.rev; c.mine = r.state === 'editing'; setOpened((o) => ({ ...o, state: r.state, problem: r.error })); }, []);
+  const settle = useCallback((r) => { const c = s.current; c.rev = r.rev; c.mine = r.state === 'editing'; if (start && r.outcome === 'posted' && r.entryNo) c.made = { entryId: c.id, entryNo: r.entryNo }; setOpened((o) => ({ ...o, state: r.state, problem: r.error })); }, [start]);
 
   return {
     opened, choose, error, doc, names, learn, saving, saveError, undone: past.length, unusual, habitOf,

@@ -10,7 +10,7 @@ import { SkeletonBlocks } from '../../AsyncState';
 import { PushHelp } from '../AmaReclass';
 import { FieldPick } from '../FieldPick';
 import { useAccountingPrefs } from '../prefs';
-import { CODE_KEYS, HEAD_LABEL, LABEL, money, parseAmount, plusMinus, shares } from './entryModel';
+import { CODE_KEYS, HEAD_LABEL, LABEL, live, money, parseAmount, periodOf, plusMinus, shares } from './entryModel';
 import { formatDate } from '../../../lib/datetime';
 
 const REASON_MIN = 5;
@@ -23,9 +23,11 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
   const ch = review.changes;
+  const isNew = opened.kind === 'new';
+  const period = periodOf({ date: draft.header.date, lines: live(draft), closedThrough: opened.closedThrough, opens: opened.opens, parents: opened.parents, fmtDate: formatDate });
   const no = new Map(draft.lines.map((l, i) => [l.id, i + 1]));
   const stop = review.problems.filter((p) => p.code !== 'reason');
-  const ready = !stop.length && (!ch.books || reason.trim().length >= REASON_MIN);
+  const ready = !stop.length && (isNew || !ch.books || reason.trim().length >= REASON_MIN);
   const say = (kind, v) => words(kind, v) || 'None';
   const amt = (v) => `${money(v)} ${v < 0 ? 'credit' : 'debit'}`;
   // Every field of an added or removed line: the review leaves nothing out.
@@ -36,9 +38,10 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
   const checks = [
     !codes.has('balance') && !codes.has('total') && { ok: true, text: opened.card ? `The lines add up to the bank\u2019s charge, ${money(opened.card.total)}` : `Debits and credits are both ${money(draft.lines.filter((l) => !l.removed && l.side > 0).reduce((t, l) => t + l.cents, 0))}` },
     !opened.card && !codes.has('entity') && { ok: true, text: review.sourceEntity ? `Money moves between entities. Intacct adds the lines that balance each one, from ${review.sourceEntity}` : entities.size > 1 ? 'Each entity balances on its own' : 'It stays inside one entity' },
-    !codes.has('closed') && !codes.has('entry') && { ok: true, text: 'The period is open' },
-    !codes.has('locked') && { ok: true, text: 'No reconciled or bank line changes' },
-    !codes.has('stale') && { ok: true, text: 'Nobody changed this entry in Intacct since you opened it' },
+    !codes.has('closed') && !codes.has('entry') && period.state !== 'closed' && (period.state === 'open' ? { ok: true, text: `The period is open for ${formatDate(draft.header.date)}` } : { ok: false, text: 'Intacct did not say whether this period is closed. It does not take an entry in a closed one.' }),
+    !isNew && !codes.has('locked') && { ok: true, text: 'No reconciled or bank line changes' },
+    isNew && review.live && !stop.length && { ok: true, text: 'Intacct does not have this exact entry yet' },
+    !isNew && !codes.has('stale') && { ok: true, text: 'Nobody changed this entry in Intacct since you opened it' },
     ...unTouched.map((id) => ({ ok: false, text: `Line ${no.get(id)} still looks unusual: ${review.unusual[id]} You did not change it, so it stays as it is.` })),
   ].filter(Boolean);
   // What came back is said at the top: bring it into sight, the reason box is at the foot.
@@ -55,7 +58,7 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
   };
   const over = res && res.outcome !== 'dry_run' ? res : null;
   return (
-    <Modal title={`Review ${opened.card ? `Card Charge ${opened.base.header.reference || ''}` : `Journal Entry ${opened.entryNo}`}`} placement="center" width={760} zIndex={4000} onClose={over ? onStopped : onClose} noguard
+    <Modal title={isNew ? 'Review New Journal Entry' : `Review ${opened.card ? `Card Charge ${opened.base.header.reference || ''}` : `Journal Entry ${opened.entryNo}`}`} placement="center" width={760} zIndex={4000} onClose={over ? onStopped : onClose} noguard
       footer={(
         <div data-ee-card="" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', width: '100%' }}>
           <button type="button" className="secondary-btn ee-btn" onClick={over ? onStopped : onClose}>{over ? 'Close The Review' : 'Back To Editing'}</button>
@@ -63,19 +66,19 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
         </div>
       )}>
       <div className="ee-review">
-        <p className="ee-dim" ref={top}>{review.live ? 'This is everything that will change in Intacct.' : 'Posting to Intacct is switched off on this server. This writes down what would be sent and changes nothing.'}</p>
+        <p className="ee-dim" ref={top}>{review.live ? (isNew ? 'This is the whole entry as it goes into Intacct.' : 'This is everything that will change in Intacct.') : 'Posting to Intacct is switched off on this server. This writes down what would be sent and changes nothing.'}</p>
         {stop.length > 0 && <ul className="ee-stop" role="alert">{stop.map((p) => <li key={p.text}>{p.text}</li>)}</ul>}
         {over && (over.outcome === 'check'
           ? <div className="ee-stop" role="alert">Intacct has not confirmed this. Nothing is sent again until you have checked it. <PushHelp help={over.help} error={over.error} /></div>
           : <div className="ee-stop" role="alert"><PushHelp help={over.help} error={over.error} lead={over.outcome === 'held' ? 'Nothing was sent. ' : 'Intacct did not take it, and nothing changed. '} /></div>)}
         {res?.outcome === 'dry_run' && <p role="status">Written down. Nothing was sent to Intacct, and your draft is kept.</p>}
         {error && <p className="ee-stop" role="alert">{error}</p>}
-        <h4>Changes</h4>
+        <h4>{isNew ? 'The Entry' : 'Changes'}</h4>
         <ul className="ee-list">
-          {ch.header.map((h) => <li key={h.key}><span>Entry</span><span>{HEAD_LABEL[h.key]}</span><span><s>{(h.key === 'date' ? formatDate(h.before) : h.before) || 'None'}</s> <b>{(h.key === 'date' ? formatDate(h.after) : h.after) || 'None'}</b></span></li>)}
+          {(isNew ? [['Journal', draft.header.journal], [HEAD_LABEL.date, formatDate(draft.header.date)], [HEAD_LABEL.reference, draft.header.reference], [HEAD_LABEL.description, draft.header.description]].filter(([, v]) => v).map(([label, after]) => ({ key: label, label, after })) : ch.header).map((h) => <li key={h.key}><span>Entry</span><span>{h.label || HEAD_LABEL[h.key]}</span><span>{!isNew && <><s>{(h.key === 'date' ? formatDate(h.before) : h.before) || 'None'}</s> </>}<b>{(h.key === 'date' ? formatDate(h.after) : h.after) || 'None'}</b></span></li>)}
           {ch.lines.map((r) => (r.kind === 'changed'
             ? r.fields.map((f) => <li key={`${r.id}${f.key}`}><span>Line {no.get(r.id)}</span><span>{LABEL[f.key]}</span><span><s>{f.key === 'amount' ? amt(f.before) : f.key === 'memo' ? f.before || 'None' : say(f.key, f.before)}</s> <b>{f.key === 'amount' ? amt(f.after) : f.key === 'memo' ? f.after || 'None' : say(f.key, f.after)}</b></span></li>)
-            : <li key={r.id}><span>Line {no.get(r.id)}</span><span>{r.kind === 'added' ? 'Added' : 'Removed'}</span><span>{r.kind === 'added' ? <b>{row(r.after)}</b> : <s>{row(r.before)}</s>}</span></li>))}
+            : <li key={r.id}><span>Line {no.get(r.id)}</span><span>{isNew ? (r.after.side > 0 ? 'Debit' : 'Credit') : r.kind === 'added' ? 'Added' : 'Removed'}</span><span>{r.kind === 'added' ? <b>{row(r.after)}</b> : <s>{row(r.before)}</s>}</span></li>))}
         </ul>
         <h4>What Moves On The Books</h4>
         {review.moves.account.length + review.moves.location.length === 0 ? <p className="ee-dim">No balance moves.</p> : (
@@ -88,7 +91,7 @@ export function ReviewCard({ review, opened, draft, words, reason: first, onClos
         <h4>Checks</h4>
         <ul className="ee-ticks">{checks.map((c) => <li key={c.text} className={c.ok ? undefined : 'is-warn'}>{c.ok ? <Check size={15} aria-label="Yes" /> : <b aria-label="Look">!</b>}<span>{c.text}</span></li>)}</ul>
         {!over && (
-          <label className="ee-why"><span>Why are you changing it?{ch.books ? '' : ' (optional)'}</span>
+          <label className="ee-why"><span>{isNew ? 'A note for the history (optional)' : `Why are you changing it?${ch.books ? '' : ' (optional)'}`}</span>
             <input type="text" value={reason} maxLength={1000} autoFocus onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
             <small>Kept in the entry&apos;s history here{opened.card ? '' : ' and in Intacct'}.</small>
           </label>
@@ -206,7 +209,7 @@ export function SupportHistory({ opened, doc, ed, editable, words, changed, onCl
       <ul>
         {data?.rows.map((v) => (
           <li key={v.id}>
-            <b>{changeWords(v.changes)}</b>
+            <b>{v.made ? `Entry made in Nexus, ${count((v.changes.lines || []).length, 'line')}` : changeWords(v.changes)}</b>
             <span className="ee-dim">{v.byName}, {formatDateTime(v.at)}{RESULT[v.outcome] ? '. ' : ''}{RESULT[v.outcome] && <span className="is-bad">{RESULT[v.outcome]}</span>}</span>
             {v.reason && <span>{v.reason}</span>}
             {v.error && v.outcome !== 'posted' && <span className="ee-dim">{v.error}</span>}

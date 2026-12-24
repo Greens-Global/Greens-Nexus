@@ -4,6 +4,7 @@ import LedgerSearch from './LedgerSearch';
 import { BarMore, BarSearch, BarSummary, ControlBar, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, SyncButton } from './reportControls';
 import { EMPTY_DIMS, POPOVER_DIMS, countDims, downloadBlob, resolveConfig } from './reportModel';
 import { linesFile } from './linesExport';
+import NewEntryButton from './entryEditor/NewEntryButton';
 import { useAccountingPrefs } from './prefs';
 import { JOURNAL_PAGE_DEFAULT_PRESET } from './assumptions';
 
@@ -84,6 +85,7 @@ export default function JournalTab({ symbol }) {
           <BarMore level={3}>
           <SyncButton onSync={() => { setSyncTick((n) => n + 1); setSyncedAt(new Date()); }} busy={linesBusy && syncTick > 0} syncedAt={syncedAt} />
           </BarMore>
+          <NewEntryButton journal={symbol} backTo={`The ${symbol} Journal`} onPosted={() => { setSyncTick((n) => n + 1); setSyncedAt(new Date()); }} />
         </div>
       </ControlBar>
       {error && <div role="alert" style={{ ...card, padding: 12, color: 'var(--bad-fg, #dc2626)', fontSize: 13 }}>{error}</div>}
