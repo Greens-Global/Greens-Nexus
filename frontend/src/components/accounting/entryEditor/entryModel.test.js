@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount,
+  applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount,
 } from './entryModel';
 
 // The journal entry editor's arithmetic (Neil, 12/23/2026: "absolute accuracy 100%").
@@ -89,6 +89,38 @@ describe('the checks as you type', () => {
   it('a closed period and an unfinished new line are said', () => {
     const d = base(); d.lines.push(line({ id: 'n1', record: '', account: '', cents: 0 }));
     expect(check(d, { closedThrough: '2026-12-31' })).toMatchObject({ period: { ok: false }, complete: { ok: false, text: 'Line 3 needs an account and an amount' } });
+  });
+});
+
+describe('the period (Neil, 12/24/2026: make it very clear)', () => {
+  const at = (more) => periodOf({ date: '2026-12-15', lines: [line(), line({ location: '30001' })], parents: PARENTS, ...more });
+  it('is open only when every entity on the entry has said so', () => {
+    expect(at({ opens: { 15000: '2026-12-01', 30000: '2026-12-01' } }).state).toBe('open');
+    expect(at({ opens: { 15000: '2026-12-01' } }).state).toBe('unknown');
+    expect(at({}).state).toBe('unknown');
+  });
+  it('is closed when any one of them is, by Intacct or by the date set in Nexus', () => {
+    expect(at({ opens: { 15000: '2026-12-01', 30000: '2027-01-01' } })).toMatchObject({ state: 'closed', text: expect.stringContaining('entity 30000 are closed before') });
+    expect(at({ closedThrough: '2026-12-31' }).state).toBe('closed');
+  });
+  it('the checks never call a period open that Intacct did not answer for', () => {
+    expect(check(base()).period).toMatchObject({ ok: true, warn: true, text: 'Intacct did not say whether this period is closed' });
+  });
+});
+
+describe('a new entry', () => {
+  const blank = { header: { date: '2026-12-24', reference: '', description: '', journal: 'GJCA' }, lines: [] };
+  const go = (draft) => Object.fromEntries(liveChecks({ base: blank, draft, parents: PARENTS, locks: {}, opens: { 15000: '2026-12-01', 30000: '2026-12-01' } }).map((c) => [c.key, c]));
+  it('says what it still needs, and nothing about balance until there is a line', () => {
+    expect(Object.keys(go(blank))).toEqual(['head']);
+    expect(go(blank).head.text).toBe('Needs a description and at least two lines');
+  });
+  it('is ready when it is whole, and says when money moves between entities', () => {
+    const d = { header: { ...blank.header, description: 'Rent' }, lines: [line({ id: 'n1', record: '' }), line({ id: 'n2', record: '', side: -1, location: '30001' })] };
+    expect(Object.values(go(d)).every((c) => c.ok)).toBe(true);
+    expect(go(d).entity.text).toContain('Moves money between entities');
+    expect(summary(blank, d)).toEqual({ any: true, words: '2 lines' });
+    expect(summary(blank, blank).any).toBe(false);
   });
 });
 

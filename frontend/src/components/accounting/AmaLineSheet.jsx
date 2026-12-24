@@ -15,6 +15,7 @@ import { AnswerByCell } from './AmaAnswerBy';
 import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushHelp, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
 import AskAccountantDialog, { PersonSelect, amountText, defaultAccountant, lineFromEntry } from './AskAccountantDialog';
 import { EntryGrid, EntryHead, entryFacts } from './EntryGrid';
+import EntryStatus, { useEntryStatus } from './EntryStatus';
 import { FieldPick, MemoBox } from './FieldPick';
 import EntryEditor from './entryEditor/EntryEditor';
 import { EDIT_FIELDS, changeSetOf, changeWords, glOpen, useLineEdits } from './lineEdits';
@@ -265,7 +266,7 @@ export function matchLine(lines, row) {
 }
 
 /** The whole entry, in this same sheet. */
-function WholeEntry({ row, data, error, edit, lines, isBookkeeper, anyGl, amaCodes, live, onBack, onClose, onAsk }) {
+function WholeEntry({ row, status, data, error, edit, lines, isBookkeeper, anyGl, amaCodes, live, onBack, onClose, onAsk }) {
   const facts = useMemo(() => entryFacts(data), [data]);
   const byLedger = useMemo(() => new Map(lines.map((l) => [l.ledgerId, l])), [lines]);
   const keys = lines.map((l) => l.key);
@@ -286,11 +287,11 @@ function WholeEntry({ row, data, error, edit, lines, isBookkeeper, anyGl, amaCod
           <span style={TONE.now}>{words ? words : 'click a field to change it'}</span>.
         </p>
       </div>
-      {facts.entry && <div className="ama-entry-top"><EntryHead facts={facts} /></div>}
+      {facts.entry && <div className="ama-entry-top"><EntryHead facts={facts} /><div style={{ marginTop: 10 }}><EntryStatus {...status} numbers={Object.fromEntries(facts.lines.map((l, i) => [l.intacct_record_no, i + 1]))} /></div></div>}
       <div className="ama-entry-body">
         {error && <p role="alert" className="ama-note is-bad">{error}</p>}
         {!data && !error && <SkeletonBlocks count={6} />}
-        {data && <EntryGrid lines={facts.lines} intacct={facts.intacct} totals={totals} edit={edit} lineOf={(l) => byLedger.get(String(l.id)) || null} isBookkeeper={anyGl} amaCodes={amaCodes} onAsk={onAsk} />}
+        {data && <EntryGrid lines={facts.lines} intacct={facts.intacct} totals={totals} edit={edit} lineOf={(l) => byLedger.get(String(l.id)) || null} isBookkeeper={anyGl} amaCodes={amaCodes} onAsk={onAsk} marks={status.st?.lines} />}
         {data && !even && <p className="ama-note is-bad">This entry is out of balance by {amountText({ debit: totals.debit, credit: totals.credit })}.</p>}
         <Outcome edit={edit} />
       </div>
@@ -335,6 +336,8 @@ export default function AmaLineSheet({
     Promise.resolve(api.getAskEntryChanges(entryId)).then((d) => { if (alive && d?.changes) setKept({ changes: d.changes, mayStage: !!d.mayStage }); }).catch(() => { /* the row's own change still shows */ });
     return () => { alive = false; };
   }, [entryId]);
+  // Reconciled? Closed? (Neil, 12/24/2026) Said before anyone types a change.
+  const status = useEntryStatus({ entryId, entryNo: row.entryNo, chargeLine: CHARGE.exec(row.lineId || '')?.[1] || '' });
   // The entry is read the first time it is opened.
   const wantEntry = whole && !entry.data && !(isBookkeeper && entryId);
   useEffect(() => {
@@ -448,6 +451,7 @@ export default function AmaLineSheet({
         </div>
         <h3 className="tsk-title ama-title">{blank ? 'Question' : lineTitle(row)}</h3>
         <p className="tsk-sentence" data-testid="ama-sentence" style={{ marginTop: 8 }}>{blank ? (error ? '' : 'Opening the question...') : <>{amountText(t)}{t.date ? ` on ${formatDate(t.date)}` : ''}, <span style={TONE[where.tone]}>{where.text}</span>.</>}</p>
+        {!blank && <div style={{ marginTop: 8 }}><EntryStatus {...status} /></div>}
       </div>
       <div className="tsk-body">
         <div className="tsk-conv">
@@ -505,7 +509,7 @@ export default function AmaLineSheet({
         {whole && isBookkeeper && entryId ? (
           <EntryEditor entryId={entryId} entryNo={row.entryNo} chargeLine={CHARGE.exec(row.lineId || '')?.[1] || ''} seed={seed} backTo={lineTitle(row)} onClose={() => show(false)} onPosted={() => { edit.discard(); onChanged?.(); }} />
         ) : whole ? (
-          <WholeEntry row={row} data={entry.data} error={entry.error} edit={edit} lines={lines} isBookkeeper={isBookkeeper} anyGl={stages} amaCodes={amaCodes} live={pushToIntacct}
+          <WholeEntry row={row} status={status} data={entry.data} error={entry.error} edit={edit} lines={lines} isBookkeeper={isBookkeeper} anyGl={stages} amaCodes={amaCodes} live={pushToIntacct}
             onBack={() => show(false)} onClose={tryClose} onAsk={(l, g) => setAsking(lineFromEntry(l, g, { ...(entry.data?.entry || {}), id: row.entryId }, entryFacts(entry.data).journal))} />
         ) : line}
       </aside>
