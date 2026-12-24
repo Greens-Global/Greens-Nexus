@@ -39,6 +39,9 @@ const small = { fontSize: 13, height: 30, padding: '0 12px' };
 export const AWAITING = 'Awaiting Bookkeeper';
 export const CHECK = 'Check In Intacct';
 export const RECLASS_TONE = { [AWAITING]: 'wait', 'Sent Back': 'bad', Pushing: 'brand', Pushed: 'ok', [CHECK]: 'bad' };
+/** All of the change is already in Intacct and only its bank match is left to
+ *  check (the server's word): never offered for another push. */
+export const inIntacct = (rv) => rv?.status === CHECK && !!rv.pushHelp?.inIntacct;
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** What the reclass chip says: Pushed reads as where it went. */
@@ -850,7 +853,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
     if (editable && dirty) cur = await save();
     if (cur) flow.load([cur.id]);
   };
-  const canPreview = isBookkeeper && editMode && (status === AWAITING || status === CHECK || (editable && changed));
+  const canPreview = isBookkeeper && editMode && (status === AWAITING || (status === CHECK && !inIntacct(rv)) || (editable && changed));
   const download = () => {
     setBusy('file');
     api.exportAskReclasses(rv.id).then((blob) => downloadBlob(`ama-reclass-${rv.reclassRef || rv.id}.csv`, blob))
@@ -886,7 +889,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
             {row.note && <div style={{ fontSize: 13, marginTop: 4 }}><strong>Note: </strong>{row.note}</div>}
           </div>
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
-          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && <div role="alert"><PushHelp help={rv.pushHelp} error={rv.pushError} lead={status === CHECK ? '' : 'The last push did not go through. '} /></div>}
+          {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && !flow.result && <div role="alert"><PushHelp help={rv.pushHelp} error={rv.pushError} lead={status === CHECK ? '' : 'The last push did not go through. '} /></div>}
           {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
           <PushResult result={flow.result} />
           {flow.preview && !dirty && <PreviewTable preview={flow.preview} />}
@@ -968,6 +971,9 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           )}
           {isBookkeeper && status === AWAITING && !sendingBack && (
             <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => setSendingBack(true)} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Undo2 size={13} /> Send Back</button>
+          )}
+          {isBookkeeper && status === CHECK && (
+            <button type="button" className="secondary-btn" disabled={!!busy || !!flow.busy} onClick={() => run('check', () => api.markAskChecked(rv.id)).then((n) => { if (n) flow.reset(); })} style={small}>{busy === 'check' ? 'Marking...' : 'Checked In Intacct'}</button>
           )}
           <button type="button" className="secondary-btn" onClick={onClose} style={small}>Close</button>
           {editable && (

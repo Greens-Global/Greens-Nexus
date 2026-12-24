@@ -1045,8 +1045,8 @@ class EditOriginalTests(_Base):
         intacct_client._default_post = keep_old_department
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424)
-        self.assertIn("kept Department 4100 on line 1 (4200 was sent)", r.json()["detail"])
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
+        self.assertIn("kept Department 4100 on line 1 (4200 was sent)", r.json()["results"][0]["help"]["what"])
         self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
 
     def test_only_the_asked_fields_may_change(self):
@@ -1151,7 +1151,7 @@ class EditOriginalTests(_Base):
         rv = self._propose()
         pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424)
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
         self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         self.assertEqual(self._log()[0][0], "unconfirmed")
         # Nothing more is picked or sent on it until it is previewed again.
@@ -1252,8 +1252,11 @@ class EditOriginalTests(_Base):
             self.assertTrue(pv["ok"], pv)
             r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
             self.assertEqual(len(self.fake.updates()), 1)
-            self.assertEqual(r.status_code, 424, r.text)
+            # The change is in Intacct: a result, never an error the screen calls "Did not go through".
+            self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
             self.assertIn("Intacct renumbered a line", r.text)
+            self.assertEqual(r.json()["review"]["status"], "Check In Intacct")
+            self.assertTrue(r.json()["review"]["pushHelp"]["inIntacct"])
             self.assertEqual(self._review(rv["id"]).reclass_status, "Check In Intacct")
         finally:
             assumptions.AMA_EDIT_BANK_SOURCE = False
@@ -1433,7 +1436,7 @@ class EditOriginalTests(_Base):
             return out
         intacct_client._default_post = lambda url, body: moved(self.fake, url, body)
         r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
-        self.assertEqual(r.status_code, 424, r.text)
+        self.assertEqual((r.status_code, r.json()["results"][0]["outcome"]), (200, "unconfirmed"), r.text)
         self.assertIn("Line 2: DEPT was 4100, Intacct now reads 9999.", r.text)
         self.assertEqual(self._log()[-1][0], "unconfirmed")
         self.assertNotEqual(self._review(rv["id"]).reclass_status, "Pushed")

@@ -6,7 +6,7 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { PushHelp, PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
+import { PushHelp, PushProgress, PushResult, SearchPick, holdPush, inIntacct, usePushNow } from './AmaReclass';
 import { PushSheet, periodDates } from './ReclassifyTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -191,7 +191,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     && (!from || (r.date || '') >= from) && (!to || (r.date || '') <= to)
     && words(text).every((w) => `${r.entryNo} ${r.description} ${r.reclassRef} ${(r.changes || []).map((c) => `${c.before} ${c.after}`).join(' ')}`.toLowerCase().includes(w))),
   [all, family, account, who, from, to, text]);
-  const pickable = rows.filter((r) => !r.blocked);
+  const pickable = rows.filter((r) => !r.blocked && !inIntacct(r));
   const pickedRows = all.filter((r) => picked.includes(r.id));
   const toggle = (id) => { if (flow.busy) return; flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
   // Select All takes the first rows on screen, never more than one push holds.
@@ -201,7 +201,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
   // What did not go stays ticked so it can be looked at and pushed again.
   const go = () => flow.run(picked).then((r) => {
     if (!r) return;
-    const left = new Set((r.reviews || []).filter((v) => v.status !== 'Pushed').map((v) => v.id));
+    const left = new Set((r.reviews || []).filter((v) => v.status !== 'Pushed' && !inIntacct(v)).map((v) => v.id));
     setPicked((p) => p.filter((id) => left.has(id)));
   });
   const sendCount = picked.length;
@@ -266,7 +266,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                 const held = [];
                 return (
                   <tr key={r.id} className={on ? 'is-picked' : ''}>
-                    <td><input type="checkbox" checked={on} disabled={!!r.blocked || (!on && picked.length >= limit)} onChange={() => toggle(r.id)} aria-label={`Pick entry ${r.entryNo}`} /></td>
+                    <td><input type="checkbox" checked={on} disabled={!!r.blocked || inIntacct(r) || (!on && picked.length >= limit)} onChange={() => toggle(r.id)} aria-label={`Pick entry ${r.entryNo}`} /></td>
                     <td>{r.entryNo}</td>
                     <td>{formatDate(r.date)}</td>
                     <td>{r.entityCode}</td>
