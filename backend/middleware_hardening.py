@@ -219,6 +219,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
                           "/documents/word-file/",   # Open in Word: a signed 15-minute link, no login (11/05/2026)
                           "/dev-notes/tokens",   # Build Mode: mints Build Tokens (credential-minting, Oct 24 2026)
                           "/nexus-mcp/tokens",   # Nexus MCP: mints tokens (11/30/2026)
+                          "/nexus-mcp/pictures/",   # Nexus MCP: one picture, a signed address (12/23/2026)
                           "/dev-notes/cloud",   # Build Mode: takes a Claude Code trigger token (11/12/2026)
                           "/careers/apply/",   # public job application: personal data + a resume, no login (Oct 27 2026)
                           "/construction-outside/",   # Construction outside links: one RFI or one sub's punch list, no login (11/11/2026)
@@ -226,7 +227,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
     # Routes whose path IS the credential: the trip log names the prefix,
     # never the token (the security log is durable).
     TOKEN_PATH_PREFIXES = ("/timeclock/ical/", "/task-changelog-feed/", "/unit-map/", "/documents/word-file/",
-                           "/construction-outside/", "/vault-share/", "/hr/intake/public/")
+                           "/construction-outside/", "/vault-share/", "/hr/intake/public/", "/nexus-mcp/pictures/")
     SHARED_SOURCE_PER_MIN = int(os.getenv("NEXUS_RL_SHARED", "120"))
     SHARED_SOURCE_PREFIXES = ("/mail-actions/", "/briefing-actions/", "/webhooks/github",
                               "/webhooks/teams/",   # Graph change notifications (kudos on Teams, 11/12/2026)
@@ -239,6 +240,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
     BODY_CAPS_BYTES = (("/careers/apply/", 11 * 1024 * 1024),
                        # an outside answer (at most 3 files of 20 MB) or one Done photo
                        ("/construction-outside/", 61 * 1024 * 1024),
+                       ("/nexus-mcp/pictures/", 15 * 1024 * 1024),
                        ("/hr/intake/public/", 16 * 1024 * 1024))   # one ID or bank paper, 15 MB
     BODY_CAPS = tuple(p for p, _ in BODY_CAPS_BYTES)
     ENABLED = os.getenv("NEXUS_RATE_LIMIT", "on").strip().lower() not in ("off", "0", "false", "no")
@@ -286,7 +288,7 @@ class RequestRateLimit(BaseHTTPMiddleware):
 
     async def dispatch(self, request, call_next):
         path = request.url.path
-        if path.startswith(self.BODY_CAPS) and request.method == "POST":
+        if path.startswith(self.BODY_CAPS) and request.method in ("POST", "PUT"):
             # Refused on the header, before a byte of the body is read
             # (release review, Oct 27 2026): the apply form takes one resume.
             cap = next(n for pre, n in self.BODY_CAPS_BYTES if path.startswith(pre))

@@ -105,7 +105,8 @@ def test_write_tools_need_the_switch_the_list_and_a_write_token(monkeypatch):
 def test_tools_say_they_write_and_the_list_is_the_list():
     assert set(W.BY_NAME) == {"create_my_task", "complete_task", "reopen_task", "add_task_comment", "add_to_my_day",
                               "create_note", "create_task", "update_task", "file_ticket", "reply_to_ticket",
-                              "import_tasks", "undo_last", "teams_places", "post_to_teams",
+                              "import_tasks", "undo_last", "teams_places", "add_picture",
+                              "mark_up_picture", "post_to_teams",
                               "reply_to_review", "reply_to_reviews"}
     assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED)
     assert not any(t["annotations"]["readOnlyHint"] for t in W.TOOLS)

@@ -110,7 +110,7 @@ wall, bells and emails apply.
 
 | Level | Tools | How |
 |---|---|---|
-| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `teams_places` (lists, posts nothing), `undo_last` | Runs at once |
+| 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `teams_places` (lists, posts nothing), `add_picture` and `mark_up_picture` (get a picture ready, tell nobody), `undo_last` | Runs at once |
 | 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket`, `post_to_teams`, `reply_to_review`, `reply_to_reviews` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
 
@@ -153,6 +153,20 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   the place and the words in the preview, and posts as the person with the
   "Sent by Nexus" line and "(via AI assistant)". No undo: delete it in
   Teams. No token = the person opens Nexus in the browser and signs in.
+- **Pictures in a Teams post (12/23/2026, `mcp_pictures.py`):** the
+  assistant takes the screenshot with its own tools (Nexus cannot see a
+  person's screen) and saves a file. `add_picture` answers with a one-time
+  upload address (15 minutes, one picture, nothing readable through it), the
+  file goes there with `curl -T`, and `post_to_teams` takes the ids in
+  `pictures` (4 at most) and shows them inside the message, where a paragraph
+  is only "[picture 1]", else at the end. `mark_up_picture` draws on one -
+  box, circle, arrow, line, highlight, number, text, hide, crop - and always
+  makes a NEW picture, so one already previewed never changes. "hide" is a
+  solid block in a flat image: what was under it is gone from that picture.
+  Every picture is drawn again on arrival (no metadata, 700 KB each). They
+  wait in `task-files/mcp-pictures/` and go once posted, or after a day at
+  the person's next picture. An assistant that cannot send a file (the Claude
+  phone app) cannot use this.
 
 ## Google Reviews (Neil, 12/22/2026)
 

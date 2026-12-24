@@ -57,14 +57,16 @@ def with_signature(html: str) -> str:
     return f"{html}{SIGNATURE_HTML}"
 
 
-def _message_body(html: str, mentions=None) -> dict:
+def _message_body(html: str, mentions=None, hosted=None) -> dict:
     body = {"body": {"contentType": "html", "content": with_signature(html)}}
     if mentions:
         body["mentions"] = mentions
+    if hosted:                             # pictures inside the message (Graph's hostedContents)
+        body["hostedContents"] = hosted
     return body
 
 
-def send_chat_message(token: str, chat_id: str, html: str, mentions=None) -> dict:
+def send_chat_message(token: str, chat_id: str, html: str, mentions=None, hosted=None) -> dict:
     """POST one message into a Teams chat as the token's user. Raises on failure
     so the caller records the reason. Mirrors the frontend's postChatMessage.
     Returns Graph's message ({id, webUrl, ...}) for a caller that keeps it;
@@ -72,15 +74,15 @@ def send_chat_message(token: str, chat_id: str, html: str, mentions=None) -> dic
     r = httpx.post(
         f"{GRAPH}/chats/{chat_id}/messages",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json=_message_body(html, mentions),
-        timeout=15,
+        json=_message_body(html, mentions, hosted),
+        timeout=60 if hosted else 15,
     )
     if r.status_code >= 400:
         raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
     return _json_or_empty(r)
 
 
-def send_channel_message(token: str, team_id: str, channel_id: str, html: str, mentions=None) -> dict:
+def send_channel_message(token: str, team_id: str, channel_id: str, html: str, mentions=None, hosted=None) -> dict:
     """POST one message into a Teams channel as the token's user (a new post
     in the channel). Needs ChannelMessage.Send; the user must be a member of
     the team - and of the channel, if it is private. Raises on failure.
@@ -88,8 +90,8 @@ def send_channel_message(token: str, team_id: str, channel_id: str, html: str, m
     r = httpx.post(
         f"{GRAPH}/teams/{team_id}/channels/{channel_id}/messages",
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        json=_message_body(html, mentions),
-        timeout=15,
+        json=_message_body(html, mentions, hosted),
+        timeout=60 if hosted else 15,
     )
     if r.status_code >= 400:
         raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")

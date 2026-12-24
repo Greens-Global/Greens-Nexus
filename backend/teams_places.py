@@ -156,16 +156,23 @@ def label(p: dict) -> str:
 GAP = "<p>&nbsp;</p>"
 
 
-def message_html(text: str, mark: str = "") -> str:
+def message_html(text: str, mark: str = "", pictures: list = ()) -> str:
     """Plain text to Teams HTML: a blank line starts a paragraph, lines that
     start with '- ' or '* ' are a list, '**bold**' is bold. Everything else is
     escaped. Teams draws a chat's paragraphs with no gap between them, so an
     empty paragraph (GAP, what Teams' own box writes for a blank line) stands
-    between blocks (12/16/2026: a two-paragraph post read as one block)."""
+    between blocks (12/16/2026: a two-paragraph post read as one block).
+    `pictures` are ready <p><img></p> blocks: a paragraph that is only
+    "[picture 2]" is where the second one goes, the rest stand at the end."""
+    waiting = dict(enumerate(pictures, 1))
     def inline(s: str) -> str:
         return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html.escape(s))
     blocks = []
     for para in [p for p in re.split(r"\n\s*\n", (text or "").strip()) if p.strip()]:
+        spot = re.fullmatch(r"\s*\[picture (\d+)\]\s*", para, re.I)
+        if spot and int(spot.group(1)) in waiting:
+            blocks.append(waiting.pop(int(spot.group(1))))
+            continue
         lines = [ln.rstrip() for ln in para.splitlines() if ln.strip()]
         out, items = [], []
         for ln in lines:
@@ -190,6 +197,7 @@ def message_html(text: str, mark: str = "") -> str:
                 text_part.append(o)
         if text_part:
             blocks.append("<p>" + "<br>".join(text_part) + "</p>")
+    blocks += waiting.values()
     if mark:
         # The mark IS the post's quiet line (Visesh, 12/17/2026: "remove sent by
         # nexus just keep the assistant part"): drawn like teams_post's
@@ -199,7 +207,7 @@ def message_html(text: str, mark: str = "") -> str:
     return GAP.join(blocks)
 
 
-def post(db, email: str, place: dict, body_html: str) -> dict:
+def post(db, email: str, place: dict, body_html: str, hosted: list | None = None) -> dict:
     """Post as `email` into the place. Raises on failure. Returns Graph's
     message ({id, webUrl, ...})."""
     import teams_post
@@ -208,7 +216,7 @@ def post(db, email: str, place: dict, body_html: str) -> dict:
         if not chan_tok:
             raise TeamsUnavailable("no Teams channel permission from your Nexus sign-in")
         _, team_id, chan_id = place["id"].split("|", 2)
-        return teams_post.send_channel_message(chan_tok, team_id, chan_id, body_html)
+        return teams_post.send_channel_message(chan_tok, team_id, chan_id, body_html, hosted=hosted)
     if not chat_tok:
         raise TeamsUnavailable("no Teams session - open Nexus in the browser and sign in again")
-    return teams_post.send_chat_message(chat_tok, place["id"].split("|", 1)[1], body_html)
+    return teams_post.send_chat_message(chat_tok, place["id"].split("|", 1)[1], body_html, hosted=hosted)
