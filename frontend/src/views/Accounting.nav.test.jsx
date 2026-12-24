@@ -12,7 +12,7 @@ import { useState } from 'react';
 // The sub keys did not change, so old links land; the ledger search sits in
 // the header on every tab.
 
-const role = vi.hoisted(() => ({ canPfs: true, limited: false }));
+const role = vi.hoisted(() => ({ canPfs: true, limited: false, full: true }));
 vi.mock('../api', () => ({
   api: {
     markAccountingOpened: vi.fn(async () => ({})),
@@ -30,7 +30,7 @@ vi.mock('../api', () => ({
 vi.mock('../contexts/RoleContext', () => ({
   useRole: () => ({
     myEmail: 'me@greensglobal.com',
-    canAccessModule: (mod) => (mod === 'pfs' ? role.canPfs : true),
+    canAccessModule: (mod, _tier, level) => (mod === 'pfs' ? role.canPfs : level !== 'full' || role.full),
   }),
 }));
 vi.mock('../lib/useNameResolver', () => ({ useNameResolver: () => () => '' }));
@@ -53,6 +53,7 @@ vi.mock('../components/accounting/LoansTab', () => stub('loans'));
 vi.mock('../components/accounting/BudgetTab', () => stub('budget'));
 vi.mock('../components/accounting/PartnersTab', () => ({ default: ({ initialKind }) => <div data-testid="tab-partners" data-kind={initialKind || ''} /> }));
 vi.mock('../components/accounting/AllocationsTab', () => stub('allocations'));
+vi.mock('../components/accounting/ReclassifyTab', () => stub('reclassify'));
 vi.mock('../components/accounting/AskAccountantTab', () => ({ default: ({ limited }) => <div data-testid="tab-ama" data-limited={limited ? 'yes' : 'no'} /> }));
 vi.mock('../components/accounting/ManagementFeesTab', () => stub('mgmt-fees'));
 vi.mock('../components/accounting/CompensationReport', () => stub('compensation'));
@@ -90,7 +91,7 @@ async function choose(bar, ...path) {
 }
 const menuLabels = (name) => [...screen.getByRole('menu', { name }).children].map((el) => el.textContent);
 
-beforeEach(() => { role.canPfs = true; role.limited = false; resetAccountingPrefs(); });
+beforeEach(() => { role.canPfs = true; role.limited = false; role.full = true; resetAccountingPrefs(); });
 
 describe('Accounting navigation', () => {
   it('draws exactly Dashboard, Reports, Trackers, Financing, Records and Tools', async () => {
@@ -222,7 +223,7 @@ describe('Accounting navigation', () => {
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
-    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Reclassify Transactions', 'Budgets']);
+    expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Expense Roll' }));
     expect(await screen.findByTestId('tab-mre')).toBeTruthy();
   });
@@ -284,8 +285,9 @@ describe('Accounting navigation', () => {
     await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('mri'));
     unmount();
     const second = render(<Harness start="tools" />);
-    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('data'));
-    expect(screen.getByTestId('tab-data')).toBeTruthy();
+    // A group's key opens its first page: Reclassify Transactions since 12/24/2026.
+    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('reclassify'));
+    expect(await screen.findByTestId('tab-reclassify')).toBeTruthy();
     second.unmount();
     // Statements that left the menu still open from an old link.
     const third = render(<Harness start="rpt-pnl" />);
@@ -359,6 +361,26 @@ describe('Accounting navigation', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Tools/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reference Data' }));
     await waitFor(() => expect(screen.getByTestId('tab-data').getAttribute('data-exclude')).toBe('loans,intercompany,holdings'));
+  });
+
+  it('has Reclassify Transactions first under Tools and not under Trackers (Neil, 12/24/2026)', async () => {
+    render(<Harness start="overview" />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Trackers/ }));
+    expect(menuLabels('Trackers')).not.toContain('Reclassify Transactions');
+    fireEvent.click(screen.getByRole('button', { name: /^Tools/ }));
+    expect(menuLabels('Tools')).toEqual(['Reclassify Transactions', 'Reference Data', 'Access', 'Allocations', 'Import Hub']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reclassify Transactions' }));
+    expect(screen.getByTestId('sub').textContent).toBe('reclassify');
+    expect(await screen.findByTestId('tab-reclassify')).toBeTruthy();
+  });
+
+  it('keeps Reclassify Transactions for Accounting at Full only', async () => {
+    role.full = false;
+    render(<Harness start="reclassify" />);
+    await waitFor(() => expect(screen.getByTestId('sub').textContent).toBe('overview'));
+    expect(screen.queryByTestId('tab-reclassify')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Tools/ }));
+    expect(menuLabels('Tools')).toEqual(['Reference Data', 'Allocations', 'Import Hub']);
   });
 
   it('has Ask My Accountant and Management Fees under Trackers, Personal Financial Statements under Financial Statements', async () => {

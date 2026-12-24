@@ -207,10 +207,6 @@ const BASE_TABS = [
     // Oct 15 (Neil: "AMA means Ask My Accountant"): questions on ledger lines
     // and the lines parked on the Ask My Accountant account.
     { key: 'ama', label: 'Ask My Accountant', Icon: MessageCircleQuestion },
-    // 12/22/2026 (Neil, 12/18; Urmi): QuickBooks' Reclassify Transactions - any
-    // account's lines, many at once, through AMA's own preview and push.
-    // Accounting at Full only.
-    { key: 'reclassify', label: 'Reclassify Transactions', Icon: Shuffle },
     // Oct 2 (Charmi and Neil, 10/01 call): a budget per entity and year.
     { key: 'budget', label: 'Budgets', Icon: Calculator },
   ] },
@@ -247,6 +243,10 @@ const BASE_TABS = [
   ] },
   // Oct 6 (Neil: "create a Tools section in accounting"): the utility screens.
   { key: 'tools', label: 'Tools', Icon: Wrench, items: [
+    // 12/22/2026 (Neil, 12/18; Urmi): QuickBooks' Reclassify Transactions - any
+    // account's lines, many at once, through AMA's own preview and push.
+    // Accounting at Full only. 12/24/2026 (Neil): moved here from Trackers, first.
+    { key: 'reclassify', label: 'Reclassify Transactions', Icon: Shuffle },
     { key: 'data', label: 'Reference Data', Icon: Database },
     { key: 'access', label: 'Access', Icon: ShieldCheck },
     { key: 'allocations', label: 'Allocations', Icon: Split },
