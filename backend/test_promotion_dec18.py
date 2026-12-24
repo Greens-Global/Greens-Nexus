@@ -10,6 +10,10 @@
 
     python -m pytest test_promotion_dec18.py
 """
+import io
+
+from pypdf import PdfReader
+
 import models
 from test_e2e_hr_dec15 import AMANDA, BOB, CO, HR, MGR, PLAIN, PRIYA, ChangeLetterJourney
 
@@ -91,6 +95,55 @@ class PromotionDec18Tests(ChangeLetterJourney):
         self.assertEqual(self.client.post(f"/hr/employees/{self._emp(PLAIN).id}/promotion/start", json=body).status_code, 404)
         self._as(HR)
         self.assertEqual(self.client.get(f"/hr/life-events/{ev.id}/review").status_code, 200)
+
+    def test_the_finished_letter_is_seen_before_anything_starts(self):
+        # Charmi, 12/23/2026. HR sees it with the new pay; the manager with the pay they typed, never payroll's.
+        import base64
+        eid = self._emp(AMANDA).id
+        inputs = {"change_type": "promotion", "role_id": "jr-asm2", "effective_date": "2027-01-01", "reason": "Ready"}
+
+        def text(body):
+            r = self.client.post(f"/hr/employees/{eid}/promotion/letter-preview", json=body)
+            self.assertEqual(r.status_code, 200, r.text)
+            pdf = PdfReader(io.BytesIO(base64.b64decode(r.json()["pdf"])))
+            return " ".join(" ".join(p.extract_text() for p in pdf.pages).split())
+        hr = text({"inputs": inputs, "pay": RAISE})
+        self.assertIn("ASM 2", hr)
+        self.assertIn("Trains new ASM 1s", hr)              # the job description that goes with it
+        self.assertIn("$20.00 per hour to $24.00 per hour", hr)
+        self._as(MGR)
+        mine = text({"inputs": {**inputs, "salary_text": "$24.50 per hour"}, "pay": RAISE})
+        self.assertIn("$24.50 per hour", mine)
+        self.assertNotIn("20.00", mine)
+        # Not their report: not theirs to see. And nothing was kept, nobody told.
+        r = self.client.post(f"/hr/employees/{self._emp(PLAIN).id}/promotion/letter-preview", json={"inputs": inputs})
+        self.assertEqual(r.status_code, 404, r.text)
+        self.db.expire_all()
+        for m in (models.HrLifeEvent, models.Document, models.NexusNotification):
+            self.assertEqual(self.db.query(m).count(), 0, m.__name__)
+
+    def test_the_email_and_the_bell_open_that_letter_in_their_company_name(self):
+        import json
+        import hr_life_events as hle
+        co = self.db.query(models.HrEntity).filter_by(id=CO).one()
+        co.logo_url = "https://x.supabase.co/logo-ops.png"
+        self.db.commit()
+        self._as(MGR)
+        ev_id = self._start(AMANDA, "promotion", "jr-asm2").json()["id"]
+        self.db.expire_all()
+        ev = self.db.query(models.HrLifeEvent).filter_by(id=ev_id).one()
+        bell = self.db.query(models.NexusNotification).filter_by(recipient=HR, ref_id=ev_id).one()
+        action = bell.action if isinstance(bell.action, dict) else json.loads(bell.action)
+        self.assertEqual(action["sub"], f"hr-review-{ev_id}")
+        _subject, html = hle.promotion_approval_email(self.db, ev)
+        self.assertIn(f"/hr/hr-review-{ev_id}", html)
+        self.assertIn("logo-ops.png", html)
+        self.assertNotIn("Greens Global", html)
+        co.logo_url = ""                          # no logo: the company's name stands there
+        self.db.commit()
+        _subject, html = hle.promotion_approval_email(self.db, ev)
+        self.assertIn("Greens Ops", html)
+        self.assertNotIn("Greens Global", html)
 
     def test_a_company_signature_not_saved_yet_holds_nothing_back(self):
         self.db.query(models.HrPacketSetting).filter_by(id="s-promo").update({"flow": [

@@ -2004,13 +2004,12 @@ def _hr_packets_to_verify(db: Session, user: dict, ctx: dict) -> list:
         what = hle.event_title(ev)
         d = ev.inputs or {}
         company = cache.get(("entity", ev.entity_id or ""))
-        sub = "hr-hiring" if ev.kind in hle.CANDIDATE_KINDS and not ev.employee_id else "hr-people"
         out.append(row("hr_packet_verify", ev.id, person_email="" if ev.kind in hle.CANDIDATE_KINDS else ev.subject_email or "",
                        person_name=ev.subject_name or "",
                        title=f"Verify {what} - {ev.subject_name or 'Packet'}",
                        detail="Check the documents, then Verify And Send - nothing goes out until you do.",
                        created_at=ev.updated_at or ev.created_at, actions=(a_open("Verify And Send"),),
-                       link={"view": "hr", "sub": sub},
+                       link={"view": "hr", "sub": hle.review_sub(ev)},
                        facts=(("Packet", setting.name or what), ("Person", ev.subject_name or ""),
                               ("Company", company.name if company else ""),
                               ("Role", d.get("job_title") or ""),

@@ -732,8 +732,7 @@ def _exists(path: str) -> bool:
     Egnyte trouble is raised (a busy Egnyte is never a missing folder)."""
     from services import egnyte as svc
     try:
-        svc.list_folder(svc.norm(path), count=1)
-        return True
+        return (svc.list_folder(svc.norm(path), count=1) or {}).get("isFolder", True)
     except svc.EgnyteError as e:
         if e.status != 404:
             raise

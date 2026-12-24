@@ -38,7 +38,7 @@ import contextlib
 import contextvars
 import json
 import re
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass, replace
 from html import escape
 
 SETTINGS_KEY = "email_theme_config"
@@ -208,6 +208,16 @@ def current() -> Theme:
     """What a template should use right now: a preview override if one is
     active, otherwise the saved theme."""
     return _override.get() or get_saved()
+
+
+def for_company(theme: Theme, company) -> Theme:
+    """`theme` as one company's own (an HrEntity): its logo - its name when it
+    has none - and never another company's name in the footer (12/23/2026)."""
+    if company is None:
+        return theme
+    return replace(theme, logoUrl=(company.logo_url or "").strip(),
+                   headerText=(company.name or "").strip() or theme.headerText,
+                   footerText="", companyAddressLine=(company.registered_address or "").strip())
 
 
 def company_logo(db, email: str) -> str:

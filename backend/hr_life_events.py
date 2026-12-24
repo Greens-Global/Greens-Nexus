@@ -27,7 +27,6 @@ timesheets. Rules this module keeps:
     only, returned to hr_comp holders only, never written to a log line.
 """
 import asyncio
-import contextlib
 import json
 import re
 import uuid
@@ -1484,32 +1483,39 @@ def preview_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional
     with its job description, exactly as Create Offer
     Letter would make them - built inside this request and rolled back, so
     nothing is kept and nobody is told. Returns (pdf, unfilled names)."""
+    try:
+        ev, _p = _build_offer(db, user, cid, inputs, pay, pay_values, details, scope, preview=True)
+        return _render_draft(db, ev, can_see_pay=can_see_pay)
+    finally:
+        db.rollback()
+
+
+def _render_draft(db: Session, ev: HrLifeEvent, *, can_see_pay: bool) -> tuple:
+    """(pdf, unfilled names) of an event built but not committed."""
     import io
     import hr_packet_docs as hpd
     from pypdf import PdfReader, PdfWriter
     from models import Document
-    try:
-        ev, _p = _build_offer(db, user, cid, inputs, pay, pay_values, details, scope, preview=True)
-        db.flush()                       # autoflush is off: the new document rows are read below
-        setting = hpd.event_setting(db, ev)
-        pay_now = hpd.event_pay(db, ev, setting) if can_see_pay else {}
-        rendered, unfilled = [], []
-        for e in ev.documents or []:
-            row = db.query(Document).filter(Document.id == e["documentId"]).first()
-            pdf, missing = hpd.render_row(db, row, pay_now, setting=setting)
-            unfilled += [m for m in missing if m not in unfilled]
-            rendered.append((row, e, pdf, []))
-        if rendered and (ev.inputs or {}).get("jd_in_offer"):
-            rendered = hpd.offer_with_jd(ev, rendered)
-        out = PdfWriter()
-        for _row, _e, pdf, _f in rendered:
-            for page in PdfReader(io.BytesIO(pdf)).pages:
-                out.add_page(page)
-        buf = io.BytesIO()
-        out.write(buf)
-        return buf.getvalue(), unfilled
-    finally:
-        db.rollback()
+    db.flush()                       # autoflush is off: the new document rows are read below
+    setting = hpd.event_setting(db, ev)
+    pay_now = hpd.event_pay(db, ev, setting) if can_see_pay else {}
+    rendered, unfilled = [], []
+    for e in ev.documents or []:
+        row = db.query(Document).filter(Document.id == e["documentId"]).first()
+        pdf, missing = hpd.render_row(db, row, pay_now, setting=setting)
+        unfilled += [m for m in missing if m not in unfilled]
+        rendered.append((row, e, pdf, []))
+    if rendered and (ev.inputs or {}).get("jd_in_offer"):
+        rendered = hpd.offer_with_jd(ev, rendered)
+    elif rendered and ev.kind == "promotion":        # as build_envelope sends it
+        rendered = hpd.promotion_with_jd(ev, rendered)
+    out = PdfWriter()
+    for _row, _e, pdf, _f in rendered:
+        for page in PdfReader(io.BytesIO(pdf)).pages:
+            out.add_page(page)
+    buf = io.BytesIO()
+    out.write(buf)
+    return buf.getvalue(), unfilled
 
 
 def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[dict], pay_values: Optional[dict],
@@ -1966,7 +1972,7 @@ def _ask_verifier(db: Session, ev: HrLifeEvent, p: dict) -> None:
     if v.get("email"):
         _notify(db, v["email"], f"Ready to Verify - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
                 f"The documents are generated. Check them and click Verify And Send - nothing goes to "
-                f"{ev.subject_name} until you do.", ev, priority=1)
+                f"{ev.subject_name} until you do.", ev, priority=1, review=True)
         _mail_promotion_approval(db, ev, v["email"])
     ask_sign_once(db, ev, p)
 
@@ -1989,9 +1995,10 @@ def promotion_approval_email(db: Session, ev: HrLifeEvent) -> tuple:
         f"check it and click Verify And Send. Nothing goes to {first} until you do.",
         [("Person", ev.subject_name or ""), ("Now", d.get("old_title") or ""), ("Becomes", d.get("job_title") or ""),
          ("Effective", us_date(ev.effective_date or "")), ("Reason", d.get("reason") or ""), ("Started By", by)],
-        "Check And Send", f"{app_url()}/hr/hr-people",
+        "Check And Send", f"{app_url()}/hr/{review_sub(ev)}",
         "You get this because you verify this company's promotion letters. It is also under Dashboard > Approvals "
-        "and in your Daily Briefing until it is sent or voided.")
+        "and in your Daily Briefing until it is sent or voided.",
+        company=db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None)
     return subject, html
 
 
@@ -2018,7 +2025,7 @@ def ask_sign_once(db: Session, ev: HrLifeEvent, p: dict) -> None:
         if not s["signed"] and s.get("email"):
             _notify(db, s["email"], f"Sign Once - {EVENT_TITLES.get(ev.kind, 'Packet')} for {ev.subject_name}",
                     f"You now sign this packet for the company ({s['roleLabel']}). Open it and click Sign Once - "
-                    f"your signature then goes on every packet automatically.", ev, priority=1)
+                    f"your signature then goes on every packet automatically.", ev, priority=1, review=True)
 
 
 def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_see_pay: bool) -> None:
@@ -2369,13 +2376,20 @@ def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str,
     db.commit()
 
 
-def _notify(db: Session, to: str, title: str, body: str, ev: HrLifeEvent, priority: int = 0) -> None:
+def review_sub(ev: HrLifeEvent) -> str:
+    """Where a packet waiting to be checked opens: that packet's own review
+    (Neil, 12/23/2026), or a candidate's card, which holds it."""
+    return f"hr-hiring-{ev.candidate_id}" if ev.kind in CANDIDATE_KINDS and ev.candidate_id else f"hr-review-{ev.id}"
+
+
+def _notify(db: Session, to: str, title: str, body: str, ev: HrLifeEvent, priority: int = 0,
+            review: bool = False) -> None:
     from routers.hr import _hr_notify
     # A hiring bell opens the candidate's own card - the next step is on it
     # (Neil, 12/09/2026: "when we click on that, it should take us directly to
     # the next steps") - never the Hiring list to search.
-    if ev.kind in CANDIDATE_KINDS and ev.candidate_id:
-        sub = f"hr-hiring-{ev.candidate_id}"
+    if review or (ev.kind in CANDIDATE_KINDS and ev.candidate_id):
+        sub = review_sub(ev)
     else:
         sub = "hr-hiring" if ev.kind in CANDIDATE_KINDS and not ev.employee_id else "hr-people"
     _hr_notify(db, to, title, body, ref_id=ev.id, requested_by="nexus-sign",
@@ -3190,6 +3204,27 @@ def start_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Option
                     pay_values: Optional[dict], scope) -> HrLifeEvent:
     """Promote / change role with a letter built from Documents (Oct 14): the
     letter is generated at once and the verifier asked to check it. Commits."""
+    ev, p = _build_promotion(db, user, eid, inputs, pay, pay_values, scope)
+    _ask_verifier(db, ev, p)
+    db.commit()
+    return ev
+
+
+def preview_promotion_letter(db: Session, user: dict, eid: str, inputs: dict, pay: Optional[dict],
+                             pay_values: Optional[dict], scope) -> tuple:
+    """The finished letter before anything is started (Charmi, 12/23/2026, as
+    the offer does): built and rolled back - nothing kept, nobody told.
+    It prints only the pay the caller entered. (pdf, unfilled names)."""
+    try:
+        ev, _p = _build_promotion(db, user, eid, inputs, pay, pay_values, scope)
+        return _render_draft(db, ev, can_see_pay=True)
+    finally:
+        db.rollback()
+
+
+def _build_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Optional[dict],
+                     pay_values: Optional[dict], scope) -> tuple:
+    """(event, plan) with the letter generated. Not committed."""
     import hr_packet_docs as hpd
     plan = plan_promotion(db, user, eid, inputs, pay, scope, lock=True)
     emp, setting = plan["employee"], plan["setting"]
@@ -3217,9 +3252,7 @@ def start_promotion(db: Session, user: dict, eid: str, inputs: dict, pay: Option
     db.flush()
     p = hpd.event_plan(db, ev, setting, sender=user["email"], can_see_pay=True)
     hpd.sync_documents(db, ev, setting, p, user["email"].lower())
-    _ask_verifier(db, ev, p)
-    db.commit()
-    return ev
+    return ev, p
 
 
 def _apply_promotion(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
@@ -4114,7 +4147,28 @@ _APPLY["probation"] = _apply_probation_signed
 
 # ── Egnyte filing ────────────────────────────────────────────────────────────
 
+# How long a filing waits out a busy Egnyte: in the background, and while HR
+# watches (a browser request, with the person's rows locked).
+FILING_PATIENCE_S, BY_HAND_PATIENCE_S = 60, 8
+EGNYTE_BUSY = "Egnyte is busy right now and is not taking files."
+
+
+def _filing_trouble(e: Exception) -> str:
+    """What stopped a filing, in words. Egnyte limits how many calls Nexus may
+    make a second and a day; past that it is busy, never a missing folder."""
+    if getattr(e, "status", 0) == 429:
+        return EGNYTE_BUSY
+    return f"{type(e).__name__}: {str(e)[:200]}"
+
+
 def file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
+    """_file_one, waiting out a busy Egnyte from the first call to the last."""
+    import services.egnyte as svc
+    with svc.patient(FILING_PATIENCE_S):
+        return _file_one(db, ev, folder)
+
+
+def _file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
     """Create the person's Egnyte folder (if needed) and file the sealed packet
     and any signer attachments into its event subfolder. (ok, message).
 
@@ -4134,18 +4188,16 @@ def file_one(db: Session, ev: HrLifeEvent, folder: str = "") -> tuple:
     if not svc.configured():
         return False, "Egnyte is not connected."
     if folder:
-        found = egnyte_wiring._match_path(folder)
+        # The folder itself first - one call, where the walk down to it is one per level.
+        found = svc.norm(folder) if egnyte_wiring._exists(folder) else egnyte_wiring._match_path(folder)
         if not found:
             return False, f"There is no folder {svc.norm(folder)} in Egnyte - check the path, or create it there first."
         folder = found
     else:
         # A new hire's offer and packet go in a folder that is really theirs
-        # (provision_person_folder's new_hire), and a busy Egnyte is a retry,
-        # never "no folder".
-        new_hire = ev.kind in ("offer", "hire")
+        # (provision_person_folder's new_hire).
         try:
-            with svc.patient(60) if new_hire else contextlib.nullcontext():
-                folder = egnyte_wiring.provision_person_folder(emp, db, new_hire=new_hire)
+            folder = egnyte_wiring.provision_person_folder(emp, db, new_hire=ev.kind in ("offer", "hire"))
         except ValueError as e:
             return False, str(e)
     setting = db.query(HrPacketSetting).filter(HrPacketSetting.id == ev.setting_id).first() if ev.setting_id else None
@@ -4189,12 +4241,17 @@ def file_by_hand(db: Session, ev: HrLifeEvent, folder: str, by: str) -> list:
     events = q.order_by(HrLifeEvent.completed_at).with_for_update().all()
     if not events:
         raise PacketError("Nothing left to file - it is already in Egnyte.", 409)
-    errors = []
+    import services.egnyte as svc
+    errors, busy = [], False
     for one in events:
         try:
-            ok, msg = file_one(db, one, folder)
+            if busy:                # Egnyte just said so: another try only adds to it
+                raise busy
+            with svc.patient(BY_HAND_PATIENCE_S):
+                ok, msg = file_one(db, one, folder)
         except Exception as e:      # Egnyte/network trouble
-            ok, msg = False, f"{type(e).__name__}: {str(e)[:200]}"
+            ok, msg = False, _filing_trouble(e)
+            busy = e if msg == EGNYTE_BUSY else busy
         one.updated_at = _now()
         if ok:
             one.filing_status, one.filing_path, one.filing_error, one.filing_next_at = "filed", msg, "", ""
@@ -4205,7 +4262,8 @@ def file_by_hand(db: Session, ev: HrLifeEvent, folder: str, by: str) -> list:
             errors.append(msg)
     db.commit()
     if len(errors) == len(events):
-        raise PacketError(errors[0])
+        raise PacketError(f"{EGNYTE_BUSY} The folder is fine and nothing is lost - try File Manually again in a few "
+                          "minutes." if errors[0] == EGNYTE_BUSY else errors[0], 409 if busy else 400)
     return events
 
 
@@ -4214,14 +4272,15 @@ def run_filing(db: Session, ev: HrLifeEvent) -> None:
     try:
         ok, msg = file_one(db, ev)
     except Exception as e:      # Egnyte/network trouble - retry later
-        ok, msg = False, f"{type(e).__name__}: {str(e)[:200]}"
+        ok, msg = False, _filing_trouble(e)
     ev.updated_at = _now()
     if ok:
         ev.filing_status, ev.filing_path, ev.filing_error, ev.filing_next_at = "filed", msg, "", ""
     else:
         ev.filing_attempts = (ev.filing_attempts or 0) + 1
         ev.filing_error = msg[:500]
-        if ev.filing_attempts >= len(FILING_BACKOFF_MIN):
+        # A busy Egnyte is never given up on: its daily limit starts over by the next day.
+        if ev.filing_attempts >= len(FILING_BACKOFF_MIN) and msg != EGNYTE_BUSY:
             ev.filing_status, ev.filing_next_at = "failed", ""
             # Whoever sent it, and HR (Pranshu, 12/09/2026: HR files it by hand).
             import hr_probation
@@ -4234,7 +4293,7 @@ def run_filing(db: Session, ev: HrLifeEvent) -> None:
                            f"on their Documents tab.", ref_id=ev.id, requested_by="nexus-sign",
                            action=_documents_action(emp))
         else:
-            wait = FILING_BACKOFF_MIN[ev.filing_attempts - 1]
+            wait = FILING_BACKOFF_MIN[min(ev.filing_attempts, len(FILING_BACKOFF_MIN)) - 1]
             ev.filing_status = "pending"
             ev.filing_next_at = (datetime.now(timezone.utc) + timedelta(minutes=wait)).isoformat()
     db.commit()
@@ -4262,6 +4321,8 @@ def process_due(limit: int = 10) -> int:
             if ev:
                 run_filing(db, ev)
                 done += 1
+                if ev.filing_error == EGNYTE_BUSY:
+                    break           # the rest would only wait too; they stay due for the next pass
     finally:
         db.close()
     return done

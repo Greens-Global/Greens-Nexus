@@ -484,7 +484,8 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
           {(data.recipients || []).map(r => (
             <div key={`${r.order}-${r.email}`} style={{ fontSize: 13, padding: '4px 0', display: 'flex', gap: 10 }}>
               <span style={{ width: 20, color: 'var(--muted)', fontWeight: 700 }}>{r.order}</span>
-              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.action === 'copy' ? `gets a copy after ${first} signs` : r.actionLabel}</span></span>
+              <span style={{ flex: 1 }}>{r.name} <span style={{ color: 'var(--muted)' }}>- {r.isSubject ? 'the person, no login needed' : r.roleLabel} - {r.action === 'copy' ? `gets a copy after ${first} signs` : r.actionLabel}</span>
+                {r.isSubject && r.email && <span style={{ display: 'block', color: 'var(--muted)', overflowWrap: 'anywhere' }}>Goes to {r.email}</span>}</span>
             </div>
           ))}
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 8 }}>

@@ -1370,6 +1370,12 @@ def _promotion_reach(eid: str, user: dict, db: Session, inputs: Optional[dict] =
     return None, True
 
 
+class StartLetterIn(BaseModel):
+    inputs:     Optional[dict] = None
+    pay:        Optional[dict] = None
+    pay_values: Optional[dict] = None
+
+
 @router.post("/employees/{eid}/promotion/preview")
 def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(get_current_user),
                       db: Session = Depends(get_db)):
@@ -1380,6 +1386,23 @@ def preview_promotion(eid: str, body: HirePacketIn, user: dict = Depends(get_cur
     except hle.PacketError as e:
         _raise(e)
     return hle.promotion_preview_out(plan)
+
+
+@router.post("/employees/{eid}/promotion/letter-preview")
+def preview_promotion_letter(eid: str, body: StartLetterIn, user: dict = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
+    """The finished letter, before Generate Letter: {pdf: base64, unfilled}.
+    Nothing is saved. HR, or the person's own manager (_promotion_reach)."""
+    import base64
+    scope, as_manager = _promotion_reach(eid, user, db, body.inputs)
+    pay = None if as_manager else _pay_allowed(HirePacketIn(pay=body.pay), user, db)
+    try:
+        pdf, unfilled = hle.preview_promotion_letter(
+            db, user, eid, body.inputs or {}, pay,
+            None if as_manager else _pay_values_allowed(body.pay_values, user, db), scope)
+    except hle.PacketError as e:
+        _raise(e)
+    return {"pdf": base64.b64encode(pdf).decode("ascii"), "unfilled": unfilled}
 
 
 @router.post("/employees/{eid}/promotion")
@@ -1397,12 +1420,6 @@ def send_promotion(eid: str, body: HirePacketIn, request: Request,
     out = hle.ser_event(db, ev, show_pay=_has_comp(user, db))
     out["senderPartyId"] = hle.sender_party_id(db, ev, user["email"])
     return out
-
-
-class StartLetterIn(BaseModel):
-    inputs:     Optional[dict] = None
-    pay:        Optional[dict] = None
-    pay_values: Optional[dict] = None
 
 
 @router.post("/employees/{eid}/promotion/start")
@@ -1736,7 +1753,9 @@ def retry_filing(eid: str, user: dict = Depends(require_hr_write), db: Session =
     if ev.filing_status == "filed":
         raise HTTPException(409, "Already filed in Egnyte.")
     ev.filing_attempts = 0
-    hle.run_filing(db, ev)
+    import services.egnyte as svc
+    with svc.patient(hle.BY_HAND_PATIENCE_S):       # someone is waiting on the answer
+        hle.run_filing(db, ev)
     return hle.ser_event(db, ev, show_pay=_offer_pay(user, db, ev))
 
 

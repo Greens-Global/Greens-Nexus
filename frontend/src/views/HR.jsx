@@ -3885,6 +3885,14 @@ export default function HR({ activeSub, onSubChange }) {
     const m = String(activeSub || '').match(/^hr-role-change-(.+)$/);
     if (m) { setRoleDecisionId(m[1]); onSubChange?.('hr-people'); }
   }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Check And Send (Neil, 12/23/2026): the email and the bell land on
+  // hr-review-<packet id> - that person's letter, open to check, over People.
+  const [packetReviewId, setPacketReviewId] = useState('');
+  const [packetSignId, setPacketSignId] = useState(null);
+  useEffect(() => {
+    const m = String(activeSub || '').match(/^hr-review-(.+)$/);
+    if (m) { setPacketReviewId(m[1]); onSubChange?.('hr-people'); }
+  }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The probation bell / email (Oct 27 2026) lands on hr-probation-<employee id>:
   // their profile, Overview, the Probation section in view.
   const [probationFocus, setProbationFocus] = useState('');
@@ -4234,6 +4242,11 @@ export default function HR({ activeSub, onSubChange }) {
       {/* Tabs - desktop renders them in the module bar; phones keep the
           in-page strip (ModuleTabs handles both) */}
       <ModuleTabs tabs={withBadges(TABS, waiting, 'hr')} active={sub} onChange={onSubChange} overflow syncTitle />
+
+      {packetReviewId && <PacketReview eventId={packetReviewId} onClose={() => setPacketReviewId('')}
+        onChanged={refreshPeople} onSignNow={setPacketSignId} toastOk={toastOk} toastErr={toastErr} />}
+      <PacketSigner partyId={packetSignId} toastOk={toastOk} toastErr={toastErr} onClose={() => setPacketSignId(null)}
+        onDone={() => { setPacketSignId(null); refreshPeople(); toastOk('Signed.'); }} />
 
       {fromHiringOpen && (
         <FromHiringSheet onClose={() => setFromHiringOpen(false)}
