@@ -186,6 +186,28 @@ const nets = (lines, parents) => {
   return { out, unknown };
 };
 
+/** Which entity the others owe or are owed by (backend entry_edit.source_entity):
+ *  the person's pick, else the one Intacct used, the one the entry was in, or a
+ *  new entry's first line. {source, choices}; no choices = every entity balances. */
+export function sourceOf({ base, draft, card, parents, ownSource = '' }) {
+  const rows = live(draft);
+  const { out, unknown } = nets(rows, parents);
+  if (card || unknown || needed(draft, card) || ![...out.values()].some(Boolean)) return { source: '', choices: [] };
+  const choices = [...out.keys()].sort();
+  const was = nets(base.lines, parents);
+  const rule = ownSource ? (out.has(ownSource) ? ownSource : entityOf(rows[0].location, parents))
+    : was.out.size === 1 && !was.unknown ? [...was.out.keys()][0] : base.header.journal !== undefined ? entityOf(rows[0].location, parents) : '';
+  return { source: draft.header.source || rule, choices };
+}
+/** The lines Intacct will add: one pair for each line outside the source entity
+ *  (backend ama_review.pair_problems checks exactly these after the post). */
+export function pairsOf(draft, source, parents) {
+  const word = (side) => (side < 0 ? 'to' : 'from');
+  return !source ? [] : live(draft).filter((l) => l.cents && entityOf(l.location, parents) !== source).flatMap((l) => [
+    { key: `${l.id}a`, location: l.location, side: -l.side, cents: l.cents, memo: `Inter-entity due ${word(-l.side)}: ${source}` },
+    { key: `${l.id}b`, location: source, side: l.side, cents: l.cents, memo: `Inter-entity due ${word(l.side)}: ${entityOf(l.location, parents)}` }]);
+}
+
 /** {state: closed | open | unknown, text} (backend entry_edit.period): `open`
  *  only when every entity on the entry has answered - never assumed. */
 export function periodOf({ date, lines, closedThrough = '', opens = {}, parents = {}, fmtDate = (d) => d }) {
@@ -198,7 +220,7 @@ export function periodOf({ date, lines, closedThrough = '', opens = {}, parents 
 }
 
 /** [{key, ok, text, lines, warn}] in reading order. `ok` false = it cannot be posted yet. */
-export function liveChecks({ base, draft, card, parents, locks, closedThrough, opens, unusual = {}, booksOn = true, fmtDate = (d) => d }) {
+export function liveChecks({ base, draft, card, parents, locks, closedThrough, opens, unusual = {}, booksOn = true, across = false, fmtDate = (d) => d }) {
   const out = [];
   const no = new Map(draft.lines.map((l, i) => [l.id, i + 1]));
   const rows = live(draft);
@@ -217,9 +239,10 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, o
     const off = [...now].filter(([, v]) => v).sort();
     const was = nets(base.lines, parents);
     if (off.length && !unknown) {
-      if (fresh || (was.out.size === 1 && !was.unknown)) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
-      else out.push({ key: 'entity', ok: false, text: `${off.map(([e, v]) => `Entity ${e} is ${money(v)} out`).join(', ')}` });
-    } else if (now.size > 1) out.push({ key: 'entity', ok: true, text: 'Each entity balances' });
+      if (fresh || across || draft.header.source || (was.out.size === 1 && !was.unknown)) out.push({ key: 'entity', ok: true, warn: true, text: `Moves money between entities: Intacct adds the lines that balance ${off.map(([e]) => e).join(' and ')}` });
+      else out.push({ key: 'entity', ok: false, text: `${off.map(([e, v]) => `Entity ${e} is ${money(v)} out`).join(', ')}. Change the lines, or pick the Source Entity` });
+    } else if (unknown && across) out.push({ key: 'entity', ok: false, text: 'Nexus cannot tell which entity a location belongs to, so it cannot ask Intacct to balance the entities again' });
+    else if (now.size > 1) out.push({ key: 'entity', ok: true, text: 'Each entity balances' });
   }
   const touched = rows.filter((l) => !l.record || changedKeys(l, base.lines.find((b) => b.record === l.record)).size);
   const gaps = touched.filter((l) => !l.account || !l.cents || !l.location);

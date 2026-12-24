@@ -79,6 +79,7 @@ span.ee-under { cursor: default; pointer-events: none; }
 @media (hover: hover) { .ee-grid .ee-do .ee-icon { opacity: 0; } .ee-grid tr:hover .ee-do .ee-icon, .ee-grid .ee-do .ee-icon:focus-visible { opacity: 1; } }
 .ee-grid tfoot th, .ee-grid tfoot td { padding: 0 7px; height: 34px; text-align: left; font-size: var(--fs-body); font-weight: 700; color: var(--text-primary); }
 .ee-grid tfoot td.acct-num { text-align: right; }
+.ee-grid tfoot tr.ee-own td { height: auto; padding: 5px 7px; font-weight: 400; color: var(--text-secondary); vertical-align: top; }
 
 .ee-checks { display: flex; flex-wrap: wrap; gap: 6px 22px; list-style: none; margin: 14px 0 0; padding: 0; font-weight: 600; }
 .ee-checks li { display: inline-flex; align-items: center; gap: 6px; }
@@ -135,3 +136,6 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-head.is-new { grid-template-columns: 300px 120px 150px 170px minmax(200px, 1fr); }
 .ee-head select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
 .ee-grid td > .acct-line-mark { position: absolute; left: 7px; bottom: 4px; z-index: 2; margin: 0; white-space: nowrap; pointer-events: none; }
+.ee-from { flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 10px 24px 0; font-size: var(--fs-body); color: var(--text-secondary); }
+.ee-from label { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary); }
+.ee-from select { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); color: var(--text-primary); font: inherit; font-weight: 400; }

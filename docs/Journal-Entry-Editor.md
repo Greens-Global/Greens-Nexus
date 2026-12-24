@@ -68,8 +68,19 @@ whether its **period is closed**.
   day is noted before the post, and a lost answer is settled by finding the
   entry that was not there, with exactly these lines. It is never sent again
   by itself, and an entry Intacct already has, line for line, is refused.
-- Across entities, the entity of the first line is the source entity and
-  Intacct adds the lines that balance the others.
+- Across entities, the person picks the Source Entity, as on Intacct's own
+  screen: who paid, or was paid, for the others. Until they pick, a new entry
+  starts from its first line's entity and one that already crosses keeps the
+  source it had.
+- What Intacct adds, measured on all 1,628 of our journal entries that cross
+  entities (12/24/2026): ONE pair for each line outside the source entity -
+  the opposite amount where that line is, and the line's own amount in the
+  source entity. The credit is "due to", the debit "due from". The editor and
+  the review show those lines before the post (`entryModel.js pairsOf`), and
+  after it every one is checked (`ama_review.pair_problems`), not only that
+  each entity balances. In 50 entries across three entities or more, the
+  source was the first line's entity in 24 and the bank's in 23, so it is
+  never guessed silently.
 - Once made it is an entry like any other, and it is on Manual Journal
   Entries under the person who wrote it (Intacct names the Web Services user).
 
@@ -100,6 +111,29 @@ as well as in Nexus:
    Nexus confirms them. Put it back, and no inter-entity line is left behind.
 7. Put Back, then reverse the throwaway entry.
 8. An entry that is reconciled, and one before the open date: both say so.
+
+Run on 12/24/2026 (transactions 97445 and 97446, both GJCA, dated 12/23/2026).
+Steps 1, 2, 3 and 5 came back exactly, and so did an emptied memo. What it taught us:
+
+- Step 4: Intacct refuses an entry whose account needs a department and has
+  none. Nothing changed, and the message now names the line.
+- Changing both amounts, the date and taking a line off in one post gave both
+  changed lines new record numbers. No line there was left alone, so which of
+  the three does it is not known. A line that was NOT changed and comes back
+  with a new number is still Check In Intacct.
+- Step 6: Intacct added its own due-to / due-from lines, and the entry could
+  then only be read. Those lines are now read apart, left out of the update,
+  and Intacct writes them again. NOT YET RUN against the real Intacct: changing
+  such an entry a second time, and Put Back on it (step 7).
+- An opposite entry does not undo an entry that crosses entities line for
+  line: Intacct uses the other pair of due-to / due-from accounts, so each
+  entity nets to zero but both pairs stand. Put Back first, then reverse.
+
+- On an entry Intacct made from the bank, a line whose account or location
+  changes comes back with a new number; the bank's own line keeps its own (11 of
+  11 pushes, 12/23 - 12/24/2026). Ask My Accountant held all 11 as Check In
+  Intacct. A changed line that is not reconciled and not on a bank or card
+  account may now be renumbered; any other new number is still held.
 
 Anything that does not come back exactly is shown as Check In Intacct. If the
 rule is wrong, set `NEXUS_ENTRY_EDIT_BOOKS=false` until it is fixed.

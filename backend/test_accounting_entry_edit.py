@@ -328,6 +328,14 @@ class StrictIntacct(base.FakeIntacct):
                 self.calls.append(fn)
                 return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status></authentication><result>"
                                                  "<status>failure</status><errormessage><error><description2>You cannot delete a reconciled journal entry.</description2></error></errormessage></result></operation></response>"))
+            nets = {}
+            for g in re.findall(r"<GLENTRY>(.*?)</GLENTRY>", fn):
+                x = dict(re.findall(r"<(\w+)>([^<]*)</\1>", g))
+                nets[x["LOCATION"][:2]] = nets.get(x["LOCATION"][:2], 0) + int(x["TR_TYPE"]) * round(float(x["TRX_AMOUNT"]) * 100)
+            if any(nets.values()) and "<BASELOCATION_NO>" not in fn:       # Intacct's own rule (entry 94919)
+                self.calls.append(fn)
+                return httpx.Response(200, text=("<response><control><status>success</status></control><operation><authentication><status>success</status></authentication><result>"
+                                                 "<status>failure</status><errormessage><error><description2>Journal entries typically require a source entity, or must be balanced across entities.</description2></error></errormessage></result></operation></response>"))
             r = super().__call__(url, body)
             head = fn.split("<ENTRIES>")[0]
             for k in ("BATCH_DATE", "BATCH_TITLE", "REFERENCENO"):
@@ -375,7 +383,7 @@ class StrictIntacct(base.FakeIntacct):
         for x in [x for x in lines if source and x["LOCATION"][:2] != source[:2]]:
             back = "-1" if x["TR_TYPE"] == "1" else "1"
             for acct, tr, loc in (("21503", back, x["LOCATION"]), ("13517", x["TR_TYPE"], source)):
-                lines.append({"RECORDNO": f"{key}{len(lines) + 1}", "BATCHNO": key, "LINE_NO": str(len(lines) + 1), "ACCOUNTNO": acct, "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc})
+                lines.append({"RECORDNO": f"{key}{len(lines) + 1}", "BATCHNO": key, "LINE_NO": str(len(lines) + 1), "ACCOUNTNO": acct, "TR_TYPE": tr, "TRX_AMOUNT": x["TRX_AMOUNT"], "LOCATION": loc, "IETYPE": "1", "DESCRIPTION": f"Inter-entity due {'to' if tr == back else 'from'}: {source}"})
         self.batches[key] = {"head": {**fields, "RECORDNO": key, "BATCHNO": "99" + key, "MODULE": "2.GL", "WHENMODIFIED": "12/24/2026 09:00:00"}, "lines": lines}
         return key
 
@@ -906,6 +914,127 @@ class Editor(base._Base):
         self.assertEqual((rv["problems"], rv["sourceEntity"]), ([], "15000"))
         self.send(d, s["rev"])
         self.assertEqual(len(self.fake.batches["7002"]["lines"]), 4)
+
+    def crossed(self):
+        """The live test of 12/24/2026 (entry 97445): an entry whose one line went to another entity, opened again."""
+        async def parents():
+            return PARENTS
+        self.addCleanup(setattr, ed, "_location_parents", ed._location_parents)
+        ed._location_parents = parents
+        for x in self.fake.batches["5001"]["lines"]:
+            x["CLEARED"] = "F"
+        d = self.open()
+        dr = d["draft"]
+        dr["lines"][0]["location"] = "30001"
+        self.send(d, self.save(d, dr)["rev"])
+        self.assertEqual([(x["ACCOUNTNO"], x.get("IETYPE", "")) for x in self.fake.batches["5001"]["lines"]], [("63501", ""), ("11000", ""), ("21503", "1"), ("13517", "1")])
+        return self.open()
+
+    def test_an_entry_across_entities_is_edited_again_and_intacct_writes_its_own_lines(self):
+        d = self.crossed()
+        self.assertEqual((d["refusals"], len(d["draft"]["lines"])), ([], 2))                  # it read "A line carries IETYPE" and could only be looked at
+        self.assertEqual([(x["account"], x["side"], x["cents"], x["location"]) for x in d["interEntity"]], [("21503", -1, 300000, "30001"), ("13517", 1, 300000, "15000")])
+        dr = d["draft"]
+        dr["lines"][0]["cents"] = dr["lines"][1]["cents"] = 250000
+        s = self.save(d, dr)
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "15000")
+        self.send(d, s["rev"])
+        sent = self.fake.updates()[-1]
+        self.assertEqual((sent.count("<GLENTRY>"), "21503" in sent, "<BASELOCATION_NO>15000</BASELOCATION_NO>" in sent), (2, False, True))
+        self.assertEqual([(x["ACCOUNTNO"], x["TRX_AMOUNT"]) for x in self.fake.batches["5001"]["lines"]],
+                         [("63501", "2500.00"), ("11000", "2500.00"), ("21503", "2500.00"), ("13517", "2500.00")])
+
+    def test_the_source_entity_is_the_persons_to_pick_as_in_intacct(self):
+        async def parents():
+            return PARENTS
+        self.addCleanup(setattr, ed, "_location_parents", ed._location_parents)
+        ed._location_parents = parents
+        # One company paid for two others, but its line was typed last.
+        d, s = self.fresh(new("61000", cents_=100, lid="n1", loc="32000"), new("62411", cents_=300, lid="n2", loc="30001"), new("11000", side=-1, cents_=400, lid="n3"))
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "32000")          # the rule: the first line's
+        d2 = self.call("new", draftId=d["id"])
+        d2["draft"]["header"]["source"] = "57000"
+        s = self.save(d2, d2["draft"], reason="")
+        self.assertEqual([p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]], ["entity"])
+        d2["draft"]["header"]["source"] = "15000"
+        s = self.save(d2, d2["draft"], reason="", rev=s["rev"])
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "15000")
+        self.send(d, s["rev"])
+        got = next(b for k, b in self.fake.batches.items() if k.startswith("7"))["lines"]
+        self.assertEqual([(x["LOCATION"], x["TR_TYPE"], x["TRX_AMOUNT"], x["DESCRIPTION"]) for x in got if x.get("IETYPE")],
+                         [("32000", "-1", "1.00", "Inter-entity due to: 15000"), ("15000", "1", "1.00", "Inter-entity due from: 15000"),
+                          ("30001", "-1", "3.00", "Inter-entity due to: 15000"), ("15000", "1", "3.00", "Inter-entity due from: 15000")])
+
+    def test_every_line_intacct_adds_is_checked_not_only_that_the_entities_balance(self):
+        lines = [("12000", -400), ("32000", 100), ("30001", 300)]
+        good = [("32000", -100), ("12000", 100), ("30001", -300), ("12000", 300)]
+        p = {"30001": "30000", "12001": "12000"}
+        self.assertEqual(ama_review.pair_problems(lines, good, "12000", p), [])
+        self.assertEqual(ama_review.pair_problems([*lines, ("30001", 50), ("30001", -50)], [*good, ("30001", -50), ("12000", 50), ("30001", 50), ("12000", -50)], "12000", p), [])
+        # Balanced in every entity, but owed through the wrong one: 30000 owes 32000 instead of 12000.
+        wrong = [("12000", 400), ("30001", -400), ("30001", 100), ("32000", -100)]
+        self.assertEqual({e: sum(c for loc, c in [*lines, *wrong] if ama_review.entity_of(loc, p) == e) for e in ("12000", "30000", "32000")}, {"12000": 0, "30000": 0, "32000": 0})
+        self.assertIn("not the ones this entry needs", ama_review.pair_problems(lines, wrong, "12000", p)[0])
+
+    def test_entities_that_were_balanced_by_hand_can_be_given_a_source(self):
+        e = entry(gl(9001, "62410", 1, 5000, "15000"), gl(9002, "11301", -1, 5000, "15001"), gl(9003, "62410", 1, 700, "30000"), gl(9004, "21503", -1, 700, "30001"))
+        d = ee.base_draft(e)
+        d["lines"][0]["location"] = "30000"
+        self.assertEqual(codes(e, d), ["entity"])
+        d["header"]["source"] = "15000"
+        self.assertEqual(codes(e, d), [])
+        self.assertEqual(ee.source_entity(e, ee.clean(e, d), PARENTS), ("15000", []))
+
+    def test_an_entry_across_entities_goes_back_into_one(self):
+        d = self.crossed()
+        v = self.client.get(f"/accounting/entry-editor/{d['id']}/history").json()["rows"][-1]
+        got = self.call(f"{d['id']}/put-back", rev=d["rev"], versionId=v["id"])
+        s = self.save({**d, "rev": got["rev"]}, got["draft"], reason="Put it back")
+        self.assertEqual(self.call(f"{d['id']}/review", rev=s["rev"])["sourceEntity"], "")
+        self.send(d, s["rev"])
+        self.assertEqual([(x["ACCOUNTNO"], x["LOCATION"]) for x in self.fake.batches["5001"]["lines"]], [("63501", "15000"), ("11000", "15000")])
+
+    def test_the_review_names_the_source_before_a_reason_is_typed(self):
+        d = self.crossed()
+        for ln in d["draft"]["lines"]:
+            ln["cents"] += 100
+        s = self.save(d, d["draft"], reason="")
+        rv = self.call(f"{d['id']}/review", rev=s["rev"])
+        self.assertEqual(([p["code"] for p in rv["problems"]], rv["sourceEntity"], rv["key"]), (["reason"], "15000", ""))
+
+    def test_what_intacct_leaves_between_entities_is_never_called_posted(self):
+        d = self.crossed()
+        e = intacct_client.reread_gl_batch("5001")
+        dr = d["draft"]
+        dr["lines"][0]["location"] = "15000"
+        back = {**e, "lines": [{**e["lines"][0], "carry": {**e["lines"][0]["carry"], "LOCATION": "15000"}, "location": "15000"}, e["lines"][1]]}
+        self.assertEqual(ee.verify(e, ee.clean(e, dr), back, PARENTS)[0], [ama_review.LEFT_OVER])
+        self.assertEqual(ee.verify(e, ee.clean(e, dr), {k: v for k, v in back.items() if k != "interEntity"}, PARENTS)[0], [])
+        # Intacct's lines the wrong way round: the entities do not balance, and it says so.
+        odd = {**e, "interEntity": [{**x, "carry": {**x["carry"], "TR_TYPE": str(-x["trType"])}} for x in e["interEntity"]]}
+        self.assertIn("could not be confirmed", ee.verify(e, ee.clean(e, ee.base_draft(e)), odd, PARENTS, "15000")[0][0])
+
+    def test_a_line_that_only_half_looks_like_intacct_s_own_still_refuses(self):
+        self.crossed()
+        self.fake.batches["5001"]["lines"][2]["DESCRIPTION"] = "Typed by a person"
+        self.assertIn("IETYPE", self.open()["refusals"][0])
+
+    def test_intacct_s_own_line_reconciled_holds_the_entry(self):
+        self.crossed()
+        self.fake.batches["5001"]["lines"][2]["CLEARED"] = "T"
+        self.assertIn("added to balance the entities is reconciled", self.open()["refusals"][0])
+
+    def test_an_entry_from_another_module_says_why_it_is_only_read(self):
+        self.fake.batches["5001"]["head"]["MODULE"] = "3.AP"
+        st = self.client.get("/accounting/entry-editor/status", params={"entryId": self.eid}).json()
+        self.assertEqual((st["canChange"], st["transactionNo"]), (False, "1294340"))
+        self.assertIn("Accounts Payable", st["why"])
+
+    def test_a_missing_dimension_says_which_line_needs_what(self):
+        self.fake.fail_update = "This transaction is missing the Department dimension for the Account 61601 on line no. 1 [Support ID: x] - Select a Department dimension and save your transaction."
+        d = self.open()
+        got = self.send(d, self.save(d, self.split(d))["rev"], "failed")
+        self.assertEqual(got["help"]["fix"], "Pick the Department on line 1, then send it again.")
 
     def test_a_new_entry_takes_only_a_journal_that_is_there(self):
         keep = base.accounting._acct_get

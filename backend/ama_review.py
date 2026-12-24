@@ -222,6 +222,8 @@ def entry_problems(batch: dict, closed_through: str) -> list[str]:
     odd = sorted({f for ln in lines for f in ln.get("uncarried") or []})
     if odd:
         out.append(f"A line carries {', '.join(odd)}, which Nexus does not send back. Make this change in Intacct.")
+    if any(str(ln.get("cleared") or "").strip().lower() not in _UNCLEARED for ln in batch.get("interEntity") or []):
+        out.append("A line Intacct added to balance the entities is reconciled, and a change would write it again. Make this change in Intacct.")
     if batch.get("state") and batch["state"] not in assumptions.AMA_EDIT_STATES:
         out.append(f"The entry is {batch['state']} in Intacct; only {' or '.join(assumptions.AMA_EDIT_STATES)} entries are edited from Nexus.")
     out += closed_problems(batch.get("date"), closed_through)
@@ -662,13 +664,18 @@ def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, ch
     with a source entity may come back with the inter-entity lines Intacct
     added, and every entity must then balance."""
     sent, got = update.get("lines") or [], after.get("lines") or []
+    own = after.get("interEntity") or []
     out = []
+    if own and not update.get("sourceEntity"):
+        out.append(LEFT_OVER)
     if update.get("sourceEntity"):
-        nets, unknown = _nets([(line_value(g, "LOCATION"), signed(g)) for g in got], parents or {})
+        nets, unknown = _nets([(line_value(g, "LOCATION"), signed(g)) for g in (*got, *own)], parents or {})
         off = _off_words(nets)
         if off or unknown:
             out.append("The inter-entity lines Intacct adds could not be confirmed: "
                        + (off or f"the entity of location {', '.join(unknown)} is not known") + ".")
+        else:
+            out += pair_problems([_cents(g) for g in got], [_cents(g) for g in own], update["sourceEntity"], parents or {})
         got = _sent_lines(update, got) or got
     if len(sent) != len(got):
         return [f"Intacct shows {len(got)} lines on the entry, {len(sent)} were sent.", *out]
@@ -690,15 +697,27 @@ def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, ch
     return out
 
 
-def records_moved(before: dict, after: dict) -> list[str]:
+def records_moved(before: dict, after: dict, changed: Optional[dict] = None, banks: Optional[set] = None) -> list[str]:
     """The entry's lines came back with Intacct record numbers they did not
-    have before the update ([] = every line kept its record). Only a bank-made
-    entry needs them kept (its bank match points at a line)."""
+    have before the update ([] = every line that matters kept its record).
+    Only a bank-made entry needs them kept: its bank match points at a line.
+
+    12/24/2026: all 11 pushes held for this since 12/23 were false alarms.
+    Intacct writes a line again when its account or location changes, and the
+    bank's own line kept its number every time. So a line this push CHANGED
+    may come back with a new one, unless it is reconciled or on a bank or card
+    account (`banks`, from the chart; None = not known, and then any new
+    number is said, as before)."""
     if str(before.get("transactionSource") or "").upper() != "BANK":
         return []
-    was = sorted(str(ln.get("recordNo") or "") for ln in before.get("lines") or [])
+    lines = before.get("lines") or []
     now = {str(ln.get("recordNo") or "") for ln in after.get("lines") or []}
-    if all(rec in now for rec in was):     # an inter-entity entry gains lines (verify_after checks the count)
+    lost = [(i, ln) for i, ln in enumerate(lines) if str(ln.get("recordNo") or "") not in now]
+    if not lost:
+        return []
+    known = banks and any(str(ln.get("accountNo") or "") in banks for ln in lines)
+    if known and all(i in (changed or {}) and str(ln.get("accountNo") or "") not in banks
+                     and str(ln.get("cleared") or "").strip().lower() in _UNCLEARED for i, ln in lost):
         return []
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
@@ -714,9 +733,13 @@ def records_moved(before: dict, after: dict) -> list[str]:
 # a change goes as an inter-entity entry - the update names the entity the
 # entry was in as its source entity (GLBATCH BASELOCATION_NO, what Intacct's
 # refusal asks for) and Intacct adds the due-to / due-from lines from its own
-# inter-entity setup. Nexus never makes those lines. Only an entry that was
-# wholly in ONE entity goes this way: one already across entities may carry
-# Intacct's own inter-entity lines, which a second push would double up.
+# inter-entity setup. Nexus never makes those lines.
+# An entry already across entities (12/24/2026, IA-1296478: Vinod was refused
+# twice for the lines Intacct itself had added that morning): those lines are
+# read apart (batch["interEntity"]), left out of the update, and Intacct writes
+# them again from the same source entity (`own_source`). One that crosses
+# entities without Intacct's own lines still has no source to name.
+LEFT_OVER = "Intacct kept the lines it had added to balance the entities, and this entry does not need them any more."
 MIXED_ENTITY = ("This change moves money between entities, and Nexus cannot tell one entity the entry was in before it, so it cannot ask "
                 "Intacct for the lines that balance each entity ({off}). Make this change in Intacct. Nothing was sent.")
 
@@ -749,16 +772,57 @@ def _off_words(nets: dict) -> str:
     return ", ".join(f"entity {e} is {abs(v):,.2f} out" for e, v in sorted(nets.items()) if abs(v) >= 0.005)
 
 
+def own_source(batch: dict, parents: dict) -> str:
+    """The source entity of an entry that carries Intacct's own inter-entity
+    lines ('' = cannot be told): the one Intacct names, else the one entity
+    every pair of those lines has a side in. Between two entities either
+    would do; the one Intacct used holds its line at the entity itself."""
+    own = batch.get("interEntity") or []
+    ents = [entity_of(line_value(ln, "LOCATION"), parents) for ln in own]
+    if not own or "" in ents:
+        return ""
+    named = entity_of(batch.get("sourceEntity") or "", parents)
+    if named in ents:
+        return named
+    hubs = sorted({e for e in ents if ents.count(e) * 2 == len(own)})
+    if len(hubs) == 2:
+        at = [e for e in hubs if any(line_value(ln, "LOCATION") == e for ln in own)]
+        first = entity_of(line_value(batch["lines"][0], "LOCATION"), parents) if batch.get("lines") else ""
+        return at[0] if len(at) == 1 else first if first in hubs else ""
+    return hubs[0] if len(hubs) == 1 else ""
+
+
+def pair_problems(lines: list[tuple[str, int]], own: list[tuple[str, int]], source: str, parents: dict) -> list[str]:
+    """How Intacct's own inter-entity lines differ from the ones it writes for
+    these lines ([] = exactly those). Its rule, the same on every one of the
+    1,628 journal entries across entities in our ledger (12/24/2026): each
+    line outside the source entity gets ONE pair - the opposite amount where
+    the line is, and the line's own amount in the source entity. `lines` and
+    `own` are (location, signed cents)."""
+    away = [(loc, c) for loc, c in lines if c and entity_of(loc, parents) != source]
+    here = sorted((loc, c) for loc, c in own if entity_of(loc, parents) != source)
+    there = sorted(c for loc, c in own if entity_of(loc, parents) == source)
+    if here == sorted((loc, -c) for loc, c in away) and there == sorted(c for _, c in away):
+        return []
+    return [f"The inter-entity lines Intacct added are not the ones this entry needs from entity {source}: {len(own)} there, {2 * len(away)} expected, one pair for each line outside it."]
+
+
+def _cents(line: dict) -> tuple[str, int]:
+    return line_value(line, "LOCATION"), round(signed(line) * 100)
+
+
 def inter_entity(batch: dict, update: dict, parents: dict) -> tuple[str, list[str]]:
     """(the source entity the update must name, why it must not be sent).
     ("", []) = every entity balances and it goes as it is. Asked only when the
-    update moves a line to another location: an entry sent back with every
-    location as read is the entry Intacct already took."""
+    update moves a line to another location, or Intacct's own inter-entity
+    lines are left out of it: any other entry sent back with every location as
+    read is the entry Intacct already took."""
+    own = batch.get("interEntity") or []
     before = batch.get("lines") or []
     after = update.get("lines") or []
     if len(before) != len(after):
         return "", []          # amounts_unchanged refuses this already
-    if all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
+    if not own and all(str(line_value(b, "LOCATION")) == str(a.get("LOCATION") or "").strip() for b, a in zip(before, after)):
         return "", []
     rows = []
     for a in after:
@@ -768,6 +832,8 @@ def inter_entity(batch: dict, update: dict, parents: dict) -> tuple[str, list[st
             amt = 0.0
         rows.append((str(a.get("LOCATION") or "").strip(), amt * (-1 if str(a.get("TR_TYPE")) == "-1" else 1)))
     nets, unknown = _nets(rows, parents)
+    if unknown and own:
+        return "", [f"Nexus cannot tell which entity location {', '.join(unknown)} belongs to, so it cannot ask Intacct to balance the entities again. Make this change in Intacct. Nothing was sent."]
     if unknown:
         # 12/23/2026 (IA-1293974, IA-1296090): a location the books' list does
         # not place held good changes. Intacct checks every entity balances
@@ -777,6 +843,8 @@ def inter_entity(batch: dict, update: dict, parents: dict) -> tuple[str, list[st
     off = _off_words(nets)
     if not off:
         return "", []
+    if own_source(batch, parents) in nets:
+        return own_source(batch, parents), []
     was, lost = _nets([(line_value(b, "LOCATION"), signed(b)) for b in before], parents)
     if len(was) != 1 or lost:
         return "", [MIXED_ENTITY.format(off=off)]
