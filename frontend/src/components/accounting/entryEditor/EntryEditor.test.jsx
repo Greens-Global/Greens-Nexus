@@ -37,6 +37,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the journal entry editor', () => {
+  it('shows the lines Intacct added between entities, and lets the entry be changed', async () => {
+    const base = { header: { date: '2026-12-15', reference: '', description: 'Rent' }, lines: [L('1', '63501', 1, 10000, { location: '30000' }), L('2', '13100', -1, 10000)] };
+    await show({ base, draft: structuredClone(base), transactionNo: '97445', entities: { 15000: '15000', 30000: '30000' }, interEntity: [
+      { record: '3', account: '21503', title: 'Due To', location: '30000', side: -1, cents: 10000, memo: 'Inter-entity due to: 15000' }, { record: '4', account: '13517', title: 'Due From', location: '15000', side: 1, cents: 10000, memo: 'Inter-entity due from: 30000' }] });
+    expect(screen.getByText('97445')).toBeTruthy();                       // the number people see in Intacct
+    expect(screen.getByText(/Intacct added these 2 lines to balance the entities/)).toBeTruthy();
+    expect(screen.getByText('Inter-entity due to: 15000')).toBeTruthy();
+    expect(screen.queryByLabelText('Account, line 3')).toBeNull();        // read, never typed in
+    type(cell('Memo, line 1'), 'December rent');
+    await waitFor(() => expect(screen.getByRole('button', { name: /Review & Post/ }).disabled).toBe(false));
+    expect(screen.getByText(/Moves money between entities: Intacct adds the lines that balance 15000 and 30000/)).toBeTruthy();
+  });
   it('keeps what is typed, says when it is out, and offers the balancing line', async () => {
     await show();
     const post = screen.getByRole('button', { name: /Review & Post/ });

@@ -80,7 +80,11 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, asking, editing]);
 
-  const facts = entryFacts(data);
+  // Reconciled? Closed? (Neil, 12/24/2026) Asked of Intacct while the entry is read here.
+  const read = entryFacts(data);
+  const status = useEntryStatus({ entryId, entryNo: entryNo || read.entry?.entry_no || '', tick: reads, off: !data });
+  // The ledger keeps Intacct's record number; the transaction number people see in Intacct comes with its answer.
+  const facts = { ...read, batch: status.st?.transactionNo || read.batch };
   const { entry, lines, intacct, batch, journal, doc, title, books } = facts;
   const ask = (l, g) => setAsking(lineFromEntry(l, g, { ...(entry || {}), id: entryId }, journal));
   const quiet = entry ? [
@@ -91,10 +95,9 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     books.length === 1 ? BOOK_LABEL[books[0]] || '' : '',
   ].filter(Boolean).join(' · ') : '';
 
-  // Reconciled? Closed? (Neil, 12/24/2026) Asked of Intacct while the entry is read here.
-  const status = useEntryStatus({ entryId, entryNo: entryNo || entry?.entry_no || '', tick: reads, off: !data });
   const marks = status.st?.lines;
-  const stands = data && <div className="acct-entry-stands"><EntryStatus {...status} numbers={Object.fromEntries(lines.map((l, i) => [l.intacct_record_no, i + 1]))} /></div>;
+  const stands = data && <div className="acct-entry-stands"><EntryStatus {...status} numbers={Object.fromEntries(lines.map((l, i) => [l.intacct_record_no, i + 1]))} />
+    {data.mayEdit && status.st?.canChange === false && status.st.why && status.st.period.state !== 'closed' && <p className="acct-entry-status is-quiet"><span><b>Read Only Here.</b> {status.st.why}</span></p>}</div>;
 
   const mayEdit = !isPhone && !!data?.mayEdit;
   const shut = status.st?.canChange === false;             // a closed period: there is only its history to open
