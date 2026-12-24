@@ -397,7 +397,8 @@ def _shell(*, preheader: str, company: str, accent: str, hero_bg: str, hero_emoj
     from routers import esign
     import email_theme
     th = email_theme.current()
-    logo = th.logo_url() if hasattr(th, "logo_url") else ""
+    # The company the letter is from, never the group's logo over another company's letter (Neil, 12/23/2026).
+    logo = sender.get("entityLogo") or ("" if getattr(req, "entity_id", "") else th.logo_url())
     brand = (f'<img src="{escape(logo)}" alt="{escape(company)}" height="30" style="display:block;border:0;height:30px">'
              if logo else f'<span style="font-family:{FONT};font-size:17px;font-weight:800;color:{INK}">{escape(company)}</span>')
     top = _band(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'

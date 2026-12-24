@@ -1564,7 +1564,7 @@ export const api = {
     req(`/hr/packets/email-preview?event=${encodeURIComponent(event)}&entity_id=${encodeURIComponent(entityId)}&template_id=${encodeURIComponent(templateId)}&role=${encodeURIComponent(role)}&stage=${encodeURIComponent(stage)}&note=${encodeURIComponent(note)}`),
   getLifeEvents:       ({ candidateId = '', employeeId = '' } = {}) =>
     req(`/hr/life-events?candidate_id=${encodeURIComponent(candidateId)}&employee_id=${encodeURIComponent(employeeId)}`),
-  retryLifeEventFiling: (id)      => req(`/hr/life-events/${id}/retry-filing`, { method: 'POST' }),
+  retryLifeEventFiling: (id)      => req(`/hr/life-events/${id}/retry-filing`, { method: 'POST', timeoutMs: 90_000 }),
   retryLifeEventApply: (id)       => req(`/hr/life-events/${id}/retry-apply`, { method: 'POST' }),
   previewPromotion:    (eid, data) => req(`/hr/employees/${eid}/promotion/preview`, { method: 'POST', body: JSON.stringify(data) }),
   sendPromotion:       (eid, data) => req(`/hr/employees/${eid}/promotion`, { method: 'POST', body: JSON.stringify(data) }),
@@ -2813,6 +2813,8 @@ export const api = {
   // Ask the candidate for their details again - a fresh link, the old one dead.
   reopenPacketIntake:  (eid) => req(`/hr/life-events/${eid}/reopen-intake`, { method: 'POST' }),
   // A promotion letter built from Documents: generated, then verified and sent.
+  // The finished letter before Generate Letter (Charmi, 12/23/2026): {pdf, unfilled}; nothing is saved.
+  previewPromotionLetter: (eid, data) => req(`/hr/employees/${eid}/promotion/letter-preview`, { method: 'POST', body: JSON.stringify(data) }),
   startPromotion:      (eid, data) => req(`/hr/employees/${eid}/promotion/start`, { method: 'POST', body: JSON.stringify(data) }),
   // Documents > HR Records view: every document HR packets generated (HR only).
   listPacketDocuments: ({ q = '', status = '' } = {}) => req(`/hr/packet-documents?${new URLSearchParams({ q, status })}`),
@@ -2927,7 +2929,7 @@ export const api = {
   previewOffer:        (cid, data) => req(`/hr/candidates/${cid}/offer/preview`, { method: 'POST', body: JSON.stringify(data) }),
   startPacketAfterOffer: (cid) => req(`/hr/candidates/${cid}/hiring-packet/after-offer`, { method: 'POST' }),
   // File Manually (Oct 15 2026): automatic Egnyte filing failed - HR names the folder.
-  fileLifeEventManually: (eid, folder) => req(`/hr/life-events/${eid}/file-manually`, { method: 'POST', body: JSON.stringify({ folder }) }),
+  fileLifeEventManually: (eid, folder) => req(`/hr/life-events/${eid}/file-manually`, { method: 'POST', timeoutMs: 90_000, body: JSON.stringify({ folder }) }),
   // Timesheets, Oct 16 (Neil): the manager's Review & Approve - a click, no
   // signature, with or without the employee submitting first - then the
   // employee's Approve & Sign (they are the only signer). The IIF batch is one
@@ -4518,3 +4520,17 @@ api.whatsNewRelease = () => req('/whats-new/release');
 // Nexus keeps on one entry's lines, and a saved change taken back before it is pushed.
 api.getAskEntryChanges = (entryId) => req(`/accounting/ask/entries/${encodeURIComponent(entryId)}/changes`);
 api.withdrawAskReclass = (id) => req(`/accounting/ask/reviews/${encodeURIComponent(id)}/withdraw`, { method: 'POST' });
+// The journal entry editor (Neil, 12/23/2026, routers/accounting_entry_edit.py): one Intacct entry, whole - read,
+// kept as it is typed, reviewed, posted once and read back.
+const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${encodeURIComponent(id)}${step}`, { method: 'POST', body: JSON.stringify(body || {}), ...more });
+api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
+api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
+api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });
+api.cancelEntryEdit = (id) => entryEdit(id, '/cancel');
+api.reviewEntryEdit = (id, rev) => entryEdit(id, '/review', { rev }, { timeoutMs: 120_000 });
+api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key }, { timeoutMs: 180_000 });
+api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 });
+api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
+api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });
+api.vendorHabits = ({ vendor, location = '', side = 1, date = '', entryNo = '' }) => req(`/accounting/entry-editor/habits?${new URLSearchParams({ vendor, location, side, date, entryNo })}`);

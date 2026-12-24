@@ -992,7 +992,7 @@ class InboxCase(unittest.TestCase):
         self.assertEqual([r["key"] for r in rows], ["hr_packet_verify:ev1"])
         self.assertEqual(rows[0]["title"], "Verify Promotion Letter - Erin Test")
         self.assertEqual([(a["key"], a["label"]) for a in rows[0]["actions"]], [("open", "Verify And Send")])
-        self.assertEqual(rows[0]["link"], {"view": "hr", "sub": "hr-people"})
+        self.assertEqual(rows[0]["link"], {"view": "hr", "sub": "hr-review-ev1"})
         self.assertNotIn("98765", str(rows))                               # never pay
         # The separation's Verified By is the manager: Erin's, Max.
         self.assertEqual([r["key"] for r in self._rows(MGR, "hr_packet_verify")], ["hr_packet_verify:ev3"])

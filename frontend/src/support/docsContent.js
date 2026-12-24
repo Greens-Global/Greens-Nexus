@@ -2583,6 +2583,7 @@ export const DOCS = [
           "A promotion letter built from Documents carries the new role's job description, the same as an offer letter: the letter first, then the job description (the role's file, its Job Description template, or its typed duties). A role with none of those carries the job description it gives with an offer - the first document under its Documents > The Offer in Shared Roles. A role with no job description at all still promotes - the letter goes alone. A role change without promotion carries none.",
           'Tick the confirmation and click Send For Signature. The employee signs first, then their manager. Each gets an email whose button opens their signing screen in Nexus directly.',
           "When both have signed, the new role (and its access), the title and the pay take effect - the pay dated from the effective date - and the letter is filed in their Egnyte folder under Promotion Documents, where they see it in Workday > My Documents. The employee, their manager and the company's HR contact get a bell.",
+          'Before Generate Letter, Review Letter shows the finished letter itself, page by page, with the email address it goes to. HR sees it and so does a manager who starts one. The Check And Send button in the email to HR, and Open on the notice, open that person\'s letter to check. The emails about a promotion carry the name and logo of the company the person works for (Settings > Companies).',
           'Promotions are made in People only. The roles themselves are set up in Settings.',
         ],
       },

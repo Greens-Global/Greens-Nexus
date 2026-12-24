@@ -12,13 +12,16 @@ const preview = {
   fromTitle: 'IT Dev Associate I', toTitle: 'IT Dev Associate II', effectiveDate: '2026-09-01',
   salaryText: '$40.00 per hour', unresolved: [], signedPeriods: [{ label: '09/06/2026 - 09/19/2026' }],
 };
+let docsPreview = null;
+const letter = vi.fn(() => Promise.resolve({ pdf: btoa('%PDF-1.4'), unfilled: ['Site Address'] }));
 const send = vi.fn(() => Promise.resolve({ id: 'ev1' }));
 const getCompensation = vi.fn(() => Promise.resolve({ compensation: {} }));
 const changeRoleNow = vi.fn(() => Promise.resolve({ employeeId: 'e1', roleName: 'IT Dev Associate II', warning: '' }));
 vi.mock('../api', () => ({
   api: {
     hiringOptions: () => Promise.resolve({ roles: [{ id: 'jr-2', name: 'IT Dev Associate II', department: 'IT' }] }),
-    previewPromotion: () => Promise.resolve(preview),
+    previewPromotion: () => Promise.resolve(docsPreview || preview),
+    previewPromotionLetter: (...a) => letter(...a),
     sendPromotion: (...a) => send(...a),
     changeRoleNow: (...a) => changeRoleNow(...a),
     getCompensation: (...a) => getCompensation(...a),
@@ -60,6 +63,22 @@ describe('PromoteModal', () => {
     fireEvent.click(btn);
     await waitFor(() => expect(onSent).toHaveBeenCalled());
     expect(send.mock.calls[0][1].inputs.change_type).toBe('promotion');
+  });
+
+  it('shows the finished letter and the address it goes to before Generate Letter (Charmi, 12/23/2026)', async () => {
+    URL.createObjectURL = () => 'blob:letter'; URL.revokeObjectURL = () => {};
+    docsPreview = { ...preview, engine: 'documents', documents: ['Promotion Letter'], problems: [], verifier: { name: 'Hana', roleLabel: 'HR' },
+      recipients: [{ order: 1, name: 'Erin Lee', email: 'erin@x.com', isSubject: true, actionLabel: 'Signs' }] };
+    render(<PromoteModal employee={erin} asManager canSeePay={false} onClose={() => {}} onSent={() => {}} toastErr={() => {}} />);
+    await waitFor(() => expect(screen.getByText(/IT Dev Associate II - IT/)).toBeTruthy());
+    fireEvent.change(screen.getByDisplayValue('- pick a role -'), { target: { value: 'jr-2' } });
+    fireEvent.change(screen.getByPlaceholderText(/Annual review/), { target: { value: 'Exceeded targets' } });
+    fireEvent.click(screen.getByText('Review Letter'));
+    expect((await screen.findByTitle('Letter preview')).getAttribute('src')).toContain('blob:letter');
+    expect(screen.getByText(/The letter goes to erin@x\.com/)).toBeTruthy();
+    expect(screen.getByText(/These print blank: Site Address/)).toBeTruthy();
+    expect(letter.mock.calls[0][1].inputs.role_id).toBe('jr-2');
+    docsPreview = null;
   });
 
   it('Change Pay: no role to pick, the new pay required, sent as a pay change (Neil, 12/15/2026)', async () => {
