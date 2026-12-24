@@ -12724,8 +12724,8 @@ def _compute_timecard(db: Session, em: str, start: str, end: str, round_min: Opt
                          # so a pending edit on a break punch was saved but never
                          # shown (Miranda, Oct 20).
                          "pendingAt": p.pending_at or "", "editStatus": p.edit_status or "",
-                         "fixId": _fix_of(p)[0], "fixText": _fix_of(p)[1],
-                         "localDate": p.local_date or "",
+                         # Only while a break change waits: every other card stays as it was.
+                         **({"fixId": _fix_of(p)[0], "fixText": _fix_of(p)[1], "localDate": p.local_date or ""} if _fix_of(p)[0] else {}),
                          "editReason": p.edit_reason or "",
                          # The employee's edit and its decision, after the fact
                          # (Neil, Oct 29 2026): asked for what, when, decided by
