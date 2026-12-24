@@ -1364,6 +1364,24 @@ class EditOriginalTests(_Base):
         self.assertIn("closed period", " ".join(pv["entries"][0]["problems"]))
         self.assertEqual(self.fake.updates(), [])
 
+    # Vinod, IA-1213711: a card credit and a charge of the same amount.
+    def test_a_card_credit_is_pushed_on_the_credit_not_the_charge_of_the_same_amount(self):
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        self.fake.card_summary()
+        self.fake.batches["5002"]["head"].update({"MODULE": "11.CM", "PRBATCHKEY": "777"})
+        lines = self.fake.cards["801"]["lines"]
+        lines[0].update(TRX_AMOUNT="2000.00", AMOUNT="2000.00")
+        lines[1].update(ACCOUNTNO="63501", TRX_AMOUNT="-2000.00", AMOUNT="-2000.00")
+        rv = self._propose("L2")                                             # the ledger line is a 2,000.00 credit
+        pv = self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).json()
+        self.assertTrue(pv["ok"], pv)
+        self.assertEqual(pv["entries"][0]["update"]["changed"], [1])
+        r = self.client.post("/accounting/ask/reviews/push", json={"previewId": pv["previewId"], "ids": [rv["id"]]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual([(ln["ACCOUNTNO"], ln["TRX_AMOUNT"]) for ln in lines], [("63501", "2000.00"), ("61000", "-2000.00")])
+        self.assertNotIn('line_num="1"', self.fake.updates()[0])
+        self.assertEqual(self._review(rv["id"]).reclass_status, "Pushed")
+
     # 12/21/2026 (entries 4520, 4358, 4496, 4524 on production): Intacct answers
     # DEPT, FINANCIALENTITY, ISTAX and TOTALEXPENSED on every card line, and
     # every card summary was refused for them.
