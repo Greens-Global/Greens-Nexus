@@ -869,6 +869,13 @@ def changed_by(db: Session, entry_id: str, entry_no: str = "") -> list[dict]:
             if isinstance(h, dict) and h.get("by") and str(h.get("event") or "").startswith((EDITED_EVENT, TOOK_EVENT)):
                 who = str(h["by"]).lower()
                 last[who] = max(last.get(who, ""), str(h.get("at") or ""))
+    # The journal entry editor (Neil, 12/23/2026) keeps its own changes.
+    V = models.AccountingEntryVersion
+    same = V.entry_id == entry_id
+    if _IA_NO.match(str(entry_no or "")):
+        same = same | (V.entry_no == entry_no)
+    for by, at in db.query(V.by, V.at).filter(same, V.outcome.in_(("posted", "check"))).all():
+        last[by] = max(last.get(by, ""), at or "")
     return [{"by": who, "at": at} for who, at in sorted(last.items(), key=lambda x: x[1], reverse=True)]
 
 
