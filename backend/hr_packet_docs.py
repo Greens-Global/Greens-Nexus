@@ -632,16 +632,17 @@ def config_problems(db: Session, setting: HrPacketSetting, snaps: Optional[list]
     blocks = {k for snap in snaps for k in snap.signature_roles}
     # The federal forms bring their own signature boxes (Neil, 11/02/2026):
     # the person signs each one, and HR signs the I-9's Section 2 - so a
-    # step those cover is not missing a block. Only on an employees' packet:
-    # one that also goes to contractors sends them no forms to sign.
+    # step those cover is not missing a block. A contractor on the same packet
+    # gets no forms: they still need something to sign, and HR gets no empty
+    # step (build_envelope).
     import hr_life_events as hle
-    fed = (federal_forms_of(setting, hle.country_of(db, setting.entity_id or ""))
-           if setting.worker_type == "employee" else [])
+    fed = federal_forms_of(setting, hle.country_of(db, setting.entity_id or ""))
     if snaps:
         for step in flow:
             if step["action"] != "sign" or step["key"] in blocks:
                 continue
-            if fed and (step["role"] == SUBJECT_ROLE or (step["role"] == "hr" and "i9" in fed)):
+            if fed and ((step["role"] == SUBJECT_ROLE and setting.worker_type == "employee")
+                        or (step["role"] == "hr" and "i9" in fed)):
                 continue
             if step["role"] == SUBJECT_ROLE:
                 out.append(f'No document has a signature block for The Person ("{step["key"]}") - add one in Documents.')
@@ -1870,8 +1871,12 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
     # packet for an employee sends the W-4, the I-9 and the direct deposit
     # authorization it lists; the I-9 needs an HR signer after the person,
     # added when the flow has none.
-    rows = [dict(x) for x in p["parties"]]
     kinds = federal_kinds_for(db, ev, setting)
+    if ev.kind == "hire" and "i9" not in kinds:       # HR was there for the I-9 alone: nothing to sign here
+        signed = {f["role"] for d in docs for f in d["fields"]}
+        p = {**p, "parties": [x for x in p["parties"]
+                              if x["role"] != "hr" or x["action"] != "sign" or x["key"] in signed]}
+    rows = [dict(x) for x in p["parties"]]
     hr_row = None
     if kinds:
         if "i9" in kinds:

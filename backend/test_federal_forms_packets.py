@@ -382,6 +382,17 @@ class PacketTests(FederalPacketCase):
         i9 = self._by_kind(req)["i9"]
         self.assertEqual({f["role"] for f in i9["fields"] if f.get("source") == "hr"}, {"company"})
 
+    def test_a_contractor_on_the_same_packet_gets_no_forms_and_hr_no_empty_step(self):
+        self._setting(flow=[{"key": "employee", "role": "employee", "action": "sign"},
+                            {"key": "company", "role": "hr", "action": "sign"}])
+        eid = self._start(inputs={"job_title": "Analyst", "start_date": "2030-11-04", "offer_expires": "2030-10-28",
+                                  "manager_email": MGR, "employment_type": "contractor"})["id"]
+        r = self._verify(eid)
+        self.assertEqual(r.status_code, 200, r.text)
+        req = self._req(eid)
+        self.assertEqual(self._by_kind(req), {})
+        self.assertEqual([p.email for p in self._parties(req.id)], [CAND])
+
     def test_a_non_us_company_gets_no_forms(self):
         self._setting(entity=CO_IN)
         self.db.query(models.HrCandidate).filter_by(id="cand-1").update({"company": CO_IN})
