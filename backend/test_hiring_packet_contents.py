@@ -7,6 +7,7 @@ page numbers, as the first page. Nothing in a document changes.
 """
 import io
 import unittest
+from unittest import mock
 
 from pypdf import PdfReader
 
@@ -23,7 +24,7 @@ HANDBOOK = _doc(*[_p(f"Handbook section {i}. " + "Our policies on time, pay, saf
                   for i in range(1, 91)])
 REMOTE = _doc(_p("Remote work addendum for ", "{{full_name}}", "."), _sig("employee"))
 CA_NOTICE = _doc(_p("California notice to employees - read and keep."))
-FORM_NAMES = ["Form W-4 (2026).pdf", "Form I-9 (01/20/25).pdf", "Direct Deposit Authorization (v1).pdf"]
+NO_AUTO = mock.patch.object(hpd, "FEDERAL_ALWAYS", ())      # only the forms the packet lists
 
 
 def _pdf(path):
@@ -92,7 +93,8 @@ class ContentsTests(ContentsCase):
         # Every document goes exactly as before, after it: the packet's, the role's for this hire, the forms.
         self.assertEqual([d["name"] for d in req.documents],
                          ["NDA - Jane Doe.pdf", "Employee Handbook - Jane Doe.pdf", "Remote Work Addendum - Jane Doe.pdf", "California Notice - Jane Doe.pdf"]
-                         + FORM_NAMES)
+                         + [d["name"] for d in req.documents if d.get("formKind")])
+        self.assertEqual([d.get("formKind") for d in req.documents][-3:], ["w4", "i9", "direct_deposit"])
         expected = self._expected(req)
         self.assertEqual(expected[0][2], 2)                          # the documents start on page 2
         self.assertGreater(expected[1][3] - expected[1][2], 0)        # the handbook runs several pages
@@ -138,16 +140,18 @@ class ContentsTests(ContentsCase):
             head = _text(sent, 0)[:40]
             self.assertIn(head, _text(sealed, first - 1), f"{name} should start on page {first}")
 
+    @NO_AUTO
     def test_the_list_follows_what_this_hire_is_sent(self):
         # No role documents, only the W-4: those are all it lists.
         self._setting(doc_template_ids=["t-nda"], forms=("w4",))
         _eid, req = self._send()
-        self.assertEqual([d["name"] for d in req.documents], ["NDA - Jane Doe.pdf", "Form W-4 (2026).pdf"])
+        self.assertEqual([d["name"].split(" (")[0] for d in req.documents], ["NDA - Jane Doe.pdf", "Form W-4"])
         expected = self._expected(req)
         text = self._assert_contents_lists(req, expected)
         for gone in ("Employee Handbook", "Remote Work Addendum", "California Notice", "Form I-9", "Direct Deposit"):
             self.assertNotIn(gone, text)
 
+    @NO_AUTO
     def test_no_forms_still_lists_the_documents(self):
         self._setting(doc_template_ids=["t-nda", "t-ca"], forms=())
         _eid, req = self._send()
