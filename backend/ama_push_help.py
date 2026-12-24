@@ -96,7 +96,77 @@ def _took_it(text: str) -> tuple[str, str]:
             "Open the entry in Intacct and correct it there, then press Checked In Intacct.")
 
 
-def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
+# A field as Intacct's refusal names it -> as a card line is written.
+_CARD_NAMES = {"account": "GLACCOUNTNO", "gl account": "GLACCOUNTNO", "department": "DEPARTMENTID", "location": "LOCATIONID", "item": "ITEMID",
+               "class": "CLASSID", "customer": "CUSTOMERID", "vendor": "VENDORID", "employee": "EMPLOYEEID"}
+_PAID = re.compile(r"(?<!un)(?<!not )paid", re.I)
+
+
+def charge_of(before: Optional[dict], sent: Optional[dict]) -> Optional[dict]:
+    """The card charge a push or the entry editor tried to change, as Intacct
+    held it just before: {state, cleared, clearedOn, moved: {field: (was,
+    now)}}. None when it was not a card charge; moved None = nothing was sent."""
+    before, sent = before or {}, sent or {}
+    t = before.get("charge")
+    if not isinstance(t, dict):        # a push keeps its card transactions under "card"
+        key = str(sent.get("recordNo") or "")
+        t = next((c for c in before.get("card") or [] if key and str(c.get("recordNo")) == key), None)
+    if not t:
+        return None
+    if sent.get("lines"):
+        pairs = [(i, sent["lines"][i]) for i in sent.get("changed") or []]
+    else:
+        pairs = [(it["line"] - 1, it.get("fields") or {}) for it in sent.get("items") or [] if it.get("line")]
+    moved: dict = {}
+    for i, now in pairs:
+        was = (t.get("lines") or [])[i].get("write") or {}
+        for k in set(was) | set(now):
+            a, b = str(was.get(k) or "").strip(), str(now.get(k) or "").strip()
+            if a != b:
+                moved.setdefault(k, (a, b))
+    return {"state": str(t.get("state") or "").strip(), "cleared": t.get("cleared"), "clearedOn": str(t.get("clearedOn") or ""),
+            "moved": moved if pairs else None}
+
+
+def _partly_editable(text: str, charge: Optional[dict]) -> tuple[str, str]:
+    """Intacct takes only some fields of the transaction. Not a lock (Charmi,
+    12/24/2026, IA-1056361: "could not find any card transactions are
+    locked"), and it does not say why - so what it held about the charge is
+    said as read (paid, reconciled), never guessed."""
+    f = re.search(r"Field (.+?)(?: key)? on line (\d+)", text)
+    name = f.group(1) if f else ""
+    charge = charge or {}
+    moved, field = charge.get("moved"), _CARD_NAMES.get(name.lower(), "")
+    was, now = (moved or {}).get(field) or ("", "")
+    picked = bool(was or now)
+    what = f"Intacct allows only some fields of this transaction to be edited, and refused {f'{name} on line {f.group(2)}' if f else 'one of the fields'}"
+    what += f" ({was or 'blank'} to {now or 'blank'}). " if picked else ". "
+    what += "Nothing was changed, not even the account. "
+    state = charge.get("state") or ""
+    first = "open the transaction and see which fields it lets you change"
+    if str(charge.get("cleared") or "").strip().lower() not in ama_review._UNCLEARED:
+        day = charge.get("clearedOn") or ""
+        what += f"Intacct shows it as reconciled{f' on {ama_review._us(day)}' if len(day) == 10 else ''}, which can limit editing."
+        first = "reopen the reconciliation and edit the charge"
+    elif _PAID.search(state):
+        what += f"Intacct shows it as {state}. A charge can be paid without being reconciled, and that can limit editing."
+        first = "undo the payment and edit the charge"
+    elif state:
+        what += f"Intacct shows it as {state} and does not say why it is limited."
+    else:
+        what += "Intacct does not say why."
+    if field and moved is not None and not picked:
+        return (f"{what} This change did not touch {name}: Nexus sent it back as it was.",
+                "Pushing again won't help. Make this change in Intacct, and send IT the entry number.")
+    fix = f"In Intacct, {first}, or leave the charge as it is and book a journal entry that moves the amount."
+    if picked:
+        place = (moved or {}).get("LOCATIONID") if field != "LOCATIONID" else None
+        return what, (f"{fix} Put {name} back to {was or 'blank'} and try again only if that is right"
+                      f"{f' for location {place[1]}' if place and place[1] else ' for this charge'}; Intacct may then refuse another field.")
+    return what, f"{fix} If you picked a new {name or 'value for that field'}, you can put the old one back and try again, but only if the old one is right."
+
+
+def _refused(text: str, row: dict, other: str, charge: Optional[dict] = None) -> tuple[str, str]:
     low = text.lower()
     if _CROSS.search(text):
         return _cross_entity(text, row, other)
@@ -127,27 +197,22 @@ def _refused(text: str, row: dict, other: str) -> tuple[str, str]:
         return ("Intacct refused the exchange rate Nexus sent.",
                 "Push again; this was fixed on 12/22/2026. If it comes back, send it to IT.")
     if "partially editable" in low:
-        # Not a lock (Charmi, 12/24/2026, IA-1056361: "could not find any card
-        # transactions are locked"): Intacct names a field it will not take and
-        # does not say why, so neither do we.
-        f = re.search(r"Field (.+?)(?: key)? on line (\d+)", text)
-        name = f.group(1) if f else "one of the fields"
-        return (f"Intacct allows only some fields of this transaction to be edited, and refused {name}{f' on line {f.group(2)}' if f else ''}. Nothing was changed.",
-                f"If you picked a new {f.group(1) if f else 'value for it'}, put the old one back and push again. If not, open the transaction in Intacct "
-                "and check whether it was reconciled or paid, which can limit editing without showing as locked.")
+        return _partly_editable(text, charge)
     if "do not have permission" in low or "cannot be performed on objects" in low:
         return "Nexus's Intacct login isn't allowed to change this kind of entry.", _NO_RETRY_IT
     return _own_words(text), "Nothing was changed. Try once more, then send IT the details."
 
 
-def explain(error: str, *, check: bool = False, row: Optional[dict] = None, other: str = "") -> Optional[dict]:
+def explain(error: str, *, check: bool = False, row: Optional[dict] = None, other: str = "",
+            charge: Optional[dict] = None) -> Optional[dict]:
     """{what, fix, raw} for a push error, None when there is none. `check` =
     Intacct took the update (Check In Intacct). `row` = {amount, location,
-    toLocation}. `raw` is Intacct's own message, '' when the words are Nexus's."""
+    toLocation}. `charge` = charge_of, for a card charge. `raw` is Intacct's
+    own message, '' when the words are Nexus's."""
     text = str(error or "").strip()
     if not text:
         return None
-    what, fix = _took_it(text) if check else _refused(text, row or {}, other)
+    what, fix = _took_it(text) if check else _refused(text, row or {}, other, charge)
     return {"what": what, "fix": fix, "raw": text if text.lower().startswith("intacct:") else ""}
 
 
