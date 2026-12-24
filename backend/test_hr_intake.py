@@ -180,6 +180,34 @@ class IntakeTests(unittest.TestCase):
                          ("12 Pine St, Apt 4, Irvine, CA 92618",) * 2 + ("Irvine",))
         self.assertEqual(hr_life_events.clean_intake({**i, "address": "9 Elm St"}).get("city"), None)      # HR retyped the line
 
+    def test_no_part_of_the_address_is_dropped_from_the_printed_line(self):
+        from hire_details import one_line
+        self.assertEqual(one_line({"street": "500 San Jose Ave", "street2": "5", "city": "San Jose", "state": "CA", "zip": "95112"}),
+                         "500 San Jose Ave, 5, San Jose, CA 95112")
+        self.assertEqual(one_line({"street": "12 Pine St, Irvine, CA 92618", "city": "Irvine", "state": "CA", "zip": "92618"}),
+                         "12 Pine St, Irvine, CA 92618")
+
+    def test_hr_retyping_the_address_moves_the_packets_own_city_and_zip(self):
+        db = database.SessionLocal()
+        db.query(models.HrPacketSetting).filter_by(id="s-hire").update({"details_form": [
+            {"key": "city", "label": "City", "type": "text", "required": True},
+            {"key": "zip_code", "label": "ZIP Code", "type": "text", "required": True},
+            {"key": "apartment", "label": "Apartment", "type": "text", "required": True}]})
+        db.commit()
+        db.close()
+        out, token = self._start()
+        page = self.client.get(f"/hr/intake/public/{token}").json()
+        self.assertTrue(next(f["required"] for f in page["fields"] if f["key"] == "street2"))      # HR's own tick
+        r = self.client.post(f"/hr/intake/public/{token}", json=self._values(
+            street="12 Pine St", street2="4", city="Irvine", state="CA", zip="92618", country="United States", same_address=True))
+        self.assertEqual(r.status_code, 200, r.text)
+        i = self._ev(out["id"]).intake
+        self.assertEqual(i["answers"], {"city": "Irvine", "zip_code": "92618", "apartment": "4"})
+        r = self.client.patch(f"/hr/life-events/{out['id']}/values", json={
+            "details": {**i, "address": "9 Elm St, Fresno, CA 93650"}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._ev(out["id"]).intake["answers"], {"city": "Fresno", "zip_code": "93650"})
+
     def test_the_questions_follow_the_order_hr_dragged_them_into(self):
         # A variable the address already answers is not asked again; one HR never placed goes to its usual section.
         form = [{"label": "PAN Number"}, {"label": "City"}, {"label": "Bank Name"}]

@@ -31,7 +31,7 @@ const LOCKED = { standard: 'The New Hire - Always Asked', nexus: 'Nexus Fills It
 
 // Everything asked is required unless HR unticks it, but a bank account may
 // follow later (Neil, 12/23/2026).
-const OFTEN_EMPTY = /bank|account|ifsc|routing|branch|upi|middle|optional|if applicable|if different/i;
+const OFTEN_EMPTY = /bank|account|ifsc|routing|branch|upi|middle|line 2|apartment|optional|if applicable|if different/i;
 
 function FieldRow({ r, choice, onChange }) {
   const c = choice || { source: r.fill, value: r.value, required: r.required, sensitive: r.sensitive };

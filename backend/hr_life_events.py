@@ -1726,7 +1726,9 @@ def intake_standard_fields(prints=(), form=(), country: str = "") -> list:
     packet at review as an unfilled detail (Neil, 10/22 56:42). Date of Birth
     and Gender are left to the packet's own question when it has one, the
     address is asked in its parts."""
-    return [{"key": k, "label": hire_details.label_for(k, country), "required": k not in INTAKE_OPTIONAL or k in prints}
+    asked = {hire_details.address_part(f) for f in form if f.get("required")}      # HR's own Required tick counts
+    return [{"key": k, "label": hire_details.label_for(k, country),
+             "required": k not in INTAKE_OPTIONAL or k in prints or k in asked}
             for k in INTAKE_FIELDS
             if k != "address" and (k not in ("dob", "gender") or not any(_asks(f, k) for f in form))]
 
@@ -2137,6 +2139,14 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
                                         keep=() if can_see_pay else tuple(hpd.sensitive_keys(form)))
         except hpd.PacketProblem as e:
             raise PacketError(str(e))
+        if person.get("address") != (ev.intake or {}).get("address"):
+            # A new address line: the packet's own City, State and ZIP follow it, unless HR typed those too.
+            parts = {**hire_details.parts_from_line(person.get("address", "")), **person}
+            for f in hpd.form_fields(form):
+                part = hire_details.address_part(f)
+                if part and answers.get(f["key"]) == old.get(f["key"]):
+                    answers = {**{k: v for k, v in answers.items() if k != f["key"]},
+                               **({f["key"]: parts[part]} if parts.get(part) else {})}
         if answers:
             person["answers"] = answers
         ev.intake = person
