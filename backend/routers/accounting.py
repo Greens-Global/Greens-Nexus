@@ -686,6 +686,8 @@ async def ledger_entry(entry_id: str, scope: dict = Depends(entity_scope)):
         if any((line.get("location") or "") not in reach for line in data.get("lines") or []):
             raise HTTPException(status_code=403, detail="This entry includes an entity outside your accounting access.")
 
+    may_edit = {}
+
     def changed():
         # `nexusChanges`: who changed the entry in Intacct from Nexus (Urmi,
         # 12/24/2026) - Intacct itself only says "nexus".
@@ -696,10 +698,13 @@ async def ledger_entry(entry_id: str, scope: dict = Depends(entity_scope)):
         try:
             rows = ama_review.changed_by(s, entry_id, (data.get("entry") or {}).get("entry_no") or "")
             names = _names(s, [r["by"] for r in rows])
+            # Edit Entry (Neil, 12/23/2026): for the people who may push, as ever.
+            may_edit["may"] = ama_review.may_push(s, scope["user"].get("email") or "")
             return [{**r, "byName": names.get(r["by"], "")} for r in rows]
         finally:
             s.close()
-    return {**data, "nexusChanges": await asyncio.to_thread(changed)}     # a copy: `data` is the cached answer
+    rows = await asyncio.to_thread(changed)
+    return {**data, "nexusChanges": rows, "mayEdit": bool(may_edit.get("may"))}     # a copy: `data` is the cached answer
 
 
 @router.get("/access/me")

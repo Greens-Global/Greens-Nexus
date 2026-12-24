@@ -9,6 +9,7 @@ import { formatAmount } from './Amount';
 import AskAccountantDialog, { AskButton, lineFromEntry } from './AskAccountantDialog';
 import { ENTRY_COLUMNS, EntryGrid, EntryHead, entryCell, entryFacts } from './EntryGrid';
 import SidePanel from './SidePanel';
+import { EntryEditorSheet } from './entryEditor/EntryEditor';
 
 // One journal entry, opened from the entry number on a search result or a
 // report drill-down (Charmi, Sep 24: "we should be able to click on the entry
@@ -50,6 +51,9 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   // Oct 15 (Neil): "Ask My Accountant" on any line of the entry.
   const [asking, setAsking] = useState(null);
   const [asked, setAsked] = useState(null);
+  // Edit Entry (Neil, 12/23/2026): the whole entry, for the people who may push. Not on a phone.
+  const [editing, setEditing] = useState(false);
+  const [reads, setReads] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -66,14 +70,14 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       })
       .catch((e) => { if (alive) setError(e?.message || 'Could not load the entry.'); });
     return () => { alive = false; };
-  }, [entryId]);
+  }, [entryId, reads]);
 
   useEffect(() => {
-    // Escape closes the Ask dialog first, not the entry under it.
-    const onKey = (e) => { if (e.key === 'Escape' && !asking) onClose(); };
+    // Escape closes the Ask dialog or the editor first, not the entry under it.
+    const onKey = (e) => { if (e.key === 'Escape' && !asking && !editing) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, asking]);
+  }, [onClose, asking, editing]);
 
   const facts = entryFacts(data);
   const { entry, lines, intacct, batch, journal, doc, title, books } = facts;
@@ -85,6 +89,10 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
     entry.posted_at ? `Posted ${formatDate(entry.posted_at)}` : '',
     books.length === 1 ? BOOK_LABEL[books[0]] || '' : '',
   ].filter(Boolean).join(' · ') : '';
+
+  const mayEdit = !isPhone && !!data?.mayEdit;
+  const editButton = mayEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>Edit Entry</button>;
+  const editor = editing && <EntryEditorSheet entryId={entryId} entryNo={entryNo || entry?.entry_no || ''} onClose={() => setEditing(false)} onPosted={() => setReads((n) => n + 1)} />;
 
   const body = (
     <div className={isPhone || panel ? undefined : 'acct-entry-body'} style={panel ? { minWidth: 0 } : { padding: isPhone ? '10px 12px 16px' : '12px 18px 16px', overflow: isPhone ? 'auto' : undefined }}>
@@ -150,9 +158,10 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
       <>
         <SidePanel label={`Journal entry ${entryNo || ''}`.trim()} wide title={`Journal Entry ${entryNo || entry?.entry_no || ''}`.trim()}
           caption={entry ? `${formatAmount(data.totals.debit)} on ${formatDate(entry.entry_date)}` : 'Loading the entry...'} onClose={onClose}>
-          <EntryHead facts={facts} />
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}><div style={{ flex: 1, minWidth: 0 }}><EntryHead facts={facts} /></div>{editButton}</div>
           {body}
         </SidePanel>
+        {editor}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
       </>
     );
@@ -174,6 +183,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{entry ? quiet : 'Loading the entry...'}</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            {editButton}
             {!isPhone && (
               <button type="button" onClick={() => setPrefs({ entryFull: !full })} aria-pressed={full} aria-label={full ? 'Back to window size' : 'Fill the screen'} title={full ? 'Back to window size' : 'Fill the screen'}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 5 }}>
@@ -188,6 +198,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
         {!isPhone && entry && <div style={{ padding: '10px 18px 0', flexShrink: 0 }}><EntryHead facts={facts} /></div>}
         {body}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
+        {editor}
       </div>
     </div>
   );
