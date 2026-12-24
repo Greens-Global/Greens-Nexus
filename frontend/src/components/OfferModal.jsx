@@ -523,7 +523,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           <div style={hint}>{loc.kind === 'remote' ? 'Printed in the letter and shown in their emails as Remote.'
             : !places.length ? (loc.kind === 'hybrid' ? 'Printed in the letter and shown in their emails as Hybrid.' : 'This company has no locations in the location library yet.')
               : picked.length ? `Printed in the letter and shown in their emails as: ${workLocation}`
-                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'} Once hired, this is their Work Mode and their own locations on Time &amp; Scheduling.</div></div>
+                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'}{' '}<span>Once hired, this is their Work Mode and their own locations on Time &amp; Scheduling.</span></div></div>
         <div>
           <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
             Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />

@@ -323,7 +323,11 @@ def mailbox_handover(eid: str, body: HandoverIn, user: dict = Depends(require_hr
     me = (user.get("email") or "").lower()
     import routers.hr as hr
     if body.done and emp.m365_id and (ev.inputs["offboarding"].get("releaseWhenShared")) and hr._entra_writes_enabled():
-        if hr._graph_mailbox_purpose(hr._graph_token(), emp.m365_id) == "user":
+        try:
+            purpose = hr._graph_mailbox_purpose(hr._graph_token(), emp.m365_id)
+        except Exception:   # noqa: BLE001 - no answer: the tick is kept, the hourly pass asks again before releasing
+            purpose = "unknown"
+        if purpose == "user":
             raise HTTPException(409, hr.STILL_A_USER)
     ev.inputs = {**(ev.inputs or {}), "mailbox_handover_done": bool(body.done),
                  "mailbox_handover_by": me if body.done else "", "mailbox_handover_at": xs._now() if body.done else ""}

@@ -287,10 +287,12 @@ function ExitSheet({ exit, today, onClose, onChanged, toastOk, toastErr }) {
                     </div>
                   ) : (<>
                     <MailboxHandoverSteps upn={st.email} trustees={st.mailboxHandover.delegateTo || []} toastOk={toastOk} toastErr={toastErr} />
-                    <button type="button" className="primary-btn" style={{ ...small, marginTop: 8 }} disabled={!!busy}
-                      onClick={() => run('mbx', () => api.exitMailboxHandover(exit.employeeId, true), 'Mailbox handover done')}>
-                      {busy === 'mbx' ? <Spinner size={12} /> : <CheckCircle size={12} />} Mailbox Handover Done
-                    </button>
+                    {/* Held: it can release the license, and an unconverted mailbox goes with it. */}
+                    {st.mailboxHandover.releases && <None>Hold only when the mailbox is already shared in Exchange - its license is released next, and a mailbox not yet converted would be deleted.</None>}
+                    <div style={{ marginTop: 8 }}>
+                      <HoldButton label="Mailbox Handover Done" doneLabel="Done" icon={CheckCircle} size="sm" holdMs={HOLD_RECORD_MS} disabled={!!busy}
+                        onConfirm={() => run('mbx', () => api.exitMailboxHandover(exit.employeeId, true), 'Mailbox handover done')} />
+                    </div>
                   </>)}
                   {st.mailboxHandover.releasedAt
                     ? <None>License {st.mailboxHandover.released} and the account renamed {formatDateTime(st.mailboxHandover.releasedAt)}.</None>

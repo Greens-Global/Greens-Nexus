@@ -188,6 +188,35 @@ class OffboardIsTheOnlyPath(unittest.TestCase):
         self.assertIn(("rename", f"Z #Inactive {self._row().first_name} {self._row().last_name}"), self.calls)
         self.assertEqual(self._pass(), 0)                        # once
 
+    def test_no_answer_from_microsoft_releases_nothing(self):
+        self._graph("unknown")
+        self.assertEqual(self._share(hle._today()).status_code, 200)
+        r = self.client.post("/exit-statements/e-leaver/mailbox-handover", json={"done": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._pass(), 0)
+        self.assertNotIn("licenses", self._kinds())
+        # Removed from Nexus while waiting: still finished once Microsoft says shared.
+        self.client.delete("/hr/employees/e-leaver")
+        hr._graph_mailbox_purpose = lambda t, uid: "shared"
+        self.assertEqual(self._pass(), 1)
+
+    def test_only_a_refusal_means_microsoft_cannot_say(self):
+        from unittest import mock
+        for code, want in ((403, ""), (429, "unknown"), (503, "unknown"), (404, "unknown")):
+            with mock.patch.object(hr.httpx, "get", return_value=mock.Mock(status_code=code, is_success=False)):
+                self.assertEqual(hr._graph_mailbox_purpose("tok", "u"), want)
+
+    def test_a_hand_set_tier_goes_with_them(self):
+        db = database.SessionLocal()
+        try:
+            db.query(models.NexusRole).filter_by(email=LEAVER).delete()
+            db.add(models.NexusRole(email=LEAVER, role="administrator")); db.commit()
+            self.assertEqual(self.client.delete("/hr/employees/e-leaver").status_code, 200)
+            db.expire_all()
+            self.assertEqual(db.query(models.NexusRole).filter_by(email=LEAVER).one().role, "employee")
+        finally:
+            db.close()
+
     def test_when_microsoft_cannot_say_hrs_tick_finishes_it(self):
         self._graph("")
         self.assertEqual(self._share(hle._today()).status_code, 200)

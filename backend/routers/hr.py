@@ -1586,6 +1586,9 @@ def create_employee_from_candidate(db: Session, cand: HrCandidate, actor: str,
         emp.backup_manager_email = (d.get("backup_manager_email") or "").strip().lower() or emp.backup_manager_email
         emp.employment_type = d.get("employment_type") or emp.employment_type or "full_time"
         emp.status, emp.updated_at = "onboarding", now
+        if emp.m365_id and _entra_writes_enabled():      # leaving renamed the account "Z #Inactive ..."
+            threading.Thread(target=_rename_back, daemon=True,
+                             args=(emp.m365_id, f"{emp.first_name} {emp.last_name or ''}".strip())).start()
     else:
         # A hiring packet built from Documents may have printed a number
         # already (Oct 14): use it while it is still free.
@@ -2696,7 +2699,7 @@ def _graph_writeback(token: str, emp, db: Optional[Session] = None, left_out: Op
         payload["givenName"] = first
     if last:
         payload["surname"] = last
-    if first or last:
+    if (first or last) and emp.status != "offboarded":     # a leaver keeps "Z #Inactive ..."
         payload["displayName"] = f"{first} {last}".strip()
     company_name = ""
     if db is not None and (emp.company or "").strip():
@@ -6282,7 +6285,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
     if pinned:
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
     sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
-             for s in pool if (s.latitude or "") and (s.longitude or "")]
+             for s in pool if ((s.latitude or "") and (s.longitude or "")) or s.id in allowed_site_ids(emp)]
     return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
 
@@ -6480,20 +6483,30 @@ def _graph_rename(token: str, m365_id: str, name: str) -> None:
         raise RuntimeError(f"rename failed: {resp.text[:200]}")
 
 
+def _rename_back(m365_id: str, name: str) -> None:
+    try:
+        _graph_rename(_graph_token(), m365_id, name)
+    except Exception as e:   # noqa: BLE001 - never blocks a hire
+        print(f"[hr] {m365_id} not renamed back: {e}")
+
+
 def left_name(emp: NexusEmployee) -> str:
     """What a leaver's Microsoft account is called: 'Z #Inactive First Last'."""
     return f"Z #Inactive {emp.first_name or ''} {emp.last_name or ''}".strip()
 
 
 def _graph_mailbox_purpose(token: str, m365_id: str) -> str:
-    """'shared' once IT has converted the mailbox, 'user' before; '' = Microsoft
-    does not say (Nexus has no MailboxSettings.Read, or it did not answer)."""
+    """'shared' once IT has converted the mailbox, 'user' before. '' = Nexus is not
+    allowed to ask (no MailboxSettings.Read), so HR's tick decides; 'unknown' =
+    no answer this time, so nothing is released on it."""
     try:
         resp = httpx.get(f"{_GRAPH}/users/{m365_id}/mailboxSettings/userPurpose",
                          headers={"Authorization": f"Bearer {token}"}, timeout=20)
-        return str(resp.json().get("value") or "").lower() if resp.is_success else ""
+        if resp.status_code == 403:
+            return ""
+        return (str(resp.json().get("value") or "").lower() if resp.is_success else "") or "unknown"
     except (httpx.HTTPError, ValueError):
-        return ""
+        return "unknown"
 
 
 STILL_A_USER = ("Microsoft still has this as a person's mailbox. Convert it to a shared mailbox in Exchange first - "
@@ -6511,8 +6524,13 @@ def finish_shared_mailbox(db: Session, ev) -> bool:
     off = d.get("offboarding") or {}
     if not off.get("releaseWhenShared") or d.get("mailbox_released_at") or ev.apply_status != "applied":
         return False
-    emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first()
+    import exit_statement as xs
+    # Removed From Nexus while waiting: their license is still to be released.
+    emp = (db.query(NexusEmployee).execution_options(include_deleted=True)
+           .filter(NexusEmployee.id == ev.employee_id).first())
     if emp is None or emp.status != "offboarded" or not emp.m365_id or not _entra_writes_enabled():
+        return False
+    if (xs.exit_of(db, emp) or {}).get("eventId") != ev.id:      # an earlier exit of someone who came back and left again
         return False
     token = _graph_token()
     purpose = _graph_mailbox_purpose(token, emp.m365_id)
