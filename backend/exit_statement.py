@@ -170,7 +170,10 @@ def mailbox_handover(ev: HrLifeEvent | None) -> dict | None:
         return None
     done = bool(d.get("mailbox_handover_done"))
     return {"pending": not done, "done": done, "by": d.get("mailbox_handover_by", ""),
-            "at": d.get("mailbox_handover_at", ""), "delegateTo": list(off.get("delegateTo") or [])}
+            "at": d.get("mailbox_handover_at", ""), "delegateTo": list(off.get("delegateTo") or []),
+            # The license and the "Z #Inactive" name (hr.finish_shared_mailbox).
+            "releases": bool(off.get("releaseWhenShared")), "releasedAt": d.get("mailbox_released_at", ""),
+            "released": d.get("mailbox_released", ""), "releaseError": d.get("mailbox_release_error", "")}
 
 
 def move_last_day(db: Session, emp: NexusEmployee, old: str, new: str, by: str) -> None:

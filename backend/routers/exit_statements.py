@@ -321,12 +321,23 @@ def mailbox_handover(eid: str, body: HandoverIn, user: dict = Depends(require_hr
     if ev is None or ((ev.inputs or {}).get("offboarding") or {}).get("mailboxAction") != "share":
         raise HTTPException(409, "Their mailbox is not being kept as a shared mailbox")
     me = (user.get("email") or "").lower()
+    import routers.hr as hr
+    if body.done and emp.m365_id and (ev.inputs["offboarding"].get("releaseWhenShared")) and hr._entra_writes_enabled():
+        if hr._graph_mailbox_purpose(hr._graph_token(), emp.m365_id) == "user":
+            raise HTTPException(409, hr.STILL_A_USER)
     ev.inputs = {**(ev.inputs or {}), "mailbox_handover_done": bool(body.done),
                  "mailbox_handover_by": me if body.done else "", "mailbox_handover_at": xs._now() if body.done else ""}
     db.flush()
     xs.record(db, emp, me, "mailbox_handover_done" if body.done else "mailbox_handover_reopened",
               "Shared mailbox handover done" if body.done else "Shared mailbox handover marked not done")
     db.commit()
+    if body.done:
+        try:
+            hr.finish_shared_mailbox(db, ev)
+            db.commit()
+        except Exception as e:   # noqa: BLE001 - the hourly pass tries again
+            db.rollback()
+            print(f"[exit] shared mailbox not finished for {emp.id}: {e}")
     return {"mailboxHandover": xs.mailbox_handover(ev)}
 
 

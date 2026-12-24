@@ -88,7 +88,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // company's locations from its location library - by name, as the letter and
   // the candidate's emails print it. A company with one location has it ticked.
   const [places, setPlaces] = useState([]);                  // [{id, name, address}] the company may place a hire at
-  const [loc, setLoc] = useState({ kind: 'location', at: [] });
+  const [loc, setLoc] = useState({ kind: 'onsite', at: [] });
   const picked = places.filter(p => loc.at.includes(p.id));
   const placeNames = [...new Set(picked.map(p => p.name))].join(', ');
   // Hybrid names where they come in to, when ticked (Pranshu, 12/18/2026: "the locations which are selected doesn't show").
@@ -254,7 +254,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       (!person.first_name.trim() || !person.last_name.trim()) && 'Enter their legal first and last name.',
       !f.start_date && 'Pick the start date.',
       !f.offer_expires && 'Pick when the offer expires.',
-      loc.kind === 'location' && !picked.length && (places.length
+      loc.kind === 'onsite' && !picked.length && (places.length
         ? 'Tick where they will work - one location or several - or pick Remote or Hybrid.'
         : 'This company has no locations yet - pick Remote or Hybrid, or add its locations under Settings > Locations.'),
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && !backdated && 'The offer has to expire on or before the start date.',
@@ -284,7 +284,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
     const plain = Object.fromEntries(questions.filter(q => !q.pay).map(q => [q.token, String(answers[q.token] || '').trim()]).filter(([, v]) => v));
     const payQs = canSeePay ? Object.fromEntries(questions.filter(q => q.pay).map(q => [q.token, String(answers[q.token] || '').trim()]).filter(([, v]) => v)) : {};
     return {
-      inputs: { ...f, ...who, work_location: workLocation, role_id: roleId, new_role_name: isOther ? f.new_role_name.trim() : '',
+      inputs: { ...f, ...who, work_location: workLocation, work_mode: loc.kind, work_site_ids: loc.kind === 'remote' ? [] : picked.map(p => p.id), role_id: roleId, new_role_name: isOther ? f.new_role_name.trim() : '',
                 offer_from: fromEmail !== undefined ? 'person' : fromKind, offer_from_email: fromEmail || '',
                 ...timing, hours_in: twoZones ? timing.hours_in : 'company',
                 jd_template_id: jdFile || jdOff ? '' : jdId, new_role_duties: isOther ? newDuties.trim() : '',
@@ -504,7 +504,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         <div style={{ gridColumn: '1 / -1' }}><label style={lbl} htmlFor="of-loc">Work Location(s)</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <select id="of-loc" className="form-input" style={{ flex: '0 1 220px' }} value={loc.kind} onChange={e => setLoc(l => ({ ...l, kind: e.target.value }))}>
-              <option value="location">At A Location</option>
+              <option value="onsite">On-Site</option>
               <option value="remote">Remote</option>
               <option value="hybrid">Hybrid</option>
             </select>
@@ -523,7 +523,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           <div style={hint}>{loc.kind === 'remote' ? 'Printed in the letter and shown in their emails as Remote.'
             : !places.length ? (loc.kind === 'hybrid' ? 'Printed in the letter and shown in their emails as Hybrid.' : 'This company has no locations in the location library yet.')
               : picked.length ? `Printed in the letter and shown in their emails as: ${workLocation}`
-                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'}</div></div>
+                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'} Once hired, this is their Work Mode and their own locations on Time &amp; Scheduling.</div></div>
         <div>
           <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
             Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />

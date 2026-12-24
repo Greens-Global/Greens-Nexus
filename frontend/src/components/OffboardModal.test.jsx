@@ -57,7 +57,10 @@ describe('OffboardModal', () => {
     fireEvent.click(screen.getByText(/I confirm this is not a record/));
     fireEvent.click(screen.getByText('Schedule Offboarding'));
     await waitFor(() => expect(onSent).toHaveBeenCalled());
-    expect(offboard.mock.calls[0][1].inputs.offboarding.mailboxAction).toBe('remove');
+    expect(offboard.mock.calls[0][1].inputs.offboarding.mailboxAction).toBe('share');
+    // Their tasks and their mail go to the supervisor, completed tasks included, until HR picks another (12/24/2026).
+    expect(offboard.mock.calls[0][1].inputs.offboarding).toMatchObject({ delegateTo: ['max@x.com'], handoverTo: 'max@x.com', handoverIncludeCompleted: true });
+    expect(offboard.mock.calls[0][1].inputs.offboarding).not.toHaveProperty('exportRequested');
   });
   // Hold to confirm (Neil, Oct 30 2026): Offboard Now ends their access at
   // once, so it is a 1.8 s hold; a refusal rewinds it with the reason.

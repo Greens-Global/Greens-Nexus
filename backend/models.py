@@ -1629,6 +1629,9 @@ class HrEntity(Base):
     # Email domains owned by this company (comma-separated, no @) - the M365 sync
     # imports accounts on these domains and auto-tags them to this company.
     domains            = Column(String, default="")
+    # The one domain a new hire's work email is made on (Provision fills in
+    # first.last@ it) - its own setting: `domains` above may hold several.
+    work_email_domain  = Column(String, default="")
     # Who runs this company operationally (a Nexus person's work email) - the
     # escalation target when a worker has no reports-to. Distinct from signatory.
     # `manager_emails` is the source of truth (Neil, Sep 22: "there can only be

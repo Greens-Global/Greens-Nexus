@@ -156,6 +156,75 @@ class OffboardIsTheOnlyPath(unittest.TestCase):
         self.assertEqual(r.status_code, 409, r.text)
         self.assertEqual(self.calls, [])
 
+    def _share(self, last_day):
+        return self._offboard(last_day, offboarding={"mailboxAction": "share", "delegateTo": [BOSS], "handoverTo": BOSS,
+                                                     "handoverIncludeCompleted": True})
+
+    def _graph(self, purpose):
+        real = (hr._entra_writes_enabled, hr._graph_mailbox_purpose, hr._graph_rename)
+        self.addCleanup(lambda: [setattr(hr, n, f) for n, f in
+                                 zip(("_entra_writes_enabled", "_graph_mailbox_purpose", "_graph_rename"), real)])
+        hr._entra_writes_enabled = lambda: True
+        hr._graph_mailbox_purpose = lambda t, uid: purpose
+        hr._graph_rename = lambda t, uid, name: self.calls.append(("rename", name))
+
+    def _pass(self):
+        hle._mailbox_pass_at = -10_000.0
+        return hle.release_shared_mailboxes()
+
+    def test_a_kept_mailbox_gives_up_its_license_only_once_it_is_shared(self):
+        # Pranshu, 12/24/2026: keep it shared, release the license - never before IT converts it.
+        self._graph("user")
+        self.assertEqual(self._share(hle._today()).status_code, 200)
+        self.assertIn(("signin", "m365-leaver", False), self.calls)
+        self.assertNotIn("licenses", self._kinds())
+        self.assertEqual(self._pass(), 0)                        # Microsoft: still a person's mailbox
+        r = self.client.post("/exit-statements/e-leaver/mailbox-handover", json={"done": True})
+        self.assertEqual(r.status_code, 409, r.text)             # HR's tick cannot delete their mail either
+        self.assertNotIn("licenses", self._kinds())
+        hr._graph_mailbox_purpose = lambda t, uid: "shared"
+        self.assertEqual(self._pass(), 1)
+        self.assertIn(("licenses", "m365-leaver"), self.calls)
+        self.assertIn(("rename", f"Z #Inactive {self._row().first_name} {self._row().last_name}"), self.calls)
+        self.assertEqual(self._pass(), 0)                        # once
+
+    def test_when_microsoft_cannot_say_hrs_tick_finishes_it(self):
+        self._graph("")
+        self.assertEqual(self._share(hle._today()).status_code, 200)
+        self.assertEqual(self._pass(), 0)
+        r = self.client.post("/exit-statements/e-leaver/mailbox-handover", json={"done": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._kinds().count("licenses"), 1)
+        self.assertTrue(r.json()["mailboxHandover"]["releasedAt"])
+
+    def test_removed_from_nexus_leaves_their_role_and_groups(self):
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusGroup(id="g-area", name="Area Manager I", is_job_role=True))
+            db.add_all([models.NexusGroupMember(group_id="g-area", email=e) for e in (LEAVER, BOSS)])
+            db.commit()
+        finally:
+            db.close()
+        r = self.client.delete("/hr/employees/e-leaver")
+        self.assertEqual(r.status_code, 200, r.text)
+        db = database.SessionLocal()
+        try:
+            self.assertEqual([m.email for m in db.query(models.NexusGroupMember).filter_by(group_id="g-area")], [BOSS])
+        finally:
+            db.close()
+
+    def test_the_microsoft_sync_never_deletes_a_leaver_it_renamed(self):
+        self.addCleanup(setattr, hr, "_graph_directory", hr._graph_directory)
+        self.assertEqual(self._offboard(hle._today()).status_code, 200)
+        hr._graph_directory = lambda t: [{"id": "m365-leaver", "displayName": "Z #Inactive Lee Leaver", "mail": LEAVER,
+                                              "userPrincipalName": LEAVER, "accountEnabled": False, "userType": "Member"}]
+        db = database.SessionLocal()
+        try:
+            hr._pull_from_m365(db, "test")
+        finally:
+            db.close()
+        self.assertIsNotNone(self._row())
+
     def test_someone_still_working_here_on_another_record_keeps_their_work(self):
         # Two People records, one address (12/22/2026): leaving one job is
         # not leaving - no handover, and they stay on their teams and projects.

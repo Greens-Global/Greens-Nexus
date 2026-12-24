@@ -498,12 +498,24 @@ const STEP_LABEL = {
 };
 const STEP_COLOR = { ok: '--color-green', failed: '--color-red', manual: '--color-orange', skipped: null, pending: null };
 
+// "Mary Ann O'Neil" at greensstorage.com -> maryann.oneil@greensstorage.com
+export function workEmailFor(e, domain) {
+  const part = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const name = [part(e.firstName), part(e.lastName)].filter(Boolean).join('.');
+  return name ? `${name}@${domain}` : '';
+}
+
 function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
-  const guess = `${(e.firstName || '').toLowerCase()}.${(e.lastName || '').toLowerCase()}`.replace(/\.+$/, '') + '@greensglobal.com';
-  const [email, setEmail] = useState(e.workEmail || guess);
-  // Usage location drives license compliance - guess India from the profile, else US
-  const [usageLoc, setUsageLoc] = useState(() =>
-    /india/i.test(`${e.location} ${e.department} ${e.notes}`) ? 'IN' : 'US');
+  // first.last@ the company's own work email domain (Settings > Companies), until HR types another.
+  const [typed, setTyped] = useState(e.workEmail || null);
+  const [domain, setDomain] = useState(null);         // null = still reading; '' = the company has none set
+  const email = typed ?? (domain ? workEmailFor(e, domain) : '');
+  useEffect(() => {
+    let live = true;
+    api.getEntities().then(rows => { if (live) setDomain((rows || []).find(r => r.id === e.company)?.workEmailDomain || ''); })
+      .catch(() => { if (live) setDomain(''); });
+    return () => { live = false; };
+  }, [e.company]);
   const [skus, setSkus] = useState(null);
   const [picked, setPicked] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -522,7 +534,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
     if (busy) return;
     setBusy(true);
     try {
-      const res = await api.provisionEmployee(e.id, { work_email: email.trim(), license_sku_ids: [...picked], usage_location: usageLoc });
+      const res = await api.provisionEmployee(e.id, { work_email: email.trim(), license_sku_ids: [...picked] });
       setResult(res);
       onDone(res.employee);
     } catch (err) { toastErr(err?.message || 'Provisioning failed.'); }
@@ -544,13 +556,11 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
               is what creates the Outlook mailbox - sets the Entra reporting line, and emails a welcome note to their
               personal address. Ignite stays a manual checklist item for now.
             </p>
-            <label style={FL}>WORK EMAIL (becomes their sign-in) *</label>
-            <input className="form-input" style={{ width: '100%', marginBottom: 14 }} value={email} onChange={ev => setEmail(ev.target.value)} />
-            <label style={FL}>USAGE LOCATION (where they'll use the license) *</label>
-            <select className="form-input" style={{ width: '100%', marginBottom: 14 }} value={usageLoc} onChange={ev => setUsageLoc(ev.target.value)}>
-              <option value="US">United States</option>
-              <option value="IN">India</option>
-            </select>
+            <label style={FL} htmlFor="prov-email">WORK EMAIL (becomes their sign-in) *</label>
+            <input id="prov-email" className="form-input" style={{ width: '100%' }} value={email} onChange={ev => setTyped(ev.target.value)} placeholder="first.last@company.com" />
+            <div style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 14px' }}>
+              {domain === '' && !e.workEmail ? 'Their company has no work email domain yet - type the full address, or set it once under Settings > Companies > Profile.' : 'Change it if someone already has this address.'}
+            </div>
             <label style={FL}>LICENSES{picked.size > 0 ? ` (${picked.size} selected)` : ' - none selected: no mailbox'}</label>
             {skus === null ? <Spinner size={16} /> : (
               <div className="nx-fill" style={{ border: '1px solid var(--line)', borderRadius: 10, overflowY: 'auto' }}>
@@ -963,7 +973,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // is the reason nobody dared use it.
   async function removeFromNexus() {
     if (!await dialog.confirm(
-      `Remove ${fullName(e)} from Nexus? They disappear from the directory and everywhere else in Nexus, but nothing is deleted - you can restore them any time from the Deleted filter. It does NOT change or deprovision their Microsoft 365 account - use Offboard for a full offboarding.`,
+      `Remove ${fullName(e)} from Nexus? They disappear from the directory and everywhere else in Nexus, but nothing is deleted - you can restore them any time from the Deleted filter. Their job role and Access Groups are taken away, and Restore does not give them back. It does NOT change or deprovision their Microsoft 365 account - use Offboard for a full offboarding.`,
       { title: 'Remove From Nexus Only', confirmText: 'Remove From Nexus', danger: true, hold: true })) return;
     try {
       await api.deleteEmployee(e.id);
@@ -2713,7 +2723,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
   // Pydantic's exclude_unset leaves whatever a company already has in the DB
   // untouched (still rendered in signatures); this form just stops offering
   // a way to view/set it.
-  const blank = { name: '', legal_name: '', country: '', region: '', tax_id: '', physical_address: '', mailing_address: '', signatory: '', signatory_email: '', notes: '', domains: '', manager_emails: [], hr_contact_email: '', it_contact_email: '', invoice_recipients: '', logo_url: '', website: '', main_phone: '', main_phone_type: 'phone', main_phone_country: 'US', facebook_url: '', twitter_url: '', instagram_url: '' };
+  const blank = { name: '', legal_name: '', country: '', region: '', tax_id: '', physical_address: '', mailing_address: '', signatory: '', signatory_email: '', notes: '', domains: '', work_email_domain: '', manager_emails: [], hr_contact_email: '', it_contact_email: '', invoice_recipients: '', logo_url: '', website: '', main_phone: '', main_phone_type: 'phone', main_phone_country: 'US', facebook_url: '', twitter_url: '', instagram_url: '' };
   const [mode, setMode] = useState(null);   // null = list · 'new' · <id> editing
   const [tab, setTab] = useState('overview');
   const { can, hrScope, canAccessModule } = useRole();
@@ -2774,7 +2784,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
     }
     const seeded = { name: en.name, legal_name: en.legalName || '', country: en.country || '', region: en.region || '', tax_id: en.taxId || '',
       physical_address: en.physicalAddress || '', mailing_address: en.mailingAddress || '',
-      signatory: en.signatory || '', signatory_email: en.signatoryEmail || '', notes: en.notes || '', domains: en.domains || '',
+      signatory: en.signatory || '', signatory_email: en.signatoryEmail || '', notes: en.notes || '', domains: en.domains || '', work_email_domain: en.workEmailDomain || '',
       manager_emails: en.managerEmails && en.managerEmails.length ? en.managerEmails : (en.managerEmail ? [en.managerEmail] : []),
       hr_contact_email: en.hrContactEmail || '',
       it_contact_email: en.itContactEmail || '',
@@ -3027,6 +3037,12 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
                     {field('X (TWITTER)', 'twitter_url', { placeholder: 'https://x.com/...' })}
                     {field('INSTAGRAM', 'instagram_url', { placeholder: 'https://instagram.com/...' })}
                   </div>
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  {field('WORK EMAIL DOMAIN', 'work_email_domain', { placeholder: 'e.g. greensstorage.com' })}
+                  <p style={{ fontSize: 12, color: 'var(--muted)', margin: '6px 0 0' }}>
+                    New work accounts are made on this one: Provision fills in first.last@{(f.work_email_domain || '').trim().replace(/^@/, '') || 'domain'}, and HR can change it. It must be a domain in your Microsoft 365.
+                  </p>
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
                   {field('EMAIL DOMAINS', 'domains', { placeholder: 'e.g. aaravconstruction.com - comma-separated', readOnly: !companyWide, 'aria-readonly': !companyWide })}

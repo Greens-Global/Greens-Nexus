@@ -81,8 +81,8 @@ def works_elsewhere(db, emp) -> bool:
                                  E.status != "offboarded").first() is not None
 
 
-def drop_access(db, emp, actor: str = "") -> dict:
-    """Take a leaver out of their job role and every Access Group. What they
+def drop_access(db, emp, actor: str = "", reason: str = "Left the company", via: str = "offboard") -> dict:
+    """Take a leaver - or someone removed from Nexus - out of their job role and every Access Group. What they
     held is returned for the status entry (a rehire is set up again by hand,
     the checklist and the last Time Sheet still read it); {} = nothing held.
     The tier goes back to Employee with the role, as Remove From Role does
@@ -107,7 +107,7 @@ def drop_access(db, emp, actor: str = "") -> dict:
         db.add(models.AuditLog(timestamp=now_iso(), user_email=_low(actor), user_role="", action="Changed role",
                                resource_type="employee", resource_id=emp.id,
                                details=json.dumps({"employee": em, "from": role.name, "to": "No role",
-                                                   "reason": "Left the company", "via": "offboard"})))
+                                                   "reason": reason, "via": via})))
     return out
 
 

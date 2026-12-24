@@ -1205,7 +1205,8 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
     if not region and country == country_of(db, cand.company):
         region = region_of(db, cand.company)
     d.update({"worker_type": wt, "country": country, "region": region,
-              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500]})
+              "work_location": re.sub(r"[\x00-\x1f\x7f]", "", str(inputs.get("work_location") or "")).strip()[:500],
+              **_work_place(db, cand.company, inputs)})
     d.update(work_zones(db, cand.company, country, region, inputs.get("hours_in")))
     # One-off documents for this hire alone (Neil, 12/18/2026: "do you want to
     # add anything else?"): kept on the offer, added on its review, and sent
@@ -1236,6 +1237,19 @@ def offer_details(db: Session, cand: HrCandidate, inputs: dict) -> dict:
                           f"Settings > Companies > Departments.")
     d.update({"offer_from": frm, "offer_from_email": email})
     return d
+
+
+def _work_place(db: Session, company: str, inputs: dict) -> dict:
+    """Where they work, as People > Time & Scheduling keeps it: On-Site, Remote
+    or Hybrid and the locations ticked on the offer. They become the person's
+    own at the hire (Pranshu, 12/24/2026)."""
+    from routers.hr import _WORK_MODES, _work_locations
+    mode = str(inputs.get("work_mode") or "")
+    if mode not in _WORK_MODES:
+        return {}
+    known = {x["id"] for x in _work_locations(db, company)}
+    ids = [str(i) for i in (inputs.get("work_site_ids") or []) if str(i) in known]
+    return {"work_mode": mode, "work_site_ids": [] if mode == "remote" else list(dict.fromkeys(ids))}
 
 
 def work_zones(db: Session, company: str, country: str, region: str, hours_in) -> dict:
@@ -2100,8 +2114,8 @@ def patch_values(db: Session, ev: HrLifeEvent, user: dict, body: dict, *, can_se
         inputs.update(opts)
     if "extra_docs" in new:
         # Additional Documents, picked on the offer's review (Pranshu, 12/18/2026).
-        if ev.kind not in ("offer", "promotion"):
-            raise PacketError("Documents are added on an offer or a promotion letter - this packet follows its own settings.", 409)
+        if ev.kind not in hpd.TAKES_DOCS:
+            raise PacketError("Documents are added on an offer, a promotion letter or a separation package - this packet follows its own settings.", 409)
         inputs["extra_docs"] = extra_docs(db, new.get("extra_docs"), ev.id)
         # A document taken off takes its wording for this hire with it.
         gone = set((ev.inputs or {}).get("extra_docs") or []) - set(inputs["extra_docs"])
@@ -2320,10 +2334,10 @@ def add_uploaded_doc(db: Session, ev: HrLifeEvent, user: dict, blob: bytes, file
     patch_values commits."""
     import pdf_templates
     from models import DocTemplate, DocTemplateVersion
-    from hr_packet_docs import ONE_OFF
+    from hr_packet_docs import ONE_OFF, TAKES_DOCS
     from routers.documents import _publish
-    if ev.status != "review" or ev.kind not in ("offer", "promotion"):
-        raise PacketError("Documents are added while an offer or a promotion letter is being reviewed.", 409)
+    if ev.status != "review" or ev.kind not in TAKES_DOCS:
+        raise PacketError("Documents are added while an offer, a promotion letter or a separation package is being reviewed.", 409)
     now_added = list((ev.inputs or {}).get("extra_docs") or [])
     if len(now_added) >= MAX_ADDED_DOCS:
         raise PacketError(f"Up to {MAX_ADDED_DOCS} documents can be added - take one off first.", 409)
@@ -3432,6 +3446,8 @@ def _separation_details(inputs: dict) -> dict:
             "delegateTo": [e.strip().lower() for e in (off.get("delegateTo") or []) if e and e.strip()],
             "exportRequested": bool(off.get("exportRequested")),
             "freeUpLicense": action == "remove",
+            # The license goes once IT has converted the mailbox (hr.finish_shared_mailbox).
+            "releaseWhenShared": action == "share",
             "handoverTo": (off.get("handoverTo") or "").strip().lower(),
             "handoverIncludeCompleted": bool(off.get("handoverIncludeCompleted")),
             # Who their direct reports report to from the day they leave
@@ -4372,6 +4388,39 @@ def process_due(limit: int = 10) -> int:
     return done
 
 
+_mailbox_pass_at = 0.0
+
+
+def release_shared_mailboxes() -> int:
+    """Hourly: leavers whose mailbox IT has converted to shared since (see
+    hr.finish_shared_mailbox)."""
+    global _mailbox_pass_at
+    import time
+    from routers.hr import _entra_writes_enabled, finish_shared_mailbox
+    if job_switch.off("life_events") or not _entra_writes_enabled() or time.monotonic() - _mailbox_pass_at < 3600:
+        return 0
+    _mailbox_pass_at = time.monotonic()
+    from database import SessionLocal
+    db = SessionLocal()
+    n = 0
+    try:
+        waiting = [r.id for r in db.query(HrLifeEvent).filter(HrLifeEvent.kind == "separation",
+                                                              HrLifeEvent.apply_status == "applied").all()
+                   if ((r.inputs or {}).get("offboarding") or {}).get("releaseWhenShared")
+                   and not (r.inputs or {}).get("mailbox_released_at")]
+        for eid in waiting:
+            try:
+                ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
+                n += bool(ev is not None and finish_shared_mailbox(db, ev))
+                db.commit()
+            except Exception as e:      # tried again in an hour
+                db.rollback()
+                print(f"[life-events] shared mailbox {eid} not finished: {type(e).__name__}: {e}")
+    finally:
+        db.close()
+    return n
+
+
 async def life_events_loop():
     """Files signed packets into Egnyte (and, later, applies dated changes).
     Blocking work goes to a thread - see CLAUDE.md, never on the loop."""
@@ -4385,6 +4434,10 @@ async def life_events_loop():
             await asyncio.to_thread(apply_due_separations)
         except Exception as e:
             print(f"[life-events] offboarding pass failed: {e}")
+        try:
+            await asyncio.to_thread(release_shared_mailboxes)
+        except Exception as e:
+            print(f"[life-events] shared mailbox pass failed: {e}")
         try:
             # Signed Time Sheets whose Egnyte filing failed (Oct 20 2026) -
             # a bounded retry, see timesheet_filing.py.

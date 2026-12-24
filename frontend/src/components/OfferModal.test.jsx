@@ -84,7 +84,7 @@ describe('OfferModal', () => {
     expect(screen.getByLabelText('Offer Comes From')).toBeTruthy();
     // Work Location (Neil, 12/09/2026): Remote, Hybrid, or the company's own
     // locations - one or several. With more than one, nothing is ticked for you.
-    expect([...screen.getByLabelText('Work Location(s)').options].map(o => o.textContent)).toEqual(['At A Location', 'Remote', 'Hybrid']);
+    expect([...screen.getByLabelText('Work Location(s)').options].map(o => o.textContent)).toEqual(['On-Site', 'Remote', 'Hybrid']);
     next();
     expect(screen.getByText(/Tick where they will work - one location or several/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Irvine Office/));

@@ -292,6 +292,10 @@ function ExitSheet({ exit, today, onClose, onChanged, toastOk, toastErr }) {
                       {busy === 'mbx' ? <Spinner size={12} /> : <CheckCircle size={12} />} Mailbox Handover Done
                     </button>
                   </>)}
+                  {st.mailboxHandover.releasedAt
+                    ? <None>License {st.mailboxHandover.released} and the account renamed {formatDateTime(st.mailboxHandover.releasedAt)}.</None>
+                    : st.mailboxHandover.releases && <None>Nexus releases the license and renames the account once the mailbox is shared - it checks every hour.</None>}
+                  {st.mailboxHandover.releaseError && <Warn>The license or the name could not be changed in Microsoft 365: {st.mailboxHandover.releaseError}</Warn>}
                 </>)}
               </>)}
 
