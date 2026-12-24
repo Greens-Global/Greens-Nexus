@@ -47,11 +47,26 @@ _lock = threading.Lock()
 _token: dict = {"jwt": "", "at": 0.0, "kid": ""}
 
 
+def _normalize_pem(raw: str) -> str:
+    """The .p8 key as PEM, however it was pasted. The Azure portal's value box
+    is one line, so line breaks often arrive as spaces or as "\\n" escapes;
+    someone may also paste only the base64 middle. Rebuild a clean PEM."""
+    body = raw.replace("\\n", "\n")
+    begin, end = "-----BEGIN PRIVATE KEY-----", "-----END PRIVATE KEY-----"
+    if begin in body and end in body:
+        body = body.split(begin, 1)[1].split(end, 1)[0]
+    elif "-----BEGIN" in body:
+        # Some other PEM type: leave it for the key loader to report.
+        return body.strip()
+    b64 = "".join(body.split())
+    lines = [b64[i:i + 64] for i in range(0, len(b64), 64)]
+    return "\n".join([begin, *lines, end])
+
+
 def _private_key() -> str:
     raw = os.getenv(KEY, "").strip()
     if raw:
-        # An app setting cannot hold line breaks everywhere: accept "\n" escapes.
-        return raw.replace("\\n", "\n")
+        return _normalize_pem(raw)
     path = os.getenv(KEY_PATH, "").strip()
     if path:
         try:

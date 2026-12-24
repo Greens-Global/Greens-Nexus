@@ -295,6 +295,27 @@ class SettledByThePunch(_Case):
         self.assertTrue(self._bells(ntype=pr.NOTIF_OUT)[0].actioned)
 
 
+class ApnsKeyPasting(unittest.TestCase):
+    """The .p8 pasted into an Azure app setting: one line, escapes or bare."""
+
+    def test_every_paste_shape_loads_and_signs(self):
+        pem, pub = _p8()
+        middle = pem.split("-----")[2]
+        shapes = {
+            "as is": pem,
+            "spaces": " ".join(pem.splitlines()),
+            "escapes": "\\n".join(pem.splitlines()),
+            "middle only": middle,
+        }
+        for name, value in shapes.items():
+            with self.subTest(name), mock.patch.dict(os.environ, {
+                    "APNS_KEY_ID": "KEY123ABCD", "APNS_TEAM_ID": "TEAM987XYZ", "APNS_KEY": value}):
+                apns.reset_token()
+                token = apns.provider_token()
+                jwt.decode(token, pub, algorithms=["ES256"])
+        apns.reset_token()
+
+
 class ApnsRoutes(_Case):
     ME = os.environ.get("NEXUS_DEV_EMAIL", "dev@localhost").lower()
 
