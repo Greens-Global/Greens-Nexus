@@ -218,7 +218,8 @@ class JourneyTests(OfferCase):
         packet = self.db.query(models.HrLifeEvent).filter_by(candidate_id="cand-1", kind="hire").one()
         self.assertEqual((packet.status, packet.employee_id), ("intake", emp.id))
         self.assertTrue(packet.inputs["after_offer"])
-        to, subject, html = self._wait_for_mail()
+        to, subject, html, who = self._wait_for_mail()
+        self.assertTrue(who["name"].startswith("Human Resources, "))          # never one person (Neil, 12/24/2026)
         self.assertEqual(to, CAND)
         self.assertIn("onboarding paperwork", html)
         token = re.search(r"/intake/([A-Za-z0-9_\-]+)", html).group(1)
@@ -769,7 +770,8 @@ class SubmitAndContinueTests(OfferCase):
 
 class WelcomeEmailTests(OfferCase):
     """Welcome aboard (Pranshu, 11/04/2026): once the hiring packet is signed
-    the new hire's email names their manager, HR and IT, with how to reach them."""
+    the new hire's email names their manager, IT Support, then HR, with how to reach
+    them. IT and HR are the same for every company (Neil, 12/24/2026), whatever Settings holds."""
 
     def test_the_welcome_names_manager_hr_and_it_support(self):
         import types
@@ -783,7 +785,8 @@ class WelcomeEmailTests(OfferCase):
         ev = types.SimpleNamespace(inputs={"manager_email": MGR, "job_title": "Analyst", "start_date": "2030-11-02"},
                                    employee_id="", entity_id=CO, subject_email=CAND, kind="hire")
         contacts = hm.welcome_contacts(self.db, ev)
-        self.assertEqual([(c["kind"], c["email"]) for c in contacts], [("manager", MGR), ("hr", HR), ("it", IT)])
+        self.assertEqual([(c["kind"], c["email"]) for c in contacts],
+                         [("manager", MGR), ("it", "ankush.narkhede@greensglobal.com"), ("hr", "hr@greensglobal.com")])
         self.assertEqual((contacts[0]["name"], contacts[0]["phone"], contacts[0]["title"]), ("Max Mgr", "555-0111", "Max Title"))
         subject, html = hm.compose("hire", stage="completed", role="subject", first_name="Jane", company="Greens Test, LLC",
                                    location="", inputs=ev.inputs, pay={}, manager="Max Mgr", note="", docs=[], link="",
@@ -791,7 +794,7 @@ class WelcomeEmailTests(OfferCase):
                                    party=types.SimpleNamespace(email=CAND, name="Jane Doe"),
                                    req=types.SimpleNamespace(id="req-1", title="Hiring Packet - Jane Doe", created_at="2030-10-20"))
         self.assertIn("Welcome to the team, Jane", subject)
-        for text in ("Your Manager", "Human Resources", "IT Support", "Ivy Tech", "mailto:ivy.it@greensglobal.com",
+        for text in ("Your Manager", "Human Resources", "IT Support", "Ankush Narkhede", "mailto:ankush.narkhede@greensglobal.com", "Charmi Desai",
                      "tel:555-0111", "no question is too small"):
             self.assertIn(text, html)
         self.assertNotIn("—", html)                   # never an em dash in copy
@@ -802,7 +805,7 @@ class WelcomeEmailTests(OfferCase):
         self.db.query(models.NexusEmployee).filter_by(work_email=MGR).update({"status": "offboarded"})
         self.db.commit()
         ev = types.SimpleNamespace(inputs={"manager_email": MGR}, employee_id="", entity_id=CO, subject_email=CAND, kind="hire")
-        self.assertEqual([c["kind"] for c in hm.welcome_contacts(self.db, ev)], ["hr"])
+        self.assertEqual([c["kind"] for c in hm.welcome_contacts(self.db, ev)], ["it", "hr"])
 
 
 class RoleJdFromDocumentsTests(OfferCase):

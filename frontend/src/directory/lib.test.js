@@ -47,8 +47,9 @@ describe('directory helpers', () => {
   it('splits the chart into trees and the people not connected to one', () => {
     const solo = P('solo@x', 'Sol Solo', 'Ops');                       // no manager at all
     const outside = P('out@x', 'Ozzy Out', 'Ops', 'nobody@elsewhere');   // manager the viewer cannot see
-    const { trees, loose } = splitTree(buildTree([...ALL, solo, outside]));
-    expect(trees.map((t) => t.person.email)).toEqual(['bo@x']);
+    const top = { ...P('top@x', 'Zoe Top', 'Ops'), jobTitle: 'Managing Principal' };   // the top by design, team or not
+    const { trees, loose } = splitTree(buildTree([...ALL, solo, outside, top]));
+    expect(trees.map((t) => t.person.email)).toEqual(['bo@x', 'top@x']);
     expect(loose.map((p) => p.email).sort()).toEqual(['out@x', 'solo@x']);
   });
 

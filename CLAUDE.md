@@ -2083,6 +2083,31 @@ keep the diff minimal.
   person (`one_at_a_time`). The board's rows share one grid
   (`hrChecklistBoard.css`) and carry `photoUrl` themselves - the People
   directory leaves out who left.
+- **Onboarding emails are one series (Neil, 12/24/2026, `hr_life_email.py`,
+  `hr_setup_email.py`, `hr_setup_send.py`).** Offer, Paperwork, Account, First
+  Day: each shows its step at the top right of the green bar (`_tracker`; every
+  other HR letter leaves `step` at 0 and shows none). All are from Human
+  Resources and the company, never a person (`hr_sender`: From name, sign-off,
+  Reply-To the company's `HR_MAILBOX`); the offer LETTER is still signed by
+  whoever Offer Comes From names. Your People names the same three everywhere,
+  in this order: the manager (the primary point of contact), IT Support, then
+  HR by name at the company's mailbox with no phone. The footer strip names
+  nobody. GGCon only provides contractors to Greens Global, so its people get
+  the Greens Global message (`SPEAKS_AS`) - only an email with a document to
+  sign names GGCon. Never a tinted box with a colored bar down its side, here
+  or in any HR letter. The series keeps its cards and tiles.
+  Provision emails the temporary password on its own, then the username -
+  never both in one email, and the password is never stored, logged or left in
+  Sent Items (why that one email shows Nexus as its From name). The First Day
+  email goes from 6 AM their time, once (`hr_setup_emails`), and waits for a
+  manager. `test_hr_setup_email.py` and `test_hr_setup_send.py` pin it.
+- **Required training by department (Neil, 12/24/2026,
+  `hr_onboarding_training.py`):** the onboarding Learning Paths are the one
+  list. Training, the checklist's Required Training steps (signal
+  `course:<id>`, ticked when the course is passed) and the First Day email all
+  read it - employees and contractors alike, new hires only, and only a
+  PUBLISHED course. Change a path in Manage > Learning Paths, never a second
+  list in a checklist template or an email.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook
@@ -2366,6 +2391,15 @@ keep the diff minimal.
   (`skip_holidays`, on by default, `timeclock._holiday_days`) and say how
   many they skipped.
 
+- **Organizational Chart: who is on it (Neil, 12/24/2026, `OrgChartTab` in
+  `views/HR.jsx`, `components/orgchart/tree.js`).** A principal with no manager
+  (`isTop`, the server's `performance.PRINCIPAL_TITLES`) stands at the top, team
+  or not; No Manager lists only people who are NOT on the chart. External users
+  never clutter it: a card says "4 external" and opens just theirs, and the
+  External Users button opens the one list where any of them is placed (pick or
+  drag); "Show everyone on the chart" there is the old all-at-once view. Their
+  number never re-sorts the chart. The Contact Directory's chart stays staff
+  only.
 - **Settings is one tab (Neil, Oct 23 2026, plan
   https://claude.ai/artifact/UGtPmeFBrfU6wXhd474erx; `views/AdminConsole.jsx`).**
   Every setting has ONE scope - the organization, one company, or an
@@ -3244,6 +3278,35 @@ keep the diff minimal.
   never an amount or a date, never a second push. Undo is a new batch that
   puts each line back as the batch found it, previewed and pushed the same
   way. Never add a reclass write around it.
+
+- **The journal entry editor (Neil, 12/23-24/2026: "change, add lines, change
+  amounts, everything, as long as it all remains in balance and works with
+  Intacct as intended. Absolute accuracy 100%"; `backend/entry_edit.py` the
+  rules, `routers/accounting_entry_edit.py`,
+  `components/accounting/entryEditor/`, guide `docs/Journal-Entry-Editor.md`).**
+  ONE editor for an Intacct entry: Edit Entry on every screen that opens one,
+  Open Journal Entry in Ask My Accountant, and + New for a NEW entry (Manual
+  Journal Entries, a journal's own page). It is the ONE place an amount, a
+  line or a date changes and an entry is made - never a second write path.
+  Who: the people who may push (`ama_review.may_push`), on a computer, inside
+  their entity access. No second approver (Neil, 12/24/2026). On for all of
+  them; `NEXUS_ENTRY_EDIT_BOOKS=false` is the emergency switch, never a list of
+  testers. Money is whole cents and a side; debits equal credits and every
+  entity balances; a line is matched by its Intacct number, never its place; a
+  reconciled line and the bank's own line never change. Only what the review
+  showed is posted, ONCE, then read back line by line; an answer that never
+  came is Check In Intacct and is never sent again. A new entry has no number
+  until it exists: what its journal held is noted before the post, a lost
+  answer is settled by finding the entry, and one Intacct already has, line
+  for line, is refused. History is kept for good; Put Back is a new change.
+  **Reconciled and closed are said in words** on every entry (Neil,
+  12/24/2026: "make very clear"; `EntryStatus.jsx`, `GET
+  /accounting/entry-editor/status`): a period is closed by Intacct's own open
+  date for the entity or the date in AMA Settings, and what Intacct did not
+  answer is Not Known - never "open", never "not reconciled". A new screen
+  that shows an entry uses `EntryDetail` and gets all of it. Dev never writes
+  to Intacct (`dev_guard.py`) - a live test is production's, on a throwaway
+  entry Neil approved.
 
 - **Nexus Status (Neil, 12/10/2026, `routers/status.py`, `frontend/src/status/`,
   `docs/Nexus-Status.md`, plan https://claude.ai/artifact/NxH8dvarVc2NXHxorNEj8L).**

@@ -2847,7 +2847,7 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     steps = {}
     # No Asana step (12/05/2026): the workspace is gone (Sep 2026). Runs made
     # before this keep their "asana" row as a record.
-    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "ignite", "welcome_email"]):
+    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "ignite", "password_email", "welcome_email"]):
         s = HrProvisionStep(id=str(uuid.uuid4()), run_id=run.id, step=name, status="pending", ordinal=i)
         db.add(s)
         steps[name] = s
@@ -2934,18 +2934,26 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     steps["ignite"].status = "manual"
     steps["ignite"].detail = "Create the Ignite account per role template"
 
-    # 6) Welcome notification to the personal email (no password in the mail -
-    #    the temp password is returned ONCE to the HR user who clicked)
+    # 6) The temporary password to their personal email, on its own, then
+    #    Account Ready with the username (Neil, 12/24/2026, hr_setup_send.py).
+    #    Held when the password did not go: its first step would be untrue.
+    #    The password is still returned ONCE to whoever clicked, as a fallback.
+    steps["password_email"].status = steps["welcome_email"].status = "skipped"
     if user_id and emp.personal_email and os.getenv("NEXUS_FROM_EMAIL"):
-        try:
-            ok, detail = _send_welcome(emp, upn, token)
-            steps["welcome_email"].status = "ok" if ok else "failed"
-            steps["welcome_email"].detail = f"Sent to {emp.personal_email}" if ok else detail
-        except Exception as e:
-            steps["welcome_email"].status = "failed"
-            steps["welcome_email"].detail = str(e)[:400]
-    else:
-        steps["welcome_email"].status = "skipped"
+        import hr_setup_send
+        db.commit()
+        for step, send in (("password_email", lambda: hr_setup_send.send_password(db, emp, temp_password, user["email"])),
+                           ("welcome_email", lambda: hr_setup_send.send_account(db, emp, user["email"]))):
+            if step == "welcome_email" and steps["password_email"].status != "ok":
+                steps[step].status, steps[step].detail = "failed", "Waiting: the password email did not go. Share the password yourself, then press Send Account Email."
+                continue
+            try:
+                ok, detail = send()
+            except Exception as e:
+                db.rollback()
+                ok, detail = False, type(e).__name__
+            steps[step].status = "ok" if ok else "failed"
+            steps[step].detail = f"Sent to {emp.personal_email}" if ok else detail
 
     statuses = {s.status for s in steps.values()}
     run.status = "failed" if failed else ("done" if "failed" not in statuses else "partial")
@@ -3482,96 +3490,9 @@ def pull_entra_photo(emp, token: str) -> str:
 
 # ── Welcome email - branded, warm, role-aware (not the old two-liner) ────────
 
-def _welcome_html(emp: NexusEmployee, upn: str) -> str:
-    from html import escape
-    import email_theme
-    first = escape(emp.first_name)
-    role_line = " · ".join(x for x in (emp.job_title, emp.department) if x)
-    detail_rows = "".join(
-        f"<tr><td style='padding:7px 0;font-size:12px;color:#6b7280;width:140px;text-transform:uppercase;letter-spacing:.05em;font-weight:700'>{label}</td>"
-        f"<td style='padding:7px 0;font-size:14px;color:#111827;font-weight:600'>{escape(value)}</td></tr>"
-        for label, value in (
-            ("Your name", f"{emp.first_name} {emp.last_name}".strip()),
-            ("Role", role_line),
-            ("Work email", upn),
-            ("Start date", __import__("hr_probation").us_date(emp.start_date) or "We'll confirm shortly"),
-            ("Location", emp.location or ""),
-        ) if value
-    )
-    # Header, accent and footer lines from the shared email theme
-    # (email_theme.py); the defaults render exactly today's welcome.
-    th = email_theme.current()
-    wordmark = '<div style="color:#ffffff;font-size:18px;font-weight:700;letter-spacing:4px">GREENS GLOBAL</div>'
-    # The details box is a light green tint; a custom accent gets a neutral one.
-    box_bg, box_line = ('#f9fafb', '#e5e7eb') if th.custom_accent else ('#f0f7f3', '#cde9d9')
-    return f"""<div style="background:#f4f5f7;padding:32px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
-  <table align="center" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:16px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
-    <tr>
-      <td style="{th.band()};padding:34px 36px 30px;text-align:center">
-        {th.logo_block(wordmark=wordmark, height=36, align="center")}
-        <div style="color:#ffffff;font-size:26px;font-weight:800;margin-top:22px;line-height:1.3">Welcome aboard, {first}! 🎉</div>
-        <div style="color:#cde9d9;font-size:14px;margin-top:8px">We're genuinely glad you're here.</div>
-      </td>
-    </tr>
-    <tr>
-      <td style="padding:30px 36px 6px">
-        <p style="margin:0 0 14px;font-size:14.5px;line-height:1.7;color:#1f2937">
-          On behalf of the whole team, welcome aboard{f" as our new <strong>{escape(emp.job_title)}</strong>" if emp.job_title else ""}!
-          We've been looking forward to this, and your tools are already set up and waiting for you.
-        </p>
-        <p style="margin:0 0 18px;font-size:14.5px;line-height:1.7;color:#1f2937">
-          Your company account gives you email, Teams, and the Nexus portal, the home for
-          everything from equipment requests to time off. Here's everything you need for day one:
-        </p>
-        <table width="100%" cellpadding="0" cellspacing="0" style="background:{box_bg};border:1px solid {box_line};border-radius:12px;border-collapse:separate;margin-bottom:20px">
-          <tr><td style="padding:16px 20px 8px">
-            <div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:{th.color('#0f3d2e')};margin-bottom:4px">YOUR DETAILS</div>
-            <table cellpadding="0" cellspacing="0" width="100%">{detail_rows}</table>
-          </td></tr>
-        </table>
-        <div style="font-size:11px;font-weight:800;letter-spacing:.08em;color:{th.color('#0f3d2e')};margin-bottom:10px">YOUR FIRST STEPS</div>
-        <table cellpadding="0" cellspacing="0" width="100%" style="margin-bottom:6px">
-          <tr><td style="padding:6px 0;font-size:14px;line-height:1.65;color:#1f2937"><strong>1.</strong>&nbsp; Go to <a href="https://office.com" style="color:#15803d;font-weight:600">office.com</a> and sign in with <strong>{upn}</strong>.</td></tr>
-          <tr><td style="padding:6px 0;font-size:14px;line-height:1.65;color:#1f2937"><strong>2.</strong>&nbsp; Use the temporary password HR shares with you directly. You'll be asked to set your own right away. (We never email passwords.)</td></tr>
-          <tr><td style="padding:6px 0;font-size:14px;line-height:1.65;color:#1f2937"><strong>3.</strong>&nbsp; Open <strong>Outlook</strong> for email and <strong>Teams</strong> to say hi. Your team is expecting you.</td></tr>
-          <tr><td style="padding:6px 0;font-size:14px;line-height:1.65;color:#1f2937"><strong>4.</strong>&nbsp; Keep an eye on your inbox. Your manager will reach out with your first-week plan, and anything you need (laptop, tools, access) gets arranged through Nexus.</td></tr>
-        </table>
-        <p style="margin:18px 0 6px;font-size:14.5px;line-height:1.7;color:#1f2937">
-          Questions before your first day? Just reply to HR or reach out to your manager. There's no such
-          thing as a silly question in week one.
-        </p>
-        <p style="margin:14px 0 24px;font-size:14.5px;line-height:1.7;color:#1f2937">
-          We can't wait to see what you'll do here. Once again, <strong>welcome aboard!</strong><br>
-          <span style="color:#6b7280">The People Team</span>
-        </p>
-      </td>
-    </tr>
-    <tr>
-      <td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 36px;font-size:11.5px;color:#6b7280;line-height:1.5">
-        Sent via Nexus. This mailbox isn't monitored. For help, contact HR or your manager directly.{th.footer_lines()}
-      </td>
-    </tr>
-  </table>
-</div>"""
-
-
-def _send_welcome(emp: NexusEmployee, upn: str, token: str) -> tuple:
-    """Send the branded welcome to the personal email. Returns (ok, detail)."""
-    sender = os.getenv("NEXUS_FROM_EMAIL", "")
-    if not (emp.personal_email and sender):
-        return False, "no personal email on file" if not emp.personal_email else "NEXUS_FROM_EMAIL not set"
-    resp = httpx.post(f"{_GRAPH}/users/{sender}/sendMail",
-                      headers={"Authorization": f"Bearer {token}"}, json={
-        "message": {
-            "subject": f"Welcome Aboard, {emp.first_name}!",
-            "body": {"contentType": "HTML", "content": _welcome_html(emp, upn)},
-            "toRecipients": [{"emailAddress": {"address": emp.personal_email}}],
-        }, "saveToSentItems": False}, timeout=20)
-    return resp.is_success, ("" if resp.is_success else resp.text[:300])
-
-
 @router.post("/employees/{eid}/welcome-email")
 def resend_welcome(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """Send Account Email: the username and how to sign in (hr_setup_email.account_ready)."""
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not emp:
         raise HTTPException(404, "Employee not found")
@@ -3580,7 +3501,10 @@ def resend_welcome(eid: str, user: dict = Depends(require_hr_write), db: Session
         raise HTTPException(400, "Employee has no work email yet - provision first")
     if not emp.personal_email:
         raise HTTPException(400, "Employee has no personal email on file")
-    ok, detail = _send_welcome(emp, emp.work_email, _graph_token())
+    import hr_setup_send
+    ok, detail = hr_setup_send.send_account(db, emp, user["email"])
+    if not ok and detail == hr_setup_send.NO_MANAGER:
+        raise HTTPException(400, detail)
     if not ok:
         raise HTTPException(502, f"Send failed: {detail}")
     return {"ok": True, "sentTo": emp.personal_email}

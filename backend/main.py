@@ -4923,6 +4923,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] Build Mode access seed skipped: {e}")
         try:
+            import hr_setup_send   # new-hire training paths, and the day first day emails begin (Neil, 12/24/2026)
+            res = hr_setup_send.apply_once(db)
+            if res is not None:
+                print(f"[startup] onboarding training: {len(res['paths'])} path(s) made, {len(res['drafts'])} course draft(s)")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] onboarding training seed skipped: {e}")
+        try:
             import tax_profile_seed   # what each company files, from its 2025 return (Neil, 12/22/2026)
             res = tax_profile_seed.apply_once(db)
             if res is not None:
@@ -5656,6 +5664,13 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(interview_followup_loop()))
         except Exception as e:
             print(f"[startup] interview follow-up loop skipped: {e}")
+        try:
+            # The First Day email (Neil, 12/24/2026): every 15 minutes, from
+            # 6 AM their time on the start date. hr_setup_send.py.
+            from hr_setup_send import setup_email_loop
+            _tasks.append(_a.create_task(setup_email_loop()))
+        except Exception as e:
+            print(f"[startup] first day email loop skipped: {e}")
         try:
             from hr_life_events import life_events_loop
             _tasks.append(_a.create_task(life_events_loop()))

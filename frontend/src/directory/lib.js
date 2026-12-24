@@ -10,6 +10,7 @@
 // names stay for the directory's callers.
 import { teamsChatUrl, teamsCallUrl, teamsVideoUrl } from '../lib/teamsLinks';
 import { formatHMWords } from '../lib/hoursText';
+import { isTop } from '../components/orgchart/tree';
 export const teamsChat  = (email) => teamsChatUrl(email);
 export const teamsCall  = (email) => teamsCallUrl(email);
 export const teamsVideo = (email) => teamsVideoUrl(email);
@@ -184,11 +185,13 @@ export function myTeam(me, people) {
 // A chart draws the trees; a root with nobody under them is not a tree, it is
 // a person who is not connected (no manager on record, or a manager outside
 // the companies the viewer can see), and is listed beside the chart instead
-// of stretching it one lone card wider.
+// of stretching it one lone card wider. A principal is the top by design
+// (orgchart/tree.js isTop), so they are on the chart with or without a team.
 export function splitTree(tree) {
+  const on = (n) => n.children.length > 0 || isTop(n.person.jobTitle, n.person.managerEmail);
   return {
-    trees: tree.filter((n) => n.children.length > 0),
-    loose: tree.filter((n) => n.children.length === 0).map((n) => n.person),
+    trees: tree.filter(on),
+    loose: tree.filter((n) => !on(n)).map((n) => n.person),
   };
 }
 

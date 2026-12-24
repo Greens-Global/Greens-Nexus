@@ -1689,6 +1689,7 @@ def mail_intake_after_commit(db: Session, ev: HrLifeEvent, token: str) -> str:
     import role_change as rc
     link = intake_link(token)
     subject, html = hr_life_email.intake_email(db, ev, link)
+    who = hr_life_email.intake_from(db, ev)
     to, want = ev.subject_email, _token_hash(token)
 
     # after_commit also fires when a SAVEPOINT inside the signing request
@@ -1698,7 +1699,7 @@ def mail_intake_after_commit(db: Session, ev: HrLifeEvent, token: str) -> str:
     # same signing request, before it commits.
     after_saved.run_when_saved(
         db, lambda s: s.query(HrLifeEvent.id).filter(HrLifeEvent.intake_token_hash == want).first() is not None,
-        lambda: rc.send_emails([(to, subject, html)]), tries=300, label="details link email")
+        lambda: rc.send_emails([(to, subject, html, who)]), tries=300, label="details link email")
     return link
 
 # ── the candidate's details link (Oct 14) ────────────────────────────────────

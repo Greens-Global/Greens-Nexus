@@ -869,7 +869,7 @@ def _mail_intake(db: Session, ev: HrLifeEvent, token: str, background: Backgroun
     import hr_life_email
     link = hle.intake_link(token)
     subject, html = hr_life_email.intake_email(db, ev, link)
-    background.add_task(rc.send_emails, [(ev.subject_email, subject, html)])
+    background.add_task(rc.send_emails, [(ev.subject_email, subject, html, hr_life_email.intake_from(db, ev))])
     return link
 
 

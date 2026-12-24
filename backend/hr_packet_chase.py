@@ -102,6 +102,7 @@ def remind_one(db, ev: HrLifeEvent, cfg: dict) -> bool:
     if what is None or _last_contact(db, ev, what) >= _today():
         return False
     company = hr_life_email._context(db, ev)[0]
+    company = hr_life_email.SPEAKS_AS.get(company, company)          # the text is from Greens Global for a GGCon hire
     ev.inputs = {**(ev.inputs or {}), "reminded_on": _today()}       # reassigned, never mutated in place (JSON column)
     if what[0] == "intake":
         token = secrets.token_urlsafe(32)
@@ -110,7 +111,7 @@ def remind_one(db, ev: HrLifeEvent, cfg: dict) -> bool:
         html = html.replace("</body>", '<div style="font-family:Arial,sans-serif;font-size:12px;color:#6b7280;'
                                        'padding:0 40px 24px">This link replaces the one in our earlier email.</div></body>')
         db.commit()
-        rc.send_emails([(ev.subject_email, f"Reminder: {subject}", html)])
+        rc.send_emails([(ev.subject_email, f"Reminder: {subject}", html, hr_life_email.intake_from(db, ev))])
     else:
         from routers.esign import _log, _notify_party
         req, party = what[1]

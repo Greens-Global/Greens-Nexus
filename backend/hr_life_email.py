@@ -185,7 +185,6 @@ def _pay_card(change: dict, accent: str, light: str) -> str:
             f'Previously {escape(change["previous"])}</div>' if change.get("previous") else "")
     return (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{light}" '
             f'style="background:{light};border-radius:12px"><tr>'
-            f'<td width="5" bgcolor="{accent}" style="background:{accent};width:5px;border-radius:12px 0 0 12px"></td>'
             f'<td style="padding:22px 28px">'
             f'<div style="font-family:{FONT};font-size:13px;color:{MUTED}">Your new base pay</div>'
             f'<div style="font-family:{FONT};font-size:26px;font-weight:800;color:{INK};margin-top:4px">'
@@ -205,10 +204,9 @@ def _note(note: str, sender: dict, accent: str) -> str:
     name = sender.get("name") or "Human Resources"
     sub = " &middot; ".join(escape(x) for x in (sender.get("title"), sender.get("entity")) if x)
     tint = _tint(accent, 0.94)
-    return (_heading(f"A note from {name.split(' ')[0]}", accent)
+    return (_heading(f"A note from {name if sender.get('mailbox') else name.split(' ')[0]}", accent)
             + f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{tint}" '
               f'style="background:{tint};border-radius:12px"><tr>'
-              f'<td width="4" bgcolor="{accent}" style="background:{accent};width:4px;border-radius:12px 0 0 12px"></td>'
               f'<td style="padding:22px 28px 24px">'
               f'<div style="font-family:Georgia,\'Times New Roman\',serif;font-size:44px;line-height:.6;color:{accent};'
               f'height:22px">&#8220;</div>'
@@ -279,10 +277,44 @@ def _steps(title: str, steps: list, accent: str) -> str:
 # hire is never left wondering whom to ask. Neil's three points of contact.
 
 CONTACT_FOR = {
-    "manager": ("Your Manager", "Your first week, your work and anything day to day."),
+    "manager": ("Your Manager", "Your primary point of contact: your first week, your work and anything day to day."),
     "hr": ("Human Resources", "Pay, benefits, time off, your documents - anything about your employment."),
-    "it": ("IT Support", "Your work email, signing in, your laptop and access to Nexus."),
+    "it": ("IT Support", "If you cannot sign in, start here. Also your work email, laptop and access to Nexus."),
 }
+
+
+# Who answers for HR and IT in every email a new person gets (Neil, 12/24/2026).
+# HR is Charmi by name at the company's mailbox, with no phone. GGCon only
+# provides contractors to Greens Global, so its people write to Greens Global's.
+HR_MAILBOX = {"Oversite Management, Inc": "hr@oversitemanagement.com", "Aarav Construction": "hr@aaravconstruction.com"}
+HR_MAILBOX_DEFAULT = "hr@greensglobal.com"
+HR_NAME = "Charmi Desai"
+IT_SUPPORT = {"kind": "it", "name": "Ankush Narkhede", "email": "ankush.narkhede@greensglobal.com", "phone": "(760) 227-6677", "title": ""}
+
+
+# GGCon's hires get the Greens Global message in every email with nothing to
+# sign. An offer or packet still names the company on the document.
+SPEAKS_AS = {"GGCon Pvt. Ltd (India)": "Greens Global"}
+
+
+# The company as people say it, for the top bar, the sign-off and the From name.
+COMPANY_SHORT = {"Oversite Management, Inc": "Oversite Management"}
+
+
+def hr_sender(ent, stage: str, base: dict) -> dict:
+    """Who every onboarding email is from (Neil, 12/24/2026): Human Resources and
+    the company, never a person. Replies reach the company's HR mailbox. The offer
+    LETTER still closes with whoever Offer Comes From names (hr_packet_docs.py)."""
+    name = (ent.name if ent else "") or base.get("entity") or "Greens Global"
+    if stage == "completed":
+        name = SPEAKS_AS.get(name, name)
+    short = COMPANY_SHORT.get(name, name)
+    return {**base, "name": "Human Resources", "from": f"Human Resources, {short}", "email": hr_contact(name)["email"],
+            "title": "", "phone": "", "photo": "", "entity": short, "mailbox": True}
+
+
+def hr_contact(company: str) -> dict:
+    return {"kind": "hr", "name": HR_NAME, "email": HR_MAILBOX.get(company or "", HR_MAILBOX_DEFAULT), "phone": "", "title": ""}
 
 
 def _people(contacts: list, accent: str) -> str:
@@ -290,18 +322,19 @@ def _people(contacts: list, accent: str) -> str:
     rows = []
     for c in contacts:
         role, why = CONTACT_FOR.get(c.get("kind"), ("", ""))
+        why = c.get("why") or why
         reach = []
         if c.get("email"):
             reach.append(f'<a href="mailto:{escape(c["email"])}" style="color:{accent};text-decoration:none">{escape(c["email"])}</a>')
         if c.get("phone"):
-            reach.append(f'<a href="tel:{escape(c["phone"])}" style="color:{accent};text-decoration:none">{escape(c["phone"])}</a>')
+            reach.append(f'<a href="tel:{escape(c["phone"])}" style="color:{accent};text-decoration:none;white-space:nowrap">{escape(c["phone"])}</a>')
         title = f' &middot; {escape(c["title"])}' if c.get("title") else ""
         top = f"border-top:1px solid {_tint(accent, 0.8)};" if rows else ""
         rows.append(
             f'<tr><td style="padding:16px 0;{top}vertical-align:top">'
             f'<div style="font-family:{FONT};font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:{MUTED}">{escape(role)}</div>'
-            f'<div style="font-family:{FONT};font-size:16.5px;font-weight:700;color:{INK};margin-top:5px">{escape(c.get("name") or "")}'
-            f'<span style="font-weight:500;color:{MUTED};font-size:14px">{title}</span></div>'
+            + (f'<div style="font-family:{FONT};font-size:16.5px;font-weight:700;color:{INK};margin-top:5px">{escape(c["name"])}'
+               f'<span style="font-weight:500;color:{MUTED};font-size:14px">{title}</span></div>' if c.get("name") else "")
             + (f'<div style="font-family:{FONT};font-size:14.5px;margin-top:3px">{" &middot; ".join(reach)}</div>' if reach else "")
             + f'<div style="font-family:{FONT};font-size:13.5px;color:{MUTED};margin-top:4px;line-height:1.5">{escape(why)}</div>'
             f'</td></tr>')
@@ -321,11 +354,11 @@ def _welcome(*, first: str, company: str, start: str, manager: str, contacts: li
     mgr_name = escape((mgr or {}).get("name") or manager or "")
     return (f"Welcome to the team, {first}! Here is who is here for you 🎉",
             _shell(preheader="Your paperwork is done - meet the people who will help you settle in.",
-                   company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;",
+                   company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;", step=2, step_done=True,
                    hero_title=f"You're all set, {first}!",
                    hero_sub=f"Every document is signed. Welcome to {escape(company)} - we are so glad you are joining us.",
                    sections=[
-                       _p(f"Hi {first},<br><br>Thank you for completing your paperwork - that was the last step on your side, "
+                       _p(f"Hi {first},<br><br>Thank you for completing your paperwork - that was the last of it, "
                           f"and a copy of everything you signed is attached for your records. From here our team takes over to "
                           f"have everything ready for you{f' on {escape(start)}' if start else ''}."),
                        _p("Starting somewhere new comes with plenty of questions, and there are people here whose job is to "
@@ -347,30 +380,21 @@ def _welcome(*, first: str, company: str, start: str, manager: str, contacts: li
 
 
 def welcome_contacts(db: Session, ev) -> list:
-    """The new hire's manager, the company's HR contact(s) and its IT Support
-    Contact - people still here, each once, with their work email and phone."""
-    import hr_access
-    from models import HrEntity
+    """The new hire's manager (someone still here), IT Support, then their
+    company's HR mailbox - the same three, in the same order, in every email."""
     d = ev.inputs or {}
     mgr = (d.get("manager_email") or "").lower()
     if not mgr and ev.employee_id:
         emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first()
         mgr = (emp.manager_email or "").lower() if emp else ""
     entity = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    it = [e.strip().lower() for e in ((entity.it_contact_email if entity else "") or "").split(",") if e.strip()]
-    wanted = [("manager", mgr)] + [("hr", e) for e in hr_access.hr_contacts(db, ev.entity_id or "")] + [("it", e) for e in it]
-    out, seen = [], set()
-    for kind, email in wanted:
-        if not email or (kind, email) in seen or email == (ev.subject_email or "").lower():
-            continue
-        seen.add((kind, email))
-        p = db.query(NexusEmployee).filter(NexusEmployee.work_email == email).first()
-        if p is None or (p.status or "active") in ("inactive", "offboarded") or (p.deleted_at or ""):
-            continue
-        out.append({"kind": kind, "email": email,
-                    "name": (p.display_name or f"{p.first_name} {p.last_name}").strip(),
-                    "title": (p.job_title or p.designation or "").strip(), "phone": (p.phone or "").strip()})
-    return out
+    out = []
+    p = (db.query(NexusEmployee).filter(NexusEmployee.work_email == mgr).first()
+         if mgr and mgr != (ev.subject_email or "").lower() else None)
+    if p is not None and (p.status or "active") not in ("inactive", "offboarded") and not (p.deleted_at or ""):
+        out.append({"kind": "manager", "email": mgr, "name": (p.display_name or f"{p.first_name} {p.last_name}").strip(),
+                    "title": (p.job_title or p.designation or "").strip(), "phone": (p.office_phone or p.phone or "").strip()})
+    return out + [dict(IT_SUPPORT), hr_contact(entity.name if entity else "")]
 
 
 def _contact(sender: dict, accent: str) -> str:
@@ -378,7 +402,7 @@ def _contact(sender: dict, accent: str) -> str:
     name = sender.get("name") or ""
     lines = [escape(x) for x in (sender.get("title"), sender.get("entity")) if x]
     reach = []
-    if sender.get("email"):
+    if sender.get("email") and not sender.get("mailbox"):
         reach.append(f'<a href="mailto:{escape(sender["email"])}" style="color:{accent};text-decoration:none">'
                      f'{escape(sender["email"])}</a>')
     if sender.get("phone"):
@@ -391,12 +415,48 @@ def _contact(sender: dict, accent: str) -> str:
               f'Questions? Just reply to this email.</div>')
 
 
+# The four emails a new person gets, in order (Neil, 12/24/2026: show "Onboarding
+# Step 1 to Step 4" at the top right of the green bar, so they know what is coming).
+ONBOARDING = ("Offer", "Paperwork", "Account", "First Day")
+
+
+def _tracker(step: int, done: bool, accent: str) -> str:
+    """Where they are in the four. Steps behind them are ticked, this one is
+    solid white, the rest are outlined. `done`: this email says the step is finished."""
+    n, cells, labels = len(ONBOARDING), [], []
+    for i, name in enumerate(ONBOARDING, 1):
+        ticked, now = i < step or (done and i == step), i == step
+        look = (f"background:#ffffff;border:2px solid #ffffff;color:{accent}" if now else
+                f"background:{accent};border:2px solid {accent};color:#ffffff" if ticked else
+                "background:#14532d;border:2px solid #7fae92;color:#d5e8dc")
+        fill = "#ffffff" if now else accent if ticked else "#14532d"
+
+        def line(shown, passed):
+            color = "" if not shown else "#ffffff" if passed else "#4f8465"
+            return (f'<td width="50%" style="width:50%;vertical-align:middle;font-size:0;line-height:0">'
+                    f'<div style="height:2px;font-size:0;line-height:0{";background:" + color if color else ""}">&nbsp;</div></td>')
+        cells.append(
+            f'<td width="{100 // n}%" style="width:{100 // n}%;padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+            f'{line(i > 1, i <= step)}<td width="30" height="30" bgcolor="{fill}" align="center" valign="middle" style="width:26px;height:26px;'
+            f'border-radius:15px;{look};font-family:{FONT};font-size:13px;line-height:26px;font-weight:800;text-align:center">'
+            f'<div style="width:26px">{"&#10003;" if ticked else i}</div></td>{line(i < n, i < step)}</tr></table></td>')
+        labels.append(f'<td align="center" style="padding:7px 0 0;text-align:center;white-space:nowrap;font-family:{FONT};font-size:12px;line-height:1.3;'
+                      f'{"font-weight:700;color:#ffffff" if now else "font-weight:500;color:#d5e8dc"}">{name}</td>')
+    return (f'<div style="font-family:{FONT};font-size:13px;font-weight:700;color:#ffffff;text-align:center;margin:0 0 12px">Onboarding Step {step} of {n}</div>'
+            f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="table-layout:fixed"><tr>{"".join(cells)}</tr>'
+            f'<tr>{"".join(labels)}</tr></table>')
+
+
 def _shell(*, preheader: str, company: str, accent: str, hero_bg: str, hero_emoji: str, hero_title: str,
-           hero_sub: str, sections: list, party, req, sender: dict, security: bool = True) -> str:
-    """Top bar, hero band, body, security line, footer band - all full width."""
+           hero_sub: str, sections: list, party, req, sender: dict, security: bool = True,
+           label: str = "Human Resources", legal: str = "", step: int = 0, step_done: bool = False) -> str:
+    """Top bar, hero band, body, security line, footer band - all full width.
+    `legal`: the footer strip of a letter that carries no signature (hr_setup_email.py).
+    `step`: which of the ONBOARDING emails this is; 0 for every other letter."""
     from routers import esign
     import email_theme
     th = email_theme.current()
+    company = sender["entity"] if sender.get("mailbox") else company
     # The company the letter is from, never the group's logo over another company's letter (Neil, 12/23/2026).
     logo = sender.get("entityLogo") or ("" if getattr(req, "entity_id", "") else th.logo_url())
     brand = (f'<img src="{escape(logo)}" alt="{escape(company)}" height="30" style="display:block;border:0;height:30px">'
@@ -404,13 +464,17 @@ def _shell(*, preheader: str, company: str, accent: str, hero_bg: str, hero_emoj
     top = _band(f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
                 f'<td style="vertical-align:middle">{brand}</td>'
                 f'<td align="right" style="vertical-align:middle;font-family:{FONT};font-size:13px;color:{MUTED}">'
-                f'Human Resources</td></tr></table>',
+                f'{escape(label)}</td></tr></table>',
                 pad="22px 40px", extra=f"border-bottom:4px solid {accent}")
     title = hero_title + (f'&nbsp;{hero_emoji}' if hero_emoji else "")
-    hero = _band(f'<div style="font-family:{FONT};font-size:34px;line-height:1.2;font-weight:800;color:#ffffff">{title}</div>'
-                 f'<div style="font-family:{FONT};font-size:17px;line-height:1.6;color:#e6f4ea;margin-top:14px;'
-                 f'max-width:640px">{hero_sub}</div>',
-                 bg=hero_bg, pad="52px 40px 48px")
+    words = (f'<div style="font-family:{FONT};font-size:34px;line-height:1.2;font-weight:800;color:#ffffff">{title}</div>'
+             f'<div style="font-family:{FONT};font-size:17px;line-height:1.6;color:#e6f4ea;margin-top:14px;'
+             f'max-width:640px">{hero_sub}</div>')
+    if step:
+        words = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>'
+                 f'<td class="col" style="vertical-align:top;padding-right:32px">{words}</td>'
+                 f'<td class="col track" width="272" style="width:272px;vertical-align:top;padding-top:4px">{_tracker(step, step_done, accent)}</td></tr></table>')
+    hero = _band(words, bg=hero_bg, pad="52px 40px 48px")
     body = "".join(f'<div style="margin:0 0 36px">{s}</div>' for s in sections if s)
     who = escape(sender.get("name") or "the sender")
     # An external signer holds a tokenized link - the warning is about the
@@ -427,13 +491,14 @@ def _shell(*, preheader: str, company: str, accent: str, hero_bg: str, hero_emoj
     footer = (f'<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f9fafb" '
               f'style="background:#f9fafb;border-top:1px solid {LINE}"><tr><td align="center" style="padding:0 16px">'
               f'<table role="presentation" width="{WIDTH}" cellpadding="0" cellspacing="0" border="0" '
-              f'style="width:100%;max-width:{WIDTH}px">{esign._email_legal_footer(party, req, sender)}'
+              f'style="width:100%;max-width:{WIDTH}px">{legal or esign._email_legal_footer(party, req, sender)}'
               f'<tr><td style="padding:0 36px 24px;font-family:{FONT};font-size:12px;color:#9ca3af">'
               f'Sent by {escape(company)} through Nexus</td></tr></table></td></tr></table>')
     return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light">
-<style>@media only screen and (max-width:620px){{.col{{display:block!important;width:100%!important;padding-right:0!important}}
-.pad{{padding-left:20px!important;padding-right:20px!important}}.gap{{display:none!important}}.tile{{border-bottom:12px solid #ffffff!important}}}}</style></head>
+<style>@media only screen and (max-width:620px){{.col{{display:block!important;width:100%!important;box-sizing:border-box!important;padding-right:0!important}}
+.pad{{padding-left:20px!important;padding-right:20px!important}}.gap{{display:none!important}}.tile{{padding-right:20px!important;border-bottom:12px solid #ffffff!important}}
+.track{{padding-top:28px!important}}.wide{{display:none!important}}.narrow{{display:block!important}}}}</style></head>
 <body style="margin:0;padding:0;background:#ffffff;font-family:{FONT}">{_preheader(preheader)}
 {top}{hero}{_band(body + sec, pad="44px 40px 36px")}{footer}
 </body></html>"""
@@ -486,6 +551,9 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
     first = escape(first_name or "there")
 
     if kind in ("offer", "hire"):
+        if stage == "completed" and company in SPEAKS_AS:
+            company = SPEAKS_AS[company]
+            sender = {**sender, "entity": company, "entityLogo": "", "entityAddress": ""}
         title = d.get("job_title") or "your new role"
         start = _long(d.get("start_date"))
         # A contractor is engaged, never employed (Neil, Oct 14: "the moment you
@@ -506,7 +574,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
         if kind == "offer" and stage == "completed":
             return (f"Your offer is signed - welcome to {company} 🎉",
                     _shell(preheader="Your offer is signed. Next: a short form for your onboarding paperwork.",
-                           company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;",
+                           company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;", step=1, step_done=True,
                            hero_title=f"Welcome aboard, {first}!",
                            hero_sub=f"Your offer for <strong>{escape(title)}</strong> is signed by you and {escape(company)}.",
                            sections=[
@@ -525,7 +593,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
             # The paperwork after a signed offer - not a second offer.
             return (f"{company} - your onboarding documents are ready to sign",
                     _shell(preheader="Your documents are filled in from your details - review and sign.",
-                           company=company, accent=green, hero_bg="#14532d", hero_emoji="&#9997;",
+                           company=company, accent=green, hero_bg="#14532d", hero_emoji="&#9997;", step=2,
                            hero_title=f"Almost done, {first}",
                            hero_sub=f"Your onboarding documents for <strong>{escape(title)}</strong> are ready.",
                            sections=[
@@ -571,10 +639,10 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                  f"Welcome to {company}, {first_name}! Your offer is ready to sign 🎉"),
                 _shell(preheader=f"We're delighted to offer you the {title} role - review and sign to accept"
                                  + (f" by {_short(d.get('offer_expires'))}" if d.get("offer_expires") else "") + ".",
-                       company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;",
+                       company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;", step=1,
                        hero_title=(f"Welcome back, {first}!" if back else f"Welcome to the team, {first}!"),
                        hero_sub=(f"We're thrilled to offer you the <strong>{escape(title)}</strong> role at "
-                                 f"{escape(company)}. Your offer and onboarding documents are ready for you."),
+                                 f"{escape(company.rstrip('.'))}. Your offer and onboarding documents are ready for you."),
                        sections=[
                            _p(f"Hi {first},<br><br>"
                               + (f"It's a pleasure to welcome you back to {escape(company)}. We'd like to offer you the role of "
@@ -756,42 +824,51 @@ def _docs_of(req) -> list:
 def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
     """(subject, html) asking a candidate for their details (Oct 14). No pay,
     nothing about the offer beyond the role - the documents come later, in
-    their own signing email."""
+    their own signing email. Dressed like the rest of the series (Neil, 12/24/2026)."""
+    from types import SimpleNamespace
+    import email_theme
     company, _location, _manager = _context(db, ev)
+    ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
+    lent = ent is not None and ent.name in SPEAKS_AS       # nothing to sign here: a GGCon hire reads Greens Global
+    company = SPEAKS_AS[ent.name] if lent else company
+    sender = hr_sender(ent, "completed", {"entity": company, "entityLogo": "" if lent else (ent.logo_url if ent else "") or ""})
+    accent = email_theme.current().color("#15803d")
     first = escape(((ev.intake or {}).get("first_name") or (ev.subject_name or "").split(" ")[0] or "there"))
     role = escape((ev.inputs or {}).get("job_title") or "your new role")
     expires = _long((ev.intake_expires_on or "")[:10])
-    accent = "#15803d"
-    if (ev.inputs or {}).get("after_offer"):
+    after_offer = bool((ev.inputs or {}).get("after_offer"))
+    if after_offer:
         # The offer is signed (Oct 14) - this is the onboarding paperwork.
-        head = _heading(f"Welcome aboard, {first}!", accent)
-        intro = _p(f"Thank you for accepting your offer for <b>{role}</b> at {escape(company)}. The next step is "
-                   f"your onboarding paperwork: tell us your details once - your legal name, address, an emergency "
-                   f"contact and the few things your documents ask for - and every document fills itself in.")
+        title, sub = f"Welcome aboard, {first}!", "Next is your onboarding paperwork. Tell us your details once and every document fills itself in."
+        intro = (f"Thank you for accepting your offer for <b>{role}</b> at {escape(company.rstrip('.'))}. The next step is your onboarding "
+                 f"paperwork: your legal name, address, an emergency contact and the few things your documents ask for.")
         asked = ", ".join(escape(r["label"]) for r in (ev.inputs or {}).get("wanted_docs") or [])
         after = ("It takes a few minutes and works on your phone - no account or password needed. You sign your "
                  "documents right after." + (f" Please have a photo or scan ready of: {asked}." if asked else ""))
     else:
-        head = _heading(f"Hi {first}, almost there", accent)
-        intro = _p(f"{escape(company)} is preparing your hiring documents for <b>{role}</b>. Please confirm your "
-                   f"details - your legal name, address, phone and an emergency contact - so they come out right.")
+        title, sub = f"Almost there, {first}", "We are preparing your hiring documents. Please confirm your details."
+        intro = (f"{escape(company)} is preparing your hiring documents for <b>{role}</b>. Please confirm your "
+                 f"details - your legal name, address, phone and an emergency contact - so they come out right.")
         after = ("It takes about two minutes. You will receive the documents to sign in a separate email once HR "
                  "has prepared them.")
-    body = "".join([
-        head, intro,
-        f'<div style="margin:26px 0">{_button("Complete Your Details", link, accent)}</div>',
-        _p(after + (f" This link works through {expires}." if expires else "")),
-        _p('<span style="font-size:13px;color:#6b7280">&#128274; This link is unique to you - please do not '
-           'forward this email.</span>'),
-    ])
-    brand = (f'<span style="font-family:{FONT};font-size:17px;font-weight:800;color:{INK}">'
-             f'{escape(company)}</span>')
-    top = _band(brand, pad="22px 40px", extra=f"border-bottom:4px solid {accent}")
-    pre = _preheader("Confirm your details for your hiring documents")
-    html = (f'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
-            f'<body style="margin:0;padding:0;background:#ffffff;font-family:{FONT}">{pre}{top}'
-            f'{_band(body, pad="40px 40px 36px")}</body></html>')
+    legal = (f'<tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:18px 36px;font-family:{FONT}">'
+             f'<p style="margin:0 0 4px;font-size:12px;font-weight:700;color:#374151">Do Not Share This Email</p>'
+             f'<p style="margin:0;font-size:11.5px;color:#4b5563;line-height:1.6">The link is unique to you. Please do not forward it.</p></td></tr>')
+    html = _shell(preheader="Confirm your details for your hiring documents", company=company, accent=accent, hero_bg="#14532d", hero_emoji="",
+                  hero_title=title, hero_sub=sub, step=2 if after_offer else 1, security=False, legal=legal, party=None,
+                  req=SimpleNamespace(entity_id=ev.entity_id or "own"), sender=sender,
+                  sections=[_p(f"Hi {first},<br><br>{intro}"),
+                            _button("Complete Your Details", link, accent),
+                            _p(after + (f" This link works through {expires}." if expires else "")),
+                            _contact(sender, accent)])
     return f"{company} - please confirm your details", html
+
+
+def intake_from(db: Session, ev: HrLifeEvent) -> dict:
+    """The From name and Reply-To of that email, for role_change.send_emails."""
+    ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
+    s = hr_sender(ent, "completed", {})
+    return {"name": s["from"], "reply_to": s["email"]}
 
 
 def offer_sender(db: Session, req) -> Optional[dict]:
@@ -808,6 +885,17 @@ def offer_sender(db: Session, req) -> Optional[dict]:
     return esign._sender_identity(db, SimpleNamespace(created_by=frm, entity_id=req.entity_id))
 
 
+def email_sender(db: Session, req, party, stage: str, base: dict) -> Optional[dict]:
+    """Human Resources for an offer or hiring email to the new person - the letter,
+    its From name and its Reply-To. None for every other letter and every other signer."""
+    ev = (db.query(HrLifeEvent).filter(HrLifeEvent.id == req.link_id).first()
+          if getattr(req, "link_kind", "") == "life_event" and req.link_id else None)
+    if ev is None or ev.kind not in ("offer", "hire") or (getattr(party, "email", "") or "").lower() != (ev.subject_email or "").lower():
+        return None
+    ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
+    return hr_sender(ent, stage, base)
+
+
 def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str, stage: str):
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == req.link_id).first() if req.link_id else None
     if not ev:
@@ -817,7 +905,7 @@ def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str
     if not is_subject and not (ev.kind == "promotion" and role == "manager" and stage == "invite"):
         return None
     company, location, manager = _context(db, ev)
-    sender = offer_sender(db, req) or sender
+    sender = email_sender(db, req, party, stage, sender) or offer_sender(db, req) or sender
     # Who signed before this person (only on an envelope sent before Oct 22
     # 2026 - the person now signs first) and who still signs after them -
     # read from the envelope, never assumed.
@@ -887,6 +975,9 @@ def preview(db: Session, user: dict, event: str, entity_id: str, template_name: 
     e = db.query(HrEntity).filter(HrEntity.id == entity_id).first() if entity_id else None
     company = (e.legal_name or e.name) if e else "Greens"
     location = (e.physical_address or e.registered_address or "") if e else ""
+    signer = sender.get("name") or "HR"
+    if event in ("offer", "hire") and role == "subject":
+        sender = hr_sender(e, stage, sender)
     inputs, pay = SAMPLE.get(event, ({}, {}))
     if event == "promotion" and role == "subject":
         fake_party.kind = "internal"          # an employee signs behind their Nexus login
@@ -895,7 +986,7 @@ def preview(db: Session, user: dict, event: str, entity_id: str, template_name: 
     # to the manager next, and nobody signs an offer for the company.
     signed_by = []
     after_me = (["Max Manager"] if event == "promotion" else
-                [sender.get("name") or "HR"] if event in ("hire", "separation") else [])
+                [signer] if event in ("hire", "separation") else [])
     return compose(event, stage=stage, role=role, first_name="Jane" if role == "subject" else "Max", company=company,
                    location=location, inputs=inputs, pay=pay, manager="Max Manager", note=note,
                    docs=_docs_of(fake_req), link="#", sender=sender, party=fake_party, req=fake_req,

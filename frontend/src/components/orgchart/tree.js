@@ -49,16 +49,22 @@ export function allBranchKeys(roots, childrenOf, keyOf) {
   return out;
 }
 
-// Direct and indirect reports under a node.
+// Direct and indirect reports under a node. Each is counted once: two people
+// who report to each other must not send it round forever.
 export function countBelow(node, childrenOf) {
-  let n = 0;
-  const stack = [...(childrenOf(node) || [])];
+  const seen = new Set([node]);
+  const stack = [node];
   while (stack.length) {
-    const k = stack.pop();
-    n += 1;
-    for (const c of childrenOf(k) || []) stack.push(c);
+    for (const c of childrenOf(stack.pop()) || []) if (!seen.has(c)) { seen.add(c); stack.push(c); }
   }
-  return n;
+  return seen.size - 1;
 }
+
+// A principal reports to nobody by design (the server's list,
+// performance.PRINCIPAL_TITLES): with no manager they stand at the top of the
+// chart, a team drawn under them or not - never "no manager" (Neil, 12/24/2026).
+const PRINCIPAL_TITLES = new Set(['founding principal', 'managing principal', 'principal']);
+export const isTop = (jobTitle, managerEmail) => !(managerEmail || '').trim()
+  && PRINCIPAL_TITLES.has((jobTitle || '').trim().toLowerCase());
 
 export const clampZoom = (z) => Math.max(0.3, Math.min(1.6, +Number(z).toFixed(3)));

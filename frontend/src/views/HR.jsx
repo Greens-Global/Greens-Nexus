@@ -53,7 +53,7 @@ import PersonHover from '../components/PersonHoverCard';
 import EgnytePersonFolder from '../egnyte/EgnytePersonFolder';
 import InvestorChart from '../components/InvestorChart';
 import OrgChartCanvas, { ReportsPill } from '../components/orgchart/OrgChartCanvas';
-import { divisionColor as divColorFor, countBelow } from '../components/orgchart/tree';
+import { isTop, divisionColor as divColorFor, countBelow } from '../components/orgchart/tree';
 import { takePendingPerson, takePendingTab } from '../lib/personNav';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { TaskChecklist, punchTime } from '../components/WorkLogDrawer';
@@ -194,7 +194,7 @@ const hueFor = e => AVATAR_HUES[(e.employeeCode || e.id || '').split('').reduce(
 // target and a floating card would fight the row.
 function Avatar({ e, size = 38, card = true }) {
   const img = e.photoUrl
-    ? <img src={e.photoUrl} alt="" style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: 'cover', flexShrink: 0 }} />
+    ? <img src={e.photoUrl} alt="" draggable={false} style={{ width: size, height: size, borderRadius: size * 0.28, objectFit: 'cover', flexShrink: 0 }} />
     : (
       <div style={{ width: size, height: size, borderRadius: size * 0.28, background: `hsla(${hueFor(e)},0.13)`, color: `hsl(${hueFor(e)})`, fontSize: size * 0.34, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
         {initials(e)}
@@ -494,7 +494,8 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
 // ── Provisioning modal (Phase 4) ──────────────────────────────────────────────
 const STEP_LABEL = {
   m365_user: 'Microsoft 365 account', m365_license: 'License + mailbox',
-  m365_manager: 'Reporting line in Entra', asana: 'Asana', ignite: 'Ignite', welcome_email: 'Welcome email',
+  m365_manager: 'Reporting line in Entra', asana: 'Asana', ignite: 'Ignite',
+  password_email: 'Temporary password email', welcome_email: 'Account email',
 };
 const STEP_COLOR = { ok: '--color-green', failed: '--color-red', manual: '--color-orange', skipped: null, pending: null };
 
@@ -552,9 +553,9 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
         <div style={{ overflowY: 'auto', flex: 1, padding: '18px 24px', display: 'flex', flexDirection: 'column' }}>
           {!result ? (<>
             <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px', lineHeight: 1.55 }}>
-              Creates the Microsoft 365 account (with a temp password shown once to you), assigns the license - which
-              is what creates the Outlook mailbox - sets the Entra reporting line, and emails a welcome note to their
-              personal address. Ignite stays a manual checklist item for now.
+              Creates the Microsoft 365 account, assigns the license - which is what creates the Outlook mailbox - and
+              sets the Entra reporting line. Their personal address gets the temporary password, then how to sign in,
+              in two separate emails. Ignite stays a manual checklist item for now.
             </p>
             <label style={FL} htmlFor="prov-email">WORK EMAIL (becomes their sign-in) *</label>
             <input id="prov-email" className="form-input" style={{ width: '100%' }} value={email} onChange={ev => setTyped(ev.target.value)} placeholder="first.last@company.com" />
@@ -606,7 +607,7 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
                   <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 10px' }}
                     onClick={() => navigator.clipboard?.writeText(result.tempPassword)}>Copy</button>
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>Share it with {e.firstName} directly - they must change it on first sign-in. It is not stored anywhere.</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>{result.steps.find(s => s.step === 'password_email')?.status === 'ok' ? `Emailed to ${e.firstName}. Keep it only if they cannot find that email` : `The email did not go. Share it with ${e.firstName} yourself`} - they must change it on first sign-in. It is not stored anywhere.</div>
               </div>
             )}
           </>)}
@@ -1063,11 +1064,11 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         } catch (err) { toastErr(err?.message || 'Could not push to Microsoft 365.'); }
         setPushBusy(false);
       } },
-    !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Welcome Email…' : 'Resend Welcome Email', Icon: Mail, disabled: welcomeBusy, title: 'Send the branded welcome email to their personal address again',
+    !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Account Email…' : 'Send Account Email', Icon: Mail, disabled: welcomeBusy, title: 'Send their username and how to sign in to their personal address',
       onClick: async () => {
         setWelcomeBusy(true);
-        try { const r = await api.resendWelcome(e.id); toastOk(`Welcome email sent to ${r.sentTo}.`); }
-        catch (err) { toastErr(err?.message || 'Could not send welcome email.'); }
+        try { const r = await api.resendWelcome(e.id); toastOk(`Account email sent to ${r.sentTo}.`); }
+        catch (err) { toastErr(err?.message || 'Could not send the account email.'); }
         setWelcomeBusy(false);
       } },
     // One exit at a time (Neil, 11/14/2026): with an exit scheduled the menu
@@ -1767,7 +1768,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
 // instead), a lead marked in words, an external marked in words. It is a
 // keyboard stop (Enter / Space open the person), the person whose panel is
 // open stays marked, and the x shows on hover or focus only.
-function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd, entityName, highlight, current = false, selected = false, divName, divColor, isHead, dim, onUnlink = null }) {
+function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd, entityName, highlight, current = false, selected = false, divName, divColor, isHead, dim, onUnlink = null, extTag = null }) {
   const ext = isExternalPerson(e);
   const email = (e.workEmail || '').toLowerCase();
   const isTarget = dnd.overKey === email && dnd.draggingId && dnd.draggingId !== e.id;
@@ -1776,7 +1777,7 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
   const line = { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
   const ring = isTarget || selected ? 'hsl(var(--color-green))' : current ? 'hsl(var(--color-blue))' : null;
   return (
-    <div data-orgcard="1" data-email={email} className="nx-orgcard" style={{ position: 'relative', paddingBottom: kids > 0 ? 11 : 0 }}>
+    <div data-orgcard="1" data-email={email} className="nx-orgcard" style={{ position: 'relative', paddingBottom: kids > 0 || extTag ? 11 : 0 }}>
       {/* x = take this person out of the reporting line (Visesh, Aug 11) - the
           direct alternative to dragging them into open space. Outside the
           overflow-hidden card so it can sit on the corner; shown on hover
@@ -1805,7 +1806,7 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
         style={{
           position: 'relative', width: 228, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 11,
           background: isTarget ? 'hsla(var(--color-green),0.08)' : 'var(--card)',
-          border: `1px solid ${ring || 'var(--line)'}`,
+          border: `1px ${ext ? 'dashed' : 'solid'} ${ring || (ext ? 'var(--border-hover)' : 'var(--line)')}`,   // dashed = from outside
           borderRadius: 8,
           boxShadow: ring ? `0 0 0 3px ${isTarget || selected ? 'hsla(var(--color-green),0.18)' : 'hsla(var(--color-blue),0.18)'}` : highlight ? '0 0 0 3px hsla(var(--color-blue),0.10)' : 'var(--shadow-sm)',
           cursor: 'grab', opacity: dim ? 0.28 : isDragging ? 0.4 : 1, overflow: 'hidden',
@@ -1831,6 +1832,7 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
       </div>
       <ReportsPill count={kids} collapsed={isCollapsed} onToggle={() => onToggle(email)}
         title={total > kids ? `${kids} direct report${kids === 1 ? '' : 's'}, ${total} in all` : undefined} />
+      {extTag}
     </div>
   );
 }
@@ -1845,15 +1847,15 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
 function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision, myEmail = '', mobile = false, onClose, onSelect, onOpenRecord }) {
   const ext = isExternalPerson(e);
   const email = (e.workEmail || '').toLowerCase();
-  const everyone = [...people, ...externals];
+  const everyone = [...people, ...externals.filter(x => !people.includes(x))];   // told here whether or not the chart shows them
   const find = (em) => em ? everyone.find(p => (p.workEmail || '').toLowerCase() === em) : null;
   const chain = [];
   for (let cur = find((e.managerEmail || '').toLowerCase()), hops = 0; cur && hops < 20; hops++) {
     chain.push(cur);
     cur = find((cur.managerEmail || '').toLowerCase());
   }
-  const reports = people.filter(p => (p.managerEmail || '').toLowerCase() === email && email);
-  const kidsOf = (p) => people.filter(k => (k.managerEmail || '').toLowerCase() === (p.workEmail || '').toLowerCase() && p.workEmail);
+  const reports = everyone.filter(p => (p.managerEmail || '').toLowerCase() === email && email);
+  const kidsOf = (p) => everyone.filter(k => (k.managerEmail || '').toLowerCase() === (p.workEmail || '').toLowerCase() && p.workEmail);
   const inAll = reports.length ? countBelow(e, kidsOf) : 0;
   const division = (e.division || '').trim();
   const inherited = (inheritedDivision || '').trim();
@@ -1917,7 +1919,7 @@ function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision
                   <Avatar e={p} size={28} card={false} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{fullName(p)}</span>
-                    <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>{p.jobTitle || p.department || ''}</span>
+                    <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>{[p.jobTitle || p.department, isExternalPerson(p) && 'External'].filter(Boolean).join(' · ')}</span>
                   </span>
                   <ChevronRight size={13} style={{ color: 'var(--muted)' }} />
                 </button>
@@ -1933,7 +1935,7 @@ function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision
 // The phone's chart (Neil, 11/07/2026): no canvas under 641px - the
 // reporting line as an indented list, a tap opens the person, the chevron
 // folds a team. Reports To is set on the record or by HR on a computer.
-function OrgListRows({ nodes, depth = 0, childrenOf, collapsed, onToggle, onSelect, keyOf, selectedId, currentId = '', entityName }) {
+function OrgListRows({ nodes, depth = 0, childrenOf, collapsed, onToggle, onSelect, keyOf, selectedId, currentId = '', entityName, extTagOf = null }) {
   return nodes.map(n => {
     const kids = childrenOf(n);
     const key = keyOf(n);
@@ -1958,8 +1960,9 @@ function OrgListRows({ nodes, depth = 0, childrenOf, collapsed, onToggle, onSele
             </span>
             {kids.length > 0 && <span style={{ fontSize: 12, color: 'var(--muted)', fontVariantNumeric: 'tabular-nums' }}>{kids.length}</span>}
           </button>
+          {extTagOf && extTagOf(n, true)}
         </div>
-        {open && <OrgListRows nodes={kids} depth={depth + 1} childrenOf={childrenOf} collapsed={collapsed} onToggle={onToggle} onSelect={onSelect} keyOf={keyOf} selectedId={selectedId} currentId={currentId} entityName={entityName} />}
+        {open && <OrgListRows nodes={kids} extTagOf={extTagOf} depth={depth + 1} childrenOf={childrenOf} collapsed={collapsed} onToggle={onToggle} onSelect={onSelect} keyOf={keyOf} selectedId={selectedId} currentId={currentId} entityName={entityName} />}
       </div>
     );
   });
@@ -2020,12 +2023,63 @@ function NoManagerDock({ people, hidden = [], rows, dnd, onSetManager, onSelect,
   );
 }
 
+// Every external user, beside the chart while it is open (Neil, 12/24/2026:
+// "it shouldn't clutter the screen but it's important that they are
+// available"): who they report to, changed here or by dragging a row onto
+// somebody on the chart. A row is never itself a drop target (no data-email).
+function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager, onSelect, onClose, mobile = false, below = false }) {
+  const [q, setQ] = useState('');
+  const has = e => !!(e.managerEmail || '').trim();
+  const shown = externals.filter(e => !q.trim() || foldText(`${fullName(e)} ${e.jobTitle || ''} ${e.externalCompany || ''}`).includes(foldText(q.trim())))
+    .sort((a, b) => (has(a) - has(b)) || fullName(a).localeCompare(fullName(b)));   // nobody's first
+  return (
+    <aside aria-label="External users" style={{ width: below ? '100%' : 272, flex: 'none', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', padding: '12px 14px', alignSelf: below ? 'stretch' : 'flex-start', maxHeight: below ? 'none' : 'max(360px, calc(100vh - 240px))', overflowY: 'auto', boxSizing: 'border-box' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>External Users <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{externals.length}</span></span>
+        <button type="button" onClick={onClose} aria-label="Close External Users" style={{ border: 'none', background: 'none', color: 'var(--muted)', cursor: 'pointer', padding: 4, display: 'inline-flex' }}><X size={15} /></button>
+      </div>
+      <div style={{ fontSize: 13, color: 'var(--muted)', margin: '2px 0 10px', lineHeight: 1.4 }}>Pick who they report to{mobile ? '' : ', or drag them onto someone'}.</div>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink)', cursor: 'pointer', marginBottom: 10 }}>
+        <input type="checkbox" checked={showAll} onChange={ev => onShowAll(ev.target.checked)} /> Show everyone on the chart
+      </label>
+      {externals.length > 6 && (
+        <div className="search-bar" style={{ height: 34, marginBottom: 8 }}>
+          <Search size={13} style={{ flexShrink: 0 }} />
+          <input placeholder="Find an external user…" aria-label="Find an external user" value={q} onChange={ev => setQ(ev.target.value)} />
+        </div>
+      )}
+      <div style={below ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', columnGap: 20 } : undefined}>
+        {shown.map(e => (
+          <div key={e.id} data-ext-row="" style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
+            <div role="button" tabIndex={0} data-orgtile="1" aria-label={fullName(e)} onPointerDown={mobile ? undefined : ev => dnd.onCardPointerDown(ev, e)}
+              onClick={mobile ? () => onSelect(e) : undefined} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(e); } }}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: mobile ? 'pointer' : 'grab', marginBottom: 8, touchAction: mobile ? 'auto' : 'none', userSelect: 'none', borderRadius: 6, opacity: dnd.draggingId === e.id ? 0.4 : 1 }}>
+              <Avatar e={e} size={34} card={false} />
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fullName(e)}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[e.jobTitle, e.externalCompany].filter(Boolean).join(' · ') || '-'}</span>
+              </span>
+            </div>
+            <PersonSelect value={(e.managerEmail || '').toLowerCase() || null} onChange={v => onSetManager(e, v || '')} people={rows.filter(r => r.email !== (e.workEmail || '').toLowerCase())}
+              placeholder="Reports to" noneLabel="Nobody" ariaLabel={`Reports To for ${fullName(e)}`} style={{ height: 34, borderRadius: 8, fontSize: 13 }} />
+          </div>
+        ))}
+        {!shown.length && <div style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 0' }}>Nobody matches.</div>}
+      </div>
+    </aside>
+  );
+}
+
 const ORG_EXTERNALS_KEY = 'nx-orgchart-externals';
 function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOpenRecord, toastOk, toastErr }) {
   // External users on the chart is an option (Neil, Oct 14 2026): off by
   // default, remembered per device. On, every external with a work email
   // joins the tree under whoever they report to, with a clear External
-  // designation on their card.
+  // designation on their card. Off, a card says "4 external" and opens just
+  // theirs (`extOpen`), and the External Users button opens the list of all
+  // of them beside the chart (Neil, 12/24/2026).
+  const [extOpen, setExtOpen] = useState(() => new Set());   // work emails whose external people are showing
+  const [extDock, setExtDock] = useState(false);
   const [includeExternal, setIncludeExternal] = useState(() => { try { return localStorage.getItem(ORG_EXTERNALS_KEY) === 'true'; } catch { return false; } });
   useEffect(() => { try { localStorage.setItem(ORG_EXTERNALS_KEY, String(includeExternal)); } catch { /* storage blocked */ } }, [includeExternal]);
   // Two charts, one tab (Neil, Aug 11): the reporting tree, and the investor
@@ -2050,7 +2104,12 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   const liveExternals = externals.filter(e => (e.status || 'active') === 'active');
   // Inactive people are not working people (the People tile leaves them out
   // too), so the chart and its Reports To picker skip them (11/16/2026).
-  const people = [...employees.filter(e => !INACTIVE_STATUSES.has(e.status || 'active')), ...(includeExternal ? liveExternals : [])];
+  const staff = employees.filter(e => !INACTIVE_STATUSES.has(e.status || 'active'));
+  const mgrOf = (e) => (e.managerEmail || '').toLowerCase();
+  const people = [...staff, ...liveExternals.filter(e => includeExternal || extOpen.has(mgrOf(e)))];
+  // Everyone who could be named or dropped on, showing or not.
+  const everyone = [...staff, ...liveExternals];
+  const everyByEmail = new Map(everyone.map(e => [(e.workEmail || '').toLowerCase(), e]));
 
   // First render (Neil, 11/07/2026): the whole company, fitted. Leaves stack
   // under their manager now, so even 60 people are one readable screen; past
@@ -2085,7 +2144,8 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
     const seen = new Set();
     const queue = [email];
     while (queue.length) {
-      for (const kid of childrenMap.get(queue.pop()) || []) {
+      const at = queue.pop();
+      for (const kid of everyone.filter(e => mgrOf(e) === at)) {     // an external not showing still closes a loop
         const ke = (kid.workEmail || '').toLowerCase();
         if (ke && !seen.has(ke)) { seen.add(ke); queue.push(ke); }
       }
@@ -2100,7 +2160,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       if (!dragged.managerEmail) return;
       targetEmail = '';
     } else {
-      const target = byEmail.get(targetEmail);
+      const target = everyByEmail.get(targetEmail);
       if (!target || target.id === dragged.id) return;
       if ((dragged.managerEmail || '').toLowerCase() === targetEmail) return;
       const myEmail = (dragged.workEmail || '').toLowerCase();
@@ -2113,10 +2173,11 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
     try {
       const saved = await api.updateEmployee(dragged.id, { manager_email: targetEmail });
       onUpdated(saved);
+      if (targetEmail && isExternalPerson(dragged) && !includeExternal) setExtOpen(s => new Set(s).add(targetEmail));   // seen where they landed
       // Every change can be taken back (11/07/2026): the toast carries Undo,
       // which puts the previous manager back.
       dialog.undo(targetEmail
-        ? `${fullName(dragged)} now reports to ${fullName(byEmail.get(targetEmail))}.`
+        ? `${fullName(dragged)} now reports to ${fullName(everyByEmail.get(targetEmail))}.`
         : `${fullName(dragged)} removed from the reporting line.`,
       async () => {
         try { onUpdated(await api.updateEmployee(dragged.id, { manager_email: before })); }
@@ -2169,7 +2230,8 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       st.target = detach ? '__none__'
         : (em && em !== (st.person.workEmail || '').toLowerCase()) ? em : null;
       setOverKey(st.target);
-      setDragGhost({ name: fullName(st.person), x: m.clientX, y: m.clientY });
+      const to = st.target && byEmail.get(st.target);
+      setDragGhost({ name: fullName(st.person), to: to ? fullName(to) : '', x: m.clientX, y: m.clientY });
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
@@ -2187,7 +2249,10 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
           const inCanvas = c && st.last.x >= c.left && st.last.x <= c.right
             && st.last.y >= c.top && st.last.y <= c.bottom;
           if (inCanvas && st.person.managerEmail) drop('__none__', st.person);
-          else { setDraggingId(null); setOverKey(null); }
+          else {
+            setDraggingId(null); setOverKey(null);
+            if (inCanvas) toastErr(`Drop ${fullName(st.person)} on the person they report to.`);
+          }
         }
       } else if (st) {
         setSelected(st.person);    // no meaningful movement → treat as a tap
@@ -2247,9 +2312,8 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   // An external has no entity of ours: for the company filter they belong
   // where the person they report to belongs.
   const companyOf = e => isExternalPerson(e) ? (byEmail.get((e.managerEmail || '').toLowerCase())?.company || '') : e.company;
-  const visible = people.filter(e =>
-    (!orgCompany || companyOf(e) === orgCompany) &&
-    (!orgDept || e.department === orgDept));
+  const inFilters = e => (!orgCompany || companyOf(e) === orgCompany) && (!orgDept || e.department === orgDept);
+  const visible = people.filter(inFilters);
   const visEmails = new Set(visible.map(e => (e.workEmail || '').toLowerCase()).filter(Boolean));
   const visChildren = new Map();
   for (const e of visible) {
@@ -2272,18 +2336,21 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   for (const e of visible) totals.set(e.id, countBelow(e, visChildrenOf));
   // The biggest tree leads, so the chart opens on the company's own top and
   // the smaller separate trees follow it to the right.
-  const visRoots = visible.filter(e => !visHasManager(e) && visChildrenOf(e).length > 0)
-    .sort((a, b) => (totals.get(b.id) - totals.get(a.id)) || fullName(a).localeCompare(fullName(b)));
-  const loose = visible.filter(e => !visHasManager(e) && !(visChildren.get((e.workEmail || '').toLowerCase()) || []).length);
+  // A principal with nobody under them on this chart still stands on it, after
+  // the trees (Shivani: every report is an external user, hidden by default).
+  // Ordered by staff alone: opening someone's external people moves nobody.
+  const staffBelow = e => countBelow(e, k => visChildrenOf(k).filter(x => !isExternalPerson(x)));
+  const onTop = e => !isExternalPerson(e) && isTop(e.jobTitle, e.managerEmail);
+  const visRoots = visible.filter(e => !visHasManager(e) && (visChildrenOf(e).length > 0 || onTop(e)))
+    .sort((a, b) => (staffBelow(b) - staffBelow(a)) || fullName(a).localeCompare(fullName(b)));
+  const loose = visible.filter(e => !visHasManager(e) && !visChildrenOf(e).length && !onTop(e));
   // No Manager = no "Reports to" at all; a manager who is only off screen
   // (a filter, External Users off, inactive) is not "no manager".
-  // The top of every other tree has no manager either - a team that never
-  // joined the company's tree (Neil, 12/23/2026: Shivani, whose reports are
-  // external users) - so it is listed here too, with its Reports To picker.
-  // The biggest tree's top is the company's own top and stays off the list.
-  const visUnlinked = [...loose.filter(e => !(e.managerEmail || '').trim()),
-    ...visRoots.slice(1).filter(e => !(e.managerEmail || '').trim())];
-  const visManagerHidden = loose.filter(e => (e.managerEmail || '').trim());
+  // Only people who are NOT on the chart: the top of a tree is on it already
+  // (Neil, 12/24/2026), and moves by dragging their card.
+  // External users have their own list (ExternalsDock).
+  const visUnlinked = loose.filter(e => !(e.managerEmail || '').trim() && !isExternalPerson(e));
+  const visManagerHidden = loose.filter(e => (e.managerEmail || '').trim() && !isExternalPerson(e));
   const entityName = id => (entities || []).find(en => en.id === id)?.name || '';
   const filtered = !!(orgCompany || orgDept || q);
 
@@ -2296,7 +2363,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   // Search finds by name or title, everyone who matches - Enter (or the
   // arrows beside the box) steps through them, biggest trees first.
   const matchesQ = (e) => !!q && (fullName(e).toLowerCase().includes(q) || (e.jobTitle || '').toLowerCase().includes(q));
-  const matches = q ? visible.filter(matchesQ) : [];
+  const matches = q ? [...visible, ...liveExternals.filter(e => !people.includes(e) && inFilters(e))].filter(matchesQ) : [];   // an external not showing is found too
   const [matchIdx, setMatchIdx] = useState(0);
   const isHighlight = matchesQ;
   const onUnlink = (person) => drop('__none__', person);
@@ -2305,6 +2372,26 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   // a key. They can have no reports - reports are filed under an email.
   const keyOf = (e) => (e.workEmail || '').toLowerCase() || `id:${e.id}`;
   const childrenOf = (e) => visChildren.get((e.workEmail || '').toLowerCase()) || [];
+  // "4 external" on a card: shows just theirs. Not drawn while everyone's are on.
+  const extCount = new Map();
+  for (const e of liveExternals) if (mgrOf(e)) extCount.set(mgrOf(e), (extCount.get(mgrOf(e)) || 0) + 1);
+  const extTagOf = (e, inline = false) => {
+    const em = (e.workEmail || '').toLowerCase(), n = extCount.get(em) || 0, on = extOpen.has(em);
+    if (includeExternal || !em || !n) return null;
+    return (
+      <button type="button" aria-expanded={on} aria-label={`${on ? 'Hide' : 'Show'} ${n} external ${n === 1 ? 'user' : 'users'} who ${n === 1 ? 'reports' : 'report'} to ${fullName(e)}`}
+        onPointerDown={ev => ev.stopPropagation()}
+        onClick={ev => {
+          ev.stopPropagation();
+          setExtOpen(s => { const next = new Set(s); if (on) next.delete(em); else next.add(em); return next; });
+          if (!on) setCollapsedSet(s => { const next = new Set(s); next.delete(em); return next; });
+        }}
+        style={{ ...(inline ? { flex: 'none' } : { position: 'absolute', bottom: 0, right: 8 }), padding: '2px 8px', borderRadius: 20, border: '1px dashed var(--border-hover)', background: 'var(--card)',
+          fontSize: 11, fontWeight: 600, color: 'var(--muted)', cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' }}>
+        {on ? 'Hide' : `${n} external`}
+      </button>
+    );
+  };
   const renderCard = (e, meta) => {
     const div = divisionOf(e);
     return (
@@ -2314,6 +2401,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
         current={!!matchKey && e.id === matchKey} selected={!!selected && selected.id === e.id}
         divName={div} divColor={divColor(div)} isHead={!!(e.division || '').trim()}
         dim={activeDiv && div !== activeDiv}
+        extTag={extTagOf(e)}
         onUnlink={e.managerEmail ? onUnlink : null} />
     );
   };
@@ -2386,6 +2474,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       hops++;
     }
     const me = (match.workEmail || '').toLowerCase();
+    if (isExternalPerson(match) && !includeExternal && mgrOf(match)) setExtOpen(s => new Set(s).add(mgrOf(match)));
     setCollapsedSet(s => {
       const n = new Set(s);
       chain.forEach(a => n.delete(a));
@@ -2410,10 +2499,16 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
     </div>
   );
   const lineColorOf = (n) => { const d = divisionOf(n); return d ? `hsl(${divColor(d)})` : null; };
-  const dock = (visUnlinked.length > 0 || visManagerHidden.length > 0) && (
+  const below = mobile || narrow;
+  const noManager = (visUnlinked.length > 0 || visManagerHidden.length > 0) && (
     <NoManagerDock people={visUnlinked} hidden={visManagerHidden} rows={pickerRows} dnd={dnd} onSetManager={(person, email) => drop(email, person)}
-      onSelect={setSelected} selectedId={selected?.id} entityName={entityName} mobile={mobile} below={mobile || narrow} />
+      onSelect={setSelected} selectedId={selected?.id} entityName={entityName} mobile={mobile} below={below} />
   );
+  const extList = extDock && liveExternals.length > 0 && (
+    <ExternalsDock externals={liveExternals} rows={pickRows(everyone)} showAll={includeExternal} onShowAll={setIncludeExternal} dnd={dnd}
+      onSetManager={(person, email) => drop(email || '__none__', person)} onSelect={setSelected} onClose={() => setExtDock(false)} mobile={mobile} below={below} />
+  );
+  const dock = (extList || noManager) && <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 'none', minWidth: 0 }}>{extList}{noManager}</div>;
   return (
     <div>
       {/* One toolbar row: find, the two filters, the externals option, the count. */}
@@ -2448,10 +2543,10 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
         {/* External users (guests, contractors, outside managers) are an
             option on the chart - off by default, remembered per device. */}
         {liveExternals.length > 0 && (
-          <button type="button" className="secondary-btn" aria-pressed={includeExternal} onClick={() => setIncludeExternal(v => !v)}
-            title="Show external users (guests and contractors) on the chart, under whoever they report to"
+          <button type="button" className="secondary-btn" aria-pressed={extDock} onClick={() => setExtDock(v => !v)}
+            title="Every external user and who they report to"
             style={{ fontSize: 13, height: 34, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6,
-              ...(includeExternal ? { borderColor: 'var(--ink)', color: 'var(--ink)', background: 'var(--mist)' } : {}) }}>
+              ...(extDock ? { borderColor: 'var(--ink)', color: 'var(--ink)', background: 'var(--mist)' } : {}) }}>
             External Users <span style={{ color: 'var(--muted)', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>{liveExternals.length}</span>
           </button>
         )}
@@ -2498,7 +2593,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
         <div>
           <div style={{ border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', padding: '0 10px', marginBottom: 12 }}>
             {visRoots.length
-              ? <OrgListRows nodes={visRoots} childrenOf={childrenOf} collapsed={collapsedSet} onToggle={toggle} onSelect={setSelected} keyOf={keyOf} selectedId={selected?.id} currentId={matchKey} entityName={entityName} />
+              ? <OrgListRows nodes={visRoots} extTagOf={extTagOf} childrenOf={childrenOf} collapsed={collapsedSet} onToggle={toggle} onSelect={setSelected} keyOf={keyOf} selectedId={selected?.id} currentId={matchKey} entityName={entityName} />
               : <div style={{ padding: 16, fontSize: 13, color: 'var(--muted)' }}>{loose.length ? 'No reporting lines yet - everyone is listed below.' : 'No one matches these filters.'}</div>}
           </div>
           {dock}
@@ -2526,7 +2621,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
           background: 'var(--ink)', color: 'var(--card)', fontSize: 12, fontWeight: 600, padding: '5px 11px', borderRadius: 8,
           boxShadow: 'var(--shadow-lg)', whiteSpace: 'nowrap' }}>
           {dragGhost.name}
-          <span style={{ opacity: 0.7, fontWeight: 500 }}>{overKey === '__none__' ? ' → unlink' : overKey ? ' → drop to re-assign' : ''}</span>
+          <span style={{ opacity: 0.7, fontWeight: 500 }}>{overKey === '__none__' ? ' → no manager' : dragGhost.to ? ` → reports to ${dragGhost.to}` : ''}</span>
         </div>
       )}
 

@@ -113,9 +113,6 @@ class RenderTests(unittest.TestCase):
                           r"<img src='[^']*logo\.png'[^>]*/></td><td style='vertical-align:middle'>(.*?)</td></tr></table>", html)
             self.assertIsNotNone(m, name)
             self.assertIn("Greens Global", m.group(1), name)
-        # The centered welcome header keeps the pair centered.
-        self.assertIn("<table role='presentation' cellpadding='0' cellspacing='0' align='center'>",
-                      email_theme_samples.render("welcome", th))
 
     def test_a_style_that_needs_a_logo_falls_back_to_the_title_without_one(self):
         for style in ("logo", "logo_title"):
@@ -228,7 +225,7 @@ class EndpointTests(unittest.TestCase):
 
     def test_preview_renders_without_saving(self):
         r = self.client.post("/branding/email-theme/preview",
-                             json={**CUSTOM.as_dict(), "sample": "welcome"})
+                             json={**CUSTOM.as_dict(), "sample": "invite"})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertIn("#1d4ed8", r.json()["html"])
         self.assertEqual(email_theme.get_saved(), email_theme.DEFAULT_THEME)
