@@ -21,6 +21,9 @@ _MOVED = "new record numbers"
 _NO_RETRY_IT = "Pushing again won't help. Send it to IT."
 _BANK_CHECK = ("In Cash Management > Bank transactions, find the amount. If it says Matched or Cleared, "
                "press Checked In Intacct.")
+# Since 12/24/2026 the push names the source entity (ama_review.inter_entity).
+_AGAIN = ("Push again: Nexus now asks Intacct to add the lines that balance each entity. "
+          "If it's still refused, book it in Intacct as an inter-entity entry,")
 _NAMES = {field: label for field, label in ama_review.LINE_FIELDS.values()}
 
 
@@ -58,9 +61,9 @@ def _cross_entity(text: str, row: dict, other: str) -> tuple[str, str]:
     if a and b and a != b:
         side = f"the other side ({other})" if other else "the other side of the entry"
         what = f"This moves {_money(row.get('amount'))} from entity {a} to {b}, but {side} stays in {a}."
-        return what, (f"Book it in Intacct as an inter-entity entry, or change the location back to {was} and push again.")
+        return what, f"{_AGAIN} or change the location back to {was}."
     return ("This change leaves the entry out of balance between two entities, and Intacct refuses that.",
-            "Book it in Intacct as an inter-entity entry, or change the location back and push again.")
+            f"{_AGAIN} or change the location back.")
 
 
 def _own_words(text: str) -> str:
