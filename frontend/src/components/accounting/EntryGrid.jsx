@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Lock } from 'lucide-react';
-import { formatDate } from '../../lib/datetime';
+import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount from './Amount';
 import { AskButton } from './AskAccountantDialog';
 import { FieldPick, MemoBox } from './FieldPick';
@@ -52,12 +52,14 @@ export function entryFacts(data) {
   const title = entry?.narration || intacct.find((g) => g.batch_title)?.batch_title || '';
   const books = [...new Set(lines.map((l) => l.book_tag))];
   const payee = intacct.map((g) => numbered(g.vendor_name, g.vendor_id) || numbered(g.customer_name, g.customer_id)).filter(Boolean);
-  return { entry, lines, intacct, batch, journal, doc, title, books, payees: [...new Set(payee)] };
+  // Who changed it from Nexus: Intacct's own Modified By only says "nexus".
+  const changedBy = (data?.nexusChanges || []).map((c) => `${c.byName || c.by}, ${formatDateTime(c.at)}`).join('; ');
+  return { entry, lines, intacct, batch, journal, doc, title, books, payees: [...new Set(payee)], changedBy };
 }
 
 /** The entry's facts in one line across the top. */
 export function EntryHead({ facts }) {
-  const { entry, batch, journal, doc, title, books, payees } = facts;
+  const { entry, batch, journal, doc, title, books, payees, changedBy } = facts;
   if (!entry) return null;
   const shown = [
     ['Transaction No.', batch || entry.entry_no || ''],
@@ -68,6 +70,7 @@ export function EntryHead({ facts }) {
     ['Payee', payees.length === 1 ? payees[0] : ''],
     ['Posted', entry.posted_at ? formatDate(entry.posted_at) : ''],
     ['Books', books.length === 1 ? BOOK_LABEL[books[0]] || '' : ''],
+    ['Changed From Nexus By', changedBy],
   ].filter(([, v]) => v);
   return (
     <dl className="acct-entry-facts" data-testid="entry-facts">

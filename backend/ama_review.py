@@ -845,6 +845,33 @@ def log(r: models.AccountingAmaLineReview, by: str, event: str, at: Optional[str
     r.history = [*(r.history or []), {"at": at or _now(), "by": by, "event": event[:500]}]
 
 
+# Urmi, 12/24/2026 ("it should say who posted rather than only Nexus"): Intacct
+# stamps Modified By with the login a push signs in with, so it always reads
+# nexus. A journal entry's History comment names the person; a card transaction
+# update takes no comment. So the entry, opened in Nexus, says who - read from
+# the lines' own history, whose push events start with one of these.
+EDITED_EVENT = "Edited the original entry in Intacct"
+TOOK_EVENT = "Intacct took the update"
+_IA_NO = re.compile(r"^IA-\d+$")
+
+
+def changed_by(db: Session, entry_id: str, entry_no: str = "") -> list[dict]:
+    """[{by, at}]: who changed this entry in Intacct from Nexus, each person
+    once with their latest push, newest first. An entry the sync stored again
+    has a new id, so its Intacct number (IA-<n>) finds it too."""
+    R = models.AccountingAmaLineReview
+    same = R.entry_id == entry_id
+    if _IA_NO.match(str(entry_no or "")):
+        same = same | (R.entry_no == entry_no)
+    last: dict = {}
+    for (history,) in db.query(R.history).filter(same).all():
+        for h in history or []:
+            if isinstance(h, dict) and h.get("by") and str(h.get("event") or "").startswith((EDITED_EVENT, TOOK_EVENT)):
+                who = str(h["by"]).lower()
+                last[who] = max(last.get(who, ""), str(h.get("at") or ""))
+    return [{"by": who, "at": at} for who, at in sorted(last.items(), key=lambda x: x[1], reverse=True)]
+
+
 # ── Bookkeepers ──────────────────────────────────────────────────────────────
 def configured_bookkeepers(db: Session) -> list[str]:
     row = db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == "").first()

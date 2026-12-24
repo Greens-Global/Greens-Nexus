@@ -13,6 +13,7 @@ import os
 import unittest
 
 import accounting_assumptions as assumptions
+import ama_review
 import database
 import intacct_client
 import models
@@ -136,6 +137,24 @@ class ReclassifyTests(base._Base):
         self.assertIn("<RECORDNO>9001</RECORDNO><ACCOUNTNO>63501</ACCOUNTNO>", sent)     # the other line as it was
         h = self._batches()["batches"][0]
         self.assertEqual((h["ref"], h["state"], h["count"], h["total"]), (st["batch"]["ref"], "Pushed - confirmed in Intacct", 1, -3000.0))
+
+    def test_the_entry_says_who_changed_it_from_nexus(self):
+        # Urmi, 12/24/2026: Intacct's Modified By only says "nexus".
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        url = f"/accounting/entry/{self._line('L1b')['entry_id']}"
+        st = self._stage(["L1b"], {"account": "11050"})
+        self.assertEqual(self.client.get(url).json()["nexusChanges"], [])      # staged is not changed
+        self._push_now(st["reviewIds"])
+        got = self.client.get(url).json()["nexusChanges"]
+        self.assertEqual([(c["by"], c["byName"]) for c in got], [(BOOK, "Book Test")])
+        self.assertTrue(got[0]["at"])
+        self.assertIn("Approved by Book Test.</HISTORY_COMMENT>", self.fake.updates()[0])     # and Intacct's own History names them
+        db = database.SessionLocal()
+        try:      # the sync stored the entry again under a new id: found by its Intacct number
+            self.assertEqual([c["by"] for c in ama_review.changed_by(db, "another-id", "IA-1294340")], [BOOK])
+            self.assertEqual(ama_review.changed_by(db, "another-id", "IA-9"), [])
+        finally:
+            db.close()
 
     def test_staging_never_bells_anyone(self):
         self._stage(["L1b"], {"account": "11050"})

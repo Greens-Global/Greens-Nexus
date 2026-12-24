@@ -19,6 +19,7 @@ vi.mock('../../api', () => ({
   },
 }));
 
+import { api } from '../../api';
 import EntryDetail from './EntryDetail';
 import { resetAccountingPrefs } from './prefs';
 
@@ -28,6 +29,19 @@ beforeEach(() => {
 });
 
 describe('EntryDetail', () => {
+  // Urmi, 12/24/2026: "it should say who posted rather than only Nexus".
+  it('names the person who changed the entry from Nexus, and says nothing when nobody did', async () => {
+    const data = { entry: { id: 'e1', entry_no: 'IA-4683', entry_date: '2026-10-01' }, lines, intacct: [] };
+    api.getAccountingEntry.mockResolvedValueOnce({ ...data, nexusChanges: [{ by: 'pat@example.com', byName: 'Pat Example', at: '2026-12-22T20:10:00+00:00' }] });
+    const { unmount } = render(<EntryDetail entryId="e1" entryNo="IA-4683" onClose={() => {}} panel />);
+    expect((await screen.findByText('Changed From Nexus By')).nextSibling.textContent).toMatch(/^Pat Example, 12\/2\d\/2026/);
+    unmount();
+    api.getAccountingEntry.mockResolvedValueOnce({ ...data, nexusChanges: [] });
+    render(<EntryDetail entryId="e1" entryNo="IA-4683" onClose={() => {}} panel />);
+    await screen.findByTestId('entry-facts');
+    expect(screen.queryByText('Changed From Nexus By')).toBeNull();
+  });
+
   it('scrolls the lines in their own box under a pinned heading row', async () => {
     render(<EntryDetail entryId="e1" entryNo="IA-1" onClose={() => {}} />);
     const box = await screen.findByTestId('entry-lines-box');
