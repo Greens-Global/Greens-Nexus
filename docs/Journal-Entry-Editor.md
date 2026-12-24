@@ -118,6 +118,12 @@ Steps 1, 2, 3 and 5 came back exactly, and so did an emptied memo. What it taugh
   line: Intacct uses the other pair of due-to / due-from accounts, so each
   entity nets to zero but both pairs stand. Put Back first, then reverse.
 
+- On an entry Intacct made from the bank, a line whose account or location
+  changes comes back with a new number; the bank's own line keeps its own (11 of
+  11 pushes, 12/23 - 12/24/2026). Ask My Accountant held all 11 as Check In
+  Intacct. A changed line that is not reconciled and not on a bank or card
+  account may now be renumbered; any other new number is still held.
+
 Anything that does not come back exactly is shown as Check In Intacct. If the
 rule is wrong, set `NEXUS_ENTRY_EDIT_BOOKS=false` until it is fixed.
 

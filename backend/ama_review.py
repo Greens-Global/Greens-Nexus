@@ -695,15 +695,27 @@ def verify_after(update: dict, after: dict, memo_lines: Optional[set] = None, ch
     return out
 
 
-def records_moved(before: dict, after: dict) -> list[str]:
+def records_moved(before: dict, after: dict, changed: Optional[dict] = None, banks: Optional[set] = None) -> list[str]:
     """The entry's lines came back with Intacct record numbers they did not
-    have before the update ([] = every line kept its record). Only a bank-made
-    entry needs them kept (its bank match points at a line)."""
+    have before the update ([] = every line that matters kept its record).
+    Only a bank-made entry needs them kept: its bank match points at a line.
+
+    12/24/2026: all 11 pushes held for this since 12/23 were false alarms.
+    Intacct writes a line again when its account or location changes, and the
+    bank's own line kept its number every time. So a line this push CHANGED
+    may come back with a new one, unless it is reconciled or on a bank or card
+    account (`banks`, from the chart; None = not known, and then any new
+    number is said, as before)."""
     if str(before.get("transactionSource") or "").upper() != "BANK":
         return []
-    was = sorted(str(ln.get("recordNo") or "") for ln in before.get("lines") or [])
+    lines = before.get("lines") or []
     now = {str(ln.get("recordNo") or "") for ln in after.get("lines") or []}
-    if all(rec in now for rec in was):     # an inter-entity entry gains lines (verify_after checks the count)
+    lost = [(i, ln) for i, ln in enumerate(lines) if str(ln.get("recordNo") or "") not in now]
+    if not lost:
+        return []
+    known = banks and any(str(ln.get("accountNo") or "") in banks for ln in lines)
+    if known and all(i in (changed or {}) and str(ln.get("accountNo") or "") not in banks
+                     and str(ln.get("cleared") or "").strip().lower() in _UNCLEARED for i, ln in lost):
         return []
     return ["The entry's lines have new record numbers in Intacct. Check that its bank transaction is still matched."]
 
