@@ -1047,7 +1047,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         try {
           const r = await api.pushToEntra(e.id);
           const mgr = r.manager === true ? ' · manager' : '';
-          toastOk(`Pushed ${r.written.length} fields${mgr} to Microsoft 365.`);
+          toastOk(`Pushed ${r.written.length} fields${mgr} to Microsoft 365.${r.note ? ` Not the phone numbers: ${r.note}` : ''}`);
           onReload?.();
         } catch (err) { toastErr(err?.message || 'Could not push to Microsoft 365.'); }
         setPushBusy(false);
@@ -2137,11 +2137,16 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       // Forgiving drops (Visesh, Aug 11): a drop doesn't have to land ON a
       // card - snap to the nearest card within reach, so "put them roughly
       // there" works. Excludes the dragged person's own card.
+      // Never their own team: a person at the top of a tree has their reports
+      // right under the card, and the snap took one of them - a loop the drop
+      // refused, so the card never moved (Neil, 12/23/2026: Shivani).
+      const own = st.own || (st.own = descendants((st.person.workEmail || '').toLowerCase()));
+      if (em && own.has(em)) em = null;
       if (!detach && (!em || em === (st.person.workEmail || '').toLowerCase())) {
         let best = null, bestD = 130;   // screen px reach
         for (const node of document.querySelectorAll('[data-email]')) {
           const ne = node.getAttribute('data-email');
-          if (!ne || ne === (st.person.workEmail || '').toLowerCase()) continue;
+          if (!ne || ne === (st.person.workEmail || '').toLowerCase() || own.has(ne)) continue;
           const r = node.getBoundingClientRect();
           const dx = Math.max(r.left - m.clientX, 0, m.clientX - r.right);
           const dy = Math.max(r.top - m.clientY, 0, m.clientY - r.bottom);
@@ -2261,7 +2266,12 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   const loose = visible.filter(e => !visHasManager(e) && !(visChildren.get((e.workEmail || '').toLowerCase()) || []).length);
   // No Manager = no "Reports to" at all; a manager who is only off screen
   // (a filter, External Users off, inactive) is not "no manager".
-  const visUnlinked = loose.filter(e => !(e.managerEmail || '').trim());
+  // The top of every other tree has no manager either - a team that never
+  // joined the company's tree (Neil, 12/23/2026: Shivani, whose reports are
+  // external users) - so it is listed here too, with its Reports To picker.
+  // The biggest tree's top is the company's own top and stays off the list.
+  const visUnlinked = [...loose.filter(e => !(e.managerEmail || '').trim()),
+    ...visRoots.slice(1).filter(e => !(e.managerEmail || '').trim())];
   const visManagerHidden = loose.filter(e => (e.managerEmail || '').trim());
   const entityName = id => (entities || []).find(en => en.id === id)?.name || '';
   const filtered = !!(orgCompany || orgDept || q);
@@ -4107,7 +4117,7 @@ export default function HR({ activeSub, onSubChange }) {
     // Profile edits auto-mirror to the linked Entra account (backend, best-effort)
     // - tell the user whether M365 actually took the change.
     if (saved.entra) {
-      if (saved.entra.synced) toastOk('Saved - profile synced to Microsoft 365.');
+      if (saved.entra.synced) toastOk(saved.entra.note ? `Saved - synced to Microsoft 365 except the phone numbers. ${saved.entra.note}` : 'Saved - profile synced to Microsoft 365.');
       // Dev/localhost never write to Entra (shared tenant - only prod is the
       // source of truth for M365), so that is a plain save, not a failure.
       else if (saved.entra.skipped) toastOk('Saved. Microsoft 365 is only updated from production.');

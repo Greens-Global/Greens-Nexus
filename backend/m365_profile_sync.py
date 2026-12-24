@@ -132,9 +132,41 @@ def merge(emp, g: dict) -> tuple[dict, set]:
     return pulled, to_push
 
 
+# Graph's "sensitive" user properties: an app (User.ReadWrite.All) may not set
+# them on an account that holds an Entra admin role - the whole PATCH is refused
+# with Authorization_RequestDenied. Of the seven, these two are the only ones
+# Nexus sends; everything else (name, title, department, office, address) an
+# app may write on anyone (Neil, 12/23/2026: saving his own record failed).
+ADMIN_LOCKED = ("mobilePhone", "businessPhones")
+ADMIN_LOCKED_NOTE = ("Microsoft lets only an Entra admin change the phone numbers of an account "
+                     "that holds an admin role - change them in the Entra admin center.")
+
+
+def patch_user(token: str, m365_id: str, payload: dict) -> list:
+    """PATCH the Entra user. When Microsoft refuses because the account holds an
+    admin role, send the rest again without the phones. Returns the attributes
+    left out (empty = all of it landed); raises when the rest is refused too."""
+    def send(body):
+        return httpx.patch(f"https://graph.microsoft.com/v1.0/users/{m365_id}",
+                           headers={"Authorization": f"Bearer {token}"}, json=body, timeout=20)
+    r = send(payload)
+    if r.is_success:
+        return []
+    locked = [a for a in ADMIN_LOCKED if a in payload]
+    if r.status_code == 403 and "Authorization_RequestDenied" in r.text and locked:
+        rest = {k: v for k, v in payload.items() if k not in ADMIN_LOCKED}
+        if not rest:
+            return locked
+        r = send(rest)
+        if r.is_success:
+            return locked
+    raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
+
+
 def push(token: str, emp, fields) -> list:
     """PATCH these fields onto the person's Entra account - an emptied field
-    clears it there too - and record them as the new base. Raises on failure."""
+    clears it there too - and record the ones that landed as the new base (an
+    admin's phones stay waiting, with the reason). Raises on failure."""
     fields = [f for f in fields if f in CONTACT_COLUMNS]
     if not fields:
         return []
@@ -142,15 +174,13 @@ def push(token: str, emp, fields) -> list:
     for field, attr in FIELDS:
         if field in fields:
             payload[attr] = graph_value(field, local_value(emp, field))
-    r = httpx.patch(f"https://graph.microsoft.com/v1.0/users/{emp.m365_id}",
-                    headers={"Authorization": f"Bearer {token}"}, json=payload, timeout=20)
-    if not r.is_success:
-        raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
+    left_out = patch_user(token, emp.m365_id, payload)
+    landed = [f for f, a in FIELDS if f in fields and a not in left_out]
     base = _base(emp)
-    for f in fields:
+    for f in landed:
         base[f] = local_value(emp, f)
-    _save_state(emp, base)
-    return [a for f, a in FIELDS if f in fields]
+    _save_state(emp, base, ADMIN_LOCKED_NOTE if left_out else "")
+    return [a for f, a in FIELDS if f in landed]
 
 
 def fetch_user(token: str, m365_id: str) -> dict:
