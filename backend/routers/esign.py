@@ -876,7 +876,7 @@ def _sender_identity(db: Session, req: HrSignRequest) -> dict:
         name = email.split("@")[0].replace(".", " ").title() if email else "A Nexus user"
     if (req.created_by or "").strip() == SYSTEM_SENDER:
         name = SYSTEM_SENDER
-    entity, entity_address = "", ""
+    entity, entity_address, entity_logo = "", "", ""
     if req.entity_id:
         ent = db.query(HrEntity).filter(HrEntity.id == req.entity_id).first()
         entity = (ent.name if ent else "") or ""
@@ -885,10 +885,11 @@ def _sender_identity(db: Session, req: HrSignRequest) -> dict:
         # DocuSign's). The sending entity's registered address is the right one
         # - it is the company actually asking for the signature.
         entity_address = ((ent.registered_address or "").strip() if ent else "")
+        entity_logo = ((ent.logo_url or "").strip() if ent else "")
     return {"name": name, "email": email, "title": title, "phone": _display_phone(phone),
             # Their face (Neil, 12/18/2026): "this is the person you interviewed".
             "photo": "" if (req.created_by or "").strip() == SYSTEM_SENDER else photo,
-            "entity": entity or _SOR_OPERATOR, "entityAddress": entity_address}
+            "entity": entity or _SOR_OPERATOR, "entityAddress": entity_address, "entityLogo": entity_logo}
 
 
 def _display_phone(raw: str) -> str:

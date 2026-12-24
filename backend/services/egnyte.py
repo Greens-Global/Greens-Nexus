@@ -450,6 +450,7 @@ def list_folder(path: str = "", token: str | None = None, count: int | None = No
         # paged listings); callers that did not page see no difference.
         **({"totalCount": data["total_count"]} if isinstance(data.get("total_count"), int) else {}),
         "path": data.get("path", target),
+        "isFolder": data.get("is_folder", True) is not False,      # a file's path answers here too
         # The folder's own description (Egnyte's "Add a description" feature) -
         # a Folder Options field, so it rides on the folder's OWN object, not
         # on the child rows of the parent's listing.
