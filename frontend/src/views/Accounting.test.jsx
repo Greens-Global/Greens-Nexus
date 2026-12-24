@@ -65,7 +65,7 @@ describe('Accounting view', () => {
     expect(keys(byKey['grp-audit'])).toEqual(['rpt-flux', 'profitability']);
     expect(byKey.trackers.items.map((i) => [i.key, i.label])).toEqual([
       ['recurring', 'Recurring Overview'], ['mri', 'Income Roll'], ['mre', 'Expense Roll'],
-      ['mgmt-fees', 'Management Fees'], ['ama', 'Ask My Accountant'], ['reclassify', 'Reclassify Transactions'], ['budget', 'Budgets'],
+      ['mgmt-fees', 'Management Fees'], ['ama', 'Ask My Accountant'], ['budget', 'Budgets'],
     ]);
   });
   it('lands on Overview with every tab when the reader is not limited', async () => {
