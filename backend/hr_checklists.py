@@ -857,6 +857,13 @@ def reconcile_open(db, kind: str, *, entity_id: str = None, role_id: str = None,
     return n
 
 
+def one_at_a_time(db, employee_id: str) -> None:
+    """Hold the person's row until this commits, then look for an open list. A
+    start writes for seconds (every step and its task), and a second one sent
+    meanwhile saw no list yet: one person got two, 12/24/2026."""
+    db.query(NexusEmployee.id).filter(NexusEmployee.id == employee_id).with_for_update().first()
+
+
 def start(db, emp: NexusEmployee, kind: str, *, anchor_date: str = "", exit_type: str = "",
           by: str = "", role_id: str = None, audit: bool = False, notify: bool = True) -> HrChecklist:
     """Create `emp`'s checklist of `kind`: the company's steps, then the job
@@ -872,6 +879,7 @@ def start(db, emp: NexusEmployee, kind: str, *, anchor_date: str = "", exit_type
         if kind != "onboarding":
             raise ValueError("Only onboarding is audited")
         anchor_date = _today().isoformat()      # due dates count from the audit, not the old start date
+    one_at_a_time(db, emp.id)
     if open_checklist(db, emp.id, kind):
         raise ValueError(f"{full_name(emp)} already has an open {KIND_LABELS[kind].lower()} checklist")
     if kind == "offboarding":
@@ -1063,11 +1071,76 @@ def close_for_leaver(db, emp: NexusEmployee, by: str = "nexus") -> int:
     return len(lists)
 
 
-def cancel_list(db, cl: HrChecklist, emp: NexusEmployee, by: str = "nexus") -> None:
-    cl.status, cl.closed_at = "cancelled", _now()
-    db.flush()
+def cancel_list(db, cl: HrChecklist, emp: NexusEmployee, by: str = "nexus", everything: bool = False) -> None:
+    """Cancel it, and take its tasks off everybody's list (bin_tasks)."""
+    if cl.status == "open":
+        cl.status, cl.closed_at = "cancelled", _now()
+    bin_tasks(db, cl, by, everything)
     sync_tasks(db, cl, emp, by=by)
     db.flush()
+
+
+def _own_tasks(db, cl: HrChecklist, binned: bool = False) -> dict:
+    """{task id: task} of this checklist - never a blank id, which every
+    top-level task carries as its parent."""
+    import models
+    ids = {cl.task_id, *(r[0] for r in db.query(HrChecklistItem.task_id)
+                         .filter(HrChecklistItem.checklist_id == cl.id))} - {"", None}
+    if not ids:
+        return {}
+    q = db.query(models.Task).filter(models.Task.id.in_(sorted(ids)))
+    if binned:
+        q = q.execution_options(include_deleted=True).filter(models.Task.deleted_at != "")
+    return {t.id: t for t in q.all()}
+
+
+def bin_tasks(db, cl: HrChecklist, by: str, everything: bool = False) -> int:
+    """A canceled checklist's tasks go to the Recycle Bin (Neil, 12/24/2026:
+    they were marked completed, so people were credited with steps nobody
+    did). The steps really done keep theirs, under the parent, unless
+    `everything` (a test, a duplicate, a mistake). Reopen brings them back.
+    Flushes; returns how many went."""
+    import models
+    from routers.task_util import log_activity
+    from routers.tasks import _lock_task_rows, _stop_entry
+    db.flush()
+    _lock_task_rows(db, _own_tasks(db, cl))
+    live = _own_tasks(db, cl)
+    kept = set() if everything else {r[0] for r in db.query(HrChecklistItem.task_id).filter(
+        HrChecklistItem.checklist_id == cl.id, HrChecklistItem.status == "done")} & set(live)
+    parent = live.get(cl.task_id)
+    gone = [t for t in live.values() if t.id not in kept and not (kept and t is parent)]
+    if not gone:
+        return 0
+    now, ids = _now(), [t.id for t in gone]
+    whole = parent is not None and not kept
+    for t in gone:
+        # One entry in the Recycle Bin, as Tasks' own delete makes it - and
+        # none for single steps, which come back with Reopen, never alone.
+        t.deleted_at, t.deleted_by, t.modified_at = now, by, now
+        t.deleted_with = "" if t is parent else (cl.task_id if whole else cl.id)
+        db.add(models.TaskDeleteLog(id=str(uuid.uuid4()), task_id=t.id, deleted_at=now))
+    if kept and parent is not None:
+        parent.subtask_ids = [x for x in (parent.subtask_ids or []) if x not in ids]
+        parent.modified_at = now
+    for e in (db.query(models.TaskTimeEntry)
+              .filter(models.TaskTimeEntry.task_id.in_(ids), models.TaskTimeEntry.ended_at == "").all()):
+        _stop_entry(db, e)
+    top = parent or gone[0]
+    log_activity(db, type="deleted", actor_email=by, entity_id=top.id, entity_code=top.code, entity_title=top.title,
+                 detail=f"canceled the checklist: {len(gone)} task{'' if len(gone) == 1 else 's'} moved to Trash")
+    db.flush()
+    return len(gone)
+
+
+def unbin_tasks(db, cl: HrChecklist) -> int:
+    """Reopened: the tasks its cancel put in the Recycle Bin come back. One
+    emptied from the bin since is made again by the sync that follows."""
+    now, rows = _now(), _own_tasks(db, cl, binned=True)
+    for t in rows.values():
+        t.deleted_at, t.deleted_by, t.deleted_with, t.modified_at = "", "", "", now
+    db.flush()
+    return len(rows)
 
 
 # --- Completion signals ----------------------------------------------------
@@ -1675,8 +1748,8 @@ def _sync_tasks(db, cl: HrChecklist, emp: NexusEmployee = None, by: str = "nexus
             people = owners_of(it)
             sub = subs.get(it.task_id)
             if sub is None:
-                if not people or (it.status != "open" and not it.task_id):
-                    continue                  # nobody to do it yet, or closed before it had a subtask
+                if not live or not people or (it.status != "open" and not it.task_id):
+                    continue                  # canceled, nobody to do it yet, or closed before it had a subtask
                 sub = _new_task(db, cl, people, sub_title(it, emp), step_text(db, it, emp), it.due_date or "", by, parent_id=parent.id,
                                 owner=head)
                 subs[sub.id] = sub

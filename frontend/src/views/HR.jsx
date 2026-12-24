@@ -4307,10 +4307,10 @@ export default function HR({ activeSub, onSubChange }) {
           operating it") - the steps are set up in Settings. */}
       {sub === 'hr-checklists' && (
         <>
-          <div style={{ fontSize: 13, color: 'var(--wk-dim)', marginBottom: 14 }}>
+          <ChecklistBoard entities={entities} onOpen={openChecklistOf} canStart={canStartChecklists} />
+          <div style={{ fontSize: 12, color: 'var(--wk-dim)', marginTop: 28 }}>
             Steps are set up in Settings &gt; Hiring &amp; Onboarding: the Checklist Library for the standard ones, each company&apos;s Checklists with that company picked, and Team &gt; Role Checklists for a role&apos;s own steps.
           </div>
-          <ChecklistBoard entities={entities} onOpen={openChecklistOf} canStart={canStartChecklists} />
         </>
       )}
 
