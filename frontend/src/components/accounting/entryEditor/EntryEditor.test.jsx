@@ -20,6 +20,8 @@ const show = async (more = {}, props = {}) => {
   api.openEntryEdit = vi.fn(async () => ({ ...opened(), ...more }));
   const got = render(<EntryEditor entryId="e1" entryNo="IA-5" onClose={props.onClose || vi.fn()} {...props} />);
   await screen.findByText('Journal Entry IA-5');
+  // The heading is up while the entry is still being read, so wait for its lines too.
+  await waitFor(() => expect(screen.queryByText('Reading the entry from Intacct.')).toBeNull());
   return got;
 };
 
