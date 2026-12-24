@@ -7,6 +7,7 @@ import { DateField, PersonSelect, localTodayISO } from '../tasks/components';
 import { Spinner } from '../components/AsyncState';
 import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
+import OtherPhones from './OtherPhones';
 import { useTabDraft } from './useTabDraft';
 import { OvSection, Fact, QuietButton, TabSaveRow } from './shared';
 import { BOX, DATE_BOX, PICK_BOX, maskId, changedKeys, fullName, pickRows } from './lib';
@@ -36,7 +37,7 @@ function seedOf(e) {
     first_name: e.firstName || '', last_name: e.lastName || '',
     work_email: e.workEmail || '', personal_email: e.personalEmail || '',
     employee_code: e.employeeCode || '', identity_type: e.identityType || 'internal', notes: e.notes || '',
-    location: e.location || '', phone: e.phone || '', office_phone: e.officePhone || '',
+    location: e.location || '', phone: e.phone || '', office_phone: e.officePhone || '', other_phones: e.otherPhones || [],
     street_address: e.streetAddress || '', city: e.city || '', state: e.state || '',
     postal_code: e.postalCode || '', country: e.country || '',
     job_title: e.jobTitle || '', designation: e.designation || '',
@@ -58,7 +59,7 @@ function seedOf(e) {
 
 const NOTES = {
   job: 'Saves the job details. Status changes through Change Status.',
-  contact: 'Saves the name and contact details - they go to Microsoft 365 too.',
+  contact: 'Saves the name and contact details - they go to Microsoft 365 too, except Other Numbers.',
   personal: 'Saves the personal details.',
   contract: 'Saves the contractor engagement.',
 };
@@ -278,7 +279,10 @@ export default function OverviewTab({
                 {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
                 {box('Mobile Phone', 'phone', { type: 'tel' })}
                 {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
-                {box('Office Phone', 'office_phone', { type: 'tel' })}
+                {box('Work Phone', 'office_phone', { type: 'tel' })}
+                <Fact label="Other Numbers" span="all">
+                  <OtherPhones value={d.other_phones} onChange={v => t.patch({ other_phones: v })} />
+                </Fact>
                 {box('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' }, 2)}
                 {box('City', 'city')}
                 {/* Country stands before State (12/02/2026): the states listed are
@@ -299,7 +303,8 @@ export default function OverviewTab({
                 <Fact label="Work Email" value={e.workEmail} span={2} />
                 <Fact label="Mobile Phone" value={e.phone} />
                 <Fact label="Personal Email" value={e.personalEmail} span={2} />
-                <Fact label="Office Phone" value={e.officePhone} />
+                <Fact label="Work Phone" value={e.officePhone} />
+                {(e.otherPhones || []).map(x => <Fact key={x.number} label={x.kind} note={x.hrOnly ? 'HR only' : ''}><a href={`tel:${x.number.replace(/[^+\d]/g, '')}`} className="pr-link">{x.number}</a></Fact>)}
                 <Fact label="Office" value={e.location} />
                 <Fact label="Work Address" value={address} span={2} />
               </div>
@@ -419,7 +424,7 @@ function M365Line({ e, canSync, onSynced, toastOk, toastErr }) {
       const updated = await api.syncEmployeeM365(e.id);
       onSynced?.(updated);
       const r = updated?.m365Result || {};
-      const label = (k) => ({ phone: 'mobile phone', office_phone: 'office phone', location: 'office', street_address: 'street address',
+      const label = (k) => ({ phone: 'mobile phone', office_phone: 'work phone', location: 'office', street_address: 'street address',
         city: 'city', state: 'state', postal_code: 'ZIP', country: 'country', job_title: 'job title', department: 'department' }[k] || k);
       if (r.error) toastErr(`Microsoft 365 did not take the change: ${r.error}`);
       else if (r.pulled?.length || r.pushed?.length) {

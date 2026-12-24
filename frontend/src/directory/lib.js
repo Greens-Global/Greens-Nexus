@@ -261,6 +261,7 @@ export function vCardOf(p) {
   if (p.email) lines.push(`EMAIL;TYPE=INTERNET,WORK:${p.email}`);
   if (p.officePhone) lines.push(`TEL;TYPE=WORK,VOICE:${vEsc(p.officePhone)}`);
   if (p.mobile) lines.push(`TEL;TYPE=CELL,VOICE:${vEsc(p.mobile)}`);
+  (p.otherPhones || []).forEach((x) => lines.push(`TEL;TYPE=${{ 'Work Mobile': 'CELL,WORK', 'Direct Line': 'WORK', Home: 'HOME' }[x.kind] || 'CELL'},VOICE:${vEsc(x.number)}`));
   if (p.city || p.state || p.country) lines.push(`ADR;TYPE=WORK:;;;${vEsc(p.city)};${vEsc(p.state)};;${vEsc(p.country)}`);
   if (p.photoUrl) lines.push(`PHOTO;VALUE=URI:${p.photoUrl}`);
   if (p.timeZone) lines.push(`TZ:${p.timeZone}`);
@@ -274,8 +275,8 @@ const csvCell = (v) => {
 };
 export const CSV_COLUMNS = [
   ['Name', (p) => p.name], ['Title', (p) => p.jobTitle], ['Department', (p) => p.department],
-  ['Company', (p) => p.companyName], ['Email', (p) => p.email], ['Office Phone', (p) => p.officePhone],
-  ['Mobile', (p) => p.mobile], ['Reports To', (p) => p.managerName], ['Office', (p) => p.location],
+  ['Company', (p) => p.companyName], ['Email', (p) => p.email], ['Work Phone', (p) => p.officePhone],
+  ['Mobile', (p) => p.mobile], ['Other Numbers', (p) => (p.otherPhones || []).map((x) => `${x.kind} ${x.number}`).join('; ')], ['Reports To', (p) => p.managerName], ['Office', (p) => p.location],
   ['City', (p) => p.city], ['State', (p) => p.state], ['Country', (p) => p.country],
 ];
 export function csvOf(people) {

@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+import person_phones
 import auth
 import cache
 import person_zone
@@ -245,6 +246,7 @@ def _roster(db: Session, scope) -> dict:
             "country": (e.country or "").upper(),
             "officePhone": e.office_phone or "",
             "mobile": e.phone or "",
+            "otherPhones": person_phones.shared(e.other_phones),   # never an HR Only one
             "managerEmail": (e.manager_email or "").lower(),
             "managerName": _person_name(mgr) if mgr else "",
             "photoUrl": e.photo_url or "",
@@ -409,7 +411,7 @@ def _gaps(people: list, departments: list) -> dict:
         "department": missing("department"),
         "jobTitle": missing("jobTitle"),
         "photo": missing("photoUrl"),
-        "officePhone": sorted(p["email"] for p in people if not p["officePhone"] and not p["mobile"]),
+        "officePhone": sorted(p["email"] for p in people if not (p["officePhone"] or p["mobile"] or p["otherPhones"])),
         "departmentLead": sorted(d["name"] for d in departments if not d["leadEmail"]),
     }
 

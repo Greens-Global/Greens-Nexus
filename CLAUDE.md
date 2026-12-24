@@ -2074,6 +2074,23 @@ keep the diff minimal.
   (`task_reassigned`), one unticked after Nexus ticked it (`signal_off`).
   Paper from before someone last left never ticks a rehire's steps
   (`evidence_since`). A checklist's day is Pacific, never UTC.
+  HR cancels one itself (Neil, 12/24/2026: "so we don't have to go to the
+  codebase"): Cancel on each row of People > Checklists and on the person's
+  Checklists tab. Its tasks go to the Recycle Bin (`bin_tasks`) - never marked
+  completed, which credited people with steps nobody did; steps really done
+  keep theirs unless HR picks Remove Everything (a test, a duplicate, a
+  mistake), and Reopen brings them back (`unbin_tasks`). One start at a time per
+  person (`one_at_a_time`). The board's rows share one grid
+  (`hrChecklistBoard.css`) and carry `photoUrl` themselves - the People
+  directory leaves out who left.
+- **Other numbers (Neil, 12/24/2026, `person_phones.py`,
+  `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
+  there, never to another) and Work Phone (`office_phone`, the one Outlook
+  shows), a person may have up to ten (`nexus_employees.other_phones`), each
+  with a kind and Everyone / HR Only (Home and Personal Mobile start as
+  HR Only). HR edits them on the record, the person in Workday. `shared()` is
+  the one rule for everybody else - an HR Only number never reaches the
+  Contact Directory, an export or a manager's team view.
 - Probation (Neil, Oct 27 2026, `hr_probation.py`): JSON on the person
   (`nexus_employees.probation`); `{}` = Not Tracked. Only new employees, by
   start date: new hires (a hired candidate, or added in People with a start

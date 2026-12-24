@@ -31,6 +31,7 @@ import hr_checklist_seed
 import hr_checklists as hc
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, get_current_user, hr_scope, is_team_scope, require_module_grant
 from database import get_db
+from routers.task_util import fire_task_event
 from models import (
     HrChecklist,
     HrChecklistItem,
@@ -187,14 +188,22 @@ def start_checklist(eid: str, body: StartIn, background: BackgroundTasks = None,
     return _full(db, cl)
 
 
+class CancelIn(BaseModel):
+    everything: bool = False      # a test, a duplicate or a mistake: the finished steps' tasks go too
+
+
 @router.post("/{cid}/cancel")
-def cancel_checklist(cid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+def cancel_checklist(cid: str, body: Optional[CancelIn] = None, user: dict = Depends(require_hr_write),
+                     db: Session = Depends(get_db)):
+    """Cancel an open checklist and take its tasks off everybody's list. One
+    already canceled may still have its leftover tasks removed (`everything`)."""
+    everything = bool(body and body.everything)
     cl = _checklist_in_scope(db, cid, user)
-    if cl.status != "open":
+    if cl.status != "open" and not (cl.status == "cancelled" and everything):
         raise HTTPException(400, "Only an open checklist can be canceled")
-    cl.status, cl.closed_at = "cancelled", hc._now()
-    hc.sync_tasks(db, cl)                 # the owners' tasks close with it
+    hc.cancel_list(db, cl, None, by=user["email"].lower(), everything=everything)
     db.commit()
+    fire_task_event("", "bulk")           # open task lists drop them now
     return _full(db, cl)
 
 
@@ -204,11 +213,14 @@ def reopen_checklist(cid: str, background: BackgroundTasks = None,
     cl = _checklist_in_scope(db, cid, user)
     if cl.status == "open":
         return _full(db, cl)
+    hc.one_at_a_time(db, cl.employee_id)
     if hc.open_checklist(db, cl.employee_id, cl.kind):
         raise HTTPException(400, "This person already has another open checklist of this kind")
     cl.status, cl.closed_at = "open", ""
+    hc.unbin_tasks(db, cl)
     created = hc.sync_tasks(db, cl, by=user["email"])
     db.commit()
+    fire_task_event("", "bulk")
     _send_task_emails(background, created, user["email"])
     return _full(db, cl)
 
@@ -403,7 +415,7 @@ def board(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
     lists = q.all()
     # Joined lately with no onboarding checklist at all (Neil, 12/21/2026).
     missing = [{"employeeId": e.id, "name": hc.full_name(e), "startDate": (e.start_date or "")[:10],
-                "joining": hc.is_joining(e)} for e in hc.without_list(db, scope)]
+                "jobTitle": e.job_title or "", "photoUrl": e.photo_url or "", "joining": hc.is_joining(e)} for e in hc.without_list(db, scope)]
     if not lists:
         return {"rows": [], "missing": missing}
     emps = {e.id: e for e in db.query(NexusEmployee)
@@ -430,9 +442,11 @@ def board(user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
         out.append({
             "checklistId": cl.id, "kind": cl.kind, "kindLabel": hc.KIND_LABELS.get(cl.kind, cl.kind),
             "employeeId": emp.id, "name": hc.full_name(emp), "jobTitle": emp.job_title or "",
+            "photoUrl": emp.photo_url or "",   # the People directory leaves out who left, so the row carries it
             "employeeStatus": emp.status, "company": cl.company, "companyName": entity_names.get(cl.company, ""),
             "anchorDate": cl.anchor_date, "exitType": cl.exit_type, "createdAt": cl.created_at,
             "total": len(rows), "done": sum(1 for r in rows if r.status in ("done", "na")),
+            "stepsDone": sum(1 for r in rows if r.status == "done"),   # not N/A: what Cancel may keep
             "overdue": sum(1 for r in open_rows if r.due_date and r.due_date < t_iso),
             "dueThisWeek": sum(1 for r in open_rows if r.due_date and t_iso <= r.due_date <= week_iso),
             "unassigned": sum(1 for r in open_rows if not r.owner_email),

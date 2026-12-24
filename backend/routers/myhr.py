@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import person_phones
 import person_zone
 from database import get_db
 from auth import get_current_user
@@ -58,6 +59,7 @@ def _profile_dict(e: NexusEmployee, db: Session) -> dict:
     return {
         "employeeCode": e.employee_code, "firstName": e.first_name, "lastName": e.last_name,
         "workEmail": e.work_email, "personalEmail": e.personal_email, "phone": e.phone,
+        "otherPhones": person_phones.of(e),
         "jobTitle": e.job_title, "department": e.department, "employmentType": e.employment_type,
         "startDate": e.start_date, "manager": manager or "", "photoUrl": e.photo_url,
         "location": e.location, "status": e.status, "personal": personal,
@@ -121,6 +123,7 @@ def my_profile(user: dict = Depends(get_current_user), db: Session = Depends(get
 class ProfileIn(BaseModel):
     personal_email: Optional[str] = None
     phone: Optional[str] = None
+    other_phones: Optional[list[dict]] = None   # person_phones.py
     emergency_name: Optional[str] = None
     emergency_relationship: Optional[str] = None
     emergency_phone: Optional[str] = None
@@ -131,6 +134,11 @@ class ProfileIn(BaseModel):
     work_end: Optional[str] = None
 
 
+def _phones_text(e) -> str:
+    """Their other numbers as one line, for the audit row."""
+    return ", ".join(f"{p['kind']} {p['number']}{' (HR Only)' if p.get('hrOnly') else ''}" for p in person_phones.of(e))
+
+
 @router.put("/profile")
 def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Self-service subset only: contact details + emergency contact, and the
@@ -139,6 +147,7 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
     e = _me(db, user["email"])
     em_before = dict((e.personal or {}).get("emergency") or {})
     before = {"personal_email": e.personal_email or "", "phone": e.phone or "",
+              "other_phones": _phones_text(e),
               "emergency_name": em_before.get("name") or "",
               "emergency_relationship": em_before.get("relationship") or "",
               "emergency_phone": em_before.get("phone") or "",
@@ -152,8 +161,11 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
             hours = person_zone.clean_hours(
                 body.work_start if body.work_start is not None else e.work_start,
                 body.work_end if body.work_end is not None else e.work_end)
+        others = person_phones.clean(body.other_phones) if body.other_phones is not None else None
     except ValueError as err:
         raise HTTPException(400, str(err))
+    if others is not None:
+        e.other_phones = others
     if zone is not None:
         e.time_zone = zone
     if hours is not None:
@@ -179,6 +191,7 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
     # be traced to the employee who changed it (11/11/2026 - this save wrote none).
     em_after = dict((e.personal or {}).get("emergency") or {})
     after = {"personal_email": e.personal_email or "", "phone": e.phone or "",
+             "other_phones": _phones_text(e),
              "emergency_name": em_after.get("name") or "",
              "emergency_relationship": em_after.get("relationship") or "",
              "emergency_phone": em_after.get("phone") or "",

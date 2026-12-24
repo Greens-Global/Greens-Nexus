@@ -379,7 +379,7 @@ export default function AddPersonSheet({
                         {[...new Set(employees.map((x) => (x.location || '').trim()).filter(Boolean))].sort().map((o) => <option key={o} value={o} />)}
                       </datalist>
                     </div>
-                    {input('Office Phone', 'office_phone', { type: 'tel' })}
+                    {input('Work Phone', 'office_phone', { type: 'tel' })}
                     <div style={{ gridColumn: '1 / -1' }}>{input('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' })}</div>
                     {input('City', 'city')}
                     {/* Country before State (12/02/2026): the states listed are
