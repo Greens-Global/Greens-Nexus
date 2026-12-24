@@ -150,6 +150,9 @@ def _call(post: Poster, url: str, creds: dict, auth_xml: str, function_xml: str)
         r = post(url, _request(creds, auth_xml, function_xml))
     except httpx.HTTPError as e:
         raise IntacctUnsure(f"Could not reach Intacct ({type(e).__name__}). Try again in a few minutes.") from e
+    if r.status_code == 403 and "Refused on dev" in r.text:
+        # dev_guard.py stopped it before it left: nothing was sent, so there is nothing to check.
+        raise IntacctError("This is the dev site, and it never writes to Intacct. Nothing was sent.")
     if r.status_code != 200:
         raise IntacctUnsure(f"Intacct answered HTTP {r.status_code}. Try again in a few minutes.")
     root = _parse(r.text)

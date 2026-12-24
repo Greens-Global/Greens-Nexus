@@ -374,8 +374,22 @@ COMP_ANNUAL_HOURS = _env_int("NEXUS_COMP_ANNUAL_HOURS", 2080)
 # since 12/15/2026. What has NOT been proven in our own Intacct - a new or
 # removed line, an amount, the posting date, an emptied field - can be drafted
 # but is not posted until it has been tried on a throwaway entry:
-# NEXUS_ENTRY_EDIT_BOOKS=true turns it on. Neil says when.
-ENTRY_EDIT_BOOKS = _flag("NEXUS_ENTRY_EDIT_BOOKS", False)
+# NEXUS_ENTRY_EDIT_BOOKS=true turns it on for every bookkeeper; one or more
+# email addresses (commas between) turn it on for those people alone, which is
+# how it is tried: dev never writes to Intacct (dev_guard.py), so the test is a
+# throwaway entry in production by the person named. Neil says when.
+def _on_for(name: str):
+    """True, False, or the lower-case addresses it is on for."""
+    raw = os.getenv(name, "").strip().lower()
+    return frozenset(e.strip() for e in raw.split(",") if "@" in e) if "@" in raw else _flag(name, False)
+
+
+ENTRY_EDIT_BOOKS = _on_for("NEXUS_ENTRY_EDIT_BOOKS")
+
+
+def entry_books_on(email: str) -> bool:
+    on = ENTRY_EDIT_BOOKS
+    return on if isinstance(on, bool) else (email or "").strip().lower() in on
 
 # How long an entry stays one person's after they last touched it. The screen
 # says it is still open every minute; a closed laptop lets it go.

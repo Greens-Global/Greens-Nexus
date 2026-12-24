@@ -43,16 +43,20 @@ same editor in the same sheet. Computers only; a phone reads the entry.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `NEXUS_ENTRY_EDIT_BOOKS` | off | Posting new and removed lines, amounts, the posting date, emptied fields and a card charge's description. Off = they can be drafted, not posted. |
+| `NEXUS_ENTRY_EDIT_BOOKS` | off | On for everyone (`true`), or only for the people named (email addresses, commas between). Posting new and removed lines, amounts, the posting date, emptied fields and a card charge's description. Off = they can be drafted, not posted. |
 | `NEXUS_ENTRY_LOCK_MINUTES` | 10 | How long an entry stays one person's after they last touched it. |
 | `NEXUS_AMA_INTACCT_PUSH` | as Ask My Accountant | Off = a post writes down what it would send. |
 
 ## Before NEXUS_ENTRY_EDIT_BOOKS goes on
 
-These have not been tried in our own Intacct. Neil approves the test first.
-Make a throwaway entry in an open period (two accounts nobody reports on,
-1.00 each side, one entity), turn the switch on for the DEV API only, and
-check each result in Intacct as well as in Nexus:
+These have not been tried in our own Intacct. Neil approved the test on
+12/24/2026. It runs in PRODUCTION: the dev API never writes to Intacct
+(`backend/dev_guard.py`, Neil, 12/18/2026), and that guard stays as it is.
+Once this is released, set the switch to ONE tester's email address (they must
+be a bookkeeper in Ask My Accountant), so nobody else can post these changes.
+In Intacct, make a throwaway entry in an open period (two accounts nobody
+reports on, 1.00 each side, one entity). Check each result in Intacct as well
+as in Nexus:
 
 1. Split the debit into 0.60 and 0.40. The credit line keeps its record
    number; Intacct's History shows the reason.
@@ -67,7 +71,7 @@ check each result in Intacct as well as in Nexus:
 9. Put Back each one, then reverse the throwaway entry.
 
 Anything that does not come back exactly is shown as Check In Intacct. Fix
-the rule before the switch goes on in production.
+the rule before the switch is set to `true`.
 
 ## Not here
 

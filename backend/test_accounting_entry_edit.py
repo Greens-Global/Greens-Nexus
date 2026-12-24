@@ -443,6 +443,30 @@ class Editor(base._Base):
         self.send(d, self.save(d, d["draft"], reason="")["rev"])
         self.assertEqual(self.fake.batches["5001"]["lines"][0]["ACCOUNTNO"], "61000")
 
+    def test_it_can_be_on_for_the_person_testing_it_alone(self):
+        assumptions.ENTRY_EDIT_BOOKS = frozenset({BOOK2})
+        d = self.open()
+        self.assertFalse(d["booksOn"])
+        s = self.save(d, self.split(d))
+        self.assertEqual([p["code"] for p in self.call(f"{d['id']}/review", rev=s["rev"])["problems"]], ["switched-off"])
+        self.call(f"{d['id']}/cancel")
+        _as(BOOK2)
+        d = self.open()
+        self.assertTrue(d["booksOn"])
+        self.send(d, self.save(d, self.split(d))["rev"])
+        self.assertEqual(len(self.fake.updates()), 1)
+
+    def test_how_the_switch_is_read(self):
+        was = os.environ.pop("NEXUS_ENTRY_EDIT_BOOKS", None)
+        try:
+            for raw, says in (("", False), ("false", False), ("true", True), (" Neil@x.com , b@x.com,", frozenset({"neil@x.com", "b@x.com"}))):
+                os.environ["NEXUS_ENTRY_EDIT_BOOKS"] = raw
+                self.assertEqual(assumptions._on_for("NEXUS_ENTRY_EDIT_BOOKS"), says)
+        finally:
+            os.environ.pop("NEXUS_ENTRY_EDIT_BOOKS", None)
+            if was is not None:
+                os.environ["NEXUS_ENTRY_EDIT_BOOKS"] = was
+
     def test_a_line_off_ask_my_accountant_is_answered(self):
         _as(ANSWER)
         rv = self.client.post("/accounting/ask/lines/reclass", json={**base.body("L1", entry="IA-5001"), "toAccount": "61000"})

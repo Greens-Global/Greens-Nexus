@@ -29,7 +29,7 @@ How a post cannot go wrong quietly:
 
 Who: the people who may push (ama_review.pushers), inside their entity access,
 on every entity the entry touches. Amounts, lines, dates and emptied fields
-are not posted until assumptions.ENTRY_EDIT_BOOKS is on.
+are not posted until assumptions.ENTRY_EDIT_BOOKS is on (for everyone, or for the person testing it).
 """
 from __future__ import annotations
 
@@ -226,7 +226,7 @@ def _shown(d: models.AccountingEntryDraft, me: str, names: dict, facts: dict, ex
         "refusals": entry_edit.refusals(batch, facts["closed_through"]), "locks": held, "dateHeld": entry_edit.fixed_date(batch, held),
         "amountsHeld": entry_edit.amounts_held(batch), "closedThrough": facts["closed_through"],
         "entities": {loc: ama_review.entity_of(loc, facts["parents"]) for loc in {ln["location"] for ln in entry_edit.base_draft(batch)["lines"]}},
-        "parents": facts["parents"], "live": bool(assumptions.AMA_PUSH_TO_INTACCT), "booksOn": bool(assumptions.ENTRY_EDIT_BOOKS),
+        "parents": facts["parents"], "live": bool(assumptions.AMA_PUSH_TO_INTACCT), "booksOn": assumptions.entry_books_on(me),
         **(extra or {}),
     }
 
@@ -539,7 +539,7 @@ async def _plan(d: SimpleNamespace, who: dict) -> dict:
     _must_reach(batch, reach)
     _draft_in_reach(d.draft, reach)
     stale = entry_edit.fingerprint(batch) != d.base_print
-    problems = entry_edit.checks(d.base, d.draft, reason=d.reason, books_on=bool(assumptions.ENTRY_EDIT_BOOKS), unusual=unusual, **facts)
+    problems = entry_edit.checks(d.base, d.draft, reason=d.reason, books_on=assumptions.entry_books_on(who["email"]), unusual=unusual, **facts)
     if stale:
         problems = [{"code": "stale", "text": "This entry was changed in Intacct after you opened it. Start over from what Intacct has now.", "lines": []}]
     source = entry_edit.source_entity(d.base, d.draft, facts["parents"])[0] if not problems else ""
@@ -590,7 +590,7 @@ async def review(draft_id: str, body: RevBody, who: dict = Depends(caller)):
     await asyncio.to_thread(keep)
     return {"key": plan["key"], "problems": plan["problems"], "unusual": plan["unusual"], "changes": entry_edit.changes(c.base, c.draft),
             "moves": entry_edit.moves(c.base, c.draft), "sourceEntity": plan["source"], "live": bool(assumptions.AMA_PUSH_TO_INTACCT),
-            "booksOn": bool(assumptions.ENTRY_EDIT_BOOKS), "goodFor": assumptions.AMA_PREVIEW_TTL_MINUTES}
+            "booksOn": assumptions.entry_books_on(me), "goodFor": assumptions.AMA_PREVIEW_TTL_MINUTES}
 
 
 class PostBody(BaseModel):
