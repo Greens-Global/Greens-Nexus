@@ -1,9 +1,10 @@
 ---
-title: "Workday: Your Home Base"
-summary: Find your way around Workday, the page for your own time and HR record - the Time Clock, the action row, Documents to Sign, your profile card, My Schedule and My Documents.
+title: "Workday: Your Own Record"
+summary: Sign your documents, keep your details right, and know what you change yourself and what HR changes.
+part: Stay on Top of Your Day
 ---
 
-Keisha is on day two in the accounting office. Two hiring forms are waiting for her signature, her emergency contact is blank, and her last name is misspelled on her record. All three are fixed from one page: Workday.
+Workday is the one page in Nexus that is only about you: your time, your requests, your documents and your HR record. Keeping it right is your job, and most of your first week happens here. This lesson shows what is on it, what you change yourself and what goes through HR.
 
 ## Workday Is About You
 
@@ -12,8 +13,8 @@ Open **Workday** from the left menu. It holds your own time and your own HR reco
 | Tab | What it is for |
 |---|---|
 | **Overview** | Your clock, your requests, your profile, your schedule and your documents. |
-| **Time Sheet** | Your hours for the pay period, and signing them (Your Time Sheet). |
-| **Time Off** | Requesting time off and following your requests (Schedules and Time Off). |
+| **Time Sheet** | Your hours for the pay period, and signing them (Check and Sign Your Time Sheet). |
+| **Time Off** | Requesting time off and following your requests (Your Schedule and Time Off). |
 | **Performance** | My Numbers, My Goals, My Reviews and My 1:1s. |
 
 If your job is salaried and exempt from time tracking, Workday shows no Time Clock and usually no Time Sheet tab. If that seems wrong for your job, raise a ticket.
@@ -26,7 +27,7 @@ If your job is salaried and exempt from time tracking, Workday shows no Time Clo
 
 **Documents to Sign** sits at the very top whenever a Nexus Sign document waits for you: an offer letter, hiring packet forms, a policy acknowledgment, an HR letter. Click **Review & Sign**, read it and sign it there. In every HR document **you sign first**; the company never signs before you. Time Sheets are the exception: you sign those on the Time Sheet tab.
 
-**The action row** comes next, then **the Time Clock** if you are hourly, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punching In, Breaks and Punching Out covers it.
+**The action row** comes next, then **the Time Clock** if you are hourly, with only the buttons that make sense right now and your hours with a **Today / This Week / Pay Period** switch. Punch In, Break, Punch Out covers it.
 
 **The action row** above the clock opens the Workday panels:
 
@@ -38,13 +39,13 @@ If your job is salaried and exempt from time tracking, Workday shows no Time Clo
 | **Purchase Request** | Asking the company to buy something it does not have. |
 | **Fill a Form** | Only when there is a form you may fill. |
 
-These panels slide in from the right. A click outside does not close them; it nudges the panel and lights up its close button, so a half-written request is never lost. Close with **Close**, **Cancel** or Escape. Ask HR, Reimbursements and Purchases covers all three.
+These panels slide in from the right. A click outside does not close them; it nudges the panel and lights up its close button, so a half-written request is never lost. Close with **Close**, **Cancel** or Escape. Ask for It in Nexus covers all three.
 
 **Your profile card** shows who you report to, your start date and **Contact & Emergency**.
 
 **My Equipment** lists what is assigned or checked out to you.
 
-**My Schedule** sums up your week (shifts, paid hours, your time off this year, your next shift), then your days. Schedules and Time Off covers it.
+**My Schedule** sums up your week (shifts, paid hours, your time off this year, your next shift), then your days. Your Schedule and Time Off covers it.
 
 **My Documents** holds your signed copies, the files HR filed for you and your **paystubs**, in folders. There is no separate paystubs screen.
 
@@ -64,16 +65,20 @@ Those four affect payroll or your HR record, so open **Ask HR**, **New Request**
 
 **Performance** shows My Numbers (plain rows Nexus works out from what it already records, such as on-time arrival; time off, sick days, pay and HR requests are never used), My Goals, My Reviews, My 1:1s, the **Kudos** coworkers gave you, and how long you have been with the company. Only you, the people you report to and HR see it. Nothing to do here in your first week.
 
-## At Greens
-
-Keisha clicks **Review & Sign** on both hiring forms; the signed copies appear in **My Documents**. Under Contact & Emergency she clicks **Edit**, adds her sister and clicks **Save**. Her name she cannot edit, so she sends **Ask HR**, **Profile Change**: "My last name is spelled with two Ns."
-
 ## Common Mistakes
 
 - **Looking for a Time Sheet in Documents to Sign.** It is signed on the Time Sheet tab.
 - **Leaving the emergency contact blank.**
 - **Asking a manager to change your bank details.** That is Ask HR, Profile Change.
 - **Clicking outside a panel to close it.** Use Close, Cancel or Escape.
+
+## Try It Now
+
+Open your own Workday and do these three.
+
+- [ ] Find **Documents to Sign**, the action row and your profile card.
+- [ ] Check **Contact & Emergency** and fix anything that is wrong.
+- [ ] Open **My Documents** and see what is already there.
 
 ## Key Points
 

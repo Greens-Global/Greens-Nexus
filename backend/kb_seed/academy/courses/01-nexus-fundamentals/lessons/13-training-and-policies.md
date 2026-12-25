@@ -1,10 +1,11 @@
 ---
-title: Training and Policies
-summary: Use My Learning, work through a course, know checkpoints from quiz tries, earn your certificate, and Read and Sign a policy.
+title: Your Training and Policies
+summary: Finish assigned courses by their due dates, pass the quiz and sign the policies waiting on you.
+part: Get What You Need
 teaches: Knowledge Base, Training
 ---
 
-Chris joins the payroll team and gets a bell in his first week: courses for his role are assigned, each with a due date, and a policy is waiting for his signature. He is already partway through, because this course is one of them. Here is how the rest works.
+Your training is assigned to you by role, with a due date on every course, and your manager can see what is done and what is overdue. This lesson is where your training lives, how a course and its quiz work, and how to read and sign a policy.
 
 ## Where Training Lives
 
@@ -57,16 +58,20 @@ Some Library pages are policies you must read and sign. Open one from **Needs yo
 
 **Training** holds the courses assigned to your role: some for everyone at Greens, like this one, and some for your job and department. Every course issues a certificate when you pass it, and a passed quiz is never taken again. You can reread any lesson whenever you want a refresher.
 
-## At Greens
-
-Chris finishes three lessons on day one and misses a checkpoint question on the bell, so he rereads that part of Your Dashboard and the Bell. At the end of the week he scores 76% on the quiz, reads the lessons listed under **Reread these before you try again**, and passes the next day. He signs the waiting policy under **Read, Then Sign Below** after reading it to the end.
-
 ## Common Mistakes
 
 - **Clicking Mark Lesson Complete without reading.** The quiz will find out.
 - **Skipping checkpoints.** They are free practice.
 - **Retrying right away after a miss.** Reread first.
 - **Signing a policy you did not read.**
+
+## Try It Now
+
+You are already in a course. Do these three when you finish this lesson.
+
+- [ ] Open **Help Center**, **Knowledge Base & Training**, **My Learning**.
+- [ ] Note the due date of every course assigned to you.
+- [ ] If **Needs your signature** lists a policy, read it to the end and sign it.
 
 ## Key Points
 

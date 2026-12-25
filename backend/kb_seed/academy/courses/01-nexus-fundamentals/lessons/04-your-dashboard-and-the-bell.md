@@ -1,9 +1,10 @@
 ---
-title: Your Dashboard and the Bell
-summary: Read your Dashboard Home, keep My Work in view, and use the bell and the yellow priority bar so nothing that needs you slips by.
+title: What Needs You Today
+summary: Read the yellow bar, the bell and My Work in under a minute, and act on them before anything else.
+part: Stay on Top of Your Day
 ---
 
-Monday morning in the marketing office. Marco opens Nexus and sees a yellow bar across the top, a 1 beside To Sign, and a red number on the bell. Each one is asking him for something different. This lesson is how to read them in under a minute.
+Nexus tells you what needs you. A yellow bar across the top, a red number on the bell and the counts on your Dashboard each ask for something different. Read them at the start of every day and you will not miss a signature, a schedule or a reply. This lesson is how to read them in under a minute.
 
 ## Home
 
@@ -58,16 +59,20 @@ When a notice is holding something up, such as a Time Sheet to sign or a punch f
 
 The yellow bar is the one thing in Nexus you never ignore.
 
-## At Greens
-
-Marco taps the yellow bar, clicks **Open** and signs his Time Sheet; the bar goes and To Sign drops to 0. In the bell he reads three updates on his laptop ticket and clicks **Clear All**. One bell is an announcement about the new holiday schedule that asks him to confirm he read it; it is also in his **My Work**. He reads it and clicks **Acknowledge**.
-
 ## Common Mistakes
 
 - **Leaving an announcement unacknowledged.** It stays in My Work until you click **Acknowledge**.
 - **Ignoring the yellow bar.** It is always holding up pay, a request or a teammate.
 - **Using Clear All as a to-do list.** Clearing hides a notice; it does not do the work.
 - **Panicking after Clear All.** Everything is under Closed for 30 days.
+
+## Try It Now
+
+Open your own Dashboard and do these three.
+
+- [ ] Click the **To Sign** count and see what is waiting for your signature.
+- [ ] Open the **bell** and click one notice to see where it takes you.
+- [ ] Click **Customize**, then **Edit Layout**, and save a view with **My Work** on it.
 
 ## Key Points
 

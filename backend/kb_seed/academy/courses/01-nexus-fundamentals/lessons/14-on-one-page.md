@@ -1,6 +1,7 @@
 ---
-title: On One Page
-summary: The Nexus habits from this course as one checklist to keep beside you for your first weeks.
+title: Your First 30 Days on One Page
+summary: The habits from this course as one checklist to keep beside you for your first weeks.
+part: Get What You Need
 ---
 
 Print this page or keep it open on your phone for your first weeks. Every line is taught in full earlier in this course.

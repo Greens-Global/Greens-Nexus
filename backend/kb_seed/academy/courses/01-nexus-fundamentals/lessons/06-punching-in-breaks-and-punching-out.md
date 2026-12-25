@@ -1,10 +1,11 @@
 ---
-title: Punching In, Breaks and Punching Out
-summary: If you are hourly, use the Time Clock every shift - the buttons, the start, break and end of day messages, location at the punch, early clock-in, breaks, a forgotten punch out, a punch with no signal, and the meal and rest break statement.
+title: Punch In, Break, Punch Out
+summary: Run every shift on the Time Clock so your hours are right the first time.
+part: Get Paid Correctly
 teaches: Time Clock
 ---
 
-Sam is hourly on a construction crew. He reaches the job at 7:45 AM; his shift starts at 8:00 AM. At 4:45 PM he will punch out from the back of the site with no signal. Salaried with no Time Clock? Skim this lesson.
+If you are hourly, your punches are your pay record. Punch in, start and end every break, and punch out yourself, every shift, and your Time Sheet is right the first time. This lesson covers the buttons and what to do when a punch goes wrong. Salaried with no Time Clock? Skim this lesson.
 
 ## The Buttons
 
@@ -69,15 +70,19 @@ The punch goes in at the time you pressed the button, not when it finally gets t
 
 Every Time Sheet you sign says its hours are accurate and correct. If you work in California, signing also confirms "I was provided every meal and rest break California law requires" and that you had no work-related injury or illness this pay period that you have not already reported to your supervisor. Hourly staff on the California rule who missed a break click **Report a Missed Break** instead of signing, pick the days and Meal or Rest, and send it back; the manager adds the premium pay and it comes back to sign. Anyone else for whom it is not true tells their manager, or declines in Nexus Sign with a reason. Never sign a statement that is not true.
 
-## At Greens
-
-Sam taps **Not Yet** at 7:45 AM and punches in at 8:00 AM with "Framing on the north building, delivery at 10." At 4:45 PM at the back of the site, **Your Punch Did Not Record** appears. He taps **OK, Keep Trying** and walks to his truck; the punch lands at 4:45 PM by itself.
-
 ## Common Mistakes
 
 - **Punching again to fix a punch.** Fix it on the Time Sheet.
 - **Clocking in early without being asked.** Choose Not Yet.
 - **Forgetting End Break.** Watch for Still on Break? in the bell.
+
+## Try It Now
+
+If you are hourly, do these before your next shift ends.
+
+- [ ] Find the **Time Clock** on your Workday Overview, and the small clock at the foot of the left menu.
+- [ ] At your next shift, punch in yourself and write your Beginning of Day message.
+- [ ] On your phone, allow Nexus to use your location when it asks at your first punch.
 
 ## Key Points
 

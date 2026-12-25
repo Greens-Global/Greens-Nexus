@@ -1,10 +1,11 @@
 ---
-title: Ask HR, Reimbursements and Purchases
-summary: Use the three Workday panels - Ask HR for confidential HR requests, Reimbursements to be paid back with receipts, and Purchase Request to ask the company to buy something.
+title: Ask for It in Nexus
+summary: Send HR questions, reimbursements and purchase requests where they are tracked and answered, not lost in a text.
+part: Get What You Need
 teaches: Workday, Reimbursements
 ---
 
-Rosa is on the marketing team, setting up a booth at a community event on Saturday, and runs out of poster board. Her manager says buy it down the road and get paid back. The same week she needs a second monitor for design work, and she has a question about her benefits. Three different needs, three different panels on the same Workday row.
+When you need something from the company, ask in Nexus. An HR question, money back for something you bought and something the company should buy each have their own panel in Workday, and each shows who has your request and what happened to it. This lesson is which panel to use and how to send a request that gets answered the first time.
 
 ## Which Panel?
 
@@ -18,7 +19,7 @@ On the **Workday** Overview, the action row above the Time Clock holds **Ask HR*
 | An employment verification letter | **Ask HR**, Request a Letter |
 | You paid for something the company should have | **Reimbursements** |
 | Your team needs something the company does not have | **Purchase Request** |
-| Something is broken | A ticket (Getting Help: Tickets and Forms) |
+| Something is broken | A ticket (When Something Breaks) |
 | A tool the company already owns | Item Management, Borrow (People, Equipment and Notes) |
 
 ## Ask HR
@@ -60,10 +61,6 @@ A purchase request asks the company to buy something it does not have yet: a lab
 
 It moves through **Pending Approval**, **Approved**, **Ordered** and **Fulfilled**, or **Rejected** with the reason. History on the request lists every step.
 
-## At Greens
-
-Rosa pays $38.40, photographs the receipt and files **Supplies** with the purpose "Ran out of poster board at the Saturday event booth; manager approved by phone." On Monday it is **Sent Back**: the photo is blurry. She takes a clear one and clicks **Fix and Resubmit**. Item Management has no spare monitor to borrow, so she files a Purchase Request with the quantity, a link and the reason. Her benefits question goes to **Ask HR**, **Question for HR**.
-
 ## Common Mistakes
 
 - **Texting HR questions to your manager.** Ask HR is confidential and tracked.
@@ -71,6 +68,14 @@ Rosa pays $38.40, photographs the receipt and files **Supplies** with the purpos
 - **Waiting weeks to file.**
 - **Requesting a purchase the company already owns.**
 - **Using a panel for something broken.** That is a ticket.
+
+## Try It Now
+
+Open your own Workday and do these three.
+
+- [ ] Find **Ask HR**, **Reimbursements** and **Purchase Request** on the action row.
+- [ ] Open **Ask HR**, click **New Request** and read the kinds of request. Close it without sending.
+- [ ] Keep your next work receipt. You will need a photo of it for a reimbursement.
 
 ## Key Points
 

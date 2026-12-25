@@ -1,10 +1,11 @@
 ---
 title: People, Equipment and Notes
-summary: Find and reach anyone with the Directory and Teams, borrow and return equipment in Item Management with the right photos, and keep private notes.
+summary: Reach anyone in the company, and borrow and return equipment with the photos that protect you.
+part: Get What You Need
 teaches: Team, Item Management, Notes
 ---
 
-Devon, a project coordinator on the construction team, needs a laser level for a site visit on Saturday, has to ask someone in accounting about a vendor invoice, and wants to jot down a broken trailer door latch before he forgets. Three tools: the Directory, Item Management and Notes. One of them is the wrong place for the hinge.
+Three everyday tools: the Directory to reach anyone in the company, Item Management to borrow and return equipment, and Notes for what you want to remember. The rule that protects you is photos: a photo at handover and at return shows the condition an item was in while it was with you.
 
 ## The Directory
 
@@ -61,16 +62,20 @@ Notes save as you type. **Pin** keeps one at the top, **Share** gives a coworker
 > [!TIP]
 > A note is not a report. A broken latch written in a note is a note nobody else will read. Anything another person must act on is a ticket or a form.
 
-## At Greens
-
-Devon borrows the laser level, clicks **Take It** with a photo, and on Monday returns it with **Start Return**, **Good**, **Confirm Return**. He jots the broken latch in his Today note, then realizes nobody will see it there and raises a ticket with a photo. For the invoice he searches the accounts payable specialist's name in the Directory and clicks **Chat**, which opens Teams.
-
 ## Common Mistakes
 
 - **Skipping the handover photo.** It is your protection.
 - **Returning an item by hand without Start Return.**
 - **Looking for a chat inside Nexus.** Use Teams.
 - **Reporting a problem in a note.**
+
+## Try It Now
+
+Three things to do now.
+
+- [ ] Open **Team**, **Directory** and find your manager.
+- [ ] Open **Item Management** and see what is assigned to you.
+- [ ] Write one note in **Notes** about something you learned this week.
 
 ## Key Points
 

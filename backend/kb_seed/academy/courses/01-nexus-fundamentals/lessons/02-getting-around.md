@@ -1,9 +1,10 @@
 ---
-title: Getting Around
-summary: Find your way with the left menu, the header, search, Quick Actions, the Help panel, the tours and your profile menu.
+title: Find Anything in Two Seconds
+summary: Use search, Quick Actions and the Help panel so you never hunt through menus for a person, a screen or an answer.
+part: Start Here
 ---
 
-Luis is on day three in the HR office. His manager asks for the phone number of the superintendent on a construction job, and Luis has never opened the Directory. He has it in five seconds without touching a menu. Here is how.
+You do not need to learn where everything lives in Nexus. You need three things: Search, Quick Actions and the Help panel. With them you reach any person, screen or answer in a few seconds, on your first day.
 
 ## The Three Parts of the Screen
 
@@ -23,7 +24,7 @@ Luis is on day three in the HR office. His manager asks for the phone number of 
 |---|---|
 | **Search Nexus** | Finds tasks, people, items, requests and pages. Ctrl+K (Cmd+K on a Mac) or / jumps to it. |
 | **The green bolt** | Quick Actions. Starts something new from anywhere: New Task, New Ticket, New Note, New Board, a request and more. |
-| **The bell** | Your notifications (Your Dashboard and the Bell). |
+| **The bell** | Your notifications (What Needs You Today). |
 | **?** | The Help panel: Search for Help, What's New, Help with This Page and Take the Tour. |
 | **Your photo or initials** | Your profile menu: Profile, What's New, Legal and **Sign Out**. |
 
@@ -53,16 +54,20 @@ Your photo or initials at the top right opens your profile menu:
 - **Legal** holds the Privacy Policy and the Terms & Conditions.
 - **Sign Out** ends your session. On a shared computer, sign out at the end of every shift; it also clears the copy of your Nexus data saved on that machine.
 
-## At Greens
-
-Luis presses Ctrl+K, types the superintendent's first name and has the contact card on screen in five seconds. Later he opens a screen he has never used, clicks **?**, then **Take the Tour**, and Nexus walks him through it part by part.
-
 ## Common Mistakes
 
 - **Hunting through menus.** Ctrl+K is faster.
 - **Asking a coworker how a screen works.** **Take the Tour** and **Help with This Page** are one click away.
-- **Thinking a missing menu item is an error.** It is a grant you do not have (Welcome to Nexus).
+- **Thinking a missing menu item is an error.** It is a grant you do not have (Your First Day in Nexus).
 - **Staying signed in on a shared computer.** The next person could act as you.
+
+## Try It Now
+
+Three things to do now. Each takes a few seconds, and you will use all three every day.
+
+- [ ] Press **Ctrl+K**, type a coworker's first name and open their contact card.
+- [ ] Click the green **bolt** and read what **Request** holds for you.
+- [ ] Open **?** on any screen and click **Take the Tour**.
 
 ## Key Points
 
