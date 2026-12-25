@@ -48,6 +48,8 @@ describe('the journal entry editor', () => {
     type(cell('Memo, line 1'), 'December rent');
     await waitFor(() => expect(screen.getByRole('button', { name: /Review & Post/ }).disabled).toBe(false));
     expect(screen.getByText(/Moves money between entities: Intacct adds the lines that balance 15000 and 30000/)).toBeTruthy();
+    // It comes and goes as the amounts balance, so it stands on the Entries line: a row of its own moved the lines under a click.
+    expect(screen.getByLabelText('Source Entity').closest('.ee-bar')).toBeTruthy();
   });
   it('keeps what is typed, says when it is out, and offers the balancing line', async () => {
     await show();

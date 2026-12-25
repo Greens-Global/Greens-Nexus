@@ -332,19 +332,6 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         ))}
       </div>
 
-      {editable && from.choices.length > 0 && (
-        <div className="ee-from">
-          <label><span>Source Entity</span>
-            <select value={from.source} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, source: v } })); }}>
-              {!from.source && <option value="">Pick one</option>}
-              {from.source && !from.choices.includes(from.source) && <option value={from.source}>{from.source}, not on the entry</option>}
-              {from.choices.map((c) => <option key={c} value={c}>{c} {nameOf('location', c)}</option>)}
-            </select>
-          </label>
-          <span>This entry crosses {from.choices.length} entities. The others owe this one, or are owed by it, as in Intacct.</span>
-        </div>
-      )}
-
       {on.length > 0 ? (
         <div className="ee-bar is-on" role="toolbar" aria-label="Picked lines">
           <strong>{on.length} {on.length === 1 ? 'line' : 'lines'} selected</strong>
@@ -364,6 +351,17 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
           <strong>Entries</strong>
           {adds && <button type="button" className="secondary-btn ee-btn" onClick={() => addLine()}><Plus size={14} aria-hidden="true" /> Add Line</button>}
           {editable && pickable.length > 0 && <button type="button" className="ee-quiet" onClick={() => setPicked(new Set(pickable))}>Select All</button>}
+          {/* On this line, never a row of its own: it comes and goes as the amounts balance, and a row pushed the lines under a click (12/24/2026). */}
+          {editable && from.choices.length > 0 && (
+            <label className="ee-from" title={`This entry crosses ${from.choices.length} entities. The others owe this one, or are owed by it, as in Intacct.`}>
+              <span>Source Entity</span>
+              <select value={from.source} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, source: v } })); }}>
+                {!from.source && <option value="">Pick one</option>}
+                {from.source && !from.choices.includes(from.source) && <option value={from.source}>{from.source}, not on the entry</option>}
+                {from.choices.map((c) => <option key={c} value={c}>{c} {nameOf('location', c)}</option>)}
+              </select>
+            </label>
+          )}
           <i />
           {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
           {editable && amountsStay && <span>{amountsStay}</span>}
