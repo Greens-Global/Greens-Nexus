@@ -1,6 +1,7 @@
 ---
 title: Vehicle and Boat Liens
 summary: Know why a titled vehicle or boat never goes to the unit auction, what happens from the 61st day, and what you never do yourself.
+part: Rules of the Lot
 ---
 
 A coworker at Escondido says, "That car in row B is two months behind. Let's add it to next week's auction and save time." It would be a serious mistake, because a titled vehicle or boat has its own legal path. You never run that path yourself, but you need to know its shape, collect the right facts at move-in, and stop anyone who skips a step.
@@ -93,6 +94,14 @@ Towing from private property and enforcing a lien both have legal rules, so each
 - Never take a lien step against someone who is or may be in the military. Self-Storage Fundamentals covers those protections.
 
 At Fairfield, a tenant 50 days behind calls: "Just keep the boat, I'm done." That is not a signed release. You thank him, write down his words and the time, and pass them to your manager. At Murrieta, a lender's representative asks about a motorhome. You take a name and number and pass it on without confirming anything.
+
+## Try It Now
+
+Know the difference before it matters.
+
+- [ ] Say why a titled vehicle or boat never goes in the unit auction.
+- [ ] For an account that went past due today, find its 61st day on a calendar.
+- [ ] List what you hand your manager that day: the lease, the vehicle facts and fresh photos.
 
 ## Key Points
 

@@ -1,6 +1,7 @@
 ---
 title: On One Page
 summary: The whole course as a job aid for the counter and the phone - the sales call, the price, the move-in, the hard conversations, and the lines you never cross.
+part: Reputation and Practice
 ---
 
 Print this or keep it open beside Cubby. Every line points back to the lesson that teaches it.

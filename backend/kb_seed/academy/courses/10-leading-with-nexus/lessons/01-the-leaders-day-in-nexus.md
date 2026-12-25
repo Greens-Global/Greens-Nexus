@@ -2,6 +2,8 @@
 title: The Leader's Day in Nexus
 summary: What changes in Nexus when you lead people, the Team widgets that make your Dashboard a control room, the two things to check every morning, and the one rule for everything you decide.
 teaches: Dashboard, Approvals
+part: Decisions and Time
+docs: dashboard
 ---
 
 7:55 AM on a Monday at Temecula. Dana has five minutes before the gate opens. Three Time Sheets wait for her review, one teammate has not clocked in for an 8:00 AM shift, and a time off request has sat since Friday. A leader who knows where to look clears all of it before the first tenant arrives.
@@ -48,6 +50,14 @@ Dana opens the yellow bar: three Time Sheets to review, since the period ended S
 - **Keeping the employee's Home layout** and never adding the Team widgets.
 - **Deciding in the hallway** and forgetting to record it. The person never hears, and payroll waits.
 - **Reading the bell as noise.** Every notice a leader gets is a decision or a fact about the team.
+
+## Try It Now
+
+Set up your own Dashboard.
+
+- [ ] Add the Team widgets and make the Dashboard your default.
+- [ ] Tomorrow morning, check who is here and what is waiting on you.
+- [ ] List the manager screens you can open.
 
 ## Key Points
 

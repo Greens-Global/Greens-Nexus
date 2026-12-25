@@ -1,6 +1,7 @@
 ---
 title: Cubby on One Page
 summary: The job aid for the counter - where things are in Cubby, the checks before each action, the ledger rules and the words to say, on one page.
+part: Every Day in Cubby
 ---
 
 Keep this page open on the counter computer for your first weeks. Every line points to the How-To page or lesson that teaches it.

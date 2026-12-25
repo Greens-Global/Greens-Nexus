@@ -3,6 +3,7 @@ title: IT Fundamentals on One Page
 summary: The method, the checks and the first ten minutes, on one page.
 teaches: Tickets
 docs: tickets
+part: Devices and Security
 ---
 
 Keep this page where you can see it from your desk.

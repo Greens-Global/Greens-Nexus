@@ -2,6 +2,8 @@
 title: Vendors, Customers and Their Records
 summary: The Records menu - vendors and customers as Intacct holds them, the four tabs of a vendor record, how a change to a record is requested and approved and waits as Approved - Awaiting Intacct, why a commercial lease tenant is an Intacct customer, and the chart of accounts and journals pages.
 teaches: Accounting
+part: Records, Cubby Money and the Close
+docs: accounting
 ---
 
 A gate vendor calls Temecula: they moved, and their checks are going to the old address. The manager opens the vendor in Nexus, sees the old address on the Details tab, and changes it. The vendor's record in Intacct does not change. Not yet. This lesson is what happens instead, and why.
@@ -62,6 +64,14 @@ Back to the moved vendor. The manager's edit reads Pending Approval; that aftern
 - **Paying attention only to Approved.** Awaiting Intacct means checks still use the old values until it clears.
 - **Letting a new vendor work before Accounting sets it up.**
 - **Treating a property's Asset Management vendor list as the paying record.**
+
+## Try It Now
+
+Open one vendor record.
+
+- [ ] Visit Details, Ledger Lines, Change History and Compliance.
+- [ ] Find an edit that is still waiting on approval, if there is one.
+- [ ] Say who sets up a new vendor, and what comes first.
 
 ## Key Points
 

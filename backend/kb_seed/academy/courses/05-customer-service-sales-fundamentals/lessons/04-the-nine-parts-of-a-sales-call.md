@@ -1,6 +1,7 @@
 ---
 title: The Nine Parts of a Sales Call
 summary: The nine parts of a storage sales call, from the greeting to the follow-up, with sample words you can adapt, the four discovery questions, quoting the whole price, the closes that work, and what to capture before you hang up.
+part: The Sales Call
 ---
 
 A caller at Escondido opens with "How much is a 10x10?" Ten minutes later she has reserved a climate-controlled 10x20 for the day before her closing, and you have a set time to call her son. Nothing about that call was luck. It followed nine parts, in order. Learn the structure by heart and make the words your own: a script you read sounds like a script; a structure you know lets you listen.
@@ -91,6 +92,14 @@ Put it in Cubby as a lead or a reservation, close with the property name and tha
 ## At Greens
 
 **Escondido.** Daniel gives the 10x10 range, then asks what Karen is storing: a three-bedroom house with a piano, for about six months. "A piano won't fit in a 10x10. I'd put you in a 10x20, and climate control will protect the piano." He quotes everything, offers to reserve it for the 27th, hears "I need to talk to my son," emails the quote, and sets a call for Thursday at 6:00 PM when they are together. On Thursday at 6:00 PM, he calls.
+
+## Try It Now
+
+Keep a card by the phone.
+
+- [ ] Write the nine parts of a call on it.
+- [ ] On your next call, ask what they are storing instead of what size they need.
+- [ ] After the call, tick the parts you covered.
 
 ## Key Points
 

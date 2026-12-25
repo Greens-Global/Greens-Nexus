@@ -30,6 +30,7 @@
     },
     {
       "checkpoint": "Checkpoint: Helping People",
+      "part": "Help People",
       "questions": [
         {
           "type": "single",

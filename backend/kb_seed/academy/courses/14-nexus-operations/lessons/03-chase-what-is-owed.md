@@ -3,6 +3,7 @@ title: Chase What Is Owed
 summary: Use the past-due list well: call early, stay kind, act in Cubby and follow the timeline exactly.
 teaches: Operations
 docs: operations
+part: Read the Site
 ---
 
 Most people who are late on rent are not refusing to pay. A card expired, or they forgot. A call in the first days solves it for both of you. Weeks later it is a legal process. This lesson is how to use Nexus to call the right people early.

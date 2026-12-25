@@ -1,6 +1,7 @@
 ---
 title: Online Renters and Digital Leads
 summary: Why minutes matter for web leads, the first call and the follow-up schedule, texts and emails a customer will read, chat, what you still owe a customer who rented online, and the consent rules for texting.
+part: From Lead to Move-In
 ---
 
 At 10:02 AM a web reservation for a 5x10 lands at Valley Center. At 10:05 AM you call. She is storing a one-bedroom apartment, which will not fit in a 5x10. You move her to a 10x10 and confirm Saturday. Call at 2:00 PM instead and she has rented somewhere else, or she arrives Saturday with a truck full of things that will not fit. A web lead is a person at a screen with three storage sites open. Whoever reaches them first, helpfully, usually wins.
@@ -74,6 +75,14 @@ Some customers rent without ever speaking to you, and they skip the orientation 
 **Temecula.** Four minutes after a reservation, you call: no answer. Voicemail with your name, the site and a callback time; a text and an email; a second call at 2:00 PM reaches him. You confirm his arrival time.
 
 **Escondido.** An abandoned checkout shows a climate-controlled 10x10. You call that afternoon. Her card was declined and she gave up. You finish the rental with her on the phone.
+
+## Try It Now
+
+Work today's leads.
+
+- [ ] Check how fast the last online lead was called. The goal is 5 minutes during open hours.
+- [ ] Call today's abandoned and failed checkouts.
+- [ ] Write the voicemail you leave when you miss a lead.
 
 ## Key Points
 

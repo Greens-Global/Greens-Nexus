@@ -1,6 +1,7 @@
 ---
 title: Difficult Situations
 summary: Calming an angry customer, a break-in report, damage without admitting fault, lockouts, someone asking into another person's unit, a family after a death, domestic disputes, and someone living in a unit.
+part: Tenants You Already Have
 ---
 
 A woman at the Valley Center counter says her ex-husband rents a unit with "half my furniture" in it, and she wants the lock cut. She is upset, and she may even be right about the furniture. The answer is still no, and how you say it decides whether she leaves calmer or louder. This lesson gives you the words for the hard moments; the rules behind them are in Self-Storage Fundamentals, Lines You Never Cross and Safety and Emergencies.
@@ -81,6 +82,14 @@ Document dates, times, gate activity and footage, and tell your manager the same
 ## At Greens
 
 **Murrieta.** Three nights running, the same car and a light in a unit at 6:00 AM. You do not go to the unit. You note the times, pull the gate activity and call your manager.
+
+## Try It Now
+
+Practice with a coworker.
+
+- [ ] Run the steps: calm voice, play it back, sorry for the experience, a limit, a time.
+- [ ] Find where an incident report is filed at your site.
+- [ ] Say when you call 911.
 
 ## Key Points
 

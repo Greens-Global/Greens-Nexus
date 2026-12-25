@@ -2,6 +2,8 @@
 title: Why the Numbers Matter
 summary: What accounting is for at a storage company, who reads the numbers, the three questions every set of books answers, and how any figure in Nexus Accounting opens to the lines and the entry behind it.
 teaches: Accounting
+part: The Books
+docs: accounting
 ---
 
 ## On the 5th of the Month
@@ -78,6 +80,14 @@ Priya runs Temecula. Her November repairs line is $1,340 over October. She click
 - **Treating the books as Accounting's problem.** Every number started at a site.
 - **Confusing profit and cash.** A site can be profitable and short of cash in the same month.
 - **Arguing with a figure instead of clicking it.** The lines either explain it or show the mistake.
+
+## Try It Now
+
+Ask your manager to sit with you for five minutes.
+
+- [ ] Open your property's income statement in Nexus.
+- [ ] Open one figure and read the lines behind it.
+- [ ] Name the three statements and the question each one answers.
 
 ## Key Points
 

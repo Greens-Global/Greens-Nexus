@@ -30,6 +30,7 @@
     },
     {
       "checkpoint": "Checkpoint: Reading the Site",
+      "part": "Read the Site",
       "questions": [
         {
           "type": "single",

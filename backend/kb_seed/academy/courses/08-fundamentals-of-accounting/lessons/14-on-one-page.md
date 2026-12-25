@@ -1,6 +1,7 @@
 ---
 title: "On One Page: Fundamentals of Accounting"
 summary: The whole course as a job aid - where things land in the books, what the site owes Accounting, the numbers to know for your site, and where to look in Nexus.
+part: The Close and Your Part
 ---
 
 ## Keep This Page Open

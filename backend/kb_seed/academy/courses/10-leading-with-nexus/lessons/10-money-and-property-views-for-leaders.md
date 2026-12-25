@@ -2,6 +2,8 @@
 title: Money and Property Views for Leaders
 summary: What a site leader reads about money and property in Nexus and what stays out of reach - Accounting for your entity, your property in Asset Management, a construction job's money by permission, purchase requests and reimbursements as approvals, and the courses that go deeper.
 teaches: Accounting, Asset Management
+part: Money, Access and Your Record
+docs: accounting, asset-management, construction
 ---
 
 Temecula's Income Statement shows repairs up and the margin down two points. Dana can drill from that figure to three gate emergencies, to the gate operator's eleven-year-old warranty record, to a case for replacing it. Every step is a screen she already has.
@@ -71,6 +73,14 @@ Dana drills from repairs to three gate emergency invoices, opens the property in
 - **Leaving the property's records to someone else.** The property is yours to keep.
 - **Approving a purchase** the company already owns.
 - **A variance comment with no reason.**
+
+## Try It Now
+
+Open your own numbers.
+
+- [ ] Open your entity's income statement and open one figure.
+- [ ] Open Asset Management and read Needs Attention for your property.
+- [ ] Pick one Data Gap and fix it from the paper record.
 
 ## Key Points
 

@@ -1,6 +1,7 @@
 ---
 title: How a Ledger Works
 summary: The tenant ledger in plain words - charges, payments, waives, credits, prepaid, deposits, refunds, write-offs and transfers - and what each does to what the tenant owes.
+part: Read the Ledger
 ---
 
 A Valley Center tenant leans on the counter: "I paid on Tuesday, so why does it say I owe $38?" You open the lease, scroll to the **Ledger** section, and in a minute you can show her exactly which charge is still open. This lesson teaches you to read that ledger; the next one teaches the dates on it.
@@ -67,6 +68,14 @@ A **write-off** clears a balance Greens will not collect, recorded as bad debt. 
 2. **Running a pending payment again.** It can double-charge.
 3. **Giving a credit when a waive was meant.** A credit does not lower today's balance.
 4. **Waiving without a real reason.** "Customer asked" is not a reason.
+
+## Try It Now
+
+Open one tenant's ledger in Cubby.
+
+- [ ] Find a charge and a payment.
+- [ ] Say whether each line pushed the balance up or brought it down.
+- [ ] Tell a teammate the difference between a waive and a credit.
 
 ## Key Points
 

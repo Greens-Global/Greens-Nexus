@@ -1,6 +1,7 @@
 ---
 title: The Product: Units and Sizes
 summary: Size a customer from their largest item, pick the right type of unit, and know when the answer is a parking space or a mailbox.
+part: Know the Product
 ---
 
 A caller at Valley Center is moving out of a two-bedroom apartment and asks the question you will hear more than any other: "What size do I need?" You answer it from their largest items, then you pick the right type of unit. Sometimes the right answer is not a unit at all, but a parking space or a mailbox.
@@ -85,6 +86,14 @@ A mailbox is a lease in Cubby like a unit, but its charges are its own:
 - Its own collection call tasks.
 
 The amounts are on Greens Fees and Charges. The Postal Service sets rules for any business that receives mail for customers, including an application form and identification, so ask your manager for Greens' mailbox move-in steps.
+
+## Try It Now
+
+Do these in a vacant unit.
+
+- [ ] Stand in an empty 10x10 and say what fits in it.
+- [ ] Work out the square feet of three unit sizes at your site.
+- [ ] Size one practice request from its largest item.
 
 ## Key Points
 

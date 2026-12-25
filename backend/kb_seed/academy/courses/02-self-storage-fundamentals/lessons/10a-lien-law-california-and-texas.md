@@ -1,6 +1,7 @@
 ---
 title: Lien Law: California and Texas
 summary: Recognize the notices, dates and minimum days behind a California lien sale, know what a Declaration in Opposition does, and see how Texas differs.
+part: When Rent Is Not Paid
 ---
 
 A week after a Notice of Lien Sale went out at Temecula, a certified envelope arrives holding a signed form titled Declaration in Opposition. Does the sale go ahead? It does not, and knowing why is the point of this lesson: the law behind each rung of the ladder, so you recognize the documents and dates that matter.
@@ -96,6 +97,14 @@ The rest of the Texas rules, with their sections:
 - **Advertising (59.044).** Once in each of two consecutive weeks in a county newspaper, or posting at the facility and five other places.
 - **Sale (59.045).** Public, at or near the facility or on a public website.
 - **Vehicles and boats.** Notice goes to the owner and every lienholder (59.0445). Towing is allowed only if the agreement authorizes it (59.052).
+
+## Try It Now
+
+Check what you know against the lesson.
+
+- [ ] List your state's notices in order without looking, then check the lesson.
+- [ ] Open one past due account and see whether an alternate contact is on file.
+- [ ] Ask your manager where a Declaration in Opposition goes the day it arrives.
 
 ## Key Points
 

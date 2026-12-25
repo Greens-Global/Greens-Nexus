@@ -1,6 +1,8 @@
 ---
 title: Numbers That Matter
 summary: Read the numbers a site is run by, work out the simple ones, know the habit behind each, and correct ten customer myths.
+part: Run the Site
+docs: operations
 ---
 
 Your manager says Temecula's conversion dropped this month and delinquency is up. You do not run the reports; Cubby Fundamentals teaches those. But you should know what each number means and which of your habits moves it. This lesson connects the numbers to the work.
@@ -62,6 +64,14 @@ Correct each of these kindly and accurately.
 | "Family can get into a relative's unit after a death." | Only with a death certificate and proof of authority |
 | "Service doesn't matter; it's just real estate." | Most renters are in a life change; service drives reviews and stays |
 | "Bigger is better to sell." | Over-selling leads to quick move-outs |
+
+## Try It Now
+
+Read your own site's numbers.
+
+- [ ] Open **Operations** in Nexus and find your site's occupancy.
+- [ ] Pick one number that fell and name the habit behind it.
+- [ ] Ask your manager which number matters most at your site this month.
 
 ## Key Points
 

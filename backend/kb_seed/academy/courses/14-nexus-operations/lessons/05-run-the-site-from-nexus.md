@@ -3,6 +3,7 @@ title: Run the Site From Nexus
 summary: Bring tasks, tickets, shifts and forms together into one routine that keeps a site clean, safe and staffed.
 teaches: Operations, Tasks, Tickets, Forms, Shifts
 docs: operations, tasks, tickets, forms, shifts
+part: Run the Site
 ---
 
 A storage site runs on small things done every day: the gate, the lights, the empty units, the walk around. None is hard. Missing them is what costs money. This lesson is how the parts of Nexus work together so nothing depends on memory.

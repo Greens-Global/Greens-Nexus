@@ -36,6 +36,7 @@
     },
     {
       "checkpoint": "Checkpoint: Decisions and Time",
+      "part": "Decisions and Time",
       "questions": [
         {
           "type": "single",
@@ -172,6 +173,7 @@
     },
     {
       "checkpoint": "Checkpoint: The Desk, People and Training",
+      "part": "The Desk, People and Training",
       "questions": [
         {
           "type": "single",
@@ -316,6 +318,7 @@
     },
     {
       "page": "academy-glossary",
+      "part": "Money, Access and Your Record",
       "title": "Words to Know",
       "summary": "The Academy's glossary: every leader's word from this course, with what it means, in one place."
     },

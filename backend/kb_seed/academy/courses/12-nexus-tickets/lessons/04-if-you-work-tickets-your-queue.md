@@ -3,6 +3,7 @@ title: If You Work Tickets: Your Queue
 summary: Read your queue as whose move it is, pick up work cleanly, and never let a deadline surprise you.
 teaches: Tickets
 docs: tickets
+part: When You Work the Desk
 ---
 
 This lesson and the next are for people who answer tickets. If you only raise them, read on anyway: it shows why good details get a faster fix.

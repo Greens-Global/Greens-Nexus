@@ -1,6 +1,7 @@
 ---
 title: The Shape of a Space
 summary: Tell drive-in, pull-through and angled spaces apart, park each vehicle facing the right way, and offer the shape that suits the customer.
+part: Know the Spaces
 ---
 
 An older customer at Murrieta has backed his 40 ft trailer into a space twice and still sits crooked, with his coupler at the fence. He is not a bad driver; he is in the wrong shape of space, parked facing the wrong way. The shape of a space decides whether a tenant backs up, which way the rig faces, and how hard the next hook-up is.
@@ -117,6 +118,14 @@ Three more arrangements turn up on a lot:
 > Ask every vehicle customer: "How do you usually park it?" The answer tells you whether to lead with a pull-through before you quote a price.
 
 For the Murrieta customer who keeps sitting crooked, you check Cubby for an open 12x50 pull-through and quote it. If none is open, you offer an end space and the pull-through waitlist.
+
+## Try It Now
+
+Walk your lot.
+
+- [ ] Find one drive-in space, one pull-through space and one angled space.
+- [ ] Look at one parked trailer. Is the tongue facing the aisle?
+- [ ] Pick the space you would offer a long rig, and say why it is not a corner.
 
 ## Key Points
 

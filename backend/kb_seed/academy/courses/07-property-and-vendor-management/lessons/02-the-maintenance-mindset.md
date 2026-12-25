@@ -2,6 +2,8 @@
 title: "The Maintenance Mindset: Preventive, Corrective, Emergency"
 summary: The three kinds of maintenance and what each costs, how the daily walk feeds the ticket desk, the three kinds of preventive schedule in Nexus (Fixed Dates, After Each Completion, By Meter), and how to build a site's preventive year.
 teaches: Asset Management, Tickets
+part: The Property
+docs: asset-management, tickets
 ---
 
 Saturday, 9:00 PM: Fairfield's gate will not close, and the after-hours rate is already running. Reading the gate's tickets on Monday, you see it told you for weeks: a grind, a slow cycle, a chain that needed tension. This lesson is how to hear the building before it costs you a Saturday night.
@@ -98,6 +100,14 @@ Fairfield's gate failed three times in a year, twice after hours. The manager re
 - **Fixing it twice and never scheduling it.** Two of the same ticket is the signal.
 - **After Each Completion where the law sets the date.** An extinguisher service is due on its date even if last year's ran late; that is Fixed Dates.
 - **A second ticket by hand** for a schedule that already filed one.
+
+## Try It Now
+
+Use your next walk.
+
+- [ ] File one finding as a ticket with a photo.
+- [ ] Find the next maintenance schedule that comes due for your property.
+- [ ] Sort last month's tickets into preventive, corrective and emergency.
 
 ## Key Points
 

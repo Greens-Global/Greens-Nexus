@@ -1,6 +1,7 @@
 ---
 title: "Ledger Worked Examples: Payments, Fees and Aging"
 summary: Four ledgers worked out to the cent - a partial payment, a prepayment, a late fee and its waive, and an account sorted into aging buckets.
+part: Read the Ledger
 ---
 
 The phone rings at Fairfield on the 2nd: a parking tenant has not paid since September and wants to know "what it takes to make this go away." With the ledger open and the four examples below in your head, you can give him one honest number. Every rent here is made up; the rules are Greens' real settings.
@@ -77,6 +78,14 @@ Paid through is now 12/31. Before he hangs up, make sure he has a working gate c
 2. **Telling a prepaid tenant he is behind.**
 3. **Promising a waive above your limit.**
 4. **Quoting the newest charges as what a payment pays.** It pays the oldest first.
+
+## Try It Now
+
+Work these on paper.
+
+- [ ] Post a partial payment against two open charges, oldest first.
+- [ ] Say what happens to the paid-through date.
+- [ ] Ask your manager what your waive limit is.
 
 ## Key Points
 

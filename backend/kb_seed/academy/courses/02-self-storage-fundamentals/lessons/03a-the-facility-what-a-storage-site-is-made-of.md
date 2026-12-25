@@ -1,6 +1,7 @@
 ---
 title: The Facility: What a Storage Site Is Made Of
 summary: Name every part of a storage site from the street in, say what each does, and know what to fix yourself and what to report.
+part: Know the Product
 ---
 
 On your morning walk at Fairfield, the gate opens on your code, stops halfway and reverses. Is it the track, the sensor or the motor, and is it yours to fix? This lesson walks a storage site from the street in, so you know what every part does and what to do when it fails.
@@ -91,6 +92,14 @@ Look at these four on every walk, and do not walk past one that has failed.
 **Signs** state the rules at the gate, mark buildings and unit ranges, and post the **clear height** at covered rows and enclosed doors.
 
 **Drainage** matters after every storm. Roofs leak at seams, gutters clog, and a lot that drains toward a row sends water at the doors. When the rain stops, walk the rows and look at the low corners of drive-up doors. A dark stain at the base means water got in, and the tenant should hear it from you first.
+
+## Try It Now
+
+Walk your own site.
+
+- [ ] Name the perimeter, the gate, the office and the aisles as you pass them.
+- [ ] Find the entry keypad, the exit keypad or loop, and the safety loops at your gate.
+- [ ] Ask your manager who is called when the gate motor or a sensor fails.
 
 ## Key Points
 

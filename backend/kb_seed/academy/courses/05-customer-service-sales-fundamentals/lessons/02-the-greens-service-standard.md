@@ -1,6 +1,7 @@
 ---
 title: The Greens Service Standard
 summary: How Greens listens, fixes problems and follows up - Hear, Own, Solve, Thank, Fix, getting ready at the counter and on the phone, the second mile, your authority, and the response times every site works to.
+part: The Sales Call
 ---
 
 It is 4:45 PM at Valley Center. A tenant walks in angry: a late fee posted and he says he paid on the 10th. You could open his ledger and prove him wrong in ten seconds. You will not, not yet. This lesson gives you the five steps Greens uses when something goes wrong, the habits that come before every conversation, and the response times every site works to.
@@ -74,6 +75,14 @@ A customer who hears "Let me fix that" from you is happier than one who waits tw
 **Valley Center.** You let the tenant finish (Hear). "I'd be upset too" (Own). In his ledger you see no payment on the 10th: his saved card expired, so nothing posted. You show him gently and take the payment (Solve), thank him (Thank), and update his card with him (Fix).
 
 **Murrieta.** You promised a fifth-wheel owner an answer by 2:00 PM. At 1:45 PM you still do not have it, so you call: "I'll have it by 4:00 PM." He trusts you more, not less.
+
+## Try It Now
+
+Practice with a coworker.
+
+- [ ] Say Hear, Own, Solve, Thank, Fix in order without looking.
+- [ ] Practice saying sorry for the experience without admitting fault.
+- [ ] Follow up on one promise you made this week.
 
 ## Key Points
 

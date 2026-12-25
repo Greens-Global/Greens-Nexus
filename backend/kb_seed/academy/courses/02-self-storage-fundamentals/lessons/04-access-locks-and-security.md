@@ -1,6 +1,7 @@
 ---
 title: Access, Locks and Security
 summary: Answer any access question: who gets a gate code, which lock to recommend, when an overlock goes on, and when a lock may be cut.
+part: Know the Product
 ---
 
 A new Escondido tenant asks you to hold a spare key "just in case." At Temecula a man says he is a tenant's brother and needs the gate code. Both requests sound reasonable, and both are a firm no. One rule sits behind every answer about access: the tenant alone controls the unit.
@@ -78,6 +79,14 @@ After a break-in or a dispute, two records show what happened. Both are evidence
 **The access log.** The gate records each code use. At Greens only Fairfield's gate reports into Cubby today, where each try shows as allowed, master code, unknown code or outside of hours. Never edit the log or share it outside the process.
 
 **The cameras.** They cover the gate, office, aisles and halls. After any incident, tell your manager right away so the footage is **saved** before the system overwrites it. Never show footage to the public, another tenant or a customer. Police get it through legal process.
+
+## Try It Now
+
+Practice these before your next shift alone.
+
+- [ ] Say your site's gate hours and office hours from memory.
+- [ ] Practice the sentence you use when someone you have not verified asks for a gate code.
+- [ ] Pick up a disc lock and explain why you recommend it.
 
 ## Key Points
 

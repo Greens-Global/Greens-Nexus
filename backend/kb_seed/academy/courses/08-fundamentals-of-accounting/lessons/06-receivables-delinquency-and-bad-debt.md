@@ -2,6 +2,8 @@
 title: Receivables, Delinquency and Bad Debt
 summary: What a tenant receivable is, how to read Cubby's Aged Receivables, why the books expect some rent never to arrive (the allowance), how a balance is written off and how a lien sale settles it, and the numbers a site is measured on.
 teaches: Operations
+part: Revenue, Assets and Cash
+docs: accounting
 ---
 
 ## Bad Debt Is Up
@@ -65,6 +67,14 @@ Escondido's manager opens Aged Receivables. The 61-90 and 91-120 columns have gr
 - **Expecting a write-off to show up as a new expense.**
 - **Counting lien sale proceeds or a recovery as rent.**
 - **Blaming Accounting for bad debt.** The site's habits set it.
+
+## Try It Now
+
+Read your site's receivables.
+
+- [ ] Read the columns from 0-30 to 120+ days.
+- [ ] Pick the oldest balance and find where it is on the delinquency ladder.
+- [ ] Say why lien sale proceeds are not revenue.
 
 ## Key Points
 

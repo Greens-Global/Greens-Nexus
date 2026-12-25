@@ -3,6 +3,7 @@ title: Name a File So Anyone Can Find It
 summary: Use one pattern for every name, so files sort themselves and nobody opens five to find one.
 teaches: Files
 docs: files
+part: Name It and Find It
 ---
 
 Egnyte sorts files by name. If every name starts with its date, the folder puts itself in order. If names start with whatever came to mind, every search becomes a guess. This lesson is the one pattern Greens uses.

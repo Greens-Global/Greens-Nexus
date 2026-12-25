@@ -2,6 +2,8 @@
 title: The Reports and the Drill-Down
 summary: Where the statements live in the Reports menu, how every posted figure opens its ledger lines and every line opens its entry, Memorize for a view you keep, Report Builder for a report of your own, and Packages for a lender.
 teaches: Accounting
+part: The Ledger and Its Reports
+docs: accounting
 ---
 
 Repairs on your property's Income Statement read $21,120 for October, and the budget said $14,000. You could email Accounting and wait. Or you could click the number. In Nexus every posted figure opens the lines behind it, and every line opens the entry. This lesson is that path.
@@ -84,6 +86,14 @@ Back to $21,120. You click it: two lines, a $640 gate service and an $11,900 roo
 - **Arguing with a figure instead of clicking it.**
 - **Rebuilding a spreadsheet every month** that a memorized view would keep.
 - **Thinking Publish shares a report.** Only Share With Everyone does.
+
+## Try It Now
+
+Drill into one number.
+
+- [ ] Open All Reports and find the Financial Statements group.
+- [ ] Open one posted figure, then its General Ledger lines, then the entry.
+- [ ] Memorize one view you will use again.
 
 ## Key Points
 

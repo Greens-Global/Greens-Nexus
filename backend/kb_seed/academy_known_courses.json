@@ -1,5 +1,5 @@
 {
- "_note": "Self-Storage Fundamentals and RV & Boat Storage Fundamentals as production published them on 12/15/2026, by course title, each a list of states: every lesson in order as [type, title, hash] (kb_academy_seed.lesson_sequence) and the hash of the final quiz's questions (quiz_hash). These are the package's lessons of 12/15/2026 with the nearby-sites wording typed into the live course before it was published; the package took the same rule on 12/16/2026 (#1502). A course that reads exactly so takes the package's lessons into its draft like one nobody saved. Nexus Fundamentals as production holds it on 12/24/2026 (12/24/2026): its words are the package's as it stood on 12/15/2026 (My Stuff, before that tab became Overview on 12/16/2026), saved once through the builder with no word changed, so its fingerprint no longer matched and no release could reach it.",
+ "_note": "Self-Storage Fundamentals and RV & Boat Storage Fundamentals as production published them on 12/15/2026, by course title, each a list of states: every lesson in order as [type, title, hash] (kb_academy_seed.lesson_sequence) and the hash of the final quiz's questions (quiz_hash). These are the package's lessons of 12/15/2026 with the nearby-sites wording typed into the live course before it was published; the package took the same rule on 12/16/2026 (#1502). A course that reads exactly so takes the package's lessons into its draft like one nobody saved. Nexus Fundamentals as production holds it on 12/24/2026 (12/24/2026): its words are the package's as it stood on 12/15/2026 (My Stuff, before that tab became Overview on 12/16/2026), saved once through the builder with no word changed, so its fingerprint no longer matched and no release could reach it. Cubby Fundamentals, Customer Service & Sales Fundamentals, Fundamentals of Accounting, Intacct Fundamentals at Greens, Leading With Nexus and Property & Vendor Management for Storage Sites as production holds them on 12/24/2026 (12/24/2026): every lesson and every quiz question reads word for word as the package's (three lessons carry one empty paragraph a save through the builder left), but each was published or saved once, so its fingerprint no longer matched and no release could reach it. Listed so the parts and Try It Now of 12/24/2026 reach them (Neil: \"all the courses should be great\").",
  "courses": {
   "RV & Boat Storage Fundamentals": [
    {
@@ -350,6 +350,623 @@
      ]
     ],
     "quiz": "7a4114782b94cbe6404b6140"
+   }
+  ],
+  "Cubby Fundamentals": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Meet Cubby",
+      "6de7f6a371745da0e4088969"
+     ],
+     [
+      "page",
+      "Finding Your Way Around",
+      "f983eca858a16f842265df41"
+     ],
+     [
+      "page",
+      "Finding an Open Unit",
+      "2cdbddf13e1884fd3d11ade2"
+     ],
+     [
+      "page",
+      "Leads and Reservations",
+      "24d46b70589ee8ab14d9e648"
+     ],
+     [
+      "page",
+      "The Move-In",
+      "0310e9e52b805acdab30b8f9"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Getting a Tenant In",
+      "1002b0996a56e6f4dabd5e87"
+     ],
+     [
+      "text",
+      "How a Ledger Works",
+      "28aec3f5a65d392cf8ac3f04"
+     ],
+     [
+      "text",
+      "Paid-Through Date and Days Past Due",
+      "8938cd5806d4db1297b3bb6b"
+     ],
+     [
+      "text",
+      "Ledger Worked Examples: Move-Ins",
+      "b32b5d0274d71baee23dc10d"
+     ],
+     [
+      "text",
+      "Ledger Worked Examples: Payments, Fees and Aging",
+      "af2b9dd6ba2a4c72a4397811"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Read the Ledger",
+      "8be5861c012f0e36f940d0cf"
+     ],
+     [
+      "page",
+      "Taking Payments and AutoPay",
+      "2623c311ce4ef8f150cf0639"
+     ],
+     [
+      "page",
+      "Waives, Credits and Refunds",
+      "af38faae394b2ae8a798826f"
+     ],
+     [
+      "page",
+      "Transfers",
+      "4d4c3e02bae1ddb987761e5e"
+     ],
+     [
+      "page",
+      "Move-Outs",
+      "ac268938b6d42cf7d8b4a55f"
+     ],
+     [
+      "page",
+      "Delinquency in Cubby: Overlock and Lockout",
+      "acb77f555dac29632af4c611"
+     ],
+     [
+      "page",
+      "Delinquency in Cubby: Starting a Lien",
+      "bb30aa3ceb80ceeb7e4a59e3"
+     ],
+     [
+      "page",
+      "Delinquency in Cubby: Exemptions",
+      "c28c6c141ac05c3b0d089ed9"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Collections in Cubby",
+      "ee669d2f865f225a69308edb"
+     ],
+     [
+      "page",
+      "Gate Codes",
+      "9e74eb711b4f68c25aafd366"
+     ],
+     [
+      "page",
+      "Notes",
+      "28a939dccbff00d72d3f0234"
+     ],
+     [
+      "page",
+      "Tasks",
+      "7a30c0650aa7f7b1e7c0b7f5"
+     ],
+     [
+      "page",
+      "Open and Close and Reports",
+      "1f47860cfbd1c25adb8af232"
+     ],
+     [
+      "text",
+      "Cubby on One Page",
+      "9f372c29c7d657adc5b920ca"
+     ]
+    ],
+    "quiz": "dda1a062d568ad804a78503b"
+   }
+  ],
+  "Customer Service & Sales Fundamentals": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Who Walks Through Our Door",
+      "cd0e0e466483e9cd64cec479"
+     ],
+     [
+      "text",
+      "The Greens Service Standard",
+      "866040a8569ff0dcd6dcc218"
+     ],
+     [
+      "text",
+      "Why the Phone Wins or Loses Rentals",
+      "0df1e89d3129977b6078b252"
+     ],
+     [
+      "text",
+      "The Nine Parts of a Sales Call",
+      "58cf08ef8a8ec63af27fb11a"
+     ],
+     [
+      "text",
+      "Recommending a Size",
+      "3da2f3b514300aefeb3c03df"
+     ],
+     [
+      "text",
+      "The Call Score Sheet",
+      "e28f3871bc396b8bb2ffa4a8"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Sales Call",
+      "413ab8f5f84686cdd5055535"
+     ],
+     [
+      "text",
+      "Walk-Ins and the Tour",
+      "229f4306fea3ac4f29ef0455"
+     ],
+     [
+      "text",
+      "Move-In Done Right",
+      "6f137c7895c3ca06190a984e"
+     ],
+     [
+      "page",
+      "Greens Tenant Protection",
+      "e5f3f0afb3a0cd0ada09ae4b"
+     ],
+     [
+      "text",
+      "Online Renters and Digital Leads",
+      "fd73ea4a98593d3e065b6e6b"
+     ],
+     [
+      "page",
+      "Leads and Reservations in Cubby",
+      "fcaa47e2484adc70634fd8a2"
+     ],
+     [
+      "text",
+      "Objections, Honestly",
+      "1802c153268a7e2da5464301"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Leads and Objections",
+      "96af5428961014c5101e702b"
+     ],
+     [
+      "text",
+      "Existing Tenants: Payments and Move-Outs",
+      "b7bdb44c54e2a48ef9a41cf0"
+     ],
+     [
+      "text",
+      "Why Did My Rent Go Up?",
+      "e2e853da12ba8190358381fc"
+     ],
+     [
+      "page",
+      "Greens Waivers, Credits and Refunds",
+      "b3efc43a6acbeb0a3ea67063"
+     ],
+     [
+      "text",
+      "Collections With Respect",
+      "90e1d898240d87edcdd9dc27"
+     ],
+     [
+      "page",
+      "Greens Delinquency Timeline",
+      "5c9b395501b3f3f6de0cdf25"
+     ],
+     [
+      "text",
+      "Difficult Situations",
+      "f2896314c63f8a1df7cc693b"
+     ],
+     [
+      "page",
+      "Greens Privacy and Records",
+      "30d1d93021c9ea15fb13cb31"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Difficult Situations",
+      "bcb64c6202572ff16c5d598e"
+     ],
+     [
+      "text",
+      "Reviews and Reputation",
+      "1e24842c6f212f5e684b4695"
+     ],
+     [
+      "text",
+      "Practice: Twenty Scenarios, Part 1",
+      "f66f5feafbcde80f8c57f4ad"
+     ],
+     [
+      "text",
+      "Practice: Twenty Scenarios, Part 2",
+      "0020478eb09c2d55d93e4375"
+     ],
+     [
+      "text",
+      "On One Page",
+      "fdcbd5312452cc9b073bbc1a"
+     ]
+    ],
+    "quiz": "ca082e7bfd05968ff2435ac0"
+   }
+  ],
+  "Fundamentals of Accounting": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Why the Numbers Matter",
+      "8164588b97ae3f542ab437f6"
+     ],
+     [
+      "text",
+      "The Accounting Equation and the Accounts",
+      "b338d933e1d2e49e00036dd4"
+     ],
+     [
+      "text",
+      "Debits and Credits",
+      "fcdbf92901cdf74afae0853b"
+     ],
+     [
+      "text",
+      "Cash and Accrual, and the Period",
+      "ced92c303985b89cf76291bf"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Books",
+      "412fe1cfa2b9835a3f7345c2"
+     ],
+     [
+      "text",
+      "Revenue at a Storage Company",
+      "1d273b901c9f79239bb1cd24"
+     ],
+     [
+      "text",
+      "Receivables, Delinquency and Bad Debt",
+      "f7492e408f3b3e0483e65d77"
+     ],
+     [
+      "text",
+      "Fixed Assets and Depreciation",
+      "5a8d9de9853ae10d57154c24"
+     ],
+     [
+      "text",
+      "Payables, Cards and the Bank",
+      "ce52a7739a375cd58eefaf78"
+     ],
+     [
+      "text",
+      "Bills, Payments and Aging",
+      "99ca865c9c90ba52d2e501ae"
+     ],
+     [
+      "text",
+      "Bank Reconciliation",
+      "76452cc505655c01522bb086"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Revenue, Assets and Cash",
+      "cf4c333b11af0382e3a98071"
+     ],
+     [
+      "text",
+      "The Close and the Three Statements",
+      "4fa11fbc7b32012d97a28469"
+     ],
+     [
+      "text",
+      "Budgets, Controls and the Audit",
+      "b3e952cc3e0276f893c5196b"
+     ],
+     [
+      "text",
+      "What Accounting Needs From You: 1099s and Taxes",
+      "c1b2b19a25fc7a54ad28f624"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ],
+     [
+      "text",
+      "On One Page: Fundamentals of Accounting",
+      "248d143fbaa5414c0a94e14c"
+     ]
+    ],
+    "quiz": "08153ab7ef0e7da84962d5aa"
+   }
+  ],
+  "Intacct Fundamentals at Greens": [
+   {
+    "lessons": [
+     [
+      "text",
+      "One Ledger, Two Doors",
+      "64bf8bc90167292290196eab"
+     ],
+     [
+      "text",
+      "Entities and the Company Tree",
+      "b35161931acb90b8d8e8ee9e"
+     ],
+     [
+      "text",
+      "Dimensions: Reading One Account Many Ways",
+      "bd0d9435b995ecb521badf48"
+     ],
+     [
+      "text",
+      "Journals and Books",
+      "fcd41e5ca6cf10cf7c074611"
+     ],
+     [
+      "text",
+      "The Reports and the Drill-Down",
+      "e6191e2bbfe91c906b8a5e15"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Ledger and Its Reports",
+      "ecf7121814b73352adfd2919"
+     ],
+     [
+      "text",
+      "Vendors, Customers and Their Records",
+      "88963a601ea2b5fd29af96a5"
+     ],
+     [
+      "text",
+      "How Cubby Money Reaches the Books",
+      "ec854d0eeb423a51013d6e9e"
+     ],
+     [
+      "text",
+      "The Recurring Picture: Income Roll, Expense Roll, Loans and Fees",
+      "7812b0b701396f7792f6b0cd"
+     ],
+     [
+      "text",
+      "Ask My Accountant and the Audit Pages",
+      "3d16c36d96efb41a90aaf2f5"
+     ],
+     [
+      "text",
+      "The Dashboard, the Close and the Tools",
+      "5dca545c61d4055a95bee0bc"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Records, Cubby Money and the Close",
+      "d93ba74280cbab068628ba74"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ],
+     [
+      "text",
+      "On One Page: Intacct Fundamentals at Greens",
+      "65116f43ecef52e0e51c48bc"
+     ]
+    ],
+    "quiz": "4d4ce080ff8cc2294f757e3f"
+   }
+  ],
+  "Leading With Nexus": [
+   {
+    "lessons": [
+     [
+      "text",
+      "The Leader's Day in Nexus",
+      "a1104b91cee54f98bfcf87a7"
+     ],
+     [
+      "text",
+      "Approvals: Deciding Well",
+      "d0f529c638e5a3a5c2b89c59"
+     ],
+     [
+      "text",
+      "Your Team's Time: Shifts and the Planner",
+      "433f65ffe299ec24dd815b17"
+     ],
+     [
+      "text",
+      "Reviewing and Approving Time Sheets",
+      "7cbe1844a0502e7603110c4f"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Decisions and Time",
+      "b23efc4f736b3c0ee04b845b"
+     ],
+     [
+      "text",
+      "Workforce Analytics and the Scorecard",
+      "a72f585bc5b8b80e0a3b7d59"
+     ],
+     [
+      "text",
+      "Running the Desk: Tickets as a Leader",
+      "fdbde79abf1650a12471367c"
+     ],
+     [
+      "text",
+      "People: Hiring, Onboarding, Probation and Exits",
+      "2b432d543bcafea4e1444870"
+     ],
+     [
+      "text",
+      "Training Your Team",
+      "7a20e0dcbdc044b0fb1d7af3"
+     ],
+     [
+      "text",
+      "Communicating: Announcements, Teams, Notes and Boards",
+      "1050c0cf9196f57d1cc01cb4"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Desk, People and Training",
+      "7eab724744539a1656fd5457"
+     ],
+     [
+      "text",
+      "Money and Property Views for Leaders",
+      "c95295aa591b615049f46913"
+     ],
+     [
+      "text",
+      "Access, Settings and the Leader's Record",
+      "56d95f40ca8aa984daea4fcc"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ],
+     [
+      "text",
+      "On One Page",
+      "727ce85c4b98b25bc35c26e6"
+     ]
+    ],
+    "quiz": "043ef5d825ff30cc2fa83b2a"
+   }
+  ],
+  "Property & Vendor Management for Storage Sites": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Property Management at a Storage Site",
+      "4921401aa4315dcbc1d55ff9"
+     ],
+     [
+      "text",
+      "The Maintenance Mindset: Preventive, Corrective, Emergency",
+      "9d09f43bc06e32a5b4111dbb"
+     ],
+     [
+      "text",
+      "Building Systems and What Fails",
+      "102bb8bc613f5a59fbec2ea3"
+     ],
+     [
+      "text",
+      "Grounds, Paving and the Vehicle Lot",
+      "8cbe0a99e03f104f8a17bd69"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: The Property",
+      "585b1892d58a393c51996e5e"
+     ],
+     [
+      "text",
+      "Vendors: Who Does What and How to Qualify Them",
+      "9e9e76cbf6e57de34e3269e6"
+     ],
+     [
+      "text",
+      "Getting the Work Done: From Ticket to Invoice",
+      "1f937f70bd9056f8df030ba6"
+     ],
+     [
+      "text",
+      "A Vendor on Site",
+      "3e9e0edebd389b583a341e29"
+     ],
+     [
+      "text",
+      "Inspections, Permits and Compliance",
+      "499962ce6634e414c5a01905"
+     ],
+     [
+      "text",
+      "Warranty Claims",
+      "5021fa4ec042d45f2e125a07"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Vendors and Work",
+      "56d8080634302f534a8bcaa3"
+     ],
+     [
+      "text",
+      "Budgets and Capital Planning",
+      "e7ae357bb109ff4bd2c1ab44"
+     ],
+     [
+      "text",
+      "The Construction Money Tab",
+      "5b8e5ae77b3b1dd7f06694b9"
+     ],
+     [
+      "text",
+      "Lien Waivers",
+      "95b9ed7e2719790045d558a6"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Money and Capital",
+      "d57412379cc6e42305e6a08b"
+     ],
+     [
+      "text",
+      "Risk, Insurance and Incidents",
+      "e49fa05a5f6ff54548894951"
+     ],
+     [
+      "text",
+      "Vendor Relationships, Performance and Ethics",
+      "a9f0201c759595f67cdc49cd"
+     ],
+     [
+      "page",
+      "Words to Know",
+      "0ef4b46e10ac2b42b6cb6454"
+     ],
+     [
+      "text",
+      "On One Page: Property and Vendor Management",
+      "499b5c76ffae29984dcad4cb"
+     ]
+    ],
+    "quiz": "3259950725cf3ffd692eb1a2"
    }
   ]
  }

@@ -3,6 +3,7 @@ title: Tasks on One Page
 summary: The habits from this course as one checklist to keep beside you.
 teaches: Tasks
 docs: tasks
+part: Work With Others
 ---
 
 Keep this page open for your first two weeks. By then most of it will be habit.

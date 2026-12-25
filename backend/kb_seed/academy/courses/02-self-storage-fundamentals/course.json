@@ -40,11 +40,13 @@
   },
   {
    "page": "greens-site-hours-and-access",
+   "part": "Know the Product",
    "title": "Greens Site Hours and Access",
    "summary": "Office and gate hours for each Greens site, how gate codes work, and when Cubby changes a delinquent tenant's gate code."
   },
   {
    "checkpoint": "Checkpoint: The Product",
+   "part": "Know the Product",
    "questions": [
     {
      "type": "single",
@@ -203,6 +205,7 @@
   },
   {
    "page": "greens-fees-and-charges",
+   "part": "Money and the Agreement",
    "title": "Greens Fees and Charges",
    "summary": "Every fee Greens charges at its California sites, what each one is for, when it posts, and what to tell a customer."
   },
@@ -211,6 +214,7 @@
   },
   {
    "page": "greens-tenant-protection",
+   "part": "Money and the Agreement",
    "title": "Greens Tenant Protection",
    "summary": "How Cubby records protection, Greens' plan levels, the tasks that keep it current, and how to offer it at every move-in."
   },
@@ -219,6 +223,7 @@
   },
   {
    "checkpoint": "Checkpoint: Money and the Agreement",
+   "part": "Money and the Agreement",
    "questions": [
     {
      "type": "single",
@@ -382,6 +387,7 @@
   },
   {
    "checkpoint": "Checkpoint: Liens",
+   "part": "When Rent Is Not Paid",
    "questions": [
     {
      "type": "order",
@@ -544,6 +550,7 @@
   },
   {
    "page": "greens-privacy-and-records",
+   "part": "Run the Site",
    "title": "Greens Privacy and Records",
    "summary": "Who may hear about an account, how to confirm a caller, how to answer police and process servers, and what Greens keeps."
   },
@@ -555,11 +562,13 @@
   },
   {
    "page": "greens-by-the-numbers",
+   "part": "Run the Site",
    "title": "Greens by the Numbers",
    "summary": "Greens' sites, spaces, prices, fees, ladder days and length of stay in one place, with the date they were read."
   },
   {
    "page": "academy-glossary",
+   "part": "Run the Site",
    "title": "Words to Know",
    "summary": "Every word the Storage Academy uses, grouped by subject, one line each."
   }
