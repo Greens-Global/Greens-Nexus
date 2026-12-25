@@ -3,6 +3,7 @@ title: People, Equipment and Notes
 summary: Reach anyone in the company, and borrow and return equipment with the photos that protect you.
 part: Get What You Need
 teaches: Team, Item Management, Notes
+docs: shifts, item-management, notes
 ---
 
 Three everyday tools: the Directory to reach anyone in the company, Item Management to borrow and return equipment, and Notes for what you want to remember. The rule that protects you is photos: a photo at handover and at return shows the condition an item was in while it was with you.

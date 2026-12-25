@@ -3287,6 +3287,8 @@ export const api = {
   // Keeps Up and the Refresher (Neil, 11/07/2026)
   kbMarkReviewed: (id) => req(`/kb/courses/${id}/reviewed`, { method: "POST" }),
   kbLearn: (module) => req(`/kb/learn?module=${encodeURIComponent(module || "")}`),
+  // the lessons that teach from one Documentation page (a lesson's `docs`, 12/24/2026)
+  kbLearnDoc: (doc) => req(`/kb/learn?doc=${encodeURIComponent(doc || "")}`),
   kbRefresherToday: () => req("/kb/refresher/today"),
   kbRefresherAnswer: (item_id, answer) => req("/kb/refresher/answer", { method: "POST", body: JSON.stringify({ item_id, answer }) }),
   // the help widget's corpus, in the shape docsSearch.buildKbSections reads

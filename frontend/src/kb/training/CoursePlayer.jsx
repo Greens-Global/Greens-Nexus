@@ -2,7 +2,7 @@
 // outline - Neil, 11/07/2026), then lessons (a Library page pinned to its
 // version, or its own content), checkpoints, the final quiz (graded on the
 // server), the result with what to reread, the certificate.
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Check, Lock, Award, Download, BookOpen, RotateCcw, AlertTriangle, ChevronRight, ChevronLeft, ChevronDown, MapPin, UserCheck, Home, Compass, Play } from 'lucide-react';
 import { api, saveBlob } from '../../api';
 import AsyncSection from '../../components/AsyncState';
@@ -17,6 +17,9 @@ import { courseTrackState } from './MyTraining';
 import { shelfOf, isStarted, courseSteps, titleWords } from './catalogModel';
 import ProgressTrack from '../../ui/ProgressTrack';
 import { useIsMobile } from '../../lib/useIsMobile';
+
+// the Documentation pages a lesson teaches from - with the guide's content, so on demand
+const LessonDocs = lazy(() => import('../../support/LessonDocs'));
 
 function Quiz({ course, onDone }) {
   const toast = useToast();
@@ -358,6 +361,7 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                     {L.page?.newer && me?.can_author && <Banner kind="amber" icon={AlertTriangle}>This lesson is pinned to v{L.page.version}; the page is now v{L.page.current_version}. Update it in the course builder.</Banner>}
                     {L.page?.missing && <Banner kind="red" icon={AlertTriangle}>The page this lesson pointed at is no longer available.</Banner>}
                     {L.type === 'checkpoint' ? <Checkpoint course={course} lesson={L} onDone={load} /> : <Blocks doc={L.blocks} onVideoEnded={(u) => setWatched((w) => ({ ...w, [`${L._id}|${u}`]: true }))} />}
+                    {L.type !== 'checkpoint' && L.docs?.length > 0 && <Suspense fallback={null}><LessonDocs ids={L.docs} /></Suspense>}
                     {L.type === 'page' && L.page?.doc_id && <div className="kb-meta" style={{ marginTop: 12 }}><a href="#p" onClick={(e) => { e.preventDefault(); goKb('page', L.page.doc_id); }}>Open this page in the Library</a></div>}
                   </article>
                   {/* the lesson's end pulls forward: what comes next, by name, with the one button (11/08/2026) */}

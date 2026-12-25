@@ -3,6 +3,7 @@ title: Punch In, Break, Punch Out
 summary: Run every shift on the Time Clock so your hours are right the first time.
 part: Get Paid Correctly
 teaches: Time Clock
+docs: workday
 ---
 
 If you are hourly, your punches are your pay record. Punch in, start and end every break, and punch out yourself, every shift, and your Time Sheet is right the first time. This lesson covers the buttons and what to do when a punch goes wrong. Salaried with no Time Clock? Skim this lesson.

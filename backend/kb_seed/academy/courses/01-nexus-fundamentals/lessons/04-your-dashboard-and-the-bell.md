@@ -2,6 +2,7 @@
 title: What Needs You Today
 summary: Read the yellow bar, the bell and My Work in under a minute, and act on them before anything else.
 part: Stay on Top of Your Day
+docs: dashboard, getting-started
 ---
 
 Nexus tells you what needs you. A yellow bar across the top, a red number on the bell and the counts on your Dashboard each ask for something different. Read them at the start of every day and you will not miss a signature, a schedule or a reply. This lesson is how to read them in under a minute.

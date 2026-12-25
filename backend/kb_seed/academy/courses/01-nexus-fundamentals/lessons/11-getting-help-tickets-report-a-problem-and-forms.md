@@ -3,6 +3,7 @@ title: When Something Breaks
 summary: Raise a ticket with a photo, follow it to the fix, and report a problem on site by scanning a tag.
 part: Get What You Need
 teaches: Help Center, Tickets, Forms
+docs: support, forms
 ---
 
 When something is broken, raise a ticket. A ticket reaches the team that fixes it, shows when to expect a reply and tells you when it is done. A text to whoever sits nearest gets lost in a busy day. This lesson is how to raise a ticket that gets fixed fast, how to follow it, and how to report a problem on site by scanning a tag.

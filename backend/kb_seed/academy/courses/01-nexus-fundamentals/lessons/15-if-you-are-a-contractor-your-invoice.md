@@ -3,6 +3,7 @@ title: "If You Are a Contractor: Your Invoice"
 summary: Sign a correct Time Sheet and Nexus drafts your invoice from it. Know what the invoice shows and how it goes out.
 part: Get Paid Correctly
 teaches: Time Sheet
+docs: workday
 ---
 
 If you work with us as an independent contractor, you are paid from an invoice, and Nexus drafts that invoice for you from your signed Time Sheet. You do not write it by hand. Your part is a Time Sheet that is right before you sign it. If you are an employee, skip this lesson.

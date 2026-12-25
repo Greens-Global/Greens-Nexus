@@ -3,6 +3,7 @@ title: Your Training and Policies
 summary: Finish assigned courses by their due dates, pass the quiz and sign the policies waiting on you.
 part: Get What You Need
 teaches: Knowledge Base, Training
+docs: knowledge-base
 ---
 
 Your training is assigned to you by role, with a due date on every course, and your manager can see what is done and what is overdue. This lesson is where your training lives, how a course and its quiz work, and how to read and sign a policy.

@@ -3,6 +3,7 @@ title: Your Schedule and Time Off
 summary: Confirm each new schedule, request time off the right way, and know how it reaches your pay.
 part: Get Paid Correctly
 teaches: Time Off, Shifts
+docs: workday, shifts
 ---
 
 Your schedule and your time off both live in Workday. Confirm every schedule your manager shares, and ask for time off in Nexus so it is on record and reaches your pay the right way. Each takes about a minute, and each leaves a record a text never would.

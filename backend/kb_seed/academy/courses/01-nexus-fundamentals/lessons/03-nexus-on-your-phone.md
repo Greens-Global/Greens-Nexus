@@ -2,6 +2,7 @@
 title: Nexus on Your Phone
 summary: Install Nexus and turn on push so what needs you reaches your lock screen, wherever you work.
 part: Start Here
+docs: getting-started
 ---
 
 Your phone is with you when your desk is not. With Nexus installed and push turned on, a schedule change or a reply on your ticket reaches your lock screen, and you can punch, take a photo or fill a form wherever you are working. Setup takes about a minute.

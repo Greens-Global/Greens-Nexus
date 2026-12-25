@@ -82,3 +82,30 @@ def missing(root: Path = ROOT, frontend: Path = FRONTEND, allow: set[str] | None
                 out.append(f"{file}: **{n}** is not on any Nexus screen. If the name changed, say the new one in the lesson; "
                            f"if it is not a screen name, add it to kb_seed/academy/names_not_in_nexus.txt")
     return out
+
+
+_DOC_ID = re.compile(r"^\s{4}id: '([a-z0-9-]+)', name:", re.M)
+_FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+
+
+def doc_ids(frontend: Path = FRONTEND) -> set[str]:
+    """The ids of Documentation's pages (support/docsContent.js)."""
+    return set(_DOC_ID.findall((frontend / "support" / "docsContent.js").read_text(encoding="utf-8", errors="ignore")))
+
+
+def lesson_docs(root: Path = ROOT) -> dict[str, list[str]]:
+    """{lesson file: the Documentation pages its front matter `docs:` names}."""
+    out = {}
+    for f in sorted(root.glob("courses/*/lessons/*.md")):
+        m = _FRONT.match(f.read_text(encoding="utf-8"))
+        for ln in (m.group(1).splitlines() if m else []):
+            if ln.startswith("docs:"):
+                out[str(f.relative_to(root))] = [d.strip() for d in ln[5:].split(",") if d.strip()]
+    return out
+
+
+def missing_docs(root: Path = ROOT, frontend: Path = FRONTEND) -> list[str]:
+    """One line for every Documentation page a lesson names that the guide does not have."""
+    have = doc_ids(frontend)
+    return [f"{file}: docs names '{d}', which is not a Documentation page (frontend/src/support/docsContent.js)"
+            for file, docs in lesson_docs(root).items() for d in docs if d not in have]

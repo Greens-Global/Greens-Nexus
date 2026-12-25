@@ -3,6 +3,7 @@ title: Ask for It in Nexus
 summary: Send HR questions, reimbursements and purchase requests where they are tracked and answered, not lost in a text.
 part: Get What You Need
 teaches: Workday, Reimbursements
+docs: workday, reimbursements
 ---
 
 When you need something from the company, ask in Nexus. An HR question, money back for something you bought and something the company should buy each have their own panel in Workday, and each shows who has your request and what happened to it. This lesson is which panel to use and how to send a request that gets answered the first time.

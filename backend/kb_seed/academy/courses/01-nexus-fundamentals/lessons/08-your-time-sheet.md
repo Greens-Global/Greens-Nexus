@@ -3,6 +3,7 @@ title: Check and Sign Your Time Sheet
 summary: Read your hours, fix a missed punch with a reason, and sign only when the period is right.
 part: Get Paid Correctly
 teaches: Time Sheet
+docs: workday
 ---
 
 Your Time Sheet is your pay record for the period, in hours and minutes. Check it every week, fix a missing punch the day you see it, and sign only when it is right. A problem fixed today takes a minute; found three weeks from now, nobody remembers the time.

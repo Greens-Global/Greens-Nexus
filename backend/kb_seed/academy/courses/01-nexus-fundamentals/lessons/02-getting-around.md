@@ -2,6 +2,7 @@
 title: Find Anything in Two Seconds
 summary: Use search, Quick Actions and the Help panel so you never hunt through menus for a person, a screen or an answer.
 part: Start Here
+docs: getting-started
 ---
 
 You do not need to learn where everything lives in Nexus. You need three things: Search, Quick Actions and the Help panel. With them you reach any person, screen or answer in a few seconds, on your first day.

@@ -2,6 +2,7 @@
 title: Your First Day in Nexus
 summary: Sign in, clear what is waiting on you, and set up the four things that make every week after this one easier.
 part: Start Here
+docs: getting-started, workday
 ---
 
 Nexus is where your job at Greens runs: your hours, your schedule, your requests, your training and the documents you sign. The people who do well here share three habits from day one. They clear what Nexus puts in front of them, they ask for things in Nexus and not by text, and they finish what is assigned by its due date. This lesson is twenty minutes of doing, not reading: by the end you are set up.

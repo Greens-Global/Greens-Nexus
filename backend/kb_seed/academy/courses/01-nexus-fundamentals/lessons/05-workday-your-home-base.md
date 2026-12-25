@@ -2,6 +2,7 @@
 title: "Workday: Your Own Record"
 summary: Sign your documents, keep your details right, and know what you change yourself and what HR changes.
 part: Stay on Top of Your Day
+docs: workday
 ---
 
 Workday is the one page in Nexus that is only about you: your time, your requests, your documents and your HR record. Keeping it right is your job, and most of your first week happens here. This lesson shows what is on it, what you change yourself and what goes through HR.

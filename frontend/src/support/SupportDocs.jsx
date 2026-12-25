@@ -23,8 +23,9 @@ import {
   Sparkles, LayoutDashboard, Contact, MonitorDot, CalendarClock, CheckSquare, HardDrive, Ticket,
   FileText, Monitor, HardHat, Store, Package, Home, Calculator, Landmark, Users,
   Megaphone, KeyRound, HelpCircle, Settings, Handshake, Receipt,
-  Inbox, Newspaper, Scale, Workflow, NotebookPen, ClipboardList,
+  Inbox, Newspaper, Scale, Workflow, NotebookPen, ClipboardList, GraduationCap,
 } from 'lucide-react';
+import { api } from '../api';
 import InsightsChart from '../components/icons/InsightsChart';
 import { DOCS, DOC_GROUPS, ROLE_TIERS, ACCESS_LEVELS } from './docsContent';
 import DocShot, { shotLegend } from './DocShots';
@@ -148,6 +149,7 @@ function Article({ doc, prev, next, onPrev, onNext, isOpen, onToggle, onSetAll, 
           )}
         </div>
         <p className="docs-lede">{doc.tagline}</p>
+        <DocLessons docId={doc.id} />
         <dl className="docs-facts">
           <div><dt>Where</dt><dd>{doc.where}</dd></div>
           <div><dt>Who Can Use It</dt><dd>{doc.access}</dd></div>
@@ -308,6 +310,30 @@ const firstOpen = (docId, anchor) => {
   const first = d?.walkthroughs?.[0] ? walkthroughAnchor(d.walkthroughs[0].title) : null;
   return { docId, set: new Set([first, anchor].filter(Boolean)), closed: new Set() };
 };
+
+// Lessons (Neil, 12/24/2026: the courses "should be connected to the content in
+// documentation"): the lessons that teach from this page (a lesson's `docs`),
+// one click from the page - the other half of a lesson's In Documentation list.
+function DocLessons({ docId }) {
+  const [courses, setCourses] = useState([]);
+  useEffect(() => {
+    let live = true;
+    setCourses([]);
+    Promise.resolve().then(() => api.kbLearnDoc(docId)).then((d) => { if (live) setCourses(d?.courses || []); }).catch(() => {});
+    return () => { live = false; };
+  }, [docId]);
+  const lessons = courses.flatMap((c) => (c.lessons || []).map((L) => ({ ...L, courseId: c.id, course: c.title })));
+  if (!lessons.length) return null;
+  const go = (L) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'sop', sub: `course:${L.courseId}~${L.id}` } }));
+  return (
+    <p className="docs-lessons">
+      <GraduationCap size={15} aria-hidden="true" />
+      <span>{lessons.length === 1 ? 'Lesson' : 'Lessons'} in {courses.map((c) => c.title).join(' and ')}: {lessons.map((L, i) => (
+        <span key={L.courseId + L.id}>{i > 0 && ', '}<button type="button" className="docs-textbtn" onClick={() => go(L)}>{L.title}</button></span>
+      ))}</span>
+    </p>
+  );
+}
 
 export default function SupportDocs({ canImplement = false, startOnGuide = false }) {
   // Where to open: a deep link (URL, or a help search that navigated here)

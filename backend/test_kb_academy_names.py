@@ -33,3 +33,21 @@ def test_the_allowed_list_holds_nothing_the_app_has():
     """A name the app does use never hides in the list: it would stop being checked."""
     app = n.app_text()
     assert sorted(a for a in n.allowed() if a in app) == []
+
+
+def test_every_documentation_page_a_lesson_names_exists():
+    """A lesson's `docs:` links to Documentation pages by id (12/24/2026): renaming or removing
+    a page fails here until the lesson that links to it is updated."""
+    assert len(n.doc_ids()) > 20
+    assert n.missing_docs() == [], "\n" + "\n".join(n.missing_docs())
+    linked = n.lesson_docs()
+    assert any("01-nexus-fundamentals" in f for f in linked)
+
+
+def test_a_page_the_guide_does_not_have_is_reported(tmp_path):
+    (tmp_path / "pkg" / "courses" / "01-x" / "lessons").mkdir(parents=True)
+    (tmp_path / "pkg" / "courses" / "01-x" / "lessons" / "01.md").write_text("---\ntitle: T\ndocs: workday, gone-page\n---\n\nBody.", encoding="utf-8")
+    (tmp_path / "src" / "support").mkdir(parents=True)
+    (tmp_path / "src" / "support" / "docsContent.js").write_text("export const DOCS = [\n  {\n    id: 'workday', name: 'Workday',\n  },\n];", encoding="utf-8")
+    out = n.missing_docs(tmp_path / "pkg", tmp_path / "src")
+    assert len(out) == 1 and "gone-page" in out[0]
