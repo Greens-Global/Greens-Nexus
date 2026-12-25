@@ -1733,6 +1733,12 @@ class HrDepartment(Base):
     # A new department named like "Construction" starts on, every other one
     # off (the before_insert hook below); main.py seeds existing rows once.
     weather    = Column(Integer, default=0)
+    # Its team in Microsoft Teams (Neil, 12/24/2026, department_teams.py): who
+    # joins the department joins it. teams_channels = the PRIVATE channels a
+    # job title also joins: [{id, name, titles}].
+    teams_team_id   = Column(String, default="")
+    teams_team_name = Column(String, default="")
+    teams_channels  = Column(JSON, default=list)
 
 
 def _new_department_weather(_mapper, _connection, target) -> None:
@@ -11890,3 +11896,22 @@ class HrSetupEmail(Base):
     sent_at     = Column(String, default="")
     sent_by     = Column(String, default="")
     created_at  = Column(String, default="")
+
+
+class DepartmentTeamMember(Base):
+    """One person in their department's Microsoft team, or in one of its
+    private channels (Neil, 12/24/2026, department_teams.py). `added_by_nexus`
+    decides who Nexus may ever take out again. New table - RLS on dev and prod."""
+    __tablename__ = "department_team_members"
+    __table_args__ = (UniqueConstraint("employee_id", "team_id", "channel_id", name="ux_department_team_members"),)
+    id             = Column(String, primary_key=True)
+    employee_id    = Column(String, default="", index=True)
+    team_id        = Column(String, default="", index=True)
+    channel_id     = Column(String, default="")                # '' = the team itself
+    dept_id        = Column(String, default="")                # the department and title it was for
+    job_title      = Column(String, default="")
+    user_id        = Column(String, default="")                # their Microsoft id
+    added_by_nexus = Column(Integer, default=0)                # 0 = was already in it
+    state          = Column(String, default="new")             # new | ok | waiting | error | stuck
+    last_error     = Column(String, default="")
+    updated_at     = Column(String, default="")

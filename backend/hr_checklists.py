@@ -1400,6 +1400,11 @@ def _sig_course(db, emp, arg):
     return hr_onboarding_training.passed(db, emp, arg)
 
 
+def _sig_teams(db, emp, arg):
+    import department_teams
+    return department_teams.joined(db, emp)
+
+
 def _status_is(value):
     return lambda db, emp, arg: emp.status == value
 
@@ -1423,6 +1428,7 @@ SIGNALS = {
     "consent_background": _consent("bgCheck"),
     "consent_handbook": _consent("handbook"),
     "course": _sig_course,
+    "teams_joined": _sig_teams,
     # HR confirmed the probation on the profile (hr_probation.py, Oct 27 2026),
     # or it passed by itself at the end with no decision (Oct 29 2026).
     "probation_confirmed": lambda db, emp, arg: (emp.probation or {}).get("status") in ("confirmed", "passed"),
@@ -1447,6 +1453,7 @@ SIGNAL_LABELS = {
     "consent_background": "Background check consent is ticked on the Compliance tab",
     "consent_handbook": "Handbook acknowledgment is ticked on the Compliance tab",
     "course": "The course is passed in Training",
+    "teams_joined": "Nexus added them to their department's Microsoft team",
     "probation_confirmed": "Probation is Confirmed or Passed on the profile",
 }
 

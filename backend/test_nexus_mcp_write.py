@@ -104,7 +104,8 @@ def test_write_tools_need_the_switch_the_list_and_a_write_token(monkeypatch):
 
 def test_tools_say_they_write_and_the_list_is_the_list():
     assert set(W.BY_NAME) == {"create_my_task", "complete_task", "reopen_task", "add_task_comment", "add_to_my_day",
-                              "create_note", "create_task", "update_task", "file_ticket", "reply_to_ticket",
+                              "create_note", "create_task", "update_task", "file_ticket", "update_ticket",
+                              "reply_to_ticket",
                               "import_tasks", "undo_last", "teams_places", "add_picture",
                               "mark_up_picture", "post_to_teams",
                               "reply_to_review", "reply_to_reviews"}
@@ -357,6 +358,101 @@ def test_file_ticket_previews_then_files_one_plain_ticket():
     with database.SessionLocal() as db:
         t = db.query(m.TaskTicket).one()
         assert t.subject == "Badge reader down" and not t.confidential_desk and t.requester_email == ANA
+
+
+# ── who is on a ticket (Neil, 12/24/2026) ────────────────────────────────────
+@pytest.fixture
+def explicit(monkeypatch):
+    """The desk is who the Tickets grant names, not everyone with Tasks."""
+    import ticket_roles
+    monkeypatch.setattr(ticket_roles, "desk_access_mode", lambda db: ticket_roles.EXPLICIT)
+
+
+def _desk(email=ANA):
+    GRANTS[email] = {"tasks": 2, "tickets": 99}
+    return _hdr(email)
+
+
+def _ticket(tid="k1", **kw):
+    return m.TaskTicket(**{**dict(id=tid, code="000081", subject="Approve permissions", requester_email=ANA, status="open",
+                                  type="request", priority="medium", created_at="2026-01-01"), **kw})
+
+
+def _row(tid="k1"):
+    with database.SessionLocal() as db:
+        t = db.get(m.TaskTicket, tid)
+        return t.assignee_email or "", list(t.watcher_emails or []), t.status
+
+
+def test_a_filed_ticket_is_assigned_with_collaborators_by_name(explicit):
+    _add(m.NexusEmployee(id="dd", first_name="Dee", last_name="Stone", work_email="dee@greensglobal.com", status="active"),
+         _ticket())
+    hdr = _desk()
+    ask = dict(id="k1", assignee=BO, add_collaborators=["Dee Stone", CY])
+    err, pv = _tool(hdr, "update_ticket", **ask)
+    assert not err and pv["preview"], pv
+    for words in ("assignee: nobody -> bo X (bo@greensglobal.com)", "Open -> In Progress", "Dee Stone (dee@greensglobal.com)",
+                  "Nexus tells"):
+        assert words in pv["wouldDo"], pv["wouldDo"]
+    assert _row() == ("", [], "open")                                                 # a preview writes nothing
+    err, done = _tool(hdr, "update_ticket", **ask, confirm=pv["confirm"])
+    assert not err and "undo" not in done and done["assignee"] == BO, done
+    assert _row() == (BO, ["dee@greensglobal.com", CY], "in_progress")
+    with database.SessionLocal() as db:                                               # the module's own bells
+        assert {(n.for_email, n.kind) for n in db.query(m.TaskNotification).all()} >= {
+            (BO, "ticket_assigned"), (CY, "ticket_collaborator"), ("dee@greensglobal.com", "ticket_collaborator")}
+    got = _tool(hdr, "get_ticket", id="k1")[1]
+    assert got["assignee"] == BO and got["collaborators"] == ["dee@greensglobal.com", CY]
+    assert got["names"]["dee@greensglobal.com"] == "Dee Stone"
+    assert _tool(hdr, "update_ticket", **ask, confirm=pv["confirm"])[0] is True       # the code works once
+    assert "cannot be undone" in _tool(hdr, "undo_last")[1]["summary"]
+    off = dict(id="k1", assignee="", remove_collaborators=["Dee Stone"])
+    assert "being worked by bo X" in _tool(hdr, "update_ticket", **off)[1]             # in progress: its assignee's to hand on
+    bo = _desk(BO)
+    pv = _tool(bo, "update_ticket", **off)[1]
+    assert not _tool(bo, "update_ticket", **off, confirm=pv["confirm"])[0]
+    assert _row()[:2] == ("", [CY])
+
+
+def test_a_new_ticket_is_filed_with_its_assignee_and_collaborators(explicit):
+    hdr = _desk()
+    ask = dict(subject="Approve permissions", description="Three of them", assignee=BO, collaborators=[CY, BO])
+    pv = _tool(hdr, "file_ticket", **ask)[1]
+    assert "Assigned to bo X (bo@greensglobal.com)" in pv["wouldDo"] and "Collaborators: cy X" in pv["wouldDo"]
+    err, done = _tool(hdr, "file_ticket", **ask, confirm=pv["confirm"])
+    assert not err and (done["assignee"], done["collaborators"]) == (BO, [CY]), done
+    assert _row(done["id"]) == (BO, [CY], "in_progress")
+
+
+def test_assigning_a_ticket_is_the_desks(explicit):
+    _add(_ticket())
+    hdr = _hdr()                                                                      # an employee with no ticket desk
+    for name, args in (("update_ticket", {"id": "k1", "assignee": BO}),
+                       ("file_ticket", {"subject": "x", "description": "y", "assignee": BO})):
+        err, text = _tool(hdr, name, **args)
+        assert err and "Only the service desk can assign" in text
+    pv = _tool(hdr, "update_ticket", id="k1", add_collaborators=[CY])[1]               # their own ticket: collaborators are fine
+    assert not _tool(hdr, "update_ticket", id="k1", add_collaborators=[CY], confirm=pv["confirm"])[0]
+    assert _row()[1] == [CY]
+
+
+def test_what_a_ticket_change_refuses(explicit):
+    _add(_ticket("k2", confidential_desk="hr"), _ticket("k3", requester_email=CY),
+         _ticket("k4", approval_status="pending"), _ticket("k5", status="in_progress", assignee_email=CY, requester_email=BO),
+         _ticket("k6"), m.NexusEmployee(id="gg", first_name="Gus", last_name="Guest", work_email="gus@partner.example",
+                                       status="active", identity_type="guest"),
+         m.NexusEmployee(id="ll", first_name="Lee", last_name="Left", work_email="lee@greensglobal.com", status="offboarded"))
+    assert _tool(_hdr(), "update_ticket", id="k3", add_collaborators=[BO]) == (True, "Ticket not found")   # not on it
+    hdr = _desk()
+    assert _tool(hdr, "update_ticket", id="k2", assignee=BO) == (True, "Ticket not found")                 # Ask HR
+    assert "awaiting approval" in _tool(hdr, "update_ticket", id="k4", assignee=BO)[1]
+    assert "being worked by cy X" in _tool(hdr, "update_ticket", id="k5", assignee=BO)[1]
+    assert "Nothing would change" in _tool(hdr, "update_ticket", id="k6")[1]
+    for who in ("gus@partner.example", "lee@greensglobal.com", "stranger@example.com"):
+        assert _tool(hdr, "update_ticket", id="k6", add_collaborators=[who])[0] is True
+    assert _tool(hdr, "update_ticket", id="k6", assignee="lee@greensglobal.com")[0] is True
+    assert "not a collaborator on this ticket" in _tool(hdr, "update_ticket", id="k6", remove_collaborators=[CY])[1]
+    assert _row("k6") == ("", [], "open")
 
 
 # ── Teams (12/15/2026) ───────────────────────────────────────────────────────

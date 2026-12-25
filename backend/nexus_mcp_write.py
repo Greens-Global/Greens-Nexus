@@ -9,7 +9,7 @@ routers/nexus_mcp.py serves them only when ALL of these hold:
 
 Three levels, one rule each:
   1. The caller's own things, nobody else is told: run at once.
-  2. Reaches other people (an assigned task, a ticket, a reply): the first
+  2. Reaches other people (an assigned task, a ticket, who is on it, a reply): the first
      call only PREVIEWS - what it would do, in words - and hands back a
      `confirm` code. Nothing is written until the same tool is called again
      with the same arguments and that code. The code is signed (HMAC with the
@@ -31,8 +31,8 @@ day) is counted from the AuditLog rows each write leaves
 (`nexus_mcp_did_<tool>`: the record id and how to undo it, never the
 words). `undo_last` takes back the caller's latest undoable write for 15
 minutes: tasks go to the Trash (restorable), a comment is removed, fields go
-back. A ticket or a ticket reply has been emailed, so it has no undo - its
-preview says so.
+back. A ticket, a change of who is on it or a ticket reply has been told to
+people, so it has no undo.
 """
 from __future__ import annotations
 
@@ -89,6 +89,8 @@ _TEXT = {"type": "string", "minLength": 1, "maxLength": TEXT_MAX}
 _TITLE = {"type": "string", "minLength": 1, "maxLength": 300}
 _EMAILS = {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 3, "maxLength": 200},
            "description": "Nexus people, by work email or full name (find_people looks them up)."}
+_PERSON = {"type": "string", "minLength": 3, "maxLength": 200,
+           "description": "One Nexus person, by work email or full name (find_people looks them up)."}
 _CONFIRM = {"type": "string", "minLength": 10, "maxLength": 600,
             "description": "Leave out to get a preview. To go ahead, send the confirm code the preview gave, "
                            "with exactly the same other arguments - only after the person has agreed."}
@@ -149,9 +151,20 @@ TOOLS = [
                 "confirm": _CONFIRM}, ("id",))),
     _tool("file_ticket", "File a Ticket", 2,
           "Raise a ticket as the caller (never an Ask HR ticket). The desk is told and the caller gets the receipt. "
+          "The service desk may name an assignee; anyone may add collaborators. A ticket has ONE assignee: when "
+          "several people should handle it, one is the assignee and the rest are collaborators. "
           "It cannot be undone from here." + _CONFIRM_NOTE,
-          _obj({"subject": _TITLE, "description": _TEXT, "priority": _PRIORITY, "confirm": _CONFIRM},
-               ("subject", "description"))),
+          _obj({"subject": _TITLE, "description": _TEXT, "priority": _PRIORITY, "assignee": _PERSON,
+                "collaborators": _EMAILS, "confirm": _CONFIRM}, ("subject", "description"))),
+    _tool("update_ticket", "Assign a Ticket", 2,
+          "Assign a ticket that is already filed, take its assignee off (assignee \"\"), or add and remove "
+          "collaborators, where the caller may do so in Nexus. A ticket has ONE assignee: when several people should "
+          "handle it, one is the assignee and the rest are collaborators. add_collaborators and remove_collaborators "
+          "change only the people they name. Takes the id from search_tickets, my_work or file_ticket. Never an Ask HR "
+          "ticket. The people are told, so undo_last does not take it back - assign it again instead." + _CONFIRM_NOTE,
+          _obj({"id": _ID, "assignee": {**_PERSON, "minLength": 0,
+                                        "description": _PERSON["description"] + " Empty takes the assignee off."},
+                "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS, "confirm": _CONFIRM}, ("id",))),
     _tool("reply_to_ticket", "Reply to Ticket", 2,
           "A public reply on a ticket the caller is part of. The requester gets it by email; it cannot be unsent. "
           "Never an internal note, never an Ask HR ticket." + _CONFIRM_NOTE,
@@ -208,7 +221,7 @@ TOOLS = [
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
           "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google. "
-          "Tickets and ticket replies cannot be undone.",
+          "Tickets, who is on them and ticket replies cannot be undone.",
           _obj({}), destructive=True),
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
@@ -394,9 +407,9 @@ def _people(user: dict, db: Session, asked) -> list:
     return list(dict.fromkeys(nexus_mcp_tools.who_is(user, db, a) for a in asked or [] if a and a.strip()))
 
 
-def _on_list(db: Session, asked, emails: list) -> list:
-    """Which of `emails` (the people on the task now) the names given mean.
-    Read from the task, not the People list: someone who left can come off."""
+def _on_list(db: Session, asked, emails: list, what: str = "task") -> list:
+    """Which of `emails` (the people on the task or ticket now) the names given
+    mean. Read from it, not the People list: someone who left can come off."""
     import nexus_mcp_tools
     names, out = nexus_mcp_tools.names_of(db, emails), []
     for a in asked or []:
@@ -407,7 +420,7 @@ def _on_list(db: Session, asked, emails: list) -> list:
                 or [e for e in emails if "@" not in text and nexus_mcp_tools._name_hit(words, names.get(e, ""))])
         if len(hits) != 1:
             raise HTTPException(422, f"\"{a.strip()}\" " + ("could be more than one collaborator: " + ", ".join(hits)
-                                                           + ". Use the email." if hits else "is not a collaborator on this task."))
+                                                           + ". Use the email." if hits else f"is not a collaborator on this {what}."))
         out += hits
     return out
 
@@ -585,30 +598,113 @@ def _update_task(args, user, db, bg, go: bool):
     return _done(f"Updated {_label(t)}.", id=t.id)
 
 
+def _who(db: Session, emails: list) -> str:
+    """"Ana Ruiz (ana@...), Bo Li (bo@...)" - or "nobody"."""
+    import nexus_mcp_tools
+    names = nexus_mcp_tools.names_of(db, emails)
+    return ", ".join(f"{names[e]} ({e})" if names.get(e) else e for e in emails) or "nobody"
+
+
+def _may_assign(user: dict, db: Session) -> None:
+    """Handing out a ticket is the service desk's, as on the screen."""
+    import ticket_roles
+    if not ticket_roles.can_assign(dict(user), db):
+        raise HTTPException(403, "Only the service desk can assign a ticket. The desk assigns it once it is filed.")
+
+
 def _file_ticket(args, user, db, bg, go: bool):
+    import ticket_taxonomy
     from routers import tickets
-    if not go:
-        return _preview(user, "file_ticket", args,
-                        f"Files a ticket as you: \"{args['subject'].strip()}\", priority "
-                        f"{args.get('priority') or 'medium'}. The desk is told and you get the receipt email. "
-                        "It cannot be undone from here (you can close it in Nexus).")
     body = tickets.TicketBody(subject=args["subject"].strip(), description=args["description"],
                               priority=args.get("priority") or "medium")
+    who = _people(user, db, [args.get("assignee")])
+    others = [e for e in _people(user, db, args.get("collaborators")) if e not in who]
+    if who:
+        _may_assign(user, db)
+        if ticket_taxonomy.requires_approval(db, body.type or ""):
+            raise HTTPException(409, "This request needs approval - it can be assigned once approved.")
+    tickets.require_collaborators(db, others, on_already=(user["email"],))
+    if not go:
+        on = (f" Assigned to {_who(db, who)}, who is told, and it starts In Progress." if who else "")
+        on += f" Collaborators: {_who(db, others)}." if others else ""
+        return _preview(user, "file_ticket", args,
+                        f"Files a ticket as you: \"{body.subject}\", priority {body.priority}.{on} "
+                        "The desk is told and you get the receipt email. "
+                        "It cannot be undone from here (you can close it in Nexus).")
+    body.assignee_email, body.watcher_emails = (who or [""])[0], others
     out = tickets.file_ticket(body, bg, dict(user), db)
     _record(db, user, "file_ticket", out.get("id") or "", 1, None)
-    return _done(f"Filed ticket {out.get('code') or ''} \"{args['subject'].strip()}\".".replace("  ", " "),
-                 undo_hint=False, id=out.get("id") or "", code=out.get("code") or "")
+    return _done(f"Filed ticket {out.get('code') or ''} \"{body.subject}\".".replace("  ", " "),
+                 undo_hint=False, id=out.get("id") or "", code=out.get("code") or "",
+                 assignee=out.get("assigneeId") or "", collaborators=others)
 
 
-def _reply_to_ticket(args, user, db, bg, go: bool):
+def _my_ticket(user: dict, db: Session, ticket_id: str, lock: bool):
+    """The ticket, for someone who may open it; never an Ask HR one."""
     from routers import tickets
-    t = tickets._conversation_ticket_or_404(db, args["ticket_id"], lock=go)
+    t = tickets._conversation_ticket_or_404(db, ticket_id, lock=lock)
     if ticket_confidential.is_confidential(t):
         raise HTTPException(404, "Ticket not found")
     try:
         tickets._require_ticket_participant(db, dict(user), t)
     except HTTPException:
         raise HTTPException(404, "Ticket not found")
+    return t
+
+
+def _update_ticket(args, user, db, bg, go: bool):
+    """Who is on a ticket. The screen's own save (update_ticket) does it and
+    tells people; its refusals are asked here first, so a preview never offers
+    what the save would refuse."""
+    from routers import tickets
+    t = _my_ticket(user, db, args["id"], go)
+    on_now = [e.strip().lower() for e in (t.watcher_emails or []) if e and e.strip()]
+    had = (t.assignee_email or "").strip().lower()
+    change, lines, told = {}, [], []
+    if "assignee" in args:
+        _may_assign(user, db)
+        new = (_people(user, db, [args["assignee"]]) or [""])[0]
+        if new != had:
+            if new and (t.approval_status or "none") in ("pending", "rejected"):
+                raise HTTPException(409, "This request is awaiting approval - it can be assigned once approved.")
+            change["assignee_email"] = new
+            lines.append(f"assignee: {_who(db, [had] if had else [])} -> {_who(db, [new] if new else [])}")
+            if new and (t.status or "") in ("open", "reopened"):
+                lines.append("status: Open -> In Progress" if t.status == "open" else "status: Reopened -> In Progress")
+            told += [e for e in (new, had) if e]
+    if args.get("add_collaborators") or args.get("remove_collaborators"):
+        off = _on_list(db, args.get("remove_collaborators"), on_now, "ticket")
+        after = [e for e in on_now if e not in off]
+        after += [e for e in _people(user, db, args.get("add_collaborators")) if e not in after]
+        if after != on_now:
+            tickets.require_collaborators(db, after, on_already={*tickets._ticket_participants(t), user["email"].lower()})
+            change["watcher_emails"] = after
+            lines.append(f"collaborators: {_who(db, on_now)} -> {_who(db, after)}")
+            told += [e for e in after if e not in on_now]
+    if not change:
+        raise HTTPException(422, "Nothing would change: say who the assignee is, or who to add or remove as a "
+                                 "collaborator, and check they are not already on it.")
+    if not tickets._may_patch_ticket(db, t, dict(user)):
+        raise HTTPException(403, "Only the service desk or the person who raised it can change this ticket.")
+    scope = tickets._ticket_edit_scope(db, t, dict(user))
+    if scope is not None and set(change) - scope:
+        raise HTTPException(403, (f"This ticket is being worked by {_who(db, [had])} - only they" if had else "Only the desk")
+                            + " or a manager can hand it on.")
+    name = f"{t.code + ' ' if t.code else ''}\"{t.subject}\""
+    if not go:
+        told = [e for e in dict.fromkeys(told) if e != user["email"].lower()]
+        return _preview(user, "update_ticket", args,
+                        f"Changes ticket {name}: " + "; ".join(lines) + "."
+                        + (f" Nexus tells {_who(db, told)} as usual." if told else ""))
+    out = tickets.update_ticket(t.id, tickets.TicketUpdate(**change), bg, dict(user), db)
+    _record(db, user, "update_ticket", t.id, 1, None)
+    return _done(f"Updated ticket {name}: " + "; ".join(lines) + ".", undo_hint=False, id=t.id, code=t.code or "",
+                 assignee=out.get("assigneeId") or "", collaborators=list(t.watcher_emails or []))
+
+
+def _reply_to_ticket(args, user, db, bg, go: bool):
+    from routers import tickets
+    t = _my_ticket(user, db, args["ticket_id"], go)
     if not go:
         return _preview(user, "reply_to_ticket", args,
                         f"Posts this public reply on {t.code or ''} \"{t.subject}\" - the requester "
@@ -773,7 +869,7 @@ _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b
            "teams_places": _teams_places, "add_picture": _add_picture,
            "mark_up_picture": _mark_up_picture}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
-              "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
+              "update_ticket": _update_ticket, "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
               "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews}
 
 

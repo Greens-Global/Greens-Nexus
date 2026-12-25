@@ -39,6 +39,7 @@ import { qk } from '../lib/queryClient';
 import { SkeletonBlocks, ErrorBanner, Spinner, LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useRole, MODULES, MODULE_LEVELS, ROLES } from '../contexts/RoleContext';
 import { Switch } from '../components/settings/SettingsUI';
+import DepartmentTeamSheet, { DepartmentTeamLine } from '../components/settings/DepartmentTeam';
 import { setPendingOpen } from '../lib/pendingOpen';
 import TimeAdmin from '../components/TimeAdmin';
 import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
@@ -494,7 +495,7 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
 // ── Provisioning modal (Phase 4) ──────────────────────────────────────────────
 const STEP_LABEL = {
   m365_user: 'Microsoft 365 account', m365_license: 'License + mailbox',
-  m365_manager: 'Reporting line in Entra', asana: 'Asana', ignite: 'Ignite',
+  m365_manager: 'Reporting line in Entra', m365_team: 'Microsoft Teams', asana: 'Asana', ignite: 'Ignite',
   password_email: 'Temporary password email', welcome_email: 'Account email',
 };
 const STEP_COLOR = { ok: '--color-green', failed: '--color-red', manual: '--color-orange', skipped: null, pending: null };
@@ -2652,6 +2653,8 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
   const [editName, setEditName] = useState('');
   const cancelRef = useRef(false);   // set on Escape so the ensuing onBlur doesn't SAVE
   const [loadErr, setLoadErr] = useState(false);
+  const [teamOf, setTeamOf] = useState(null);   // department whose Microsoft team sheet is open
+  const { myLevel = 0 } = useRole() || {};
   const qc = useQueryClient();
   // A dept add/rename/remove changes the choices in every people/department picker
   // and the directory's department labels - refresh the shared caches so they don't
@@ -2691,6 +2694,13 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
       setDepts((list) => list.map((x) => (x.id === d.id ? { ...x, weather: !on } : x)));
       toastErr(e?.message || 'Could not change Weather Calls.');
     }
+  }
+  async function saveTeam(team) {
+    try {
+      setDepts(await api.updateCompanyDepartment(entity.id, teamOf.id, { team }));
+      toastOk?.(team.id ? `New people in ${teamOf.name} now join its Microsoft team.` : `${teamOf.name} has no Microsoft team now.`);
+      setTeamOf(null);
+    } catch (e) { toastErr(e?.message || 'Could not save the Microsoft team.'); }
   }
   const headPicker = (value, onPick, onClear, label) => value ? (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0, fontSize: 13 }}>
@@ -2779,10 +2789,12 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
                   onMouseOut={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--muted)'; }}>
                   <X size={13} />
                 </button>
+                <DepartmentTeamLine dept={d} mayChange={myLevel >= 4} onOpen={setTeamOf} />
               </div>
             ))}
           </div>
         )}
+      {teamOf && <DepartmentTeamSheet entity={entity} dept={teamOf} onClose={() => setTeamOf(null)} onSave={saveTeam} />}
     </div>
   );
 }
