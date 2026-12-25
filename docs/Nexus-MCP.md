@@ -111,7 +111,7 @@ wall, bells and emails apply.
 | Level | Tools | How |
 |---|---|---|
 | 1 - your own things | `create_my_task`, `complete_task` / `reopen_task` (your own tasks only), `add_task_comment`, `add_to_my_day`, `create_note`, `teams_places` (lists, posts nothing), `add_picture` and `mark_up_picture` (get a picture ready, tell nobody), `undo_last` | Runs at once |
-| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `reply_to_ticket`, `post_to_teams`, `reply_to_review`, `reply_to_reviews` | Preview first, then a confirm code |
+| 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `update_ticket`, `reply_to_ticket`, `post_to_teams`, `reply_to_review`, `reply_to_reviews` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
 
 Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
@@ -125,7 +125,7 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   (default 100, UTC day; an import counts its rows).
 - **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
   to the Trash, fields back, comment removed, off My Day, note to the Trash.
-  A ticket or a ticket reply has been emailed: no undo, and the preview says so.
+  A ticket, who is on it, or a ticket reply has been told to people: no undo.
   A Google review reply comes off Google, or the one before it goes back.
 - **People (Neil, 12/23/2026):** `find_people` looks someone up on the People
   list by name, email, job title or department - the picker's own list
@@ -135,6 +135,16 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   `add_collaborators` and `remove_collaborators`, which change only the people
   named. Each person is an email or a name; a name that could be two people is
   refused with both, never guessed.
+- **Who is on a ticket (Neil, 12/24/2026):** `file_ticket` takes `assignee`
+  and `collaborators`; `update_ticket` assigns a ticket already filed, takes
+  its assignee off, and adds or removes collaborators. A ticket has ONE
+  assignee: when several people should handle it, the rest are collaborators.
+  The rules are the ticket module's own: only the service desk assigns, a
+  ticket in progress is handed on by its assignee or a manager, one awaiting
+  approval is not assigned, a collaborator is staff on the People list. The
+  preview asks all of them first, and says who Nexus will tell. `get_ticket`
+  shows the collaborators beside the assignee. Nothing else about a ticket
+  changes from here (status, priority, department, notes).
 - **Marked:** comments and ticket replies end with "(via AI assistant)".
   Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
   id and how to undo it, never the words.
