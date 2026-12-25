@@ -123,8 +123,11 @@ Steps 1, 2, 3 and 5 came back exactly, and so did an emptied memo. What it taugh
   with a new number is still Check In Intacct.
 - Step 6: Intacct added its own due-to / due-from lines, and the entry could
   then only be read. Those lines are now read apart, left out of the update,
-  and Intacct writes them again. NOT YET RUN against the real Intacct: changing
-  such an entry a second time, and Put Back on it (step 7).
+  and Intacct writes them again. Run live the same day on 97445: both amounts
+  changed while it crossed two entities (Intacct rewrote its pair to the new
+  amount on the same two accounts), Put Back into one entity (its pair gone,
+  nothing left behind), and Put Back across the two again. All three matched
+  line for line (step 7).
 - An opposite entry does not undo an entry that crosses entities line for
   line: Intacct uses the other pair of due-to / due-from accounts, so each
   entity nets to zero but both pairs stand. Put Back first, then reverse.
