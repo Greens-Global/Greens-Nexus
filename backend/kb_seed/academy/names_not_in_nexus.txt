@@ -1,0 +1,152 @@
+# Bold Title Case phrases in the Academy package that are NOT Nexus screen names (kb_academy_names.py).
+# One a line. A name the app does use never goes here.
+# Baseline 12/24/2026: every phrase the app did not have when the check began. Review and trim as courses are rewritten.
++ Add Lead
+4 Ds
+85%. Pass
+A Class C at Murrieta
+A Declaration in Opposition
+Abandoned Checkout
+Accounting > Records > Vendors
+Acknowledge it
+Add Manual Charge
+Add Overlock
+Adjuster
+Administration Fee
+Advertising (59.044)
+Aging / Aged Receivables
+All Reports, Report Builder, Packages
+Assets = Liabilities + Equity
+Assumptive
+AutoPay
+Bailment
+Bankruptcy
+Beam
+Bollard
+Bollards
+CA Late Fee
+CA Preliminary Lien Notice
+Chock
+Chocks
+Choosing Other
+Choosing Other or None
+Civil Code 3071
+Class B
+Coding
+Compliance (Manage)
+Confirm / Nudge
+Coupler
+Cubby How-To: Move-In
+Deceased
+Declaration in Opposition (California)
+Deductible
+Deficiency
+Delinquency
+DHCP
+Disputed
+Document it
+Drainage
+Dumping
+Enroll Tenant in Protection Plan
+Escondido and Valley Center
+Escondido, 11/18
+Examples
+Forgetting End Break
+General Ledger (Accrual)
+General Ledger (Cash)
+Grant / Access Group
+Greens by the Numbers
+Greens Delinquency Timeline
+Greens Fees and Charges
+Harbors and Navigation Code 503
+Hasp
+Hear, Own, Solve, Thank, Fix
+Ignoring Expiring Soon
+Ignoring Missed
+Ignoring Waiting for User
+In California
+Keel
+Latch
+Leaks
+Lien Management
+Lienholder
+Mailbox Administration Fee
+Merchant Services Disbursements
+Message on Teams / Call on Teams
+Military Service
+Motorhome
+My Team (Performance)
+Needs Attention / Data Gaps
+Neighbors
+No Bids
+No Declaration in Opposition
+Non-Operational Vehicle Deposit
+Notice of Lien Sale (California)
+Objection
+Objections
+On Android
+Operator Use
+Out of Location / Location Off
+Overlock Applied
+Overlock Needed
+Overlock Remove Needed
+Overlock Removed
+Part 2
+Payment Arrangement
+Payment Detail
+Payment Received
+Personalize
+Photo ID
+Photocell
+Planned Non-Operation (PNO)
+PNO (Planned Non-Operation)
+PoE
+Practice: Twenty Scenarios, Part 1
+Preliminary Lien Notice (California)
+Proration
+Purlin
+Read the Coverage Summary
+Receipts Summary
+Records > Customers
+Records > Vendors (Asset Management)
+Records > Warranties
+Refund
+Remind Tenant of POI Obligation
+Reports > Financial Statements
+Reports > Ledger & Banking > Bank Activity
+Reports > Ledger & Banking > Manual Journal Entries
+Reports > Ledger & Banking > Spend by Vendor
+Retention
+Review All Clean / Approve Reviewed
+Rodents
+Running the Site: Open to Close
+Sale (59.045)
+Scope (Settings)
+SCRA
+Servicemembers Civil Relief Act
+Set up AutoPay
+Slide-out
+Snowbird
+Stand up
+Still on Break?
+Stress Test / Loan Planning
+Students
+Super C
+Take It / Confirm Receipt / Start Return
+Tapping Don't Allow
+Teaches / Mark Reviewed
+Teardrop
+Temecula and Murrieta
+Tenant Use
+Test it
+The Call Score Sheet
+The Final Quiz
+Theft
+To Greens
+Today is 11/02/2026
+Treating Check First as a no
+Vehicle Lien Fee
+VLAN
+Walking the Lot
+Weeds
+Winterize

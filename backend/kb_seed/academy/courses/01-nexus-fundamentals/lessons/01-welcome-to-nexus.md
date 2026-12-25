@@ -1,83 +1,65 @@
 ---
-title: Welcome to Nexus
-summary: What Nexus is for, the five tiers, and why your menu may look different from a coworker's.
+title: Your First Day in Nexus
+summary: Sign in, clear what is waiting on you, and set up the four things that make every week after this one easier.
+part: Start Here
+docs: getting-started, workday
 ---
 
-Your first week in the accounting office. A coworker says, "Check the Tickets tab for the printer repair." You look, and there is no Tickets in your menu. Nothing is broken, and by the end of this lesson you will know why, and where to go instead.
+Nexus is where your job at Greens runs: your hours, your schedule, your requests, your training and the documents you sign. The people who do well here share three habits from day one. They clear what Nexus puts in front of them, they ask for things in Nexus and not by text, and they finish what is assigned by its due date. This lesson is twenty minutes of doing, not reading: by the end you are set up.
 
-## What Nexus Is
+## Clear What Is Waiting on You
 
-Nexus is the Greens company portal: the one place for your own work life, whatever team you are on. If you are hourly, it holds your time clock and your Time Sheet. For everyone, it holds your schedule and time off, your HR requests, the equipment assigned to you, the tickets you raise when something breaks, the forms your team uses, and this training. It works the same in an office, on a construction job or at a site.
+```figure
+{"kind": "steps", "title": "Your First Day, in Order", "items": [{"label": "Sign in", "note": "your Microsoft work account"}, {"label": "Sign your documents", "note": "Workday, Documents to Sign"}, {"label": "Add your emergency contact", "note": "Workday, Contact & Emergency"}, {"label": "Put Nexus on your phone", "note": "and turn on push"}, {"label": "Open My Learning", "note": "note every due date"}]}
+```
 
-Nexus does three things an email thread and a text message cannot:
+Sign in with your Microsoft work account, the same one you use for email. Nexus opens on your **Dashboard**. Then open **Workday** in the left menu: it holds your own time and your own HR record, and only you see it.
 
-1. **One place** holds everything, under your Microsoft work account.
-2. **The work comes to you.** A document to sign, a schedule to confirm or a reply on your ticket shows up in your bell.
-3. **Everything leaves a record.** Every punch is timestamped and every request shows who has it. That record protects you as much as the company.
+```figure
+{"kind": "screen", "title": "Workday on Your First Day", "device": "computer", "module": "Workday", "tabs": ["Overview", "Time Sheet", "Time Off", "Performance"], "tab": "Overview", "parts": [{"kind": "card", "title": "Documents to Sign", "rows": [{"label": "Handbook Acknowledgment", "value": "Review & Sign", "n": 1}]}, {"kind": "card", "title": "Contact & Emergency", "rows": [{"label": "Phone", "value": "(951) 555-0142"}, {"label": "Emergency", "value": "Add one", "n": 2}], "buttons": ["Edit"]}], "callouts": [{"n": 1, "text": "Sign these first. A form waiting on you can hold up your onboarding."}, {"n": 2, "text": "Yours to keep current. Add a contact today."}]}
+```
 
-## Tiers: How Far Your View Reaches
+**Documents to Sign** sits at the top of Workday whenever something waits for your signature: your hiring forms, a policy acknowledgment, an HR letter. Click **Review & Sign**, read it and sign it there. Then click **Edit** on **Contact & Emergency** and add the person we call if something happens at work.
 
-Every person in Nexus has a tier. It sets what you can approve and how far your view reaches.
+## The Three Signals You Never Ignore
 
-| Level | Tier | In plain words |
+Nexus brings the work to you. You do not have to check every screen; you have to answer three signals.
+
+| Signal | What it means | What you do |
 |---|---|---|
-| 1 | Employee | Your own work: punches, Time Sheet, requests, tickets, training. |
-| 2 | Supervisor | Your own work, plus some team screens a grant opens. |
-| 3 | Manager | Approves for their team and builds its schedule. |
-| 4 | Administrator | Runs one company inside Nexus. |
-| 5 | Super Administrator | Everything, across every company. |
-
-Most people at Greens are Employees. That says nothing about how important your job is. It means Nexus shows you your own work and keeps other people's private information out of your way.
-
-## Grants: Why Menus Differ
-
-On top of your tier, your job role and any Access Groups you belong to open extra modules. Each one is a **grant**. The desk side of Tickets, where teams work the tickets they receive, is a grant. Tasks is a grant. Accounting is a grant. So two Employees in the same office can have different menus.
+| **A yellow bar** across the top | Something is held up until you act, such as a Time Sheet to sign. | Click **Open** and do it now. |
+| **A red number on the bell** | An alert meant for you: a reply, a schedule to confirm, a document. | Click the notice. It opens the exact thing. |
+| **A dot beside a module** | Something in that module is waiting on you. | Open it. The tab with the red number is where it is. |
 
 > [!TIP]
-> A module a coworker talks about and you cannot see is a grant you do not have. If you need it for your job, ask your manager or raise a ticket asking for access.
+> Put Nexus on your phone and turn on **Push to This Device** (your profile menu, **Profile**, **Phone Notifications**). The same alerts then reach your lock screen. Nexus on Your Phone walks you through it.
 
-Some modules are open to everyone:
+## Ask in Nexus, Not by Text
 
-- **Dashboard**: your home page.
-- **Workday**: your clock (if you are hourly), Time Sheet, time off, schedule and HR requests.
-- **Team**: your group's shifts and the Directory.
-- **Item Management**: borrow equipment and see what is assigned to you.
-- **Help Center**: raise tickets and reach Knowledge Base & Training.
+A text can be missed and leaves no record. A request in Nexus shows who has it and what happened to it, and that record protects you as much as the company.
 
-## The Mark Beside a Name
-
-Wherever Nexus shows a person, it shows their **job title** under the name, such as "Payroll Specialist" or "Site Manager." It never prints the tier as words. A small mark beside the name shows the higher tiers instead:
-
-| Mark | Meaning |
+| You need | Where you ask |
 |---|---|
-| A filled shield | Super Administrator |
-| An outline shield | Administrator |
-| A small people icon | Manager |
-| No mark | Employee or Supervisor |
+| **Time off** | Workday, **Time Off** |
+| **An HR question, in confidence** | Workday, **Ask HR** |
+| **Money back for something you paid for** | Workday, **Reimbursements** |
+| **Something fixed** | **Help Center**, a ticket with a photo |
 
-## What Nexus Asks of You
+If a coworker mentions a module you cannot see, nothing is broken. Menus differ by job: what you can open beyond the basics is called a grant. If you need a module for your work, ask your manager or raise a ticket asking for access. Documentation, under Getting Started, explains the five tiers and who sees what.
 
-From your first week, Nexus expects a few habits. Each has its own lesson in this course:
+## Try It Now
 
-- If you are hourly, punch in and out yourself, every shift (Punching In, Breaks and Punching Out), and check your Time Sheet weekly and sign it when it is approved (Your Time Sheet).
-- Confirm your schedule when a new one is shared, and ask for time off in Nexus (Schedules and Time Off).
-- Ask for things in Nexus, not by text (Ask HR, Reimbursements and Purchases).
-- Report problems with a ticket, with photos (Getting Help: Tickets and Forms).
-- Finish your training by its due date (Training and Policies).
+Do these four before you move on. They take about five minutes and each one is something you will do every week.
 
-## At Greens
-
-Back to the printer. The ticket your coworker mentioned lives on the desk side of Tickets, which you do not have. You do not need it: **Help Center**, which everyone has, lets you raise your own ticket and follow the ones raised for you. You also notice an outline shield beside the name of the person who approves your expenses, so you know they are an Administrator.
-
-## Common Mistakes
-
-- **Thinking a missing module means Nexus is broken.** It is a grant you do not have.
-- **Asking by text or email for things Nexus handles.** A text leaves no record and can be missed.
-- **Calling a tier by an old name.** The words are Employee, Supervisor, Manager, Administrator and Super Administrator.
+- [ ] Open **Workday** and sign anything under **Documents to Sign**.
+- [ ] Add your emergency contact under **Contact & Emergency**.
+- [ ] Click the **bell** and open one notice.
+- [ ] Open **Help Center**, **Knowledge Base & Training**, **My Learning** and note the due date beside each course.
 
 ## Key Points
 
-- Nexus is the Greens portal for your own work, for every team.
-- Five tiers set how far your view reaches. Grants open extra modules on top.
-- A missing module is a missing grant: ask your manager or raise a ticket.
-- Under a name Nexus shows the job title; a small mark shows a Manager, Administrator or Super Administrator.
+- Clear what Nexus puts in front of you: the yellow bar first, then the bell.
+- Sign your documents and add your emergency contact on day one, in **Workday**.
+- Ask in Nexus, not by text. Every request shows who has it.
+- A module you cannot see is access you do not have yet: ask your manager.
+- Lost on a screen? Press **Ctrl+K** to search, or **?** and **Take the Tour**.

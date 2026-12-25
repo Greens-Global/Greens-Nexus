@@ -187,17 +187,21 @@ def _known(db, rv, draft):
     monkeypatch.setattr(kb_academy_seed, "KNOWN_COURSES", f)
 
 
-def test_a_course_that_reads_as_a_known_state_takes_the_package_into_its_draft_only(db):
+def test_a_course_that_reads_as_a_known_state_takes_the_package_and_goes_live(db):
+    """Until 12/24/2026 the package went into the draft and the live course waited for Publish.
+    Neil, 12/24/2026: "as nexus updates these courses should update so they stay current" -
+    a published course that is still the package's own is published by the release."""
     s, rv = _setup(db)
     _typed_into(s, rv, "Typed into the live course.")
     assert not kb_academy_seed._untouched(s, rv, _draft(rv), None)
     _known(db, rv, _draft(rv))
     assert kb_academy_seed._untouched(s, rv, _draft(rv), None)
-    assert kb_academy_seed.apply_content_once(s) is not None
+    major = rv.major
+    assert kb_academy_seed.apply_content_once(s)["published"] >= 1
     s.refresh(rv)
-    assert rv.status == "published" and "Typed into the live course." in rv.lessons   # the live course waits for Publish
-    assert rv.draft and "Typed into the live course." not in rv.draft
-    assert _fp_row(s, rv).value == kb_academy_seed._fp(json.loads(rv.draft))
+    assert rv.status == "published" and rv.major == major + 1 and not rv.draft
+    assert "Typed into the live course." not in rv.lessons            # the live course reads as the package does
+    assert _fp_row(s, rv).value == kb_academy_seed._fp(_draft(rv))    # and is still the package's own for the next release
 
 
 def test_a_course_a_person_changed_any_other_way_stays_theirs(db):

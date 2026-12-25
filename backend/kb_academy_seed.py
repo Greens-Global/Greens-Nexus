@@ -296,7 +296,10 @@ def _fp(draft: dict) -> str:
     are minted per normalize."""
     quiz = dict(draft.get("quiz") or {})
     quiz["questions"] = [{k: v for k, v in q.items() if k != "_id"} for q in quiz.get("questions") or []]
-    body = {"lessons": _no_qids(draft.get("lessons") or []), "quiz": quiz, "teaches": draft.get("teaches") or "",
+    # teaches as a publish keeps it (12 modules at most, `_tags`): a course that teaches more read as
+    # edited the moment it was published, and no release reached it again (Nexus Fundamentals, 12/15 to 12/24/2026).
+    from routers.kb_training import _tags
+    body = {"lessons": _no_qids(draft.get("lessons") or []), "quiz": quiz, "teaches": ", ".join(_tags(draft.get("teaches"))),
             "description": draft.get("description") or "", "overview": draft.get("overview") or [],
             "est_minutes": int(draft.get("est_minutes") or 0)}
     return hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
@@ -412,7 +415,11 @@ def apply_content_once(db: Session) -> dict | None:
     - in a course somebody did save, a lesson is replaced only when its
       blocks equal the package's blocks with the figures taken out (figures
       into an untouched lesson); an edited lesson is left exactly as it is.
-    Everything lands in drafts - never in a live version. A package this
+    Pages and a person's course land in drafts - never in a live version. A
+    PUBLISHED course nobody edited by hand goes live with the release
+    (`_publish_from_package`, Neil 12/24/2026: "as nexus updates these courses
+    should update so they stay current"), and a course the package marks
+    `"publish": true` goes live the first time (`_publish_new`). A package this
     database already took and has since REPLACED is never applied again
     (SEEN_MARK): to bring an older wording back, change the package, which
     gives it a new digest. Returns {pages, courses, lessons} made or
@@ -442,7 +449,7 @@ def apply_content_once(db: Session) -> dict | None:
         return None   # no first run yet: apply_once will import everything
     owner = owner_email(db)
     owner_name = kb_access.display_name(db, owner)
-    pages_made, courses_made, courses_touched, lessons_touched = 0, 0, 0, 0
+    pages_made, courses_made, courses_touched, lessons_touched, courses_published = 0, 0, 0, 0, 0
     page_ids = {}
     for p in a.pages.values():
         d, made = _page(db, col, p, owner, owner_name)
@@ -457,6 +464,8 @@ def apply_content_once(db: Session) -> dict | None:
         slug_ids[spec.slug] = c.id
         if made:
             courses_made += 1
+            if spec.publish and _publish_new(db, c, spec, _draft_of(c)):
+                courses_published += 1
             if plan is not None and spec.slug in plan_courses:
                 try:
                     items = json.loads(plan.items or "[]")
@@ -470,7 +479,8 @@ def apply_content_once(db: Session) -> dict | None:
             continue
         draft = _draft_of(c)
         changed = False
-        if _untouched(db, c, draft, mark) and all(L["type"] != "page" or L["page"] in page_ids for L in spec.lessons):
+        ours = _untouched(db, c, draft, mark) and all(L["type"] != "page" or L["page"] in page_ids for L in spec.lessons)
+        if ours:
             lessons = [{**L, "docId": page_ids[L["page"]]} if L["type"] == "page" else L for L in spec.lessons]
             new = dict(draft, lessons=_norm_lessons(db, lessons), quiz=_norm_quiz(spec.quiz), teaches=spec.teaches or draft.get("teaches") or "",
                        description=(spec.description or "")[:400], overview=spec.overview or [],
@@ -503,11 +513,17 @@ def apply_content_once(db: Session) -> dict | None:
             c.teaches = spec.teaches
             changed = True
         if changed:
-            c.draft = json.dumps(draft)   # drafts only: a published course's live lessons and quiz wait for an author's Publish
+            c.draft = json.dumps(draft)   # a person's course: its live lessons and quiz wait for an author's Publish
             if c.status == "draft":
                 c.est_minutes = int(draft.get("est_minutes") or c.est_minutes or 15)
             c.updated_at = kb_core.now()
             courses_touched += 1
+        # A published course that is still the package's own goes live with the release, a draft
+        # the package left waiting included. One a person edited keeps its draft for its author.
+        if ours and c.status == "published" and c.draft and _publish_from_package(db, c, draft):
+            courses_published += 1
+        elif ours and spec.publish and _publish_new(db, c, spec, draft):
+            courses_published += 1
     _sync_plan(db, a, slug_ids)
     now = kb_core.now()
     if mark is None:
@@ -516,7 +532,66 @@ def apply_content_once(db: Session) -> dict | None:
         mark.value, mark.updated_by, mark.updated_at = digest, "startup", now
     _remember(db, seen, digest)
     db.commit()
-    return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched}
+    return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched, "published": courses_published}
+
+
+FIRST_NOTE = "First published, with the release that wrote it."
+
+
+def _publish_new(db: Session, c, spec, draft: dict) -> bool:
+    """The first publish of a course the package marks `"publish": true`
+    (Neil, 12/24/2026: "Publish the courses don't leave them as drafts"). The
+    onboarding paths named eight courses and made an empty draft for each
+    (`hr_onboarding_training.seed_paths`); a release fills those in and puts
+    them live. Once only, and only while nobody has touched the course: one a
+    person wrote in, published or archived is theirs."""
+    import kb_core
+    if c.status != "draft" or c.major:
+        return False
+    kb_core.assign_course_code(db, c)   # an empty draft was made without one
+    c.delivery = spec.delivery or c.delivery or "online"
+    first = dict(draft, level=draft.get("level") or spec.level, tags=draft.get("tags") or spec.tags,
+                 departments=draft.get("departments") or spec.departments, delivery=c.delivery)
+    return _publish_from_package(db, c, first, note=FIRST_NOTE, tell=False)   # asked for, so no bell per course
+
+
+PACKAGE_NOTE = "Updated with Nexus: this release changed the course to match the screens it teaches."
+
+
+def _publish_from_package(db: Session, c, draft: dict, note: str = PACKAGE_NOTE, tell: bool = True) -> bool:
+    """A release changed a PUBLISHED course that is still the package's own
+    (Neil, 12/24/2026: "as nexus updates these courses should update so they
+    stay current"): its draft goes live the way an author's Publish would
+    (`routers.kb_training._publish_draft` - a new major, a version row, an
+    event), and its owner gets one bell saying so. Learners keep the lessons
+    they finished (lesson ids stay put) and a passed quiz stays passed.
+    Nothing is published when a lesson points at a page that is not
+    published, or the quiz would draw more questions than it has: the draft
+    waits for its owner, as before. No commit - the pass's."""
+    from models import KbDocument
+    import kb_core
+    from routers.kb_training import _norm_quiz, _publish_draft
+
+    lessons = [dict(L) for L in draft.get("lessons") or []]
+    if not lessons:
+        return False
+    for L in lessons:
+        if L.get("type") == "page":
+            d = db.query(KbDocument).filter(KbDocument.id == L.get("docId")).first()
+            if d is None or d.status != "approved":
+                return False
+            if not L.get("docVersion"):
+                L["docVersion"] = d.version
+    quiz = _norm_quiz(draft.get("quiz") or {})
+    if quiz["drawCount"] and quiz["drawCount"] > len(quiz["questions"]):
+        return False
+    owner = (c.owner_email or owner_email(db) or "").lower()
+    _publish_draft(db, c, dict(draft, title=draft.get("title") or c.title), lessons, quiz, owner, note)
+    if owner and tell:
+        kb_core.notify(db, recipient=owner, ntype="kb_review_request", title="Course Updated With Nexus",
+                       body=f"{c.title} was updated and published with this release, so it matches the screens it teaches. Version {c.major}.",
+                       ref_id=c.id, item_name=c.title, sub=f"course:{c.id}", dedupe_today=True)
+    return True
 
 
 def _seen(db: Session) -> list:

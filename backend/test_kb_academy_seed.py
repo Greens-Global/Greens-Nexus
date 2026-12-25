@@ -222,7 +222,7 @@ def test_content_pass_refreshes_untouched_courses_and_figures_in_touched_ones(_p
     db.commit()
     out = kb_academy_seed.apply_content_once(db)
     n = len(kb_academy.ORDER)
-    assert out == {"pages": 0, "courses": n - 1, "lessons": n}   # every untouched course whole (one of them now two lessons), one figure into the saved course
+    assert out == {"pages": 0, "courses": n - 1, "lessons": n, "published": 0}   # every untouched course whole (one of them now two lessons), one figure into the saved course
     db.expire_all()
     for title, c in courses.items():
         d = json.loads(db.get(models.KbCourse, c.id).draft)
@@ -248,7 +248,7 @@ def test_content_pass_refreshes_untouched_courses_and_figures_in_touched_ones(_p
         out = kb_academy_seed.apply_content_once(db)
     finally:
         ka.ORDER = saved
-    assert out == {"pages": 0, "courses": 1, "lessons": 0}
+    assert out == {"pages": 0, "courses": 1, "lessons": 0, "published": 0}
     made = db.query(models.KbCourse).filter(models.KbCourse.title == "Extra Course").one()
     assert made.status == "draft" and json.loads(made.draft)["lessons"][0]["title"] == "Extra Lesson"
     assert made.id not in [i["id"] for i in json.loads(db.query(models.KbTrainingPlan).one().items)]   # not in the plan: not added to it
@@ -348,18 +348,80 @@ def test_blank_teaches_on_a_person_edited_course_is_filled(_package):
     assert d["lessons"][0]["title"] == "Renamed By Hand" and d["teaches"] == c.teaches == "Workday"
 
 
-def test_published_importer_only_course_takes_the_rewrite_into_its_draft_only(_package, monkeypatch):
+def test_published_importer_only_course_goes_live_with_the_release(_package, monkeypatch):
+    """Neil, 12/24/2026: "as nexus updates these courses should update so they stay current".
+    A published course nobody edited by hand takes the package AND is published by the pass."""
     db = _package
     kb_academy_seed.apply_once(db)
     live = _publish(db, monkeypatch, "Nexus Fundamentals")
-    assert live.status == "published" and live.draft == ""
+    assert live.status == "published" and live.draft == "" and live.major == 1
+    done = json.loads(live.lessons)[0]["_id"]
     _rewrite("Hello there.", "Rewritten words.", draw=20)
-    kb_academy_seed.apply_content_once(db)
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 1          # the one published course; the drafts stay drafts
     db.expire_all()
     c = db.get(models.KbCourse, live.id)
-    assert "Rewritten words." in json.dumps(json.loads(c.draft)["lessons"])   # the draft has it
-    assert "Rewritten words." not in c.lessons and json.loads(c.quiz)["drawCount"] == 25   # the live version does not
-    assert c.major == 1 and c.status == "published"
+    assert "Rewritten words." in c.lessons and json.loads(c.quiz)["drawCount"] == 20   # live, not waiting in a draft
+    assert (c.status, c.draft, c.major) == ("published", "", 2)
+    assert json.loads(c.lessons)[0]["_id"] == done          # a learner's finished lesson is still that lesson
+    v = db.query(models.KbCourseVersion).filter(models.KbCourseVersion.course_id == c.id, models.KbCourseVersion.major == 2).one()
+    assert v.change_note == kb_academy_seed.PACKAGE_NOTE and "Rewritten words." in v.lessons
+    drafts = [x for x in db.query(models.KbCourse).all() if x.id != c.id]
+    assert drafts and all(x.status == "draft" and x.major == 0 for x in drafts)
+    # still the package's own afterwards: the next release goes live too
+    _rewrite("Rewritten words.", "Rewritten twice.")
+    assert kb_academy_seed.apply_content_once(db)["published"] == 1
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert "Rewritten twice." in c.lessons and c.major == 3 and c.draft == ""
+
+
+def test_a_course_that_teaches_more_than_twelve_modules_stays_the_packages_own_after_a_publish(_package, monkeypatch):
+    """A publish keeps 12 modules of `teaches`. Nexus Fundamentals lists 15, so production's
+    copy read as edited from the day it was published (12/15/2026) and no release reached it."""
+    db = _package
+    many = ", ".join(f"Module {i}" for i in range(1, 16))
+    _rewrite("Hello there.", "Hello there.", teaches=many)
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    assert len(live.teaches.split(", ")) == 12
+    _rewrite("Hello there.", "Rewritten words.", teaches=many)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 1
+    db.expire_all()
+    assert "Rewritten words." in db.get(models.KbCourse, live.id).lessons
+
+
+def test_a_published_course_a_person_edited_keeps_its_draft_for_its_author(_package, monkeypatch):
+    db = _package
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    from routers.kb_training import _draft_of
+    draft = _draft_of(live)
+    draft["lessons"][0]["blocks"]["content"].append({"type": "paragraph", "content": [{"type": "text", "text": "Typed by a person."}]})
+    live.draft = json.dumps(draft)
+    db.commit()
+    _rewrite("Hello there.", "Rewritten words.")
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert c.major == 1 and "Rewritten words." not in c.lessons            # the live course is as its author left it
+    assert "Typed by a person." in c.draft and "Rewritten words." not in c.draft   # and so is the draft
+
+
+def test_a_release_does_not_publish_over_a_page_that_is_not_published(_package, monkeypatch):
+    db = _package
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    for p in db.query(models.KbDocument).all():
+        p.status = "draft"                       # the page a lesson points at is pulled back
+    db.commit()
+    _rewrite("Hello there.", "Rewritten words.")
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert c.major == 1 and "Rewritten words." not in c.lessons and "Rewritten words." in c.draft   # it waits in the draft, as before
 
 
 def test_course_without_a_fingerprint_last_written_by_the_content_pass_counts_as_untouched(_package):
@@ -499,3 +561,77 @@ def test_progress_ignores_a_stale_lesson_id(_package):
                                    quiz_score=None, passed=False, started_at="2026-11-01T00:00:00", completed_at="", course_major=0, unlock_rounds=0, certificate_id="")
     st = kb_core.training_status(db, c, prog)
     assert st["pct"] == round(100 * 1 / (len(d["lessons"]) + 1))
+
+
+# ---- "publish": true - a new course goes live with its release (Neil, 12/24/2026)
+
+def _marked(slug, keep_page=False):
+    p = next(d for d in kb_academy.ROOT.glob("courses/*/course.json") if json.loads(d.read_text())["slug"] == slug)
+    c = json.loads(p.read_text())
+    lessons = [L for L in c["lessons"] if keep_page or "page" not in L]
+    p.write_text(json.dumps(dict(c, publish=True, departments="IT", level="core", lessons=lessons)))
+
+
+def _empty_draft(db, title, **more):
+    """The course hr_onboarding_training.seed_paths makes when a path names one nobody has written."""
+    c = models.KbCourse(**{**dict(id="crs_empty", course_code="", title=title, description="", status="draft", est_minutes=0, lessons="[]", quiz="{}",
+                                  departments="IT", owner_email="neil@greensglobal.com", created_at="2026-12-24T21:25:00", updated_at="2026-12-24T21:25:00"), **more})
+    db.add(c)
+    db.commit()
+    return c
+
+
+def test_an_empty_draft_is_filled_and_published_once(_package):
+    db = _package
+    _marked("nexus-it")
+    _empty_draft(db, "Nexus It")
+    kb_academy_seed.apply_once(db)
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 1
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert (c.status, c.major, c.draft, c.departments, c.level) == ("published", 1, "", "IT", "core")
+    assert c.course_code.startswith("LRN-") and len(json.loads(c.lessons)) > 0 and len(json.loads(c.quiz)["questions"]) >= 45
+    assert db.query(models.KbCourseVersion).filter(models.KbCourseVersion.course_id == c.id).count() == 1
+    assert db.query(models.KbCourse).filter(models.KbCourse.title == "Nexus It").count() == 1
+    others = db.query(models.KbCourse).filter(models.KbCourse.status == "published").count()
+    assert others == 1   # a course that does not ask for it stays a draft
+    assert kb_academy_seed.apply_content_once(db) is None
+
+
+@pytest.mark.parametrize("theirs", [
+    dict(updated_at="2026-12-24T22:40:00"),                                   # a person saved it since
+    dict(status="archived"),
+    dict(status="draft", major=1, published_at="2026-12-24T21:30:00", updated_at="2026-12-24T22:40:00"),
+])
+def test_a_course_a_person_touched_is_never_published(_package, theirs):
+    db = _package
+    _marked("nexus-it")
+    c = _empty_draft(db, "Nexus It", **theirs)
+    before = c.status, c.major or 0
+    kb_academy_seed.apply_once(db)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert (c.status, c.major or 0) == before and c.lessons == "[]"
+
+
+def test_a_course_with_an_unpublished_page_waits_as_a_draft(_package):
+    db = _package
+    _marked("nexus-it", keep_page=True)
+    _empty_draft(db, "Nexus It")
+    kb_academy_seed.apply_once(db)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert c.status == "draft" and len(json.loads(c.draft)["lessons"]) == 3   # filled, and waiting for the page
+
+
+def test_every_course_the_onboarding_paths_name_is_written():
+    """12/24/2026: the paths went live naming eight courses that had no lessons."""
+    from pathlib import Path
+    import hr_onboarding_training as tr
+    root = Path(kb_academy.__file__).parent / "kb_seed" / "academy"
+    have = {c.title for c in kb_academy.load(root).courses if c.lessons}
+    want = {t for _, _, _, titles in tr.PATHS for t in titles}
+    assert want <= have, want - have

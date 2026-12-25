@@ -684,3 +684,165 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 [data-theme="dark"] .kb .kb-banner.blue, [data-theme="dark"] .kb .kb-step-flag.photo,
 [data-theme="dark"] .kb .kb-callout.note { background: rgba(96,165,250,.13); border-color: rgba(96,165,250,.36); color: #93c5fd; }
 [data-theme="dark"] .kb .kb-diff-add { background: rgba(74,222,128,.16); }
+
+/* Courses read like Documentation (Neil, 12/24/2026: the courses "look cheap
+   and unprofessional compared to the documentation module"). A course is
+   built from Documentation's own page parts (.docs-article, .docs-crumb,
+   .docs-h2, .docs-lede, .docs-facts, .docs-gains, .docs-toc - style.css) at
+   Documentation's type scale (15 body, 18 section, 32 title). The color is
+   the Knowledge Base's own green (Neil, 12/24/2026: "why is it blue - keep it
+   green themed"): the parts read their accent from --docs-accent, which a
+   course points at the green. Never a second set of page parts here. */
+.kb .kb-course { --docs-sticky: calc(var(--nx-announce-h, 0px) + 64px + 20px);
+  --docs-tint: var(--kb-green-soft); --docs-tint-strong: color-mix(in srgb, var(--kb-green) 20%, var(--kb-card));
+  --docs-ok: var(--kb-green-ink); --docs-accent: var(--kb-green-ink); }
+.kb .kb-course :is(.docs-toc-item, .docs-index-item):focus-visible { outline-color: var(--kb-green); }
+
+/* the lesson: index, article, On This Page - Documentation's three columns */
+.kb .kb-player.kb-course:not(.phone) { display: grid; grid-template-columns: 252px minmax(0, 1fr) 196px; gap: 24px; align-items: start; }
+/* no sticky here: .viewport (overflow-y auto) never scrolls itself, so a sticky column only sits lower than the page beside it */
+.kb .kb-player.kb-course:not(.phone) .kb-course-rail { flex: none; max-width: none; }
+.kb .kb-course .kb-course-toc { position: static; padding-top: 34px; }
+.kb .kb-course .kb-course-index { display: flex; flex-direction: column; gap: 1px; padding: 4px 4px 12px 0; }
+.kb .kb-course .kb-course-index-head { padding: 0 10px 14px; margin-bottom: 10px; border-bottom: 1px solid var(--kb-line); }
+.kb .kb-course .kb-lesson { align-items: flex-start; gap: 10px; padding: 7px 10px; border: 0; border-radius: 8px; color: var(--kb-dim); }
+.kb .kb-course .kb-lesson:hover { background: var(--mist, var(--kb-hover)); color: var(--kb-ink); }
+.kb .kb-course .kb-lesson.on { background: var(--docs-tint); border: 0; color: var(--docs-accent); }
+.kb .kb-course .kb-lesson .num { width: 18px; height: 20px; border: 0; border-radius: 0; background: none; color: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kb .kb-course .kb-lesson .num.done { background: none; color: var(--docs-ok); }
+.kb .kb-course .kb-lesson-line { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.kb .kb-course .kb-lesson-name { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 500; line-height: 1.45; color: inherit; }
+.kb .kb-course .kb-lesson.on .kb-lesson-name { font-weight: 600; }
+.kb .kb-course .kb-lesson-line .kb-meta { flex: 0 0 auto; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.kb .kb-course .kb-lesson.on .kb-meta { color: inherit; }
+
+.kb .kb-course .kb-lesson-article { --kb-measure: none; max-width: none; padding: 32px 40px 32px; }
+.kb .kb-course .docs-h2 { font-family: 'Inter', sans-serif; }
+.kb .kb-course .kb-lesson-title { font-size: 32px; max-width: none; text-wrap: balance; }
+.kb .kb-course .docs-title-row .kb-mark { margin-left: 0; font-size: 13px; }
+.kb .kb-course .kb-lesson-article .kb-doc { font-size: 15px; line-height: 1.7; padding-top: 30px; }
+.kb .kb-course .kb-lesson-article .kb-doc > * { max-width: none; }
+.kb .kb-course .kb-lesson-article .kb-doc p { margin: 0 0 14px; }
+.kb .kb-course .kb-lesson-article .kb-doc :is(td, th, li) > p { margin: 0; }
+.kb .kb-course .kb-lesson-article .kb-doc h2 { font-size: 18px; line-height: 1.3; letter-spacing: -.012em; margin: 0 0 14px; padding-top: 36px; scroll-margin-top: 90px; }
+.kb .kb-course .kb-lesson-article .kb-doc > h2:first-child { padding-top: 0; }
+.kb .kb-course .kb-lesson-article .kb-doc h3 { font-size: 14px; margin: 22px 0 10px; }
+.kb .kb-course .kb-lesson-article .kb-doc li { margin: 5px 0; }
+.kb .kb-course .kb-lesson-article .kb-doc :is(ul, ol) { margin-bottom: 16px; }
+.kb .kb-course .kb-lesson-article .kb-doc table { font-size: 14px; line-height: 1.6; margin: 4px 0 22px; }
+.kb .kb-course .kb-lesson-article .kb-doc th { border-bottom: 1px solid var(--kb-line); font-size: 12px; font-weight: 600; color: var(--kb-dim); padding: 8px 20px 8px 0; }
+.kb .kb-course .kb-lesson-article .kb-doc td { padding: 13px 20px 13px 0; color: var(--kb-dim); }
+.kb .kb-course .kb-lesson-article .kb-doc td:first-child, .kb .kb-course .kb-lesson-article .kb-doc td b { color: var(--kb-ink); }
+.kb .kb-course .kb-lesson-article .kb-doc .kb-fig { margin: 18px 0 26px; }
+.kb .kb-course .kb-lesson-article .kb-doc .kb-fig-title { font-size: 14px; margin-bottom: 10px; }
+.kb .kb-course .kb-lesson-article .kb-doc :is(.kb-fig-text, .kb-fig-sizemeta, .kb-fig-col ul, .kb-fig-at) { font-size: 14px; line-height: 1.5; }
+.kb .kb-course .kb-lesson-article .kb-doc :is(.kb-fig-text span, .kb-fig-sizemeta span, .kb-fig-sizemeta em, .kb-fig-colnote) { font-size: 13px; }
+.kb .kb-course .kb-lesson-article .kb-doc .kb-fig-caption { font-size: 12px; }
+.kb .kb-course .kb-lesson-article .kb-doc .kb-callout:is(.warning, .safety, .tip, .note) { font-size: 14px; padding: 12px 0; margin: 18px 0 20px; }
+/* Key Points closes a lesson as Documentation's What You Get: a quiet panel of checks */
+.kb .kb-course .kb-doc h2[data-h="key-points"] + ul { list-style: none; margin: 0; padding: 16px 18px; display: grid; gap: 10px; border-radius: 10px; border: 1px solid var(--line, var(--kb-line)); background: color-mix(in srgb, var(--mist, var(--kb-paper)) 70%, transparent); }
+.kb .kb-course .kb-doc h2[data-h="key-points"] + ul > li { position: relative; margin: 0; padding-left: 26px; font-size: 14px; line-height: 1.55; }
+.kb .kb-course .kb-doc h2[data-h="key-points"] + ul > li::before { content: ''; position: absolute; left: 5px; top: 4px; width: 5px; height: 10px; border: solid var(--docs-ok); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+/* Common Mistakes reads as Documentation's Good To Know rows */
+.kb .kb-course .kb-doc h2[data-h="common-mistakes"] + ul { list-style: none; margin: 0; padding: 0; }
+.kb .kb-course .kb-doc h2[data-h="common-mistakes"] + ul > li { margin: 0; padding: 11px 0; border-top: 1px solid var(--line, var(--kb-line)); font-size: 14px; line-height: 1.6; }
+.kb .kb-course .kb-doc h2[data-h="common-mistakes"] + ul > li:last-child { border-bottom: 1px solid var(--line, var(--kb-line)); }
+
+/* the course home: one Documentation page */
+.kb .kb-course-home .docs-article { padding: 32px 40px 36px; }
+.kb .kb-course-home .kb-lead { padding: 0 0 28px; }
+.kb .kb-course-home .kb-lead-title { font-size: 32px; margin: 0; max-width: none; }
+.kb .kb-course-home .kb-lead-side { padding-top: 30px; }
+.kb .kb-course .kb-course-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.kb .kb-course-home .kb-cols { padding-top: 32px; gap: 36px; flex-wrap: nowrap; }
+.kb .kb-course-home .kb-toc { position: static; }
+.kb .kb-course-home .kb-toc .docs-h3 { font-family: 'Inter', sans-serif; margin: 0 0 6px; }
+.kb .kb-course-home .kb-outline { background: none; border: 0; border-radius: 0; border-bottom: 1px solid var(--kb-line); }
+.kb .kb-course-home .kb-outline li > button { padding: 13px 4px 13px 0; }
+.kb .kb-course-home .kb-item-n { width: 23px; height: 23px; font-size: 12px; color: var(--docs-accent); border-color: var(--docs-accent); background: var(--kb-card); margin-top: 0; }
+.kb .kb-course-home .kb-outline li.done .kb-item-n { background: none; border-color: transparent; color: var(--docs-ok); }
+.kb .kb-course-home .kb-read-rail { flex: 0 0 320px; max-width: 320px; }
+.kb .kb-course-home .kb-course-gains { margin: 0; padding: 16px 18px; border-radius: 10px; border: 1px solid var(--line, var(--kb-line)); background: color-mix(in srgb, var(--mist, var(--kb-paper)) 70%, transparent); }
+@media (max-width: 900px) {
+  .kb .kb-course .kb-lesson-article { padding: 22px 16px; }
+  .kb .kb-course .kb-course-facts, .kb .kb-course .docs-facts--3 { grid-template-columns: 1fr; }
+  .kb .kb-course .docs-facts > div + div { border-left: 0; border-top: 1px solid var(--line, var(--kb-line)); }
+  .kb .kb-course-home .docs-article { padding: 22px 16px; }
+  .kb .kb-course-home .kb-cols { flex-wrap: wrap; }
+  .kb .kb-course-home .kb-read-rail { flex: 1 1 100%; max-width: none; }
+}
+
+/* The pictures (Screen.jsx) are drawn as Documentation's are (support/docShotKit.jsx):
+   the app's menu and header at the app's size (12 label, 13 body, 15 title), green
+   marks with a white ring on the corner of what they name, the key under the
+   picture in ringed numbers, on Documentation's mist panel. */
+.kb .kb-scr-art { padding: 16px; border: 1px solid var(--line, var(--kb-line)); border-radius: 10px; background: var(--mist, var(--kb-paper)); min-width: 0; }
+.kb .kb-scr { --s-green: var(--kb-green); --s-brand-ink: var(--kb-green-ink); font-size: 13px; box-shadow: 0 8px 24px rgba(15, 23, 42, .07); overflow: visible; }
+.kb .kb-scr--computer { background: var(--kb-paper); }
+.kb .kb-scr-rail { width: 148px; flex: 0 0 148px; padding: 14px 10px; gap: 12px; border-radius: 12px 0 0 12px; }
+.kb .kb-scr-group { display: flex; flex-direction: column; gap: 2px; }
+.kb .kb-scr-grouplabel { font-size: 12px; font-weight: 600; color: var(--s-dim); padding: 0 8px 4px; }
+.kb .kb-scr-nav { gap: 9px; padding: 6px 8px; font-size: 13px; font-weight: 500; }
+.kb .kb-scr-nav svg { flex: 0 0 auto; }
+.kb .kb-scr-nav.on { background: var(--kb-paper); color: var(--s-ink); font-weight: 700; }
+.kb .kb-scr-nav.on svg { color: var(--s-brand-ink); }
+.kb .kb-scr-main { border-radius: 0 12px 12px 0; overflow: hidden; }
+.kb .kb-scr--phone .kb-scr-main, .kb .kb-scr--card .kb-scr-main { border-radius: 0; overflow: visible; }
+.kb .kb-scr--phone { overflow: hidden; }
+.kb .kb-scr-top { gap: 10px; padding: 12px 16px; min-height: 0; }
+.kb .kb-scr-title b { font-size: 15px; }
+.kb .kb-scr-tabs span { padding: 5px 10px; font-size: 13px; font-weight: 600; border: 1px solid transparent; }
+.kb .kb-scr-tabs span.on { background: var(--s-card); color: var(--s-brand-ink); border-color: var(--s-line); box-shadow: 0 1px 3px rgba(29, 33, 57, .08); }
+.kb .kb-scr-right { gap: 12px; }
+.kb .kb-scr-search { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; min-width: 150px; border: 1px solid var(--s-line); border-radius: 8px; color: var(--s-dim); font-size: 13px; white-space: nowrap; }
+.kb .kb-scr-ico { width: auto; height: auto; border: 0; border-radius: 0; color: var(--s-ink); }
+.kb .kb-scr-ico.bolt { color: hsl(var(--color-green)); }
+.kb .kb-scr-ico.bolt svg { fill: currentColor; }
+.kb .kb-scr-ico.bell em { top: -7px; right: -8px; }
+.kb .kb-scr-body { padding: 16px; gap: 12px; }
+.kb .kb-scr-card { padding: 14px; gap: 0; }
+.kb .kb-scr-card-t { font-size: 13px; margin-bottom: 6px; }
+.kb .kb-scr-row { padding: 9px 0; font-size: 13px; }
+.kb .kb-scr-item { padding: 9px 0; }
+.kb .kb-scr-item-t b { font-size: 13px; }
+.kb .kb-scr-btn { padding: 6px 12px; font-size: 13px; }
+.kb .kb-scr-btn.sm { padding: 4px 10px; font-size: 12px; }
+.kb .kb-scr-banner { padding: 9px 12px; font-size: 13px; }
+.kb .kb-scr-table { font-size: 13px; } .kb .kb-scr-table td { padding: 8px 6px; } .kb .kb-scr-table th { padding: 6px; font-size: 12px; }
+.kb .kb-scr-n { top: -11px; right: -11px; width: 22px; height: 22px; background: var(--kb-green); color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 3px var(--s-card), 0 2px 6px rgba(0, 0, 0, .25); }
+.kb .kb-scr-row > .kb-scr-n, .kb .kb-scr-item > .kb-scr-n { top: 50%; right: -26px; margin-top: -11px; }
+.kb .kb-scr-callouts { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 20px; margin-top: 6px; }
+.kb .kb-doc ol.kb-scr-callouts { margin: 6px 0 0; padding: 0; }
+.kb .kb-scr-callouts li { gap: 10px; line-height: 1.5; margin: 0; color: var(--kb-ink); }
+.kb .kb-scr-callouts .kb-scr-n { width: 23px; height: 23px; margin-top: 0; background: var(--kb-card); color: var(--kb-green-ink); border: 1.5px solid currentColor; font-weight: 700; box-shadow: none; }
+.kb .kb-scr-note { font-size: 12px; }
+.kb .kb-scr-title, .kb .kb-scr-tabs { flex: 0 0 auto; }
+.kb .kb-scr-right { flex: 0 1 auto; min-width: 0; }
+.kb .kb-scr-right > * { flex: 0 0 auto; }
+.kb .kb-scr-right > .kb-scr-search { flex: 0 1 170px; min-width: 0; overflow: hidden; }
+.kb .kb-scr-right > .kb-scr-search { min-width: 150px; }
+.kb .kb-scr-search svg { flex: 0 0 auto; }
+/* the header keeps its icons: the search box shows only where there is room beside them */
+.kb .kb-scr-top { container-type: inline-size; }
+.kb .kb-scr-top.has-actions .kb-scr-search { display: none; }
+@container (max-width: 640px) { .kb .kb-scr-search { display: none; } }
+/* the bell's panel takes its room in the page, so its buttons and marks are never cut */
+.kb .kb-scr-bellpanel { position: relative; top: auto; right: auto; align-self: flex-end; width: min(100%, 320px); margin: -4px 10px 10px 0; padding: 14px; }
+/* a course in parts (a lesson's `part`): the part's name over its lessons, as Documentation's index groups its pages */
+.kb .kb-course .kb-course-part { padding: 14px 10px 6px; }
+.kb .kb-course-home .kb-outline li.kb-outline-part { border-top: 0; padding: 22px 0 8px; font-size: 12px; font-weight: 600; color: var(--kb-dim); }
+.kb .kb-course-home .kb-outline li.kb-outline-part:first-child { padding-top: 6px; }
+.kb .kb-course-home .kb-outline li.kb-outline-part + li { border-top: 1px solid var(--kb-line); }
+/* Try It Now: the lesson's practice, ticked in the page */
+.kb .kb-course .kb-doc h2[data-h="try-it-now"] ~ div .kb-check-item { padding: 9px 0; border-top: 1px solid var(--line, var(--kb-line)); font-size: 14px; margin: 0; }
+/* In Documentation (12/24/2026): under a lesson, the Documentation pages it teaches from - plain rows between hairlines */
+.kb .kb-course .kb-lesson-docs { margin-top: 36px; }
+.kb .kb-course .kb-lesson-docs-title { font-family: 'Inter', sans-serif; font-size: 18px; line-height: 1.3; font-weight: 700; letter-spacing: -.012em; margin: 0 0 4px; }
+.kb .kb-course .kb-lesson-doclist { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--kb-line); }
+.kb .kb-course .kb-lesson-doclist li { border-bottom: 1px solid var(--kb-line); }
+.kb .kb-course .kb-lesson-doclist button { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: 11px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kb .kb-course .kb-lesson-doclist button:hover b { color: var(--kb-green-ink); }
+.kb .kb-course .kb-lesson-doclist button:focus-visible { outline: 2px solid var(--kb-green); outline-offset: 2px; border-radius: 4px; }
+.kb .kb-course .kb-lesson-doclist svg { flex: 0 0 auto; margin-top: 3px; color: var(--kb-green-ink); }
+.kb .kb-course .kb-lesson-doc-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 14px; line-height: 1.5; }
+.kb .kb-course .kb-lesson-doc-text span { color: var(--kb-dim); font-size: 13px; }

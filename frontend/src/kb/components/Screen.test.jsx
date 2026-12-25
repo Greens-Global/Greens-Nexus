@@ -32,4 +32,12 @@ describe('screen figure', () => {
     expect(screen.getByText('Clock In Anyway')).toBeTruthy();
     expect(document.querySelector('.kb-scr-ico.bell em').textContent).toBe('1');
   });
+
+  it('draws the menu in its groups and lights a module from further down under Modules', () => {
+    render(<Figure kind="screen" data={{ ...FIGURE_TEMPLATES.screen, module: 'Accounting', tabs: [], callouts: [] }} />);
+    expect([...document.querySelectorAll('.kb-scr-grouplabel')].map((e) => e.textContent)).toEqual(['My Desk', 'Work', 'Modules']);
+    expect(document.querySelector('.kb-scr-nav.on').textContent).toBe('Accounting');
+    expect(document.querySelector('.kb-scr-art .kb-scr')).toBeTruthy();   // on Documentation's panel
+    expect(document.querySelector('.kb-scr-note').textContent).toMatch(/^Simplified illustration/);
+  });
 });
