@@ -109,6 +109,11 @@ def load(root: Path = ROOT) -> Academy:
                 part = str((meta.get("part") if "file" in L else "") or L.get("part") or "").strip()
                 if part:
                     lessons[-1]["part"] = part
+                # The Documentation pages a lesson teaches from (12/24/2026): front matter `docs: workday, shifts` -
+                # page ids of frontend/src/support/docsContent.js. The lesson links to them and they link back.
+                docs = [d.strip() for d in str((meta.get("docs") if "file" in L else "") or "").split(",") if d.strip()]
+                if docs:
+                    lessons[-1]["docs"] = docs
                 # a stable id by name, not position, so a learner's lessons_done keeps pointing at the
                 # same lesson when lessons are added or moved (and a question's `lesson` can link to it)
                 lessons[-1]["_id"] = _lesson_id(slug, lessons[-1])
