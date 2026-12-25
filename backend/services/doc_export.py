@@ -275,10 +275,35 @@ def _para_layout(attrs: dict) -> dict:
     }
 
 
+def _own_tokens(node, out: set) -> set:
+    """Every variable a node prints: its chips and its typed {{tokens}}."""
+    if isinstance(node, list):
+        for x in node:
+            _own_tokens(x, out)
+    elif isinstance(node, dict):
+        if node.get("type") == "mergeField":
+            out.add((node.get("attrs") or {}).get("token") or "")
+        if isinstance(node.get("text"), str):
+            out.update(m.group(1) for m in _TEXT_TOKEN_RE.finditer(node["text"]))
+        _own_tokens(node.get("content"), out)
+    return out
+
+
+def left_out(node: dict, merge: dict) -> bool:
+    """A paragraph or table row marked Hide When Empty whose variables all have
+    no value: it does not print at all (one letter for everyone, Neil 12/24/2026)."""
+    if not (node.get("attrs") or {}).get("hideEmpty"):
+        return False
+    tokens = _own_tokens(node.get("content"), set())
+    return bool(tokens) and not any(str(merge.get(t) or "").strip() for t in tokens)
+
+
 def _walk_blocks(nodes, merge: dict) -> list:
     blocks = []
     for n in nodes or []:
         t = n.get("type")
+        if left_out(n, merge):
+            continue
         if t == "paragraph":
             attrs = n.get("attrs") or {}
             align = attrs.get("textAlign") or "left"
@@ -304,6 +329,8 @@ def _walk_blocks(nodes, merge: dict) -> list:
         elif t == "table":
             rows = []
             for row in n.get("content") or []:
+                if left_out(row, merge):
+                    continue
                 cells = []
                 for cell in (row.get("content") or []):
                     ca = cell.get("attrs") or {}
@@ -317,7 +344,8 @@ def _walk_blocks(nodes, merge: dict) -> list:
                     })
                 rows.append(cells)
             blocks.append({"type": "table", "rows": rows,
-                           "borders": (n.get("attrs") or {}).get("borders") != "none"})
+                           "borders": (n.get("attrs") or {}).get("borders") != "none",
+                           "rules": (n.get("attrs") or {}).get("borders") == "rows"})
         elif t == "image":
             attrs = n.get("attrs") or {}
             src = attrs.get("src") or ""
@@ -1145,7 +1173,12 @@ def _blocks_to_flow(blocks: list, body_style, styles, content_width: float, anch
                     ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6),
                     ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
                 ]
-                if b.get("borders", True):
+                if b.get("rules"):          # Lines Between Rows: no sides, the words line up with the page's text
+                    style_cmds += [("LINEABOVE", (0, 0), (-1, 0), 0.5, colors.HexColor("#d1d5db")),
+                                   ("LINEBELOW", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")),
+                                   ("LEFTPADDING", (0, 0), (0, -1), 0), ("RIGHTPADDING", (-1, 0), (-1, -1), 0),
+                                   ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 6)]
+                elif b.get("borders", True):
                     style_cmds.append(("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#d1d5db")))
                 for ri, ci, cell in placed:
                     c2 = min(ci + cell["colspan"], ncols) - 1
@@ -1819,6 +1852,25 @@ def _apply_docx_para_extras(paragraph, b: dict) -> None:
         _border_docx_paragraph(paragraph, b["border"])
 
 
+def _docx_row_lines(table) -> None:
+    """Lines Between Rows in Word: no left, right or column lines."""
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    edges = OxmlElement("w:tblBorders")
+    for side in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        e = OxmlElement(f"w:{side}")
+        line = side in ("top", "bottom", "insideH")
+        for k, v in (("val", "single" if line else "nil"), ("sz", "4"), ("space", "0"), ("color", "D1D5DB")):
+            e.set(qn(f"w:{k}"), v)
+        edges.append(e)
+    pr = table._tbl.tblPr
+    for old in pr.findall(qn("w:tblBorders")):
+        pr.remove(old)
+    # The schema's order: tblBorders comes before these.
+    after = [x for x in pr if x.tag in {qn(f"w:{t}") for t in ("shd", "tblLayout", "tblCellMar", "tblLook")}]
+    after[0].addprevious(edges) if after else pr.append(edges)
+
+
 def _docx_table(container, b: dict, is_document: bool):
     """A table with merged cells, column widths and borders only when the
     editor shows them. `container` is the Document or a header/footer part
@@ -1838,6 +1890,8 @@ def _docx_table(container, b: dict, is_document: bool):
             table.style = "Table Grid"
         except Exception:
             pass
+    if b.get("rules"):
+        _docx_row_lines(table)
     for ri, ci, cell in placed:
         c2 = min(ci + cell["colspan"], ncols) - 1
         r2 = min(ri + cell["rowspan"], len(rows)) - 1

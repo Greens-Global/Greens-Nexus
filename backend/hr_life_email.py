@@ -292,8 +292,9 @@ HR_NAME = "Charmi Desai"
 IT_SUPPORT = {"kind": "it", "name": "Ankush Narkhede", "email": "ankush.narkhede@greensglobal.com", "phone": "(760) 227-6677", "title": ""}
 
 
-# GGCon's hires get the Greens Global message in every email with nothing to
-# sign. An offer or packet still names the company on the document.
+# The documents always name the company that hires. Another name is only for the
+# emails AFTER the hiring packet is signed (Neil, 12/24/2026): Greens Global for a
+# GGCon hire here, Greens Storage for Oversite's Operations in hr_setup_email.py.
 SPEAKS_AS = {"GGCon Pvt. Ltd (India)": "Greens Global"}
 
 
@@ -301,12 +302,12 @@ SPEAKS_AS = {"GGCon Pvt. Ltd (India)": "Greens Global"}
 COMPANY_SHORT = {"Oversite Management, Inc": "Oversite Management"}
 
 
-def hr_sender(ent, stage: str, base: dict) -> dict:
+def hr_sender(ent, after_packet: bool, base: dict) -> dict:
     """Who every onboarding email is from (Neil, 12/24/2026): Human Resources and
     the company, never a person. Replies reach the company's HR mailbox. The offer
     LETTER still closes with whoever Offer Comes From names (hr_packet_docs.py)."""
     name = (ent.name if ent else "") or base.get("entity") or "Greens Global"
-    if stage == "completed":
+    if after_packet:
         name = SPEAKS_AS.get(name, name)
     short = COMPANY_SHORT.get(name, name)
     return {**base, "name": "Human Resources", "from": f"Human Resources, {short}", "email": hr_contact(name)["email"],
@@ -551,7 +552,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
     first = escape(first_name or "there")
 
     if kind in ("offer", "hire"):
-        if stage == "completed" and company in SPEAKS_AS:
+        if kind == "hire" and stage == "completed" and company in SPEAKS_AS:
             company = SPEAKS_AS[company]
             sender = {**sender, "entity": company, "entityLogo": "", "entityAddress": ""}
         title = d.get("job_title") or "your new role"
@@ -829,9 +830,7 @@ def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
     import email_theme
     company, _location, _manager = _context(db, ev)
     ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    lent = ent is not None and ent.name in SPEAKS_AS       # nothing to sign here: a GGCon hire reads Greens Global
-    company = SPEAKS_AS[ent.name] if lent else company
-    sender = hr_sender(ent, "completed", {"entity": company, "entityLogo": "" if lent else (ent.logo_url if ent else "") or ""})
+    sender = hr_sender(ent, False, {"entity": company, "entityLogo": (ent.logo_url if ent else "") or ""})
     accent = email_theme.current().color("#15803d")
     first = escape(((ev.intake or {}).get("first_name") or (ev.subject_name or "").split(" ")[0] or "there"))
     role = escape((ev.inputs or {}).get("job_title") or "your new role")
@@ -867,7 +866,7 @@ def intake_email(db: Session, ev: HrLifeEvent, link: str) -> tuple:
 def intake_from(db: Session, ev: HrLifeEvent) -> dict:
     """The From name and Reply-To of that email, for role_change.send_emails."""
     ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    s = hr_sender(ent, "completed", {})
+    s = hr_sender(ent, False, {})
     return {"name": s["from"], "reply_to": s["email"]}
 
 
@@ -893,7 +892,7 @@ def email_sender(db: Session, req, party, stage: str, base: dict) -> Optional[di
     if ev is None or ev.kind not in ("offer", "hire") or (getattr(party, "email", "") or "").lower() != (ev.subject_email or "").lower():
         return None
     ent = db.query(HrEntity).filter(HrEntity.id == ev.entity_id).first() if ev.entity_id else None
-    return hr_sender(ent, stage, base)
+    return hr_sender(ent, ev.kind == "hire" and stage == "completed", base)
 
 
 def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str, stage: str):
@@ -977,7 +976,7 @@ def preview(db: Session, user: dict, event: str, entity_id: str, template_name: 
     location = (e.physical_address or e.registered_address or "") if e else ""
     signer = sender.get("name") or "HR"
     if event in ("offer", "hire") and role == "subject":
-        sender = hr_sender(e, stage, sender)
+        sender = hr_sender(e, event == "hire" and stage == "completed", sender)
     inputs, pay = SAMPLE.get(event, ({}, {}))
     if event == "promotion" and role == "subject":
         fake_party.kind = "internal"          # an employee signs behind their Nexus login

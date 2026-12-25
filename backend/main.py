@@ -4931,6 +4931,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] onboarding training seed skipped: {e}")
         try:
+            import offer_letter   # one offer letter for employees and contractors (Neil, 12/24/2026)
+            res = offer_letter.apply_once(db)
+            if res is not None:
+                print(f"[startup] offer letter - changed: {', '.join(res['changed']) or 'none'}; left for HR: {', '.join(res['left']) or 'none'}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] offer letter skipped: {e}")
+        try:
             import tax_profile_seed   # what each company files, from its 2025 return (Neil, 12/22/2026)
             res = tax_profile_seed.apply_once(db)
             if res is not None:

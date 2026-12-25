@@ -90,6 +90,16 @@ class Emails(Base_):
         for word in ("Cubby", "Punch in", "Employee Handbook", "private window", "training is paid time", "Nexus Operations"):
             self.assertIn(word, guide)
 
+    def test_only_oversites_operations_team_reads_greens_storage(self):
+        for i, (dept, box) in enumerate((("Accounting", "n@greensstorage.com"), ("Medical", "n2@scmedicenter.com"), ("Child Care", "n3@greensstorage.com"))):
+            _c, account, guide = self.pages(self.person(id=f"d{i}", department=dept, work_email=box))
+            for page in (account, guide):
+                self.assertNotIn("Greens Storage", page)
+                self.assertNotIn("Medi-Center", page)
+                self.assertIn("Oversite Management", page)
+        _c, account, _g = self.pages(self.person(id="gg", company="gg", department="Operations", work_email="o@greensglobal.com"))
+        self.assertNotIn("Greens Storage", account)
+
     def test_an_aarav_hire_reads_aarav_with_the_legal_name_once(self):
         _c, account, guide = self.pages(self.person(company="aa", department="Construction", work_email="d@aaravconstruction.com"))
         self.assertIn("Aarav Construction (MCD Service, Inc.)", account)
@@ -186,11 +196,12 @@ class Emails(Base_):
                                             expires_on="", message="Welcome!", documents=[])
                 party = types.SimpleNamespace(id="p", kind="external", name="Maya Torres", email="maya@example.com", token="", role_key="employee", ordinal=1)
                 s = letter.email_sender(self.db, req, party, stage, base)
-                self.assertEqual((s["from"], s["email"]), (f"Human Resources, {frm}", box))
+                name = "GGCon Pvt. Ltd (India)" if ent == "in" and kind == "offer" else frm     # an offer signed is not the packet signed
+                self.assertEqual((s["from"], s["email"]), (f"Human Resources, {name}", box))
                 html = letter._event_email(self.db, req, party, base, "#", stage)[1]
                 close = html[html.index("Warm regards"):]
                 self.assertIn("Human Resources", close)
-                self.assertIn(frm, close)
+                self.assertIn(name, close)
                 self.assertNotIn("Carla", html)
                 self.assertNotIn("555-0100", html)
                 other = types.SimpleNamespace(email="someone@else.com")

@@ -132,6 +132,14 @@ BUILTIN_VARIABLES = [
     ("worker_type", "Hired as (Employee / Contractor)", "HR Packet"),
     ("work_location", "Primary work location", "HR Packet"),
     ("work_country", "Country of work", "HR Packet"),
+    # One offer letter for everyone (Neil, 12/24/2026: "just make it dynamic
+    # letter"): the words that differ between an employee and a contractor.
+    ("offer_title", "Offer title (employment / contractor)", "HR Packet"),
+    ("hired_as", "Hired as, in full (Full-Time Employee / Independent Contractor)", "HR Packet"),
+    ("amount_label", "The word for their pay (Base Pay / Fee)", "HR Packet"),
+    ("terms_word", "The word for their terms (employment / engagement)", "HR Packet"),
+    ("signature_label", "Signature caption (Employee / Contractor)", "HR Packet"),
+    ("job_description_line", "Job description sentence (only when the offer carries one)", "HR Packet"),
     # The emergency contact every hiring packet asks for (Oct 14).
     ("emergency_name", "Emergency contact name", "HR Packet"),
     ("emergency_relationship", "Emergency contact relationship", "HR Packet"),

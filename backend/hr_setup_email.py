@@ -24,9 +24,9 @@ import hr_life_email as letter
 from hr_life_email import COMPANY_SHORT, FONT, INK, IT_SUPPORT, LINE, MUTED, SPEAKS_AS
 
 HERO = "#14532d"
-# The name a person knows their workplace by, from their work email's domain.
-# Oversite runs several: a site manager works at Greens Storage.
-TEAM_BY_DOMAIN = {"greensstorage.com": "Greens Storage", "scmedicenter.com": "San Clemente Medi-Center"}
+# Oversite's Operations team works at Greens Storage - that team only; everyone
+# else reads their own company (Neil, 12/24/2026).
+TEAM = {("Oversite Management, Inc", "Operations"): "Greens Storage"}
 
 # key, name, link, what it is for, departments ([] = everyone), the checklist
 # step that grants it. A step marked N/A drops the app.
@@ -303,7 +303,6 @@ def context_for(db, emp) -> dict:
     if lent:
         ent = db.query(HrEntity).filter(HrEntity.name == SPEAKS_AS[ent.name]).first()
     company = (ent.name if ent else "") or "Greens Global"
-    domain = (emp.work_email or "").rpartition("@")[2].lower()
     known_as = COMPANY_SHORT.get(company, company)        # what people call it; the legal name is on the glance card
     contractor = emp.employment_type == "contractor"
     nexus, department = app_url(), emp.department or ""
@@ -322,7 +321,7 @@ def context_for(db, emp) -> dict:
     remote = getattr(emp, "work_remote", 0) == 1
     return {
         "first": emp.first_name, "work_email": emp.work_email, "role": emp.job_title or "", "department": department,
-        "team": TEAM_BY_DOMAIN.get(domain) or known_as, "company": known_as, "legal": company if lent else (ent.legal_name if ent else "") or company,
+        "team": TEAM.get((company, department)) or known_as, "company": known_as, "legal": company if lent else (ent.legal_name if ent else "") or company,
         "logo": (ent.logo_url if ent else "") or "", "address": ((ent.physical_address or ent.registered_address) if ent else "") or "",
         "accent": email_theme.current().color("#15803d"), "contractor": contractor, "start": letter._long(emp.start_date or ""),
         "started": bool(emp.start_date) and emp.start_date[:10] <= date.today().isoformat(), "where": "Remote" if remote else (emp.location or ""),
