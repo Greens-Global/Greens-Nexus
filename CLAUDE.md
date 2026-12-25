@@ -1843,6 +1843,18 @@ keep the diff minimal.
   stored, no permission or setup, no cost. Not drawn when there is nobody
   else to talk to; NEVER on an Ask HR ticket. Never a second Teams button
   on a record (no Meet, no "post to a channel"), and never an in-app chat.
+- **Department Teams (Neil, 12/24/2026, `department_teams.py`,
+  `docs/Teams-Membership-Setup.md`):** whoever joins a department in People
+  joins its Microsoft team; a PRIVATE channel is by job title, level left off
+  (Operations - Managers = Area Managers and the Technical Manager; IT
+  Development Team = the IT Development titles; IT Support Team = the IT
+  Support titles). Set on the department (Settings > Companies > Departments)
+  by an Administrator who is in that team or channel themselves. It RECONCILES
+  every 5 minutes - never add a call to Provision, Offboard or a role change.
+  It takes out only someone Nexus itself put in (`added_by_nexus`) who left or
+  moved, never an owner or anyone added by hand; a changed setting takes nobody
+  out; never a guest. Waits quietly until the Graph permissions have admin
+  consent; dev never writes. `test_department_teams.py` pins it.
 - **Time off in Outlook (Neil, 12/05/2026, `timeoff_calendar.py`,
   `docs/Outlook-Calendar-Setup.md`):** OFF until a company turns it on
   (Settings > Time Off & Leave > Time Off in Outlook, `timeoff.outlook`
