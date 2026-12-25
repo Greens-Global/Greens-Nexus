@@ -2,6 +2,8 @@
 title: "Vendors: Who Does What and How to Qualify Them"
 summary: The trades a storage and RV site depends on, the papers a vendor files before the first visit, the vendor's Compliance tab in Accounting, how a new vendor is requested in Nexus, and how that record differs from the property's own Vendors list.
 teaches: Accounting, Asset Management
+part: Vendors and Work
+docs: asset-management
 ---
 
 A roofer who "did the building next door" offers Valley Center a quick fix on a leaking seam, cash, today. He has a license; his insurance "lapsed over the summer." The price is good and the leak is real. By the end of this lesson you will know why the answer is no, and what a yes needs.
@@ -103,6 +105,14 @@ With no certificate, the roofer is thanked and declined. The manager raises the 
 - **Calling a handyman for a licensed trade.**
 - **Paying from the site.** Cash or a card at the site is never how a vendor is paid.
 - **Ignoring Expiring Soon** until it is Expired on the morning of a visit.
+
+## Try It Now
+
+Open your property's vendors.
+
+- [ ] Read who services what.
+- [ ] Pick one vendor and check its four papers: license, COI, workers comp and W-9.
+- [ ] Ask your manager which trade you call for a gate operator.
 
 ## Key Points
 

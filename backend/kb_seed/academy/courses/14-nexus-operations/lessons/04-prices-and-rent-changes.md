@@ -3,6 +3,7 @@ title: Prices and Rent Changes
 summary: Read how our rates compare, understand who decides a change, and explain an increase to a tenant with respect.
 teaches: Operations
 docs: operations
+part: Run the Site
 ---
 
 Tenants will ask you why their rent went up, and why the unit next door costs less online. You do not set the prices, but you are the person who explains them. This lesson is how prices are decided and how to talk about them.

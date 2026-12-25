@@ -1,6 +1,7 @@
 ---
 title: Recommending a Size
 summary: The sizing conversation - why you never ask "what size do you need," the questions that get you to a size, placing their things out loud, when to go up a size, climate-sensitive items, screening for what cannot be stored, and add-ons that help.
+part: The Sales Call
 ---
 
 A caller at Escondido wants a 5x10 for "a couch, a bed, a table, maybe 40 boxes." It will not fit. If you rent it to her, she finds out on moving day with a truck in the drive aisle, and she is angry at you. If you tell her why and recommend a 10x15, she thanks you, because the site down the road was about to rent her the 5x10. Recommending a size is a service, not a sales trick.
@@ -69,6 +70,14 @@ Recommend the unit and close first; add what helps after.
 ## At Greens
 
 **Escondido.** A man storing his late father's antique desk and old photographs had not thought about heat. You explain what heat does to wood and photos and recommend climate control. He thanks you.
+
+## Try It Now
+
+Practice with a coworker.
+
+- [ ] Ask them to name what they would store, then recommend a size and say why.
+- [ ] Look at that size in a vacant unit and check your answer.
+- [ ] Practice the sentence you use to go up a size.
 
 ## Key Points
 

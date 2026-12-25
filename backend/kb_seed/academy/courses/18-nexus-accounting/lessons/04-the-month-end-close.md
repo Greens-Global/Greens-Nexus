@@ -3,6 +3,7 @@ title: The Month-End Close
 summary: Work the checklist in order, reconcile to the statement, and explain what moved before anyone asks.
 teaches: Accounting
 docs: accounting
+part: Close and Protect
 ---
 
 The close is a promise: from this day, these numbers will not change. Owners, lenders and the tax return all rely on it. A good close is calm, because the work was spread over the month. This lesson is how Nexus keeps it in one place.

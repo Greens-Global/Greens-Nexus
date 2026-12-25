@@ -1,6 +1,7 @@
 ---
 title: The Rental Agreement
 summary: Explain what a tenant is signing, collect what the lien process needs, show California's first-page disclosures, and spot prohibited items and uses.
+part: Money and the Agreement
 ---
 
 A new Escondido tenant is about to sign and asks, "What am I actually agreeing to?" A month from now she may ask "Can you do that?" about a fee, a rate change or an overlock. Every one of those answers starts with the agreement. This lesson covers what it says, what the law requires it to say, and what you must collect at the desk so the lien process works months later.
@@ -106,6 +107,14 @@ When a tenant asks "Can you do that?", the answer is in one of these rows.
 | Enter as the agreement allows | Go into a rented unit casually |
 | Enforce a lien by the statutory steps | Skip, shorten or back-date any step |
 | Refuse to rent, applying the same rules to all | Throw out anything from a unit outside the process, even "obvious junk" |
+
+## Try It Now
+
+Use a blank rental agreement.
+
+- [ ] Read it from start to finish.
+- [ ] Find where the address, phone, email and alternate contact go.
+- [ ] Find the lien statement for your state.
 
 ## Key Points
 

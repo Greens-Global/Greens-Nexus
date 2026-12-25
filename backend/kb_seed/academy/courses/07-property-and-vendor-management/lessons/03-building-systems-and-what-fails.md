@@ -1,6 +1,7 @@
 ---
 title: Building Systems and What Fails
 summary: Every system a storage or RV site runs on, how each one fails, the first response and which trade fixes it, with the gate, the doors and the roof up close and the temperature log a climate building keeps.
+part: The Property
 ---
 
 Monday in August, Escondido's climate building feels warm. The thermostat is set to 78 and reads 86. Do you change a setting, call someone, or write something down first? This lesson gives you each system's early signs, your first move, and the trade that fixes it.
@@ -63,6 +64,14 @@ The manager logs 86 against a setting of 78, raises a High ticket with the readi
 - **Resetting a breaker a second time.** Once is a reset; twice is a fault.
 - **Ignoring a slow gate** until it is a stuck gate.
 - **A climate building with no log.**
+
+## Try It Now
+
+Use the table in this lesson.
+
+- [ ] Find the early signs for the gate, the doors and the roof.
+- [ ] Walk the site and look for one of them.
+- [ ] Say what staff never touch: an operator, a spring, a panel, a sprinkler valve or a roof.
 
 ## Key Points
 

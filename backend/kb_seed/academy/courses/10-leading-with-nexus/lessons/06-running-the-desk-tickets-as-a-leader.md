@@ -2,6 +2,8 @@
 title: "Running the Desk: Tickets as a Leader"
 summary: The desk side of Tickets - the queues and what each one asks, Mine and whose move it is, the Next Clock, assigning and routing, Waiting for Vendor, the Preventive queue, which tickets a leader cannot see and why, and the standards for a desk that answers.
 teaches: Tickets
+part: The Desk, People and Training
+docs: tickets
 ---
 
 8:30 AM. Dana opens the desk. It lands on Mine, and Your Move shows three. Then she opens Unassigned: a light out over the RV row, raised last night, nobody on it, its first reply already 40 minutes overdue. Nobody did anything wrong; nobody did anything at all. A desk is kept by working it in the right order.
@@ -62,6 +64,14 @@ Dana assigns the light to Sam and replies to the requester: "Sam will check the 
 - **Assigning to a team** instead of a person.
 - **Waiting for Vendor with no vendor and no date.**
 - **A red Preventive count** nobody owns.
+
+## Try It Now
+
+Open Tickets.
+
+- [ ] Work Your Move first.
+- [ ] Assign everything that is unassigned to a person today.
+- [ ] Route one misfiled ticket to its queue.
 
 ## Key Points
 

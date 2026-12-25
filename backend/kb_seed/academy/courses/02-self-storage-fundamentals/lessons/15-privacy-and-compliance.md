@@ -1,6 +1,7 @@
 ---
 title: Privacy and Compliance
 summary: Keep tenant information private, confirm who you are talking to, handle police and subpoenas, treat every customer the same and keep accessible routes clear.
+part: Run the Site
 ---
 
 A woman calls Escondido: "My husband has a unit there. What does he owe?" She sounds friendly and sure, and she is not on the account. This lesson teaches the one sentence you say to her, how to confirm who you are really talking to, what to do when police or a subpoena arrive, and the fair-treatment and accessibility rules every site follows.
@@ -106,6 +107,14 @@ The route to accessible units, the office, the restroom, the keypad and accessib
 - Take requests for a change to a rule to your manager.
 
 At Fairfield, say a customer in a wheelchair asks for a unit near the office. You show what is accessible and offer help with the paperwork. You do not ask about her disability.
+
+## Try It Now
+
+Practice the words.
+
+- [ ] Practice the sentence you use when someone not on the account asks about a tenant.
+- [ ] On your next tenant call, let the caller give the identifying details first.
+- [ ] Ask your manager what happens at your site when an officer arrives with a warrant.
 
 ## Key Points
 

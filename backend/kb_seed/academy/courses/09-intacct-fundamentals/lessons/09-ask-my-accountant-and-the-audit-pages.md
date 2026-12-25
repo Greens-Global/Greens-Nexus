@@ -2,6 +2,8 @@
 title: Ask My Accountant and the Audit Pages
 summary: How a question about a ledger line is asked and answered on AMA, how a reclass is sent to the bookkeeper who alone previews and pushes it, and what Manual Journal Entries, Profitability and the Payroll reports show and to whom.
 teaches: Accounting
+part: Records, Cubby Money and the Close
+docs: accounting
 ---
 
 Murrieta's manager drills into utilities and finds a $412 electricity bill on her property that names Temecula's service address. She cannot fix the ledger, and she should not email a screenshot. She clicks the question mark at the end of the line. Here is what happens next.
@@ -65,6 +67,14 @@ Back to the $412 bill. The manager asks: "This is Temecula's meter; please move 
 - **Asking by email** instead of on the line, where the answer and the fix live together.
 - **Expecting to push a reclass yourself.** Only a bookkeeper pushes.
 - **Reading Manual Journal Entries as a list of errors.** It is a list of hand-made entries.
+
+## Try It Now
+
+Open Ask My Accountant.
+
+- [ ] Read one Open question.
+- [ ] Find where each step of a reclass appears. Do not approve anything.
+- [ ] Open Manual Journal Entries and see who keyed the latest one.
 
 ## Key Points
 

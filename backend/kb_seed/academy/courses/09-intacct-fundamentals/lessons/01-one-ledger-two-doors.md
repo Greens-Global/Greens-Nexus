@@ -2,6 +2,8 @@
 title: One Ledger, Two Doors
 summary: What Sage Intacct is, how Nexus Accounting shows the ledger without ever keeping a second one, why nothing is typed into the ledger from Nexus, and how the Accounting grant and entity access decide what you see.
 teaches: Accounting
+part: The Ledger and Its Reports
+docs: accounting
 ---
 
 It is the first week of the month and a property manager opens Accounting in Nexus to see why repairs ran high. She clicks the figure, reads the lines, finds the gate invoice, and asks a question on it. She never logged in to Intacct, and nothing she did changed the books. This lesson is why that works, and what she can and cannot do there.
@@ -75,6 +77,14 @@ A new Murrieta manager gets the Accounting grant at Viewer level with one entity
 - **Looking for a place to type a payment or a correction.** There is none; ask on the line through AMA.
 - **Expecting the Dashboard with one entity.** It shows the whole company.
 - **Reporting a "missing" line before pressing Sync.**
+
+## Try It Now
+
+Open Accounting in Nexus.
+
+- [ ] Say which system is the ledger and which one reads a copy.
+- [ ] Open one report and find Sync.
+- [ ] Check which entities you can see.
 
 ## Key Points
 

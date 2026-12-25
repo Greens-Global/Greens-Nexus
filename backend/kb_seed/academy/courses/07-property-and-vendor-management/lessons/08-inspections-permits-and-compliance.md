@@ -2,6 +2,8 @@
 title: Inspections, Permits and Compliance
 summary: The authorities that inspect a storage site, the fire protection cycle, when a repair needs a permit, and how inspections, permits and AHJ contacts are kept in Asset Management so nothing lapses.
 teaches: Asset Management
+part: Vendors and Work
+docs: asset-management
 ---
 
 County Fire's inspector is at Escondido's gate at 9:00 AM with last year's list. If every tag, test report and permit is in Records with its date, the next hour is a walk. If they are in an email thread, it is a scramble, and an inspector who sees a scramble starts looking harder.
@@ -108,6 +110,14 @@ Escondido's notice lists an extinguisher past its tag, a tenant's trailer in the
 - **Work done without a permit** because the vendor said it was fine.
 - **An open permit never finaled.**
 - **Inspection reports in an email thread** instead of Records.
+
+## Try It Now
+
+Know your site's record.
+
+- [ ] Find the date of your site's last fire inspection.
+- [ ] List the monthly, quarterly and yearly fire checks for your site.
+- [ ] Ask your manager who pulls the permit when work needs one.
 
 ## Key Points
 

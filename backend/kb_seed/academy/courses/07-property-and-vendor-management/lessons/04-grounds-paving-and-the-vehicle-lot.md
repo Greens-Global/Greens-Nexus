@@ -1,6 +1,7 @@
 ---
 title: Grounds, Paving and the Vehicle Lot
 summary: The outdoor property - the asphalt cycle, gravel and grading, drainage, canopies, bollards and signs, landscaping and pest control - and what a vehicle lot adds to the maintenance list.
+part: The Property
 ---
 
 At Murrieta a tenant backs a fifth wheel into the end post of the angled row. Nobody is hurt, but he came in from the wrong end because the lane arrow had faded to nothing. The post is a ticket today; the arrow is the lesson. On a vehicle site the lot is most of the product, and it wears out like a building lying down.
@@ -78,6 +79,14 @@ After the Murrieta incident is reported, the manager does the property work: a t
 - **Straightening a bent bollard.**
 - **A clear height sign nobody re-measured** after a canopy repair.
 - **Standing water left for a week** because it will dry.
+
+## Try It Now
+
+Walk the paving and the lot.
+
+- [ ] Photograph one crack or worn area.
+- [ ] Find every drain and check that it is clear.
+- [ ] After the next rain, look for standing water a day later and file a ticket for it.
 
 ## Key Points
 

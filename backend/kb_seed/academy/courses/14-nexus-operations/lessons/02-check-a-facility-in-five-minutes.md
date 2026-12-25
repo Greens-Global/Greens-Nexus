@@ -3,6 +3,7 @@ title: Check a Facility in Five Minutes
 summary: Read the Overview in the same order each morning, and turn what you see into two or three actions.
 teaches: Operations
 docs: operations
+part: Read the Site
 ---
 
 A good site manager is rarely surprised. They look at the same few numbers in the same order every morning, and act on what changed. This lesson is that look, and it takes about five minutes.

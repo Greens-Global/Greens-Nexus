@@ -3,6 +3,7 @@ title: Operations on One Page
 summary: The daily routine, the right tool for each job, and when to stop and ask.
 teaches: Operations
 docs: operations
+part: Run the Site
 ---
 
 Keep this at the counter for your first month.

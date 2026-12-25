@@ -2,6 +2,8 @@
 title: Lien Waivers
 summary: Why a vendor's lien waiver protects the property, the four kinds (conditional and unconditional, progress and final), where waivers are kept on a Construction job's commitments, and why Nexus never writes the wording.
 teaches: Construction
+part: Money and Capital
+docs: construction
 ---
 
 The steel sub on the Temecula canopy job sends its second invoice, $44,000, with a signed form attached titled "Conditional Waiver and Release on Progress Payment." Accounting asks you whether the waiver is on file before they pay. Here is what that form is, why it matters, and where it goes.
@@ -76,6 +78,14 @@ The Temecula manager opens SC-002 on the Money tab, checks the steel sub's Condi
 - **Never collecting the unconditional** once the payment cleared.
 - **Writing or editing the waiver** instead of attaching the vendor's own form.
 - **Closing a job** before every commitment has its Unconditional Final.
+
+## Try It Now
+
+Use one paid invoice.
+
+- [ ] Name the four kinds of lien waiver.
+- [ ] Say which waiver comes with an invoice and which follows the payment.
+- [ ] Find where the signed waiver is attached on the commitment.
 
 ## Key Points
 

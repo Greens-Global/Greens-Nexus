@@ -3,6 +3,7 @@ title: Reply, Wait and Resolve Well
 summary: Write replies people understand, keep private notes private, and leave a resolution the next person can use.
 teaches: Tickets
 docs: tickets
+part: When You Work the Desk
 ---
 
 A good reply does two things: it moves the problem forward, and it tells the person what happens next. This lesson is how to do both, and how to close a ticket so it helps the next person who has the same problem.

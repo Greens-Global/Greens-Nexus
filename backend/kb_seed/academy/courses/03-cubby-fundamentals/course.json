@@ -23,26 +23,31 @@
   },
   {
    "page": "cubby-finding-your-way-around",
+   "part": "Get a Tenant In",
    "title": "Finding Your Way Around",
    "summary": "The Home page counts, the site map, the lease page, search and the shared task list."
   },
   {
    "page": "cubby-find-an-open-unit",
+   "part": "Get a Tenant In",
    "title": "Finding an Open Unit",
    "summary": "Searching pricing groups by size and availability, the sitemap, and nearby sites when yours is full."
   },
   {
    "page": "cubby-reservation",
+   "part": "Get a Tenant In",
    "title": "Leads and Reservations",
    "summary": "Lead sources and statuses, holding a unit with a reservation, and follow-up tasks."
   },
   {
    "page": "cubby-move-in",
+   "part": "Get a Tenant In",
    "title": "The Move-In",
    "summary": "The move-in from unit to payment, coverage, documents, gate code and notes."
   },
   {
    "checkpoint": "Checkpoint: Getting a Tenant In",
+   "part": "Get a Tenant In",
    "questions": [
     {
      "type": "single",
@@ -194,6 +199,7 @@
   },
   {
    "checkpoint": "Checkpoint: Read the Ledger",
+   "part": "Read the Ledger",
    "questions": [
     {
      "type": "single",
@@ -349,41 +355,49 @@
   },
   {
    "page": "cubby-take-a-payment",
+   "part": "Payments and Collections",
    "title": "Taking Payments and AutoPay",
    "summary": "Counter payments, cards by phone, AutoPay, the failed AutoPay call on the 2nd, payment links and payment statuses."
   },
   {
    "page": "cubby-waive-or-credit",
+   "part": "Payments and Collections",
    "title": "Waives, Credits and Refunds",
    "summary": "When to waive, credit or refund, the permissions behind each, and the reason every waive needs."
   },
   {
    "page": "cubby-transfer",
+   "part": "Payments and Collections",
    "title": "Transfers",
    "summary": "Moving a tenant to another unit: what a transfer does to the leases and the balance."
   },
   {
    "page": "cubby-move-out",
+   "part": "Payments and Collections",
    "title": "Move-Outs",
    "summary": "Scheduling and completing a move-out, settling the balance, and getting the unit back on the market."
   },
   {
    "page": "cubby-overlock-and-lockout",
+   "part": "Payments and Collections",
    "title": "Delinquency in Cubby: Overlock and Lockout",
    "summary": "Where Cubby shows the gate lockout and overlocks, and how to apply, remove and record an overlock."
   },
   {
    "page": "cubby-start-lien",
+   "part": "Payments and Collections",
    "title": "Delinquency in Cubby: Starting a Lien",
    "summary": "Where liens live in Cubby, the checks before a lien, lien and auction statuses, and the vehicle path."
   },
   {
    "page": "cubby-delinquency-exemption",
+   "part": "Payments and Collections",
    "title": "Delinquency in Cubby: Exemptions",
    "summary": "Bankruptcy, deceased, military service and payment arrangement exemptions, and what they pause."
   },
   {
    "checkpoint": "Checkpoint: Collections in Cubby",
+   "part": "Payments and Collections",
    "questions": [
     {
      "type": "single",
@@ -475,21 +489,25 @@
   },
   {
    "page": "cubby-gate-code",
+   "part": "Every Day in Cubby",
    "title": "Gate Codes",
    "summary": "Setting and changing gate codes, the lockout and payment, move-out, and the access log."
   },
   {
    "page": "cubby-notes",
+   "part": "Every Day in Cubby",
    "title": "Notes",
    "summary": "Where notes go, pinned notes, and what makes a good note."
   },
   {
    "page": "cubby-complete-a-task",
+   "part": "Every Day in Cubby",
    "title": "Tasks",
    "summary": "Working the shared task list: workflow tasks, completing versus archiving, and your own reminders."
   },
   {
    "page": "cubby-open-and-close-reports",
+   "part": "Every Day in Cubby",
    "title": "Open and Close and Reports",
    "summary": "The open and close routine and the Rent Roll, Aged Receivables, General Ledger and Merchant Services Disbursements reports."
   },

@@ -3,6 +3,7 @@ title: Nexus Accounting on One Page
 summary: Your day, your week and your month in Nexus, with the checks that prevent most mistakes.
 teaches: Accounting
 docs: accounting
+part: Close and Protect
 ---
 
 Keep this page beside you for your first two closes.

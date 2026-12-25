@@ -3,6 +3,7 @@ title: Nexus IT on One Page
 summary: The IT team's day, week and month in Nexus, and what only an administrator does.
 teaches: IT, Tickets
 docs: it, tickets
+part: Equipment and Outages
 ---
 
 Keep this open for your first month on the desk.

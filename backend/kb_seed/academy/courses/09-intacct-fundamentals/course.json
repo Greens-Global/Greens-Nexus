@@ -39,6 +39,7 @@
   },
   {
    "checkpoint": "Checkpoint: The Ledger and Its Reports",
+   "part": "The Ledger and Its Reports",
    "questions": [
     {
      "type": "single",
@@ -175,6 +176,7 @@
   },
   {
    "checkpoint": "Checkpoint: Records, Cubby Money and the Close",
+   "part": "Records, Cubby Money and the Close",
    "questions": [
     {
      "type": "single",
@@ -296,6 +298,7 @@
   },
   {
    "page": "academy-glossary",
+   "part": "Records, Cubby Money and the Close",
    "title": "Words to Know",
    "summary": "The Intacct and Nexus Accounting words of this course, in the Academy glossary."
   },

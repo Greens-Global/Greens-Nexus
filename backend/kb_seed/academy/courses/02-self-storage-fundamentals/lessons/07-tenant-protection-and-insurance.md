@@ -1,6 +1,7 @@
 ---
 title: Tenant Protection and Insurance
 summary: Explain why Greens' insurance does not cover a tenant's belongings, offer protection honestly at every move-in, and handle a loss without promising a claim.
+part: Money and the Agreement
 ---
 
 A retired couple renting a 10x15 at Valley Center wave off protection: "The facility is insured, and you have cameras." They are about to store a lifetime of furniture with nothing behind it. This lesson shows you how to correct that belief kindly, explain the two kinds of protection and record a choice on every lease.
@@ -86,6 +87,14 @@ Take these steps in order.
 > Never admit fault and never promise payment. When a tenant asks "This is covered, right?", the answer is that the plan's claims administrator decides.
 
 At Murrieta, a tenant finds water damage after a storm. You secure the unit, photograph it, report it and give him the claim steps. You do not say "this will be covered."
+
+## Try It Now
+
+Practice the words before you need them.
+
+- [ ] Say in one sentence that Greens' insurance covers the building, not the tenant's belongings.
+- [ ] Read the Greens Tenant Protection page that follows this lesson.
+- [ ] At your next move-in, offer protection and record the choice.
 
 ## Key Points
 

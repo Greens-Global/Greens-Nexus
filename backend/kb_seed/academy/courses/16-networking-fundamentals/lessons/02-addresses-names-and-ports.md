@@ -1,6 +1,7 @@
 ---
 title: Addresses, Names and Ports
 summary: Read an IP address, know who hands it out, and tell a naming problem from a connection problem.
+part: How It Connects
 ---
 
 Every device on a network needs an address, a way to find others by name and a door to knock on. Most odd network problems are one of these three. This lesson makes them ordinary.

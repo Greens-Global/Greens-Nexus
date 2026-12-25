@@ -3,6 +3,7 @@ title: Find Any Number
 summary: Search the ledger, open the lines behind any amount, and save a report so you never build it twice.
 teaches: Accounting
 docs: accounting
+part: Read and Ask
 ---
 
 Someone asks "what is this $4,200?" You can spend an hour or a minute on it. The difference is knowing where to click. This lesson is that minute.

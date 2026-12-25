@@ -3,6 +3,7 @@ title: Projects, Teams and Views
 summary: Open a project, read it six ways, and see at a glance whether it is on track.
 teaches: Tasks
 docs: tasks
+part: Work With Others
 ---
 
 A project is where related tasks become a plan. You do not have to manage projects to use them well: you need to find your work in one, see what depends on it, and read its health. This lesson is how.
