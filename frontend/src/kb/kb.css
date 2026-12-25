@@ -689,13 +689,14 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
    and unprofessional compared to the documentation module"). A course is
    built from Documentation's own page parts (.docs-article, .docs-crumb,
    .docs-h2, .docs-lede, .docs-facts, .docs-gains, .docs-toc - style.css) at
-   Documentation's type scale (15 body, 18 section, 32 title) and in the
-   brand's color. One look for both: never a second set of page parts here. */
+   Documentation's type scale (15 body, 18 section, 32 title). The color is
+   the Knowledge Base's own green (Neil, 12/24/2026: "why is it blue - keep it
+   green themed"): the parts read their accent from --docs-accent, which a
+   course points at the green. Never a second set of page parts here. */
 .kb .kb-course { --docs-sticky: calc(var(--nx-announce-h, 0px) + 64px + 20px);
-  --docs-tint: color-mix(in srgb, var(--wk-brand, #2b45e1) 9%, transparent); --docs-tint-strong: color-mix(in srgb, var(--wk-brand, #2b45e1) 16%, transparent);
-  --docs-ok: hsl(var(--color-green)); --docs-accent: var(--wk-brand, #2b45e1);
-  --kb-green: var(--wk-brand, #2b45e1); --kb-green-ink: var(--docs-accent); --kb-green-soft: var(--docs-tint); }
-[data-theme="dark"] .kb .kb-course { --docs-accent: color-mix(in srgb, var(--wk-brand, #2b45e1) 55%, #fff); }
+  --docs-tint: var(--kb-green-soft); --docs-tint-strong: color-mix(in srgb, var(--kb-green) 20%, var(--kb-card));
+  --docs-ok: var(--kb-green-ink); --docs-accent: var(--kb-green-ink); }
+.kb .kb-course :is(.docs-toc-item, .docs-index-item):focus-visible { outline-color: var(--kb-green); }
 
 /* the lesson: index, article, On This Page - Documentation's three columns */
 .kb .kb-player.kb-course:not(.phone) { display: grid; grid-template-columns: 252px minmax(0, 1fr) 196px; gap: 24px; align-items: start; }
@@ -772,11 +773,11 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 }
 
 /* The pictures (Screen.jsx) are drawn as Documentation's are (support/docShotKit.jsx):
-   the app's menu and header at the app's size (12 label, 13 body, 15 title), brand
+   the app's menu and header at the app's size (12 label, 13 body, 15 title), green
    marks with a white ring on the corner of what they name, the key under the
    picture in ringed numbers, on Documentation's mist panel. */
 .kb .kb-scr-art { padding: 16px; border: 1px solid var(--line, var(--kb-line)); border-radius: 10px; background: var(--mist, var(--kb-paper)); min-width: 0; }
-.kb .kb-scr { --s-green: var(--wk-brand, #2b45e1); --s-brand-ink: var(--wk-brand-ink, var(--wk-brand, #2b45e1)); font-size: 13px; box-shadow: 0 8px 24px rgba(15, 23, 42, .07); overflow: visible; }
+.kb .kb-scr { --s-green: var(--kb-green); --s-brand-ink: var(--kb-green-ink); font-size: 13px; box-shadow: 0 8px 24px rgba(15, 23, 42, .07); overflow: visible; }
 .kb .kb-scr--computer { background: var(--kb-paper); }
 .kb .kb-scr-rail { width: 148px; flex: 0 0 148px; padding: 14px 10px; gap: 12px; border-radius: 12px 0 0 12px; }
 .kb .kb-scr-group { display: flex; flex-direction: column; gap: 2px; }
@@ -808,12 +809,12 @@ html.nx-kb .page-trail { text-transform: none; letter-spacing: 0; font-size: 13p
 .kb .kb-scr-btn.sm { padding: 4px 10px; font-size: 12px; }
 .kb .kb-scr-banner { padding: 9px 12px; font-size: 13px; }
 .kb .kb-scr-table { font-size: 13px; } .kb .kb-scr-table td { padding: 8px 6px; } .kb .kb-scr-table th { padding: 6px; font-size: 12px; }
-.kb .kb-scr-n { top: -11px; right: -11px; width: 22px; height: 22px; background: var(--wk-brand, #2b45e1); color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 3px var(--s-card), 0 2px 6px rgba(0, 0, 0, .25); }
+.kb .kb-scr-n { top: -11px; right: -11px; width: 22px; height: 22px; background: var(--kb-green); color: #fff; font-size: 12px; font-weight: 800; box-shadow: 0 0 0 3px var(--s-card), 0 2px 6px rgba(0, 0, 0, .25); }
 .kb .kb-scr-row > .kb-scr-n, .kb .kb-scr-item > .kb-scr-n { top: 50%; right: -26px; margin-top: -11px; }
 .kb .kb-scr-callouts { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 20px; margin-top: 6px; }
 .kb .kb-doc ol.kb-scr-callouts { margin: 6px 0 0; padding: 0; }
 .kb .kb-scr-callouts li { gap: 10px; line-height: 1.5; margin: 0; color: var(--kb-ink); }
-.kb .kb-scr-callouts .kb-scr-n { width: 23px; height: 23px; margin-top: 0; background: var(--kb-card); color: var(--wk-brand-ink, var(--wk-brand, #2b45e1)); border: 1.5px solid currentColor; font-weight: 700; box-shadow: none; }
+.kb .kb-scr-callouts .kb-scr-n { width: 23px; height: 23px; margin-top: 0; background: var(--kb-card); color: var(--kb-green-ink); border: 1.5px solid currentColor; font-weight: 700; box-shadow: none; }
 .kb .kb-scr-note { font-size: 12px; }
 .kb .kb-scr-title, .kb .kb-scr-tabs { flex: 0 0 auto; }
 .kb .kb-scr-right { flex: 0 1 auto; min-width: 0; }
