@@ -122,7 +122,8 @@ describe('request form dates (11/17/2026)', () => {
 });
 
 describe('my requests (11/17/2026)', () => {
-  const APPROVED = { id: 'm1', type: 'vacation', startDate: '2026-12-21', endDate: '2026-12-24', startTime: '', endTime: '', note: '', status: 'approved' };
+  // From tomorrow, like the form's: a fixed 12/24/2026 failed from 12/25 on (12/24/2026).
+  const APPROVED = { id: 'm1', type: 'vacation', startDate: D1, endDate: D2, startTime: '', endTime: '', note: '', status: 'approved' };
 
   it('asks before cancelling approved leave, naming the dates - Keep It cancels nothing', async () => {
     globalThis.__apiAnswers = { timeOffMine: [APPROVED] };
@@ -131,7 +132,7 @@ describe('my requests (11/17/2026)', () => {
     render(<TimeClock initialTab="timeoff" activeSub="timeoff" onSubChange={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: /Cancel/ }));
     await waitFor(() => expect(confirmAsk).toHaveBeenCalledTimes(1));
-    expect(confirmAsk.mock.calls[0][0]).toMatch(/approved Vacation time off for 12\/21\/2026 - 12\/24\/2026/);
+    expect(confirmAsk.mock.calls[0][0]).toContain(`approved Vacation time off for ${us(D1)} - ${us(D2)}`);
     expect(confirmAsk.mock.calls[0][1]).toMatchObject({ confirmText: 'Cancel Request', cancelText: 'Keep It' });
     expect(calls.timeOffCancel).toBeUndefined();
     // Confirmed: now it goes.
@@ -150,7 +151,7 @@ describe('my requests (11/17/2026)', () => {
     expect(screen.queryByText('No time-off requests yet.')).toBeNull();
     globalThis.__apiAnswers = { timeOffMine: [APPROVED] };
     fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
-    expect(await screen.findByText('12/21/2026 - 12/24/2026')).toBeTruthy();
+    expect(await screen.findByText(`${us(D1)} - ${us(D2)}`)).toBeTruthy();
     expect(screen.queryByText(/Couldn.t load your requests/)).toBeNull();
   }, SLOW);
 });
