@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
 from database import get_db
+import department_teams
 import person_phones
 import workflows
 from notify_company import notification_company
@@ -2847,7 +2848,7 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     steps = {}
     # No Asana step (12/05/2026): the workspace is gone (Sep 2026). Runs made
     # before this keep their "asana" row as a record.
-    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "ignite", "password_email", "welcome_email"]):
+    for i, name in enumerate(["m365_user", "m365_license", "m365_manager", "m365_team", "ignite", "password_email", "welcome_email"]):
         s = HrProvisionStep(id=str(uuid.uuid4()), run_id=run.id, step=name, status="pending", ordinal=i)
         db.add(s)
         steps[name] = s
@@ -2929,6 +2930,12 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
             steps["m365_manager"].detail = str(e)[:400]
     else:
         steps["m365_manager"].status = "skipped"
+
+    # Their department's Microsoft team: department_teams.py adds them on its
+    # next pass (Neil, 12/24/2026) - a new account takes a moment to reach Teams.
+    team = department_teams.team_name_for(db, emp) if user_id else ""
+    steps["m365_team"].status = "waiting" if team else "skipped"
+    steps["m365_team"].detail = f"joins {team} within a few minutes" if team else ""
 
     # 4) Ignite - manual until tier/API access is confirmed
     steps["ignite"].status = "manual"
@@ -4218,7 +4225,9 @@ def _serialize_dept(d: HrDepartment) -> dict:
     return {"id": d.id, "name": d.name, "sortOrder": d.sort_order,
             "leadEmail": d.lead_email or "", "backupEmail": d.backup_email or "",
             # Weather Calls (Neil, 10/29/2026, weather_scope.py).
-            "weather": bool(int(d.weather or 0))}
+            "weather": bool(int(d.weather or 0)),
+            # Its team in Microsoft Teams (Neil, 12/24/2026, department_teams.py).
+            "team": department_teams.team_of(d)}
 
 
 @router.get("/entities/{entity_id}/departments")
@@ -4274,6 +4283,36 @@ class DepartmentUpdate(BaseModel):
     # Rain advisories and weather calls apply to this department's people
     # (Neil, 10/29/2026, weather_scope.py). None = leave as is.
     weather:      Optional[bool] = None
+    # {id, channels: [{id, titles}]}; id "" = no team. None = leave as is.
+    team:         Optional[dict] = None
+
+
+def _my_teams(user: dict, db: Session) -> tuple:
+    """(channels, why not): what the caller may see in Teams, on their own
+    sign-in - the only places they may give a department."""
+    from routers.timeclock import my_channels
+    r = my_channels(user, db)
+    return r.get("channels") or [], r.get("reason") or ""
+
+
+@router.get("/entities/{entity_id}/departments/{dept_id}/team")
+def department_team(entity_id: str, dept_id: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """What the department's Microsoft team sheet shows (Neil, 12/24/2026): who
+    is in, who is waiting and why, and - for an Administrator, who may change
+    it - the teams they can pick from and the job titles."""
+    scope = hr_scope(user, db)
+    row = db.query(HrDepartment).filter(HrDepartment.id == dept_id, HrDepartment.company_id == entity_id).first()
+    if not row or (scope is not None and entity_id not in scope):
+        raise HTTPException(404, "Department not found")
+    may = int(user.get("level", 0) or 0) >= 4
+    places, why = _my_teams(user, db) if may else ([], "")
+    teams = {}
+    for p in places:
+        t = teams.setdefault(p["teamId"], {"id": p["teamId"], "name": p["teamName"], "channels": []})
+        t["channels"].append({"id": p["channelId"], "name": p["channelName"], "type": p["membershipType"]})
+    return {"mayChange": may, "teams": list(teams.values()), "reason": why,
+            "titles": department_teams.title_choices(db, row) if may else [],
+            **department_teams.people_of(db, row)}
 
 
 @router.patch("/entities/{entity_id}/departments/{dept_id}")
@@ -4324,6 +4363,16 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         raise HTTPException(400, "The backup has to be someone other than the department head")
     if body.weather is not None:
         row.weather = 1 if body.weather else 0
+    if body.team is not None:
+        # Whoever sets this decides who reads a team's channels: an
+        # Administrator, and only for a team they are in themselves.
+        if int(user.get("level", 0) or 0) < 4:
+            raise HTTPException(403, "Only an Administrator can change a department's Microsoft team")
+        places, why = _my_teams(user, db) if (body.team or {}).get("id") else ([], "")
+        try:
+            department_teams.set_team(row, body.team, places)
+        except ValueError as e:
+            raise HTTPException(400, f"{e} Teams could not be read: {why}" if why else str(e))
     if (row.lead_email or "", row.backup_email or "", row.name or "") != people_before:
         # Checklist steps owned by this department follow the new head / backup,
         # or the new name: HR, IT and Accounting steps go by it (Neil, Oct 22: one
