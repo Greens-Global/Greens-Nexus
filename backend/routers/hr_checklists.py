@@ -487,7 +487,7 @@ def audit_candidates(entity_id: str = "", user: dict = Depends(require_hr_read),
     people = (db.query(NexusEmployee).filter(NexusEmployee.company == entity_id, NexusEmployee.status == "active")
               .all())
     out = [{"id": e.id, "name": hc.full_name(e), "jobTitle": e.job_title or "", "department": e.department or "",
-            "startDate": (e.start_date or "")[:10]} for e in people if e.id not in had]
+            "photoUrl": e.photo_url or "", "startDate": (e.start_date or "")[:10]} for e in people if e.id not in had]
     out.sort(key=lambda x: x["name"].lower())
     return {"people": out}
 

@@ -83,7 +83,9 @@ vi.mock('../api', () => ({
   },
 }));
 vi.mock('../ui/dialog', () => ({ dialog: { confirm: vi.fn(() => Promise.resolve(true)), prompt: vi.fn(() => Promise.resolve('')), undo: vi.fn() } }));
-vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [{ email: 'it@greensglobal.com', name: 'Ivy Tech' }] }), useEntities: () => ({ data: [] }) }));
+vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [{ email: 'head@greensglobal.com', name: 'Hana Ross' }, { email: 'it@greensglobal.com', name: 'Ivy Tech' }] }), useEntities: () => ({ data: [] }) }));
+
+vi.mock('../lib/peoplePhotos', () => ({ usePhotoMap: () => ({ 'it@greensglobal.com': 'https://x.test/ivy.jpg', 'head@greensglobal.com': 'https://x.test/hana.jpg' }) }));
 
 const { ChecklistSection, MyChecklistSteps, ChecklistSettings, ChecklistBoard, ChecklistChip, RoleChecklists } = await import('./HrChecklists');
 const { api } = await import('../api');
@@ -306,6 +308,16 @@ describe('ChecklistChip', () => {
   });
 });
 
+// Neil, 12/25/2026: "On checklists make sure the profile picture is shown".
+describe('Everybody named on a checklist has their photo', () => {
+  it('the owner of the next step on the board, beside the person the list is for', async () => {
+    render(<ChecklistBoard />);
+    const row = (await screen.findByText('Jane Doe')).closest('.hrcl-row');
+    expect([...row.querySelectorAll('img')].map(i => i.src)).toEqual([BOARD[0].photoUrl, 'https://x.test/ivy.jpg']);
+    expect(screen.getByText('Tom Baker').closest('.hrcl-row').querySelector('.hrcl-owner')).toBeNull();   // nobody has the step
+  });
+});
+
 // Neil, Oct 22: HR / IT / Accounting steps belong to a department's head and
 // backup, and the card says plainly who gets them when one is missing.
 describe('Who does each step', () => {
@@ -320,6 +332,7 @@ describe('Who does each step', () => {
     });
     render(<ChecklistSettings entityId="co-a" entities={[{ id: 'co-a', name: 'Greens' }]} toastOk={() => {}} toastErr={() => {}} />);
     expect(await screen.findByText('Who Does Each Step')).toBeInTheDocument();
+    expect(screen.getByAltText('Hana Ross').src).toBe('https://x.test/hana.jpg');   // the photo, not initials
     expect(screen.getByText('No backup.')).toBeInTheDocument();
     expect(screen.getByText('No department head.')).toBeInTheDocument();
     expect(screen.getByText('No Accounting department.')).toBeInTheDocument();
@@ -478,12 +491,12 @@ describe('Where checklist tasks go', () => {
 describe('Onboarding Audit', () => {
   it('lists the people with no onboarding record and starts an audit for the ones picked', async () => {
     api.getChecklistAuditCandidates.mockResolvedValueOnce({ people: [
-      { id: 'e-1', name: 'Colin Park', jobTitle: 'Estimator', department: 'Construction', startDate: '2024-03-01' },
+      { id: 'e-1', name: 'Colin Park', jobTitle: 'Estimator', department: 'Construction', photoUrl: 'https://x.test/colin.jpg', startDate: '2024-03-01' },
       { id: 'e-2', name: 'Dana Wu', jobTitle: '', department: '', startDate: '' }] });
     const ok = vi.fn();
     render(<ChecklistSettings entityId="co-a" entities={[{ id: 'co-a', name: 'Greens' }]} toastOk={ok} toastErr={() => {}} />);
     expect(await screen.findByText('People With No Onboarding Record')).toBeInTheDocument();
-    expect(screen.getByText('Started 03/01/2024')).toBeInTheDocument();
+    expect(screen.getByText('Started 03/01/2024').closest('label').querySelector('img').src).toBe('https://x.test/colin.jpg');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select All (2)' }));
     fireEvent.click(screen.getByRole('button', { name: /Start Audit For 2 People/ }));
     await waitFor(() => expect(api.startOnboardingAudits).toHaveBeenCalledWith(['e-1', 'e-2']));
