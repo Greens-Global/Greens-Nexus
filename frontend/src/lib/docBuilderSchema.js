@@ -46,7 +46,17 @@ const WordFontFamily = FontFamily.extend({
   },
 });
 
+// Hide When Empty: a paragraph or table row that is left out of the printed
+// document when none of its variables has a value (services/doc_export.left_out).
+const HIDE_EMPTY = {
+  hideEmpty: {
+    default: null,
+    parseHTML: (el) => (el.getAttribute('data-hide-empty') ? true : null),
+    renderHTML: (attrs) => (attrs.hideEmpty ? { 'data-hide-empty': 'true', title: 'Hidden when empty' } : {}),
+  },
+};
 const PARAGRAPH_STYLE_ATTRS = {
+  ...HIDE_EMPTY,
   // The paragraph's own font and size (Word's paragraph mark, set on import):
   // a line is as tall as Word's only when the paragraph and its text agree, and
   // an empty line keeps its height.
@@ -191,6 +201,7 @@ const StyledTable = Table.extend({
     };
   },
 });
+const HideableRow = TableRow.extend({ addAttributes() { return { ...this.parent?.(), ...HIDE_EMPTY }; } });
 const StyledParagraph = Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...PARAGRAPH_STYLE_ATTRS }; } });
 const StyledHeading = Heading.extend({ addAttributes() { return { ...this.parent?.(), ...PARAGRAPH_STYLE_ATTRS }; } });
 
@@ -211,7 +222,7 @@ export const BODY_EXTENSIONS = [
   // (.doc-image-wrap is display:inline-block, vertical-align:middle).
   ResizableImage.configure({ inline: true }),
   StyledTable.configure({ resizable: true }),
-  TableRow, TableHeader, TableCell,
+  HideableRow, TableHeader, TableCell,
   MergeField, PageBreak, DocShape, DocTextbox, Bookmark, SectionBox,
   SignatureBlock, Tab, Footnote,
   TextStyleKit.configure({ fontFamily: false }), WordFontFamily,

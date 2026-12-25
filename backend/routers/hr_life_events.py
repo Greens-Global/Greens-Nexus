@@ -723,7 +723,8 @@ def packet_render_preview(body: PreviewDocIn, user: dict = Depends(require_hr_wr
            "subject_email": "jane.doe@example.com", "subject_name": "Jane Doe", "subject_kind": "external",
            "manager_email": ""}
     parties, remap, _problems = hpd.build_parties(db, setting, ctx)
-    values = {**_SAMPLE, **hpd.unsigned_names(db, setting, ctx), **hpd.signer_values(parties, remap)}
+    values = {**_SAMPLE, **(hpd.offer_words({"worker_type": setting.worker_type}) if setting.event == "offer" else {}),
+              "work_location": "On-Site - Sample Location", **hpd.unsigned_names(db, setting, ctx), **hpd.signer_values(parties, remap)}
     merge = hpd.full_merge(db, snap, entity_id=entity_id, overrides=values)
     for t in snap.tokens:
         if hpd.is_pay_token(t, snap.defs) and t not in merge:

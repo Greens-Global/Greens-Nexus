@@ -3942,6 +3942,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, [contentedita
 .doc-editor .ProseMirror table[data-borders="none"] td,
 .doc-editor .ProseMirror table[data-borders="none"] th { border: 1px dashed #e5e7eb; }
 @media print { .doc-editor .ProseMirror table[data-borders="none"] td, .doc-editor .ProseMirror table[data-borders="none"] th { border-color: transparent; } }
+/* Lines Between Rows: no sides, the words line up with the page's text. */
+.doc-editor .ProseMirror table[data-borders="rows"] td,
+.doc-editor .ProseMirror table[data-borders="rows"] th { border: 0; border-top: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; }
+.doc-editor .ProseMirror table[data-borders="rows"] td:first-child { padding-left: 0; }
+.doc-editor .ProseMirror table[data-borders="rows"] td p { margin: 0; }
 /* Word lays a layout table in the text with no space around it and its own
    cell margins (5.4pt by default, often 0) - an imported one keeps them. */
 .doc-editor .ProseMirror table[data-borders="none"] { margin: 0; }
