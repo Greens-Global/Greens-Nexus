@@ -561,3 +561,77 @@ def test_progress_ignores_a_stale_lesson_id(_package):
                                    quiz_score=None, passed=False, started_at="2026-11-01T00:00:00", completed_at="", course_major=0, unlock_rounds=0, certificate_id="")
     st = kb_core.training_status(db, c, prog)
     assert st["pct"] == round(100 * 1 / (len(d["lessons"]) + 1))
+
+
+# ---- "publish": true - a new course goes live with its release (Neil, 12/24/2026)
+
+def _marked(slug, keep_page=False):
+    p = next(d for d in kb_academy.ROOT.glob("courses/*/course.json") if json.loads(d.read_text())["slug"] == slug)
+    c = json.loads(p.read_text())
+    lessons = [L for L in c["lessons"] if keep_page or "page" not in L]
+    p.write_text(json.dumps(dict(c, publish=True, departments="IT", level="core", lessons=lessons)))
+
+
+def _empty_draft(db, title, **more):
+    """The course hr_onboarding_training.seed_paths makes when a path names one nobody has written."""
+    c = models.KbCourse(**{**dict(id="crs_empty", course_code="", title=title, description="", status="draft", est_minutes=0, lessons="[]", quiz="{}",
+                                  departments="IT", owner_email="neil@greensglobal.com", created_at="2026-12-24T21:25:00", updated_at="2026-12-24T21:25:00"), **more})
+    db.add(c)
+    db.commit()
+    return c
+
+
+def test_an_empty_draft_is_filled_and_published_once(_package):
+    db = _package
+    _marked("nexus-it")
+    _empty_draft(db, "Nexus It")
+    kb_academy_seed.apply_once(db)
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 1
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert (c.status, c.major, c.draft, c.departments, c.level) == ("published", 1, "", "IT", "core")
+    assert c.course_code.startswith("LRN-") and len(json.loads(c.lessons)) > 0 and len(json.loads(c.quiz)["questions"]) >= 45
+    assert db.query(models.KbCourseVersion).filter(models.KbCourseVersion.course_id == c.id).count() == 1
+    assert db.query(models.KbCourse).filter(models.KbCourse.title == "Nexus It").count() == 1
+    others = db.query(models.KbCourse).filter(models.KbCourse.status == "published").count()
+    assert others == 1   # a course that does not ask for it stays a draft
+    assert kb_academy_seed.apply_content_once(db) is None
+
+
+@pytest.mark.parametrize("theirs", [
+    dict(updated_at="2026-12-24T22:40:00"),                                   # a person saved it since
+    dict(status="archived"),
+    dict(status="draft", major=1, published_at="2026-12-24T21:30:00", updated_at="2026-12-24T22:40:00"),
+])
+def test_a_course_a_person_touched_is_never_published(_package, theirs):
+    db = _package
+    _marked("nexus-it")
+    c = _empty_draft(db, "Nexus It", **theirs)
+    before = c.status, c.major or 0
+    kb_academy_seed.apply_once(db)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert (c.status, c.major or 0) == before and c.lessons == "[]"
+
+
+def test_a_course_with_an_unpublished_page_waits_as_a_draft(_package):
+    db = _package
+    _marked("nexus-it", keep_page=True)
+    _empty_draft(db, "Nexus It")
+    kb_academy_seed.apply_once(db)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, "crs_empty")
+    assert c.status == "draft" and len(json.loads(c.draft)["lessons"]) == 3   # filled, and waiting for the page
+
+
+def test_every_course_the_onboarding_paths_name_is_written():
+    """12/24/2026: the paths went live naming eight courses that had no lessons."""
+    from pathlib import Path
+    import hr_onboarding_training as tr
+    root = Path(kb_academy.__file__).parent / "kb_seed" / "academy"
+    have = {c.title for c in kb_academy.load(root).courses if c.lessons}
+    want = {t for _, _, _, titles in tr.PATHS for t in titles}
+    assert want <= have, want - have

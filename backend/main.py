@@ -5014,7 +5014,7 @@ def _tier_seeds():
                 print(f"[startup] academy rule pages refreshed - published: {res['published']}, drafts: {res['drafts']}, courses: {res['courses']}")
             res = kb_academy_seed.apply_content_once(db)   # the package's lessons into the courses nobody edited, figures into untouched lessons (11/07/2026)
             if res:
-                print(f"[startup] academy content refreshed - pages: {res['pages']}, courses: {res['courses']}, lessons: {res['lessons']}")
+                print(f"[startup] academy content refreshed - pages: {res['pages']}, courses: {res['courses']}, lessons: {res['lessons']}, published: {res['published']}")
             res = kb_academy_seed.clear_unchanged_drafts_once(db)   # a draft that is exactly the live course is no unpublished edit (12/16/2026)
             if res and res["cleared"]:
                 print(f"[startup] academy drafts equal to the live course emptied: {res['cleared']}")

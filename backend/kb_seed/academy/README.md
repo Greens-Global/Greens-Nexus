@@ -1,12 +1,16 @@
 # Storage Academy content
 
-Courses are authored here as Markdown + JSON and imported as DRAFTS.
+Courses are authored here as Markdown + JSON and imported as DRAFTS, except a
+course whose `course.json` says `"publish": true`, which goes live the first
+time a release brings it.
 `python -m pytest test_kb_academy_content.py` (in `backend/`) must pass.
 
-Ten courses: the six new-hire courses the plan lists in order, then the manager
+Eighteen courses: the six new-hire courses the plan lists in order, then the manager
 courses `07-property-and-vendor-management`, `08-fundamentals-of-accounting`,
-`09-intacct-fundamentals` and `10-leading-with-nexus` (not on the plan; `plan.json`
-may list any subsequence of `kb_academy.ORDER`). A course.json may carry
+`09-intacct-fundamentals` and `10-leading-with-nexus`, then `11` to `18`, the
+short courses the onboarding paths name (`hr_onboarding_training.PATHS`; about
+30 minutes each, one page to keep at the end). None after the sixth is on the
+plan; `plan.json` may list any subsequence of `kb_academy.ORDER`. A course.json may carry
 `teaches` (the Nexus modules it teaches, for Keeps Up and the Help panel) and
 `departments` (the department it shelves under; the Academy's by default); a
 lesson's front matter may carry `teaches:` too. A new course goes in
@@ -26,6 +30,12 @@ a lesson whose page is not published. Before a rewrite ships, rehearse it
 against a copy of production's row (SELECT only): a course production holds in
 an older package wording is listed in `kb_seed/academy_known_courses.json`, the
 way Nexus Fundamentals was on 12/24/2026.
+
+`"publish": true` (Neil, 12/24/2026: "Publish the courses don't leave them as
+drafts"; `_publish_new`) also fills and publishes the empty draft the onboarding
+paths made under the same title. Once only, and never over a course a person
+wrote in, published or archived. Use it only when Neil asked for that course to
+go live with the release.
 
 ## Add or edit a lesson
 1. Put `courses/<NN>-<slug>/lessons/<NN>-<name>.md` in place. Front matter:

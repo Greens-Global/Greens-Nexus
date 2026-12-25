@@ -1,0 +1,801 @@
+{
+  "slug": "nexus-tickets",
+  "title": "Nexus Tickets",
+  "description": "Get things fixed without chasing anyone. Everyone takes this course: raise a ticket the desk can act on, follow it to the fix and close it properly. Two lessons are for people who answer tickets.",
+  "overview": [
+    "Know when a ticket is the right tool",
+    "Describe a problem in four lines",
+    "Show it with a photo, a screenshot or a recording",
+    "Answer when it is your move, and test before you confirm",
+    "If you work tickets: clear your queue and keep every promise",
+    "If you work tickets: write replies and resolutions people can use"
+  ],
+  "est_minutes": 30,
+  "level": "foundations",
+  "tags": "nexus, tickets, help, new hire, everyone",
+  "teaches": "Tickets, Help Center",
+  "departments": "",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-how-a-ticket-gets-fixed.md"
+    },
+    {
+      "file": "02-raise-a-ticket-that-gets-fixed-fast.md"
+    },
+    {
+      "file": "03-follow-it-to-the-fix.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Raising a Ticket",
+      "questions": [
+        {
+          "type": "single",
+          "q": "Outlook will not open. On the ticket form a line says IT already knows, with Me Too. What do you do?",
+          "options": [
+            "Press Me Too and wait for the bell",
+            "File a ticket anyway",
+            "Text IT",
+            "Restart Nexus"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "IT counts you, and you get one bell when it is fixed.",
+          "lesson": "01-how-a-ticket-gets-fixed.md"
+        },
+        {
+          "type": "single",
+          "q": "Which description will get the fastest fix?",
+          "options": [
+            "\"Printer is broken again.\"",
+            "\"I was printing a lease, the printer shows a jam with no paper stuck, since this morning. I restarted it twice.\"",
+            "\"Urgent!!! Please call me.\"",
+            "\"Same as last time.\""
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "It says what you did, what happened, since when and what you tried.",
+          "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+        },
+        {
+          "type": "single",
+          "q": "Your laptop is slow and the light over your desk is out. How many tickets?",
+          "options": [
+            "One, to save time",
+            "None, tell your manager",
+            "Two, because different people may fix them",
+            "One, with urgent priority"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "One problem per ticket, so each can be fixed and closed on its own.",
+          "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+        },
+        {
+          "type": "single",
+          "q": "Your ticket says Waiting for User. What does that mean?",
+          "options": [
+            "It is next in line",
+            "It is closed",
+            "The desk is at lunch",
+            "The desk cannot go on until you answer"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "It is your move. Reply on the ticket itself.",
+          "lesson": "03-follow-it-to-the-fix.md"
+        },
+        {
+          "type": "single",
+          "q": "The desk marks your ticket Resolved. What do you do first?",
+          "options": [
+            "Try the thing that failed before",
+            "Click Confirm Resolution",
+            "File a new ticket to say thanks",
+            "Nothing, ever"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Test first. You can still Reopen while it is Resolved.",
+          "lesson": "03-follow-it-to-the-fix.md"
+        }
+      ]
+    },
+    {
+      "file": "04-if-you-work-tickets-your-queue.md"
+    },
+    {
+      "file": "05-reply-wait-and-resolve-well.md"
+    },
+    {
+      "file": "06-tickets-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "Where does everyone go to raise a ticket?",
+        "options": [
+          "Tickets",
+          "Help Center",
+          "Settings",
+          "Files"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Help Center needs no special access. Tickets is the desk side.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "Why is a ticket better than a text to a helpful coworker?",
+        "options": [
+          "It is always answered in five minutes",
+          "It hides the problem from others",
+          "It reaches the right team and keeps a record",
+          "It needs no details"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A coworker may be away or forget. A ticket has a team, a reply time and a history.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "What do the two clocks on a ticket measure?",
+        "options": [
+          "Your work hours and the desk's",
+          "Start time and lunch",
+          "How long you typed",
+          "The first reply and the fix"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Both are set by the priority.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "You need to know how to request time off. What is the quickest route?",
+        "options": [
+          "How Do I..., then Request Time Off",
+          "An urgent ticket to HR",
+          "A task for yourself",
+          "A bug report"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The shortcut opens the right screen. No ticket is needed.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "You have a private question about your pay. Where does it go?",
+        "options": [
+          "A ticket to IT",
+          "Ask HR, in Workday",
+          "A comment on a task",
+          "The team chat"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Ask HR is seen only by you, the people you add and HR.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "There is smoke in the laundry room. What is the first thing you do?",
+        "options": [
+          "File a ticket with a photo",
+          "Search the Knowledge Base",
+          "Get people safe and call for help",
+          "Scan a tag"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "An emergency is a phone call first. The ticket comes after.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "tf",
+        "q": "You need access to the Tickets module before you can ask IT for help.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Help Center is for everyone.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "What should make you set a high priority?",
+        "options": [
+          "How annoyed you are",
+          "How long you have worked here",
+          "The time of day",
+          "The effect on the work"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "When everything is urgent, nothing is.",
+        "lesson": "01-how-a-ticket-gets-fixed.md"
+      },
+      {
+        "type": "single",
+        "q": "What makes a good title?",
+        "options": [
+          "What is wrong and where",
+          "\"Help\"",
+          "Your name and phone number",
+          "Today's date"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "\"Front desk printer jams on every lease\" tells the desk who should take it.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "Something goes wrong only sometimes. What shows it best?",
+        "options": [
+          "A long title",
+          "Record Screen while it happens",
+          "Three tickets",
+          "A high priority"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A recording shows the steps and the moment it fails.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "What is Point At It for?",
+        "options": [
+          "Choosing a team",
+          "Zooming in on a photo",
+          "Marking the exact spot on a Nexus screen that is wrong",
+          "Closing a ticket"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "You click the spot and it goes with the ticket.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "IT asks for your password so they can test. What do you do?",
+        "options": [
+          "Send it in the ticket",
+          "Text it to them",
+          "Write it on a note at your desk",
+          "Do not give it: nobody at Greens needs your password to help you"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "No password goes in a ticket, a picture or a recording. If someone insists, tell your manager.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "Which type fits when a Nexus button does nothing?",
+        "options": [
+          "Bug Report",
+          "Access Request",
+          "Feature Request",
+          "Other"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Bug Report is for Nexus itself being wrong.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "You need to get into a shared folder for your new project. Which type fits?",
+        "options": [
+          "Incident",
+          "Access Request",
+          "Bug Report",
+          "Feature Request"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Nothing is broken. You need access.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "Suggested Articles shows the exact answer while you type. What do you click?",
+        "options": [
+          "Create Ticket",
+          "Create Another",
+          "This Solved My Problem",
+          "Reopen"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Nothing is filed, and the desk stays free for problems that need a person.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "You raise a ticket because a coworker's phone is broken. Who should be the Requester?",
+        "options": [
+          "You",
+          "Your manager",
+          "IT",
+          "Your coworker"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "They get the updates and confirm the fix. You can still follow it.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "multi",
+        "q": "Which of these helps the desk most?",
+        "options": [
+          "Since when it happens",
+          "What you already tried",
+          "How many tickets you have filed",
+          "That it is very annoying"
+        ],
+        "answer": [
+          0,
+          1
+        ],
+        "explanation": "Time and earlier attempts point to the cause.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "tf",
+        "q": "If the desk has to write back to ask what you meant, the fix takes longer.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "That is the most common reason a simple ticket is slow.",
+        "lesson": "02-raise-a-ticket-that-gets-fixed-fast.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a dot beside a ticket mean?",
+        "options": [
+          "It is urgent",
+          "Something changed since you last opened it",
+          "It is closed",
+          "You have not paid for it"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Open the row to see what is new.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you find a ticket you raised for someone else?",
+        "options": [
+          "Open Tickets",
+          "Closed Tickets",
+          "Tickets I'm Following",
+          "My Day"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Open Tickets holds those raised for you. The ones you follow have their own list.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "The desk asked you a question on the ticket. Where do you answer?",
+        "options": [
+          "By text to the technician",
+          "In a new ticket",
+          "In the hallway",
+          "On the ticket"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Only a reply on the ticket moves it forward and keeps the record.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "A coworker showed you how to fix it yourself. What do you do with the ticket?",
+        "options": [
+          "Click Mark Resolved and say what fixed it",
+          "Leave it open",
+          "Reopen it",
+          "File another to cancel it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The team stops working on it, and the next person learns from your note.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "You confirmed a fix last week and the same problem is back. The ticket is Closed. What now?",
+        "options": [
+          "Reopen the old one",
+          "File a new ticket",
+          "Text the technician",
+          "Wait and see"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Closed stays closed. A second ticket also shows the desk a pattern.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Until when can you Reopen a ticket?",
+        "options": [
+          "Forever",
+          "Only on the day you filed it",
+          "While it is Resolved and not yet Closed",
+          "Never"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "After it closes, a problem that returns is a new ticket.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Your ticket is past its reply time. What is the best next step?",
+        "options": [
+          "File the same ticket again",
+          "Raise the volume in the team chat",
+          "Mark it resolved",
+          "Reply on it and ask"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Your reply reaches everyone on it. A second ticket splits the story.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "A problem gets worse while you wait: customers can no longer get in. What do you do?",
+        "options": [
+          "Say so on the ticket",
+          "Keep it to yourself",
+          "Close it",
+          "File five more"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A bigger effect can change the priority.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "What does adding a collaborator do?",
+        "options": [
+          "Makes them fix it",
+          "Lets them open the ticket, reply and get its updates",
+          "Closes it faster",
+          "Hides it from the desk"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Use it for people who need to know or can help.",
+        "lesson": "03-follow-it-to-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Your Move mean on the desk's queue?",
+        "options": [
+          "The ticket is new",
+          "You may take a break",
+          "Someone is owed an answer from you",
+          "The ticket is closed"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The requester replied, reopened it, or a waiting ticket came back.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "Which group do you work first?",
+        "options": [
+          "Waiting",
+          "In Progress",
+          "Done",
+          "Your Move"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "When it is empty, you owe nobody an answer.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "You click Take It by mistake. What now?",
+        "options": [
+          "Click Undo on the message",
+          "Resolve it",
+          "Delete the ticket",
+          "Nothing can be done"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The message right after has Undo.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "Before you assign a ticket to a coworker, what does the picker show you?",
+        "options": [
+          "Their salary",
+          "Who is carrying what and who is away",
+          "Their password",
+          "Their calendar notes"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It helps you give work to someone who can do it.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "You wrote an internal note but no reply. Has the first-response clock stopped?",
+        "options": [
+          "Yes, any words count",
+          "Yes, if the note is long",
+          "No, only a reply the requester can see stops it",
+          "Only on weekends"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The clock measures how long the person has been left without an answer.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "When does a ticket's clock pause?",
+        "options": [
+          "At lunch",
+          "When you open it",
+          "It never pauses",
+          "While it waits for the requester"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It goes on with the time it had left when they answer.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "What clears the Tickets to Assign bar?",
+        "options": [
+          "Every open ticket has someone",
+          "Closing the browser",
+          "Clicking the x",
+          "Midnight"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It shows while any open ticket has no owner.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "You are busy until 2:00 PM and take a ticket now. What do you send?",
+        "options": [
+          "Nothing until it is fixed",
+          "\"I have this, and I will look at it after 2:00 PM\"",
+          "\"Busy\"",
+          "An internal note to yourself"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A short, honest reply is what the person needs most.",
+        "lesson": "04-if-you-work-tickets-your-queue.md"
+      },
+      {
+        "type": "single",
+        "q": "Who can read an Internal Note?",
+        "options": [
+          "The requester",
+          "Everyone in the company",
+          "The desk only",
+          "The vendor"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A note and a reply are two separate drafts, so a note cannot go out by accident.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "Which reply is best for the person who asked?",
+        "options": [
+          "\"Cleared spooler, reinstalled driver v4.\"",
+          "\"Fixed.\"",
+          "\"See notes.\"",
+          "\"The printer is working again. Please try your lease now.\""
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Say the result first, in their words, then what to do next.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you use Send and Wait?",
+        "options": [
+          "When you need an answer before you can go on",
+          "When the deadline is close and you want it to stop",
+          "For every reply",
+          "Never"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It pauses the clock and brings the ticket back to you by itself.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "What should a resolution say?",
+        "options": [
+          "\"Fixed\"",
+          "What was done, and what to do if it happens again",
+          "\"Closed per request\"",
+          "The technician's name only"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The next person with the same topic reads it under Solved Before.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "You insert a saved reply. What do you do before you send it?",
+        "options": [
+          "Send it at once",
+          "Add three more",
+          "Edit it to fit what the person wrote",
+          "Turn it into a note"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A reply that ignores what they said is worse than none.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "A ticket turns into three days of work for two people. What helps?",
+        "options": [
+          "Resolve it now",
+          "Raise its priority daily",
+          "File it again",
+          "Create Task from Ticket"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The tasks link back, and you are told when the last one is done.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "Three people report the same broken gate. What is the best approach?",
+        "options": [
+          "Link the tickets and fix the cause",
+          "Answer each as if it were new",
+          "Close two without a word",
+          "Ask them to stop"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It is one problem. Everyone still hears that it is fixed.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "A property ticket asks you for a cost. Who can see it?",
+        "options": [
+          "Everyone",
+          "The desk and the person assigned, not the requester",
+          "The requester only",
+          "The tenant"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Cost and vendor go to the property's maintenance record.",
+        "lesson": "05-reply-wait-and-resolve-well.md"
+      },
+      {
+        "type": "single",
+        "q": "You see something broken at a place with a QR tag. What is quickest?",
+        "options": [
+          "Email the office",
+          "Print the tag",
+          "Scan a Tag, then Report a Problem",
+          "Remember it for later"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Nexus opens that place and shows what is already reported there.",
+        "lesson": "06-tickets-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "What gets a faster fix than a high priority?",
+        "options": [
+          "Capital letters",
+          "Two tickets",
+          "A phone call every hour",
+          "Good details"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The desk can start at once when nothing is missing.",
+        "lesson": "06-tickets-on-one-page.md"
+      }
+    ]
+  }
+}
