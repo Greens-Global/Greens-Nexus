@@ -412,10 +412,12 @@ def apply_content_once(db: Session) -> dict | None:
     - in a course somebody did save, a lesson is replaced only when its
       blocks equal the package's blocks with the figures taken out (figures
       into an untouched lesson); an edited lesson is left exactly as it is.
-    Everything lands in drafts - never in a live version. A package this
+    Everything lands in drafts - never in a live version - but for a course
+    the package marks `"publish": true`, which goes live the first time
+    (`_publish_new`, Neil 12/24/2026). A package this
     database already took and has since REPLACED is never applied again
     (SEEN_MARK): to bring an older wording back, change the package, which
-    gives it a new digest. Returns {pages, courses, lessons} made or
+    gives it a new digest. Returns {pages, courses, lessons, published} made or
     touched, or None when the package is unchanged since the last run or is
     an earlier one."""
     from models import KbCollection, KbTrainingPlan, NexusSetting
@@ -442,7 +444,7 @@ def apply_content_once(db: Session) -> dict | None:
         return None   # no first run yet: apply_once will import everything
     owner = owner_email(db)
     owner_name = kb_access.display_name(db, owner)
-    pages_made, courses_made, courses_touched, lessons_touched = 0, 0, 0, 0
+    pages_made, courses_made, courses_touched, lessons_touched, courses_published = 0, 0, 0, 0, 0
     page_ids = {}
     for p in a.pages.values():
         d, made = _page(db, col, p, owner, owner_name)
@@ -457,6 +459,8 @@ def apply_content_once(db: Session) -> dict | None:
         slug_ids[spec.slug] = c.id
         if made:
             courses_made += 1
+            if spec.publish and _publish_new(db, c, spec, _draft_of(c)):
+                courses_published += 1
             if plan is not None and spec.slug in plan_courses:
                 try:
                     items = json.loads(plan.items or "[]")
@@ -470,7 +474,8 @@ def apply_content_once(db: Session) -> dict | None:
             continue
         draft = _draft_of(c)
         changed = False
-        if _untouched(db, c, draft, mark) and all(L["type"] != "page" or L["page"] in page_ids for L in spec.lessons):
+        ours = _untouched(db, c, draft, mark) and all(L["type"] != "page" or L["page"] in page_ids for L in spec.lessons)
+        if ours:
             lessons = [{**L, "docId": page_ids[L["page"]]} if L["type"] == "page" else L for L in spec.lessons]
             new = dict(draft, lessons=_norm_lessons(db, lessons), quiz=_norm_quiz(spec.quiz), teaches=spec.teaches or draft.get("teaches") or "",
                        description=(spec.description or "")[:400], overview=spec.overview or [],
@@ -508,6 +513,8 @@ def apply_content_once(db: Session) -> dict | None:
                 c.est_minutes = int(draft.get("est_minutes") or c.est_minutes or 15)
             c.updated_at = kb_core.now()
             courses_touched += 1
+        if ours and spec.publish and _publish_new(db, c, spec, draft):
+            courses_published += 1
     _sync_plan(db, a, slug_ids)
     now = kb_core.now()
     if mark is None:
@@ -516,7 +523,39 @@ def apply_content_once(db: Session) -> dict | None:
         mark.value, mark.updated_by, mark.updated_at = digest, "startup", now
     _remember(db, seen, digest)
     db.commit()
-    return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched}
+    return {"pages": pages_made, "courses": courses_made + courses_touched, "lessons": lessons_touched, "published": courses_published}
+
+
+FIRST_NOTE = "First published, with the release that wrote it."
+
+
+def _publish_new(db: Session, c, spec, draft: dict) -> bool:
+    """The first publish of a course the package marks `"publish": true`
+    (Neil, 12/24/2026: "Publish the courses don't leave them as drafts"),
+    through the code an author's Publish runs (`_publish_draft`). The
+    onboarding paths named eight courses and made an empty draft for each
+    (`hr_onboarding_training.seed_paths`); a release fills those in and puts
+    them live. Once only, and only while nobody has touched the course: one a
+    person wrote in, published or archived is theirs. A lesson whose page is
+    not published keeps the course a draft. No commit - the pass's."""
+    from models import KbDocument
+    import kb_core
+    from routers.kb_training import _norm_quiz, _publish_draft
+
+    lessons = [dict(L) for L in draft.get("lessons") or []]
+    if c.status != "draft" or c.major or not lessons:
+        return False
+    for L in lessons:
+        if L.get("type") == "page":
+            d = db.query(KbDocument).filter(KbDocument.id == L.get("docId")).first()
+            if d is None or d.status != "approved":
+                return False
+            L["docVersion"] = L.get("docVersion") or d.version
+    kb_core.assign_course_code(db, c)   # an empty draft was made without one
+    first = dict(draft, title=draft.get("title") or c.title, level=draft.get("level") or spec.level, tags=draft.get("tags") or spec.tags,
+                 departments=draft.get("departments") or c.departments or "", delivery=spec.delivery or c.delivery or "online")
+    _publish_draft(db, c, first, lessons, _norm_quiz(draft.get("quiz") or {}), (c.owner_email or owner_email(db)).lower(), FIRST_NOTE)
+    return True
 
 
 def _seen(db: Session) -> list:

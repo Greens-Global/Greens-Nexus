@@ -1,0 +1,803 @@
+{
+  "slug": "networking-fundamentals",
+  "title": "Networking Fundamentals",
+  "description": "How a network works and how to fix one: the path a page takes, addresses and names, the boxes in the closet, Wi-Fi, safety and what to do when a site goes down. For the IT team.",
+  "overview": [
+    "Follow the path from a laptop to the internet",
+    "Tell an address problem from a name problem",
+    "Recognize every box in the closet",
+    "Make Wi-Fi work, even between metal doors",
+    "Keep guests, devices and payments apart",
+    "Bring a site back without making it worse"
+  ],
+  "est_minutes": 30,
+  "level": "foundations",
+  "tags": "it, network, wi-fi, new hire",
+  "teaches": "IT",
+  "departments": "IT",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-how-a-page-reaches-a-computer.md"
+    },
+    {
+      "file": "02-addresses-names-and-ports.md"
+    },
+    {
+      "file": "03-the-boxes-in-the-closet.md"
+    },
+    {
+      "checkpoint": "Checkpoint: How It Connects",
+      "questions": [
+        {
+          "type": "single",
+          "q": "A laptop prints fine but cannot open any website. Where do you look?",
+          "options": [
+            "Beyond the building's own network",
+            "At the printer",
+            "At the laptop's keyboard",
+            "At the desk lamp"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Printing works, so the LAN works. The problem is further out.",
+          "lesson": "01-how-a-page-reaches-a-computer.md"
+        },
+        {
+          "type": "single",
+          "q": "A computer shows an address that starts with 169.254. What does it mean?",
+          "options": [
+            "It is on the guest network",
+            "It asked for an address and nobody answered",
+            "It is very fast",
+            "It has a virus"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Check the cable, the Wi-Fi or DHCP.",
+          "lesson": "02-addresses-names-and-ports.md"
+        },
+        {
+          "type": "single",
+          "q": "You can ping a site by its number but not by its name. What is broken?",
+          "options": [
+            "The cable",
+            "The modem",
+            "DNS",
+            "The monitor"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "The path works. The phone book does not.",
+          "lesson": "02-addresses-names-and-ports.md"
+        },
+        {
+          "type": "single",
+          "q": "An unlabeled cable is in your way. What do you do?",
+          "options": [
+            "Unplug it and see who calls",
+            "Cut it",
+            "Move it to another port",
+            "Trace it or ask before you touch it"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "It may be the gate, the alarm or the phones.",
+          "lesson": "03-the-boxes-in-the-closet.md"
+        },
+        {
+          "type": "single",
+          "q": "A ceiling camera is frozen. How might you restart it from your desk?",
+          "options": [
+            "Turn its switch port off and on",
+            "Call the camera",
+            "Restart the whole site",
+            "Email it"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "If it gets power over the cable, the port is its power switch.",
+          "lesson": "03-the-boxes-in-the-closet.md"
+        }
+      ]
+    },
+    {
+      "file": "04-wi-fi-that-works.md"
+    },
+    {
+      "file": "05-keep-the-network-safe.md"
+    },
+    {
+      "file": "06-when-the-network-is-down.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "Which box sends traffic out of the building?",
+        "options": [
+          "The switch",
+          "The router",
+          "The access point",
+          "The patch panel"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It joins the building's network to the internet.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the LAN?",
+        "options": [
+          "The line from the provider",
+          "The whole internet",
+          "The network inside the building",
+          "A kind of cable"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The WAN is everything beyond the router.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "Calls break up, but a speed test looks perfect. What is likely?",
+        "options": [
+          "Too much bandwidth",
+          "A bad keyboard",
+          "The wrong website",
+          "Packet loss or high latency"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A call needs little speed, but every packet on time.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "What does ping tell you?",
+        "options": [
+          "Whether something answers, and how long it takes",
+          "Who owns a website",
+          "The Wi-Fi password",
+          "How old a router is"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It is a safe first test and changes nothing.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "The router answers a ping and a public address does not. Where is the problem?",
+        "options": [
+          "In the laptop",
+          "Outside the building",
+          "In the printer",
+          "In the wall cable to the desk"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "You reached the router, so everything up to it works.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "What does traceroute show?",
+        "options": [
+          "The weather",
+          "The user's files",
+          "Each stop along the way, and where it ends",
+          "The cable's color"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It helps you see which part of the path fails.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "What is latency?",
+        "options": [
+          "How much passes at once",
+          "How far Wi-Fi reaches",
+          "How many devices are on",
+          "How long one packet takes"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "High latency is felt as a delay on a call.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "When you trace a fault along a path, what are you looking for?",
+        "options": [
+          "The last step that still works",
+          "The most expensive box",
+          "The newest cable",
+          "The largest room"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The fault is right after it.",
+        "lesson": "01-how-a-page-reaches-a-computer.md"
+      },
+      {
+        "type": "single",
+        "q": "What does DHCP do?",
+        "options": [
+          "Turns names into numbers",
+          "Gives each device an address when it joins",
+          "Blocks attackers",
+          "Carries power"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It also tells the device its gateway and name server.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a gateway?",
+        "options": [
+          "The front door of the office",
+          "A kind of password",
+          "Where a device sends anything outside its own group",
+          "A cable tester"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It is usually the router.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "Two devices report an address conflict. What is the usual reason?",
+        "options": [
+          "The cable is too long",
+          "The Wi-Fi is too strong",
+          "The screen is locked",
+          "One address was typed in by hand"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Reserve addresses in the router, so there is one list.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "A printer's address keeps changing and computers lose it. What is the best fix?",
+        "options": [
+          "Reserve its address in the router",
+          "Reinstall it on every computer each week",
+          "Buy a new printer",
+          "Turn DHCP off for everyone"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The printer then always gets the same number.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "What does DNS do?",
+        "options": [
+          "Hands out addresses",
+          "Turns names into addresses",
+          "Splits the network",
+          "Stores passwords"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "When it fails, everything looks broken although the line is fine.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "Which four numbers do you ask for first?",
+        "options": [
+          "Price, size, weight, age",
+          "Port, channel, color, floor",
+          "Address, subnet mask, gateway, name server",
+          "Room, desk, phone, name"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "They tell you almost everything about a connection.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "Which port does a secure website normally use?",
+        "options": [
+          "25",
+          "9100",
+          "3389",
+          "443"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The address is the building and the port is the door.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a MAC address good for?",
+        "options": [
+          "Telling devices apart inside the building",
+          "Finding a website",
+          "Signing in to email",
+          "Measuring speed"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The maker sets it on each network card.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "tf",
+        "q": "Addresses such as 192.168.1.20 can exist in many buildings at once.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "They are private. The internet sees only the router's public address.",
+        "lesson": "02-addresses-names-and-ports.md"
+      },
+      {
+        "type": "single",
+        "q": "Which box connects the wired devices inside a building?",
+        "options": [
+          "The modem",
+          "The switch",
+          "The UPS",
+          "The firewall rule"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It passes traffic to the right port.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "What does an access point do?",
+        "options": [
+          "Opens the office door",
+          "Stores files",
+          "Turns the wired network into Wi-Fi",
+          "Speaks the provider's language"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It is connected to a switch by a cable.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "Why use a patch panel?",
+        "options": [
+          "It makes the internet faster",
+          "It replaces the router",
+          "It cools the room",
+          "So the wall cables are never plugged and unplugged"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "You move short cables in the rack, and the wall cable stays put.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "What does PoE give a camera?",
+        "options": [
+          "Power and data on one cable",
+          "A better picture",
+          "A new address each day",
+          "A password"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It needs no other plug.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "A new camera is added and an old one starts to restart. What may have run out?",
+        "options": [
+          "The internet",
+          "The switch's power to share",
+          "The camera's memory card",
+          "The building's space"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A switch can only give so much power over its cables.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the longest run for a normal network cable?",
+        "options": [
+          "10 meters",
+          "1 mile",
+          "100 meters (328 feet)",
+          "There is no limit"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Beyond that the signal is not reliable.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "A wired computer drops its connection now and then. What do you swap first?",
+        "options": [
+          "The switch",
+          "The computer",
+          "The provider",
+          "The cable"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Damaged cables and worn plugs cause most of these.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a UPS do?",
+        "options": [
+          "Keeps equipment running through a short power cut",
+          "Delivers parcels",
+          "Speeds up Wi-Fi",
+          "Blocks websites"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Its battery wears out, so test it.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "multi",
+        "q": "What should you do before changing anything in a rack?",
+        "options": [
+          "Read the labels",
+          "Unplug everything",
+          "Reset the router",
+          "Take a photo"
+        ],
+        "answer": [
+          0,
+          3
+        ],
+        "explanation": "A photo and the labels are your way back.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "Where in Nexus do you see which network devices are offline?",
+        "options": [
+          "Files",
+          "Operations",
+          "IT",
+          "Workday"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It shows every site on one page. Changes are made in the network's own tool.",
+        "lesson": "03-the-boxes-in-the-closet.md"
+      },
+      {
+        "type": "single",
+        "q": "Which band reaches further?",
+        "options": [
+          "5 GHz",
+          "6 GHz",
+          "They are all the same",
+          "2.4 GHz"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It goes further and through walls, but it is slower and more crowded.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Which channels should you use on 2.4 GHz?",
+        "options": [
+          "1, 6 and 11",
+          "2, 3 and 4",
+          "All of them",
+          "Only 13"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The others overlap and disturb each other.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Full bars, very slow. What is likely?",
+        "options": [
+          "The laptop is too new",
+          "The channel is crowded",
+          "The password is too long",
+          "The room is too bright"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Bars show how well you hear the access point and not how busy it is.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Why not set every access point to full power?",
+        "options": [
+          "It uses too much paint",
+          "It is not allowed in offices",
+          "Phones hear it, but it cannot hear them",
+          "It makes cables shorter"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "More access points at medium power work better.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "What stops Wi-Fi most at a storage site?",
+        "options": [
+          "Cardboard boxes",
+          "Daylight",
+          "Painted lines",
+          "Metal doors and walls"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A corridor of units needs its own access point.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Where does an access point belong?",
+        "options": [
+          "On the ceiling, in the open, near the people",
+          "Inside a metal cabinet",
+          "Under a desk",
+          "Behind a screen"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Nothing should stand between it and the people who use it.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Why should each access point have a cable?",
+        "options": [
+          "It looks better",
+          "A wireless hop back halves what people get",
+          "It is cheaper",
+          "So it can be locked"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It has to repeat everything over the same air.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "What may a guest on the Wi-Fi reach?",
+        "options": [
+          "The printers",
+          "The cameras",
+          "The internet only",
+          "The staff files"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Guests are kept apart from everything of ours.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "Wi-Fi is bad every day at noon and fine otherwise. What does it suggest?",
+        "options": [
+          "A broken wall",
+          "The wrong laptop",
+          "A missing cable",
+          "Too many devices at once"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "One room is coverage. One time of day is crowding.",
+        "lesson": "04-wi-fi-that-works.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a VLAN do?",
+        "options": [
+          "Splits one network into several that cannot see each other",
+          "Makes cables longer",
+          "Doubles the speed",
+          "Backs up files"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A problem in one stays in one.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "Why put cameras on their own network?",
+        "options": [
+          "They look better",
+          "If one is attacked, the attacker cannot reach company computers",
+          "They need less light",
+          "It is only a habit"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Cameras are computers, and often badly protected ones.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the best starting rule for a firewall?",
+        "options": [
+          "Everything is allowed until something breaks",
+          "Only block at night",
+          "Nothing comes in unless we decided it should",
+          "Allow what is easiest"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Each exception then has a reason and an owner.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "A vendor asks you to forward a port to a recorder. What is a better answer?",
+        "options": [
+          "Yes, and leave it open",
+          "Yes, but only on weekends",
+          "Give them the router's password",
+          "A VPN or the maker's secure service, with a second step"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A forwarded port is open to the whole internet.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "What do you do with a new camera before you connect it?",
+        "options": [
+          "Change its default password",
+          "Name it after yourself",
+          "Leave it as it came",
+          "Paint it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Default passwords are public.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "You see an unknown device on the network. What do you do?",
+        "options": [
+          "Ignore it",
+          "Find out what it is",
+          "Welcome it",
+          "Restart every switch"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "You cannot protect what you do not know about.",
+        "lesson": "05-keep-the-network-safe.md"
+      },
+      {
+        "type": "single",
+        "q": "A site is offline. What do you ask first about the site itself?",
+        "options": [
+          "Who spilled the coffee?",
+          "What is the Wi-Fi name?",
+          "Is everyone safe, and does the gate work?",
+          "Is the printer on?"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "People and gates come before the network.",
+        "lesson": "06-when-the-network-is-down.md"
+      },
+      {
+        "type": "single",
+        "q": "In which order do you restart?",
+        "options": [
+          "Switch, router, modem",
+          "All at once",
+          "Laptop, printer, modem",
+          "Modem, router, switch"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Each needs the one before it. Wait for each to finish.",
+        "lesson": "06-when-the-network-is-down.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the difference between restart and reset?",
+        "options": [
+          "Restart keeps the settings, reset erases them",
+          "They are the same",
+          "Reset is faster and safer",
+          "Restart deletes files"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "After a reset you have two problems.",
+        "lesson": "06-when-the-network-is-down.md"
+      }
+    ]
+  }
+}

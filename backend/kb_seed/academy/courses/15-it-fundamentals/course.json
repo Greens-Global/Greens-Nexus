@@ -1,0 +1,803 @@
+{
+  "slug": "it-fundamentals",
+  "title": "IT Fundamentals",
+  "description": "How to be good at IT support: help people calmly, find the cause, handle accounts and devices safely and react fast when something is wrong. For the IT team.",
+  "overview": [
+    "Set expectations and explain things without jargon",
+    "Use one method for every problem",
+    "Tell an account, a license and access apart",
+    "Set up, protect and retire devices",
+    "Stop the common attacks with ordinary habits",
+    "Know the first ten minutes of an incident"
+  ],
+  "est_minutes": 30,
+  "level": "foundations",
+  "tags": "it, support, security, new hire",
+  "teaches": "Tickets, Item Management, Passwords",
+  "departments": "IT",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-support-that-people-trust.md"
+    },
+    {
+      "file": "02-find-the-cause-not-just-the-fix.md"
+    },
+    {
+      "file": "03-accounts-access-and-licenses.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Helping People",
+      "questions": [
+        {
+          "type": "single",
+          "q": "A site manager says \"nothing works\" and a customer is waiting. What do you ask first?",
+          "options": [
+            "What are you trying to do right now?",
+            "What is your IP address?",
+            "Did you read the guide?",
+            "Who broke it?"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "It tells you what cannot wait, and often there is a workaround.",
+          "lesson": "01-support-that-people-trust.md"
+        },
+        {
+          "type": "single",
+          "q": "Email fails on one person's laptop and also on her phone. What does it suggest?",
+          "options": [
+            "The laptop's screen",
+            "The account or the service, not the laptop",
+            "The office printer",
+            "The phone's battery"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "If it fails in two places, look at what they share.",
+          "lesson": "02-find-the-cause-not-just-the-fix.md"
+        },
+        {
+          "type": "single",
+          "q": "Someone moves from Accounting to Operations. What is most often forgotten?",
+          "options": [
+            "Adding the new access",
+            "Saying welcome",
+            "Removing the old access",
+            "Ordering a chair"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "People collect access for years because nobody removes the old.",
+          "lesson": "03-accounts-access-and-licenses.md"
+        },
+        {
+          "type": "single",
+          "q": "A caller in a hurry wants a password reset and you do not know the voice. What do you do?",
+          "options": [
+            "Reset it, they sound stressed",
+            "Ask for their old password",
+            "Email them the new one",
+            "Call back on the number in their profile"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "Pretending to be locked out is one of the oldest tricks there is.",
+          "lesson": "03-accounts-access-and-licenses.md"
+        },
+        {
+          "type": "single",
+          "q": "You changed the cable, the driver and a setting, and it works. What is the problem?",
+          "options": [
+            "You do not know which change fixed it",
+            "Nothing at all",
+            "The cable was too short",
+            "You were too slow"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Change one thing at a time so you learn the cause.",
+          "lesson": "02-find-the-cause-not-just-the-fix.md"
+        }
+      ]
+    },
+    {
+      "file": "04-computers-phones-and-printers.md"
+    },
+    {
+      "file": "05-security-every-single-day.md"
+    },
+    {
+      "file": "06-it-fundamentals-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "What do people complain about most when IT helps them?",
+        "options": [
+          "Too many updates",
+          "Not hearing anything",
+          "Friendly replies",
+          "Clear dates"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Even \"not yet\" is better than silence.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "Which sentence would help a new site manager most?",
+        "options": [
+          "\"It is a DNS failure\"",
+          "\"The resolver timed out\"",
+          "\"Your computer cannot find the site's address\"",
+          "\"It works for me\""
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Say it the way you would say it to a tenant at the counter.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "Which comes first?",
+        "options": [
+          "One person's laptop is slow",
+          "A request for a second screen",
+          "A question about fonts",
+          "The gate at a site will not open"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Safety and doors come before one person being slowed.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "A coworker stops you in the hallway and you fix it in two minutes. What next?",
+        "options": [
+          "Make the ticket yourself",
+          "Nothing, it is fixed",
+          "Tell them off for not filing one",
+          "Ask them to remember it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Otherwise nobody sees that the same thing failed five times.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "You have no idea what is wrong. What is the best thing to say?",
+        "options": [
+          "\"It must be your computer\"",
+          "\"I do not know yet, and I will tell you by 3:00 PM\"",
+          "\"Try again tomorrow\"",
+          "Nothing"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "An honest date builds more trust than a guess.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "You have to put someone's request lower on the list. What do you do?",
+        "options": [
+          "Hope they do not notice",
+          "Close the ticket",
+          "Tell them why and when",
+          "Say it is not your job"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "People accept a wait they understand.",
+        "lesson": "01-support-that-people-trust.md"
+      },
+      {
+        "type": "single",
+        "q": "What are the three questions that narrow most problems?",
+        "options": [
+          "Who, how much, why me",
+          "When, how, how long",
+          "Brand, model, color",
+          "Who else, where else, what changed"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "They separate the person, the device and the event.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Two people in the same room lose the internet together. What is least likely?",
+        "options": [
+          "Both laptops broke at the same moment",
+          "The office connection is down",
+          "The Wi-Fi point lost power",
+          "The provider has an outage"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "When several people have it, look at what they share.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "What should you be able to answer before you change a setting that matters?",
+        "options": [
+          "Who will thank me?",
+          "How do I undo it?",
+          "Is it Friday?",
+          "What color is it?"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "If you cannot undo it, stop and find out first.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Everyone reports that Teams is down. What do you check first?",
+        "options": [
+          "Each laptop, one by one",
+          "The printers",
+          "The service's status page",
+          "The office lights"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "If it is an outage, your job is to tell people.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Who confirms that a problem is fixed?",
+        "options": [
+          "You",
+          "Your manager",
+          "Nobody needs to",
+          "The person who had it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "They know what they were trying to do.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "A forum says a command will fix it, and you do not understand the command. What do you do?",
+        "options": [
+          "Do not run it on a work computer",
+          "Run it quickly",
+          "Run it twice",
+          "Send it to the user to run"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Use the Knowledge Base and the maker's own support pages first.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "You have been stuck for 30 minutes and learned nothing new. What now?",
+        "options": [
+          "Start again from the beginning",
+          "Bring someone else in, with what you know",
+          "Close the ticket",
+          "Reinstall everything"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A clear summary of what you ruled out saves them the same half hour.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "Restarting fixed it. Is the problem solved?",
+        "options": [
+          "Yes, always",
+          "Yes, if it is Friday",
+          "Not until you know why it happened",
+          "Only for printers"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A fix without a cause will come back.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "multi",
+        "q": "What do you write in the ticket when you finish?",
+        "options": [
+          "How annoying it was",
+          "The cause",
+          "What fixed it",
+          "The person's password"
+        ],
+        "answer": [
+          1,
+          2
+        ],
+        "explanation": "The next technician reads it when the problem returns.",
+        "lesson": "02-find-the-cause-not-just-the-fix.md"
+      },
+      {
+        "type": "single",
+        "q": "\"I can open Excel on the web but not on my computer.\" What does this point to?",
+        "options": [
+          "The license",
+          "The account is blocked",
+          "The internet is down",
+          "The folder access"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The full desktop apps need a license that includes them.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "\"I can open Excel but not the budget file.\" What does this point to?",
+        "options": [
+          "The license",
+          "Access to that file or folder",
+          "The screen",
+          "The keyboard"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The app works. The person has not been given access.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "Why give access through a group?",
+        "options": [
+          "It is more work",
+          "It hides the access",
+          "One group sets up the next person correctly",
+          "It is required by the printer"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It is faster, and nothing is forgotten.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "Who approves access to a finance folder?",
+        "options": [
+          "The person who wants it",
+          "Whoever answers the ticket",
+          "The newest person in IT",
+          "The person who owns that information"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "IT gives the access. The owner decides.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "How much access should a new person get?",
+        "options": [
+          "What the job needs and no more",
+          "The same as their manager",
+          "Everything, to save time",
+          "None for a month"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The less an account can reach, the less a stolen one can harm.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "Two people want to share one account to save a license. What do you say?",
+        "options": [
+          "Yes, if they are friends",
+          "No, each person has their own",
+          "Yes, on different days",
+          "Only with a sticky note"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "With a shared account nobody can say who did what.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "When is a leaver's sign-in blocked?",
+        "options": [
+          "When you have a free hour",
+          "After a month",
+          "At the time HR gives",
+          "Never"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Hours matter when someone has left.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "Why not delete a leaver's account the same day?",
+        "options": [
+          "It is impossible",
+          "It costs more",
+          "They might come back tomorrow",
+          "Their mailbox and files may be needed"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Block it first. Hand over the mail and files, and remove it later.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "tf",
+        "q": "IT may ask for a user's password to test something.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Nobody ever needs it. Asking teaches people to give it away.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "When should a new person's account and computer be ready?",
+        "options": [
+          "Before their first day",
+          "In their first week",
+          "When they ask",
+          "After their training"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A first day with nothing to work on is remembered.",
+        "lesson": "03-accounts-access-and-licenses.md"
+      },
+      {
+        "type": "single",
+        "q": "Why should people not be administrators on their own computers?",
+        "options": [
+          "It slows the mouse",
+          "Harmful software would get the same power",
+          "It uses more paper",
+          "Administrators cannot use email"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A normal account limits what an attack can do.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "What does disk encryption protect?",
+        "options": [
+          "The screen from scratches",
+          "The battery",
+          "The data, if the laptop is lost",
+          "The printer"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Without the key, the drive cannot be read.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "A phone with company email is stolen. What is first?",
+        "options": [
+          "Ask how it happened",
+          "Order a new one",
+          "Wait a day",
+          "Block and wipe it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Every minute counts. Questions come later.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "A computer is slow. What do you try first?",
+        "options": [
+          "Restart it",
+          "Replace it",
+          "Reinstall everything",
+          "Buy more screens"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Then look at free space, open programs and updates.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "Before you take control of someone's screen, what do you do?",
+        "options": [
+          "Just connect",
+          "Ask, and let them close anything private",
+          "Turn off the light",
+          "Ask for their password"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It is their desk. Tell them what you are doing and when you are out.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "A repair may erase the disk. The person says everything is saved. What do you do?",
+        "options": [
+          "Take their word",
+          "Go ahead",
+          "Look for yourself that the files are in the company cloud",
+          "Refuse the repair"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "\"Is everything saved?\" is not a check.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "What happens to a drive before a computer is recycled?",
+        "options": [
+          "It goes in the trash",
+          "It is given away as it is",
+          "Nothing",
+          "It is wiped and that is recorded"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Old drives are a common way data gets out.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "Where is it recorded who has which laptop?",
+        "options": [
+          "Item Management",
+          "A sticky note",
+          "The chat",
+          "The box"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The person accepts it there, with a photo and a serial number.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "A printer \"does not work\". Which check comes before the driver?",
+        "options": [
+          "A new printer",
+          "Paper, power and the right printer chosen",
+          "The office firewall",
+          "The person's salary"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Simple things first. They solve a surprising share.",
+        "lesson": "04-computers-phones-and-printers.md"
+      },
+      {
+        "type": "single",
+        "q": "How do most attackers get in?",
+        "options": [
+          "They break the front door",
+          "They guess the logo",
+          "They sign in with a password someone gave them",
+          "They wait for a storm"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "That is why the sign-in is what you protect most.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "A sign-in prompt appears on your phone and you did not start it. What do you do?",
+        "options": [
+          "Approve it so it goes away",
+          "Ignore it all week",
+          "Approve it once",
+          "Refuse it and change your password"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Someone else has your password and is waiting for you to say yes.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "Why does IT staff use two accounts?",
+        "options": [
+          "So everyday email never runs with administrator power",
+          "To get two inboxes",
+          "To save money",
+          "Because one is a spare"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "If the everyday account is tricked, the damage stays small.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "You find a password written in a how-to page. What do you do?",
+        "options": [
+          "Leave it, people need it",
+          "Change it, then remove it from the page",
+          "Make the text smaller",
+          "Copy it somewhere else"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Everyone who could read the page knows it. Treat it as leaked.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "What makes a backup worth having?",
+        "options": [
+          "It is large",
+          "It is new",
+          "Someone has restored from it",
+          "It has a nice name"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A backup nobody has tested is a hope.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "A coworker says \"I think I clicked something bad.\" What do you say first?",
+        "options": [
+          "\"How could you?\"",
+          "\"Delete everything\"",
+          "\"It is probably fine\"",
+          "\"Thank you for telling me\""
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "People who are blamed do not report the next one.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "Why not switch off a computer that may be infected?",
+        "options": [
+          "It may hold evidence you need",
+          "It will never start again",
+          "It wastes power",
+          "The user will be upset"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Take it off the network and leave it on.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "After a mailbox was used by someone else, what must you look for?",
+        "options": [
+          "Old photos",
+          "New forwarding rules",
+          "Unread newsletters",
+          "The font"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A hidden rule keeps sending them mail after the password is changed.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "A long-time vendor emails a new bank account for payments. What is right?",
+        "options": [
+          "Update it today",
+          "Reply and ask if it is true",
+          "Call them on a number you already have",
+          "Pay half"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It may come from a real mailbox someone else controls.",
+        "lesson": "05-security-every-single-day.md"
+      },
+      {
+        "type": "single",
+        "q": "A person leaves who knew two shared passwords. What has to happen?",
+        "options": [
+          "Nothing, they were nice",
+          "Ask them to forget them",
+          "Change them next year",
+          "Both passwords are changed"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Blocking their account does not remove what they remember.",
+        "lesson": "06-it-fundamentals-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the right order?",
+        "options": [
+          "People first, method second, tools third",
+          "Tools first, people last",
+          "Method only",
+          "Speed first, always"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The tool matters least when nobody has understood the problem.",
+        "lesson": "06-it-fundamentals-on-one-page.md"
+      }
+    ]
+  }
+}

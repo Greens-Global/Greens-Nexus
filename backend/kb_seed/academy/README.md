@@ -1,12 +1,15 @@
 # Storage Academy content
 
-Courses are authored here as Markdown + JSON and imported as DRAFTS.
+Courses are authored here as Markdown + JSON and imported as DRAFTS, except a
+course whose `course.json` says `"publish": true` (below).
 `python -m pytest test_kb_academy_content.py` (in `backend/`) must pass.
 
-Ten courses: the six new-hire courses the plan lists in order, then the manager
+Eighteen courses: the six new-hire courses the plan lists in order, then the manager
 courses `07-property-and-vendor-management`, `08-fundamentals-of-accounting`,
-`09-intacct-fundamentals` and `10-leading-with-nexus` (not on the plan; `plan.json`
-may list any subsequence of `kb_academy.ORDER`). A course.json may carry
+`09-intacct-fundamentals` and `10-leading-with-nexus`, then `11` to `18`, the
+short courses the onboarding paths name (`hr_onboarding_training.PATHS`; about
+30 minutes each, with one page to keep at the end). None after the sixth is on
+the plan; `plan.json` may list any subsequence of `kb_academy.ORDER`. A course.json may carry
 `teaches` (the Nexus modules it teaches, for Keeps Up and the Help panel) and
 `departments` (the department it shelves under; the Academy's by default); a
 lesson's front matter may carry `teaches:` too. A new course goes in
@@ -16,6 +19,14 @@ first import, a change here reaches it through `kb_academy_seed.apply_content_on
 created as drafts, and courses nobody has saved since the first run take the
 package's lessons whole; a course somebody saved only takes figures into its
 unedited lessons. Edits made in Nexus are never overwritten.
+
+`"publish": true` (Neil, 12/24/2026: "Publish the courses don't leave them as
+drafts"; `kb_academy_seed._publish_new`) puts a new course live the first time a
+release brings it, and fills and publishes the empty draft an onboarding path
+made under the same title. Once only, and never over a course a person wrote
+in, published or archived. Use it only when Neil asked for that course to go
+live with the release. A path never names a course nobody has written
+(`test_every_course_the_onboarding_paths_name_is_written`).
 
 ## Add or edit a lesson
 1. Put `courses/<NN>-<slug>/lessons/<NN>-<name>.md` in place. Front matter:

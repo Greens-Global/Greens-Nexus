@@ -694,7 +694,17 @@ def publish_course(cid: str, body: PublishIn, user: dict = Depends(require_autho
     quiz = _norm_quiz(draft.get("quiz") or {})
     if quiz["drawCount"] and quiz["drawCount"] > len(quiz["questions"]):
         raise HTTPException(422, "The quiz draws more questions than the pool has")
-    me = user["email"].lower()
+    _publish_draft(db, c, draft, lessons, quiz, user["email"].lower(), body.change_note or "")
+    db.commit()
+    return builder(c.id, user, db)
+
+
+def _publish_draft(db: Session, c: models.KbCourse, draft: dict, lessons: list, quiz: dict, me: str, note: str):
+    """The publish itself: the checked draft becomes the live version, a new
+    major, with its version row and event. No commit - the caller's. An
+    author's Publish (above) and a release that changes a course nobody
+    edited by hand (`kb_academy_seed`, 12/24/2026) both publish through here,
+    so there is one way a course goes live."""
     c.title, c.description, c.est_minutes = draft["title"], draft.get("description") or "", int(draft.get("est_minutes") or 15)
     c.recert_months, c.departments = int(draft.get("recert_months") or 0), draft.get("departments") or ""
     c.overview = json.dumps(draft.get("overview") or [])
@@ -711,10 +721,8 @@ def publish_course(cid: str, body: PublishIn, user: dict = Depends(require_autho
     c.draft = ""
     c.updated_at = kb_core.now()
     db.add(models.KbCourseVersion(id=kb_core.new_id("cv"), course_id=c.id, major=c.major, title=c.title, description=c.description, overview=c.overview,
-                                  est_minutes=c.est_minutes, lessons=c.lessons, quiz=c.quiz, published_at=c.published_at, published_by=me, change_note=(body.change_note or "")[:500]))
-    kb_core.event(db, kind="course_published", actor=me, course_id=c.id, version=str(c.major), note=body.change_note or "", actor_name=_name(db, me))
-    db.commit()
-    return builder(c.id, user, db)
+                                  est_minutes=c.est_minutes, lessons=c.lessons, quiz=c.quiz, published_at=c.published_at, published_by=me, change_note=note[:500]))
+    kb_core.event(db, kind="course_published", actor=me, course_id=c.id, version=str(c.major), note=note, actor_name=_name(db, me))
 
 
 @router.post("/courses/{cid}/archive")

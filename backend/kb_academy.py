@@ -17,7 +17,9 @@ ROOT = Path(__file__).parent / "kb_seed" / "academy"
 ORDER = ["nexus-fundamentals", "self-storage-fundamentals", "cubby-fundamentals",   # Cubby third: the counter tool comes before RV & Boat (11/08/2026)
          "rv-boat-storage-fundamentals", "customer-service-sales-fundamentals", "hands-on-check",
          "property-vendor-management",   # the seventh course (Neil, 11/07/2026) is for managers, not on the new-hire plan
-         "fundamentals-of-accounting", "intacct-fundamentals", "leading-with-nexus"]   # 11/07/2026: accounting, Intacct, leaders
+         "fundamentals-of-accounting", "intacct-fundamentals", "leading-with-nexus",   # 11/07/2026: accounting, Intacct, leaders
+         # 12/24/2026: the new-hire courses the onboarding paths name (hr_onboarding_training.PATHS)
+         "nexus-tasks", "nexus-tickets", "egnyte", "nexus-operations", "it-fundamentals", "networking-fundamentals", "nexus-it", "nexus-accounting"]
 
 
 @dataclass
@@ -45,6 +47,7 @@ class CourseSpec:
     tags: str = ""
     teaches: str = ""        # Nexus modules the course teaches ("Workday, Time Clock"), for Keeps Up (11/07/2026)
     departments: str = ""    # the department it shelves under ('' = the Academy's)
+    publish: bool = False    # goes live with the release that first brings it, not only as a draft (Neil, 12/24/2026)
 
 
 @dataclass
@@ -116,7 +119,8 @@ def load(root: Path = ROOT) -> Academy:
             _link_questions(lessons, [q for L in lessons for q in L.get("questions") or []] + list(quiz.get("questions") or []))
             a.courses.append(CourseSpec(slug, c["title"], c.get("description", ""), c.get("overview", []), c.get("est_minutes", 0),
                                         c.get("delivery", ""), c.get("min_reading_minutes", 0), lessons, quiz,
-                                        c.get("level", ""), c.get("tags", ""), c.get("teaches", ""), c.get("departments", "")))
+                                        c.get("level", ""), c.get("tags", ""), c.get("teaches", ""), c.get("departments", ""),
+                                        c.get("publish") is True))
         except (OSError, ValueError, KeyError, TypeError) as e:
             a.errors.append(f"{d.parent.name}: cannot load ({type(e).__name__}: {e})")
     return a
@@ -181,10 +185,14 @@ GLOSSARY = "academy-glossary"
 # Global Constraints, pinned in code so a course.json cannot lower them.
 MIN_READING = {"nexus-fundamentals": 50, "self-storage-fundamentals": 100, "rv-boat-storage-fundamentals": 80,
                "cubby-fundamentals": 80, "customer-service-sales-fundamentals": 90, "hands-on-check": 5,
-               "property-vendor-management": 60, "fundamentals-of-accounting": 50, "intacct-fundamentals": 35, "leading-with-nexus": 45}
+               "property-vendor-management": 60, "fundamentals-of-accounting": 50, "intacct-fundamentals": 35, "leading-with-nexus": 45,
+               "nexus-tasks": 11, "nexus-tickets": 11, "egnyte": 11, "nexus-operations": 11, "it-fundamentals": 11,
+               "networking-fundamentals": 11, "nexus-it": 11, "nexus-accounting": 11}
 EST_MINUTES = {"nexus-fundamentals": 100, "self-storage-fundamentals": 170, "rv-boat-storage-fundamentals": 140,
                "cubby-fundamentals": 150, "customer-service-sales-fundamentals": 170, "hands-on-check": 90,
-               "property-vendor-management": 120, "fundamentals-of-accounting": 100, "intacct-fundamentals": 80, "leading-with-nexus": 90}
+               "property-vendor-management": 120, "fundamentals-of-accounting": 100, "intacct-fundamentals": 80, "leading-with-nexus": 90,
+               "nexus-tasks": 30, "nexus-tickets": 30, "egnyte": 30, "nexus-operations": 30, "it-fundamentals": 30,
+               "networking-fundamentals": 30, "nexus-it": 30, "nexus-accounting": 30}
 
 
 def _title_case(t: str) -> bool:
