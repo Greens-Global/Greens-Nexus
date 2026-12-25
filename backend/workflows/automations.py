@@ -175,6 +175,10 @@ def jobs() -> list[dict]:
         _job("timeoff_calendar", "Time Off in Outlook",
              "Approved time off onto Outlook calendars as Out of Office, for companies that turned it on.",
              "Every 2 minutes", "leave:timeoff-outlook"),
+        _job("department_teams", "Department Teams",
+             "Adds new people to their department's team in Microsoft Teams, and takes out the ones it added when "
+             "they leave or change department. Off: nobody is added or taken out.",
+             "Every 5 minutes", "companies"),
         _job("weather_call", "Weather Call Follow-Up", "A second text to anyone silent after 30 minutes.",
              "Every minute", "shifts:shift-weather"),
         _job("interview_followup", "Interview Follow-Up", "Reminds interviewers to leave their vote.", "Hourly",

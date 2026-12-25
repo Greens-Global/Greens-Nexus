@@ -1827,6 +1827,10 @@ def _run_migrations():
             # iPhone push (APNs, Dec 2026): the bell's type and ref_id ride the outbox - see the Postgres list.
             "ALTER TABLE nexus_push_outbox ADD COLUMN ntype VARCHAR DEFAULT ''",
             "ALTER TABLE nexus_push_outbox ADD COLUMN ref_id VARCHAR DEFAULT ''",
+            # A department's Microsoft team (Neil, 12/24/2026) - see the Postgres list. models.HrDepartment.
+            "ALTER TABLE hr_departments ADD COLUMN teams_team_id VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_departments ADD COLUMN teams_team_name VARCHAR DEFAULT ''",
+            "ALTER TABLE hr_departments ADD COLUMN teams_channels JSON DEFAULT '[]'",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4406,6 +4410,12 @@ def _run_migrations():
         "ALTER TABLE marketing_review_actions ADD COLUMN IF NOT EXISTS via VARCHAR DEFAULT ''",
         # 12/23/2026: every charge behind a combined AMA line (ama_card_memos.py).
         "ALTER TABLE accounting_ama_card_memos ADD COLUMN IF NOT EXISTS charges JSON",
+        # 12/24/2026: a department's Microsoft team (department_teams.py) - models.HrDepartment;
+        # who is in it is a new table, RLS at boot.
+        "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_team_id VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_team_name VARCHAR DEFAULT ''",
+        "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_channels JSON DEFAULT '[]'",
+        "ALTER TABLE department_team_members ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4930,6 +4940,14 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] onboarding training seed skipped: {e}")
+        try:
+            import department_teams   # each department's Microsoft team, set once (Neil, 12/24/2026)
+            res = department_teams.apply_once(db)
+            if res is not None:
+                print(f"[startup] Microsoft teams set on {res['departments']} department(s), {res['steps']} checklist step(s)")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] department teams seed skipped: {e}")
         try:
             import tax_profile_seed   # what each company files, from its 2025 return (Neil, 12/22/2026)
             res = tax_profile_seed.apply_once(db)
@@ -5652,6 +5670,14 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(timeoff_calendar_loop()))
         except Exception as e:
             print(f"[startup] time off calendar loop skipped: {e}")
+        try:
+            # New people into their department's Microsoft team (Neil,
+            # 12/24/2026): every five minutes, Graph app-only in a thread.
+            # See department_teams.py.
+            from department_teams import department_teams_loop
+            _tasks.append(_a.create_task(department_teams_loop()))
+        except Exception as e:
+            print(f"[startup] department teams loop skipped: {e}")
         try:
             # ...and the follow-up on a weather call: a second text to anyone
             # silent after 30 minutes, the decider told after 60. weather_call.py.

@@ -53,7 +53,8 @@ MEMBERS_CACHE_SEC = 600.0
 # Jobs that must not run on dev even when its Automations list says on: they
 # DRAIN production's shared mailboxes (a message read on dev is a message
 # production never files) or write people's Microsoft accounts.
-FORCED_OFF = frozenset({"task_inbound", "ticket_inbound", "m365_pushback"})
+FORCED_OFF = frozenset({"task_inbound", "ticket_inbound", "m365_pushback",
+                        "department_teams"})
 
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 _EMAIL = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
