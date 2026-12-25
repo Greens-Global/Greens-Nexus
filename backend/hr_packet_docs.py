@@ -227,6 +227,16 @@ def content_tokens(content) -> set:
     return found
 
 
+def _always_printed(node):
+    """The content without the paragraphs and rows marked Hide When Empty."""
+    if isinstance(node, list):
+        return [_always_printed(n) for n in node
+                if not (isinstance(n, dict) and isinstance(n.get("attrs"), dict) and n["attrs"].get("hideEmpty"))]
+    if isinstance(node, dict):
+        return {k: _always_printed(v) for k, v in node.items()}
+    return node
+
+
 # Fill-in blanks a template still prints as lines (Neil, 10/22 56:42: "this
 # stuff should be stuff you fill in ... that wiring is not yet done"): the
 # patterns of the Word import's blank finder (frontend lib/wordBlanks.js).
@@ -293,6 +303,8 @@ class Snap:
         self.field_defs = [fd for fd in (self.meta.get("fieldDefs") or []) if isinstance(fd, dict)]
         self.defs = {fd.get("token"): fd for fd in self.field_defs}
         self.tokens = content_tokens(content)
+        # Printed only when they have a value (Hide When Empty): never missing.
+        self.optional = self.tokens - content_tokens(_always_printed(content))
         self.signature_roles = signature_roles(content)
 
     @property
@@ -799,7 +811,8 @@ def full_merge(db: Session, snap: Snap, *, employee_id: str = "", candidate_id: 
 
 
 def unresolved(snap: Snap, merge: dict) -> list:
-    return sorted(t for t in snap.tokens if t != "today" and not t.startswith("template.") and t not in merge)
+    return sorted(t for t in snap.tokens - getattr(snap, "optional", set())
+                  if t != "today" and not t.startswith("template.") and t not in merge)
 
 
 class FillBox(str):
@@ -888,6 +901,21 @@ def ser_documents(db: Session, setting: HrPacketSetting) -> list:
 
 # ── planning: everything a packet would do, without doing it ────────────────
 
+def offer_words(d: dict) -> dict:
+    """The words one offer letter changes by how the person is hired (Neil,
+    12/24/2026): a contractor is never called an employee, nor their Fee pay."""
+    con = d.get("worker_type") == "contractor"
+    kind = d.get("employment_type") or "full_time"
+    term = {"intern": "Intern"}.get(kind) or f"{kind.replace('_', '-').title()} Employee"
+    return {"offer_title": "Contractor Offer" if con else "Offer of Employment",
+            "hired_as": "Independent Contractor" if con else term,
+            "amount_label": "Fee" if con else "Base Pay",
+            "terms_word": "engagement" if con else "employment",
+            "signature_label": "Contractor Signature" if con else "Employee Signature",
+            "job_description_line": ("The full Job Description for this role follows this letter."
+                                     if offer_has_jd(d) else "")}
+
+
 def event_values(db: Session, kind: str, d: dict) -> dict:
     """The non-pay variables an event fills, from what HR picked. Dates stay
     ISO here - the print pass formats them (MM/DD/YYYY)."""
@@ -910,6 +938,8 @@ def event_values(db: Session, kind: str, d: dict) -> dict:
             out["signatory"] = ", ".join(x for x in (name_of(db, d["offer_from_email"]), title.strip()) if x)
         if d.get("employee_code"):
             out["employee_code"] = d["employee_code"]
+        if kind == "offer":
+            out.update(offer_words(d))
     elif kind == "promotion":
         import hr_life_events as hle
         out.update({"change_type": hle.CHANGE_TYPES.get(d.get("change_type"), "Promotion").lower(),
@@ -2947,7 +2977,7 @@ def readiness(db: Session, setting: HrPacketSetting) -> list:
                                ("they verify and sign this packet." if role == verify else "they sign this packet.")),
                               fix=fix))
         # Company details the documents print.
-        tokens = {t for s in snaps for t in s.tokens}
+        tokens = {t for s in snaps for t in s.tokens - s.optional}
         merge = {"company_address": (getattr(entity, "physical_address", "") or entity.registered_address or "")}
         for tok, lbl in (("company_address", "Company Address"),):
             if tok in tokens:

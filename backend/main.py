@@ -4941,6 +4941,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] onboarding training seed skipped: {e}")
         try:
+            import offer_letter   # one offer letter for employees and contractors (Neil, 12/24/2026)
+            res = offer_letter.apply_once(db)
+            if res is not None:
+                print(f"[startup] offer letter - changed: {', '.join(res['changed']) or 'none'}; left for HR: {', '.join(res['left']) or 'none'}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] offer letter skipped: {e}")
+        try:
             import department_teams   # each department's Microsoft team, set once (Neil, 12/24/2026)
             res = department_teams.apply_once(db)
             if res is not None:

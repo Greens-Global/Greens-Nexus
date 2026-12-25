@@ -4237,7 +4237,8 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
                 onNone={() => activeEditor.chain().focus().updateAttributes(activeEditor.isActive('tableHeader') ? 'tableHeader' : 'tableCell', { backgroundColor: null }).run()} />
             </Menu>
             <Menu big icon={RectangleHorizontal} label="Borders" title="Table borders" items={[
-              { label: 'All Borders', active: activeEditor.getAttributes('table').borders !== 'none', onClick: () => activeEditor.chain().focus().updateAttributes('table', { borders: null }).run() },
+              { label: 'All Borders', active: !activeEditor.getAttributes('table').borders, onClick: () => activeEditor.chain().focus().updateAttributes('table', { borders: null }).run() },
+              { label: 'Lines Between Rows', active: activeEditor.getAttributes('table').borders === 'rows', onClick: () => activeEditor.chain().focus().updateAttributes('table', { borders: 'rows' }).run() },
               { label: 'No Border', active: activeEditor.getAttributes('table').borders === 'none', onClick: () => activeEditor.chain().focus().updateAttributes('table', { borders: 'none' }).run() },
             ]} />
           </Group>
@@ -4256,6 +4257,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
               { label: 'Delete Column', onClick: () => activeEditor.chain().focus().deleteColumn().run() },
               { label: 'Delete Table', onClick: () => activeEditor.chain().focus().deleteTable().run() },
             ]} />
+            <BigBtn icon={EyeOff} label="Hide If Empty" title="Leave this row out of the document when its variables have no value" active={!!activeEditor.getAttributes('tableRow').hideEmpty} onClick={() => activeEditor.chain().focus().updateAttributes('tableRow', { hideEmpty: activeEditor.getAttributes('tableRow').hideEmpty ? null : true }).run()} />
           </Group>
           <Group label="Merge">
             <BigBtn icon={Combine} label="Merge Cells" title="Merge cells" onClick={() => activeEditor.chain().focus().mergeCells().run()} />

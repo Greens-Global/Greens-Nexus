@@ -181,16 +181,16 @@ class DetailsEmailTests(SendCase):
                 self.assertIn(text, html)
             self.assertEqual(hr_life_email.intake_from(self.db, ev), {"name": "Human Resources, Oversite Management", "reply_to": "hr@oversitemanagement.com"})
 
-    def test_a_ggcon_hire_is_asked_by_greens_global(self):
+    def test_before_the_packet_is_signed_a_ggcon_hire_reads_ggcon(self):
         self.db.add(HrEntity(id="in", name="GGCon Pvt. Ltd (India)", legal_name="GGCon Pvt. Ltd (India)", country="IN"))
         self.db.commit()
         for after in (True, False):
             ev = HrLifeEvent(id="e", kind="hire", entity_id="in", subject_name="Rohan Iyer", subject_email="r@example.com",
                              inputs={"job_title": "IT Associate", "after_offer": after})
             subject, html = hr_life_email.intake_email(self.db, ev, "https://x/link")
-            self.assertNotIn("GGCon", subject + html)
-            self.assertIn("Greens Global", subject)
-            self.assertEqual(hr_life_email.intake_from(self.db, ev), {"name": "Human Resources, Greens Global", "reply_to": "hr@greensglobal.com"})
+            self.assertIn("GGCon", subject)
+            self.assertNotIn("Greens Global", html)
+            self.assertEqual(hr_life_email.intake_from(self.db, ev), {"name": "Human Resources, GGCon Pvt. Ltd (India)", "reply_to": "hr@greensglobal.com"})
 
     def test_no_side_bar_in_a_raise_letter(self):
         html = hr_life_email._pay_card({"new": "$30.00 per hour", "previous": "$28.00 per hour", "delta": 2, "currency": "USD", "unit": "per hour"}, "#15803d", "#ecfdf5")
