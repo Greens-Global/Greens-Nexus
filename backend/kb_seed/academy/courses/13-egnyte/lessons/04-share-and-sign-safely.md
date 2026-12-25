@@ -37,7 +37,7 @@ Greens signs documents in two places:
 - **Nexus Sign**, under **Files** in Nexus, for company documents and anything about a person. Hiring papers go here by themselves.
 - Egnyte's own signature request, when the document already sits in Egnyte and an outside party has to sign it. Select the file, choose to send it for signature, add the people in order, place the fields and send.
 
-In both, check the names, the order and the page before you send. When it comes back signed, it belongs in Egnyte with a `#` in front of its name.
+In both, check the names, the order and the page before you send. When it comes back signed, it belongs in Egnyte with a # in front of its name.
 
 ## Try It Now
 
@@ -50,4 +50,4 @@ In both, check the names, the order and the page before you send. When it comes 
 - A link can be switched off. An attachment cannot.
 - Outside the company: one person, one file, an end date, and a yes for anything sensitive.
 - Call back on a number you know before you send private data.
-- A signed document goes back to Egnyte with a `#`.
+- A signed document goes back to Egnyte with a #.

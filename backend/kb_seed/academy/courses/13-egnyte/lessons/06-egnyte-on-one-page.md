@@ -9,11 +9,11 @@ Print this page or pin it. After two weeks you will not need it.
 
 ## The Name
 
-`YYYY-MM-DD - Document Name - Extra Info`
+**YYYY-MM-DD - Document Name - Extra Info**
 
 - [ ] The date on the document comes first, year before month.
 - [ ] The name says what it is, without opening it.
-- [ ] `#` in front only if it is stamped, recorded or signed.
+- [ ] # in front only if it is stamped, recorded or signed.
 - [ ] No "current", "latest" or "updated".
 
 ## The Place
@@ -21,7 +21,7 @@ Print this page or pin it. After two weeks you will not need it.
 - [ ] Which company or property is it about?
 - [ ] Which subject: financial, legal, a person, plans?
 - [ ] Does it repeat? Year, then a numbered month.
-- [ ] Still not sure? Ask. Then `#Unsorted`, with a good name.
+- [ ] Still not sure? Ask. Then #Unsorted, with a good name.
 
 ## Sharing
 

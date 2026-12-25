@@ -46,7 +46,7 @@ Keep this page open for your first two weeks. By then most of it will be habit.
 
 - C then T starts a new task anywhere in Tasks.
 - Ctrl+V pastes a screenshot into a description or a comment.
-- `[[` links a record from anywhere in Nexus.
+- [[ links a record from anywhere in Nexus.
 - Double-click a column edge to fit the column to its words.
 
 ## Key Points

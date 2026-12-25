@@ -20,18 +20,18 @@ Ask which company or property the document belongs to, and go there first. The n
 | Loan statement | The lender, the year, the month. The agreement itself goes in the lender's details folder. |
 | Invoice you paid | With the statement for the month it was paid, or in the vendor's folder |
 | Lease | The customer's own folder, with its payments and letters |
-| Plans | The property, the plan type. Approved ones start with `#`. |
+| Plans | The property, the plan type. Approved ones start with #. |
 | A person's document | Human Resources, that person's folder |
 
 Look at how last month was filed and do the same. A folder that is consistent is worth more than one that is clever.
 
 ## Year and Month Folders
 
-Anything that repeats is filed by year, then month. Number the months so they sort: `01 - January`, `02 - February`. Without the number, April comes first.
+Anything that repeats is filed by year, then month. Number the months so they sort: 01 - January, 02 - February. Without the number, April comes first.
 
 ## The Unsorted Folder
 
-If you truly do not know where something goes, put it in the folder named `#Unsorted` with a good name. It is a waiting room and not a home. Teams with **Filing & Sorting** in Nexus clear it: Nexus reads each name, suggests the folder, and a person checks it. A good name means the rules can file it. "Scan0045" means a person has to open it.
+If you truly do not know where something goes, put it in the folder named #Unsorted with a good name. It is a waiting room and not a home. Teams with **Filing & Sorting** in Nexus clear it: Nexus reads each name, suggests the folder, and a person checks it. A good name means the rules can file it. "Scan0045" means a person has to open it.
 
 ## When You Are Not Sure
 
@@ -50,5 +50,5 @@ Ask. The guide says it plainly: never assume. One question takes a minute, and a
 
 - First ask which company or property the document is about.
 - Repeat last month's pattern. Year, then a numbered month.
-- `#Unsorted` is a waiting room, and it works only with good names.
+- #Unsorted is a waiting room, and it works only with good names.
 - When in doubt, ask. Never assume.

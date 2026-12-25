@@ -26,7 +26,7 @@ For work with details, click **+ New**, then **Task**. From any other screen, th
 
 - **Title**, **Assignee** and **Due Date** are needed. If one is missing it turns red, and **Still needed** names it beside the button.
 - **Project**, **Description** and **Priority** are optional but usually worth ten seconds.
-- In the description, type `[[` to link a ticket, a property, a person or a document. Press Ctrl+V to paste a screenshot.
+- In the description, type [[ to link a ticket, a property, a person or a document. Press Ctrl+V to paste a screenshot.
 - Click **Create Task**. The assignee is told right away.
 
 ## Write It So It Can Be Finished
@@ -49,7 +49,7 @@ If you build the same list again and again, **Save as Template** keeps a task wi
 
 - [ ] Click **+ Create Task** and add one real task for yourself in one line.
 - [ ] Open it and add one sentence that says what done looks like.
-- [ ] Link one thing in the description with `[[`.
+- [ ] Link one thing in the description with [[.
 
 ## Key Points
 
