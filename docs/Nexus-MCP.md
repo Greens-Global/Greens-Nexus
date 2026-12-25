@@ -22,6 +22,8 @@ Build Mode only.
   widen it.
 - **Marketing's Google reviews and numbers** (Neil, 12/22/2026): see Google
   Reviews, below.
+- **The schedule, approvals and Operations** (Neil, 12/24/2026): see The
+  Harness, The Schedule, Approvals and Operations, below.
 - A package's file is handed over as its TEXT, in parts, or - for a scan - as
   one page's picture. A file link never leaves through this server.
 - The ledger stays in: there is no tool for a deal's twelve months from the
@@ -30,7 +32,8 @@ Build Mode only.
 - A person sees what their own Nexus access shows them, decided by each
   module's own rule. Never: confidential (Ask HR) tickets, internal ticket
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
-  financial statements, accounting, investors.
+  financial statements, accounting, investors, tenants, why somebody else is
+  off. An approval of one of these kinds leaves as a count, nothing more.
 - It spends nothing of Nexus's: the assistant calls Nexus, Nexus calls nobody.
   The AI switch is not involved.
 - What an assistant reads leaves Nexus and goes to its provider under that
@@ -116,6 +119,9 @@ wall, bells and emails apply.
 | 2 - reaches other people | `create_task` (assigned), `update_task`, `file_ticket`, `update_ticket`, `reply_to_ticket`, `post_to_teams`, `reply_to_review`, `reply_to_reviews` | Preview first, then a confirm code |
 | 3 - many at once | `import_tasks` (50 rows a call) | The preview is the import engine's dry run, then a confirm code |
 
+The schedule and time off add their own tools to these levels, with their own
+daily limits: see The Schedule and Approvals, below.
+
 Underwriting's `underwriting_file_reading` (in `nexus_mcp_tools.py`, not a row
 above) needs the same three and runs at once: it files a draft a person
 reviews in Nexus, so there is nothing to preview and nothing to undo.
@@ -124,11 +130,15 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
   and a hash of the arguments, dies in 10 minutes, used once (its claim is a
   row in `nexus_idempotency_keys`). A refused write frees it to try again.
 - **Daily cap:** `NEXUS_MCP_WRITE_DAILY` records a day per person
-  (default 100, UTC day; an import counts its rows).
+  (default 100, UTC day; an import counts its rows). The schedule and time off
+  are counted apart from it (The Harness, below).
 - **Undo:** `undo_last` takes back the latest change for 15 minutes - tasks
   to the Trash, fields back, comment removed, off My Day, note to the Trash.
   A ticket, who is on it, or a ticket reply has been told to people: no undo.
-  A Google review reply comes off Google, or the one before it goes back.
+  A Google review reply comes off Google, or the one before it goes back. A
+  draft schedule change or a day note goes back; a shared schedule, a discard,
+  a reminder and a time off decision do not. It looks at the latest change
+  only: once that is one that cannot be undone, nothing before it can be.
 - **People (Neil, 12/23/2026):** `find_people` looks someone up on the People
   list by name, email, job title or department - the picker's own list
   (`/myhr/directory`): its company wall, no one who left, a guest only for
@@ -150,8 +160,10 @@ reviews in Nexus, so there is nothing to preview and nothing to undo.
 - **Marked:** comments and ticket replies end with "(via AI assistant)".
   Every write leaves an AuditLog row `nexus_mcp_did_<tool>` with the record
   id and how to undo it, never the words.
-- **Never:** deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
-  Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
+- **Never:** deleting, approvals other than time off (Neil, 12/24/2026), Time
+  Sheets, signing, pay, HR, Passwords, Ask HR tickets, internal ticket notes,
+  settings, Workflows, Act As. (Removing a shift that was never shared deletes
+  that draft; one the team sees is only marked for removal.)
 
 - **Teams (12/15/2026, `teams_places.py`):** "send the release note to the
   operations team" from Claude Code or the Claude app. `teams_places` reads
@@ -225,9 +237,124 @@ Plan: https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh. Code:
 `NEXUS_MCP_WRITE_USERS` (staging slot too), then they connect with Can Make
 Changes ticked.
 
+## The Harness (Neil, 12/24/2026)
+
+"Control shifts and other aspects through Claude or ChatGPT", and "harness it so
+people don't abuse it even accidentally". Three AREAS ride the one server:
+`schedule`, `approvals` and `operations`. Every number is in
+`backend/nexus_mcp_areas.py`.
+
+- **The person's own access, never more.** Each tool runs the module's own
+  function as the person, asked at every call. A tool their access lacks is not
+  listed, and refuses when it is called by name.
+- **Making a change** needs the same three gates as every other write (Making
+  Changes, above).
+- **An off switch for each area.** `NEXUS_MCP_AREAS_OFF` = `schedule`,
+  `approvals`, `operations` - any of them, comma separated - turns an area off
+  for every person and every assistant. No deploy: the API restarts on save. On
+  prod, set it on the staging slot too. Nothing has to be set to turn them on.
+- **The limits are on the assistant, not the person:** past them, the person
+  does it in Nexus.
+
+| Limit a day, per person (UTC day) | Default | Azure setting |
+|---|---|---|
+| Draft schedule changes (a copied week counts each shift) | 300 | `NEXUS_MCP_DRAFTS_DAILY` |
+| Schedule shares | 10 | `NEXUS_MCP_SHARES_DAILY` |
+| Schedule discards, counted apart from shares | 10 | the same setting as shares |
+| Day notes and reminders together | 20 | none |
+| Time off decisions | 20 | `NEXUS_MCP_DECISIONS_DAILY` |
+
+| Limit a call | |
+|---|---|
+| Shifts added or removed | 25 |
+| Weeks a week is copied onto | 4 |
+| One share | 14 days and 100 changes |
+| A schedule read, or a discard | 35 days |
+| How far ahead a change may land | 92 days |
+| A day that has passed | never changed or shared |
+
+- **The code carries a print of what the preview showed.** A schedule or a
+  request that changed since is left alone, and a new preview is asked for.
+- **Recorded:** the usual `nexus_mcp_did_<tool>` AuditLog row, with its area.
+
+## The Schedule (Neil, 12/24/2026)
+
+Code: `backend/nexus_mcp_schedule.py`. A change is a DRAFT only schedulers see;
+nothing reaches the team until it is shared, as in the Shift Planner itself.
+
+| Tools | Who | What |
+|---|---|---|
+| `my_schedule`, `schedule_live` | everyone | their own shared shifts and their team's; who is working, on a break or late now |
+| `schedule_teams`, `team_schedule` | whoever may read the planner | teams, people and shift types; a range of the planner with its warnings |
+| `schedule_unshared`, `schedule_confirmations` | whoever may change the planner | what a share would do; who has not confirmed |
+| `schedule_add_shifts`, `schedule_change_shift`, `schedule_remove_shifts` | the same | Level 1: drafts. They run at once, nobody is told, undo for 15 minutes |
+| `schedule_copy_week` | the same | Level 3: drafts, after a preview and a code. Undo for 15 minutes |
+| `schedule_discard_changes` | the same | Level 2: throws away what is not shared in a range, whoever made it. Nobody is told. No undo |
+| `schedule_share` | the same | Level 2: everyone whose shifts change gets a bell and an email. No undo |
+| `schedule_day_note` | the same | Level 2: the whole team sees it at once. Undo for 15 minutes |
+| `schedule_nudge` | the same | Level 2: "Please confirm your schedule", once a person per shared schedule. No undo |
+
+- **Who may change the planner:** a Manager and above, or a Shift Planner grant
+  at Editor, for their own teams. Someone only named Scheduler on a team, or with
+  an HR grant, reads it.
+- **Adding** checks every shift first: one that is outside the person's teams, on
+  a day that passed or already there refuses the whole call.
+- **Sharing** previews every change and every warning. When the planner requires
+  a reason, the assistant asks the person for it and never writes one. A mistake
+  is put right with new changes and another share.
+- **Copying** leaves a day that already has a shift, and skips approved time off
+  and company holidays.
+- **Why someone is off never leaves Nexus:** a teammate's time off is dates only,
+  and a warning that names the kind of leave has it taken out. A person does see
+  the kind of their OWN time off.
+- The planner's history says "Through Claude" or "Through ChatGPT" ("Through an
+  AI assistant" for a token).
+- **Never here:** Save Without Sharing, Clear Week, shift types, teams and who is
+  on them, settings, weather calls, swap decisions, labor cost, pay, punches,
+  Time Sheets, anybody's location.
+
+## Approvals (Neil, 12/24/2026)
+
+Code: `backend/nexus_mcp_approvals.py`.
+
+- **Reading:** `approvals_waiting` is the person's own Dashboard > Approvals list
+  (`approvals_inbox.collect`, the one source). Time off, shift, task, ticket and
+  equipment asks are named. Everything else - punch fixes, Time Sheets,
+  signatures, money, pay, hiring, HR - is a COUNT by kind.
+- **Deciding:** `decide_time_off` only, ONE request at a time, for someone who may
+  decide time off in Nexus (a Manager and above, the People grant at Editor), and
+  only their own people's requests, or those of a manager they stand in for -
+  never their own. Level 2: a preview, then a code. The person is told by bell at
+  once. No undo.
+- **A decline needs a note**, which the employee reads: the assistant asks the
+  person for it. A note ends with "(via AI assistant)".
+- `remove_shifts` marks the shared shifts inside an approved leave for removal -
+  a draft until the schedule is shared.
+- Where the company asks for HR's second approval, an approval here still goes to
+  HR next.
+- **Decided in Nexus only:** a confidential request, protected leave (Bereavement,
+  Reproductive Loss), HR's second approval, and every other kind of approval - a
+  punch fix or a Time Sheet changes pay, and a signature is the person's own.
+- The employee's note never leaves Nexus: the preview says there is one.
+
+## Operations (Neil, 12/24/2026)
+
+Code: `backend/nexus_mcp_operations.py`. One tool, read only: `facility_numbers`.
+
+- For each facility: units, rented, vacant, unavailable, how full (by units and by
+  square feet), tenants past due (a count), the share on autopay, and the change
+  in rented units, move-ins and move-outs over the last 30 days (90 at most). The
+  daily Cubby counts; one more than 10 days old is not given.
+- **Who:** Operations' own door (a Supervisor and above, or an Operations grant)
+  and `ops_access.reach` for which facilities. One outside it is not there.
+- **Never here:** a tenant (name, unit, contact, gate code, balance), a dollar
+  figure (rent roll, past due, rates), leads, pricing, anything that writes to
+  Cubby. A maintenance ticket is a ticket: `search_tickets` reads those.
+
 ## Adding a Tool
 
-In `backend/nexus_mcp_tools.py`. Call the module's own read rule, never a
+In `backend/nexus_mcp_tools.py`; the schedule, approvals and Operations each in
+their own file, behind `nexus_mcp_areas.require_on` and that area's limits. Call the module's own read rule, never a
 second one; return only the fields needed; add a test in `test_nexus_mcp.py`
 that someone without access gets nothing. A tool that writes, or that reaches
 a module in the "Never" list, needs Neil's decision first. A handler that
