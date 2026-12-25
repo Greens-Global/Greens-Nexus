@@ -1,20 +1,20 @@
 {
   "slug": "nexus-fundamentals",
   "title": "Nexus Fundamentals",
-  "description": "Every Greens employee takes it, whatever team you are on: find your way around Nexus and set it up on your phone, punch in and sign your Time Sheet if you are hourly, request time off and HR help, report problems with tickets and forms, and take the training assigned to your role.",
+  "description": "How to succeed in Nexus from your first day: get set up, stay on top of what needs you, get paid correctly and get what you need. Everyone takes it, employee or contractor, whatever team you are on.",
   "overview": [
-    "Find your way around Nexus and set it up on your phone",
-    "If you are hourly: punch in, take breaks, punch out and fix a missed punch",
-    "If you are hourly: read and sign your Time Sheet",
-    "Confirm your schedule and request time off",
-    "Use Ask HR, Reimbursements and Purchase Requests",
-    "Get help with tickets, Report a Problem and forms",
-    "Find people, borrow equipment, keep notes and take your training"
+    "Get set up on day one: signed in, documents signed, Nexus on your phone",
+    "Never miss what needs you: the yellow bar, the bell and My Work",
+    "If you are hourly: punch right and sign a correct Time Sheet",
+    "If you are a contractor: know how your invoice is drafted and sent",
+    "Confirm your schedule and request time off the right way",
+    "Ask in Nexus, not by text: HR, reimbursements, purchases, tickets",
+    "Find people and equipment, and finish your training on time"
   ],
   "est_minutes": 100,
   "delivery": "online",
   "level": "foundations",
-  "tags": "nexus, new hire, every employee",
+  "tags": "nexus, new hire, everyone",
   "teaches": "Dashboard, Workday, Time Clock, Time Sheet, Time Off, Shifts, Team, Reimbursements, Help Center, Tickets, Forms, Item Management, Notes, Knowledge Base, Sidebar",
   "min_reading_minutes": 52,
   "lessons": [
@@ -170,10 +170,14 @@
           "explanation": "An iPhone installs Nexus only from Safari (Share, Add to Home Screen), and push works only in the installed app.",
           "lesson": "03-nexus-on-your-phone.md"
         }
-      ]
+      ],
+      "part": "Get Paid Correctly"
     },
     {
       "file": "08-your-time-sheet.md"
+    },
+    {
+      "file": "15-if-you-are-a-contractor-your-invoice.md"
     },
     {
       "file": "09-schedules-and-time-off.md"
@@ -324,7 +328,8 @@
           "explanation": "The next try draws different questions, so rereading the lessons under Reread these before you try again is what moves the score.",
           "lesson": "13-training-and-policies.md"
         }
-      ]
+      ],
+      "part": "Get What You Need"
     },
     {
       "file": "14-on-one-page.md"
@@ -338,32 +343,32 @@
     "questions": [
       {
         "type": "single",
-        "q": "A new coworker in HR sees they are an Employee in Nexus and worries it means their job matters less. What does a tier actually set?",
+        "q": "It is your first morning. You sign in and a yellow bar across the top says a form is waiting for your signature. What do you do first?",
         "options": [
-          "Their pay grade and their seniority",
-          "How far their view reaches and what they can approve",
-          "How important their job is to the company",
-          "Which office or site they work from"
-        ],
-        "answer": [
-          1
-        ],
-        "explanation": "A tier sets what you can approve and how far your view reaches. It says nothing about how important your job is: most people at Greens are Employees, and Nexus simply shows them their own work.",
-        "lesson": "01-welcome-to-nexus.md"
-      },
-      {
-        "type": "single",
-        "q": "You see an outline shield beside the name of the person who approves your Time Sheet. What does it tell you?",
-        "options": [
-          "They are an Administrator",
-          "They are a Super Administrator",
-          "They are your direct manager",
-          "They are on shift right now"
+          "Click Open on the yellow bar and sign the form",
+          "Finish reading your email, then come back to it",
+          "Ask a coworker whether the bar matters",
+          "Close the bar so it stops showing"
         ],
         "answer": [
           0
         ],
-        "explanation": "An outline shield marks an Administrator. A filled shield is a Super Administrator, and a small people icon a Manager.",
+        "explanation": "A yellow bar means something is held up until you act. Click Open and do it now: a form waiting on you can hold up your onboarding.",
+        "lesson": "01-welcome-to-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you add the person the company calls if something happens to you at work?",
+        "options": [
+          "Workday, under Contact & Emergency",
+          "Help Center, in a ticket to HR",
+          "Your profile menu, under Appearance",
+          "Team, in the Directory"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Your emergency contact is yours to keep current. Open Workday and click Edit on Contact & Emergency.",
         "lesson": "01-welcome-to-nexus.md"
       },
       {
@@ -383,7 +388,7 @@
       },
       {
         "type": "tf",
-        "q": "Under a person's name, Nexus shows their tier, such as Manager or Administrator.",
+        "q": "A text to your manager is the right way to ask for time off, because it is the fastest.",
         "options": [
           "True",
           "False"
@@ -391,7 +396,7 @@
         "answer": [
           1
         ],
-        "explanation": "False. Nexus shows the job title under a name. The tier is only a small mark beside the name, and Employees and Supervisors have none.",
+        "explanation": "False. Ask in Nexus: Workday, Time Off. A text can be missed and leaves no record. A request in Nexus shows who has it and what happened to it.",
         "lesson": "01-welcome-to-nexus.md"
       },
       {
@@ -1097,6 +1102,49 @@
         ],
         "explanation": "Anything another person must act on is a ticket or a form, one problem each, with a photo. Notes and texts leave no tracked record.",
         "lesson": "14-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "You are a contractor and your period has ended. What does Nexus draft your invoice from?",
+        "options": [
+          "Your signed Time Sheet for the period",
+          "An invoice you type yourself in Workday",
+          "Your manager's notes for the month",
+          "Last month's invoice, copied forward"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Your invoice is drafted from your signed Time Sheet. Your part is a Time Sheet that is right before you sign it.",
+        "lesson": "15-if-you-are-a-contractor-your-invoice.md"
+      },
+      {
+        "type": "single",
+        "q": "Your contractor invoice has been drafted. How does it go out?",
+        "options": [
+          "HR reviews it and clicks Approve & Send",
+          "It emails itself the moment you sign",
+          "You download it and email it to accounting",
+          "Your manager prints it and mails it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "HR's Approve & Send is the only way an invoice goes out. It is emailed to the company's invoice recipients with you in copy.",
+        "lesson": "15-if-you-are-a-contractor-your-invoice.md"
+      },
+      {
+        "type": "tf",
+        "q": "On a contractor's invoice, the lines always add up to the amount.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "True. Every figure is its own line, with what it is for and the rate, and the lines add up to the total.",
+        "lesson": "15-if-you-are-a-contractor-your-invoice.md"
       }
     ]
   }

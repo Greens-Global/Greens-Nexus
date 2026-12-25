@@ -1,5 +1,5 @@
 {
- "_note": "Self-Storage Fundamentals and RV & Boat Storage Fundamentals as production published them on 12/15/2026, by course title, each a list of states: every lesson in order as [type, title, hash] (kb_academy_seed.lesson_sequence) and the hash of the final quiz's questions (quiz_hash). These are the package's lessons of 12/15/2026 with the nearby-sites wording typed into the live course before it was published; the package took the same rule on 12/16/2026 (#1502). A course that reads exactly so takes the package's lessons into its draft like one nobody saved.",
+ "_note": "Self-Storage Fundamentals and RV & Boat Storage Fundamentals as production published them on 12/15/2026, by course title, each a list of states: every lesson in order as [type, title, hash] (kb_academy_seed.lesson_sequence) and the hash of the final quiz's questions (quiz_hash). These are the package's lessons of 12/15/2026 with the nearby-sites wording typed into the live course before it was published; the package took the same rule on 12/16/2026 (#1502). A course that reads exactly so takes the package's lessons into its draft like one nobody saved. Nexus Fundamentals as production holds it on 12/24/2026 (12/24/2026): its words are the package's as it stood on 12/15/2026 (My Stuff, before that tab became Overview on 12/16/2026), saved once through the builder with no word changed, so its fingerprint no longer matched and no release could reach it.",
  "courses": {
   "RV & Boat Storage Fundamentals": [
    {
@@ -268,6 +268,88 @@
      ]
     ],
     "quiz": "c32bc035e1c5a104f9152aec"
+   }
+  ],
+  "Nexus Fundamentals": [
+   {
+    "lessons": [
+     [
+      "text",
+      "Welcome to Nexus",
+      "c6040d6325a09ecfebd351ab"
+     ],
+     [
+      "text",
+      "Getting Around",
+      "3935df3fde32382d42e65e8e"
+     ],
+     [
+      "text",
+      "Nexus on Your Phone",
+      "1ef877b39f0d721907da2160"
+     ],
+     [
+      "text",
+      "Your Dashboard and the Bell",
+      "5b68c526b92c3076497c6f76"
+     ],
+     [
+      "text",
+      "Workday: Your Home Base",
+      "311613ebfe9e1d9c3d474181"
+     ],
+     [
+      "text",
+      "Punching In, Breaks and Punching Out",
+      "75fff6072c98c2da14cdb891"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Time Clock",
+      "bfd72754d8c2d2d3038cdb1e"
+     ],
+     [
+      "text",
+      "Your Time Sheet",
+      "51b9147dbc6b6e177d773765"
+     ],
+     [
+      "text",
+      "Schedules and Time Off",
+      "fd006ebebbd13d141865b572"
+     ],
+     [
+      "text",
+      "Ask HR, Reimbursements and Purchases",
+      "3bae5d4ad98190f418d347a0"
+     ],
+     [
+      "text",
+      "Getting Help: Tickets and Forms",
+      "2c2f93801c04da53abe5206a"
+     ],
+     [
+      "text",
+      "People, Equipment and Notes",
+      "b120b5cacb380f3dbba54f57"
+     ],
+     [
+      "text",
+      "Training and Policies",
+      "59c76eec8c989b6d4fa927ff"
+     ],
+     [
+      "checkpoint",
+      "Checkpoint: Putting It Together",
+      "e78852a24d9cf2f8b91ad921"
+     ],
+     [
+      "text",
+      "On One Page",
+      "62cd44025363034d33bc2a4b"
+     ]
+    ],
+    "quiz": "7a4114782b94cbe6404b6140"
    }
   ]
  }

@@ -19,6 +19,15 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
 }));
 const as = (next) => Object.assign(role, { admin: false, supervisor: false, external: false, grants: new Set() }, next);
 
+// The Lessons line (12/24/2026) asks the server which lessons teach from a page.
+vi.mock('../api', async (importOriginal) => {
+  const m = await importOriginal();
+  const kbLearnDoc = (doc) => Promise.resolve(doc === 'getting-started'
+    ? { courses: [{ id: 'crs_1', title: 'Nexus Fundamentals', lessons: [{ id: 'l1', title: 'Your First Day in Nexus' }, { id: 'l2', title: 'Find Anything in Two Seconds' }] }] }
+    : { courses: [] });
+  return { ...m, api: { ...m.api, kbLearnDoc } };
+});
+
 const SupportDocs = (await import('./SupportDocs')).default;
 const { DOCS, DOC_GROUPS } = await import('./docsContent');
 const { default: DocShot, shotLegend, SHOT_KEYS } = await import('./DocShots');
@@ -108,6 +117,8 @@ describe('Support documentation', () => {
     const { container } = render(<SupportDocs />);
     expect(screen.getByRole('heading', { level: 2, name: 'Workday' })).toBeTruthy();
     expect(container.querySelector(`#${sectionDomId('workday', walkthroughAnchor('Request Time Off'))}`)).toBeTruthy();
+    // openDoc repeats its target as an event a tick later (for a tab already open): let it land first
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     await act(async () => {
       window.dispatchEvent(new CustomEvent('nexus:docs-open', { detail: { docId: 'item-management', anchor: null } }));
     });
@@ -191,4 +202,19 @@ describe('Support documentation', () => {
       unmount();
     }
   });
+
+  it('names the lessons that teach from a page, each opening on itself', async () => {
+    as({});
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener('nexus:navigate', on);
+    const { container } = render(<SupportDocs />);
+    fireEvent.click(indexButtons(container).find((b) => b.textContent === 'Getting Started'));
+    const line = (await screen.findByText('Your First Day in Nexus')).closest('.docs-lessons');
+    expect(line.textContent).toBe('Lessons in Nexus Fundamentals: Your First Day in Nexus, Find Anything in Two Seconds');
+    fireEvent.click(within(line).getByRole('button', { name: 'Find Anything in Two Seconds' }));
+    window.removeEventListener('nexus:navigate', on);
+    expect(seen).toEqual([{ view: 'sop', sub: 'course:crs_1~l2' }]);
+  });
 });
+
