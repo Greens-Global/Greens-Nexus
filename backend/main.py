@@ -4949,6 +4949,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] offer letter skipped: {e}")
         try:
+            import india_packet   # Exhibit A of the India packet on the role's own terms (Neil, 12/24/2026)
+            res = india_packet.apply_once(db)
+            if res is not None:
+                print(f"[startup] India contractor packet, Exhibit A: {res}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] India contractor packet skipped: {e}")
+        try:
             import department_teams   # each department's Microsoft team, set once (Neil, 12/24/2026)
             res = department_teams.apply_once(db)
             if res is not None:
