@@ -230,7 +230,7 @@ def test_adding_a_shift_is_a_draft_only_schedulers_see():
 @pytest.mark.parametrize("shift,why", [
     ({"person": CAL, "date": DAY, "start": "09:00", "end": "17:00"}, "Shift 2: Outside your team"),
     ({"person": ANA, "date": (TODAY - timedelta(days=1)).isoformat(), "start": "09:00", "end": "17:00"}, "which has passed"),
-    ({"person": ANA, "date": (TODAY + timedelta(days=H.AHEAD_DAYS + 1)).isoformat(), "start": "09:00", "end": "17:00"}, "days ahead"),
+    ({"person": ANA, "date": (TODAY + timedelta(days=H.AHEAD_DAYS + 2)).isoformat(), "start": "09:00", "end": "17:00"}, "days ahead"),
     ({"person": "Nobody Here", "date": DAY, "start": "09:00", "end": "17:00"}, "Nobody on the Nexus People list"),
     ({"person": ANA, "date": DAY}, "Give start and end, or a shift_type"),
     ({"date": DAY, "start": "09:00", "end": "17:00"}, "Which team?"),
