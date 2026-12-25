@@ -1162,6 +1162,29 @@ keep the diff minimal.
   access as Claude (Visesh, 12/23/2026; Marketing only before) - never a list of its own. Leads, posts, photos, the listing
   and ad changes are not on the MCP.
 
+- **The schedule, approvals and Operations from a person's own Claude or
+  ChatGPT (Neil, 12/24/2026: "control shifts and other aspects through Claude
+  or ChatGPT"; "harness it so people don't abuse it even accidentally";
+  `docs/Nexus-MCP.md` "The Harness", `test_nexus_mcp_areas.py`).** The person's
+  own access, by the module's own route functions, asked at every call - never
+  a second rule. Every limit is in ONE file, `backend/nexus_mcp_areas.py`,
+  counted apart from the 100 a day for everything else; an area is turned off
+  for everyone with `NEXUS_MCP_AREAS_OFF`. SCHEDULE (`nexus_mcp_schedule.py`):
+  a change is a DRAFT nobody is told about; only `schedule_share`, a day note
+  and a confirm reminder reach people, each after a preview and a one-use code
+  that stops when the schedule changed meanwhile. Never a day that has passed,
+  Save Without Sharing, Clear Week, shift types, teams, settings, weather
+  calls, swaps, labor cost, pay or punches. APPROVALS
+  (`nexus_mcp_approvals.py`): `approvals_waiting` reads
+  `approvals_inbox.collect` and names time off, shift, task, ticket and
+  equipment asks - every other kind is a count. `decide_time_off` is the ONE
+  decision, one request at a time; a confidential request, protected leave,
+  HR's second approval and every other approval are decided in Nexus.
+  OPERATIONS (`nexus_mcp_operations.py`): `facility_numbers`, read only, counts
+  and percents - never a tenant, a dollar figure or a write to Cubby. Why
+  somebody else is off, and an employee's time off note, never leave Nexus.
+  Another tool, decision or limit is Neil's call.
+
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
   `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
