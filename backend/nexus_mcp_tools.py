@@ -8,7 +8,10 @@ Every tool asks its module's own rule for what the caller may see; nothing
 here re-derives one. A new tool must do the same, must not write (another
 write needs Neil's decision first), and must never reach HR, pay, Passwords,
 personal financial statements, investor or accounting data, or a
-confidential (Ask HR) ticket. Marketing's tools are nexus_mcp_marketing.py.
+confidential (Ask HR) ticket. Marketing's tools are nexus_mcp_marketing.py;
+the schedule, approvals and Operations (Neil, 12/24/2026) are
+nexus_mcp_schedule.py, nexus_mcp_approvals.py and nexus_mcp_operations.py,
+inside the harness of nexus_mcp_areas.py.
 """
 from __future__ import annotations
 
@@ -25,7 +28,10 @@ import auth
 import kb_access
 import kb_blocks
 import models
+import nexus_mcp_approvals as A
 import nexus_mcp_marketing as M
+import nexus_mcp_operations as O
+import nexus_mcp_schedule as S
 import ticket_confidential
 import underwriting_reading
 from routers import kb, my_work, tasks, tickets
@@ -122,6 +128,8 @@ TOOLS = [
                ("reading",)), write=True),
     # Marketing (Neil, 12/22/2026): the caller needs the Marketing grant and sees their own locations only.
     *M.READ_TOOLS,
+    # The schedule, approvals and Operations (Neil, 12/24/2026), each behind its own switch.
+    *S.READ_TOOLS, *A.READ_TOOLS, *O.READ_TOOLS,
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 
@@ -461,7 +469,7 @@ _RUN = {"whoami": _whoami, "my_work": _my_work, "search_tasks": _search_tasks, "
         "search_tickets": _search_tickets, "get_ticket": _get_ticket, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
-        "underwriting_file_reading": _uw_file_reading, **M.RUN}
+        "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **O.RUN}
 
 
 def call(name: str, args: dict, user: dict, db: Session):

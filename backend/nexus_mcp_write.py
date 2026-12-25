@@ -22,9 +22,18 @@ Three levels, one rule each:
 
 Every write goes through the module's own route function, as the caller, so
 its permission check, company wall, bells and emails are the ones the screen
-uses. Never: deleting, approvals, Time Sheets, signing, pay, HR, Passwords,
-Ask HR tickets, internal ticket notes, settings, Workflows, Act As.
+uses. Never: deleting, approvals other than time off, Time Sheets, signing,
+pay, HR, Passwords, Ask HR tickets, internal ticket notes, settings,
+Workflows, Act As.
 Marketing's review replies (nexus_mcp_marketing.py) are level 2 too.
+
+The schedule and time off (Neil, 12/24/2026; nexus_mcp_schedule.py,
+nexus_mcp_approvals.py) sit behind the same three gates and add their own
+harness (nexus_mcp_areas.py): a schedule change is a DRAFT nobody is told
+about (level 1, its own daily limit), and what reaches people - sharing the
+schedule, a day note, a reminder, a time off decision - is level 2, with a
+print of what the preview showed in the code. Their limits are counted apart
+from this file's daily cap.
 
 A daily cap per person (`NEXUS_MCP_WRITE_DAILY`, default 100 records, UTC
 day) is counted from the AuditLog rows each write leaves
@@ -53,7 +62,10 @@ from sqlalchemy.orm import Session
 
 import models
 import mcp_pictures as P
+import nexus_mcp_approvals as A
+import nexus_mcp_areas as H
 import nexus_mcp_marketing as M
+import nexus_mcp_schedule as S
 import secret_box
 import ticket_confidential
 
@@ -218,10 +230,13 @@ TOOLS = [
                     "description": "an id add_picture gave"}}, "confirm": _CONFIRM}, ("to", "text"))),
     # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
     *M.WRITE_TOOLS,
+    # The Shift Planner and time off (Neil, 12/24/2026), by the planner's and the approver's own rules.
+    *S.WRITE_TOOLS, *A.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
-          "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google. "
-          "Tickets, who is on them and ticket replies cannot be undone.",
+          "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google; a "
+          "draft schedule change or a day note goes back. Tickets, who is on them, ticket replies, a shared schedule "
+          "and a time off decision cannot be undone.",
           _obj({}), destructive=True),
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
@@ -368,6 +383,8 @@ def used_today(db: Session, email: str) -> int:
                                                      models.AuditLog.timestamp >= _day_start()).all())
     total = 0
     for (details,) in rows:
+        if H.area_of(details):                # the schedule and approvals keep their own limits (nexus_mcp_areas)
+            continue
         try:
             total += int(json.loads(details or "{}").get("n") or 1)
         except (ValueError, AttributeError):
@@ -382,11 +399,12 @@ def _check_cap(db: Session, email: str, n: int) -> None:
                                  f"({daily_cap()} a day, {max(left, 0)} left). Make the rest in Nexus.")
 
 
-def _record(db: Session, user: dict, name: str, rid: str, n: int, undo: dict | None) -> None:
+def _record(db: Session, user: dict, name: str, rid: str, n: int, undo: dict | None, area: str = "") -> None:
+    """`area` = the part of Nexus whose own daily limit this counts toward ('' = this file's cap)."""
     db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
                            user_role=user.get("role") or "", action=DID + name, resource_type="nexus-mcp",
-                           resource_id=rid or "", details=json.dumps({"n": n, "undo": undo}), ip_address="",
-                           module="settings", kind="create"))
+                           resource_id=rid or "", details=json.dumps({"n": n, "undo": undo, **({"area": area} if area else {})}),
+                           ip_address="", module="settings", kind="create"))
     db.commit()
 
 
@@ -849,14 +867,22 @@ def _undo_last(args, user, db, bg):
         notes.trash_note(undo["id"], dict(user), db)
     elif kind == "review_replies":
         missed = M.undo(undo["items"], dict(user), db)
+    elif kind == "sched":
+        missed = S.undo(undo["items"], dict(user), db)
+        if missed == len(undo["items"]):
+            raise HTTPException(409, "Those shifts have been changed or shared since, so they were left as they are.")
+    elif kind == "day_note":
+        if S.undo_note(undo, dict(user), db):
+            raise HTTPException(409, "That day note has been changed since, so it was left as it is.")
     db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
                            user_role=user.get("role") or "", action=UNDONE, resource_type="nexus-mcp",
                            resource_id=str(row.id), details="{}", ip_address="", module="settings", kind="update"))
     db.commit()
     note = {"trash_tasks": "moved to the Trash (restorable there)", "task_fields": "put back as it was",
             "delete_comment": "comment removed", "my_day_remove": "taken off My Day",
-            "trash_note": "note moved to the Trash", "review_replies": "Google is back as it was before"}[kind]
-    return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} left as they are)" if missed and kind == "review_replies"
+            "trash_note": "note moved to the Trash", "review_replies": "Google is back as it was before",
+            "sched": "the schedule draft is back as it was", "day_note": "the day note is back as it was"}[kind]
+    return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} left as they are)" if missed and kind in ("review_replies", "sched")
                                                                       else f" ({missed} already gone)" if missed else "") + "."}
 
 
@@ -868,7 +894,10 @@ _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b
            "mark_up_picture": _mark_up_picture}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
               "update_ticket": _update_ticket, "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
-              "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews}
+              "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews,
+              **S.CONFIRMED, **A.CONFIRMED}
+# The schedule and approvals count against their own daily limits (nexus_mcp_areas.py), inside their tools.
+_OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED)
 
 
 def _count(name: str, args: dict) -> int:
@@ -881,6 +910,8 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     ("Claude").
     Raises HTTPException with the reason a
     write was refused; the router turns it into the tool's error text."""
+    if name in S.DRAFTS:                      # a schedule draft: nobody is told, its own daily limit
+        return S.DRAFTS[name](args, user, db, bg, app)
     if name in _LEVEL1:
         if name not in ("undo_last", "teams_places", "add_picture", "mark_up_picture"):   # none of them adds a record
             _check_cap(db, user["email"], 1)
@@ -888,16 +919,17 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     fn = _CONFIRMED[name]
     code = args.get("confirm")
     if not code:
-        if name != "import_tasks":
+        if name != "import_tasks" and name not in _OWN_LIMITS:
             _check_cap(db, user["email"], _count(name, args))
         return fn(args, user, db, bg, False)
     claims = read_code(code, user["email"], name, args)
     clean = {k: v for k, v in args.items() if k != "confirm"}
-    _check_cap(db, user["email"], _count(name, clean))
+    if name not in _OWN_LIMITS:
+        _check_cap(db, user["email"], _count(name, clean))
     claim_id = _claim(db, user["email"], name, claims)
     try:
         own = ({"import_id": "mcp-" + claims["n"]} if name == "import_tasks"
-               else {"state": claims.get("s") or "", "app": app} if name in M.WRITES else {})
+               else {"state": claims.get("s") or "", "app": app} if name in M.WRITES or name in _OWN_LIMITS else {})
         out = fn(clean, user, db, bg, True, **own)
     except Exception:
         _release(db, claim_id)

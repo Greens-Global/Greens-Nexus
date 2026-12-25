@@ -155,7 +155,7 @@ export const IMPL_PHASES = [
         'Phone push for the bell stays off until the Nexus team sets the three push key settings on the server (never generated or kept in the code). People then turn on Profile > Phone Notifications on their phone.',
         'Time Off in Outlook uses the same Calendars.ReadWrite permission as shift calendars: an approved request becomes one all-day Out of Office event that never says why. Each company turns it on in Settings > Time Off & Leave > Time Off in Outlook.',
         'Discuss in Teams needs no setup: it opens a Teams chat link with the record\'s people.',
-        'The Nexus MCP server (docs/Nexus-MCP.md) lets a person\'s own AI assistant read their tasks, tickets and Knowledge Base, read only. It stays off until the Nexus team sets its two server settings and names who may use it - decide first which AI plans people may use, because what an assistant reads goes to its provider.',
+        'The Nexus MCP server (docs/Nexus-MCP.md) lets a person\'s own AI assistant read what their own Nexus access shows them - tasks, tickets, the Knowledge Base, their schedule and, for those who have them, the Shift Planner, approvals, facility counts and Google reviews - and, where changes are turned on for them, make changes behind a preview. It stays off until the Nexus team sets its server settings and names who may use it - decide first which AI plans people may use, because what an assistant reads goes to its provider. The schedule, approvals and Operations each have their own off switch (NEXUS_MCP_AREAS_OFF).',
       ]},
     ],
     checks: [

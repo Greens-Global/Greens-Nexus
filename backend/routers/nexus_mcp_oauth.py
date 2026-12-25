@@ -264,9 +264,11 @@ def read_request(req: str, request: Request, user: dict = Depends(auth.get_curre
     _on()
     _person(request, user, db)
     claims = _request(req)
+    from routers import nexus_mcp
+    # The page says what this person's own access adds (the schedule, approvals, Operations).
     return {"client": claims["n"], "returnsTo": urlparse(claims["r"]).netloc or claims["r"],
             "canWrite": W.enabled_for(user["email"]), "email": user["email"],
-            "marketing": M.level(user, db)}
+            "marketing": M.level(user, db), "areas": nexus_mcp.areas(user, db)}
 
 
 class ApproveBody(BaseModel):
