@@ -222,7 +222,7 @@ def test_content_pass_refreshes_untouched_courses_and_figures_in_touched_ones(_p
     db.commit()
     out = kb_academy_seed.apply_content_once(db)
     n = len(kb_academy.ORDER)
-    assert out == {"pages": 0, "courses": n - 1, "lessons": n}   # every untouched course whole (one of them now two lessons), one figure into the saved course
+    assert out == {"pages": 0, "courses": n - 1, "lessons": n, "published": 0}   # every untouched course whole (one of them now two lessons), one figure into the saved course
     db.expire_all()
     for title, c in courses.items():
         d = json.loads(db.get(models.KbCourse, c.id).draft)
@@ -248,7 +248,7 @@ def test_content_pass_refreshes_untouched_courses_and_figures_in_touched_ones(_p
         out = kb_academy_seed.apply_content_once(db)
     finally:
         ka.ORDER = saved
-    assert out == {"pages": 0, "courses": 1, "lessons": 0}
+    assert out == {"pages": 0, "courses": 1, "lessons": 0, "published": 0}
     made = db.query(models.KbCourse).filter(models.KbCourse.title == "Extra Course").one()
     assert made.status == "draft" and json.loads(made.draft)["lessons"][0]["title"] == "Extra Lesson"
     assert made.id not in [i["id"] for i in json.loads(db.query(models.KbTrainingPlan).one().items)]   # not in the plan: not added to it
@@ -348,18 +348,80 @@ def test_blank_teaches_on_a_person_edited_course_is_filled(_package):
     assert d["lessons"][0]["title"] == "Renamed By Hand" and d["teaches"] == c.teaches == "Workday"
 
 
-def test_published_importer_only_course_takes_the_rewrite_into_its_draft_only(_package, monkeypatch):
+def test_published_importer_only_course_goes_live_with_the_release(_package, monkeypatch):
+    """Neil, 12/24/2026: "as nexus updates these courses should update so they stay current".
+    A published course nobody edited by hand takes the package AND is published by the pass."""
     db = _package
     kb_academy_seed.apply_once(db)
     live = _publish(db, monkeypatch, "Nexus Fundamentals")
-    assert live.status == "published" and live.draft == ""
+    assert live.status == "published" and live.draft == "" and live.major == 1
+    done = json.loads(live.lessons)[0]["_id"]
     _rewrite("Hello there.", "Rewritten words.", draw=20)
-    kb_academy_seed.apply_content_once(db)
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 1          # the one published course; the drafts stay drafts
     db.expire_all()
     c = db.get(models.KbCourse, live.id)
-    assert "Rewritten words." in json.dumps(json.loads(c.draft)["lessons"])   # the draft has it
-    assert "Rewritten words." not in c.lessons and json.loads(c.quiz)["drawCount"] == 25   # the live version does not
-    assert c.major == 1 and c.status == "published"
+    assert "Rewritten words." in c.lessons and json.loads(c.quiz)["drawCount"] == 20   # live, not waiting in a draft
+    assert (c.status, c.draft, c.major) == ("published", "", 2)
+    assert json.loads(c.lessons)[0]["_id"] == done          # a learner's finished lesson is still that lesson
+    v = db.query(models.KbCourseVersion).filter(models.KbCourseVersion.course_id == c.id, models.KbCourseVersion.major == 2).one()
+    assert v.change_note == kb_academy_seed.PACKAGE_NOTE and "Rewritten words." in v.lessons
+    drafts = [x for x in db.query(models.KbCourse).all() if x.id != c.id]
+    assert drafts and all(x.status == "draft" and x.major == 0 for x in drafts)
+    # still the package's own afterwards: the next release goes live too
+    _rewrite("Rewritten words.", "Rewritten twice.")
+    assert kb_academy_seed.apply_content_once(db)["published"] == 1
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert "Rewritten twice." in c.lessons and c.major == 3 and c.draft == ""
+
+
+def test_a_course_that_teaches_more_than_twelve_modules_stays_the_packages_own_after_a_publish(_package, monkeypatch):
+    """A publish keeps 12 modules of `teaches`. Nexus Fundamentals lists 15, so production's
+    copy read as edited from the day it was published (12/15/2026) and no release reached it."""
+    db = _package
+    many = ", ".join(f"Module {i}" for i in range(1, 16))
+    _rewrite("Hello there.", "Hello there.", teaches=many)
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    assert len(live.teaches.split(", ")) == 12
+    _rewrite("Hello there.", "Rewritten words.", teaches=many)
+    assert kb_academy_seed.apply_content_once(db)["published"] == 1
+    db.expire_all()
+    assert "Rewritten words." in db.get(models.KbCourse, live.id).lessons
+
+
+def test_a_published_course_a_person_edited_keeps_its_draft_for_its_author(_package, monkeypatch):
+    db = _package
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    from routers.kb_training import _draft_of
+    draft = _draft_of(live)
+    draft["lessons"][0]["blocks"]["content"].append({"type": "paragraph", "content": [{"type": "text", "text": "Typed by a person."}]})
+    live.draft = json.dumps(draft)
+    db.commit()
+    _rewrite("Hello there.", "Rewritten words.")
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert c.major == 1 and "Rewritten words." not in c.lessons            # the live course is as its author left it
+    assert "Typed by a person." in c.draft and "Rewritten words." not in c.draft   # and so is the draft
+
+
+def test_a_release_does_not_publish_over_a_page_that_is_not_published(_package, monkeypatch):
+    db = _package
+    kb_academy_seed.apply_once(db)
+    live = _publish(db, monkeypatch, "Nexus Fundamentals")
+    for p in db.query(models.KbDocument).all():
+        p.status = "draft"                       # the page a lesson points at is pulled back
+    db.commit()
+    _rewrite("Hello there.", "Rewritten words.")
+    out = kb_academy_seed.apply_content_once(db)
+    assert out["published"] == 0
+    db.expire_all()
+    c = db.get(models.KbCourse, live.id)
+    assert c.major == 1 and "Rewritten words." not in c.lessons and "Rewritten words." in c.draft   # it waits in the draft, as before
 
 
 def test_course_without_a_fingerprint_last_written_by_the_content_pass_counts_as_untouched(_package):

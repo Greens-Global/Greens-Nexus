@@ -17,6 +17,16 @@ created as drafts, and courses nobody has saved since the first run take the
 package's lessons whole; a course somebody saved only takes figures into its
 unedited lessons. Edits made in Nexus are never overwritten.
 
+A PUBLISHED course that is still the package's own GOES LIVE with the release
+(Neil, 12/24/2026: "as nexus updates these courses should update so they stay
+current"; `kb_academy_seed._publish_from_package`): a new version, its owner
+belled, learners keeping the lessons they finished. A course a person edited in
+Nexus keeps its draft for its author, as before, and nothing is published over
+a lesson whose page is not published. Before a rewrite ships, rehearse it
+against a copy of production's row (SELECT only): a course production holds in
+an older package wording is listed in `kb_seed/academy_known_courses.json`, the
+way Nexus Fundamentals was on 12/24/2026.
+
 ## Add or edit a lesson
 1. Put `courses/<NN>-<slug>/lessons/<NN>-<name>.md` in place. Front matter:
    `title:` (Title Case) and `summary:`. The body starts at `##` (never `#`).
