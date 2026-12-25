@@ -32,6 +32,7 @@
 .hrcl .is-late { color: var(--wk-red); }
 .hrcl .is-done { color: var(--wk-green); }
 .hrcl .is-yours { color: var(--wk-brand-ink); font-weight: 600; }
+.hrcl-owner { display: inline-flex; vertical-align: middle; margin-right: 6px; }
 .hrcl-state { font-variant-numeric: tabular-nums; }
 
 /* Not on a checklist yet: the person under Person, the date under Checklist. */

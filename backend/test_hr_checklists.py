@@ -1477,12 +1477,13 @@ class ChecklistTests(unittest.TestCase):
                 for e in db.query(models.NexusEmployee).filter(models.NexusEmployee.id.in_(["staff-2", "staff-3"])):
                     e.start_date, e.employment_type = "2024-03-01", "full_time"
                 db.query(models.NexusEmployee).filter_by(id="staff-2").update(
-                    {"compliance": {"workAuth": "citizen", "status": "verified"}})
+                    {"photo_url": "https://x.test/colin.jpg", "compliance": {"workAuth": "citizen", "status": "verified"}})
                 db.add(models.HrDocument(id="doc-colin", employee_id="staff-2", kind="id", file_name="dl.pdf", storage_path="x"))
                 db.commit()
             finally:
                 db.close()
-            people = {p["id"] for p in self.client.get(f"/hr/checklists/audit/candidates?entity_id={CO_A}").json()["people"]}
+            people = {p["id"]: p["photoUrl"] for p in self.client.get(f"/hr/checklists/audit/candidates?entity_id={CO_A}").json()["people"]}
+            self.assertEqual(people["staff-2"], "https://x.test/colin.jpg")
             self.assertIn("staff-2", people)
             self.assertNotIn("emp-had", people)               # onboarding status, and a checklist already
             r = self.client.post("/hr/checklists/audit", json={"employee_ids": ["staff-2", "staff-3", done_before]})
