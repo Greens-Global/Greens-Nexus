@@ -45,12 +45,12 @@ describe('Connect an AI app', () => {
     expect(container.textContent).not.toMatch(/Google reviews/);
   });
 
-  it('says ChatGPT reaches Marketing and nothing else', async () => {
-    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'ChatGPT', returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 2, marketingOnly: true });
+  it('says ChatGPT reads the same as Claude', async () => {
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'ChatGPT', returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 0 });
     const { container } = render(<ConnectAi />);
     await screen.findByText('Connect ChatGPT to Nexus');
-    expect(container.textContent).toMatch(/nothing else in Nexus/);
-    expect(container.textContent).not.toMatch(/tickets/);
+    expect(container.textContent).toMatch(/read your tasks, tickets and the Knowledge Base/);
+    expect(container.textContent).not.toMatch(/nothing else|Google reviews/);
   });
 
   it('renders an error, never a blank page, when the request is bad', async () => {
