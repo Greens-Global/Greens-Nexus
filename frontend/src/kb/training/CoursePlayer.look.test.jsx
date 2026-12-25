@@ -19,7 +19,7 @@ const COURSE = {
   id: 'crs_1', title: 'Nexus Fundamentals', description: 'How to succeed in Nexus.', status: 'published', my_status: 'Not Started', my_pct: 0, est_minutes: 30, delivery: 'online', level: 'foundations',
   overview: ['Get set up on day one'],
   lessons: [
-    { _id: 'l1', title: 'Your First Day in Nexus', summary: 'Sign in.', part: 'Start Here', type: 'text', done: false, reading_minutes: 3, blocks: doc, headings: heads },
+    { _id: 'l1', title: 'Your First Day in Nexus', summary: 'Sign in.', part: 'Start Here', type: 'text', done: false, reading_minutes: 3, blocks: doc, headings: heads, docs: ['getting-started', 'no-such-page'] },
     { _id: 'l2', title: 'Find Anything in Two Seconds', summary: '', part: 'Start Here', type: 'text', done: false, reading_minutes: 4, blocks: doc, headings: heads },
     { _id: 'l3', title: 'Punch In, Break, Punch Out', summary: '', part: 'Get Paid Correctly', type: 'text', done: false, reading_minutes: 4, blocks: doc, headings: heads },
   ],
@@ -31,6 +31,10 @@ vi.mock('../../api', () => {
   const api = new Proxy({}, { get: (_, k) => named[k] || (() => Promise.resolve([])) });
   return { api, default: api, saveBlob: () => {}, API_BASE: 'http://localhost:8000' };
 });
+
+// the same rule as the Documentation tab decides which pages a reader may open
+vi.mock('../../contexts/RoleContext', async (importOriginal) => ({ ...(await importOriginal()), useRole: () => ({ isExternal: false, can: () => false, myGrantedModules: new Set() }) }));
+vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 
 const { default: CoursePlayer } = await import('./CoursePlayer');
 const { ToastProvider } = await import('../components/Toast');
@@ -62,4 +66,17 @@ describe('a course reads like Documentation', () => {
     fireEvent.click(screen.getAllByText('Find Anything in Two Seconds')[0]);
     expect(await screen.findByRole('heading', { level: 1, name: 'Find Anything in Two Seconds' })).toBeTruthy();
   });
+
+  it('lists the Documentation pages a lesson teaches from, each opening that page', async () => {
+    const seen = [];
+    const on = (e) => seen.push(e.detail);
+    window.addEventListener('nexus:navigate', on);
+    render(<ToastProvider><CoursePlayer id="crs_1" lesson="l1" me={{}} /></ToastProvider>);
+    const row = await screen.findByRole('button', { name: /Getting Started/ });
+    expect(document.querySelectorAll('.kb-lesson-doclist li').length).toBe(1);   // a page id the guide does not have is never shown
+    fireEvent.click(row);
+    window.removeEventListener('nexus:navigate', on);
+    expect(seen).toEqual([{ view: 'support', sub: 'documentation' }]);
+  });
 });
+

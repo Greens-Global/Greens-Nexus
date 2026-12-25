@@ -5,8 +5,8 @@
 // choose Make Changes only where writing is on for them, and Allow or Cancel -
 // the server answers with the address to go back to. What it names is this
 // person's own access (lib/assistantReach.js): the schedule, approvals,
-// facility counts and Google reviews only for someone who has them. Every app
-// gets the same (Neil, 12/24/2026: "ChatGPT gets the same access as Claude").
+// facility counts and Google reviews only for someone who has them. ChatGPT
+// gets the same access as Claude.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { FS } from '../lib/typeScale';

@@ -1,9 +1,11 @@
 ---
 title: Nexus on Your Phone
-summary: Put Nexus on your phone's home screen, turn on Push to This Device, know what moves on a small screen, set your appearance, and keep working with no signal.
+summary: Install Nexus and turn on push so what needs you reaches your lock screen, wherever you work.
+part: Start Here
+docs: getting-started
 ---
 
-Priya works on a construction crew and is rarely near a desk. She wants a schedule change or a reply on her ticket to reach her lock screen, not wait in a browser tab she forgot to open. One minute of setup on her phone does it.
+Your phone is with you when your desk is not. With Nexus installed and push turned on, a schedule change or a reply on your ticket reaches your lock screen, and you can punch, take a photo or fill a form wherever you are working. Setup takes about a minute.
 
 ## Why the Phone
 
@@ -74,11 +76,7 @@ A pick saves the moment you make it. **Profile**, **Date & Time** holds your tim
 
 ## With No Signal
 
-In a basement, a steel building or a remote job site you may lose signal. Nexus opens on the last copy saved on your phone, and **punches**, **Workday** and **Fill a Form** keep working. What you do is saved on the phone and sends itself when signal returns. A bar at the top says what is waiting, with **Sync Now**; Getting Help: Tickets and Forms explains the bar. No signal never means lost work, so never redo something because you were offline.
-
-## At Greens
-
-Priya opens Nexus in Chrome on her iPhone, goes to Phone Notifications and reads "Not available in this browser." She switches to Safari, taps **Share**, **Add to Home Screen**, **Add**, opens the new icon and turns on **Push to This Device**. The next time her manager shares a schedule, the notice lands on her lock screen and one tap opens it.
+In a basement, a steel building or a remote job site you may lose signal. Nexus opens on the last copy saved on your phone, and **punches**, **Workday** and **Fill a Form** keep working. What you do is saved on the phone and sends itself when signal returns. A bar at the top says what is waiting, with **Sync Now**; When Something Breaks explains the bar. No signal never means lost work, so never redo something because you were offline.
 
 ## Common Mistakes
 
@@ -86,6 +84,14 @@ Priya opens Nexus in Chrome on her iPhone, goes to Phone Notifications and reads
 - **Opening a browser tab after installing.** Use the icon, or push will not work on an iPhone.
 - **Tapping Don't Allow.** Fix it in the phone's settings, then turn the switch on again.
 - **Redoing work done offline.** It is saved and sends itself.
+
+## Try It Now
+
+Do this now, with your phone in your hand.
+
+- [ ] Install Nexus: **Install** on Android, or Safari, **Share**, **Add to Home Screen** on an iPhone.
+- [ ] Open Nexus from the home screen icon and turn on **Push to This Device**.
+- [ ] Under **Profile**, **Date & Time**, check your time zone and working hours.
 
 ## Key Points
 

@@ -1,0 +1,805 @@
+{
+  "slug": "nexus-accounting",
+  "title": "Nexus Accounting",
+  "description": "Read, question and explain the books in Nexus: find any number, use Ask My Accountant, work the close and catch what should have been paid and was not. For the Accounting team.",
+  "overview": [
+    "Know what is in Intacct and what Nexus adds",
+    "Find any transaction and open what is behind it",
+    "Ask and answer questions on the line itself",
+    "Work the month-end close calmly",
+    "Use the trackers to catch what is missing",
+    "Protect the company's money"
+  ],
+  "est_minutes": 30,
+  "level": "core",
+  "tags": "nexus, accounting, close, new hire",
+  "teaches": "Accounting",
+  "departments": "Accounting",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-nexus-reads-the-books.md"
+    },
+    {
+      "file": "02-find-any-number.md"
+    },
+    {
+      "file": "03-ask-my-accountant.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Reading and Asking",
+      "questions": [
+        {
+          "type": "single",
+          "q": "A total in Nexus and in Intacct differ. Which one is right?",
+          "options": [
+            "Intacct, because it is the ledger",
+            "Nexus, because it is newer",
+            "The larger one",
+            "Neither"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Nexus reads a copy, and a new entry may take a little time to show.",
+          "lesson": "01-nexus-reads-the-books.md"
+        },
+        {
+          "type": "single",
+          "q": "A report looks completely wrong. What do you check first?",
+          "options": [
+            "The printer",
+            "The entity, the period and the book",
+            "The font",
+            "Your internet speed"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Most wrong answers come from the wrong entity, period or book.",
+          "lesson": "01-nexus-reads-the-books.md"
+        },
+        {
+          "type": "single",
+          "q": "Your manager asks why repairs are high. What do you do before you answer?",
+          "options": [
+            "Say it is probably timing",
+            "Ask the vendor",
+            "Click the amount and read the lines behind it",
+            "Send last month's report"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Never explain a number from the total alone.",
+          "lesson": "02-find-any-number.md"
+        },
+        {
+          "type": "single",
+          "q": "You do not know what a charge was. What is the best answer?",
+          "options": [
+            "Pick an account that looks close",
+            "Leave it without an answer",
+            "Say it was office supplies",
+            "\"I do not know, ask the site manager\""
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "A useful pointer is better than a wrong account.",
+          "lesson": "03-ask-my-accountant.md"
+        },
+        {
+          "type": "single",
+          "q": "What does Nexus never change when a line moves to another account?",
+          "options": [
+            "The amount and the date",
+            "The account",
+            "The department",
+            "The memo"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "It edits the original entry, but never those two.",
+          "lesson": "03-ask-my-accountant.md"
+        }
+      ]
+    },
+    {
+      "file": "04-the-month-end-close.md"
+    },
+    {
+      "file": "05-recurring-money-loans-and-fees.md"
+    },
+    {
+      "file": "06-nexus-accounting-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "What is Sage Intacct for us?",
+        "options": [
+          "A chat tool",
+          "The ledger, where every entry is posted",
+          "A copy of Nexus",
+          "The payroll bank"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Nexus reads it. If they differ, Intacct is right.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "You posted an entry a minute ago and Nexus does not show it. Why?",
+        "options": [
+          "The entry was lost",
+          "You need a new password",
+          "Nexus reads a copy, which takes a little time",
+          "Nexus deleted it"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Give it time before you look for a mistake.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "Who can send a change from Nexus to Intacct?",
+        "options": [
+          "Anyone with Accounting",
+          "Anyone in the company",
+          "Vendors",
+          "People on the Bookkeepers list"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "And always after a review.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the difference between the accrual and the cash book?",
+        "options": [
+          "Accrual shows what was earned and owed, cash what came in and went out",
+          "Cash is older",
+          "Accrual is for taxes only",
+          "There is none"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The same month can look very different in each.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Nexus do when it cannot reach the books?",
+        "options": [
+          "It shows zeros",
+          "It says so",
+          "It guesses",
+          "It shows last year"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It never shows a figure it did not read.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "You see fewer entities than a coworker. What is likely?",
+        "options": [
+          "The others were sold",
+          "Your screen is small",
+          "Your access is limited to certain entities",
+          "Nexus is broken"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Some people read only the entities they work on.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you go to reconcile and pay bills?",
+        "options": [
+          "Report Builder",
+          "Files",
+          "Workday",
+          "Sage Intacct"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The ledger is where things are posted. Nexus reads and tracks.",
+        "lesson": "01-nexus-reads-the-books.md"
+      },
+      {
+        "type": "single",
+        "q": "Which detail is best to search for?",
+        "options": [
+          "An unusual amount, such as $312.47",
+          "The word \"payment\"",
+          "The year",
+          "The company name"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The more unusual the detail, the fewer lines you get.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "What do you see when you click an amount on a report?",
+        "options": [
+          "A blank page",
+          "The ledger lines behind it",
+          "The vendor's website",
+          "A new report"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Click a line to open its entry.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "Which report answers \"what do we own and owe\"?",
+        "options": [
+          "Income Statement",
+          "Spend by Vendor",
+          "Balance Sheet",
+          "Bank Activity"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The Income Statement answers whether we made money.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "Which report shows where the cash went?",
+        "options": [
+          "Trial Balance",
+          "Manual Journal Entries",
+          "Compensation",
+          "Statement of Cash Flows"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Profit and cash are not the same thing.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "You build the same report every month. What saves the work?",
+        "options": [
+          "Memorize",
+          "A screenshot",
+          "A sticky note",
+          "Printing it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It keeps the period type, columns, book and entities.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "You think you need a new report. What do you do first?",
+        "options": [
+          "Open Report Builder",
+          "Look in Report Center",
+          "Ask IT",
+          "Use a calculator"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It probably exists already.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "What should you do before you send a report?",
+        "options": [
+          "Make the font smaller",
+          "Remove the entity name",
+          "Read it as the person who will receive it",
+          "Send it twice"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Answer the question it will raise before they ask it.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "Where can you see which entries were keyed by a person?",
+        "options": [
+          "Budget vs. Actual",
+          "Cash Position",
+          "Loans",
+          "Manual Journal Entries"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It leaves out what the system posts by itself.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "What sits behind an entry and proves it?",
+        "options": [
+          "The document, such as an invoice or a statement",
+          "The color of the line",
+          "The date it was printed",
+          "Nothing"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Total, lines, entry, document. That is the whole trail.",
+        "lesson": "02-find-any-number.md"
+      },
+      {
+        "type": "single",
+        "q": "What is Ask My Accountant for?",
+        "options": [
+          "Personal tax advice",
+          "Lines nobody could place yet, and questions about any line",
+          "Ordering supplies",
+          "Chatting"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The question stays with the line, so the answer does too.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "Which question will be answered fastest?",
+        "options": [
+          "\"What is this?\"",
+          "\"Please code\"",
+          "\"$312.40 to Acme on the Visa, no receipt. Was it the Temecula gate?\"",
+          "\"Urgent\""
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It gives the amount, the vendor and a best guess.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "multi",
+        "q": "What belongs in a good answer?",
+        "options": [
+          "The card's full number",
+          "What it was and for which property",
+          "Who approved it",
+          "A guess at the account"
+        ],
+        "answer": [
+          1,
+          2
+        ],
+        "explanation": "The bookkeeper can place it from that. Never write a full card number.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "You know what a charge was, but not the account. What do you do?",
+        "options": [
+          "Write it in the Note on the line",
+          "Pick any account",
+          "Leave it",
+          "Delete the line"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The bookkeeper sees the note and picks the account.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "You picked an account. What does Awaiting Bookkeeper mean?",
+        "options": [
+          "It was refused",
+          "Someone checks it before it goes to Intacct",
+          "It is already in Intacct",
+          "It is lost"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Two people see each change.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "A line was moved to the wrong account and pushed. What can a bookkeeper do?",
+        "options": [
+          "Nothing",
+          "Delete the vendor",
+          "Undo it from History",
+          "Change the date"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Every push is kept, and can be undone or edited.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "The same vendor appears on the list every month. What is the best fix?",
+        "options": [
+          "Answer it each month forever",
+          "Block the vendor",
+          "Ignore it",
+          "Find the cause, such as a missing default account"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Ask once how to stop seeing it.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "Why answer quickly in the last week of the month?",
+        "options": [
+          "The close waits for your answer",
+          "The bank closes",
+          "Prices rise",
+          "It does not matter"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Every open question holds up a step.",
+        "lesson": "03-ask-my-accountant.md"
+      },
+      {
+        "type": "single",
+        "q": "What does closing a month promise?",
+        "options": [
+          "That it was a good month",
+          "That its numbers will not change",
+          "That everyone was paid",
+          "That no one made a mistake"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Owners, lenders and the tax return rely on it.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you tick a step on the checklist?",
+        "options": [
+          "When you start it",
+          "When it is nearly done",
+          "When it is finished",
+          "At the end of the year"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Someone is waiting to start the next one.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a bank reconciliation prove?",
+        "options": [
+          "The bank is honest",
+          "We have enough money",
+          "Every invoice was paid",
+          "Our books agree with the bank's statement"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Any difference has to have a name.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "Where does the Statement Ending Balance come from?",
+        "options": [
+          "The statement itself",
+          "The ledger",
+          "Last month's number",
+          "An estimate"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Taking it from our own books would prove nothing.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "You have a $90 difference you cannot explain. What do you do?",
+        "options": [
+          "Post $90 to miscellaneous",
+          "Keep looking until you can name it",
+          "Round it off",
+          "Close anyway"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A difference without a name is an error you have not found.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "A difference can be divided by nine. What does it hint at?",
+        "options": [
+          "A stolen card",
+          "A bank holiday",
+          "Two digits were swapped",
+          "Sales tax"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Typing 54 as 45 makes a difference of nine.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "Which flux note is good enough?",
+        "options": [
+          "\"Timing\"",
+          "\"Higher\"",
+          "\"As expected\"",
+          "\"Two insurance payments fell in one month. Next month will be zero.\""
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Someone outside Accounting would understand and accept it.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "Who marks a flux explanation as reviewed?",
+        "options": [
+          "Someone other than the person who wrote it",
+          "The person who wrote it",
+          "The vendor",
+          "Nobody"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A second pair of eyes is the point.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "You find a mistake in a month that is closed. What is right?",
+        "options": [
+          "Reopen the month quietly",
+          "Correct it in the current month and explain it",
+          "Leave it out",
+          "Change the date"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Reports based on the closed month have already been used.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "What makes a close calm?",
+        "options": [
+          "Working all night",
+          "Skipping reconciliations",
+          "Work spread over the month",
+          "A longer month"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Code and ask as things happen.",
+        "lesson": "04-the-month-end-close.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a tracker show that a report cannot?",
+        "options": [
+          "The past in color",
+          "Next year's taxes",
+          "Who is on leave",
+          "What should have happened and did not"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A missing payment leaves no line in the ledger.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "What is Untracked Recurring on the Income Roll?",
+        "options": [
+          "Money that arrives every month but is on no lease",
+          "Money that never arrives",
+          "Late fees",
+          "Refunds"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "If it stopped, nobody would notice. Add it.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "Which mark on the Expense Roll do you look at first?",
+        "options": [
+          "Paid",
+          "Missed",
+          "Covered",
+          "Upcoming"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A missed insurance or loan payment can cost far more than its amount.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "A yearly insurance payment was made in May. What does the Expense Roll show for July?",
+        "options": [
+          "Missed",
+          "Short",
+          "Covered",
+          "Over"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The payment covers its whole period.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "A loan matures in 14 months. When do you start?",
+        "options": [
+          "In 13 months",
+          "When the lender calls",
+          "After it matures",
+          "Now"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Refinancing takes months.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a DSCR of 1.0 mean?",
+        "options": [
+          "Income just covers the loan payments, with nothing to spare",
+          "The loan is paid off",
+          "The rate is 1%",
+          "There is one lender"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It is income divided by loan payments. Lenders usually want more than 1.0.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "Every payment is on time, but the DSCR fell below what the lender agreed to. Is that a problem?",
+        "options": [
+          "No, only payments matter",
+          "Yes",
+          "Only in December",
+          "Only for small loans"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The agreement includes that measure as well.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "A new lease was signed on Tuesday. When does it go on the Income Roll?",
+        "options": [
+          "At year end",
+          "When the first payment is late",
+          "The same week",
+          "Never"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A tracker is only as good as its list.",
+        "lesson": "05-recurring-money-loans-and-fees.md"
+      },
+      {
+        "type": "single",
+        "q": "An email from a vendor gives new bank details. What do you do?",
+        "options": [
+          "Update them and pay",
+          "Reply to the email to check",
+          "Pay half",
+          "Call them on a number we already have"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Replies go to whoever sent the email.",
+        "lesson": "06-nexus-accounting-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "The \"owner\" emails: pay this today and tell nobody. What is it?",
+        "options": [
+          "A warning sign: stop and call",
+          "A normal request",
+          "A compliment",
+          "A test of speed"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Urgent and secret together are how payment fraud works.",
+        "lesson": "06-nexus-accounting-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "Why should the person who enters a payment not approve it?",
+        "options": [
+          "It is faster",
+          "A second person catches mistakes and fraud",
+          "It saves paper",
+          "It is not important"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "No single person should be able to send money alone.",
+        "lesson": "06-nexus-accounting-on-one-page.md"
+      }
+    ]
+  }
+}

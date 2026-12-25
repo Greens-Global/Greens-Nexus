@@ -1,4 +1,5 @@
-"""Sign in to the Nexus MCP server from Claude (12/07/2026, docs/Nexus-MCP.md).
+"""Sign in to the Nexus MCP server from Claude, ChatGPT or another assistant (12/07/2026,
+docs/Nexus-MCP.md).
 
 A person adds `<API>/nexus-mcp/mcp` in Claude > Settings > Connectors and
 clicks Connect: no token to copy. This is the OAuth 2.1 side the MCP
@@ -10,14 +11,13 @@ authorization spec asks for, kept as small as it can be:
     MCP endpoint's 401 points at the first (`WWW-Authenticate`).
   * registration - `POST /nexus-mcp/oauth/register` (RFC 7591). Nothing is
     stored: the client id IS the client's name and return addresses, signed.
-    Only Claude's own return addresses and the person's own computer
+    Only Claude's and ChatGPT's own return addresses and the person's own computer
     (http://localhost / 127.0.0.1, for Claude Code) are accepted;
-    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others. ChatGPT reaches what
-    Claude reaches (Neil, 12/24/2026: "ChatGPT gets the same access as
-    Claude" - it replaced the 12/22/2026 Marketing-only rule): its return
-    addresses (the fixed connector address and its per-connector
-    `/connector/oauth/<id>` ones) only while `NEXUS_MCP_CHATGPT=true` - off
-    unless Neil turns it on (12/17/2026: what ChatGPT reads goes to OpenAI).
+    `NEXUS_MCP_OAUTH_REDIRECTS` adds exact others. ChatGPT connects the same
+    way with the same access (Neil, 12/24/2026: "we have to build for all ai
+    not just Claude"): its fixed connector address and its per-connector
+    `/connector/oauth/<id>` ones. `NEXUS_MCP_CHATGPT=false` is an emergency
+    off for it alone.
   * every answer that sends the browser back carries `iss` (RFC 9207, and
     `authorization_response_iss_parameter_supported` in the metadata), so an
     app can tell the reply came from this server - ChatGPT uses its fixed
@@ -169,8 +169,8 @@ def authorization_server(request: Request):
 
 # ── registration ─────────────────────────────────────────────────────────────
 def chatgpt_on() -> bool:
-    """ChatGPT may connect only while this is on (off by default; Neil's call)."""
-    return (os.getenv("NEXUS_MCP_CHATGPT") or "").strip().lower() == "true"
+    """ChatGPT connects as Claude does (Neil, 12/24/2026); only an explicit off stops it."""
+    return (os.getenv("NEXUS_MCP_CHATGPT") or "").strip().lower() not in ("false", "0", "off", "no")
 
 
 def redirect_ok(uri: str) -> bool:
@@ -265,7 +265,7 @@ def read_request(req: str, request: Request, user: dict = Depends(auth.get_curre
     _person(request, user, db)
     claims = _request(req)
     from routers import nexus_mcp
-    # Every app gets its person's own Nexus access (Neil, 12/24/2026); the page says what that adds.
+    # The page says what this person's own access adds (the schedule, approvals, Operations).
     return {"client": claims["n"], "returnsTo": urlparse(claims["r"]).netloc or claims["r"],
             "canWrite": W.enabled_for(user["email"]), "email": user["email"],
             "marketing": M.level(user, db), "areas": nexus_mcp.areas(user, db)}

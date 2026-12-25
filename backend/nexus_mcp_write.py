@@ -828,8 +828,7 @@ def _import_tasks(args, user, db, bg, go: bool, import_id: str = ""):
 
 
 # ── undo ─────────────────────────────────────────────────────────────────────
-def _undo_last(args, user, db, bg, only=None):
-    """`only` = the tools whose changes this connection may take back (None = every one)."""
+def _undo_last(args, user, db, bg):
     from routers import notes, tasks
     from routers.task_my_day import MyDayTask, remove_from_my_day
     since = (datetime.now(timezone.utc) - timedelta(minutes=UNDO_MIN)).isoformat()
@@ -840,8 +839,7 @@ def _undo_last(args, user, db, bg, only=None):
                                               models.AuditLog.action.like(DID + "%"),
                                               models.AuditLog.timestamp >= since)
             .order_by(models.AuditLog.timestamp.desc()).all())
-    row = next((r for r in rows if r.id is not None and str(r.id) not in undone
-                and (only is None or r.action[len(DID):] in only)), None)
+    row = next((r for r in rows if r.id is not None and str(r.id) not in undone), None)
     if row is None:
         return {"done": False, "summary": f"Nothing to undo from the last {UNDO_MIN} minutes."}
     undo = (json.loads(row.details or "{}") or {}).get("undo")
@@ -907,9 +905,9 @@ def _count(name: str, args: dict) -> int:
     return len(args["rows"]) if name == "import_tasks" else len(args["replies"]) if name == "reply_to_reviews" else 1
 
 
-def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, app: str = "", only=None) -> dict:
+def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, app: str = "") -> dict:
     """Run one write tool as `user`. `app` = the assistant it came through
-    ("Claude"), `only` = the tools this connection has (None = every one).
+    ("Claude").
     Raises HTTPException with the reason a
     write was refused; the router turns it into the tool's error text."""
     if name in S.DRAFTS:                      # a schedule draft: nobody is told, its own daily limit
@@ -917,7 +915,7 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     if name in _LEVEL1:
         if name not in ("undo_last", "teams_places", "add_picture", "mark_up_picture"):   # none of them adds a record
             _check_cap(db, user["email"], 1)
-        return _undo_last(args, user, db, bg, only) if name == "undo_last" else _LEVEL1[name](args, user, db, bg)
+        return _LEVEL1[name](args, user, db, bg)
     fn = _CONFIRMED[name]
     code = args.get("confirm")
     if not code:

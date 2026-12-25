@@ -1,10 +1,12 @@
 ---
-title: Schedules and Time Off
-summary: Read and confirm your schedule, use shift requests when your company allows them, request time off the right way, and know how approved time off and company holidays reach your pay.
+title: Your Schedule and Time Off
+summary: Confirm each new schedule, request time off the right way, and know how it reaches your pay.
+part: Get Paid Correctly
 teaches: Time Off, Shifts
+docs: workday, shifts
 ---
 
-Sunday night, Jordan, who works the front desk at a storage site, gets a buzz: next week's schedule was shared, and he now works the morning on Wednesday instead of the afternoon. He also has a dentist appointment on 11/20/2026 from 1:00 PM to 3:00 PM. Two minutes in Workday covers both, and keeps a record a text never would.
+Your schedule and your time off both live in Workday. Confirm every schedule your manager shares, and ask for time off in Nexus so it is on record and reaches your pay the right way. Each takes about a minute, and each leaves a record a text never would.
 
 ## Your Schedule
 
@@ -52,12 +54,8 @@ Your requests are under **My Requests**: Pending, Approved, Rejected or Canceled
 
 Two rules surprise new hourly team members:
 
-1. **Approved time off is not added to your Time Sheet.** Add it yourself: **Add** on the day, Type **Sick** or **Vacation** (Your Time Sheet).
+1. **Approved time off is not added to your Time Sheet.** Add it yourself: **Add** on the day, Type **Sick** or **Vacation** (Check and Sign Your Time Sheet).
 2. **Company holidays are unpaid for hourly staff.** The office is closed and there is no pay; hours you do work on a holiday are paid as usual. Salaried staff follow a separate rule.
-
-## At Greens
-
-Jordan clicks **Confirm** on the new week. For the dentist he picks **Medical Appointment**, sets 11/20/2026, turns **All day** off, sets 1:00 PM to 3:00 PM and clicks **Request**. It comes back Approved. After the appointment he adds the two hours on his Time Sheet so they are paid. A coworker asks to swap Saturday, but there is no Request button under his shifts, so he asks his manager.
 
 ## Common Mistakes
 
@@ -65,6 +63,14 @@ Jordan clicks **Confirm** on the new week. For the dentist he picks **Medical Ap
 - **Treating a swap as done when the teammate agrees.** A manager still approves it.
 - **Texting a manager for time off.**
 - **Forgetting to add approved leave to the Time Sheet.**
+
+## Try It Now
+
+Open your own Workday and do these three.
+
+- [ ] Find **My Schedule** on the Overview and **Confirm** any schedule waiting on you.
+- [ ] Open **Time Off** and read what you have available.
+- [ ] Click **Request Time Off** and read the form. Close it without sending unless you need a day.
 
 ## Key Points
 

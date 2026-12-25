@@ -1,10 +1,12 @@
 ---
-title: Your Time Sheet
-summary: Read your Time Sheet, ask for a missing punch or a break fix with a reason, send it to your manager when the period ends, and sign it in Nexus Sign once your manager approves it.
+title: Check and Sign Your Time Sheet
+summary: Read your hours, fix a missed punch with a reason, and sign only when the period is right.
+part: Get Paid Correctly
 teaches: Time Sheet
+docs: workday
 ---
 
-Tuesday morning in the accounting office, Ana, who is hourly, opens her Time Sheet and sees a red **Missing** cell on Monday: she stayed late to finish a month-end report and walked out without punching. Fixed today, it takes a minute. Found three weeks from now, nobody remembers the time.
+Your Time Sheet is your pay record for the period, in hours and minutes. Check it every week, fix a missing punch the day you see it, and sign only when it is right. A problem fixed today takes a minute; found three weeks from now, nobody remembers the time.
 
 ## Why It Matters
 
@@ -21,7 +23,7 @@ Open **Workday**, then the **Time Sheet** tab. You see the current pay period, d
 - **A shift with a break** shows as two punch pairs with the break on its own row between them.
 - **Sick, vacation and personal hours** show on their own lines.
 - **Hours read as hours and minutes**: 8:15 means eight hours fifteen minutes. Nexus never shows decimal hours.
-- **Each punch shows where it was made** (Punching In, Breaks and Punching Out lists the words).
+- **Each punch shows where it was made** (Punch In, Break, Punch Out lists the words).
 
 ## Asking for a Change
 
@@ -61,16 +63,20 @@ Every request this period is listed under **Change Requests This Period** with i
 
 An approved time off request does **not** put hours on your Time Sheet. To be paid for approved sick or vacation time, click **Add** on the day, pick **Sick** or **Vacation**, set the hours and send it.
 
-## At Greens
-
-Ana clicks **Missing**, enters 6:20 PM, writes "Stayed to finish the month-end report, left 6:20 PM" and clicks **Send Request**. Her manager approves it that afternoon. At the end of the period she checks every day and clicks **Send to Manager**. Before signing she checks again, spots that Friday's break shows 30 minutes too long, and declines with "Friday break ended at 12:30 PM, not 1:00 PM." Her manager fixes it and approves again, and she clicks **Sign & Submit**.
-
 ## Common Mistakes
 
 - **Punching again to fix a missing punch.** Ask for the change.
 - **A reason with no detail.** Give the real times and what happened.
 - **Expecting approved time off to appear.** Add it as Sick or Vacation.
 - **Clicking Later every day.** An approved Time Sheet is not final until you sign it.
+
+## Try It Now
+
+Open your own Time Sheet and do these three.
+
+- [ ] Open **Workday**, **Time Sheet** and read this period day by day.
+- [ ] Look for a red **Missing** cell. If there is one, ask for the fix with a real reason.
+- [ ] Note the day your pay period ends: that is when you click **Send to Manager**.
 
 ## Key Points
 

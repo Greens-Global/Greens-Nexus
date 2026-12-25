@@ -6902,6 +6902,10 @@ body:has(.docs-root) { overflow-x: clip; }
 .docs-h2 { margin: 0; flex: 1; min-width: 0; font-size: 32px; line-height: 1.2; font-weight: 700; color: var(--ink); letter-spacing: -0.022em; text-wrap: balance; }
 .docs-open { flex-shrink: 0; display: inline-flex; align-items: center; gap: 6px; }
 .docs-lede { margin: 12px 0 0; font-size: 15px; line-height: 1.55; color: var(--muted); max-width: 110ch; }
+/* the lessons that teach from this page (12/24/2026): one quiet line under the summary */
+.docs-lessons { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.docs-lessons svg { flex-shrink: 0; margin-top: 3px; }
+.docs-lessons .docs-textbtn { padding: 0; }
 .docs-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; margin: 22px 0 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .docs-facts--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .docs-facts > div { padding: 12px 16px; min-width: 0; }

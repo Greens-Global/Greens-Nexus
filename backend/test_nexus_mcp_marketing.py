@@ -1,8 +1,8 @@
 """Google reviews from a person's own Claude or ChatGPT (nexus_mcp_marketing.py;
 Neil, 12/22/2026: "only same access that they would have in nexus"). Real Access
 Groups and location groups, a fake Google: who sees and who may answer, the
-preview and its code, what stops a reply, undo, and ChatGPT reaching what
-Claude does (Neil, 12/24/2026)."""
+preview and its code, what stops a reply, undo, and ChatGPT's same-as-Claude
+connection."""
 import json
 import os
 import tempfile
@@ -311,20 +311,21 @@ def test_the_daily_limit_counts_every_reply(monkeypatch):
     assert err and "limit" in why
 
 
-# ── ChatGPT: the same access as Claude (Neil, 12/24/2026) ────────────────────
-def test_chatgpt_reaches_what_claude_reaches():
-    """It replaced the 12/22/2026 Marketing-only rule: an app is its person's own Nexus access, whichever app."""
+# ── ChatGPT: the same access as Claude (Visesh, 12/23/2026) ──────────────────
+def test_chatgpt_has_the_same_access_as_claude():
+    for who in (NEIL, AMY, SEJ):
+        assert _names(_connect(who, CHATGPT)) == _names(_connect(who)), who
     hdr = _connect(NEIL, CHATGPT)
-    assert _names(hdr) == _names(_connect(NEIL)) and {"my_work", "search_kb", "create_my_task"} <= _names(hdr)
-    assert _rpc(hdr, "initialize").json()["result"]["instructions"] == _rpc(_connect(NEIL), "initialize").json()["result"]["instructions"]
-    assert not _tool(hdr, "search_kb", query="gate")[0]
+    assert {"my_work", "search_tasks", "search_kb", "create_note", "post_to_teams"} | M.READS | M.WRITES <= _names(hdr)
+    said = [_rpc(h, "initialize").json()["result"]["instructions"] for h in (hdr, _connect(NEIL))]
+    assert said[0] == said[1]
     _go(hdr, "reply_to_review", id="r1", text="Thank you!")
-    assert _row("r1").replied_via == "ChatGPT"                        # Nexus still says which app
-    # Someone with no Marketing has the rest in ChatGPT, and still none of Marketing.
-    assert _names(_connect(SEJ, CHATGPT)) == _names(_connect(SEJ)) and not _names(_connect(SEJ, CHATGPT)) & (M.READS | M.WRITES)
+    assert _row("r1").replied_via == "ChatGPT"
+    # Someone without Marketing reaches the rest, and still never its tools.
+    assert not _names(_connect(SEJ, CHATGPT)) & (M.READS | M.WRITES) and "my_work" in _names(_connect(SEJ, CHATGPT))
 
 
-def test_a_change_is_the_persons_whichever_app_made_it():
+def test_undo_takes_back_the_latest_change_from_either_app():
     assert not _tool(_connect(NEIL), "create_note", title="Mine")[0]
     assert _tool(_connect(NEIL, CHATGPT), "undo_last")[1]["done"] is True
 
@@ -332,7 +333,7 @@ def test_a_change_is_the_persons_whichever_app_made_it():
 def test_turning_chatgpt_off_ends_its_connections(monkeypatch):
     hdr = _connect(NEIL, CHATGPT)
     assert _rpc(hdr, "ping").status_code == 200
-    monkeypatch.delenv("NEXUS_MCP_CHATGPT")
+    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "false")
     assert _rpc(hdr, "ping").status_code == 401 and _rpc(_connect(NEIL), "ping").status_code == 200
 
 

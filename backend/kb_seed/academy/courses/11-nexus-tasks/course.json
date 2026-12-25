@@ -1,0 +1,800 @@
+{
+  "slug": "nexus-tasks",
+  "title": "Nexus Tasks",
+  "description": "Plan your work, hand it over and prove it is done. Everyone takes this course: how to write a task someone can finish, work your own list each day, follow what you gave to others and read a project.",
+  "overview": [
+    "Know when work is a task, a ticket or just a message",
+    "Add a task in one line, or in full",
+    "Run your day from Home and My Day",
+    "Ask for a new date before the old one passes",
+    "Hand work over and follow it without nagging",
+    "Read a project six ways"
+  ],
+  "est_minutes": 30,
+  "level": "foundations",
+  "tags": "nexus, tasks, new hire, everyone",
+  "teaches": "Tasks",
+  "departments": "",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-how-work-moves-in-tasks.md"
+    },
+    {
+      "file": "02-add-a-task-someone-can-finish.md"
+    },
+    {
+      "file": "03-work-your-list-every-day.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Your Own List",
+      "questions": [
+        {
+          "type": "single",
+          "q": "A coworker writes in Teams: \"Can you get the fire inspection booked by Friday?\" What do you do with it?",
+          "options": [
+            "Make it a task with yourself as assignee and Friday as the due date",
+            "Leave it in Teams and set a phone alarm",
+            "File a ticket to yourself",
+            "Reply with a thumbs up, which records it"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "It has a person and a date, so it is a task. A chat message has no due date and no history.",
+          "lesson": "01-how-work-moves-in-tasks.md"
+        },
+        {
+          "type": "single",
+          "q": "You type \"Call Ana May 5 high\" and a chip appears that you did not mean. What happens if you click its x and press Enter?",
+          "options": [
+            "The whole line is thrown away",
+            "The task is created without that detail",
+            "The chip is applied anyway",
+            "Nexus asks Ana to confirm"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Only a chip that is on screen is applied, so removing one drops just that detail.",
+          "lesson": "02-add-a-task-someone-can-finish.md"
+        },
+        {
+          "type": "single",
+          "q": "You picked four tasks for My Day and finished two. What happens overnight?",
+          "options": [
+            "The two move to tomorrow by themselves",
+            "The two are marked overdue",
+            "My Day empties, and tomorrow Nexus offers the unfinished two once",
+            "Your manager is asked to approve them"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "My Day empties at midnight. The next day you choose Add to Today or Not Today.",
+          "lesson": "03-work-your-list-every-day.md"
+        },
+        {
+          "type": "single",
+          "q": "You ask for a third extension on a task. What does its due date show while you wait?",
+          "options": [
+            "The new date you asked for",
+            "No date",
+            "Today",
+            "The date it has now"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "From the third extension on, someone approves it. Until they do, the task keeps its date.",
+          "lesson": "03-work-your-list-every-day.md"
+        },
+        {
+          "type": "multi",
+          "q": "Which three things does a full task need before Create Task will work?",
+          "options": [
+            "Description",
+            "Title",
+            "Assignee",
+            "Due Date",
+            "Project"
+          ],
+          "answer": [
+            1,
+            2,
+            3
+          ],
+          "explanation": "Title, Assignee and Due Date are needed. The rest is optional.",
+          "lesson": "02-add-a-task-someone-can-finish.md"
+        }
+      ]
+    },
+    {
+      "file": "04-hand-work-to-someone-else.md"
+    },
+    {
+      "file": "05-projects-teams-and-views.md"
+    },
+    {
+      "file": "06-tasks-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "What does the Assignee on a task tell you?",
+        "options": [
+          "Who asked for the work",
+          "Who does the work",
+          "Who pays for the work",
+          "Who may read the task"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The assignee is the person responsible for doing it.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "The office printer jams every morning. Which tool fits best?",
+        "options": [
+          "A task for yourself",
+          "A comment on any open task",
+          "A ticket, because another team fixes it",
+          "A portfolio"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Something another team must fix is a ticket. A task is work you or your team will do.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "A coworker talks about a project you cannot find. What is the likely reason?",
+        "options": [
+          "It was deleted",
+          "Your account is broken",
+          "Projects show only on Mondays",
+          "You have not been added to it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "You see a project when it is open to the company or you were added, directly or through a team.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a portfolio?",
+        "options": [
+          "A group of projects a leader follows together",
+          "A folder of finished tasks",
+          "A list of your own tasks",
+          "A set of files on one task"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Tasks sit in projects, and projects can be grouped into portfolios.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "You want everyone on the leasing team to see a project. What is quickest?",
+        "options": [
+          "Send each person the link",
+          "Attach the team to the project",
+          "Make a copy for each person",
+          "Add each person to every task"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Attaching a team gives everyone in it access in one move.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "tf",
+        "q": "A task keeps its comments, files and history after it is completed.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "That record is why the work belongs on the task and not in a message.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these is best left as a message and not made a task?",
+        "options": [
+          "\"Please renew the elevator permit by the 15th\"",
+          "\"Send me the vendor list this week\"",
+          "\"Running five minutes late\"",
+          "\"Someone has to order gate cards\""
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "No work comes out of it and nobody will need to find it later.",
+        "lesson": "01-how-work-moves-in-tasks.md"
+      },
+      {
+        "type": "single",
+        "q": "What do the chips under the one-line box show?",
+        "options": [
+          "Tasks like this one",
+          "Who is online now",
+          "Errors you must fix",
+          "The date, priority and person Nexus understood"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Check them before you press Enter, and remove any that are wrong.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "A meeting produced eleven action items in your notes. What is the fastest way to add them?",
+        "options": [
+          "Paste the lines, check the list Nexus shows, then create them",
+          "Create one task called Meeting",
+          "Email the notes to everyone",
+          "Add them as comments on one task"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Pasting several lines shows every task before it is created.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "Which title is the strongest?",
+        "options": [
+          "Gate",
+          "Get two quotes to replace the gate motor at the main entrance",
+          "Gate issue, please look",
+          "Follow up"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It starts with a verb, says where, and says what done looks like.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "You type [[ in a description. What is it for?",
+        "options": [
+          "Making the words bold",
+          "Hiding the text from others",
+          "Linking a record such as a ticket, property or person",
+          "Adding a due date"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Two square brackets open the picker for a record anywhere in Nexus.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "The Create Task button says Still needed. What does that mean?",
+        "options": [
+          "A manager must approve the task",
+          "Nexus is offline",
+          "The task already exists",
+          "A required field is empty, and it names which one"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Title, Assignee and Due Date are required. The missing one turns red.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "One job needs an electrician on Monday and a painter on Thursday. How do you set it up?",
+        "options": [
+          "One task with a subtask for each person and date",
+          "One task assigned to both, due Thursday",
+          "Two projects",
+          "One task with the dates in the title"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Each subtask can have its own people and due date.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "tf",
+        "q": "A new subtask starts with the main task's people and priority.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It copies them, and you can change them on the subtask.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "You inspect the fire extinguishers on the last day of every month. What do you use?",
+        "options": [
+          "A new task typed each month",
+          "A repeating task with a Custom rule",
+          "A comment on last month's task",
+          "A bookmark"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A Custom rule covers patterns such as the last day of the month.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "You build the same twelve-step move-in list for every new office. What saves the most time?",
+        "options": [
+          "Copying the text into an email",
+          "Keeping one task open forever",
+          "Save as Template, then Use Template",
+          "Asking a manager to add it each time"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A template keeps the task with its subtasks and checklists.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you add a screenshot to a description?",
+        "options": [
+          "Email it to the assignee",
+          "Only managers can",
+          "Type the file name",
+          "Press Ctrl+V where you want it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Paste it right into the description or a comment.",
+        "lesson": "02-add-a-task-someone-can-finish.md"
+      },
+      {
+        "type": "single",
+        "q": "What should you read first on Home?",
+        "options": [
+          "Updates, because someone may be waiting for your answer",
+          "The oldest finished task",
+          "The Recycle Bin",
+          "Every project in the company"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "A question in a comment is often holding up someone else.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "What does For You do on the Updates card?",
+        "options": [
+          "Hides it from your manager",
+          "Narrows it to what needs you",
+          "Marks everything read",
+          "Sends a summary email"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Updates covers tasks you are on or follow. For You narrows that.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "When is In Progress the right status?",
+        "options": [
+          "When you plan to start this week",
+          "When the due date is close",
+          "When you have actually started",
+          "When someone asks about it"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The people relying on you read it as the truth.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "You know on Tuesday that Friday's task will be late. What do you do?",
+        "options": [
+          "Wait until Saturday",
+          "Mark it complete and finish later",
+          "Reassign it without a word",
+          "Change the date now and say why in a comment"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A moved date with a reason reads as managed. An overdue one reads as forgotten.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "Which extension has to be approved?",
+        "options": [
+          "The third one on the same task",
+          "The first one",
+          "Any extension of one day",
+          "None of them"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The third and later ones wait for approval, and so does one more than a month past the first agreed date.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "You finish a payment task. What makes the best last comment?",
+        "options": [
+          "\"Done\"",
+          "\"Paid by check, receipt attached\"",
+          "\"Ask me if you need anything\"",
+          "Nothing, the status says it all"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Say what happened and attach the proof, so nobody has to ask.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these still arrives right away and not in the summary email?",
+        "options": [
+          "A label someone added",
+          "A routine change on a task due next month",
+          "A comment that mentions you",
+          "A new watcher on a project"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Mentions, urgent tasks and anything due today or tomorrow come at once. Routine changes are bundled.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "tf",
+        "q": "My Day moves unfinished tasks to the next day by itself.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It offers them once. You choose Add to Today or Not Today.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "About how many tasks belong in My Day?",
+        "options": [
+          "Every open task you have",
+          "Exactly one",
+          "Only overdue ones",
+          "As many as you will really finish, often three to five"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A list you can finish is one people can trust.",
+        "lesson": "03-work-your-list-every-day.md"
+      },
+      {
+        "type": "single",
+        "q": "Three people share a job. Why make a subtask for each?",
+        "options": [
+          "So each part has one person responsible",
+          "So the task looks bigger",
+          "Because a task allows one comment only",
+          "So nobody sees the others' work"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "With one shared task, everyone waits for someone else to start.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a collaborator?",
+        "options": [
+          "The person who does the work",
+          "Someone who follows the task without being responsible for it",
+          "An outside vendor only",
+          "Anyone who opened the task once"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Collaborators can follow and comment. The assignee does the work.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "A line under the assignee says they are off over the due date. What can you do?",
+        "options": [
+          "Nothing, Nexus blocks it",
+          "Ask HR why they are off",
+          "Pick another date or person, or assign it anyway",
+          "Wait until they return to create the task"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It is information only. It never blocks you and never says why they are away.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you make a comment something a person must close?",
+        "options": [
+          "Write their name in capitals",
+          "Post it twice",
+          "Pin it",
+          "Click Assign to... and pick them before you post it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The button then reads Assign Comment, and it becomes an action item they resolve.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you see everything you handed to others that is still open?",
+        "options": [
+          "Waiting On Others",
+          "My Day",
+          "Bookmarks",
+          "The Recycle Bin"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Waiting On Others is on the Tasks tab. Check it once a day.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Handed Out show?",
+        "options": [
+          "Every finished task",
+          "What you gave out in the last three working days",
+          "Equipment you lent",
+          "Tasks given to you today"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It is a quick check that recent hand-offs landed.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "A task you handed over is late. Where do you ask about it?",
+        "options": [
+          "By text",
+          "In a new task called Follow Up",
+          "In a comment on the task",
+          "In the project title"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The answer then sits beside the work for the next person to read.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Discuss in Teams do?",
+        "options": [
+          "Closes the task",
+          "Emails the whole company",
+          "Moves the task to another project",
+          "Opens a chat with the task's people and its link"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It gathers the assignees and collaborators, with the link already typed.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "You finish the last task that came From Ticket. Who else do you tell?",
+        "options": [
+          "Nobody: the person working the ticket is told",
+          "The requester, by text",
+          "IT, in a new ticket",
+          "Your manager, by email"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The task links back to its ticket, so finishing it moves the ticket along.",
+        "lesson": "04-hand-work-to-someone-else.md"
+      },
+      {
+        "type": "single",
+        "q": "Which view shows what overlaps and what waits for what?",
+        "options": [
+          "Files",
+          "Timeline",
+          "List",
+          "Dashboard"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Timeline draws the tasks across their dates.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "You need a photo someone attached to a task in a large project. Where do you look?",
+        "options": [
+          "Every task, one by one",
+          "Your email",
+          "The project's Files view",
+          "The Calendar view"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Files gathers the attachments of the whole project.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "Your part will put a project at risk. When do you say so?",
+        "options": [
+          "When the project is reviewed",
+          "After the due date",
+          "Only if someone asks",
+          "As soon as you know, on the task"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The status exists to get help early.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "Your due date moved and you did not touch it. What is the likely reason?",
+        "options": [
+          "The task is Automatic and the one before it moved",
+          "Nexus made a mistake",
+          "Your manager deleted it",
+          "It became a ticket"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Automatic tasks follow the ones before them. Manual tasks never move by themselves.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a Baseline let you see?",
+        "options": [
+          "Who is online",
+          "How far dates have slipped from an earlier snapshot",
+          "The project's budget",
+          "Which files are newest"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It keeps a snapshot of the dates to compare against.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "A delay moves twenty tasks by a week. What is fastest?",
+        "options": [
+          "Open each one",
+          "Delete them and start again",
+          "Select the rows and change the dates together",
+          "Ask IT to do it"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Selecting rows opens a bar that changes them all at once.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you delete a comment by accident?",
+        "options": [
+          "One click on the text",
+          "Closing the task",
+          "Pressing Enter",
+          "You cannot easily: it is a press and hold"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Press and hold protects comments, files and checklist lines.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "tf",
+        "q": "At a storage site, open Cubby tasks also appear in the facility's Nexus project.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "They carry the unit and tenant when there is one. The words come from Cubby.",
+        "lesson": "05-projects-teams-and-views.md"
+      },
+      {
+        "type": "single",
+        "q": "You need HR to answer something personal. Which tool?",
+        "options": [
+          "Ask HR, in Workday",
+          "A task assigned to HR",
+          "A comment on a project",
+          "A company-wide message"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Ask HR is confidential. A task can be read by others on the project.",
+        "lesson": "06-tasks-on-one-page.md"
+      },
+      {
+        "type": "multi",
+        "q": "What belongs on the task when you finish it?",
+        "options": [
+          "One comment saying what happened",
+          "Your password",
+          "A copy in every other project",
+          "The proof, such as a photo or receipt"
+        ],
+        "answer": [
+          0,
+          3
+        ],
+        "explanation": "Proof and one clear comment let the next person trust it without asking.",
+        "lesson": "06-tasks-on-one-page.md"
+      }
+    ]
+  }
+}

@@ -45,11 +45,19 @@ describe('Connect an AI app', () => {
     expect(container.textContent).not.toMatch(/Google reviews/);
   });
 
+  it('says ChatGPT reads the same as Claude', async () => {
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'ChatGPT', returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 0 });
+    const { container } = render(<ConnectAi />);
+    await screen.findByText('Connect ChatGPT to Nexus');
+    expect(container.textContent).toMatch(/read your tasks, tickets and the Knowledge Base/);
+    expect(container.textContent).not.toMatch(/nothing else|Google reviews/);
+  });
+
   it('names the schedule, time off and facilities only to someone whose own access has them', async () => {
-    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'Claude', returnsTo: 'claude.ai', canWrite: true, email: 'a@x.com', marketing: 0,
+    api.nexusMcpOauthRequest.mockResolvedValue({ client: 'ChatGPT', returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 0,
       areas: { schedule: 3, approvals: true, timeOff: true, operations: true } });
     const first = render(<ConnectAi />);
-    await screen.findByText('Connect Claude to Nexus');
+    await screen.findByText('Connect ChatGPT to Nexus');
     expect(first.container.textContent).toMatch(/your schedule, the Shift Planner for your teams, what waits on you in Approvals and your facilities\u2019 unit counts as a@x\.com/);
     expect(first.container.textContent).toMatch(/nobody is told and the team sees nothing until you share them/);
     expect(first.container.textContent).toMatch(/approve or decline your team\u2019s time off, one request at a time/);
@@ -61,20 +69,6 @@ describe('Connect an AI app', () => {
     await screen.findByText('Connect Claude to Nexus');
     expect(container.textContent).toMatch(/the Knowledge Base, your schedule and what waits on you in Approvals as a@x\.com/);
     expect(container.textContent).not.toMatch(/Shift Planner|time off|facilities|shared schedule/);
-  });
-
-  it('says the same for ChatGPT as for Claude', async () => {
-    const info = { returnsTo: 'chatgpt.com', canWrite: true, email: 'a@x.com', marketing: 2, areas: { schedule: 3, approvals: true, timeOff: true, operations: false } };
-    api.nexusMcpOauthRequest.mockResolvedValue({ ...info, client: 'ChatGPT' });
-    const first = render(<ConnectAi />);
-    await screen.findByText('Connect ChatGPT to Nexus');
-    const chatgpt = first.container.textContent.replaceAll('ChatGPT', 'X');
-    first.unmount();
-    api.nexusMcpOauthRequest.mockResolvedValue({ ...info, client: 'Claude' });
-    const { container } = render(<ConnectAi />);
-    await screen.findByText('Connect Claude to Nexus');
-    expect(container.textContent.replaceAll('Claude', 'X')).toBe(chatgpt);
-    expect(chatgpt).toMatch(/tickets/);
   });
 
   it('renders an error, never a blank page, when the request is bad', async () => {

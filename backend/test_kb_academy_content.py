@@ -189,3 +189,12 @@ def test_a_lesson_carries_its_part(tmp_path):
     kept = _norm_lessons(None, [L for L in lessons if L["type"] != "page"])
     assert [L.get("part", "") for L in kept] == ["Start Here", "Get Paid Correctly"]
     assert "part" not in _norm_lessons(None, [{"type": "text", "title": "No Part"}])[0]
+
+
+def test_a_lesson_carries_the_documentation_pages_it_teaches_from(tmp_path):
+    """`docs: workday, shifts` in a lesson's front matter (12/24/2026) reaches the lesson and survives the normalizer."""
+    a = kb_academy.load(_pkg(tmp_path, lambda c: c.update(lesson=c["lesson"].replace("summary: s\n", "summary: s\ndocs: workday, shifts\n"))))
+    assert kb_academy.problems(a) == []
+    assert a.courses[0].lessons[0]["docs"] == ["workday", "shifts"]
+    from routers.kb_training import _norm_lessons
+    assert _norm_lessons(None, [a.courses[0].lessons[0]])[0]["docs"] == ["workday", "shifts"]

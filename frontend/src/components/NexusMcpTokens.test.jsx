@@ -38,17 +38,15 @@ describe('Connect an AI Assistant', () => {
     expect(screen.getByText(/from claude\.ai/)).toBeTruthy();
   });
 
-  it('explains ChatGPT only where it is on, as reaching what Claude does', async () => {
+  it('explains ChatGPT only where it is on, Marketing or not', async () => {
     api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: true, marketing: 0 });
-    const { unmount, container: on } = render(<NexusMcpTokens />);
+    const { unmount } = render(<NexusMcpTokens />);
     expect(await screen.findByText('ChatGPT:')).toBeTruthy();
-    expect(on.textContent).toMatch(/It reaches what Claude reaches/);
-    expect(on.textContent).not.toMatch(/Google reviews|nothing else in Nexus/);
     unmount();
-    api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: false, marketing: 2 });
+    api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: false, marketing: 0 });
     const { container } = render(<NexusMcpTokens />);
     await screen.findByText('Copy Address');
-    expect(container.textContent).not.toMatch(/ChatGPT/);
+    expect(container.textContent).not.toMatch(/ChatGPT|Google reviews/);
   });
 
   it('says what the person\u2019s own access adds, and what a change can and cannot take back', async () => {

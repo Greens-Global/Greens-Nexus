@@ -70,7 +70,7 @@ export default function NexusMcpTokens() {
       {data.chatgpt && (
         <p style={hint}>
           <strong style={{ color: 'var(--ink)', fontWeight: 600 }}>ChatGPT:</strong> it needs a Business or Enterprise
-          workspace, on the web, where an admin adds this same address. It reaches what Claude reaches - your own Nexus access, nothing more.
+          workspace, on the web, where an admin adds this same address. It has the same access as Claude.
         </p>
       )}
       <p style={code}>{url}</p>

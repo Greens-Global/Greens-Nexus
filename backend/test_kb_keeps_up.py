@@ -89,6 +89,26 @@ class KeepsUpCase(unittest.TestCase):
         self.assertEqual(card["teaches"], ["Workday", "Time Clock"])
         self.assertTrue(card["reviewed_at"])
 
+    def test_a_lesson_names_its_documentation_pages_and_a_page_finds_its_lessons(self):
+        """Neil, 12/24/2026: the courses "should be connected to the content in documentation"."""
+        self._as(MGR)
+        cid = self.client.post("/kb/courses", json={"title": "Linked to Documentation", "description": "d"}).json()["course"]["id"]
+        def para(t):
+            return {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]}
+        lessons = [{"type": "text", "title": "Your Time Sheet", "docs": ["workday", "Not A Page Id!", "shifts"], "blocks": para("Hours and minutes.")},
+                   {"type": "text", "title": "Tickets", "docs": ["support"], "blocks": para("Raise a ticket.")},
+                   {"type": "text", "title": "No Pages", "blocks": para("Nothing to link.")}]
+        self.assertEqual(self.client.patch(f"/kb/courses/{cid}", json={"lessons": lessons, "quiz": QUIZ}).status_code, 200)
+        self.assertEqual(self.client.post(f"/kb/courses/{cid}/publish", json={"change_note": "first"}).status_code, 200)
+        self._as(LRN)
+        card = self.client.get(f"/kb/courses/{cid}").json()
+        self.assertEqual([L["docs"] for L in card["lessons"]], [["workday", "shifts"], ["support"], []])   # only real page ids are kept
+        r = self.client.get("/kb/learn", params={"doc": "workday"}).json()
+        mine = next(c for c in r["courses"] if c["id"] == cid)
+        self.assertEqual([L["title"] for L in mine["lessons"]], ["Your Time Sheet"])
+        self.assertEqual([c["id"] for c in self.client.get("/kb/learn", params={"doc": "support"}).json()["courses"] if c["id"] == cid], [cid])
+        self.assertEqual(self.client.get("/kb/learn", params={"doc": "no-lesson-teaches-this"}).json()["courses"], [])
+
     def test_learn_puts_the_course_whose_lessons_teach_the_screen_first(self):
         broad = self._course(title="Leading Everything", teaches="Dashboard, Asset Management, Construction, Tickets", lesson_teaches=())
         focused = self._course(title="Asset Basics", teaches="Asset Management", lesson_teaches=("Asset Management",))

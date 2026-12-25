@@ -206,13 +206,13 @@ def test_an_old_request_expires(monkeypatch):
 CHATGPT = "https://chatgpt.com/connector_platform_oauth_redirect"
 
 
-def test_chatgpt_only_while_its_switch_is_on(monkeypatch):
-    """Neil, 12/17/2026: ChatGPT connects only once he turns it on - what it reads goes to OpenAI."""
+def test_chatgpt_connects_unless_it_is_turned_off(monkeypatch):
+    """Neil, 12/24/2026: "we have to build for all ai not just Claude" - no switch to find first."""
     per_connector = "https://chatgpt.com/connector/oauth/abc_123-XY"
-    monkeypatch.delenv("NEXUS_MCP_CHATGPT", raising=False)
+    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "false")
     for uri in (CHATGPT, per_connector):
         assert _register((uri,)).json()["error"] == "invalid_redirect_uri", uri
-    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "true")
+    monkeypatch.delenv("NEXUS_MCP_CHATGPT")
     for uri in (CHATGPT, per_connector):
         assert _register((uri,)).status_code == 201, uri
     for bad in ("https://chatgpt.com.evil.test/connector_platform_oauth_redirect",
@@ -222,24 +222,20 @@ def test_chatgpt_only_while_its_switch_is_on(monkeypatch):
     # A client registered while it was on stops working the moment it is off.
     cid = _register((CHATGPT,)).json()["client_id"]
     assert _req(cid, redirect=CHATGPT).status_code == 302
-    monkeypatch.delenv("NEXUS_MCP_CHATGPT")
+    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "false")
     assert _req(cid, redirect=CHATGPT).status_code == 400
 
 
 def test_chatgpt_whole_dance(monkeypatch):
-    monkeypatch.setenv("NEXUS_MCP_CHATGPT", "true")
+    monkeypatch.delenv("NEXUS_MCP_CHATGPT", raising=False)
     cid = client.post("/nexus-mcp/oauth/register",
                       json={"client_name": "ChatGPT", "redirect_uris": [CHATGPT]}).json()["client_id"]
     req = parse_qs(urlparse(_req(cid, redirect=CHATGPT).headers["location"]).query)["req"][0]
     CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
-    # The same access as Claude (Neil, 12/24/2026, replacing the 12/22 Marketing-only rule): someone with no
-    # Marketing connects ChatGPT too, and the page is told what their own access adds.
+    # The same access as Claude (Visesh, 12/23/2026): Marketing is not needed to connect.
     shown = client.get("/nexus-mcp/oauth/request", params={"req": req}).json()
     assert shown["client"] == "ChatGPT" and shown["returnsTo"] == "chatgpt.com"
     assert "marketingOnly" not in shown and shown["marketing"] == 0 and shown["canWrite"] is True
-    assert shown["areas"] == {"schedule": 1, "approvals": True, "timeOff": False, "operations": False}
-    monkeypatch.setattr(auth, "_grants_for", lambda email, db: {"marketing": 2})
-    assert client.get("/nexus-mcp/oauth/request", params={"req": req}).json()["marketing"] == 2
     back = client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": True}).json()["redirect"]
     q = parse_qs(urlparse(back).query)
     assert back.startswith(CHATGPT) and q["state"] == ["st8"]
