@@ -2,6 +2,8 @@
 title: "Getting the Work Done: From Ticket to Invoice"
 summary: The one path a repair takes at Greens - ticket, scope, quotes, approval, work, inspection, closed ticket and the invoice matched three ways - and the emergency path that skips the quotes but never the record.
 teaches: Tickets
+part: Vendors and Work
+docs: tickets
 ---
 
 Temecula's gate grinds on every cycle. The approved gate vendor can come Thursday and quotes $640 plus parts. Before that vendor touches the gate, and before Accounting pays a cent, the job needs a file that answers four questions: what was wrong, what was agreed, who approved it, and was it done. That file is the ticket.
@@ -94,6 +96,14 @@ The Temecula ticket gets a scope, the $640 quote and the written approval. On Th
 - **A job split to stay under a limit.**
 - **Resolved before inspected.** The photo comes first.
 - **An invoice with no ticket number**, or one paid by the site.
+
+## Try It Now
+
+Open one closed maintenance ticket.
+
+- [ ] Trace the path: scope, quotes, approval, work, inspection, invoice.
+- [ ] Find where the approval was written.
+- [ ] Find one ticket that is waiting on a vendor and check that it names the vendor and the date.
 
 ## Key Points
 

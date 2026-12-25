@@ -2,6 +2,8 @@
 title: How Cubby Money Reaches the Books
 summary: Where a tenant's payment goes after Cubby takes it - the payout batches to the bank, the Cubby reports in Operations that show them, the aged receivables, and the Import Hub file Accounting can build - and what belongs to the accounting team.
 teaches: Operations, Accounting
+part: Records, Cubby Money and the Close
+docs: accounting, operations
 ---
 
 A Fairfield manager reconciles her week: Cubby says $18,240 in card payments came in, but the bank shows three deposits that add to something else and arrived on different days. Nothing is missing. Card money travels in batches. Knowing how lets you answer the question yourself before it reaches Accounting.
@@ -58,6 +60,14 @@ Back to Fairfield. The manager opens Merchant Services Disbursements for the wee
 - **Asking Intacct for a tenant's balance.** The tenant's ledger is Cubby's.
 - **Forgetting refunds and failed payments** when comparing takings to the bank.
 - **Keying a deposit anywhere in Nexus.** Accounting records it in Intacct.
+
+## Try It Now
+
+Follow one day's money.
+
+- [ ] Open Merchant Services Disbursements in Operations reports.
+- [ ] Tie one batch to its bank deposit.
+- [ ] Ask Accounting who posts an Import Hub file.
 
 ## Key Points
 

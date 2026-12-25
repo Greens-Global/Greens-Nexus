@@ -1,6 +1,7 @@
 ---
 title: Debits and Credits
 summary: The two-sided entry that makes the books check themselves, which side increases which kind of account, how to read a journal entry, and five storage transactions worked line by line.
+part: The Books
 ---
 
 ## Reading an Entry
@@ -85,6 +86,14 @@ A Fairfield tenant pays $185 for this month and $185 for next month on the same 
 - **Expensing when paying.** The expense belongs to when the work was done; paying only clears the payable.
 - **Calling next month's rent this month's revenue.**
 - **Expensing a long-lived purchase.**
+
+## Try It Now
+
+Write two entries on paper.
+
+- [ ] An invoice that arrived and is not paid yet.
+- [ ] Rent a tenant paid ahead.
+- [ ] Check that your debits equal your credits in both.
 
 ## Key Points
 

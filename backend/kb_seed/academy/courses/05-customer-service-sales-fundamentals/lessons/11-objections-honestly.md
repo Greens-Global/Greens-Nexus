@@ -1,6 +1,7 @@
 ---
 title: Objections, Honestly
 summary: How to hear an objection, find what is underneath and answer it honestly, with the objections Greens hears most and worked conversations for a cheaper competitor, "I'll think about it," the admin fee and a late fee.
+part: From Lead to Move-In
 ---
 
 A boat owner calls Temecula: "The lot across town is $20 a month cheaper." He has not said no. He has said "help me see why yours is worth it." An objection means the customer is still talking to you; the one who has really decided says "thanks, I'll let you know" and hangs up. Honesty is the whole method. A trick that works today becomes a one-star review next month.
@@ -78,6 +79,14 @@ If a waive is within your limit on Greens Waivers, Credits and Refunds, waive it
 ## At Greens
 
 **Temecula.** The boat owner's cheaper lot is open parking; Temecula's space is covered. He reserves the covered space.
+
+## Try It Now
+
+Write these down.
+
+- [ ] List the three objections you hear most.
+- [ ] For each one, write what is underneath it.
+- [ ] Practice answering "I'll think about it" with a free hold, a quote and a set time.
 
 ## Key Points
 

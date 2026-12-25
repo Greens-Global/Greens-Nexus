@@ -2,6 +2,8 @@
 title: "Communicating: Announcements, Teams, Notes and Boards"
 summary: How a leader reaches a team in Nexus - announcements with acknowledgment and site targeting, why conversations happen on Teams and never in an in-app chat, Notes and Boards for meetings and plans, the Directory, and the one channel for anything about pay or a person's record.
 teaches: Announcements, Notes, Boards, Team
+part: The Desk, People and Training
+docs: notes
 ---
 
 The gate hours change on 12/01 at every California site. By Wednesday, 31 of 44 people have acknowledged the announcement. Dana does not need to post it again; she needs the list of the 13 who have not, and two of them are hers.
@@ -54,6 +56,14 @@ Dana opens the not-yet list for the gate hours post, messages her two on Teams (
 - **Not following up the not-yet list** by name.
 - **Looking for a chat in Nexus.** It is on Teams by design.
 - **A decision made on Teams** and never recorded in Nexus.
+
+## Try It Now
+
+Use this week's work.
+
+- [ ] Read the last announcement your team received and check who acknowledged it.
+- [ ] Start one conversation on Teams from the button beside a person.
+- [ ] Put your next team meeting in Notes and share it.
 
 ## Key Points
 

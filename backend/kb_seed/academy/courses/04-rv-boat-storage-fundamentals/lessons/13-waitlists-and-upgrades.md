@@ -1,6 +1,7 @@
 ---
 title: Waitlists and Upgrades
 summary: Keep a useful waitlist, rent open space now and upgrade later, send a caller to the right Greens site, and keep an unhappy vehicle tenant.
+part: Sell It Well
 ---
 
 A caller wants a covered 12x50 at Temecula for a 44 ft fifth wheel, and every long covered space is leased. "Call back in six months" loses her today. An open space that fits, a full waitlist entry and a clear upgrade path keep her on a Greens lot tonight.
@@ -88,6 +89,14 @@ Offer only what you are allowed to. Credits follow Greens Waivers, Credits and R
 
 > [!WARNING]
 > Never admit fault for damage or promise to pay for it while trying to keep a tenant. Document it and pass it on.
+
+## Try It Now
+
+Open your site's waitlist.
+
+- [ ] Check that every entry has a length, a height, a product and a site.
+- [ ] Pick one entry and find the open space that would fit it today.
+- [ ] Ask your manager how often the waitlist is called.
 
 ## Key Points
 

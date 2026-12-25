@@ -2,6 +2,8 @@
 title: Warranty Claims
 summary: Where warranties live in Nexus (a property's Records > Warranties, equipment on its Item record), reading a warranty's status, and making the claim before anyone pays to fix a covered failure.
 teaches: Asset Management, Item Management
+part: Vendors and Work
+docs: asset-management, item-management
 ---
 
 The gate operator Murrieta replaced last spring stops mid-cycle. The gate vendor can come today and fix it for $1,100. Before you approve that, one question decides who pays: is the operator still under warranty? If it is, the first call is a claim, not a repair.
@@ -77,6 +79,14 @@ The Murrieta manager opens Records > Warranties: the main gate operator is Activ
 - **An Incomplete warranty** left with no expiration, so it never warns.
 - **A warranty kept in an email or a desk drawer** instead of on the record.
 - **A second warranty list** for equipment that already has an Item record.
+
+## Try It Now
+
+Open your property's warranties.
+
+- [ ] Read the status of each one.
+- [ ] Find one that is expiring or incomplete.
+- [ ] On the next repair request, check for a warranty before anything is approved.
 
 ## Key Points
 

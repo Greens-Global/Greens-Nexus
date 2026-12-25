@@ -2,6 +2,8 @@
 title: Walking the Lot
 summary: Walk the vehicle lot on a set route, send each finding to the right place, and handle a damage incident in the right order.
 teaches: Tickets, Forms
+part: Rules of the Lot
+docs: forms, support
 ---
 
 On your walk at Fairfield, row C looks normal until you stop: a cover is gone, a stain is spreading under a fifth wheel, and the trailer in C14 is not the one Cubby says is there. Found today, each is a phone call. Found next month, each is a claim. The walk is how you find them today.
@@ -149,6 +151,14 @@ Walk after any weather event, before tenants call you.
 | **Freezing nights** | RVs not winterized; tell those tenants |
 
 Then photograph every problem and call the affected tenants. Say what you saw, not who is responsible: telling a tenant who is at fault after a storm is the same mistake as after a collision. Report site damage in Nexus, and tell your manager about anything big.
+
+## Try It Now
+
+Walk the lot this week.
+
+- [ ] Take the same route twice: every row, every space.
+- [ ] Match each vehicle to Cubby as you go.
+- [ ] Give every exception a dated photo and a note.
 
 ## Key Points
 

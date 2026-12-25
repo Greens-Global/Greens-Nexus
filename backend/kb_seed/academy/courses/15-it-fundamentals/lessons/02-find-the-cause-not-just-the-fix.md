@@ -3,6 +3,7 @@ title: Find the Cause, Not Just the Fix
 summary: Use one calm method for any problem: reproduce it, narrow it, change one thing, and write it down.
 teaches: Tickets
 docs: tickets
+part: Help People
 ---
 
 Restarting fixes many things and explains none of them. If you do not find the cause, you will meet the same problem next week. This lesson is a method that works for a printer, a login or a whole site.

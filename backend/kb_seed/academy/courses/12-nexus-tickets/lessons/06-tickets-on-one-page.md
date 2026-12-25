@@ -3,6 +3,7 @@ title: Tickets on One Page
 summary: Everything from this course in one place, for the day something breaks.
 teaches: Help Center, Tickets
 docs: support, tickets
+part: When You Work the Desk
 ---
 
 Keep this page for the day something stops working. The first half is for everyone, the second for the desk.

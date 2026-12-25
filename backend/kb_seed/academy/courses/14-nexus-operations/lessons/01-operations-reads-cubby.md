@@ -3,6 +3,7 @@ title: Operations Reads Cubby
 summary: Know what Nexus shows, what only Cubby can change, and which of the two to open.
 teaches: Operations
 docs: operations
+part: Read the Site
 ---
 
 You work in two systems every day. **Cubby** runs the store: leases, payments, gate codes. **Operations** in Nexus shows how the store is doing and what needs you next. Using the wrong one wastes time, so this lesson is which is which.

@@ -1,6 +1,7 @@
 ---
 title: Locks Up Close: Hasp, Latch and Cylinder
 summary: Put an overlock in the right hole, explain how a cylinder lock works, protect the control key and handle a lost key without cutting anything.
+part: Know the Product
 ---
 
 A tenant at a cylinder-lock building has lost her only key and asks you to "just cut it." On that kind of door there is nothing to cut, and there is a better answer. This lesson shows how a storage door actually locks, so you can put an overlock in the right hole and handle a lost key the right way.
@@ -60,6 +61,14 @@ The control key is the most sensitive key on the site, because it opens every cy
 A lost tenant key is a core change, not a lock cut. The tenant proves who they are on the account, the manager pulls the core and issues a new one, and a fee may apply. Greens Fees and Charges lists it.
 
 For the tenant who asked you to "just cut it," you confirm her identity against the lease and bring in your manager, who changes the core and issues new keys. Nothing is cut and nothing is drilled.
+
+## Try It Now
+
+Do these on a vacant unit.
+
+- [ ] Point to the tenant's hole and the facility's hole in the latch.
+- [ ] Slide the bolt home and check that the latch plate is tight.
+- [ ] Ask your manager how the control key is signed out at your site.
 
 ## Key Points
 

@@ -3,6 +3,7 @@ title: Computers, Phones and Printers
 summary: Set up, protect, track and retire the devices people work on, without losing anyone's data.
 teaches: Item Management
 docs: item-management
+part: Devices and Security
 ---
 
 A device is only useful when it is ready, safe and in the right hands. This lesson follows one from the box to the day it is retired, and covers the calls you will get in between.

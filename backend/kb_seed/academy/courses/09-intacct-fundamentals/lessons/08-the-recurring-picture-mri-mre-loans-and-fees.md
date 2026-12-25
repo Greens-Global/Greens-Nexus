@@ -2,6 +2,8 @@
 title: "The Recurring Picture: Income Roll, Expense Roll, Loans and Fees"
 summary: The Nexus records that keep what is expected beside what the ledger says happened - the Income Roll, the Expense Roll, Loans with the Stress Test and Loan Planning, and Management Fees - and which of them a manager uses.
 teaches: Accounting
+part: Records, Cubby Money and the Close
+docs: accounting
 ---
 
 Fairfield's pest control line in the Expense Roll shows Missed for two months running. Nobody sent an alarm, and the ledger did not complain: no bill, no line. The empty month beside the expected one is the alarm. This lesson is the records that keep "what should happen" beside "what did".
@@ -70,6 +72,14 @@ Back to Fairfield's pest control. The manager calls the vendor: their billing co
 - **Putting a loan payment in the Expense Roll.** That is Loans.
 - **Overwriting a lease** instead of ending it and adding the new tenant.
 - **Ignoring Missed** because "the ledger looks fine." A missing bill looks fine.
+
+## Try It Now
+
+Open the Expense Roll.
+
+- [ ] Read one month's marks.
+- [ ] Find one line marked Short, Over or Missed.
+- [ ] Open one loan and find its last payment.
 
 ## Key Points
 

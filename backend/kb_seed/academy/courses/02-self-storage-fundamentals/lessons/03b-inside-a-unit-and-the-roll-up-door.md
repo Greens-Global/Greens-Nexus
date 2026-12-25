@@ -1,6 +1,7 @@
 ---
 title: Inside a Unit and the Roll-Up Door
 summary: Explain what a unit is made of, name the parts of a roll-up door, and handle a door that fails without making it worse.
+part: Know the Product
 ---
 
 A tenant on the second floor of the Escondido climate building says her unit "has no ceiling, so anyone could climb in." At Murrieta, a tenant has lifted his door by one corner and it is stuck a foot up. Both are normal storage-site moments. When you know what a unit is made of and how its door works, you can reassure the first tenant and not make the second problem worse.
@@ -77,6 +78,14 @@ Before the Hands-On Check, walk your own site with this list. Where your site ha
 Ask your manager for your site's gate type, exit method and building list.
 
 The walk is also how problems get found. At Temecula, after the first rain, you find stains at the base of three doors in the lowest row. The downspout above them is disconnected. You photograph each door, report it, and your manager calls the three tenants.
+
+## Try It Now
+
+Open one vacant unit.
+
+- [ ] Name the door's parts: hood, guides, curtain, bottom bar and latch.
+- [ ] Lift the door from the handle, in the middle.
+- [ ] Note any door that binds and report it. Do not force it.
 
 ## Key Points
 

@@ -3,6 +3,7 @@ title: The Boxes in the Closet
 summary: Recognize the modem, router, switch and patch panel, and keep a closet the next person can understand.
 teaches: IT
 docs: it
+part: How It Connects
 ---
 
 Open a network closet for the first time and it is a wall of cables. Learn five boxes and it becomes a map. This lesson is what each one does and how to leave the closet better than you found it.

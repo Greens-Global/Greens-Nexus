@@ -1,6 +1,7 @@
 ---
 title: On One Page
 summary: The leader's habits from this course as one checklist to keep beside you for your first months leading a team in Nexus.
+part: Money, Access and Your Record
 ---
 
 Keep this page open for your first months leading a team. Every line is taught in full earlier in this course.

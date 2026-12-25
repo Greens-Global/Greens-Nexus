@@ -3,6 +3,7 @@ title: People Starting, Moving and Leaving
 summary: Do IT's part of every onboarding and offboarding on time, from the checklist, with nothing left open.
 teaches: People, Checklists
 docs: people
+part: People and Access
 ---
 
 HR hires people. IT makes it possible for them to work. In Nexus the two meet on a checklist, with an owner and a due date on every step. This lesson is IT's part.

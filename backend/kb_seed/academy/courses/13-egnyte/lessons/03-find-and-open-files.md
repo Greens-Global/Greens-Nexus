@@ -3,6 +3,7 @@ title: Find and Open Files
 summary: Open a file from Egnyte or from Nexus, search the right place, and edit without making a second copy.
 teaches: Files
 docs: files
+part: Name It and Find It
 ---
 
 You can reach the same files two ways: in Egnyte itself, or in Nexus under **Files**, if your role has it. Both show the one true copy. This lesson is how to get to a file fast and work on it without creating a double.

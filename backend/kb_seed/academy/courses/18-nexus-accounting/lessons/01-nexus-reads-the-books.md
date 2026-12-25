@@ -3,6 +3,7 @@ title: Nexus Reads the Books
 summary: Know what lives in Intacct, what Nexus shows on top of it, and the few times Nexus writes back.
 teaches: Accounting
 docs: accounting
+part: Read and Ask
 ---
 
 Sage Intacct is the company's ledger. Nexus sits on top of it, so you can read, question and explain the numbers without opening Intacct for each one. Mixing up the two causes most early mistakes, so this lesson comes first.

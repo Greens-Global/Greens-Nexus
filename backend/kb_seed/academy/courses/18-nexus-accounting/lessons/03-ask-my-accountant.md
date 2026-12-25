@@ -3,6 +3,7 @@ title: Ask My Accountant
 summary: Ask about a line where it stands, answer clearly, and move it to the right account without losing the trail.
 teaches: Accounting
 docs: accounting
+part: Read and Ask
 ---
 
 Every month some lines have no obvious home: a card charge with no receipt, a payment with a strange memo. They wait in one place until someone who knows says what they were. In Nexus that place is **Ask My Accountant**, or AMA. This lesson is for both sides of the question.

@@ -2,6 +2,7 @@
 title: "On One Page: Intacct Fundamentals at Greens"
 summary: The whole course as a job aid - where to look, what to click, and who does what - to keep beside you when you open Accounting.
 teaches: Accounting
+part: Records, Cubby Money and the Close
 ---
 
 Keep this page open the next time a number on a report surprises you. Each line points to the lesson that teaches it.

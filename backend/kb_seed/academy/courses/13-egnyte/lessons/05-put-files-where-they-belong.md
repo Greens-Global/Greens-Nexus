@@ -3,6 +3,7 @@ title: Put Files Where They Belong
 summary: File statements, invoices, leases and plans in the right folder the first time, and ask when you are not sure.
 teaches: Files
 docs: files
+part: Share It and File It
 ---
 
 A file with a perfect name in the wrong folder is still lost. Filing well is mostly one question: who or what is this about? This lesson is how to answer it for the documents you will see most.

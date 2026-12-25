@@ -2,6 +2,8 @@
 title: The Close and the Three Statements
 summary: What happens between the last day of a month and the finished statements, the close in order, how to read the balance sheet, the income statement and the cash flow statement, how they tie together, and four ratios a storage manager should know.
 teaches: Accounting
+part: The Close and Your Part
+docs: accounting
 ---
 
 ## NOI Fell, Occupancy Held
@@ -87,6 +89,14 @@ Murrieta's manager has read the statements: revenue flat, repairs up after three
 - **Judging how a site is run on net income** instead of NOI.
 - **Treating depreciation as cash.**
 - **Not knowing the four ratios** for your own site.
+
+## Try It Now
+
+Follow one close.
+
+- [ ] List the steps of the close in order.
+- [ ] Ask Accounting what your site must send before the cut off.
+- [ ] Open one statement after the lock and find NOI.
 
 ## Key Points
 

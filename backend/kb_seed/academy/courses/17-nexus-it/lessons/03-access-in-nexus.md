@@ -3,6 +3,7 @@ title: Access in Nexus
 summary: Work out why someone cannot see a screen, and give access through a role or a group and not by exception.
 teaches: Settings
 docs: settings
+part: People and Access
 ---
 
 "I cannot see it" is one of the most common tickets. Most of the time nothing is broken: the person's role does not include it. This lesson is how access in Nexus works, so you can answer in a minute.
