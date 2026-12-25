@@ -14,6 +14,7 @@ from routers.documents import published_snapshot
 
 LETTER = {"pages": [{"id": "p", "json": {"type": "doc", "content": [
     {"type": "paragraph", "content": [{"type": "text", "text": "your acceptance of the Company's standard employment terms and policies."}]},
+    {"type": "paragraph", "content": [{"type": "text", "marks": [{"type": "bold"}], "text": "Salary:"}, {"type": "mergeField", "attrs": {"token": "salary"}}]},
     {"type": "paragraph", "content": [{"type": "text", "marks": [{"type": "bold"}], "text": "Employee Signature:"}]},
     {"type": "signatureBlock", "attrs": {"role": "employee", "label": ""}}]}}]}
 
@@ -43,6 +44,8 @@ class WordingTests(unittest.TestCase):
         self.assertEqual(w.apply_once(self.db), {"changed": ["con"], "left": ["edited"]})
         self.assertIn("Contractor Signature:", self.printed("con"))
         self.assertIn("standard engagement terms and policies", self.printed("con"))
+        self.assertIn('"Fee:"', self.printed("con"))
+        self.assertIn('"token": "salary"', self.printed("con"))                   # the same figure, by its right name
         self.assertNotIn("Employee Signature", self.printed("con"))
         self.assertNotIn("employment", self.printed("con"))
         self.assertIn('"role": "employee"', self.printed("con"))                  # who signs is unchanged

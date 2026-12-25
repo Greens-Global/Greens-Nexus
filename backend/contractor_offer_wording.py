@@ -4,7 +4,7 @@
 The live letter is a Documents template HR wrote, so its words are fixed there:
 at startup, once, in the templates a contractor's offer uses. The change is a new
 version, published, with the old one kept in the template's history. Only these
-two phrases; a letter with edits nobody has published is left for HR, never
+phrases (and "Salary", which is a contractor's Fee); a letter with edits nobody has published is left for HR, never
 published by this. HR edits it freely afterwards.
 """
 import copy
@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from models import DocTemplate, HrPacketSetting, NexusSetting
 
 MARK = "hr.contractor_offer_wording_2026_12_24"
-WORDS = (("Employee Signature", "Contractor Signature"), ("standard employment terms", "standard engagement terms"))
+WORDS = (("Employee Signature", "Contractor Signature"), ("standard employment terms", "standard engagement terms"),
+         ("Salary:", "Fee:"))
 
 
 def reworded(node):
