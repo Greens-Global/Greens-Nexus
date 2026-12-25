@@ -811,7 +811,7 @@ def full_merge(db: Session, snap: Snap, *, employee_id: str = "", candidate_id: 
 
 
 def unresolved(snap: Snap, merge: dict) -> list:
-    return sorted(t for t in snap.tokens - snap.optional
+    return sorted(t for t in snap.tokens - getattr(snap, "optional", set())
                   if t != "today" and not t.startswith("template.") and t not in merge)
 
 
