@@ -71,11 +71,11 @@ TOOLS = [
           _obj({"id": _ID}, ("id",))),
     _tool("find_people", "Find People",
           "Look up people on the Nexus People list by name, email, job title or department: their name, work email, job "
-          "title, department and company. Use it to find who to assign or add as a collaborator on a task.",
+          "title, department and company. Use it to find who to assign or add as a collaborator on a task or a ticket.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
     _tool("search_tickets", "Search Tickets", "Tickets whose subject or code matches, that the caller may see.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
-    _tool("get_ticket", "Get Ticket", "One ticket: its details and latest public replies. Takes the id from my_work or search_tickets.",
+    _tool("get_ticket", "Get Ticket", "One ticket: its details, its assignee and collaborators, and its latest public replies. Takes the id from my_work or search_tickets.",
           _obj({"id": _ID}, ("id",))),
     _tool("search_kb", "Search Knowledge Base", "Published Knowledge Base pages (policies, SOPs, guides) the caller may read.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
@@ -301,7 +301,9 @@ def _get_ticket(args, user, db):
     # Public replies only, whoever asks: internal notes stay in Nexus.
     rows = [c for c in db.query(models.TaskComment).filter(models.TaskComment.task_id == t.id)
             .order_by(models.TaskComment.created_at).all() if not getattr(c, "internal", False)]
+    collaborators = [e.strip().lower() for e in (t.watcher_emails or []) if e and e.strip()]
     return {"id": t.id, "code": t.code or "", "subject": t.subject, "description": _plain(t.description or ""),
+            "collaborators": collaborators, "names": names_of(db, [t.requester_email, t.assignee_email, *collaborators]),
             "type": t.type or "", "status": t.status or "", "priority": t.priority or "",
             "requester": t.requester_email or "", "assignee": t.assignee_email or "",
             "dueOn": (t.sla_due_at or t.sla_due_on or "")[:10],
