@@ -38,15 +38,27 @@ describe('Connect an AI Assistant', () => {
     expect(screen.getByText(/from claude\.ai/)).toBeTruthy();
   });
 
-  it('explains ChatGPT only where it is on and the person has Marketing', async () => {
-    api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: true, marketing: 1 });
-    const { unmount } = render(<NexusMcpTokens />);
-    expect(await screen.findByText('ChatGPT:')).toBeTruthy();
-    unmount();
+  it('explains ChatGPT only where it is on, as reaching what Claude does', async () => {
     api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: true, marketing: 0 });
+    const { unmount, container: on } = render(<NexusMcpTokens />);
+    expect(await screen.findByText('ChatGPT:')).toBeTruthy();
+    expect(on.textContent).toMatch(/It reaches what Claude reaches/);
+    expect(on.textContent).not.toMatch(/Google reviews|nothing else in Nexus/);
+    unmount();
+    api.nexusMcpTokens.mockResolvedValue({ enabled: true, apiBase: 'https://api.test', tokens: [], chatgpt: false, marketing: 2 });
     const { container } = render(<NexusMcpTokens />);
     await screen.findByText('Copy Address');
-    expect(container.textContent).not.toMatch(/ChatGPT|Google reviews/);
+    expect(container.textContent).not.toMatch(/ChatGPT/);
+  });
+
+  it('says what the person\u2019s own access adds, and what a change can and cannot take back', async () => {
+    api.nexusMcpTokens.mockResolvedValue({ enabled: true, canWrite: true, apiBase: 'https://api.test', tokens: [], marketing: 0,
+      areas: { schedule: 3, approvals: true, timeOff: true, operations: false } });
+    const { container } = render(<NexusMcpTokens />);
+    await screen.findByText('Copy Address');
+    expect(container.textContent).toMatch(/read your tasks, tickets, the Knowledge Base, your schedule, the Shift Planner for your teams and what waits on you in Approvals - only what you can already open/);
+    expect(container.textContent).toMatch(/the team sees nothing until you share them/);
+    expect(container.textContent).toMatch(/tickets, ticket replies, a shared schedule and a time off decision cannot be taken back/);
   });
 
   it('offers Can Make Changes only where writing is on, and sends it', async () => {

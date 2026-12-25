@@ -1,8 +1,8 @@
 """Google reviews from a person's own Claude or ChatGPT (nexus_mcp_marketing.py;
 Neil, 12/22/2026: "only same access that they would have in nexus"). Real Access
 Groups and location groups, a fake Google: who sees and who may answer, the
-preview and its code, what stops a reply, undo, and ChatGPT's Marketing-only
-connection."""
+preview and its code, what stops a reply, undo, and ChatGPT reaching what
+Claude does (Neil, 12/24/2026)."""
 import json
 import os
 import tempfile
@@ -311,23 +311,22 @@ def test_the_daily_limit_counts_every_reply(monkeypatch):
     assert err and "limit" in why
 
 
-# ── ChatGPT: Marketing and nothing else ──────────────────────────────────────
-def test_chatgpt_reaches_marketing_only():
+# ── ChatGPT: the same access as Claude (Neil, 12/24/2026) ────────────────────
+def test_chatgpt_reaches_what_claude_reaches():
+    """It replaced the 12/22/2026 Marketing-only rule: an app is its person's own Nexus access, whichever app."""
     hdr = _connect(NEIL, CHATGPT)
-    assert _names(hdr) == {"whoami", "undo_last"} | M.READS | M.WRITES
-    for name in ("my_work", "search_tasks", "get_ticket", "search_kb", "underwriting_deals", "create_my_task", "post_to_teams"):
-        assert "nothing else" in _rpc(hdr, "tools/call", {"name": name, "arguments": {}}).json()["error"]["message"], name
-    said = _rpc(hdr, "initialize").json()["result"]["instructions"]
-    assert "Underwriting" not in said and "Marketing" in said
+    assert _names(hdr) == _names(_connect(NEIL)) and {"my_work", "search_kb", "create_my_task"} <= _names(hdr)
+    assert _rpc(hdr, "initialize").json()["result"]["instructions"] == _rpc(_connect(NEIL), "initialize").json()["result"]["instructions"]
+    assert not _tool(hdr, "search_kb", query="gate")[0]
     _go(hdr, "reply_to_review", id="r1", text="Thank you!")
-    assert _row("r1").replied_via == "ChatGPT"
-    assert _names(_connect(SEJ, CHATGPT)) == {"whoami", "undo_last"}
+    assert _row("r1").replied_via == "ChatGPT"                        # Nexus still says which app
+    # Someone with no Marketing has the rest in ChatGPT, and still none of Marketing.
+    assert _names(_connect(SEJ, CHATGPT)) == _names(_connect(SEJ)) and not _names(_connect(SEJ, CHATGPT)) & (M.READS | M.WRITES)
 
 
-def test_chatgpt_cannot_undo_what_was_done_through_claude():
+def test_a_change_is_the_persons_whichever_app_made_it():
     assert not _tool(_connect(NEIL), "create_note", title="Mine")[0]
-    assert _tool(_connect(NEIL, CHATGPT), "undo_last")[1]["done"] is False
-    assert _tool(_connect(NEIL), "undo_last")[1]["done"] is True
+    assert _tool(_connect(NEIL, CHATGPT), "undo_last")[1]["done"] is True
 
 
 def test_turning_chatgpt_off_ends_its_connections(monkeypatch):

@@ -150,7 +150,10 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "whoami", "my_work", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
         "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
         "underwriting_reading_format", "underwriting_file_reading",
-        "list_reviews", "get_review", "marketing_numbers"}
+        "list_reviews", "get_review", "marketing_numbers",
+        # The schedule, approvals and Operations (Neil, 12/24/2026), each inside nexus_mcp_areas' harness.
+        "my_schedule", "schedule_live", "schedule_teams", "team_schedule", "schedule_unshared", "schedule_confirmations",
+        "approvals_waiting", "facility_numbers"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)

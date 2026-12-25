@@ -108,8 +108,15 @@ def test_tools_say_they_write_and_the_list_is_the_list():
                               "reply_to_ticket",
                               "import_tasks", "undo_last", "teams_places", "add_picture",
                               "mark_up_picture", "post_to_teams",
-                              "reply_to_review", "reply_to_reviews"}
-    assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED)
+                              "reply_to_review", "reply_to_reviews",
+                              # The Shift Planner and time off (Neil, 12/24/2026): drafts at once, the rest confirmed.
+                              "schedule_add_shifts", "schedule_change_shift", "schedule_remove_shifts",
+                              "schedule_copy_week", "schedule_discard_changes", "schedule_share", "schedule_day_note",
+                              "schedule_nudge", "decide_time_off"}
+    assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED) | set(W.S.DRAFTS)
+    # What reaches people is never a draft tool: sharing, a note, a reminder and a decision all take the code.
+    assert {"schedule_share", "schedule_day_note", "schedule_nudge", "decide_time_off", "schedule_discard_changes",
+            "schedule_copy_week"} <= set(W._CONFIRMED)
     assert not any(t["annotations"]["readOnlyHint"] for t in W.TOOLS)
     assert all("confirm" in W.BY_NAME[n]["inputSchema"]["properties"] for n in W._CONFIRMED)
     assert all("level" not in t for t in W.public_tools())
