@@ -3107,6 +3107,34 @@ keep the diff minimal.
   one Key Points, a picture in every lesson, never the same facts as a
   figure and a table.
 
+  A COURSE READS LIKE DOCUMENTATION (Neil, 12/24/2026: the courses "look
+  cheap and unprofessional compared to the documentation module"): the
+  course home and the lesson are built from Documentation's OWN page parts
+  (`.docs-article`, `.docs-crumb`, `.docs-h2`, `.docs-lede`, `.docs-facts`,
+  `.docs-gains`, `.docs-toc` in `style.css`) at Documentation's type scale
+  (15 body, 18 section, 32 title) and in the brand's color - `.kb .kb-course`
+  in `kb.css` only places them; never a second set of page parts, sizes or
+  an accent of its own. The lesson is Documentation's three columns: the
+  lesson list (one line a lesson, a check when done), the article (the path,
+  the title, the summary, a facts strip - not on a phone, whose strip already
+  says it), On This Page from the lesson's `headings`. Nothing in the course
+  is sticky (`.viewport` never scrolls itself). The rest of the Knowledge
+  Base keeps its green (Neil, 12/24/2026). A lesson may carry `part`
+  (front matter `part:`, or "part" on a page or checkpoint entry in
+  course.json; kept by `_norm_lessons`, sent by `_course_learner`): the
+  outline and the lesson list name a part once, over its first lesson, as
+  Documentation's index groups its pages. `Blocks` stamps a heading with
+  `data-h` (its words as a slug) so a lesson's closing lists are dressed by
+  name: Key Points as Documentation's What You Get panel, Common Mistakes as
+  its Good To Know rows, Try It Now as ticked rows. THE PICTURES
+  (`kb/components/Screen.jsx`) are drawn as Documentation's are
+  (`support/docShotKit.jsx`): the app's own menu in its groups (My Desk,
+  Work; a module from further down joins under Modules and is lit), the
+  header with Quick Actions, the bell and Help, the app's sizes (12 label,
+  13 body, 15 title), brand marks with a white ring beside what they name,
+  the key in ringed numbers, on Documentation's mist panel - never a second
+  look for a Nexus screen.
+
 - **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
   `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,
   process https://claude.ai/artifact/2YCFFMizm7HVTo7X4kTAW8).** HR > Incidents.

@@ -315,6 +315,9 @@ def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None) -> li
         teaches = [str(x).strip()[:60] for x in (L.get("teaches") or []) if str(x).strip()][:10] if isinstance(L.get("teaches"), list) else []
         if teaches:
             item["teaches"] = teaches
+        part = str(L.get("part") or "").strip()[:60]   # the part of the course this lesson sits in (12/24/2026)
+        if part:
+            item["part"] = part
         if t == "page":
             did = str(L.get("docId") or "")
             d = _page_for_lesson(db, did, user)
@@ -370,7 +373,7 @@ def _course_learner(db: Session, c: models.KbCourse, user: dict) -> dict:
     lessons = []
     for i, L in enumerate(kb_core.lessons_of(c)):
         blocks, meta = _lesson_blocks(db, L)
-        lessons.append({"_id": L["_id"], "type": L.get("type"), "title": L.get("title"), "summary": L.get("summary") or "", "index": i,
+        lessons.append({"_id": L["_id"], "type": L.get("type"), "title": L.get("title"), "summary": L.get("summary") or "", "part": L.get("part") or "", "index": i,
                         "done": L["_id"] in done, "blocks": blocks if L.get("type") != "checkpoint" else None, "page": meta,
                         "headings": kb_blocks.headings(blocks) if L.get("type") != "checkpoint" else [],
                         "reading_minutes": kb_blocks.reading_minutes(blocks) if L.get("type") != "checkpoint" else 3,

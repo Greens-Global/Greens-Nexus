@@ -21,6 +21,10 @@ unedited lessons. Edits made in Nexus are never overwritten.
 1. Put `courses/<NN>-<slug>/lessons/<NN>-<name>.md` in place. Front matter:
    `title:` (Title Case) and `summary:`. The body starts at `##` (never `#`).
 2. List it in that course's `course.json` `lessons` as `{"file": "<NN>-<name>.md"}`.
+   A course may run in PARTS (12/24/2026): `part: Start Here` in a lesson's front
+   matter (or `"part"` on a page or checkpoint entry in `course.json`) names the
+   part it sits in. The outline and the lesson list show the name once, over the
+   part's first lesson; give every lesson of a course a part, or none.
 3. Supported Markdown: `##`/`###`, bold, italic, bullets, `1.` lists, `- [ ]`
    checklists, tables, `---`, and callouts on their own lines:
    `> [!TIP|NOTE|WARNING|SAFETY]` then `> text` lines.

@@ -104,6 +104,11 @@ def load(root: Path = ROOT) -> Academy:
                     lessons.append({"type": "page", "page": L["page"], "title": L.get("title", ""), "summary": L.get("summary", "")})
                 else:
                     lessons.append({"type": "checkpoint", "title": L.get("checkpoint", ""), "questions": L.get("questions", [])})
+                # A course in parts (12/24/2026): a lesson's front matter `part:`, or "part" on its
+                # course.json entry (a page or a checkpoint has no front matter), names the part it opens or sits in.
+                part = str((meta.get("part") if "file" in L else "") or L.get("part") or "").strip()
+                if part:
+                    lessons[-1]["part"] = part
                 # a stable id by name, not position, so a learner's lessons_done keeps pointing at the
                 # same lesson when lessons are added or moved (and a question's `lesson` can link to it)
                 lessons[-1]["_id"] = _lesson_id(slug, lessons[-1])
