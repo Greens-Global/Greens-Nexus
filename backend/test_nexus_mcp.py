@@ -353,3 +353,145 @@ def test_a_package_file_is_read_in_parts_and_a_scan_as_a_picture(monkeypatch):
     assert out["content"][1]["mimeType"] == "image/jpeg" and out["content"][1]["data"]
     assert _tool(hdr, "underwriting_package_file", package_id="p1", file_id="nope") == (True, "File not found")
     assert _tool(hdr, "underwriting_package_file", package_id="gone", file_id="f1") == (True, "Package not found")
+
+
+# -- 12/25/2026: what two weeks of real use showed assistants getting stuck on --
+
+def _proj_world():
+    """Ana's private project with three tasks in it, one of them done, and a task of Bo's outside it."""
+    _add(m.TaskProject(id="p1", name="GS Fairfield", access_level="private", owner_email=ANA),
+         m.Task(id="t1", code="TASK-12", title="GSF Fairfield - Banner", project_id="p1", access_level="private",
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-01", due_on="2026-12-20"),
+         m.Task(id="t2", code="TASK-13", title="Fairfield fence repairs", project_id="p1", access_level="private",
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-02", due_on="2026-12-28"),
+         m.Task(id="t3", code="TASK-14", title="Fairfield gate keypad", project_id="p1", access_level="private",
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-03", completed=True,
+                completed_at="2026-12-01T10:00:00"),
+         m.Task(id="t4", code="TASK-15", title="Order a banner", assignee_email=BO, assignee_emails=[BO],
+                created_by=BO, created_at="2026-01-04"))
+
+
+def test_a_task_is_found_by_the_code_people_say():
+    _proj_world()
+    ana, bo = _hdr(), _hdr(BO)
+    for said in ("TASK-12", "task-12", "task 12", "#12", "12"):
+        assert _tool(ana, "get_task", id=said)[1]["id"] == "t1", said
+    assert _tool(bo, "get_task", id="TASK-12") == (True, "Task not found")        # a code opens nothing an id would not
+    assert _tool(ana, "get_task", id="TASK-999") == (True, "Task not found")
+    # Codes repeat (760 of them in production): one of theirs is theirs; two of theirs are never guessed between.
+    _add(m.Task(id="t5", code="TASK-12", title="Bo's twelve", access_level="private", assignee_email=BO,
+                assignee_emails=[BO], created_by=BO, created_at="2026-01-05"))
+    assert _tool(ana, "get_task", id="TASK-12")[1]["id"] == "t1" and _tool(bo, "get_task", id="TASK-12")[1]["id"] == "t5"
+    _add(m.Task(id="t6", code="TASK-12", title="Ana's other twelve", assignee_email=ANA, assignee_emails=[ANA],
+                created_by=ANA, created_at="2026-01-06"))
+    err, why = _tool(ana, "get_task", id="TASK-12")
+    assert err and "2 tasks" in why and "t1" in why and "t6" in why and "t5" not in why
+
+
+def test_a_ticket_is_found_by_its_number_and_an_ask_hr_one_never():
+    _add(m.TaskTicket(id="k1", code="000041", subject="Printer jam", requester_email=ANA, status="open", created_at="2026-01-01"),
+         m.TaskTicket(id="k2", code="000042", subject="Pay question", requester_email=ANA, status="open",
+                      confidential_desk="hr", created_at="2026-01-01"))
+    GRANTS[BO] = {}
+    ana, bo = _hdr(), _hdr(BO)
+    for said in ("000041", "41", "#41", "ticket 41"):
+        assert _tool(ana, "get_ticket", id=said)[1]["id"] == "k1", said
+    assert _tool(bo, "get_ticket", id="41") == (True, "Ticket not found")
+    assert _tool(ana, "get_ticket", id="42") == (True, "Ticket not found")
+
+
+def test_search_takes_words_in_any_order_and_lists_a_project_or_a_person():
+    _proj_world()
+    ana, bo = _hdr(), _hdr(BO)
+    got = _tool(ana, "search_tasks", query="banner fairfield")[1]                  # was: nothing, the words are not one phrase
+    assert [t["id"] for t in got["tasks"]] == ["t1"] and got["tasks"][0]["projectName"] == "GS Fairfield"
+    assert got["tasks"][0]["dueOn"] == "2026-12-20" and got["tasks"][0]["assignees"] == [ANA]
+    assert [p["id"] for p in _tool(ana, "search_tasks", query="fairfield gs")[1]["projects"]] == ["p1"]
+    assert _tool(ana, "search_tasks", query="TASK-13")[1]["tasks"][0]["id"] == "t2"
+    # A project's tasks, by its name or its id: open ones unless asked.
+    assert [t["id"] for t in _tool(ana, "search_tasks", project="gs fairfield")[1]["tasks"]] == ["t1", "t2"]
+    assert [t["id"] for t in _tool(ana, "search_tasks", project="p1", state="completed")[1]["tasks"]] == ["t3"]
+    everything = _tool(ana, "search_tasks", project="p1", state="all", limit=2)[1]
+    assert everything["total"] == 3 and everything["next_offset"] == 2
+    assert len(_tool(ana, "search_tasks", project="p1", state="all", limit=2, offset=2)[1]["tasks"]) == 1
+    # One person's, and by when it is due.
+    assert {t["id"] for t in _tool(ana, "search_tasks", assignee="me")[1]["tasks"]} == {"t1", "t2"}
+    assert [t["id"] for t in _tool(ana, "search_tasks", assignee="me", due_from="2026-12-21", due_to="2026-12-31")[1]["tasks"]] == ["t2"]
+    assert [t["id"] for t in _tool(ana, "search_tasks", assignee="Bo B")[1]["tasks"]] == ["t4"]
+    # Never more than the person's own sight: Bo finds neither the private tasks nor their project.
+    assert [t["id"] for t in _tool(bo, "search_tasks", query="banner")[1]["tasks"]] == ["t4"]
+    assert _tool(bo, "search_tasks", query="fairfield")[1]["projects"] == []
+    err, why = _tool(bo, "search_tasks", project="GS Fairfield")
+    assert err and "No project of yours" in why
+    assert _tool(bo, "search_tasks", assignee=ANA)[1]["tasks"] == []
+    # Something to look for is still asked for, and a date is a date.
+    assert _tool(ana, "search_tasks")[0] and _tool(ana, "search_tasks", state="open")[0]
+    assert _tool(ana, "search_tasks", assignee="me", due_to="12/31/2026")[0]
+    assert "Nobody on the Nexus People list" in _tool(ana, "search_tasks", assignee="Zed Nobody")[1]
+
+
+def test_several_tasks_are_read_in_one_call_with_their_subtasks():
+    _proj_world()
+    _add(m.Task(id="s1", code="TASK-20", title="Measure the banner", parent_task_id="t1", access_level="private",
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-07", position=1),
+         m.Task(id="s2", code="TASK-21", title="Hang the banner", parent_task_id="t1", access_level="private",
+                assignee_email=ANA, assignee_emails=[ANA], created_by=ANA, created_at="2026-01-08", position=2, completed=True),
+         *[m.TaskComment(id=f"c{i}", task_id="t1", author_email=ANA, body=f"note {i}", created_at=f"2026-01-{10 + i}") for i in range(8)])
+    ana, bo = _hdr(), _hdr(BO)
+    one = _tool(ana, "get_task", id="t1")[1]
+    assert [(s["id"], s["completed"]) for s in one["subtasks"]] == [("s1", False), ("s2", True)] and one["subtaskCount"] == 2
+    assert one["parent"] is None and one["project"] == "GS Fairfield" and len(one["comments"]) == 8
+    assert _tool(ana, "get_task", id="s1")[1]["parent"] == {"id": "t1", "code": "TASK-12", "title": "GSF Fairfield - Banner"}
+    got = _tool(ana, "get_task", ids=["t1", "TASK-13", "t4", "nope"])[1]
+    assert [t["id"] for t in got["tasks"]] == ["t1", "t2", "t4"]
+    assert got["notFound"] == [{"asked": "nope", "why": "Task not found"}]
+    assert [c["text"] for c in got["tasks"][0]["comments"]] == [f"note {i}" for i in range(3, 8)]      # the latest five
+    assert got["tasks"][0]["commentCount"] == 8
+    theirs = _tool(bo, "get_task", ids=["t1", "t4", "s1"])[1]                      # what is not theirs is not there
+    assert [t["id"] for t in theirs["tasks"]] == ["t4"] and {n["asked"] for n in theirs["notFound"]} == {"t1", "s1"}
+    assert _tool(ana, "get_task")[0] and _tool(ana, "get_task", ids=["x"] * 21)[0] and _tool(ana, "get_task", ids=[5])[0]
+
+
+def test_ticket_search_takes_words_in_any_order():
+    _add(m.TaskTicket(id="k1", code="000041", subject="Approve three Microsoft permissions for Teams", requester_email=ANA,
+                      status="open", created_at="2026-01-01"),
+         m.TaskTicket(id="k2", code="000042", subject="Teams profile picture", requester_email=ANA, status="open",
+                      created_at="2026-01-02"))
+    GRANTS[BO] = {}
+    assert [t["id"] for t in _tool(_hdr(), "search_tickets", query="teams permissions")[1]["tickets"]] == ["k1"]
+    assert _tool(_hdr(BO), "search_tickets", query="teams permissions")[1]["tickets"] == []
+
+
+def test_whoami_says_the_persons_day_and_my_work_uses_it(monkeypatch):
+    hdr = _hdr()
+    me = _tool(hdr, "whoami")[1]
+    assert me["email"] == ANA and me["name"] == "Ana A" and me["timeZone"] and me["canMakeChanges"] is False
+    assert len(me["localDate"]) == 10 and me["localTime"].endswith(("AM", "PM"))
+    assert _tool(hdr, "my_work")[1]["localDate"] == me["localDate"]                # their own day, not the server's
+    assert _tool(_whdr(monkeypatch), "whoami")[1]["canMakeChanges"] is True
+    far = _tool(hdr, "my_work", tz_offset_min=-840)[1]["localDate"]               # still theirs to say otherwise
+    assert far >= me["localDate"]
+
+
+def test_a_call_that_did_not_go_through_says_how_it_ended_and_never_the_words():
+    hdr = _hdr()
+    _tool(hdr, "get_task", id="secret-name")                                        # refused: not found
+    _tool(hdr, "search_tasks", query="x")                                           # the arguments did not fit
+    _tool(hdr, "whoami")                                                            # went through
+    with database.SessionLocal() as db:
+        rows = {r.action: r for r in db.query(m.AuditLog).filter(m.AuditLog.action.like("nexus_mcp_%")).all()}
+        assert json.loads(rows["nexus_mcp_get_task"].details) == {"r": "refused", "s": 404}
+        assert json.loads(rows["nexus_mcp_search_tasks"].details) == {"r": "bad_args"}
+        assert rows["nexus_mcp_whoami"].details == "{}"
+
+
+def test_a_crash_is_on_record_as_failed(monkeypatch):
+    hdr = _hdr()
+
+    def boom(*a):
+        raise RuntimeError("secret internals")
+    monkeypatch.setitem(T._RUN, "search_kb", boom)
+    assert _tool(hdr, "search_kb", query="gate") == (True, "Nexus could not answer that just now")
+    with database.SessionLocal() as db:
+        row = db.query(m.AuditLog).filter(m.AuditLog.action == "nexus_mcp_search_kb").one()
+        assert json.loads(row.details) == {"r": "failed"} and "secret" not in row.details

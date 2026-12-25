@@ -141,8 +141,10 @@ def test_level_two_previews_first_and_a_code_works_once():
 def test_a_code_is_bound_to_its_arguments_person_and_time(monkeypatch):
     hdr = _hdr()
     pv = _tool(hdr, "create_task", title="Paint", assignee_emails=[BO])[1]
-    changed = _tool(hdr, "create_task", title="Paint", assignee_emails=[CY], confirm=pv["confirm"])
-    assert changed[0] is True and "arguments changed" in changed[1]
+    # Not what was previewed: nothing is made, and the answer IS the new preview, to be shown again.
+    err, changed = _tool(hdr, "create_task", title="Paint", assignee_emails=[CY], confirm=pv["confirm"])
+    assert not err and changed["preview"] and "details changed" in changed["note"] and CY in changed["wouldDo"]
+    assert changed["confirm"] != pv["confirm"] and _count(m.Task) == 0
     other = _tool(_hdr(BO), "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])
     assert other[0] is True and "another person" in other[1]
     forged = pv["confirm"][:-4] + "AAAA"
@@ -150,8 +152,10 @@ def test_a_code_is_bound_to_its_arguments_person_and_time(monkeypatch):
     import time as _t
     real = _t.time
     monkeypatch.setattr(W.time, "time", lambda: real() + W.CONFIRM_MIN * 60 + 5)
-    assert "expired" in _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])[1]
-    assert _count(m.Task) == 0
+    err, late = _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=pv["confirm"])
+    assert not err and late["preview"] and "ran out" in late["note"] and _count(m.Task) == 0   # a new preview, nothing made
+    err, done = _tool(hdr, "create_task", title="Paint", assignee_emails=[BO], confirm=late["confirm"])
+    assert not err and done["done"] and _count(m.Task) == 1                                     # its own code works, once
 
 
 def test_a_refused_write_frees_its_code_to_try_again(monkeypatch):
@@ -511,8 +515,8 @@ def test_post_to_teams_previews_then_posts_as_the_caller_once(monkeypatch):
     assert W.MARK in body
     again = _tool(hdr, "post_to_teams", to="operations > general", text=text, confirm=pv["confirm"])
     assert again[0] is True and len(posted) == 1
-    other = _tool(hdr, "post_to_teams", to="operations > general", text=text + "!", confirm=pv["confirm"])
-    assert other[0] is True and len(posted) == 1                        # the code is bound to the words
+    err, other = _tool(hdr, "post_to_teams", to="operations > general", text=text + "!", confirm=pv["confirm"])
+    assert not err and other["preview"] and len(posted) == 1            # the code is bound to the words: a new preview
 
 
 def test_post_to_teams_refuses_a_place_that_is_not_theirs_or_is_ambiguous(monkeypatch):
@@ -594,3 +598,95 @@ def test_channels_and_chats_are_read_from_the_persons_teams(monkeypatch):
         {"id": "channel|t1|19:a@thread.tacv2", "kind": "channel", "name": "IT > IT Development Team",
          "type": "Channel in the IT team"},
         {"id": "chat|c1", "kind": "chat", "name": "Neil K", "type": "One-on-one chat"}]
+
+
+# ── 12/25/2026: codes people say, and a Teams post that does not list every team twice ──
+def test_write_tools_take_the_code_people_say():
+    _add(_task("t1", code="TASK-12"), m.Task(id="t9", code="TASK-12", title="Bo's twelve", access_level="private",
+                                              assignee_email=BO, assignee_emails=[BO], created_by=BO, created_at="2026-01-01"),
+         m.TaskTicket(id="k1", code="000041", subject="Printer jam", requester_email=ANA, status="open", created_at="2026-01-01"))
+    hdr = _hdr()
+    err, done = _tool(hdr, "add_task_comment", task_id="TASK-12", text="On it")
+    assert not err and _count(m.TaskComment, task_id="t1") == 1 and _count(m.TaskComment, task_id="t9") == 0
+    err, done = _tool(hdr, "complete_task", id="task 12")
+    assert not err and done["id"] == "t1"
+    with database.SessionLocal() as db:
+        assert db.get(m.Task, "t1").completed and not db.get(m.Task, "t9").completed       # never the one that is not theirs
+    err, pv = _tool(hdr, "update_task", id="#12", priority="high")
+    assert not err and "TASK-12" in pv["wouldDo"]
+    err, done = _tool(hdr, "update_task", id="#12", priority="high", confirm=pv["confirm"])
+    assert not err and done["id"] == "t1"
+    err, pv = _tool(hdr, "reply_to_ticket", ticket_id="41", text="Thank you")
+    assert not err and "Printer jam" in pv["wouldDo"]
+    assert _tool(_hdr(BO), "complete_task", id="TASK-99") == (True, "Task not found")
+
+
+def test_a_teams_post_lists_the_places_once_and_never_at_the_yes(monkeypatch):
+    posted, listed, asked = [], [], []
+    _teams(monkeypatch, posted)
+    monkeypatch.setattr(TP, "places", lambda db, email: listed.append(email) or {"places": list(PLACES), "missing": []})
+    monkeypatch.setattr(TP, "one_place", lambda db, email, pid: asked.append(pid) or next((p for p in PLACES if p["id"] == pid), None))
+    hdr = _hdr()
+    # By name: one listing for the preview, none for the yes - the place rides in the signed code.
+    err, pv = _tool(hdr, "post_to_teams", to="operations > general", text="Hello")
+    assert not err and listed == [ANA] and asked == []
+    err, done = _tool(hdr, "post_to_teams", to="operations > general", text="Hello", confirm=pv["confirm"])
+    assert not err and done["done"] and listed == [ANA] and "Operations > General" in done["summary"]
+    assert posted[-1][1] == "channel|team-ops|19:ops@thread.tacv2"
+    # By id (from teams_places): Teams is asked about that one place, and nothing is listed at all.
+    err, pv = _tool(hdr, "post_to_teams", to="chat|19:abc@thread.v2", text="Hello")
+    assert not err and listed == [ANA] and asked == ["chat|19:abc@thread.v2"] and "Nexus - Feedback and Bugs" in pv["wouldDo"]
+    err, done = _tool(hdr, "post_to_teams", to="chat|19:abc@thread.v2", text="Hello", confirm=pv["confirm"])
+    assert not err and listed == [ANA] and asked == ["chat|19:abc@thread.v2"] and posted[-1][1] == "chat|19:abc@thread.v2"
+    # An id Teams does not answer for falls back to the list, which refuses a place that is not theirs.
+    err, why = _tool(hdr, "post_to_teams", to="chat|19:stranger@thread.v2", text="Hello")
+    assert err and "No Teams channel or chat" in why and len(listed) == 2 and len(posted) == 2
+
+
+def test_the_place_in_a_code_cannot_be_swapped(monkeypatch):
+    posted = []
+    _teams(monkeypatch, posted)
+    hdr = _hdr()
+    pv = _tool(hdr, "post_to_teams", to="IT Development Team", text="Hello")[1]
+    body, sig = pv["confirm"].split(".", 1)
+    claims = json.loads(W._unb64(body))
+    assert json.loads(claims["s"])["id"] == "channel|team-it|19:dev@thread.tacv2"
+    claims["s"] = json.dumps({"id": "channel|team-ops|19:ops@thread.tacv2", "kind": "channel", "name": "x", "type": "y"})
+    forged = W._b64(json.dumps(claims, separators=(",", ":")).encode()) + "." + sig
+    err, why = _tool(hdr, "post_to_teams", to="IT Development Team", text="Hello", confirm=forged)
+    assert err and "not valid" in why and posted == []
+
+
+def test_one_place_is_asked_of_teams_by_itself_and_channels_are_read_side_by_side(monkeypatch):
+    seen = []
+    pages = {
+        "/me/joinedTeams": {"value": [{"id": f"t{i}", "displayName": f"Team {i:02d}"} for i in range(12)]},
+        "/teams/t3?": {"id": "t3", "displayName": "Team 03"},
+        "/teams/t3/channels/19:a@thread.tacv2": {"id": "19:a@thread.tacv2", "displayName": "General"},
+        "/chats/c1": {"id": "c1", "chatType": "group", "topic": "Ops Leads"},
+        "/chats/c2": {"id": "c2", "chatType": "meeting", "topic": "Standup"}}
+
+    def fake_get(url, token):
+        seen.append(url)
+        for k, v in pages.items():
+            if k in url:
+                return v
+        if "/channels?" in url:
+            team = url.split("/teams/")[1].split("/")[0]
+            if team == "t5":
+                raise TP.TeamsUnavailable("Graph 403")
+            return {"value": [{"id": f"19:{team}@thread.tacv2", "displayName": "General"}]}
+        raise TP.TeamsUnavailable("Graph 404")
+    monkeypatch.setattr(TP, "_get", fake_get)
+    monkeypatch.setattr(TP, "_token", lambda db, email, kind: "tok")
+    assert TP.one_place(None, ANA, "channel|t3|19:a@thread.tacv2") == {
+        "id": "channel|t3|19:a@thread.tacv2", "kind": "channel", "name": "Team 03 > General", "type": "Channel in the Team 03 team"}
+    assert TP.one_place(None, ANA, "chat|c1") == {"id": "chat|c1", "kind": "chat", "name": "Ops Leads", "type": "Group chat"}
+    assert len(seen) == 3                                                           # two for the channel, one for the chat
+    assert TP.one_place(None, ANA, "chat|c2") is None and TP.one_place(None, ANA, "chat|nope") is None
+    assert TP.one_place(None, ANA, "Operations > General") is None and TP.one_place(None, ANA, "channel|t9") is None
+    monkeypatch.setattr(TP, "_token", lambda db, email, kind: "")
+    assert TP.one_place(None, ANA, "chat|c1") is None                               # no token: the caller lists, and says why
+    # Every team's channels, in the teams' own order, one failing team left out.
+    names = [c["name"] for c in TP.channels("tok")]
+    assert names == [f"Team {i:02d} > General" for i in range(12) if i != 5]

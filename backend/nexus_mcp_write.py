@@ -95,6 +95,8 @@ def daily_cap() -> int:
 
 # ── the tool list ────────────────────────────────────────────────────────────
 _ID = {"type": "string", "minLength": 1, "maxLength": 100}
+_TASK = {**_ID, "description": "The task's id, or the code people say (TASK-147)."}
+_TICKET = {**_ID, "description": "The ticket's id, or its number (000081, or just 81)."}
 _DATE = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "YYYY-MM-DD."}
 _PRIORITY = {"type": "string", "enum": ["urgent", "high", "medium", "low"]}
 _TEXT = {"type": "string", "minLength": 1, "maxLength": TEXT_MAX}
@@ -103,7 +105,7 @@ _EMAILS = {"type": "array", "maxItems": 10, "items": {"type": "string", "minLeng
            "description": "Nexus people, by work email or full name (find_people looks them up)."}
 _PERSON = {"type": "string", "minLength": 3, "maxLength": 200,
            "description": "One Nexus person, by work email or full name (find_people looks them up)."}
-_CONFIRM = {"type": "string", "minLength": 10, "maxLength": 600,
+_CONFIRM = {"type": "string", "minLength": 10, "maxLength": 4000,
             "description": "Leave out to get a preview. To go ahead, send the confirm code the preview gave, "
                            "with exactly the same other arguments - only after the person has agreed."}
 _TZ = {"type": "integer", "minimum": -840, "maximum": 840,
@@ -137,13 +139,13 @@ TOOLS = [
           _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "due_on": _DATE,
                 "priority": _PRIORITY, "project_id": _ID}, ("title",))),
     _tool("complete_task", "Complete Task", 1, "Mark one of the caller's own tasks (assigned to or made by them) done.",
-          _obj({"id": _ID}, ("id",))),
-    _tool("reopen_task", "Reopen Task", 1, "Reopen one of the caller's own completed tasks.", _obj({"id": _ID}, ("id",))),
+          _obj({"id": _TASK}, ("id",))),
+    _tool("reopen_task", "Reopen Task", 1, "Reopen one of the caller's own completed tasks.", _obj({"id": _TASK}, ("id",))),
     _tool("add_task_comment", "Add Task Comment", 1,
           "Comment on a task the caller can comment on. The task's people see it as usual; it is marked as written "
-          "with an AI assistant.", _obj({"task_id": _ID, "text": _TEXT}, ("task_id", "text"))),
+          "with an AI assistant.", _obj({"task_id": _TASK, "text": _TEXT}, ("task_id", "text"))),
     _tool("add_to_my_day", "Add to My Day", 1, "Put a task the caller can see on their My Day list.",
-          _obj({"task_id": _ID, "day": _DATE, "tz_offset_min": _TZ}, ("task_id",))),
+          _obj({"task_id": _TASK, "day": _DATE, "tz_offset_min": _TZ}, ("task_id",))),
     _tool("create_note", "Create Note", 1, "A private note (only the caller can see it).",
           _obj({"title": _TITLE, "text": {"type": "string", "maxLength": 50000}}, ("title",))),
     # Level 2 - reaches other people: preview, then confirm.
@@ -156,7 +158,7 @@ TOOLS = [
           "Change a task's title, due date, priority, status or assignees, or add and remove collaborators, where the "
           "caller may edit it. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
           "only the people they name." + _CONFIRM_NOTE,
-          _obj({"id": _ID, "title": _TITLE, "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
+          _obj({"id": _TASK, "title": _TITLE, "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
                                                          "description": "YYYY-MM-DD, or empty to clear."},
                 "priority": _PRIORITY, "status": {"type": "string", "enum": ["not_started", "in_progress", "completed"]},
                 "assignee_emails": _EMAILS, "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS,
@@ -174,13 +176,13 @@ TOOLS = [
           "handle it, one is the assignee and the rest are collaborators. add_collaborators and remove_collaborators "
           "change only the people they name. Takes the id from search_tickets, my_work or file_ticket. Never an Ask HR "
           "ticket. The people are told, so undo_last does not take it back - assign it again instead." + _CONFIRM_NOTE,
-          _obj({"id": _ID, "assignee": {**_PERSON, "minLength": 0,
+          _obj({"id": _TICKET, "assignee": {**_PERSON, "minLength": 0,
                                         "description": _PERSON["description"] + " Empty takes the assignee off."},
                 "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS, "confirm": _CONFIRM}, ("id",))),
     _tool("reply_to_ticket", "Reply to Ticket", 2,
           "A public reply on a ticket the caller is part of. The requester gets it by email; it cannot be unsent. "
           "Never an internal note, never an Ask HR ticket." + _CONFIRM_NOTE,
-          _obj({"ticket_id": _ID, "text": _TEXT, "confirm": _CONFIRM}, ("ticket_id", "text"))),
+          _obj({"ticket_id": _TICKET, "text": _TEXT, "confirm": _CONFIRM}, ("ticket_id", "text"))),
     # Level 3 - many at once, through the import engine.
     _tool("import_tasks", "Add Several Tasks", 3,
           f"Up to {IMPORT_MAX} tasks at once through Nexus's import (one bell and one email per person, not per "
@@ -324,6 +326,12 @@ def make_code(email: str, name: str, args: dict, now: float | None = None, state
     return body + "." + _b64(hmac.new(_key(), body.encode(), hashlib.sha256).digest())
 
 
+class Stale(HTTPException):
+    """A real code of this person's for this tool that no longer fits: it ran
+    out, or the details changed since its preview. Nothing is written; call()
+    answers with the new preview in the same breath, to be shown again."""
+
+
 def read_code(code: str, email: str, name: str, args: dict, now: float | None = None) -> dict:
     """The claims of a good code, else HTTPException(409) saying why."""
     try:
@@ -337,9 +345,9 @@ def read_code(code: str, email: str, name: str, args: dict, now: float | None = 
     if claims.get("e") != email.lower() or claims.get("t") != name:
         raise HTTPException(409, "That confirm code is for another person or another tool. Ask for a new preview.")
     if claims.get("h") != args_hash(name, args):
-        raise HTTPException(409, "The arguments changed since the preview. Ask for a new preview and confirm that one.")
+        raise Stale(409, "The details changed since the preview, so nothing was done.")
     if int(claims.get("x") or 0) < (now or time.time()):
-        raise HTTPException(409, f"That confirm code expired ({CONFIRM_MIN} minutes). Ask for a new preview.")
+        raise Stale(409, f"That confirm code ran out ({CONFIRM_MIN} minutes), so nothing was done.")
     return claims
 
 
@@ -444,8 +452,10 @@ def _on_list(db: Session, asked, emails: list, what: str = "task") -> list:
 
 
 def _task_or_404(db: Session, u: dict, task_id: str) -> models.Task:
+    """The task, by its id or the code people say (TASK-147), for someone who may open it."""
+    import nexus_mcp_tools
     from routers import tasks
-    return tasks._wall_task(db, u, task_id)
+    return tasks._wall_task(db, u, nexus_mcp_tools.task_id(db, u, task_id))
 
 
 def _label(t) -> str:
@@ -529,10 +539,11 @@ def _add_to_my_day(args, user, db, bg):
     # Their own today, never a later day: an assistant's "today" is often UTC's,
     # and tomorrow's date would start a new list over today's.
     day = min(args.get("day") or "9999", day_for(db, u["email"].lower()))
-    add_to_my_day(MyDayTask(day=day, task_id=args["task_id"]), u, db)
-    _record(db, user, "add_to_my_day", args["task_id"], 1,
-            {"kind": "my_day_remove", "day": day, "task_id": args["task_id"]})
-    return _done(f"Added to My Day for {_us(day)}.", id=args["task_id"])
+    import nexus_mcp_tools
+    task_id = nexus_mcp_tools.task_id(db, u, args["task_id"])
+    add_to_my_day(MyDayTask(day=day, task_id=task_id), u, db)
+    _record(db, user, "add_to_my_day", task_id, 1, {"kind": "my_day_remove", "day": day, "task_id": task_id})
+    return _done(f"Added to My Day for {_us(day)}.", id=task_id)
 
 
 def _create_note(args, user, db, bg):
@@ -659,8 +670,9 @@ def _file_ticket(args, user, db, bg, go: bool):
 
 def _my_ticket(user: dict, db: Session, ticket_id: str, lock: bool):
     """The ticket, for someone who may open it; never an Ask HR one."""
+    import nexus_mcp_tools
     from routers import tickets
-    t = tickets._conversation_ticket_or_404(db, ticket_id, lock=lock)
+    t = tickets._conversation_ticket_or_404(db, nexus_mcp_tools.ticket_id(db, ticket_id), lock=lock)
     if ticket_confidential.is_confidential(t):
         raise HTTPException(404, "Ticket not found")
     try:
@@ -762,12 +774,33 @@ def _mark_up_picture(args, user, db, bg):
     return {**out, "next": "Look at it. If it reads well, pass this picture id to post_to_teams.", "_look": jpeg}
 
 
-def _post_to_teams(args, user, db, bg, go: bool):
+def _place(db: Session, email: str, to: str, state: str = "") -> dict:
+    """Where a Teams post goes. The place the preview found rides in the confirm
+    code (signed, so it is what the person was shown), and an id is asked of
+    Teams by itself: only a NAME lists every team and chat (12/25/2026 - the
+    listing ran at the preview and again at the yes, about 15 seconds each).
+    Posting is still done with the person's own token, so Teams decides."""
     import teams_places as tp
-    found = tp.places(db, user["email"])
-    place, why = tp.resolve(found["places"], args["to"])
+    try:
+        kept = json.loads(state) if state else None
+    except ValueError:
+        kept = None
+    if isinstance(kept, dict) and kept.get("id") and kept.get("kind") in ("channel", "chat") and kept.get("name"):
+        return kept
+    if to.strip().startswith(("channel|", "chat|")):
+        one = tp.one_place(db, email, to.strip())
+        if one is not None:
+            return one
+    found = tp.places(db, email)
+    place, why = tp.resolve(found["places"], to)
     if place is None:
         raise HTTPException(404, why + (" (" + "; ".join(found["missing"]) + ")" if found["missing"] else ""))
+    return place
+
+
+def _post_to_teams(args, user, db, bg, go: bool, state: str = "", app: str = ""):
+    import teams_places as tp
+    place = _place(db, user["email"], args["to"], state if go else "")
     where = (f"the Teams channel {place['name']} ({place.get('type') or 'Channel'})" if place["kind"] == "channel"
              else f"the Teams chat {place['name']} ({place.get('type') or 'Chat'})")
     ids = args.get("pictures") or []
@@ -781,7 +814,7 @@ def _post_to_teams(args, user, db, bg, go: bool):
                         f"Posts this in {where} as you, with a small \"(via AI assistant)\" line. Everyone there "
                         f"sees it and it cannot be unsent from here:\n\n{args['text'].strip()}"
                         + (f"\n\nWith {len(ids)} picture{'s' if len(ids) > 1 else ''} in it:{listed}" if ids else ""),
-                        place=place)
+                        state=json.dumps({k: place.get(k) or "" for k in ("id", "kind", "name", "type")}), place=place)
     try:
         body = tp.message_html(args["text"], MARK, [P.tag(i, d) for i, d in enumerate(shots, 1)])
         msg = tp.post(db, user["email"], place, body, **({"hosted": P.hosted(shots)} if shots else {}))
@@ -922,14 +955,24 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
         if name != "import_tasks" and name not in _OWN_LIMITS:
             _check_cap(db, user["email"], _count(name, args))
         return fn(args, user, db, bg, False)
-    claims = read_code(code, user["email"], name, args)
     clean = {k: v for k, v in args.items() if k != "confirm"}
+    try:
+        claims = read_code(code, user["email"], name, args)
+    except Stale as stale:
+        # 12/25/2026: people answer a preview later than the code lives, and a long message comes back a
+        # character off. Either way the assistant used to be sent away for a new preview; it gets it here.
+        if name != "import_tasks" and name not in _OWN_LIMITS:
+            _check_cap(db, user["email"], _count(name, clean))
+        out = fn(clean, user, db, bg, False)
+        return {**out, "note": f"{stale.detail} This is a NEW preview with a new code: show it to the person "
+                               "again before confirming."}
     if name not in _OWN_LIMITS:
         _check_cap(db, user["email"], _count(name, clean))
     claim_id = _claim(db, user["email"], name, claims)
     try:
         own = ({"import_id": "mcp-" + claims["n"]} if name == "import_tasks"
-               else {"state": claims.get("s") or "", "app": app} if name in M.WRITES or name in _OWN_LIMITS else {})
+               else {"state": claims.get("s") or "", "app": app}
+               if name in M.WRITES or name in _OWN_LIMITS or name == "post_to_teams" else {})
         out = fn(clean, user, db, bg, True, **own)
     except Exception:
         _release(db, claim_id)
