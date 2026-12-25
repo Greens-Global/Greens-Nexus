@@ -11,9 +11,14 @@
 //
 // Part kinds: tiles | card | clock | table | form | list | banner | dialog |
 // sheet | bell | toast | text (backend/kb_seed/academy/README.md has the keys).
-import { Bell, Search, Home, Briefcase, Ticket, Users, BookOpen, LifeBuoy, Package, ChevronLeft, Check, Camera, Play, Pause, Square } from 'lucide-react';
+import { Bell, Search, LayoutGrid, SquareUser, Ticket, Users, SquareCheck, FileText, Box, Zap, CircleHelp, ChevronLeft, Check, Play, Pause, Square } from 'lucide-react';
 
-const RAIL = [['Dashboard', Home], ['Workday', Briefcase], ['Tickets', Ticket], ['People', Users], ['Items', Package], ['Training', BookOpen], ['Help Center', LifeBuoy]];
+// The left menu as the app draws it (and as Documentation's pictures do):
+// its groups by name, the open module lit. A module from further down the
+// menu (Accounting, Asset Management...) joins under Modules, so the picture
+// always shows where the reader is.
+const MENU = [['My Desk', [['Dashboard', LayoutGrid], ['Workday', SquareUser], ['Team', Users]]], ['Work', [['Tasks', SquareCheck], ['Tickets', Ticket], ['Files', FileText]]]];
+const menuFor = (module) => (!module || MENU.some(([, items]) => items.some(([l]) => l === module)) ? MENU : [...MENU, ['Modules', [[module, Box]]]]);
 
 const N = ({ n }) => (n ? <i className="kb-scr-n" aria-label={`callout ${n}`}>{n}</i> : null);
 
@@ -192,17 +197,22 @@ export default function Screen({ d }) {
   const tabs = d.tabs || [];
   return (
     <div className="kb-scr-wrap">
+      <div className="kb-scr-art">
       <div className={`kb-scr ${phone ? 'kb-scr--phone' : bare ? 'kb-scr--card' : 'kb-scr--computer'}`} role="img" aria-label={`${d.module || 'Nexus'} screen`}>
         {bare ? null : phone ? (
           <div className="kb-scr-status"><span>9:41</span><span>●●●● ▲ ▮</span></div>
         ) : (
           <div className="kb-scr-rail">
-            <span className="kb-scr-ntile">N</span>
-            {RAIL.map(([label, Icon]) => <span key={label} className={`kb-scr-nav${label === d.module ? ' on' : ''}`}><Icon size={13} /><span>{label}</span></span>)}
+            {menuFor(d.module).map(([group, items]) => (
+              <div key={group} className="kb-scr-group">
+                <span className="kb-scr-grouplabel">{group}</span>
+                {items.map(([label, Icon]) => <span key={label} className={`kb-scr-nav${label === d.module ? ' on' : ''}`}><Icon size={15} /><span>{label}</span></span>)}
+              </div>
+            ))}
           </div>
         )}
         <div className="kb-scr-main">
-          {!bare && <div className="kb-scr-top">
+          {!bare && <div className={`kb-scr-top${(d.actions || []).length ? ' has-actions' : ''}`}>
             <div className="kb-scr-title">
               {d.sub && <span className="kb-scr-sub">{phone ? <ChevronLeft size={11} /> : '← '}{d.sub}</span>}
               <b>{d.module || 'Nexus'}</b>
@@ -210,8 +220,10 @@ export default function Screen({ d }) {
             {tabs.length > 0 && <div className="kb-scr-tabs">{tabs.map((t, i) => <span key={i} className={t === d.tab ? 'on' : ''}>{t}</span>)}</div>}
             <div className="kb-scr-right">
               {(d.actions || []).map((a, i) => <Btn key={i} b={a} small />)}
-              {!phone && <span className="kb-scr-ico"><Search size={12} /></span>}
-              <span className="kb-scr-ico bell"><Bell size={12} />{d.badge ? <em>{d.badge}</em> : null}</span>
+              {!phone && <span className="kb-scr-search"><Search size={14} />Search Nexus</span>}
+              {!phone && <span className="kb-scr-ico bolt"><Zap size={16} /></span>}
+              <span className="kb-scr-ico bell"><Bell size={16} />{d.badge ? <em>{d.badge}</em> : null}</span>
+              {!phone && <span className="kb-scr-ico"><CircleHelp size={16} /></span>}
             </div>
           </div>}
           <div className="kb-scr-stage">
@@ -222,12 +234,13 @@ export default function Screen({ d }) {
           </div>
         </div>
       </div>
+      </div>
       {d.callouts && d.callouts.length > 0 && (
         <ol className="kb-scr-callouts">
           {d.callouts.map((c, i) => <li key={i}><i className="kb-scr-n">{c.n ?? i + 1}</i><span>{c.text}</span></li>)}
         </ol>
       )}
-      <span className="kb-scr-note"><Camera size={11} /> A drawing of the screen, not a photo of one.</span>
+      <span className="kb-scr-note">Simplified illustration. Your screen shows your own data and may have a few more buttons.</span>
     </div>
   );
 }

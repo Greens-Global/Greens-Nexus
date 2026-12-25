@@ -54,7 +54,9 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
       case 'heading': {
         const L = Math.min(3, Math.max(1, Number(n.attrs?.level || 2)));
         const Tag = `h${L}`;
-        return <Tag key={key} id={path === '' ? `h-${key}` : undefined}><Inline nodes={kids} /></Tag>;
+        // data-h names the section (key-points, common-mistakes) so a lesson can dress its closing lists
+        const name = kids.map((k) => k.text || '').join('').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+        return <Tag key={key} id={path === '' ? `h-${key}` : undefined} data-h={name || undefined}><Inline nodes={kids} /></Tag>;
       }
       case 'bulletList': return <ul key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ul>;
       case 'orderedList': return <ol key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ol>;

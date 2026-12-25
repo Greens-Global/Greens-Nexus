@@ -2,19 +2,18 @@
 // outline - Neil, 11/07/2026), then lessons (a Library page pinned to its
 // version, or its own content), checkpoints, the final quiz (graded on the
 // server), the result with what to reread, the certificate.
-import { useEffect, useRef, useState } from 'react';
-import { Check, Lock, Award, Download, BookOpen, RotateCcw, AlertTriangle, ChevronRight, ChevronLeft, ChevronDown, MapPin, UserCheck, Home, Clock, Compass, Play } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { Check, Lock, Award, Download, BookOpen, RotateCcw, AlertTriangle, ChevronRight, ChevronLeft, ChevronDown, MapPin, UserCheck, Home, Compass, Play } from 'lucide-react';
 import { api, saveBlob } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import Blocks from '../components/Blocks';
-import { Chip, Banner } from '../components/Chips';
+import { Banner } from '../components/Chips';
 import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDate, plural, minutesText } from '../lib';
 import { OrderAnswer, ShortAnswer, PhotoAnswer, hasAnswer } from './QuestionInputs';
 import { RateCourse } from './CourseFeedback';
 import { courseTrackState } from './MyTraining';
-import { LevelChip } from './cards';
 import { shelfOf, isStarted, courseSteps, titleWords } from './catalogModel';
 import ProgressTrack from '../../ui/ProgressTrack';
 import { useIsMobile } from '../../lib/useIsMobile';
@@ -160,24 +159,22 @@ function CourseHome({ course, onGo, onDownload }) {
   const quiz = course.quiz || {};
   const reading = course.lessons.filter((L) => L.type !== 'checkpoint');
   const checks = course.lessons.filter((L) => L.type === 'checkpoint');
-  const facts = [
-    `${plural(reading.length, 'lesson')}${checks.length ? ` and ${plural(checks.length, 'checkpoint')}` : ''}`,
-    `about ${minutesText(course.est_minutes) || plural(course.est_minutes, 'minute')}`,
-    quiz.question_count > 0 ? `a final quiz of ${quiz.draw ? `${quiz.draw} of ${quiz.question_count}` : quiz.question_count} questions, ${quiz.pass_pct}% to pass` : course.delivery === 'in_person' ? 'signed off in person' : 'no quiz',
-    course.recert_months > 0 ? `renews every ${course.recert_months} months` : '',
-    'a certificate on completion',
-    // Keeps Up (11/07/2026): the author's last look against what changed in Nexus - an author's fact, never a learner's (11/08/2026)
-    course.can_edit && course.reviewed_at ? `reviewed ${fmtDate(course.reviewed_at)}` : '',
-  ].filter(Boolean).join(' · ');
   return (
-    <div className="kb-read">
-      <header className="kb-lead">
+    <div className="kb-read kb-course kb-course-home">
+      <article className="docs-article">
+      <header className="kb-lead docs-page-head">
         <div className="kb-lead-text">
           {/* the course code and version are for authors (the Courses list), never on a learner's page (11/08/2026) */}
-          <div className="kb-kicker">{shelf !== 'General' ? shelf : ''}{shelf !== 'General' && course.level ? ' · ' : ''}{course.level ? <LevelChip level={course.level} /> : null}</div>
-          <h1 className="kb-h1 kb-lead-title">{course.title}</h1>
-          {course.description && <p className="kb-lead-sub">{course.description}</p>}
-          <div className="kb-meta">{facts}</div>
+          <div className="docs-crumb">Training{shelf !== 'General' ? <><span>/</span>{shelf}</> : null}{course.level ? <><span>/</span>{titleWords(course.level)}</> : null}</div>
+          <h1 className="docs-h2 kb-lead-title">{course.title}</h1>
+          {course.description && <p className="docs-lede">{course.description}</p>}
+          <dl className="docs-facts kb-course-facts">
+            <div><dt>Lessons</dt><dd>{plural(reading.length, 'lesson')}{checks.length ? `, ${plural(checks.length, 'checkpoint')}` : ''}</dd></div>
+            <div><dt>Time</dt><dd>About {minutesText(course.est_minutes) || plural(course.est_minutes, 'minute')}</dd></div>
+            <div><dt>{course.delivery === 'in_person' ? 'Sign-Off' : 'Final Quiz'}</dt><dd>{quiz.question_count > 0 ? `${quiz.draw || quiz.question_count} questions, ${quiz.pass_pct}% to pass` : course.delivery === 'in_person' ? 'In person, with a trainer' : 'None'}</dd></div>
+            <div><dt>When You Finish</dt><dd>A certificate{course.recert_months > 0 ? `, renewed every ${course.recert_months} months` : ''}</dd></div>
+          </dl>
+          {course.can_edit && course.reviewed_at ? <div className="kb-meta" style={{ marginTop: 10 }}>Reviewed {fmtDate(course.reviewed_at)}</div> : null}
           {started && !done && <ProgressTrack value={(course.my_pct || 0) / 100} state={courseTrackState(course)} label="Course progress" valueText={`${course.my_pct || 0}% done`} style={{ marginTop: 14, maxWidth: 480 }} note={<><b>{course.my_pct || 0}%</b> done · {courseSteps(course).done} of {courseSteps(course).total} steps</>} />}
           {course.days_overdue > 0 && <div className="kb-meta" style={{ marginTop: 8 }}><b style={{ color: 'var(--dk-red-ink, #dc2626)' }}>{plural(course.days_overdue, 'day')} overdue</b> · was due {fmtDate(course.due_date)}</div>}
           {course.due_date && !course.days_overdue && !done && <div className="kb-meta" style={{ marginTop: 8 }}>Due {fmtDate(course.due_date)}</div>}
@@ -194,10 +191,12 @@ function CourseHome({ course, onGo, onDownload }) {
       </header>
       <div className="kb-cols">
         <section className="kb-main kb-toc">
-          <h2 className="kb-shelf-title">Outline</h2>
+          <h2 className="docs-h3">Outline</h2>
           <ol className="kb-outline">
             {course.lessons.map((L, i) => (
-              <li key={L._id} className={L.done ? 'done' : ''}>
+              <Fragment key={L._id}>
+              {L.part && L.part !== course.lessons[i - 1]?.part && <li className="kb-outline-part">{L.part}</li>}
+              <li className={L.done ? 'done' : ''}>
                 <button type="button" onClick={() => onGo(L._id)}>
                   <span className="kb-item-n" aria-hidden="true">{L.done ? <Check size={14} /> : i + 1}</span>
                   <span className="kb-outline-text">
@@ -207,23 +206,21 @@ function CourseHome({ course, onGo, onDownload }) {
                   <span className="kb-outline-min">{L.type === 'checkpoint' ? plural(L.question_count, 'question') : `${L.reading_minutes} min`}</span>
                 </button>
               </li>
+              </Fragment>
             ))}
             {course.delivery === 'in_person' && <li className={done ? 'done' : ''}><button type="button" onClick={() => onGo('inperson')}><span className="kb-item-n" aria-hidden="true">{done ? <Check size={14} /> : <UserCheck size={14} />}</span><span className="kb-outline-text"><span className="kb-outline-title">In-Person Sign-Off</span><span className="kb-meta">With a trainer or your manager.</span></span><span className="kb-outline-min" /></button></li>}
             {course.delivery !== 'in_person' && quiz.question_count > 0 && <li className={quiz.passed ? 'done' : ''}><button type="button" onClick={() => onGo('quiz')}><span className="kb-item-n" aria-hidden="true">{quiz.passed ? <Check size={14} /> : '?'}</span><span className="kb-outline-text"><span className="kb-outline-title">Final Quiz</span><span className="kb-meta">{quiz.pass_pct}% to pass, {quiz.tries_allowed} tries; a miss shows where to reread, never the answer.</span></span><span className="kb-outline-min">{plural(quiz.draw || quiz.question_count, 'question')}</span></button></li>}
           </ol>
         </section>
         <aside className="kb-rail kb-read-rail">
-          {course.overview?.length > 0 && <section><h2 className="kb-shelf-title">What You'll Learn</h2><ul className="kb-learn">{course.overview.map((o, i) => <li key={i}><Check size={14} />{o}</li>)}</ul></section>}
-          {course.tags?.length > 0 && <section><h2 className="kb-shelf-title">Topics</h2><div className="kb-meta">{course.tags.map(titleWords).join(' · ')}</div></section>}
+          {course.overview?.length > 0 && <ul className="docs-gains kb-course-gains" aria-label="What you will learn"><li className="docs-gains-title" aria-hidden="true">What You'll Learn</li>{course.overview.map((o, i) => <li key={i}><Check size={15} aria-hidden="true" />{o}</li>)}</ul>}
+          {course.tags?.length > 0 && <section><div className="docs-gains-title">Topics</div><div className="kb-meta">{course.tags.map(titleWords).join(' · ')}</div></section>}
           <section><div className="kb-meta">Lessons are marked complete one at a time, so you can stop and come back on any device.</div></section>
         </aside>
       </div>
+      </article>
     </div>
   );
-}
-
-function Meta({ icon: Icon, children }) {
-  return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}><Icon size={13} />{children}</span>;
 }
 
 export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
@@ -275,10 +272,11 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
           {cur === 'home' && <CourseHome course={course} onGo={setCur} onDownload={download} />}
           {cur !== 'home' && (() => {
             const at = course.lessons.findIndex((L) => L._id === cur);
+            const onPage = at >= 0 && course.lessons[at].type !== 'checkpoint' ? (course.lessons[at].headings || []).filter((h) => h.level <= 2) : [];
             const stripText = at >= 0 ? `${course.lessons[at].type === 'checkpoint' ? 'Checkpoint' : 'Lesson'} ${at + 1} of ${course.lessons.length}` : cur === 'quiz' ? 'Final Quiz' : cur === 'inperson' ? 'In-Person Sign-Off' : 'Course Completed';
             const rail = (
-              <section className="kb-card" style={{ padding: 14 }}>
-                <div style={{ padding: '4px 10px 10px', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <section className="kb-course-index">
+                <div className="kb-course-index-head">
                   <div className="kb-grow" style={{ minWidth: 0 }}>
                     <div className="kb-title" style={{ fontSize: 15 }}>{course.title}</div>
                     <div className="kb-meta">about {minutesText(course.est_minutes) || plural(course.est_minutes, 'minute')}{course.due_date ? ` · due ${fmtDate(course.due_date)}` : ''}</div>
@@ -287,30 +285,33 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                 </div>
                 <div className="kb-lesson" onClick={() => setCur('home')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setCur('home'); }}>
                   <span className="num"><Home size={12} /></span>
-                  <span className="kb-grow"><span style={{ fontWeight: 600, fontSize: 13, display: 'block' }}>Course Home</span><span className="kb-meta">overview and outline</span></span>
+                  <span className="kb-grow kb-lesson-line"><span className="kb-lesson-name">Course Home</span></span>
                 </div>
                 {course.lessons.map((L, i) => (
-                  <div key={L._id} className={`kb-lesson${cur === L._id ? ' on' : ''}`} onClick={() => setCur(L._id)} role="button" tabIndex={0} aria-current={cur === L._id ? 'step' : undefined} onKeyDown={(e) => { if (e.key === 'Enter') setCur(L._id); }}>
+                  <Fragment key={L._id}>
+                  {L.part && L.part !== course.lessons[i - 1]?.part && <div className="docs-index-group kb-course-part">{L.part}</div>}
+                  <div className={`kb-lesson${cur === L._id ? ' on' : ''}`} onClick={() => setCur(L._id)} role="button" tabIndex={0} aria-current={cur === L._id ? 'step' : undefined} onKeyDown={(e) => { if (e.key === 'Enter') setCur(L._id); }}>
                     <span className={`num${L.done ? ' done' : ''}`}>{L.done ? <Check size={13} /> : i + 1}</span>
-                    <span className="kb-grow"><span style={{ fontWeight: 600, fontSize: 13, display: 'block' }}>{L.title}</span><span className="kb-meta">{L.type === 'checkpoint' ? `Checkpoint · ${plural(L.question_count, 'question')}` : L.type === 'page' ? `Library page · ${plural(L.reading_minutes, 'minute')}` : `${plural(L.reading_minutes, 'minute')}`}</span></span>
+                    <span className="kb-grow kb-lesson-line"><span className="kb-lesson-name">{L.title}</span><span className="kb-meta">{L.type === 'checkpoint' ? plural(L.question_count, 'question') : `${L.reading_minutes} min`}</span></span>
                   </div>
+                  </Fragment>
                 ))}
                 {course.delivery === 'in_person' && (
                   <div className={`kb-lesson${cur === 'inperson' ? ' on' : ''}`} onClick={() => setCur('inperson')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setCur('inperson'); }}>
                     <span className={`num${course.my_status === 'Completed' ? ' done' : ''}`}>{course.my_status === 'Completed' ? <Check size={13} /> : <UserCheck size={12} />}</span>
-                    <span className="kb-grow"><span style={{ fontWeight: 600, fontSize: 13, display: 'block' }}>In-Person Sign-Off</span><span className="kb-meta">{course.sessions?.length ? course.sessions[0].when : 'with a trainer or your manager'}</span></span>
+                    <span className="kb-grow kb-lesson-line"><span className="kb-lesson-name">In-Person Sign-Off</span></span>
                   </div>
                 )}
                 {course.delivery !== 'in_person' && course.quiz.question_count > 0 && (
                   <div className={`kb-lesson${cur === 'quiz' ? ' on' : ''}`} onClick={() => setCur('quiz')} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setCur('quiz'); }}>
                     <span className={`num${course.quiz.passed ? ' done' : ''}`}>{course.quiz.passed ? <Check size={13} /> : course.quiz.locked ? <Lock size={12} /> : '?'}</span>
-                    <span className="kb-grow"><span style={{ fontWeight: 600, fontSize: 13, display: 'block' }}>Final Quiz</span><span className="kb-meta">{course.quiz.draw ? `${course.quiz.draw} of ${course.quiz.question_count}` : course.quiz.question_count} questions · {course.quiz.pass_pct}% to pass</span></span>
+                    <span className="kb-grow kb-lesson-line"><span className="kb-lesson-name">Final Quiz</span><span className="kb-meta">{plural(course.quiz.draw || course.quiz.question_count, 'question')}</span></span>
                   </div>
                 )}
               </section>
             );
             return (
-          <div className={`kb-cols kb-player${phone ? ' phone' : ''}`}>
+          <div className={`kb-cols kb-player kb-course${phone ? ' phone' : ''}`}>
             {/* A phone reads the lesson first (11/08/2026: the list pushed the body ~1,800px down): a strip that opens the list. */}
             {phone ? (
               <div className="kb-lesson-strip-wrap">
@@ -337,15 +338,23 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                 const compact = phone && L.type !== 'checkpoint';   // a phone: Next title and Complete and Continue on one row
                 return (
                 <div key={L._id} className="kb-lesson-wrap">
-                  <article className="kb-card kb-article kb-lesson-article">
-                    <div className="kb-meta" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                      <span>{L.type === 'checkpoint' ? 'Checkpoint' : 'Lesson'} {idx + 1} of {course.lessons.length}</span>
-                      {L.type !== 'checkpoint' && <Meta icon={Clock}>{plural(L.reading_minutes, 'minute')}</Meta>}
-                      {L.type === 'page' && L.page?.code && course.can_edit ? <span>from {L.page.code} v{L.page.version}</span> : null}
-                      {L.done && <Chip color="#1e7b4e"><Check size={11} style={{ marginLeft: -2 }} />Done</Chip>}
-                    </div>
-                    <h1 className="kb-h1 kb-lesson-title">{L.title}</h1>
-                    {L.summary && <p className="kb-lesson-sub">{L.summary}</p>}
+                  <article className="docs-article kb-article kb-lesson-article">
+                    <header className="docs-page-head">
+                      <div className="docs-crumb">{course.title}<span>/</span>{L.type === 'checkpoint' ? 'Checkpoint' : 'Lesson'} {idx + 1} of {course.lessons.length}{L.type === 'page' && L.page?.code && course.can_edit ? <><span>/</span>from {L.page.code} v{L.page.version}</> : null}</div>
+                      <div className="docs-title-row">
+                        <h1 className="docs-h2 kb-lesson-title">{L.title}</h1>
+                        {L.done && <span className="kb-mark done"><Check size={14} />Done</span>}
+                      </div>
+                      {L.summary && <p className="docs-lede">{L.summary}</p>}
+                      {/* a phone reads the lesson first: its strip already says where you are and how far along */}
+                      {L.type !== 'checkpoint' && !phone && (
+                        <dl className="docs-facts docs-facts--3">
+                          <div><dt>Reading Time</dt><dd>{plural(L.reading_minutes, 'minute')}</dd></div>
+                          <div><dt>Course Progress</dt><dd>{courseSteps(course).done} of {courseSteps(course).total} steps done</dd></div>
+                          <div><dt>Up Next</dt><dd>{nextTitle || 'The end of the course'}</dd></div>
+                        </dl>
+                      )}
+                    </header>
                     {L.page?.newer && me?.can_author && <Banner kind="amber" icon={AlertTriangle}>This lesson is pinned to v{L.page.version}; the page is now v{L.page.current_version}. Update it in the course builder.</Banner>}
                     {L.page?.missing && <Banner kind="red" icon={AlertTriangle}>The page this lesson pointed at is no longer available.</Banner>}
                     {L.type === 'checkpoint' ? <Checkpoint course={course} lesson={L} onDone={load} /> : <Blocks doc={L.blocks} onVideoEnded={(u) => setWatched((w) => ({ ...w, [`${L._id}|${u}`]: true }))} />}
@@ -391,6 +400,12 @@ export default function CoursePlayer({ id, me, lesson: startLesson = '' }) {
                 </section>
               )}
             </div>
+            {!phone && onPage.length > 1 && (
+              <nav className="docs-toc kb-course-toc" aria-label="On This Page">
+                <div className="docs-toc-title">On This Page</div>
+                {onPage.map((h) => <button key={h.anchor} type="button" className="docs-toc-item" onClick={() => document.getElementById(h.anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{h.text}</button>)}
+              </nav>
+            )}
           </div>
             );
           })()}
