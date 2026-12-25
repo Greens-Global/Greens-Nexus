@@ -173,3 +173,28 @@ def test_lesson_ids_stay_put_when_a_lesson_is_inserted(tmp_path):
 
 def test_two_lessons_with_one_id_are_a_problem(tmp_path):
     _has(_probs(tmp_path, lambda c: c["lessons"].append({"checkpoint": "Checkpoint: One", "questions": [_q(3)]})), "two lessons share the id")
+
+
+def test_a_lesson_carries_its_part(tmp_path):
+    """A course in parts (12/24/2026): `part:` in a lesson's front matter, or "part" on a
+    page or checkpoint entry in course.json, reaches the lesson and survives the normalizer."""
+    def parts(c):
+        c["lesson"] = c["lesson"].replace("summary: s\n", "summary: s\npart: Start Here\n")
+        c["lessons"][2]["part"] = "Get Paid Correctly"
+    a = kb_academy.load(_pkg(tmp_path, parts))
+    assert kb_academy.problems(a) == []
+    lessons = a.courses[0].lessons
+    assert [L.get("part", "") for L in lessons] == ["Start Here", "", "Get Paid Correctly"]
+    from routers.kb_training import _norm_lessons
+    kept = _norm_lessons(None, [L for L in lessons if L["type"] != "page"])
+    assert [L.get("part", "") for L in kept] == ["Start Here", "Get Paid Correctly"]
+    assert "part" not in _norm_lessons(None, [{"type": "text", "title": "No Part"}])[0]
+
+
+def test_a_lesson_carries_the_documentation_pages_it_teaches_from(tmp_path):
+    """`docs: workday, shifts` in a lesson's front matter (12/24/2026) reaches the lesson and survives the normalizer."""
+    a = kb_academy.load(_pkg(tmp_path, lambda c: c.update(lesson=c["lesson"].replace("summary: s\n", "summary: s\ndocs: workday, shifts\n"))))
+    assert kb_academy.problems(a) == []
+    assert a.courses[0].lessons[0]["docs"] == ["workday", "shifts"]
+    from routers.kb_training import _norm_lessons
+    assert _norm_lessons(None, [a.courses[0].lessons[0]])[0]["docs"] == ["workday", "shifts"]

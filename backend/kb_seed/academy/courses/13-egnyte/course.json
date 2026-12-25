@@ -1,0 +1,801 @@
+{
+  "slug": "egnyte",
+  "title": "Egnyte",
+  "description": "Name it, file it, find it and share it safely. For Administration, IT and Accounting: the company cloud, the one naming pattern, where documents go and how to share without leaks.",
+  "overview": [
+    "Know why every company file lives in Egnyte",
+    "Name a file with the date, what it is and what helps",
+    "Find a file fast, and edit it without making a second copy",
+    "Share outside the company with a link that ends",
+    "File statements, invoices, leases and plans in the right place",
+    "Know what to do when a file is lost or shared by mistake"
+  ],
+  "est_minutes": 30,
+  "level": "foundations",
+  "tags": "egnyte, files, documents, new hire",
+  "teaches": "Files, Documents",
+  "departments": "Administration, IT, Accounting",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-one-home-for-every-file.md"
+    },
+    {
+      "file": "02-name-a-file-so-anyone-can-find-it.md"
+    },
+    {
+      "file": "03-find-and-open-files.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Names and Places",
+      "questions": [
+        {
+          "type": "single",
+          "q": "Which name follows the pattern?",
+          "options": [
+            "YYYY-MM-DD - Bank Statement",
+            "Bank Statement latest",
+            "Statement - month - year",
+            "Scan0045"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "The date leads, year first, then what the document is.",
+          "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+        },
+        {
+          "type": "single",
+          "q": "What does a # at the start of a name mean?",
+          "options": [
+            "It is a draft",
+            "It is stamped, recorded or signed",
+            "It is a photo",
+            "It should be deleted"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "It marks the final version and brings it to the top of the folder.",
+          "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+        },
+        {
+          "type": "single",
+          "q": "A vendor emails you a contract the company must keep. Whose job is it to save it?",
+          "options": [
+            "The vendor's",
+            "IT's",
+            "Yours, because it came to you",
+            "Nobody's, email keeps it"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "Nobody else knows you have it. Save it to Egnyte the same day.",
+          "lesson": "01-one-home-for-every-file.md"
+        },
+        {
+          "type": "single",
+          "q": "A spreadsheet you need is locked by a coworker. What do you do?",
+          "options": [
+            "Download it and work on your own copy",
+            "Rename it",
+            "Delete the lock",
+            "Wait or ask them"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "A second copy is how two versions are born.",
+          "lesson": "03-find-and-open-files.md"
+        },
+        {
+          "type": "single",
+          "q": "You want to finish a report at home. Which is allowed?",
+          "options": [
+            "Working on it in Egnyte from home",
+            "Emailing it to your personal account",
+            "Copying it to a USB drive",
+            "Putting it in your own cloud storage"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Company files stay in the company cloud. You can reach them from there.",
+          "lesson": "01-one-home-for-every-file.md"
+        }
+      ]
+    },
+    {
+      "file": "04-share-and-sign-safely.md"
+    },
+    {
+      "file": "05-put-files-where-they-belong.md"
+    },
+    {
+      "file": "06-egnyte-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "What is Egnyte at Greens?",
+        "options": [
+          "A chat tool",
+          "The company cloud where every file lives",
+          "The payroll system",
+          "A backup of your laptop only"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It is the one true home for company documents.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "You and a coworker open the same place and see different folders. Why?",
+        "options": [
+          "One of you is offline",
+          "Egnyte hides folders at random",
+          "Access depends on the group each of you is in",
+          "The folders were deleted"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Your role decides what you see.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "You need a folder you cannot see. What do you do?",
+        "options": [
+          "Use a coworker's login",
+          "Ask someone to email you everything in it",
+          "Make your own copy of the folder",
+          "Ask your manager or raise an Access Request"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Access is given to you on purpose. Never borrow a login.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "What is your work folder for?",
+        "options": [
+          "Files you are working on now",
+          "The final home of every document you finish",
+          "Personal photos",
+          "Files you want to hide"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It is your desk. Finished documents move to where they belong.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these is allowed?",
+        "options": [
+          "Saving a lease on your own phone",
+          "Keeping a draft lease in your work folder",
+          "Sending a lease to your personal email",
+          "Putting a lease in your personal cloud"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Company files stay inside the company cloud.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "You saved a payroll file on your home computer by mistake. What is the best next step?",
+        "options": [
+          "Delete it and say nothing",
+          "Leave it, nobody will know",
+          "Tell your supervisor right away",
+          "Rename it"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It is much easier to fix early, and they may need to record it.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "You are not sure whether a document is confidential. What do you assume?",
+        "options": [
+          "That it is not",
+          "That email makes it safe",
+          "That it does not matter",
+          "That it is, and you ask"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Financial and legal documents are confidential. When unsure, treat it as if it is.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "tf",
+        "q": "A file only on your desktop helps nobody else.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "If the laptop breaks or you are away, the file is gone for everyone.",
+        "lesson": "01-one-home-for-every-file.md"
+      },
+      {
+        "type": "single",
+        "q": "Why does the year come first in a name?",
+        "options": [
+          "So files sort from oldest to newest across every year",
+          "Because it looks tidy",
+          "Because Egnyte refuses other names",
+          "So the month is hidden"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Month first would mix January of every year together.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "Which date goes in the name of an invoice?",
+        "options": [
+          "The day you scanned it",
+          "The date on the invoice",
+          "The day you were hired",
+          "Today, always"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Use the date on the document, so it sits beside others from that time.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "Why should a name never say \"latest\"?",
+        "options": [
+          "It is too short",
+          "It is hard to spell",
+          "It is wrong as soon as a newer file arrives",
+          "It makes the file larger"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The date already says which is newest.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "You receive county-stamped plans. How does the name start?",
+        "options": [
+          "With the word FINAL",
+          "With your initials",
+          "With the county's name",
+          "With a #, then the date"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Stamped, recorded or signed documents get a # in front.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "Your draft is excellent and you are proud of it. Does it get a #?",
+        "options": [
+          "No, it is still a draft",
+          "Yes, quality earns it",
+          "Yes, if your manager likes it",
+          "Only on Fridays"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The # is only for documents that are stamped, recorded or signed.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "You have 80 photos of today's grading. What do you name?",
+        "options": [
+          "Each photo, one by one",
+          "The folder, with the date and what it shows",
+          "Nothing",
+          "Only the first ten"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Photos are the exception. Put a # on one photo if it matters most.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "Which name is best for a paid gate repair bill?",
+        "options": [
+          "Gate",
+          "Invoice updated",
+          "YYYY-MM-DD - Invoice - Acme Gate Company",
+          "Paid bill please keep"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Date, what it is, and the detail that helps you find it.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "What belongs in the extra info part?",
+        "options": [
+          "Your opinion of the document",
+          "The word \"important\"",
+          "It must never be used",
+          "Something that helps, such as a vendor or a unit"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It is optional. Use it when it saves someone opening the file.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "Two people name the same kind of file differently. What is the result?",
+        "options": [
+          "Files stop sorting together and searches miss some",
+          "Nothing changes",
+          "Egnyte merges them",
+          "The newer one is deleted"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "One pattern used by everyone is what makes a folder searchable.",
+        "lesson": "02-name-a-file-so-anyone-can-find-it.md"
+      },
+      {
+        "type": "single",
+        "q": "You open Files in Nexus for the first time and see Connect Your Egnyte Account. What do you do?",
+        "options": [
+          "Close Nexus",
+          "Click it and sign in once",
+          "Ask a coworker to share theirs",
+          "Upload your files again"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "After that, Files opens on your usual folder with your own access.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "tf",
+        "q": "Files in Nexus shows copies of what is in Egnyte.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It shows the same files. A change in one is a change in the other.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "Where should you search first?",
+        "options": [
+          "Across everything",
+          "In your email",
+          "In the folder closest to what you need",
+          "In the trash"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A search of the right folder usually returns the one you want.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "Which word is the best to search for?",
+        "options": [
+          "\"document\"",
+          "\"file\"",
+          "\"pdf\"",
+          "The vendor's name"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Search for a word that belongs in a good name and that few files share.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "You need to check one number on a statement. What is quickest?",
+        "options": [
+          "Preview it",
+          "Download it to your desktop",
+          "Print it",
+          "Ask someone to email it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "You only needed to read it, and no copy is left behind.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you avoid \"v2\" in a file name?",
+        "options": [
+          "Write \"v3\"",
+          "Edit the file in place: Egnyte keeps earlier versions",
+          "Email each version",
+          "Delete the old file each time"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "One file, with its history kept for you.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "You download, edit and upload a file again. What is the risk?",
+        "options": [
+          "The file becomes smaller",
+          "Egnyte closes",
+          "Two versions, and nobody knows which is right",
+          "No risk"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Someone may have changed the original while you worked on your copy.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "A folder you need every day is six levels deep. What helps?",
+        "options": [
+          "Copy it to the top level",
+          "Keep it on your desktop",
+          "Search the whole company each time",
+          "Bookmark this folder"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A bookmark pins it to the top of the tree.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "A signed lease has disappeared. What do you do?",
+        "options": [
+          "Raise a ticket to IT today with the folder and the name",
+          "Ask the tenant to sign again",
+          "Wait a month",
+          "Make a new one from memory"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Deleted files can usually be brought back for a time, so speed matters.",
+        "lesson": "03-find-and-open-files.md"
+      },
+      {
+        "type": "single",
+        "q": "Why is a link better than an attachment?",
+        "options": [
+          "It is longer",
+          "You can switch it off and it shows the newest version",
+          "It works only at night",
+          "It never needs access"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "An attachment is a copy you can never take back.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "A coworker says your link does not open for them. What does it tell you?",
+        "options": [
+          "You should attach the file instead",
+          "Egnyte is broken",
+          "They may not be meant to have access, so ask first",
+          "You should share your login"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Do not work around the access. Find out if they should have it.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "A consultant needs one drawing. What do you share?",
+        "options": [
+          "The whole property folder",
+          "Your login",
+          "A link that never expires",
+          "A link to that drawing with an end date"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "One person, one file, for as long as they need it.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "multi",
+        "q": "What needs a yes from someone before it is shared outside?",
+        "options": [
+          "Financial files",
+          "Files about a person",
+          "The public brochure",
+          "The office map on the website"
+        ],
+        "answer": [
+          0,
+          1
+        ],
+        "explanation": "Financial, legal and personal documents are never yours alone to share.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "An email from the \"owner\" asks for all tax forms right now. What do you do?",
+        "options": [
+          "Send them quickly",
+          "Call them on a number you already have",
+          "Reply to the email to check",
+          "Call the number in the email"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Replies and numbers in a fake email go to the person who sent it.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "How can you see what an outside person will see from your link?",
+        "options": [
+          "Ask IT for a report",
+          "You cannot",
+          "Open it in a private browser window",
+          "Print the page"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A private window is not signed in as you.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "An investor needs their reports. Who sets up their access?",
+        "options": [
+          "You, by adding them to the company folder",
+          "The investor",
+          "Anyone with the link",
+          "IT, through the investor's own group"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Never add an outside person to a company folder yourself.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "A contract comes back signed. What do you do with it?",
+        "options": [
+          "Put it in Egnyte with a # in front of its name",
+          "Keep it in your email",
+          "Print it and throw away the file",
+          "Leave it in your downloads"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Signed means final, and Egnyte is its home.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "Before you send a document for signature, what do you check?",
+        "options": [
+          "The weather",
+          "The names, the order and the page to sign",
+          "Only the file size",
+          "Nothing, it can be undone"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A wrong name or order means starting again.",
+        "lesson": "04-share-and-sign-safely.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the first question when you file something?",
+        "options": [
+          "Who emailed it?",
+          "How large is it?",
+          "Which company or property is it about?",
+          "What color is the logo?"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The name on the document tells you where it starts.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "The same person pays bills for two companies. Where does an invoice go?",
+        "options": [
+          "In whichever is closer",
+          "In both",
+          "In the payer's own folder",
+          "In the folder of the company it is addressed to"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Each company's papers stay with that company.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "Why are month folders numbered?",
+        "options": [
+          "So they sort in calendar order",
+          "To count the files",
+          "To hide them",
+          "Because names are not allowed"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Without the number, April comes before January.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "You are not sure how this month's statements should be filed. What is a good guide?",
+        "options": [
+          "A new idea of your own",
+          "How last month was filed",
+          "The size of the files",
+          "The first folder you see"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A consistent folder is worth more than a clever one.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the #Unsorted folder?",
+        "options": [
+          "The archive",
+          "The trash",
+          "A waiting room for files with no known place yet",
+          "A place for photos only"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Files are checked there and moved to their real home.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "Why does a good name still matter in #Unsorted?",
+        "options": [
+          "It does not",
+          "It makes the file smaller",
+          "It hides the file",
+          "The rules read the name to suggest a folder"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A file called Scan0045 has to be opened by a person.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "The folder you need does not exist. What do you do?",
+        "options": [
+          "Ask the folder's owner",
+          "Make a new top-level folder",
+          "Leave the file on your desktop",
+          "Put it anywhere"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Someone may already have a place for it.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "Where does a person's signed policy go?",
+        "options": [
+          "The bank folder",
+          "Human Resources, in that person's folder",
+          "Your work folder",
+          "The plans folder"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Papers about a person stay with their record.",
+        "lesson": "05-put-files-where-they-belong.md"
+      },
+      {
+        "type": "single",
+        "q": "You shared the wrong file outside the company. What is first?",
+        "options": [
+          "Send a second email asking them to ignore it",
+          "Rename the file",
+          "Switch off the link, then tell your supervisor",
+          "Wait to see if they notice"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Stop the access first, and then report it right away.",
+        "lesson": "06-egnyte-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "Which three words sum up good filing?",
+        "options": [
+          "Save, print, forget",
+          "Copy, paste, email",
+          "Fast, faster, fastest",
+          "One home, one pattern, one copy"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "The date sorts it, the name explains it and the folder places it.",
+        "lesson": "06-egnyte-on-one-page.md"
+      }
+    ]
+  }
+}

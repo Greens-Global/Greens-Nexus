@@ -1,12 +1,16 @@
 # Storage Academy content
 
-Courses are authored here as Markdown + JSON and imported as DRAFTS.
+Courses are authored here as Markdown + JSON and imported as DRAFTS, except a
+course whose `course.json` says `"publish": true`, which goes live the first
+time a release brings it.
 `python -m pytest test_kb_academy_content.py` (in `backend/`) must pass.
 
-Ten courses: the six new-hire courses the plan lists in order, then the manager
+Eighteen courses: the six new-hire courses the plan lists in order, then the manager
 courses `07-property-and-vendor-management`, `08-fundamentals-of-accounting`,
-`09-intacct-fundamentals` and `10-leading-with-nexus` (not on the plan; `plan.json`
-may list any subsequence of `kb_academy.ORDER`). A course.json may carry
+`09-intacct-fundamentals` and `10-leading-with-nexus`, then `11` to `18`, the
+short courses the onboarding paths name (`hr_onboarding_training.PATHS`; about
+30 minutes each, one page to keep at the end). None after the sixth is on the
+plan; `plan.json` may list any subsequence of `kb_academy.ORDER`. A course.json may carry
 `teaches` (the Nexus modules it teaches, for Keeps Up and the Help panel) and
 `departments` (the department it shelves under; the Academy's by default); a
 lesson's front matter may carry `teaches:` too. A new course goes in
@@ -17,10 +21,30 @@ created as drafts, and courses nobody has saved since the first run take the
 package's lessons whole; a course somebody saved only takes figures into its
 unedited lessons. Edits made in Nexus are never overwritten.
 
+A PUBLISHED course that is still the package's own GOES LIVE with the release
+(Neil, 12/24/2026: "as nexus updates these courses should update so they stay
+current"; `kb_academy_seed._publish_from_package`): a new version, its owner
+belled, learners keeping the lessons they finished. A course a person edited in
+Nexus keeps its draft for its author, as before, and nothing is published over
+a lesson whose page is not published. Before a rewrite ships, rehearse it
+against a copy of production's row (SELECT only): a course production holds in
+an older package wording is listed in `kb_seed/academy_known_courses.json`, the
+way Nexus Fundamentals was on 12/24/2026.
+
+`"publish": true` (Neil, 12/24/2026: "Publish the courses don't leave them as
+drafts"; `_publish_new`) also fills and publishes the empty draft the onboarding
+paths made under the same title. Once only, and never over a course a person
+wrote in, published or archived. Use it only when Neil asked for that course to
+go live with the release.
+
 ## Add or edit a lesson
 1. Put `courses/<NN>-<slug>/lessons/<NN>-<name>.md` in place. Front matter:
    `title:` (Title Case) and `summary:`. The body starts at `##` (never `#`).
 2. List it in that course's `course.json` `lessons` as `{"file": "<NN>-<name>.md"}`.
+   A course may run in PARTS (12/24/2026): `part: Start Here` in a lesson's front
+   matter (or `"part"` on a page or checkpoint entry in `course.json`) names the
+   part it sits in. The outline and the lesson list show the name once, over the
+   part's first lesson; give every lesson of a course a part, or none.
 3. Supported Markdown: `##`/`###`, bold, italic, bullets, `1.` lists, `- [ ]`
    checklists, tables, `---`, and callouts on their own lines:
    `> [!TIP|NOTE|WARNING|SAFETY]` then `> text` lines.
@@ -68,6 +92,29 @@ and a new lesson follows it:
 The reader draws a lesson in one column: words, tables and figures share
 both edges. A figure has no box; a callout is an icon and words between two
 hairlines.
+
+## Courses name what is on the screen (12/24/2026)
+Neil: the courses must be connected to Documentation and to Nexus, and stay
+current as Nexus changes. A lesson or page writes a screen name (a button, a
+tab, a menu, a module) in **bold Title Case**, exactly as the app shows it.
+`python -m pytest test_kb_academy_names.py` (`kb_academy_names.py`) looks for
+every such name in the frontend's own source and fails on one the app no
+longer has - so a pull request that renames a button also updates the lesson
+that teaches it. A bold Title Case phrase that is not a screen name (a part of
+a storage site, a legal term, a Cubby button) goes in `names_not_in_nexus.txt`,
+one a line; a name the app does use never goes there (the test checks).
+Emphasis that is not a name is written in sentence case: **yellow bar**.
+
+## The shape of a Nexus Fundamentals lesson (12/24/2026)
+Neil: the course "should teach a new employee how to succeed in nexus". Every
+lesson carries `part:` (Start Here, Stay on Top of Your Day, Get Paid
+Correctly, Get What You Need), a title that says what the reader will be able
+to do, and a one-sentence summary. The body opens on why the lesson matters to
+the reader - never a story about someone else - keeps its teaching sections,
+then `## Common Mistakes` where it has them, `## Try It Now` (a short line and
+a `- [ ]` list of things to do in the real Nexus) and `## Key Points`. No
+`## At Greens`. Reference that a new person does not act on (the five tiers,
+the marks beside a name) lives in Documentation, and the lesson points there.
 
 ## Add a shared page
 `pages/<slug>.md` with front matter `title`, `summary`, `page_type`

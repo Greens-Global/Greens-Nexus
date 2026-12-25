@@ -1,0 +1,802 @@
+{
+  "slug": "nexus-operations",
+  "title": "Nexus Operations",
+  "description": "Run a storage site with Nexus and Cubby side by side. For the Operations team: check a facility each morning, call the right tenants early, explain prices, and keep the site safe and handed over.",
+  "overview": [
+    "Know what to do in Cubby and what to read in Nexus",
+    "Check a facility in five minutes and act on it",
+    "Call early and follow the delinquency timeline exactly",
+    "Explain a rent increase with respect",
+    "Walk the site and report problems with proof",
+    "Hand over so nothing depends on memory"
+  ],
+  "est_minutes": 30,
+  "level": "core",
+  "tags": "nexus, operations, storage, new hire",
+  "teaches": "Operations",
+  "departments": "Operations",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-operations-reads-cubby.md"
+    },
+    {
+      "file": "02-check-a-facility-in-five-minutes.md"
+    },
+    {
+      "file": "03-chase-what-is-owed.md"
+    },
+    {
+      "checkpoint": "Checkpoint: Reading the Site",
+      "questions": [
+        {
+          "type": "single",
+          "q": "You took a payment two minutes ago and Operations still shows the old balance. Why?",
+          "options": [
+            "Nexus copies Cubby every 15 minutes",
+            "The payment failed",
+            "Operations is broken",
+            "You must enter it in Nexus too"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "Refresh asks for a fresh copy. Payments are taken only in Cubby.",
+          "lesson": "01-operations-reads-cubby.md"
+        },
+        {
+          "type": "single",
+          "q": "What do you read first on Overview?",
+          "options": [
+            "The Customer Map",
+            "Needs Attention",
+            "Last year's totals",
+            "The Facility Scorecard"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "It lists what cannot wait.",
+          "lesson": "02-check-a-facility-in-five-minutes.md"
+        },
+        {
+          "type": "single",
+          "q": "Which tenants do you call first?",
+          "options": [
+            "Those owing the most for the longest",
+            "Those who complained",
+            "Those with a failed payment",
+            "Nobody, letters are enough"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "They meant to pay. One call usually fixes it the same day.",
+          "lesson": "03-chase-what-is-owed.md"
+        },
+        {
+          "type": "single",
+          "q": "A tenant's brother answers and asks why you are calling. What do you say?",
+          "options": [
+            "That his brother owes rent",
+            "The exact balance",
+            "The unit number and the amount",
+            "That you are calling from Greens Storage, and leave your number"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "A balance is private. Speak about it only with the tenant.",
+          "lesson": "03-chase-what-is-owed.md"
+        },
+        {
+          "type": "single",
+          "q": "A past-due tenant says she is on active military duty. What do you do?",
+          "options": [
+            "Stop and tell your manager before anything else",
+            "Continue the timeline",
+            "Waive the balance yourself",
+            "Place the overlock quickly"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "The law protects service members. It changes what may be done.",
+          "lesson": "03-chase-what-is-owed.md"
+        }
+      ]
+    },
+    {
+      "file": "04-prices-and-rent-changes.md"
+    },
+    {
+      "file": "05-run-the-site-from-nexus.md"
+    },
+    {
+      "file": "06-operations-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "Where do you move in a new tenant?",
+        "options": [
+          "Operations in Nexus",
+          "Cubby",
+          "Tasks",
+          "Files"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Leases, payments and tenant changes are made in Cubby.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you compare occupancy across all facilities?",
+        "options": [
+          "A gate keypad",
+          "Help Center",
+          "Operations in Nexus",
+          "Workday"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Operations shows every facility side by side.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "You click a tenant's name in Operations. Where do you land?",
+        "options": [
+          "In their email",
+          "On the site map",
+          "In a new ticket",
+          "On their record in Cubby"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "That is where you act on it.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "You pick last month in the Period box. Which number still shows today's value?",
+        "options": [
+          "Occupancy",
+          "Move-ins",
+          "Collections",
+          "Failed payments"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Occupancy, rent and balances are always as of today.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "A number in Operations looks odd. What do you do before you repeat it?",
+        "options": [
+          "Round it",
+          "Click it and read the list behind it",
+          "Ask a tenant",
+          "Wait a week"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Every number opens its list.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "You are new at the counter and do not have Operations in your menu. What does it mean?",
+        "options": [
+          "Your account is broken",
+          "The site is closed",
+          "Your role does not have it yet",
+          "You must reinstall Nexus"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It opens for supervisors and above with the grant. Your tools are Cubby, Tasks and Help Center.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "tf",
+        "q": "Nexus shows when it last copied Cubby.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The line above the filters says so, and Refresh asks for a new copy.",
+        "lesson": "01-operations-reads-cubby.md"
+      },
+      {
+        "type": "single",
+        "q": "Why read the same numbers in the same order every day?",
+        "options": [
+          "It is required by law",
+          "It makes them go up",
+          "So nobody else has to",
+          "You notice what changed"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A steady routine finds a problem on its first day.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "Which sentence is most useful to your manager?",
+        "options": [
+          "\"We lost four of the same size this week, three to a cheaper site\"",
+          "\"Occupancy is 88%\"",
+          "\"It was a slow week\"",
+          "\"Numbers are fine\""
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It explains the change and points to what to do.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the Facility Scorecard good for?",
+        "options": [
+          "Ranking people",
+          "Finding a site that does something better, and asking how",
+          "Setting your pay",
+          "Replacing the daily walk"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It puts the sites side by side so they can learn from each other.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "How many actions should a daily check end with?",
+        "options": [
+          "Ten or more",
+          "None",
+          "Two or three, each with a person and a date",
+          "One for each number"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A few that get done beat a long list that does not.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "You send the same report every Monday. What saves the work?",
+        "options": [
+          "Copy it by hand each week",
+          "Print it once",
+          "Ask IT each Monday",
+          "Schedule it to be emailed"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Reports Center can email a report on a schedule.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Memorize do?",
+        "options": [
+          "Keeps a report with its filters and columns",
+          "Teaches you the numbers",
+          "Locks the report",
+          "Emails everyone"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Next time it is one click.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "Move-outs jumped this week. What is the best first step?",
+        "options": [
+          "Lower every price",
+          "Open the list and ask those tenants why",
+          "Wait for next month",
+          "Hide the card"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "One tenant or a pattern? You find out by asking.",
+        "lesson": "02-check-a-facility-in-five-minutes.md"
+      },
+      {
+        "type": "single",
+        "q": "Why call in the first days?",
+        "options": [
+          "Tenants enjoy it",
+          "It is cheaper to call at night",
+          "It is often a simple mistake and easy to fix",
+          "It replaces the notices"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "An expired card is one call. Weeks later it is a legal process.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a good way to open the call?",
+        "options": [
+          "Read out the amount owed",
+          "Threaten an overlock",
+          "Ask why they do not pay",
+          "Say who you are and that you want to help"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "People solve problems with someone who is on their side.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "A tenant promises to pay on Friday. What do you do with the promise?",
+        "options": [
+          "Write it in Cubby as a note",
+          "Remember it",
+          "Text it to a coworker",
+          "Nothing"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The next person on shift needs to see it.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "Where are the exact dates for fees, notices and liens?",
+        "options": [
+          "In your memory",
+          "Greens Delinquency Timeline, in the Knowledge Base",
+          "On the gate",
+          "In a coworker's notebook"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The dates come from law and company policy, and the page is kept current.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "A nice tenant asks you to delay a notice by a week. What do you do?",
+        "options": [
+          "Agree, as a favor",
+          "Skip the notice",
+          "Follow the timeline and ask your manager",
+          "Change the date yourself"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "One wrong date can stop a lien sale and cost the whole balance.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "A tenant paid this morning and his unit still has our lock on it. Whose problem is it?",
+        "options": [
+          "His, he should have paid earlier",
+          "The gate company's",
+          "Nobody's",
+          "Ours: the lock should come off today"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Walk the list of locks to remove as carefully as the list to place.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "multi",
+        "q": "Which of these means stop and tell your manager?",
+        "options": [
+          "The tenant is bankrupt",
+          "The tenant has died",
+          "The tenant paid in cash",
+          "The tenant wants a receipt"
+        ],
+        "answer": [
+          0,
+          1
+        ],
+        "explanation": "Both change what the company may do next.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you take a past-due payment?",
+        "options": [
+          "In Operations",
+          "In Cubby",
+          "In a task",
+          "In a ticket"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Nexus reads payments. Cubby takes them.",
+        "lesson": "03-chase-what-is-owed.md"
+      },
+      {
+        "type": "single",
+        "q": "What is a street rate?",
+        "options": [
+          "What every tenant pays",
+          "The cost of parking",
+          "What a new customer pays today",
+          "The rent from last year"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It moves with demand and with the market.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "A tenant says the same unit is cheaper online. What is the honest answer?",
+        "options": [
+          "It is a mistake",
+          "You cannot talk about it",
+          "The website is fake",
+          "New-customer prices and existing rents change for different reasons"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "They are two different prices, and it is fine to say so.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "Who decides a new street rate?",
+        "options": [
+          "A person, after Nexus compares and suggests",
+          "Nexus by itself",
+          "The first tenant who asks",
+          "Whoever is at the counter"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Rates are decided in Review & Push, and a large change needs the owner.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "A caller tells you a competitor charges less. What do you do with it?",
+        "options": [
+          "Ignore it",
+          "Pass it to your manager or record it",
+          "Match it right away",
+          "Argue"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A real price from a real call improves the comparison.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "When can you talk to a tenant about their increase?",
+        "options": [
+          "As soon as you hear about it",
+          "Never",
+          "After their written notice has gone out",
+          "The day before it is planned"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Until then it may still change.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "A tenant is upset about an increase. What is first?",
+        "options": [
+          "Quote the lease",
+          "Offer to reverse it",
+          "Transfer the call",
+          "Listen until they finish"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A tenant who feels heard often stays.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "What should you never promise?",
+        "options": [
+          "That the increase will be reversed",
+          "That you will write down what they said",
+          "That your manager will hear about it",
+          "That you will show them a smaller unit"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It is not yours to decide, and a broken promise is worse than the increase.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "tf",
+        "q": "Nexus emails tenants about rent changes by itself.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The notice goes out on paper, by mail merge or from Cubby.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "What can you offer a tenant who cannot afford the new rent?",
+        "options": [
+          "A secret discount",
+          "A look at a smaller or different unit",
+          "Free months",
+          "Nothing at all"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It keeps the tenant and stays inside policy.",
+        "lesson": "04-prices-and-rent-changes.md"
+      },
+      {
+        "type": "single",
+        "q": "On your walk you find a broken step. What is the first thing you do?",
+        "options": [
+          "Take a perfect photo",
+          "Finish the walk",
+          "Make it safe, with a cone or by blocking it",
+          "Email the owner"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Safety first. Then report it with a photo.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "A light is out beside a QR tag. How do you see if it is already reported?",
+        "options": [
+          "Ask every coworker",
+          "Read the lease",
+          "Wait until night",
+          "Scan a Tag"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It opens that place and shows its open tickets.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "What makes a repair ticket useful from a site?",
+        "options": [
+          "A photo and the exact place",
+          "The word urgent",
+          "Your job title",
+          "A long story"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The person who comes can bring the right part to the right door.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Where does an open Cubby task also appear?",
+        "options": [
+          "In Files",
+          "In your facility's project in Tasks",
+          "On the public website",
+          "Nowhere else"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "You can see the whole day in one list.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you fill in an incident report?",
+        "options": [
+          "At the end of the month",
+          "Only if someone sues",
+          "The same day, once people are safe",
+          "When you remember"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The next morning, something is already forgotten.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "A visitor is hurt and asks if it was your fault. What do you do?",
+        "options": [
+          "Apologize and accept blame",
+          "Blame the vendor",
+          "Ask them to sign something",
+          "Get help, and do not discuss fault"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Call for help, make it safe, call your manager, then report it.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "There is no signal in the back row. What happens to the form you send?",
+        "options": [
+          "It waits on your phone and sends itself",
+          "It is lost",
+          "It goes out blank",
+          "You must fill it in again"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Nexus keeps it until the signal returns.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Which is a real handover?",
+        "options": [
+          "\"I told Sam\"",
+          "A written task: \"Remove the lock on B12, tenant paid at 4:45 PM\"",
+          "A wave on the way out",
+          "A note in your car"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The next person cannot see what is in your head.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "multi",
+        "q": "What do you look at on the daily walk?",
+        "options": [
+          "Tenants' belongings inside rented units",
+          "Competitors' offices",
+          "The gate and the lights",
+          "Units that should be empty"
+        ],
+        "answer": [
+          2,
+          3
+        ],
+        "explanation": "Never look inside a rented unit.",
+        "lesson": "05-run-the-site-from-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "The police ask at the counter for a tenant's records. What do you do?",
+        "options": [
+          "Hand them over",
+          "Refuse and walk away",
+          "Print the gate log",
+          "Stop and call your manager"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Requests for records follow the privacy policy, and your manager handles them.",
+        "lesson": "06-operations-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "A man says he is a tenant's husband and wants the gate code. What do you say?",
+        "options": [
+          "That you can only give it to the tenant",
+          "The code",
+          "The unit number",
+          "The balance"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Codes, addresses and balances are private to the tenant.",
+        "lesson": "06-operations-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "Which tool do you use to change a gate code?",
+        "options": [
+          "Operations",
+          "Cubby",
+          "Forms",
+          "Tasks"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Tenant changes are made in Cubby.",
+        "lesson": "06-operations-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "What should you ask each tenant who moves out?",
+        "options": [
+          "Their new address for a friend",
+          "To write a review now",
+          "Why they are leaving",
+          "Nothing"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The answers show whether it is price, service or life.",
+        "lesson": "06-operations-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "Which pair is right?",
+        "options": [
+          "See in Cubby, act in Operations",
+          "Act in both",
+          "See in neither",
+          "See in Operations, act in Cubby"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Operations shows the whole. Cubby is where things happen.",
+        "lesson": "06-operations-on-one-page.md"
+      }
+    ]
+  }
+}

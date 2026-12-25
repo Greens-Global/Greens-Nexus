@@ -304,6 +304,9 @@ def _page_for_lesson(db: Session, did: str, user: Optional[dict]):
         return None
 
 
+_DOC_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")   # a Documentation page id (frontend/src/support/docsContent.js)
+
+
 def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None) -> list[dict]:
     out = []
     for L in lessons or []:
@@ -315,6 +318,12 @@ def _norm_lessons(db: Session, lessons: list, user: Optional[dict] = None) -> li
         teaches = [str(x).strip()[:60] for x in (L.get("teaches") or []) if str(x).strip()][:10] if isinstance(L.get("teaches"), list) else []
         if teaches:
             item["teaches"] = teaches
+        part = str(L.get("part") or "").strip()[:60]   # the part of the course this lesson sits in (12/24/2026)
+        if part:
+            item["part"] = part
+        docs = [str(d).strip() for d in (L.get("docs") or []) if _DOC_ID.match(str(d).strip())][:6] if isinstance(L.get("docs"), list) else []
+        if docs:
+            item["docs"] = docs   # the Documentation pages this lesson teaches from (12/24/2026)
         if t == "page":
             did = str(L.get("docId") or "")
             d = _page_for_lesson(db, did, user)
@@ -370,7 +379,7 @@ def _course_learner(db: Session, c: models.KbCourse, user: dict) -> dict:
     lessons = []
     for i, L in enumerate(kb_core.lessons_of(c)):
         blocks, meta = _lesson_blocks(db, L)
-        lessons.append({"_id": L["_id"], "type": L.get("type"), "title": L.get("title"), "summary": L.get("summary") or "", "index": i,
+        lessons.append({"_id": L["_id"], "type": L.get("type"), "title": L.get("title"), "summary": L.get("summary") or "", "part": L.get("part") or "", "docs": L.get("docs") or [], "index": i,
                         "done": L["_id"] in done, "blocks": blocks if L.get("type") != "checkpoint" else None, "page": meta,
                         "headings": kb_blocks.headings(blocks) if L.get("type") != "checkpoint" else [],
                         "reading_minutes": kb_blocks.reading_minutes(blocks) if L.get("type") != "checkpoint" else 3,
@@ -691,7 +700,17 @@ def publish_course(cid: str, body: PublishIn, user: dict = Depends(require_autho
     quiz = _norm_quiz(draft.get("quiz") or {})
     if quiz["drawCount"] and quiz["drawCount"] > len(quiz["questions"]):
         raise HTTPException(422, "The quiz draws more questions than the pool has")
-    me = user["email"].lower()
+    _publish_draft(db, c, draft, lessons, quiz, user["email"].lower(), body.change_note or "")
+    db.commit()
+    return builder(c.id, user, db)
+
+
+def _publish_draft(db: Session, c: models.KbCourse, draft: dict, lessons: list, quiz: dict, me: str, note: str):
+    """The publish itself: the checked draft becomes the live version, a new
+    major, with its version row and event. No commit - the caller's. An
+    author's Publish (above) and a release that changes a course nobody
+    edited by hand (`kb_academy_seed`, 12/24/2026) both publish through here,
+    so there is one way a course goes live."""
     c.title, c.description, c.est_minutes = draft["title"], draft.get("description") or "", int(draft.get("est_minutes") or 15)
     c.recert_months, c.departments = int(draft.get("recert_months") or 0), draft.get("departments") or ""
     c.overview = json.dumps(draft.get("overview") or [])
@@ -708,10 +727,8 @@ def publish_course(cid: str, body: PublishIn, user: dict = Depends(require_autho
     c.draft = ""
     c.updated_at = kb_core.now()
     db.add(models.KbCourseVersion(id=kb_core.new_id("cv"), course_id=c.id, major=c.major, title=c.title, description=c.description, overview=c.overview,
-                                  est_minutes=c.est_minutes, lessons=c.lessons, quiz=c.quiz, published_at=c.published_at, published_by=me, change_note=(body.change_note or "")[:500]))
-    kb_core.event(db, kind="course_published", actor=me, course_id=c.id, version=str(c.major), note=body.change_note or "", actor_name=_name(db, me))
-    db.commit()
-    return builder(c.id, user, db)
+                                  est_minutes=c.est_minutes, lessons=c.lessons, quiz=c.quiz, published_at=c.published_at, published_by=me, change_note=note[:500]))
+    kb_core.event(db, kind="course_published", actor=me, course_id=c.id, version=str(c.major), note=note, actor_name=_name(db, me))
 
 
 @router.post("/courses/{cid}/archive")
@@ -2035,16 +2052,21 @@ def mark_course_reviewed(cid: str, user: dict = Depends(require_author), db: Ses
 
 
 @router.get("/learn")
-def learn_this_screen(module: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def learn_this_screen(module: str = "", doc: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The published courses (and the lessons in them) that teach a Nexus
-    module, for the Help panel's Learn This Screen card."""
+    module, for the Help panel's Learn This Screen card - or, with `doc`, the
+    lessons that teach from one Documentation page (a lesson's `docs`), for
+    that page's own Lessons line (12/24/2026)."""
     import kb_currency
     email = user["email"].lower()
+    doc = doc.strip() if _DOC_ID.match(doc.strip()) else ""
+    def from_doc(c):
+        return [{"id": L["_id"], "title": L["title"]} for L in kb_core.lessons_of(c) if L.get("type") == "text" and doc in (L.get("docs") or [])]
     rows = [c for c in kb_access.wall_rows(db.query(models.KbCourse).filter(models.KbCourse.status == "published").all(), user, db)
-            if kb_currency.teaches(c, module)]
+            if (from_doc(c) if doc else kb_currency.teaches(c, module))]
     out = []
     for c in rows:
-        lessons = [{"id": L["_id"], "title": L["title"]} for L in kb_core.lessons_of(c)
+        lessons = from_doc(c)[:8] if doc else [{"id": L["_id"], "title": L["title"]} for L in kb_core.lessons_of(c)
                    if L.get("type") == "text" and any(kb_currency.same_module(t, module) for t in L.get("teaches") or [])]
         prog = kb_core.progress_of(db, c, email)
         done, started = bool(prog and prog.passed), bool(prog and prog.started_at)
@@ -2054,9 +2076,9 @@ def learn_this_screen(module: str = "", user: dict = Depends(get_current_user), 
         rank = (done, not lessons, not (started or _assignment(db, c, email)),
                 COURSE_LEVELS.index(c.level) if (c.level or "") in COURSE_LEVELS[1:] else 9, n_teaches)
         out.append((rank, {"id": c.id, "title": c.title, "code": c.course_code or "", "est_minutes": c.est_minutes or 15,
-                           "done": done, "started": started, "lessons": lessons[:4]}))
+                           "done": done, "started": started, "lessons": lessons if doc else lessons[:4]}))
     out.sort(key=lambda r: r[0])
-    return {"module": module, "courses": [r[1] for r in out[:4]]}
+    return {"module": module, "doc": doc, "courses": [r[1] for r in out[:4]]}
 
 
 # ----------------------------------------------------------------- Refresher (Neil, 11/07/2026)

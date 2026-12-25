@@ -1,10 +1,12 @@
 ---
-title: "Getting Help: Tickets and Forms"
-summary: Raise a ticket from Help Center, follow it to a resolution, report a problem by scanning a tag, fill a form where your team uses them, and read the offline bar.
+title: When Something Breaks
+summary: Raise a ticket with a photo, follow it to the fix, and report a problem on site by scanning a tag.
+part: Get What You Need
 teaches: Help Center, Tickets, Forms
+docs: support, forms
 ---
 
-Tasha in HR opens her laptop on Monday and it will not connect to the office Wi-Fi. A text to whoever sits nearest could get lost in a busy day. A ticket with a screenshot reaches the IT team that fixes it, shows when to expect a reply, and tells her when it is done.
+When something is broken, raise a ticket. A ticket reaches the team that fixes it, shows when to expect a reply and tells you when it is done. A text to whoever sits nearest gets lost in a busy day. This lesson is how to raise a ticket that gets fixed fast, how to follow it, and how to report a problem on site by scanning a tag.
 
 ## Help Center Is for Everyone
 
@@ -74,16 +76,20 @@ A form sent with no signal shows **Saved on This Phone** and sends itself when s
 | Something **not sent** | Tap **Review**: the server says why. Fix it and send again. |
 | Something **needs your choice** | Someone changed the same record. Pick **Keep Mine** or **Use Theirs**. |
 
-## At Greens
-
-Tasha clicks **Submit a Ticket**, titles it "Laptop will not join office Wi-Fi," pastes a screenshot of the error with Ctrl+V, picks IT and clicks **Create Ticket**. The next day it reads **Waiting for User**: IT asks whether her other devices connect. She replies. Two days later it is **Resolved**; she checks that the laptop connects, then clicks **Confirm Resolution**.
-
 ## Common Mistakes
 
 - **A text instead of a ticket.** Texts get lost; tickets get tracked.
 - **No screenshot or photo.**
 - **Ignoring Waiting for User.**
 - **Confirming before checking the fix.**
+
+## Try It Now
+
+Three things to do now, so the first real problem is easy.
+
+- [ ] Open **Help Center** and find **Submit a Ticket**.
+- [ ] Look at the tickets raised by you or for you, if there are any.
+- [ ] If your site has QR tags, scan one with **Scan a Tag** and see what opens.
 
 ## Key Points
 

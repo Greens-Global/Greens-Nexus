@@ -1,0 +1,805 @@
+{
+  "slug": "nexus-it",
+  "title": "Nexus IT",
+  "description": "Run the IT desk in Nexus: the morning check, people who start and leave, access, equipment, outages and shared passwords. For the IT team, after Nexus Tickets.",
+  "overview": [
+    "Start the day with the network and your queue",
+    "Do IT's part of onboarding and offboarding on time",
+    "Answer \"I cannot see it\" in a minute",
+    "Track every laptop and phone with photos",
+    "Post an outage people understand",
+    "Keep shared logins in one safe place"
+  ],
+  "est_minutes": 30,
+  "level": "core",
+  "tags": "nexus, it, desk, new hire",
+  "teaches": "IT, Tickets, Item Management, Passwords, Settings",
+  "departments": "IT",
+  "min_reading_minutes": 11,
+  "publish": true,
+  "delivery": "online",
+  "lessons": [
+    {
+      "file": "01-your-day-on-the-it-desk.md"
+    },
+    {
+      "file": "02-people-starting-moving-and-leaving.md"
+    },
+    {
+      "file": "03-access-in-nexus.md"
+    },
+    {
+      "checkpoint": "Checkpoint: People and Access",
+      "questions": [
+        {
+          "type": "single",
+          "q": "You arrive to ten tickets about the internet at one site. What do you look at first?",
+          "options": [
+            "IT, to see if that site is offline",
+            "The oldest ticket",
+            "Each laptop",
+            "Your email"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "One offline site can explain all ten.",
+          "lesson": "01-your-day-on-the-it-desk.md"
+        },
+        {
+          "type": "single",
+          "q": "Someone has left. When may you release their license?",
+          "options": [
+            "Right away",
+            "After their mailbox has become a shared mailbox",
+            "Before you block the sign-in",
+            "Never"
+          ],
+          "answer": [
+            1
+          ],
+          "explanation": "Released too early, the mailbox is deleted with it.",
+          "lesson": "02-people-starting-moving-and-leaving.md"
+        },
+        {
+          "type": "single",
+          "q": "A new site manager cannot see a module that another site manager has. What do you compare?",
+          "options": [
+            "Their laptops",
+            "Their passwords",
+            "Where each of them gets it: the role or a group",
+            "Their start dates"
+          ],
+          "answer": [
+            2
+          ],
+          "explanation": "If the coworker has it through the role, this person's role is wrong.",
+          "lesson": "03-access-in-nexus.md"
+        },
+        {
+          "type": "single",
+          "q": "Who approves extra access?",
+          "options": [
+            "The person",
+            "Whoever is on the desk",
+            "Nobody",
+            "The person's manager"
+          ],
+          "answer": [
+            3
+          ],
+          "explanation": "IT gives it and writes in the ticket who approved it.",
+          "lesson": "03-access-in-nexus.md"
+        },
+        {
+          "type": "single",
+          "q": "How does a new person get their first password?",
+          "options": [
+            "A temporary one to their personal email, replaced at the first sign-in",
+            "IT reads it out in the team chat",
+            "It is on their desk",
+            "They share their manager's"
+          ],
+          "answer": [
+            0
+          ],
+          "explanation": "They set their own the first time, so nobody else knows it.",
+          "lesson": "02-people-starting-moving-and-leaving.md"
+        }
+      ]
+    },
+    {
+      "file": "04-equipment-from-order-to-return.md"
+    },
+    {
+      "file": "05-outages-the-network-and-passwords.md"
+    },
+    {
+      "file": "06-nexus-it-on-one-page.md"
+    }
+  ],
+  "quiz": {
+    "passPct": 80,
+    "drawCount": 15,
+    "maxTries": 3,
+    "shuffle": true,
+    "questions": [
+      {
+        "type": "single",
+        "q": "In which order do you start the day?",
+        "options": [
+          "Email, coffee, status, network",
+          "Network, your queue, unassigned, people, status",
+          "Oldest ticket to newest, always",
+          "Whatever is loudest"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The network can explain many tickets at once.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "Three tickets on the same topic arrive in an hour. What is it probably?",
+        "options": [
+          "Three separate problems",
+          "A mistake by the users",
+          "One problem that belongs on Status",
+          "Nothing"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Post it, so people stop filing the same ticket.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "You have explained the same steps for the third time. What do you do?",
+        "options": [
+          "Explain it a fourth time",
+          "Stop answering",
+          "Ask people to remember",
+          "Write a page and link to it"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "A page answers the next person without you.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you write what you tried and found?",
+        "options": [
+          "In an Internal Note on the ticket",
+          "On paper",
+          "In a text to a colleague",
+          "Nowhere"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The next technician reads it there.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "Which request comes first?",
+        "options": [
+          "A person who wants a new mouse",
+          "A site whose gate office is offline",
+          "A question about a font",
+          "A request for a second screen"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "A site comes before a person, and stopped before slowed.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "What does Solved Before show?",
+        "options": [
+          "Your closed tasks",
+          "Retired equipment",
+          "Earlier tickets on the same topic",
+          "Past outages only"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Look there before you start from nothing.",
+        "lesson": "01-your-day-on-the-it-desk.md"
+      },
+      {
+        "type": "single",
+        "q": "What starts the onboarding checklist?",
+        "options": [
+          "The first day",
+          "A text from HR",
+          "IT, by hand",
+          "The hire has signed, and Nexus adds them to People"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "IT's steps are on it, with due dates.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you tick an onboarding step?",
+        "options": [
+          "The day you finish it",
+          "At the end of the month",
+          "When HR asks",
+          "Before you start it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Others wait for it, and the new person's emails depend on it.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "Which is safe?",
+        "options": [
+          "Both in one email",
+          "Sending the username in one message and the password separately",
+          "Both in the team chat",
+          "Both on a note on the laptop"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "If one message is seen, the account is still safe.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "multi",
+        "q": "Which three things do you check with someone on their first day?",
+        "options": [
+          "Nexus opens",
+          "Their desk is tidy",
+          "They can sign in",
+          "Email and Teams work"
+        ],
+        "answer": [
+          0,
+          2,
+          3
+        ],
+        "explanation": "These three decide how the first day goes.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "A person's role changes in Nexus. What still needs a hand?",
+        "options": [
+          "Nothing, everything follows",
+          "Their name",
+          "Their old laptop's color",
+          "Groups in other systems, such as Egnyte"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Nexus changes its own access. Other systems do not know.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "Why is a leaver's mailbox kept as a shared mailbox?",
+        "options": [
+          "Mail is kept and someone can answer it",
+          "It is cheaper to ignore",
+          "So they can still read it",
+          "It is not kept"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Customers and vendors go on writing to it.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "A leaver's checklist says \"Still open\" beside a laptop. What does it mean?",
+        "options": [
+          "The laptop is switched on",
+          "It has not come back yet",
+          "It must be opened",
+          "It is a new laptop"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "The step ticks itself once everything is returned.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you talk about someone who is leaving?",
+        "options": [
+          "Openly in the kitchen",
+          "In the team chat",
+          "You do not, except with those who need to know",
+          "In the ticket title"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Be kind, quiet and exact.",
+        "lesson": "02-people-starting-moving-and-leaving.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the base of a person's access in Nexus?",
+        "options": [
+          "Their age",
+          "Their computer",
+          "Their email signature",
+          "Their job role"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "An Access Group adds extras on top.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "What is an Access Group for?",
+        "options": [
+          "Something a few people need on top of their role",
+          "Replacing every role",
+          "Listing birthdays",
+          "Blocking people"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It gives one extra to several people at once.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Which level lets someone change records but not manage the module?",
+        "options": [
+          "Viewer",
+          "Editor",
+          "Full",
+          "None"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Viewer reads, Editor changes, Full manages.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Where is the level set?",
+        "options": [
+          "On the person",
+          "On the laptop",
+          "On the group",
+          "In the ticket"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Change it once and it applies to everyone in the group.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "You change a job role. Who is affected?",
+        "options": [
+          "Only you",
+          "Only new hires",
+          "Nobody until tomorrow",
+          "Everyone with that role, right away"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Be sure before you save.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "What is Act As for?",
+        "options": [
+          "Seeing Nexus as another person sees it, to check a fix",
+          "Signing for someone",
+          "Reading private messages",
+          "Working as your manager"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Tell the person first, look only at what the ticket is about, and exit.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "How do you know you are still acting as someone else?",
+        "options": [
+          "The screen turns off",
+          "An orange bar is at the top",
+          "You hear a sound",
+          "You cannot know"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Click Exit Act As on it when you are done.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "Someone asks to be an administrator \"because it is easier\". What do you answer?",
+        "options": [
+          "Yes, for a week",
+          "Yes, if they are polite",
+          "No, and ask what they need to do",
+          "Forward it to everyone"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Very few people need it, and only a Super Administrator can grant it.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "A supervisor asks IT for access to pay. Whose decision is it?",
+        "options": [
+          "IT's",
+          "The supervisor's",
+          "Nobody's",
+          "HR's"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "Pay is never IT's to give.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "tf",
+        "q": "Access changes in Nexus are recorded with who and when.",
+        "options": [
+          "True",
+          "False"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "They are in Logs, and that protects you too.",
+        "lesson": "03-access-in-nexus.md"
+      },
+      {
+        "type": "single",
+        "q": "What is the difference between a borrowed and an assigned item?",
+        "options": [
+          "A borrowed one has a return date",
+          "An assigned one is free",
+          "A borrowed one is older",
+          "There is none"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "An assigned item stays with the person until they leave or upgrade.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you record a new laptop?",
+        "options": [
+          "After a month",
+          "Before it leaves the IT room",
+          "When it breaks",
+          "When someone asks"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "On the day it is handed out you will be too busy.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "Why take a photo at a handover?",
+        "options": [
+          "It is a memory",
+          "For the website",
+          "It shows the condition and settles questions later",
+          "It is not needed"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "The scratch that was already there is on record.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "multi",
+        "q": "What do you check before you accept a return?",
+        "options": [
+          "The price it cost",
+          "The charger is there",
+          "No personal account is still signed in",
+          "The person's mood"
+        ],
+        "answer": [
+          1,
+          2
+        ],
+        "explanation": "Look at the item itself before you click.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "A returned laptop goes to someone new. What happens first?",
+        "options": [
+          "It is wiped",
+          "It is painted",
+          "It is renamed",
+          "Nothing"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "The next person must not find the last one's files.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "Where do you see everything a leaver still holds?",
+        "options": [
+          "The Network Dashboard",
+          "Who Has What",
+          "Saved Replies",
+          "The Library"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "It lists items by person or by location.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "Several borrowed items are late. What is easiest?",
+        "options": [
+          "Visit each person",
+          "Ignore it",
+          "Send Reminders",
+          "Buy new ones"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Nexus asks politely, so you do not have to.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "A phone is reported stolen. What comes first?",
+        "options": [
+          "The form",
+          "Order a new one",
+          "Ask who saw it",
+          "Block it and end its sessions"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It is a security matter first. The paperwork can wait an hour.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "What does the tag on an item do?",
+        "options": [
+          "Opens that item when you scan it",
+          "Tracks its location",
+          "Plays a sound",
+          "Locks it"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "Print it when you add the item.",
+        "lesson": "04-equipment-from-order-to-return.md"
+      },
+      {
+        "type": "single",
+        "q": "What does a red dot on a site mean?",
+        "options": [
+          "All is well",
+          "A device is offline or the internet has a problem",
+          "An update is waiting",
+          "The site is closed"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Orange is an update or an alert. Red comes first.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "You see a device to reconfigure. Where do you change it?",
+        "options": [
+          "In Nexus, IT",
+          "In Settings",
+          "In UniFi, with Open in UniFi",
+          "In Tasks"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "Nexus shows the network. It does not change it.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "When do you update a site's network firmware?",
+        "options": [
+          "At noon, everywhere",
+          "On the last day of the month",
+          "Never",
+          "In a quiet hour, one site at a time"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "If something goes wrong, only one site feels it.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "Which outage post is best?",
+        "options": [
+          "\"Temecula is offline. Phones work. Next update at 10:30 AM.\"",
+          "\"Issues.\"",
+          "\"The core switch lost its uplink.\"",
+          "\"We are aware.\""
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It says what is affected, what works and when to look again.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "You promised an update at 10:30 and have no news. What do you do?",
+        "options": [
+          "Wait until it is fixed",
+          "Post that you are still working on it, and a new time",
+          "Delete the post",
+          "Turn off your phone"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Silence is what makes people file ten more tickets.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "What happens when someone presses Me Too?",
+        "options": [
+          "They file a ticket",
+          "They are blamed",
+          "They get one bell when it is fixed",
+          "The incident closes"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "It also shows you how many people it affects.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "You will restart a system tonight. What do you post?",
+        "options": [
+          "An Incident",
+          "Nothing",
+          "A Feature Request",
+          "A Planned Window"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "People can plan around it.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "Where does a shared company login belong?",
+        "options": [
+          "In Passwords",
+          "In a spreadsheet",
+          "In the ticket that created it",
+          "On a sticky note"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "It has an owner there, and every copy is recorded.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "You find a password in a how-to page and delete it. Are you done?",
+        "options": [
+          "Yes",
+          "No, change the password too",
+          "Yes, if nobody noticed",
+          "Only on weekdays"
+        ],
+        "answer": [
+          1
+        ],
+        "explanation": "Everyone who read the page still knows it. Change it first.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "Why does each shared login need a backup owner?",
+        "options": [
+          "To share the blame",
+          "It is only for show",
+          "So someone can act when the owner is away",
+          "To make it longer"
+        ],
+        "answer": [
+          2
+        ],
+        "explanation": "A login only one person controls stops the work when they are out.",
+        "lesson": "05-outages-the-network-and-passwords.md"
+      },
+      {
+        "type": "single",
+        "q": "Which of these needs an administrator?",
+        "options": [
+          "Answering a ticket",
+          "Adding a photo to an item",
+          "Posting an internal note",
+          "Changing a job role"
+        ],
+        "answer": [
+          3
+        ],
+        "explanation": "It changes what many people can see.",
+        "lesson": "06-nexus-it-on-one-page.md"
+      },
+      {
+        "type": "single",
+        "q": "What costs more than bad news?",
+        "options": [
+          "Silence",
+          "A short post",
+          "An honest delay",
+          "A phone call"
+        ],
+        "answer": [
+          0
+        ],
+        "explanation": "People plan around bad news. They cannot plan around nothing.",
+        "lesson": "06-nexus-it-on-one-page.md"
+      }
+    ]
+  }
+}
