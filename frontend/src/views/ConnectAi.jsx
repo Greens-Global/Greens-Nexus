@@ -4,8 +4,7 @@
 // (the BFF boot gate brings them back here), see which app and which account,
 // choose Make Changes only where writing is on for them, and Allow or Cancel -
 // the server answers with the address to go back to. It names Google reviews
-// only to someone with Marketing; ChatGPT reaches Marketing and nothing else
-// (Neil, 12/22/2026: `marketingOnly`).
+// only to someone with Marketing. ChatGPT gets the same access as Claude.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { FS } from '../lib/typeScale';
@@ -49,9 +48,7 @@ export default function ConnectAi() {
         {info && (
           <>
             <p style={p}>
-              {info.marketingOnly
-                ? <>{info.client} will be able to read your locations&apos; Google reviews and Marketing numbers as {info.email}, and nothing else in Nexus.</>
-                : <>{info.client} will be able to read your tasks, tickets{info.marketing > 0 ? ', the Knowledge Base and your locations\u2019 Google reviews' : ' and the Knowledge Base'} as {info.email} - only what you can already open in Nexus.</>}
+              {info.client} will be able to read your tasks, tickets{info.marketing > 0 ? ', the Knowledge Base and your locations\u2019 Google reviews' : ' and the Knowledge Base'} as {info.email} - only what you can already open in Nexus.
               {' '}What it reads goes to that app&apos;s provider.
             </p>
             <p style={p}>
@@ -65,13 +62,9 @@ export default function ConnectAi() {
                 <span>
                   Can Make Changes
                   <span style={{ display: 'block', color: 'var(--text-muted, #5f6358)', fontSize: FS.body }}>
-                    {info.marketingOnly
-                      ? 'It may also answer Google reviews, after showing you a preview you agree to. Replies are public on Google. Undo works for 15 minutes.'
-                      : <>
-                        It may also add tasks, comments and notes, and - after showing you a preview you agree to - assign
-                        tasks, file tickets and reply to them{info.marketing > 1 ? ', and answer Google reviews in public' : ''}.
-                        Undo works for 15 minutes; tickets and ticket replies cannot be unsent.
-                      </>}
+                    It may also add tasks, comments and notes, and - after showing you a preview you agree to - assign
+                    tasks, file tickets and reply to them{info.marketing > 1 ? ', and answer Google reviews in public' : ''}.
+                    Undo works for 15 minutes; tickets and ticket replies cannot be unsent.
                   </span>
                 </span>
               </label>
