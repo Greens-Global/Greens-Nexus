@@ -457,15 +457,21 @@ def joined(db: Session, emp) -> bool:
 
 MARK = "department_teams.set_2026_12_24"
 TENANT = "40966012-b88e-45c8-941a-341f87b9dc60"
-# Greens' own teams, by department name, as Teams held them that day. Only
-# Operations' private channel has an answer from Neil (Area Managers and the
-# Technical Manager); every other private channel is left for a person to pick.
+# Greens' own teams, by department name, as Teams held them that day. The
+# private channels are Neil's answers: Operations - Managers is the Area
+# Managers and the Technical Manager, IT Development Team the IT Development
+# titles, IT Support Team the IT Support titles. Every other private channel is
+# left for a person to pick.
 SEED = {
     "accounting": ("06fd853b-99f0-497c-8b51-8a84d7dde9ab", "Accounting", []),
     "administration": ("59ccbc0e-e5df-47e8-9987-93775894a2e1", "Administration", []),
     "construction": ("c0bb7777-55bc-4500-848e-6a7f0745a5e7", "Construction", []),
     "development": ("92b4962e-0b37-40ea-b712-7e768d20c2bb", "Development", []),
-    "it": ("4a3f1be1-0e0b-4aaa-b899-dcf6dfc1825e", "IT", []),
+    "it": ("4a3f1be1-0e0b-4aaa-b899-dcf6dfc1825e", "IT", [
+        {"id": "19:LqbBHGBBnqFMGrcnYGoWlPd5nQDos39k_E4Q74gL5zo1@thread.tacv2", "name": "IT Development Team",
+         "titles": ["IT Development Associate", "IT Development Manager"]},
+        {"id": "19:RsxTgPwywpW-F5v0M-Dv4ek5fNjui5U8CGRJt5cCUoU1@thread.tacv2", "name": "IT Support Team",
+         "titles": ["IT Support Administrator"]}]),
     "operations": ("00ca1cf7-1200-4858-b1e7-00f34359c0d7", "Operations", [
         {"id": "19:BxPrYJSxTnsxoPGQtLTGUE3m7EQhwS374Tl6L1Lubqo1@thread.tacv2", "name": "Operations - Managers",
          "titles": ["Area Manager", "Technical Manager"]}]),

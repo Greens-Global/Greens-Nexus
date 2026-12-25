@@ -311,15 +311,22 @@ class DepartmentTeamsTest(unittest.TestCase):
     def test_set_once_for_greens_only(self):
         self.db.query(models.HrDepartment).update({"teams_team_id": "", "teams_channels": []})
         self.db.get(models.HrDepartment, "d-acct").teams_team_id = OPS          # somebody already chose
+        self.db.add(models.HrDepartment(id="d-it", company_id="co2", name="IT"))
         self.db.add(models.HrChecklistTemplate(id="t", kind="onboarding", entity_id="", name="Onboarding", role_id="", items=[
             {"key": "A", "title": "Teams Channels And Groups Added", "signal": ""}, {"key": "B", "title": "Shared Mailbox Access Granted"}]))
         self.db.commit()
         self.assertIsNone(dt.apply_once(self.db, "another-tenant"))
-        self.assertEqual(dt.apply_once(self.db, dt.TENANT), {"departments": 2, "steps": 1})
+        self.assertEqual(dt.apply_once(self.db, dt.TENANT), {"departments": 3, "steps": 1})
         self.assertIsNone(dt.apply_once(self.db, dt.TENANT))
         ops = dt.team_of(self.db.get(models.HrDepartment, "d-ops"))
         self.assertEqual(ops["channels"][0]["titles"], ["Area Manager", "Technical Manager"])
         self.assertEqual(self.db.get(models.HrDepartment, "d-acct").teams_team_id, OPS)
+        it = {c["name"]: c["titles"] for c in dt.team_of(self.db.get(models.HrDepartment, "d-it"))["channels"]}
+        self.assertEqual(it, {"IT Development Team": ["IT Development Associate", "IT Development Manager"],
+                              "IT Support Team": ["IT Support Administrator"]})
+        for _tid, _name, channels in dt.SEED.values():              # kept without a level, as people are matched
+            for t in [t for c in channels for t in c["titles"]]:
+                self.assertEqual(dt.base_title(t), t)
         self.assertEqual([i.get("signal") for i in self.db.get(models.HrChecklistTemplate, "t").items], ["teams_joined", None])
 
     def test_dev_never_runs_it(self):
