@@ -147,7 +147,8 @@ def test_protocol():
 
 def test_one_tool_writes_and_the_list_is_the_list():
     assert {t["name"] for t in T.TOOLS} == set(T._RUN) == {
-        "whoami", "my_work", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
+        "whoami", "my_work", "my_updates", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket",
+        "search_kb", "get_kb_page",
         "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
         "underwriting_reading_format", "underwriting_file_reading",
         "list_reviews", "get_review", "marketing_numbers",
@@ -545,3 +546,88 @@ def test_my_work_also_says_what_else_nexus_waits_on_them_for_and_only_its_title(
     monkeypatch.setattr(next(s for s in MWS.SOURCES if s.key == "training"), "fn", boom)
     got = _tool(hdr, "my_work")[1]
     assert got["couldNotLoad"] == ["Training"] and "Submit Your Time Sheet" in json.dumps(got)
+
+
+# -- 12/26/2026, round two: what changed, whose move it is, what the caller may do --
+
+def test_my_updates_is_the_tasks_home_updates_list_in_words():
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    at = lambda mins: (now - timedelta(minutes=mins)).isoformat()                  # noqa: E731
+    _add(m.Task(id="t1", code="TASK-12", title="Fix the gate", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01"),
+         m.Task(id="t2", code="TASK-13", title="Bo's own", access_level="private", assignee_email=BO, assignee_emails=[BO],
+                created_by=BO, created_at="2026-01-01"),
+         m.TaskComment(id="c1", task_id="t1", author_email=BO, body="<p>The keypad is on order</p>", created_at=at(30)),
+         m.TaskActivity(id="a1", type="commented", actor_email=BO, at=at(30), entity_kind="task", entity_id="t1",
+                        entity_code="TASK-12", entity_title="Fix the gate"),
+         m.TaskActivity(id="a2", type="due_changed", actor_email=BO, at=at(200), detail="12/20/2026 to 12/28/2026",
+                        entity_kind="task", entity_id="t1", entity_code="TASK-12", entity_title="Fix the gate"),
+         m.TaskActivity(id="a3", type="commented", actor_email=ANA, at=at(10), entity_kind="task", entity_id="t1",
+                        entity_code="TASK-12", entity_title="Fix the gate"),               # her own: not news to her
+         m.TaskActivity(id="a4", type="completed", actor_email=BO, at=at(20), entity_kind="task", entity_id="t2",
+                        entity_code="TASK-13", entity_title="Bo's own"))                    # not a task of hers
+    hdr = _hdr()
+    got = _tool(hdr, "my_updates")[1]
+    assert [u["taskId"] for u in got["updates"]] == ["t1", "t1"] and got["total"] == 2
+    first, second = got["updates"]
+    assert first["by"] == "Bo B" and first["what"] == ["commented"] and first["said"] == "The keypad is on order"
+    assert first["code"] == "TASK-12" and first["youAre"] == "assignee"
+    assert second["what"] == ["changed the due date: 12/20/2026 to 12/28/2026"]
+    assert "Bo's own" not in json.dumps(got)
+    assert len(_tool(hdr, "my_updates", since=at(60))[1]["updates"]) == 1          # only what is newer than the last look
+    assert _tool(hdr, "my_updates", only="asks")[1]["updates"] == []
+    assert _tool(hdr, "my_updates", since="yesterday afternoon")[0] and _tool(hdr, "my_updates", days=99)[0]
+    GRANTS[ANA] = {}
+    assert _tool(hdr, "my_updates")[0]                                              # the Tasks door, as for every task tool
+
+
+def test_a_task_says_what_the_caller_may_do_and_the_write_tools_agree(monkeypatch):
+    # Bo is on Ana's project to comment, not to edit (the Share panel's Commenter).
+    _add(m.TaskProject(id="p1", name="Shared", access_level="private", owner_email=ANA, member_emails=[BO],
+                       member_roles={BO: "commenter"}),
+         m.Task(id="t1", title="Fix the gate", project_id="p1", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01", status="not_started", priority="medium"))
+    ana, bo = _whdr(monkeypatch), _whdr(monkeypatch, BO)
+    assert _tool(ana, "get_task", id="t1")[1]["youMay"] == {"comment": True, "edit": True, "complete": True}
+    may = _tool(bo, "get_task", id="t1")[1]["youMay"]
+    assert may == {"comment": True, "edit": False, "complete": False}
+    # What it says is what the write tools then do: no change is tried only to be refused.
+    assert _tool(bo, "update_task", id="t1", priority="high")[0] is (not may["edit"])
+    assert _tool(bo, "complete_task", id="t1")[0] is (not may["complete"])
+    assert _tool(bo, "add_task_comment", task_id="t1", text="Looking")[0] is (not may["comment"])
+    assert _tool(ana, "get_task", ids=["t1"])[1]["tasks"][0]["youMay"]["edit"] is True
+
+
+def test_tickets_say_whose_move_it_is_and_list_by_queue():
+    _add(m.TaskTicket(id="k1", code="000041", subject="Printer jam", requester_email=BO, assignee_email=ANA, status="open",
+                      priority="high", created_at="2026-01-02"),
+         m.TaskTicket(id="k2", code="000042", subject="Gate keypad dead", requester_email=BO, status="open", created_at="2026-01-01"),
+         m.TaskTicket(id="k3", code="000043", subject="Printer toner", requester_email=ANA, assignee_email=BO, status="closed",
+                      created_at="2026-01-03"),
+         m.TaskTicket(id="k4", code="000044", subject="Pay question", requester_email=BO, status="open", confidential_desk="hr",
+                      created_at="2026-01-04"),
+         m.TaskComment(id="c1", task_id="k2", author_email=ANA, body="desk only words", internal=True, created_at="2026-01-05"))
+    GRANTS[ANA], GRANTS[BO] = {"tickets": 3}, {}                                     # Ana works the desk, Bo does not
+    ana, bo = _hdr(), _hdr(BO)
+    mine = [r for g in ("overdue", "today", "week", "later") for r in _tool(ana, "my_work")[1][g] if r["kind"] == "ticket"]
+    assert [(r["id"], r["needsReply"]) for r in mine] == [("k1", True)]              # Bo is waiting on her
+    # The desk's queues.
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="mine")[1]["tickets"]] == ["k1"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="unassigned")[1]["tickets"]] == ["k2"]
+    waiting = _tool(ana, "search_tickets", queue="needs_reply")[1]
+    assert {t["id"] for t in waiting["tickets"]} == {"k1", "k2"} and waiting["youMayAssign"] is True
+    row = next(t for t in waiting["tickets"] if t["id"] == "k1")
+    assert row == {"id": "k1", "code": "000041", "subject": "Printer jam", "status": "open", "priority": "high",
+                   "requester": BO, "assignee": ANA, "dueOn": row["dueOn"], "createdOn": "2026-01-02", "needsReply": True}
+    assert [t["id"] for t in _tool(ana, "search_tickets", status="closed")[1]["tickets"]] == ["k3"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", status="all", query="printer")[1]["tickets"]] == ["k3", "k1"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="raised_by_me", status="all")[1]["tickets"]] == ["k3"]
+    everything = json.dumps(_tool(ana, "search_tickets", status="all")[1])
+    assert "Pay question" not in everything and "desk only" not in everything       # never Ask HR, never a note
+    # Off the desk: his own tickets, and he does not assign.
+    his = _tool(bo, "search_tickets", status="all")[1]
+    assert {t["id"] for t in his["tickets"]} == {"k1", "k2", "k3"} and his["youMayAssign"] is False
+    assert _tool(bo, "search_tickets", queue="unassigned")[1]["tickets"][0]["id"] == "k2"
+    assert _tool(ana, "get_ticket", id="k1")[1]["youMayAssign"] is True and _tool(bo, "get_ticket", id="k1")[1]["youMayAssign"] is False
+    assert _tool(ana, "search_tickets")[0] and _tool(ana, "search_tickets", queue="everyone")[0]

@@ -81,7 +81,9 @@ TOOLS = [
           "Everything that is the caller's own to do, grouped overdue / today / week / later: their open tasks and "
           "tickets, and what else Nexus is waiting on them for - a Time Sheet to submit, a course assigned, a policy to "
           "sign, and their Yours To Do list from Approvals. Those come as a title and a due date only, to be done in "
-          "Nexus; some are only a count. Confidential HR tickets are never included.",
+          "Nexus; some are only a count. A ticket row also says needsReply (it is the caller's to work and the "
+          "requester is waiting for an answer), unread (a reply on a ticket they raised that they have not opened) and "
+          "followUpDue (its follow-up day has come). Confidential HR tickets are never included.",
           _obj({"tz_offset_min": {"type": "integer", "minimum": -840, "maximum": 840,
                                   "description": "Leave out: 'today' is then the caller's own day, from their time zone "
                                                  "in Nexus. Minutes behind UTC to read another zone's day (California "
@@ -102,9 +104,22 @@ TOOLS = [
                 "due_to": {**_DAY, "description": "Due on or before this day, YYYY-MM-DD."},
                 "limit": {**_LIMIT, "maximum": SEARCH_MAX, "description": f"How many rows, {SEARCH_MAX} at most (default 10)."},
                 "offset": {"type": "integer", "minimum": 0, "maximum": 100000, "description": "Rows to skip, to read on."}})),
+    _tool("my_updates", "My Updates",
+          "What other people did lately on the caller's tasks, newest first: comments (with their first words), "
+          "completions, status and date changes, new assignments, and what was asked of the caller - a mention, a "
+          "comment handed to them, a date to approve - with whether it still waits on them. It is the Updates list on "
+          "the Tasks Home. Use it to see what changed since last time instead of reading each task again.",
+          _obj({"days": {"type": "integer", "minimum": 1, "maximum": 30, "description": "How far back to look (default 3)."},
+                "since": {"type": "string", "minLength": 10, "maxLength": 40,
+                          "description": "Only what happened after this moment, e.g. 2026-12-25T16:00:00Z (the time of "
+                                         "the last look)."},
+                "only": {"type": "string", "minLength": 1, "maxLength": 10, "enum": ["all", "asks"],
+                         "description": "asks = only what was asked of the caller. Default all."},
+                "limit": {**_LIMIT, "maximum": 50, "description": "How many updates, 50 at most (default 20)."}})),
     _tool("get_task", "Get Task",
-          "One task: its details, its assignees and collaborators, its subtasks, the task it sits under and its latest "
-          f"comments. Takes the id from my_work or search_tasks, or the code people say (TASK-147). Pass ids instead to "
+          "One task: its details, its assignees and collaborators, its subtasks, the task it sits under, its latest "
+          "comments, and youMay - whether the caller may comment on it, edit it and complete it, so a change that would "
+          f"be refused is not tried. Takes the id from my_work or search_tasks, or the code people say (TASK-147). Pass ids instead to "
           f"read up to {TASKS_AT_ONCE} tasks in one call - each then comes with its {SEVERAL_COMMENTS} latest comments.",
           _obj({"id": _TASK_REF,
                 "ids": {"type": "array", "maxItems": TASKS_AT_ONCE, "items": _ID,
@@ -114,11 +129,19 @@ TOOLS = [
           "title, department and company. Use it to find who to assign or add as a collaborator on a task or a ticket.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
     _tool("search_tickets", "Search Tickets",
-          "Tickets the caller may see whose subject or number holds the words, in any order.",
-          _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
+          "Find tickets the caller may see, or list them. Give words (any order, from the subject or the number), a "
+          "queue, a status, or several together: mine = assigned to the caller, unassigned, needs_reply = the "
+          "requester is waiting for an answer, raised_by_me. With a queue or a status each row also has the priority, "
+          "the requester, the assignee, the due date and needsReply; open tickets unless status says otherwise. A "
+          "search by words alone looks at every status.",
+          _obj({"query": {**_QUERY, "description": "Words from the subject or the ticket's number, in any order."},
+                "queue": {"type": "string", "minLength": 1, "maxLength": 20,
+                          "enum": ["mine", "unassigned", "needs_reply", "raised_by_me"]},
+                "status": {"type": "string", "minLength": 1, "maxLength": 10, "enum": ["open", "closed", "all"]},
+                "limit": {**_LIMIT, "maximum": SEARCH_MAX, "description": f"How many rows, {SEARCH_MAX} at most (default 10)."}})),
     _tool("get_ticket", "Get Ticket",
-          "One ticket: its details, its assignee and collaborators, and its latest public replies. Takes the id from "
-          "my_work or search_tickets, or the ticket's number (000081, or just 81).",
+          "One ticket: its details, its assignee and collaborators, its latest public replies, and whether the caller "
+          "may assign it. Takes the id from my_work or search_tickets, or the ticket's number (000081, or just 81).",
           _obj({"id": _TICKET_REF}, ("id",))),
     _tool("search_kb", "Search Knowledge Base", "Published Knowledge Base pages (policies, SOPs, guides) the caller may read.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
@@ -252,7 +275,10 @@ def _my_work(args, user, db):
         pass                                  # no Tasks access: their tickets still show
     hidden = ticket_confidential.confidential_ids(db)
     items += [t for t in my_work._my_open_tickets(db, dict(user), me, tz) if t["id"] not in hidden]
-    keep = ("kind", "id", "code", "title", "project", "dueOn", "statusLabel", "priority", "slaPaused")
+    # needsReply / unread / followUpDue (12/26/2026): the Tickets module's own answers to "is this my move",
+    # so nobody opens each ticket to see whether somebody wrote back.
+    keep = ("kind", "id", "code", "title", "project", "dueOn", "statusLabel", "priority", "slaPaused",
+            "needsReply", "unread", "followUpDue")
     today = my_work.local_today(tz)
     more, failed = _also_mine(db, user, me.lower(), tz, today)
     out = my_work.group_items([{k: i[k] for k in keep if k in i} for i in items] + more, today)
@@ -320,6 +346,52 @@ def _also_mine(db: Session, user: dict, me: str, tz: int, today: str) -> tuple:
     rows += [_own_row("todo", f"{label}: {c['n']} waiting on you", "Yours To Do", c["due"], "Waiting on You",
                       c["priority"], "Dashboard > Approvals > Yours To Do") for label, c in sorted(counted.items())]
     return rows, failed
+
+
+# ── Updates ──────────────────────────────────────────────────────────────────
+# The Tasks Home's own Updates list (tasks.my_task_activity): whose tasks, which asks, what counts as
+# news and who may be named are all its rules. Here it is only put into words (12/26/2026: one
+# person's routine read the same three tasks again every few hours to see whether anything changed).
+_UPDATE_WORDS = {
+    "unblocked": "finished a task that was blocking this one", "assigned_you": "assigned it to you",
+    "extension_ask": "asked you to approve more time", "date_ask": "proposed a new date to you",
+    "mentioned_you": "mentioned you", "comment_for_you": "handed you a comment", "completed": "completed it",
+    "restored": "restored it", "status": "changed the status", "due": "changed the due date",
+    "date_request": "asked for a new date", "assignees": "changed who it is assigned to", "commented": "commented",
+    "resolved": "resolved a comment", "attached": "added a file", "linked": "added a link",
+    "checklist": "ticked a checklist line"}
+
+
+def _my_updates(args, user, db):
+    u = _tasks_user(user, db)
+    got = tasks.my_task_activity(limit=100, days=args.get("days", 3), user=u, db=db)
+    since = tasks._when(args["since"]) if args.get("since") else None
+    if args.get("since") and since is None:
+        raise HTTPException(422, "since must be a moment like 2026-12-25T16:00:00Z")
+    rows = [r for r in got
+            if (since is None or (tasks._when(r.get("at")) or since) > since)
+            and (args.get("only") != "asks" or r.get("forYou"))]
+    shown = rows[:args.get("limit", 20)]
+    who = names_of(db, [r.get("actorId") for r in shown])
+    out = []
+    for r in shown:
+        what = []
+        for part in r.get("parts") or []:
+            words = _UPDATE_WORDS.get(part["kind"]) or part["kind"].replace("_", " ")
+            if part.get("count", 1) > 1 and part["kind"] in ("commented", "attached", "linked", "checklist"):
+                words += f" ({part['count']} times)"
+            what.append(words + (f": {_plain(str(part['detail']), 200)}" if part.get("detail") else ""))
+        by = (r.get("actorId") or "").lower()
+        row = {"taskId": r.get("taskId") or r.get("entityId") or "", "code": r.get("entityCode") or "",
+               "title": r.get("entityTitle") or "", "by": who.get(by) or by, "at": r.get("at") or "", "what": what,
+               "youAre": r.get("relation") or ""}
+        if r.get("preview"):
+            row["said"] = _plain(r["preview"], 600)
+        if r.get("forYou"):                   # asked of the caller: still waiting on them, or how it was answered
+            row["askedOfYou"] = "still waiting on you" if r.get("ask") == "open" else (r.get("ask") or "answered")
+        out.append(row)
+    return {"updates": out, "total": len(rows), "lookedBack": f"{args.get('days', 3)} days",
+            "note": "Other people's changes only. get_task reads a task in full."}
 
 
 # ── Tasks ────────────────────────────────────────────────────────────────────
@@ -555,6 +627,24 @@ def _find_people(args, user, db):
             "total": len(hits)}
 
 
+def _you_may(db: Session, u: dict, t) -> dict:
+    """What the caller may do on this task, asked of the Tasks module's own role check - so an
+    assistant does not try a change that would be refused (12/19/2026: five update_task calls in a
+    row were, on tasks it had just read)."""
+    from routers.task_util import require_task_role
+
+    def ok(role: str) -> bool:
+        try:
+            require_task_role(db, u, t, role)
+            return True
+        except HTTPException:
+            return False
+    edit = ok("editor")
+    me = (u.get("email") or "").lower()
+    own = me in task_assignees(t) or me in ((t.created_by or "").lower(), (t.owner_email or "").lower())
+    return {"comment": edit or ok("commenter"), "edit": edit, "complete": edit or own}
+
+
 def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS_MAX, cap: int = 4000) -> list:
     """What get_task says of each of `rows` (tasks the caller may open), in a
     fixed handful of statements however many there are."""
@@ -588,7 +678,7 @@ def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS
             "subtasks": [{"id": k.id, "code": k.code or "", "title": k.title, "completed": bool(k.completed),
                           "assignees": sorted(task_assignees(k)), "dueOn": (k.due_on or "")[:10]}
                          for k in subs[:SUBTASKS_MAX]],
-            "subtaskCount": len(subs),
+            "subtaskCount": len(subs), "youMay": _you_may(db, u, t),
             "comments": _comments(comments[-comments_max:]), "commentCount": len(comments)})
     return out
 
@@ -618,6 +708,10 @@ def _search_tickets(args, user, db):
     as ONE phrase, so when that finds nothing each word is asked by itself and the tickets that hold
     every word are kept - still only rows that search gave this caller."""
     limit = args.get("limit", 10)
+    if args.get("queue") or args.get("status"):
+        return _ticket_list(args, user, db, limit)
+    if not args.get("query"):
+        raise HTTPException(422, "Say what to look for: words from the subject, a queue, a status, or several together.")
 
     def ask(words: str, most: int) -> list:
         return tickets.search_tickets(q=words, limit=most, header=False, user=dict(user), db=db)["tickets"]
@@ -632,6 +726,51 @@ def _search_tickets(args, user, db):
         rows = [r for r in seen.values()
                 if all(w in f"{r['subject']} {r['code']}".lower() for w in asked)][:limit]
     return {"tickets": rows}
+
+
+_TICKET_DONE = ("resolved", "closed")
+
+
+def _may_assign(user: dict, db: Session) -> bool:
+    """Handing out a ticket is the service desk's (ticket_roles.can_assign), as on the screen."""
+    import ticket_roles
+    return bool(ticket_roles.can_assign(dict(user), db))
+
+
+def _ticket_list(args: dict, user: dict, db: Session, limit: int) -> dict:
+    """The ticket list as Nexus gives it to this caller (tickets.list_tickets: the whole desk for an
+    agent, their own for everyone else, the company wall), narrowed by a queue, a status and words.
+    Never an Ask HR ticket, and never a comment: a desk row's latest one can be an internal note."""
+    me, queue, state = user["email"].lower(), args.get("queue") or "", args.get("status") or "open"
+    asked = _words(args.get("query") or "")
+
+    def fits(r: dict) -> bool:
+        if r.get("confidentialDesk"):
+            return False
+        done = (r.get("status") or "open") in _TICKET_DONE
+        if (state == "open" and done) or (state == "closed" and not done):
+            return False
+        assignee, requester = (r.get("assigneeId") or "").lower(), (r.get("requesterId") or "").lower()
+        if queue == "mine" and assignee != me:
+            return False
+        if queue == "unassigned" and assignee:
+            return False
+        if queue == "needs_reply" and not r.get("needsReply"):
+            return False
+        if queue == "raised_by_me" and me not in (requester, (r.get("createdById") or "").lower()):
+            return False
+        return all(w in f"{r.get('subject') or ''} {r.get('code') or ''}".lower() for w in asked)
+
+    rows = [r for r in tickets.list_tickets(mine=False, user=dict(user), db=db) if fits(r)]
+    # Waiting longest first where somebody is waiting; the newest first otherwise.
+    rows.sort(key=lambda r: r.get("createdAt") or "", reverse=queue not in ("needs_reply", "unassigned"))
+    return {"tickets": [{"id": r["id"], "code": r.get("code") or "", "subject": r.get("subject") or "",
+                         "status": r.get("status") or "", "priority": r.get("priority") or "",
+                         "requester": r.get("requesterId") or "", "assignee": r.get("assigneeId") or "",
+                         "dueOn": (r.get("slaDueAt") or r.get("slaDueOn") or "")[:10],
+                         "createdOn": (r.get("createdAt") or "")[:10], "needsReply": bool(r.get("needsReply"))}
+                        for r in rows[:limit]],
+            "total": len(rows), "youMayAssign": _may_assign(user, db)}
 
 
 def _get_ticket(args, user, db):
@@ -652,7 +791,7 @@ def _get_ticket(args, user, db):
             "collaborators": collaborators, "names": names_of(db, [t.requester_email, t.assignee_email, *collaborators]),
             "type": t.type or "", "status": t.status or "", "priority": t.priority or "",
             "requester": t.requester_email or "", "assignee": t.assignee_email or "",
-            "dueOn": (t.sla_due_at or t.sla_due_on or "")[:10],
+            "dueOn": (t.sla_due_at or t.sla_due_on or "")[:10], "youMayAssign": _may_assign(user, db),
             "comments": _comments(rows), "commentCount": len(rows)}
 
 
@@ -803,7 +942,7 @@ def _uw_file_reading(args, user, db):
             "next": "A person reviews it in Nexus and keeps what they tick. Nothing in the deal has changed."}
 
 
-_RUN = {"whoami": _whoami, "my_work": _my_work, "search_tasks": _search_tasks, "get_task": _get_task, "find_people": _find_people,
+_RUN = {"whoami": _whoami, "my_work": _my_work, "my_updates": _my_updates, "search_tasks": _search_tasks, "get_task": _get_task, "find_people": _find_people,
         "search_tickets": _search_tickets, "get_ticket": _get_ticket, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,

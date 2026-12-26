@@ -7,7 +7,7 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
-- Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `search_tasks`, `get_task`,
+- Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `my_updates`, `search_tasks`, `get_task`,
   `find_people`, `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
   the Underwriting grant `underwriting_deals`, `underwriting_deal`,
   `underwriting_packages`, `underwriting_package_file`,
@@ -103,6 +103,32 @@ Two calls Neil made on it the same day (12/25/2026):
   takes Yours To Do out of `my_work` too. Left in Nexus on purpose: the
   Passwords yearly check (its row names a login) and construction's daily
   log. A part that could not be read is named in `couldNotLoad`.
+
+Round two (12/26/2026), from the same two weeks - reads only, each the
+module's own rule:
+
+- **`my_updates`** is the Tasks Home's Updates list
+  (`tasks.my_task_activity`) in words: what other people did on the person's
+  tasks - comments with their first words, completions, status and date
+  changes, assignments - and what was asked of them, with whether it still
+  waits on them. `since` cuts it to what is newer than the last look. One
+  person's routine had read the same three tasks again every few hours, about
+  40 times in 8 days, to see whether anything changed.
+- **A ticket in `my_work` says whose move it is**: `needsReply`, `unread` and
+  `followUpDue`, the Tickets module's own answers (`_needs_reply`, the
+  requester's unread dot, `ticket_followup.due`). One ticket had been opened
+  five times in a day to see whether anybody wrote back.
+- **`get_task` says `youMay`** - comment, edit, complete - from the Tasks
+  module's own role check (`require_task_role`), and `get_ticket` /
+  `search_tickets` say `youMayAssign` (`ticket_roles.can_assign`). Five
+  `update_task` calls in a row had been refused on tasks the assistant had
+  just read. The test holds the write tools to what `youMay` says.
+- **`search_tickets` lists by queue and status**: `queue` = mine, unassigned,
+  needs_reply, raised_by_me; `status` = open, closed, all. It is the list
+  Nexus gives that caller (`tickets.list_tickets`: the whole desk for an
+  agent, their own tickets for everyone else), with the priority, requester,
+  assignee and due date on each row. Never an Ask HR ticket, and never a
+  comment - a desk row's latest one can be an internal note.
 
 ```sql
 -- which tools assistants get refused on, last 14 days
