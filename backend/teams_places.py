@@ -19,11 +19,13 @@ from __future__ import annotations
 
 import html
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
 GRAPH = "https://graph.microsoft.com/v1.0"
 MAX_TEAMS = 60
+AT_ONCE = 8                 # teams whose channels are read side by side
 MAX_CHAT_PAGES = 4          # 200 most recent chats
 TEXT_MAX = 8000
 
@@ -32,11 +34,16 @@ class TeamsUnavailable(Exception):
     """No Teams token for this person, or Graph refused the list."""
 
 
-def _tokens(db, email: str) -> tuple:
+def _token(db, email: str, kind: str) -> str:
+    """The person's own token for channels or for chats ('' = none). Each one
+    is a round trip to Microsoft: a caller that needs one asks for one."""
     import bff_session
-    chan = bff_session.graph_token_for_email(db, email, bff_session.GRAPH_CHANNEL_SCOPES) or ""
-    chat = bff_session.graph_token_for_email(db, email, bff_session.GRAPH_CHAT_SCOPES) or ""
-    return chan, chat
+    scopes = bff_session.GRAPH_CHANNEL_SCOPES if kind == "channel" else bff_session.GRAPH_CHAT_SCOPES
+    return bff_session.graph_token_for_email(db, email, scopes) or ""
+
+
+def _tokens(db, email: str) -> tuple:
+    return _token(db, email, "channel"), _token(db, email, "chat")
 
 
 def _get(url: str, token: str) -> dict:
@@ -51,11 +58,20 @@ def channels(token: str) -> list:
     out = []
     teams = sorted(_get(f"{GRAPH}/me/joinedTeams?$select=id,displayName", token).get("value") or [],
                    key=lambda t: (t.get("displayName") or "").lower())[:MAX_TEAMS]
-    for t in teams:
+    def of(t: dict) -> list:
         try:
-            chans = _get(f"{GRAPH}/teams/{t['id']}/channels?$select=id,displayName", token).get("value") or []
+            return _get(f"{GRAPH}/teams/{t['id']}/channels?$select=id,displayName", token).get("value") or []
         except TeamsUnavailable:
-            continue                       # one team failing never hides the rest
+            return []                      # one team failing never hides the rest
+
+    # Side by side (12/25/2026): one team after another took about 15 seconds
+    # for someone in many teams, at the preview and again at the yes.
+    if len(teams) > 1:
+        with ThreadPoolExecutor(max_workers=AT_ONCE) as pool:
+            lists = list(pool.map(of, teams))
+    else:
+        lists = [of(t) for t in teams]
+    for t, chans in zip(teams, lists):
         for c in chans:
             team = (t.get("displayName") or "Team").strip()
             out.append({"id": f"channel|{t['id']}|{c.get('id')}", "kind": "channel",
@@ -102,22 +118,58 @@ def places(db, email: str) -> dict:
     """{'places': [...], 'missing': [reasons]} - channels first, then chats."""
     chan_tok, chat_tok = _tokens(db, email)
     out, missing = [], []
-    if chan_tok:
-        try:
-            out += channels(chan_tok)
-        except TeamsUnavailable as e:
-            missing.append(f"channels: {e}")
-    else:
-        missing.append("channels: no Teams channel permission from your Nexus sign-in - open Nexus in the "
-                       "browser and sign in again, or ask IT about the channel permissions")
-    if chat_tok:
-        try:
-            out += chats(chat_tok, email)
-        except TeamsUnavailable as e:
-            missing.append(f"chats: {e}")
-    else:
-        missing.append("chats: no Teams session - open Nexus in the browser and sign in again")
+    # The chats are read while the channels are (neither read touches the database).
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        later = pool.submit(chats, chat_tok, email) if chat_tok else None
+        if chan_tok:
+            try:
+                out += channels(chan_tok)
+            except TeamsUnavailable as e:
+                missing.append(f"channels: {e}")
+        else:
+            missing.append("channels: no Teams channel permission from your Nexus sign-in - open Nexus in the "
+                           "browser and sign in again, or ask IT about the channel permissions")
+        if later is not None:
+            try:
+                out += later.result()
+            except TeamsUnavailable as e:
+                missing.append(f"chats: {e}")
+        else:
+            missing.append("chats: no Teams session - open Nexus in the browser and sign in again")
     return {"places": out, "missing": missing}
+
+
+def one_place(db, email: str, place_id: str) -> dict | None:
+    """The place with this id, asked for by itself with the person's own token
+    - Teams answers only for a channel of a team they are in or a chat they are
+    in - instead of listing every team to find it. None when it is not an id,
+    there is no token, or Teams does not answer: the caller then lists as before."""
+    kind, _, rest = (place_id or "").partition("|")
+    if kind not in ("channel", "chat") or not rest:
+        return None
+    try:
+        chan_tok = chat_tok = _token(db, email, kind)
+        if kind == "channel" and "|" in rest and chan_tok:
+            team_id, chan_id = rest.split("|", 1)
+            team = (_get(f"{GRAPH}/teams/{team_id}?$select=id,displayName", chan_tok).get("displayName") or "Team").strip()
+            chan = _get(f"{GRAPH}/teams/{team_id}/channels/{chan_id}?$select=id,displayName", chan_tok)
+            if not chan.get("id"):
+                return None
+            return {"id": place_id, "kind": "channel", "name": f"{team} > {(chan.get('displayName') or 'Channel').strip()}",
+                    "type": f"Channel in the {team} team"}
+        if kind == "chat" and rest and chat_tok:
+            try:
+                c = _get(f"{GRAPH}/chats/{rest}?$expand=members", chat_tok)
+            except TeamsUnavailable:
+                c = _get(f"{GRAPH}/chats/{rest}", chat_tok)       # members not readable: its topic only
+            name = _chat_name(c, email.lower())
+            if not c.get("id") or not name or c.get("chatType") == "meeting":
+                return None
+            return {"id": place_id, "kind": "chat", "name": name,
+                    "type": "One-on-one chat" if c.get("chatType") == "oneOnOne" else "Group chat"}
+    except Exception:  # noqa: BLE001 - any doubt: list as before
+        return None
+    return None
 
 
 def _norm(name: str) -> str:
@@ -211,7 +263,7 @@ def post(db, email: str, place: dict, body_html: str, hosted: list | None = None
     """Post as `email` into the place. Raises on failure. Returns Graph's
     message ({id, webUrl, ...})."""
     import teams_post
-    chan_tok, chat_tok = _tokens(db, email)
+    chan_tok = chat_tok = _token(db, email, "channel" if place["kind"] == "channel" else "chat")
     if place["kind"] == "channel":
         if not chan_tok:
             raise TeamsUnavailable("no Teams channel permission from your Nexus sign-in")

@@ -34,10 +34,83 @@ Build Mode only.
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
   financial statements, accounting, investors, tenants, why somebody else is
   off. An approval of one of these kinds leaves as a count, nothing more.
+  (`my_work` does say that the person's own Time Sheet is waiting to be
+  submitted - the reminder's title and the day, never an hour of it.)
 - It spends nothing of Nexus's: the assistant calls Nexus, Nexus calls nobody.
   The AI switch is not involved.
 - What an assistant reads leaves Nexus and goes to its provider under that
   person's own plan. Decide which plans people may use before opening it up.
+
+## What Real Use Showed (12/25/2026)
+
+Two weeks of production calls (the AuditLog rows, never the words) showed
+where assistants got stuck. What changed, all inside the rules above:
+
+- **A task is named by its id or the code people say** (`TASK-147`, "task
+  147", "#147"), a ticket by its id or its number (`000081`, "81") - on every
+  tool that takes one, reading or writing (`nexus_mcp_tools.task_id`,
+  `ticket_id`). A code is looked up among what the caller may open, so it
+  opens nothing an id would not. Task codes repeat: a code two of the
+  caller's tasks share is refused with both, never guessed. An Ask HR ticket
+  is never found by its number.
+- **`search_tasks` finds and lists.** Words in any order ("banner fairfield"
+  found nothing before: the header search looks for one phrase), a `project`
+  (id or name), an `assignee` ("me", an email or a name), `state` (open,
+  completed, all), `due_from` / `due_to`, 50 rows a call with `offset`. The
+  header search in the app is unchanged. Who sees a task or a project is still
+  the Tasks module's (`_openable_tasks`, `visible_project_ids`); only HOW a
+  task is found is the MCP's.
+- **`get_task` reads up to 20 tasks in one call** (`ids`), each with its five
+  latest comments, and names what could not be opened in `notFound`. A task
+  also says its subtasks and the task it sits under, where the caller may
+  open them.
+- **`search_tickets`** asks each word by itself when the phrase finds nothing
+  and keeps the tickets holding every word - still only what the picker's own
+  search gave this caller.
+- **`whoami`** adds the person's name, job title, time zone, today's date and
+  the time there, and whether the connection may make changes. **`my_work`**
+  uses the person's own day when no offset is given (it was UTC's).
+- **A confirm code that ran out, or whose details changed, answers with the
+  new preview** and a new code in the same call (`nexus_mcp_write.Stale`).
+  Nothing is written; the note says to show it to the person again. A forged
+  code, or one for another person or tool, is still refused.
+- **A Teams post lists the person's teams once, or not at all.** The place the
+  preview found rides in the signed confirm code, an id from `teams_places` is
+  asked of Teams by itself (`teams_places.one_place`), each team's channels
+  are read side by side, and only the token a step needs is asked of
+  Microsoft. Posting is still the person's own token, so Teams decides. It
+  was about 15 seconds at the preview and again at the yes.
+- **How a call ended is on its own AuditLog row**, only when it did not go
+  through: `details` = `{"r": "refused", "s": 404}`, `{"r": "failed"}` or
+  `{"r": "bad_args"}`. Never the words asked for or the answer.
+
+Two calls Neil made on it the same day (12/25/2026):
+
+- **The confirm code lives 30 minutes** ("Yes 30 min"; it was 10). At least
+  seven posts in a week were answered later than 10. `CONFIRM_MIN` in
+  `nexus_mcp_write.py`. Undo is still 15 minutes.
+- **`my_work` is the whole of My Work's own list** ("Yes agreed"): beside
+  tasks and tickets, a Time Sheet to submit, a course assigned, a policy to
+  sign and the person's Yours To Do - each from its module's own rule, through
+  the My Work registry (`my_work_sources`) and `approvals_inbox.yours_to_do`,
+  never a second one. **A title and a due date only**: no hours, no note, no
+  document, and nothing is done from here (`nexus_mcp_tools._also_mine`).
+  Yours To Do follows the approvals rule of 12/24/2026: the kinds
+  `approvals_waiting` names are named (an item to accept, a shift swap, a
+  task or ticket ask), and everything else - a document or a Time Sheet to
+  sign, a review, a plan - is one row a kind with a count ("Nexus Sign: 2
+  waiting on you"), never what it is called. `NEXUS_MCP_AREAS_OFF=approvals`
+  takes Yours To Do out of `my_work` too. Left in Nexus on purpose: the
+  Passwords yearly check (its row names a login) and construction's daily
+  log. A part that could not be read is named in `couldNotLoad`.
+
+```sql
+-- which tools assistants get refused on, last 14 days
+select replace(action, 'nexus_mcp_', '') tool, details, count(*)
+from audit_logs
+where action like 'nexus_mcp_%' and details like '{"r"%' and timestamp >= (now() - interval '14 days')::text
+group by 1, 2 order by 3 desc;
+```
 
 ## Turn It On (Neil or Visesh, Once per Server)
 
@@ -127,8 +200,11 @@ above) needs the same three and runs at once: it files a draft a person
 reviews in Nexus, so there is nothing to preview and nothing to undo.
 
 - **Confirm code:** signed with the server key, names the person, the tool
-  and a hash of the arguments, dies in 10 minutes, used once (its claim is a
-  row in `nexus_idempotency_keys`). A refused write frees it to try again.
+  and a hash of the arguments, dies in 30 minutes (Neil, 12/25/2026; it was
+  10, and people answered a preview later than that), used once (its claim is a
+  row in `nexus_idempotency_keys`). A refused write frees it to try again. One
+  that ran out, or whose arguments changed, answers with the new preview and
+  a new code (12/25/2026) - nothing is written, and it is shown again.
 - **Daily cap:** `NEXUS_MCP_WRITE_DAILY` records a day per person
   (default 100, UTC day; an import counts its rows). The schedule and time off
   are counted apart from it (The Harness, below).
