@@ -34,6 +34,8 @@ Build Mode only.
   notes, unpublished pages, HR, pay, Time Sheets, Passwords, personal
   financial statements, accounting, investors, tenants, why somebody else is
   off. An approval of one of these kinds leaves as a count, nothing more.
+  (`my_work` does say that the person's own Time Sheet is waiting to be
+  submitted - the reminder's title and the day, never an hour of it.)
 - It spends nothing of Nexus's: the assistant calls Nexus, Nexus calls nobody.
   The AI switch is not involved.
 - What an assistant reads leaves Nexus and goes to its provider under that
@@ -81,6 +83,26 @@ where assistants got stuck. What changed, all inside the rules above:
 - **How a call ended is on its own AuditLog row**, only when it did not go
   through: `details` = `{"r": "refused", "s": 404}`, `{"r": "failed"}` or
   `{"r": "bad_args"}`. Never the words asked for or the answer.
+
+Two calls Neil made on it the same day (12/25/2026):
+
+- **The confirm code lives 30 minutes** ("Yes 30 min"; it was 10). At least
+  seven posts in a week were answered later than 10. `CONFIRM_MIN` in
+  `nexus_mcp_write.py`. Undo is still 15 minutes.
+- **`my_work` is the whole of My Work's own list** ("Yes agreed"): beside
+  tasks and tickets, a Time Sheet to submit, a course assigned, a policy to
+  sign and the person's Yours To Do - each from its module's own rule, through
+  the My Work registry (`my_work_sources`) and `approvals_inbox.yours_to_do`,
+  never a second one. **A title and a due date only**: no hours, no note, no
+  document, and nothing is done from here (`nexus_mcp_tools._also_mine`).
+  Yours To Do follows the approvals rule of 12/24/2026: the kinds
+  `approvals_waiting` names are named (an item to accept, a shift swap, a
+  task or ticket ask), and everything else - a document or a Time Sheet to
+  sign, a review, a plan - is one row a kind with a count ("Nexus Sign: 2
+  waiting on you"), never what it is called. `NEXUS_MCP_AREAS_OFF=approvals`
+  takes Yours To Do out of `my_work` too. Left in Nexus on purpose: the
+  Passwords yearly check (its row names a login) and construction's daily
+  log. A part that could not be read is named in `couldNotLoad`.
 
 ```sql
 -- which tools assistants get refused on, last 14 days
@@ -178,7 +200,8 @@ above) needs the same three and runs at once: it files a draft a person
 reviews in Nexus, so there is nothing to preview and nothing to undo.
 
 - **Confirm code:** signed with the server key, names the person, the tool
-  and a hash of the arguments, dies in 10 minutes, used once (its claim is a
+  and a hash of the arguments, dies in 30 minutes (Neil, 12/25/2026; it was
+  10, and people answered a preview later than that), used once (its claim is a
   row in `nexus_idempotency_keys`). A refused write frees it to try again. One
   that ran out, or whose arguments changed, answers with the new preview and
   a new code (12/25/2026) - nothing is written, and it is shown again.

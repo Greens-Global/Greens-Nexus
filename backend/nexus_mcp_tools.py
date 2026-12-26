@@ -78,8 +78,10 @@ TOOLS = [
           "The Nexus person this connection acts as: their name, job title and tier, their time zone with today's "
           "date and the time there, and whether this connection may make changes.", _obj()),
     _tool("my_work", "My Work",
-          "The caller's own open tasks and tickets, grouped overdue / today / week / later. "
-          "Confidential HR tickets are never included.",
+          "Everything that is the caller's own to do, grouped overdue / today / week / later: their open tasks and "
+          "tickets, and what else Nexus is waiting on them for - a Time Sheet to submit, a course assigned, a policy to "
+          "sign, and their Yours To Do list from Approvals. Those come as a title and a due date only, to be done in "
+          "Nexus; some are only a count. Confidential HR tickets are never included.",
           _obj({"tz_offset_min": {"type": "integer", "minimum": -840, "maximum": 840,
                                   "description": "Leave out: 'today' is then the caller's own day, from their time zone "
                                                  "in Nexus. Minutes behind UTC to read another zone's day (California "
@@ -251,7 +253,73 @@ def _my_work(args, user, db):
     hidden = ticket_confidential.confidential_ids(db)
     items += [t for t in my_work._my_open_tickets(db, dict(user), me, tz) if t["id"] not in hidden]
     keep = ("kind", "id", "code", "title", "project", "dueOn", "statusLabel", "priority", "slaPaused")
-    return my_work.group_items([{k: i[k] for k in keep if k in i} for i in items], my_work.local_today(tz))
+    today = my_work.local_today(tz)
+    more, failed = _also_mine(db, user, me.lower(), tz, today)
+    out = my_work.group_items([{k: i[k] for k in keep if k in i} for i in items] + more, today)
+    if failed:
+        out["couldNotLoad"] = failed          # a list that could not load never looks like an empty one
+    return out
+
+
+# The rest of My Work (Neil, 12/25/2026: "Yes agreed" - a title and a due date only, no content). Each is
+# its module's own "this is yours" rule, through the My Work registry (my_work_sources) - never a second
+# one. What a row says beyond its title stays in Nexus: no hours, no note, no document. Left out on
+# purpose: the Passwords yearly check (it names a login) and construction's daily log (not asked for).
+_ALSO_MINE = ("timesheet", "training")
+_IN_NEXUS = "Do it in Nexus"
+
+
+def _own_row(kind: str, title: str, where: str, due: str, label: str, priority: str, do: str = "") -> dict:
+    return {"kind": kind, "title": title, "project": where, "dueOn": (due or "")[:10], "statusLabel": label,
+            "priority": priority or "medium", "do": do or _IN_NEXUS}
+
+
+def _also_mine(db: Session, user: dict, me: str, tz: int, today: str) -> tuple:
+    """(rows, the names of what could not be read)."""
+    import approvals_inbox
+    import my_work_sources
+    import nexus_mcp_areas as H
+    rows, failed = [], []
+    ctx = {"tz_offset_min": tz, "today": today}
+    for s in my_work_sources.SOURCES:
+        if s.key not in _ALSO_MINE:
+            continue
+        try:
+            got = list(s.fn(db, dict(user), me, ctx) or [])
+        except HTTPException:
+            continue                          # nothing of theirs here
+        except Exception:                     # noqa: BLE001 - one module failing never blanks the list
+            db.rollback()
+            failed.append(s.label)
+            continue
+        rows += [_own_row(i["kind"], i["title"], i.get("project") or s.label, i.get("dueOn") or "",
+                          i.get("statusLabel") or "", i.get("priority") or "", i.get("cta") or "") for i in got]
+    if not H.is_on(H.APPROVALS):              # the approvals switch covers a person's own Yours To Do too
+        return rows, failed
+    try:
+        got = approvals_inbox.yours_to_do(db, dict(user))
+    except Exception:                         # noqa: BLE001
+        db.rollback()
+        return rows, [*failed, "Yours To Do"]
+    failed += [e["label"] for e in got["errors"]]
+    counted: dict = {}
+    for r in got["rows"]:
+        if r["kind"] in A.NAMED:              # the kinds approvals_waiting names (Neil, 12/24/2026)
+            rows.append(_own_row("todo", r["title"], r.get("sourceLabel") or "Yours To Do", r.get("due") or "",
+                                 "Waiting on You", r.get("priority") or "", "Dashboard > Approvals > Yours To Do"))
+            continue
+        # Everything else - a document or a Time Sheet to sign, a review, a plan - is a count by kind there,
+        # and so it is here: what it is called stays in Nexus.
+        label = r.get("sourceLabel") or "Yours To Do"
+        seen = counted.setdefault(label, {"n": 0, "due": "", "priority": "low"})
+        seen["n"] += r.get("count") or 1
+        seen["due"] = min([d for d in (seen["due"], r.get("due") or "") if d] or [""])
+        order = approvals_inbox.PRIORITIES
+        if r.get("priority") in order and order.index(r["priority"]) < order.index(seen["priority"]):
+            seen["priority"] = r["priority"]
+    rows += [_own_row("todo", f"{label}: {c['n']} waiting on you", "Yours To Do", c["due"], "Waiting on You",
+                      c["priority"], "Dashboard > Approvals > Yours To Do") for label, c in sorted(counted.items())]
+    return rows, failed
 
 
 # ── Tasks ────────────────────────────────────────────────────────────────────

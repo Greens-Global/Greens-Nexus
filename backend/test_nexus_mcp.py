@@ -495,3 +495,53 @@ def test_a_crash_is_on_record_as_failed(monkeypatch):
     with database.SessionLocal() as db:
         row = db.query(m.AuditLog).filter(m.AuditLog.action == "nexus_mcp_search_kb").one()
         assert json.loads(row.details) == {"r": "failed"} and "secret" not in row.details
+
+
+def test_my_work_also_says_what_else_nexus_waits_on_them_for_and_only_its_title(monkeypatch):
+    """Neil, 12/25/2026: the rest of My Work, as a title and a due date - never what it says."""
+    import approvals_inbox
+    import my_work_sources as MWS
+    item = MWS.item
+
+    def fake(key, rows):
+        monkeypatch.setattr(next(s for s in MWS.SOURCES if s.key == key), "fn", lambda db, user, me, ctx: rows)
+    fake("timesheet", [item("timesheet", "2026-12-01:hourly", title="Submit Your Time Sheet", where="Time Sheet",
+                            due_on="2026-12-15", status_label="Not Submitted", priority="high", cta="Review and Submit",
+                            detail="12/01 - 12/15 ended - 71 h 30 m worked.")])
+    fake("training", [item("course", "c1", title="Gate Safety", where="Training", due_on="2026-12-31", status_label="Not Started", cta="Start"),
+                      item("policy", "d1", title="Key Policy", where="Policy to Sign", status_label="Waiting on You", cta="Read & Sign")])
+    fake("passwords", [item("vault", "v1", title="Who can open Bank Login - still right?", where="Passwords")])
+    fake("dailylog", [item("dailylog", "j1", title="File the Daily Log", where="Maple Job")])
+    row = approvals_inbox.row
+    todo = [row("item_checkout", "i1", title="Accept the drill", due="2026-12-20", scope="act"),
+            row("esign", "e1", title="Sign: Final Written Warning", detail="secret words", due="2026-12-22", scope="act"),
+            row("esign", "e2", title="Sign: Separation Agreement", due="2026-12-18", scope="act")]
+    for r, (label, priority) in zip(todo, (("Equipment", "medium"), ("Nexus Sign", "high"), ("Nexus Sign", "medium"))):
+        r["sourceLabel"], r["priority"] = label, priority
+    monkeypatch.setattr(approvals_inbox, "yours_to_do", lambda db, user: {"rows": todo, "errors": []})
+    hdr = _hdr()
+    got = _tool(hdr, "my_work", tz_offset_min=0)[1]
+    text = json.dumps(got)
+    rows = {r["title"]: r for g in ("overdue", "today", "week", "later") for r in got[g]}
+    assert rows["Submit Your Time Sheet"] == {"kind": "timesheet", "title": "Submit Your Time Sheet", "project": "Time Sheet",
+                                              "dueOn": "2026-12-15", "statusLabel": "Not Submitted", "priority": "high",
+                                              "do": "Review and Submit"}
+    assert rows["Gate Safety"]["dueOn"] == "2026-12-31" and rows["Key Policy"]["kind"] == "policy"
+    assert rows["Accept the drill"]["do"] == "Dashboard > Approvals > Yours To Do"       # a kind approvals_waiting names
+    # A document to sign is a count there, and so it is here: never its name, never its words.
+    assert rows["Nexus Sign: 2 waiting on you"]["dueOn"] == "2026-12-18" and rows["Nexus Sign: 2 waiting on you"]["priority"] == "high"
+    assert "Warning" not in text and "Separation" not in text and "secret" not in text and "71 h" not in text
+    assert "Bank Login" not in text and "Daily Log" not in text                            # not asked for: left in Nexus
+    assert got["counts"]["total"] == 5 and "couldNotLoad" not in got
+    # The approvals switch covers a person's own Yours To Do too.
+    monkeypatch.setenv("NEXUS_MCP_AREAS_OFF", "approvals")
+    off = json.dumps(_tool(hdr, "my_work")[1])
+    assert "Accept the drill" not in off and "Nexus Sign" not in off and "Submit Your Time Sheet" in off
+    monkeypatch.delenv("NEXUS_MCP_AREAS_OFF")
+
+    # A part that could not be read is named, and the rest still shows.
+    def boom(db, user, me, ctx):
+        raise RuntimeError("secret internals")
+    monkeypatch.setattr(next(s for s in MWS.SOURCES if s.key == "training"), "fn", boom)
+    got = _tool(hdr, "my_work")[1]
+    assert got["couldNotLoad"] == ["Training"] and "Submit Your Time Sheet" in json.dumps(got)

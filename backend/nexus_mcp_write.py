@@ -14,7 +14,8 @@ Three levels, one rule each:
      `confirm` code. Nothing is written until the same tool is called again
      with the same arguments and that code. The code is signed (HMAC with the
      server key), names the person, the tool and a hash of the arguments, dies
-     in 10 minutes, and is used once: its claim is a row in
+     in 30 minutes (Neil, 12/25/2026; it was 10, and people answered a preview
+     later than that), and is used once: its claim is a row in
      `nexus_idempotency_keys` (the outbox's table, unique per person and key).
   3. Many tasks at once: the same confirm, and the preview IS the import
      engine's dry run (`task_import.run_import`) - never a loop of creates.
@@ -69,7 +70,7 @@ import nexus_mcp_schedule as S
 import secret_box
 import ticket_confidential
 
-CONFIRM_MIN = 10
+CONFIRM_MIN = 30               # Neil, 12/25/2026 ("Yes 30 min"): people answer a preview later than 10
 UNDO_MIN = 15
 IMPORT_MAX = 50
 DAILY_DEFAULT = 100
