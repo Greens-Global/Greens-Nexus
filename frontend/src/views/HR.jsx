@@ -25,7 +25,7 @@ import {
   ChevronDown, ChevronUp, Link2, ExternalLink,
   ListChecks, Hourglass, BarChart3,
   Target, UserCheck, CalendarClock, Send, Ban, DollarSign, Wrench,
-  PanelLeftClose,
+  MoreHorizontal, Download,
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
@@ -89,10 +89,11 @@ import ComplianceTab from '../people/ComplianceTab';
 import { guardRecordLeave } from '../people/useTabDraft';
 import { SummaryLine, SumCount, plural } from '../people/SummaryLine';
 import { daysUntil, INACTIVE_STATUSES, peopleTallies, PICK_BOX } from '../people/lib';
-import FoldedRail from '../components/timesheet/FoldedRail';
-import { readRailFolded, saveRailFolded } from '../components/timesheet/railFold';
 import FilterSelect from '../components/filters/FilterSelect';
 import FilterCount from '../components/filters/FilterCount';
+import PeopleRegister from '../people/PeopleRegister';
+import { DEFAULT_SORT, registerLookups, sortPeople, sentenceCounts, walkOf, peopleCsv, personSub, personOfSub } from '../people/registerModel';
+import { useTrailCrumbs } from '../components/PageTrail';
 // Workforce Analytics Policy tab (Sep 19) - lazy so TimeTrackingAdmin's chunk
 // only loads once an admin actually opens a company's policy tab.
 const MonitoringPolicy = lazy(() => import('../components/TimeTrackingAdmin').then(m => ({ default: m.MonitoringPolicy })));
@@ -929,7 +930,7 @@ function TeamAccessView({ employee }) {
 // 'details' (More Details) is the foot of Overview. Job is part of Overview,
 // and Checklists and Work Logs are tabs of their own again (Neil, 12/16/2026).
 const LEGACY_TAB = { location: 'time', details: 'overview', expenses: 'pay', compliance: 'documents', job: 'overview', checklist: 'checklists', bod: 'worklogs' };
-function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, isAdmin = false, teamView = false, initialTab = 'overview', checklists = [], focusProbation = false, onBack, isMobile, toastOk, toastErr, onEmployeeUpdated, onRemoved, onRestored, onExternalChanged, onReload }) {
+function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, isAdmin = false, teamView = false, initialTab = 'overview', checklists = [], focusProbation = false, page = false, walk = null, onTabChange, onBack, isMobile, toastOk, toastErr, onEmployeeUpdated, onRemoved, onRestored, onExternalChanged, onReload }) {
   // Removed from Nexus (soft delete) - the record is intact and restorable.
   const isRemoved = !!e.deletedAt;
   const [provisionOpen, setProvisionOpen] = useState(false);
@@ -953,7 +954,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // The probation bell lands on the probation card, on Overview.
   const [tab, setTabNow] = useState(() => LEGACY_TAB[initialTab] || initialTab);
   // A tab with unsaved edits asks before another one opens.
-  const setTab = id => { if (id !== tab) guardRecordLeave(() => setTabNow(id)); };
+  const setTab = id => { if (id !== tab) guardRecordLeave(() => { setTabNow(id); onTabChange?.(id); }); };
   // On the Schedule (11/03/2026): off = not on the shift planner, given no
   // shifts and never checked for Late. The switch is on Time & Scheduling.
   const [scheduleNow, setScheduleNow] = useState(null);
@@ -975,11 +976,11 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // is the reason nobody dared use it.
   async function removeFromNexus() {
     if (!await dialog.confirm(
-      `Remove ${fullName(e)} from Nexus? They disappear from the directory and everywhere else in Nexus, but nothing is deleted - you can restore them any time from the Deleted filter. Their job role and Access Groups are taken away, and Restore does not give them back. It does NOT change or deprovision their Microsoft 365 account - use Offboard for a full offboarding.`,
+      `Remove ${fullName(e)} from Nexus? They disappear from the directory and everywhere else in Nexus, but nothing is deleted - you can restore them any time from Removed People, on the People list. Their job role and Access Groups are taken away, and Restore does not give them back. It does NOT change or deprovision their Microsoft 365 account - use Offboard for a full offboarding.`,
       { title: 'Remove From Nexus Only', confirmText: 'Remove From Nexus', danger: true, hold: true })) return;
     try {
       await api.deleteEmployee(e.id);
-      toastOk(`${fullName(e)} removed from Nexus. Restore them any time from the Deleted filter.`);
+      toastOk(`${fullName(e)} removed from Nexus. Restore them any time from Removed People, on the People list.`);
       onRemoved?.(e.id);
     } catch (err) { toastErr(err?.message || 'Could not remove from Nexus.'); }
   }
@@ -992,6 +993,23 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     } catch (err) { toastErr(err?.message || 'Could not restore this person.'); }
     setRestoreBusy(false);
   }
+  // J / K (and the arrows beside the name) step through the list the person
+  // was opened from - never while typing, never under a popup (the Asset
+  // Management walker's rule). A tab with unsaved edits asks first.
+  const walkPrev = walk?.onPrev, walkNext = walk?.onNext;
+  useEffect(() => {
+    if (!page || (!walkPrev && !walkNext)) return undefined;
+    const onKey = (ev) => {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (document.querySelector('.modal-overlay, [role="dialog"][aria-modal="true"], [role="menu"]')) return;
+      const go = ev.key === 'j' || ev.key === 'J' ? walkNext : ev.key === 'k' || ev.key === 'K' ? walkPrev : null;
+      if (go) { ev.preventDefault(); go(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [page, walkPrev, walkNext]);
   const sm = statusMetaOf(e);
   // Case-insensitive email match - manager_email is stored lowercased server-side
   // and the org chart matches the same way, so a reassignment there reflects here.
@@ -1082,7 +1100,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     isAdmin && { label: 'Remove From Nexus', Icon: Trash2, danger: true, onClick: removeFromNexus, title: "Remove this person's Nexus record only - does not touch Microsoft 365" },
   ].filter(Boolean);
   return (
-    <div className="pr-record" style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, padding: isMobile ? '16px 16px' : '20px 24px' }}>
+    <div className={page ? 'pr-record is-page' : 'pr-record'} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, padding: isMobile ? '16px 16px' : '20px 24px' }}>
       {isMobile && (
         <button onClick={() => guardRecordLeave(() => onBack?.())} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, fontFamily: 'Inter,sans-serif', padding: 0, marginBottom: 14 }}>
           <ChevronLeft size={15} /> All People
@@ -1094,7 +1112,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
         <button title={teamView ? fullName(e) : 'View or change profile photo'} disabled={teamView} onClick={() => setPhotoOpen(true)}
           style={{ position: 'relative', cursor: teamView ? 'default' : 'pointer', flexShrink: 0, background: 'none', border: 'none', padding: 0 }}>
-          <Avatar e={e} size={56} card={false} />
+          <Avatar e={e} size={page ? 64 : 56} card={false} />
           {!teamView && (
             <span style={{ position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: '50%', background: 'var(--card)', color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)' }}>
               <Camera size={11} />
@@ -1103,7 +1121,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         </button>
         <div style={{ flex: 1, minWidth: 'min(100%, 260px)' }}>
           <div style={{ fontWeight: 700, fontSize: 18, lineHeight: 1.2, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            {fullName(e)}<TierMark tier={e.tier} size={16} />
+            <span className={page ? 'pr-page-name' : undefined}>{fullName(e)}</span><TierMark tier={e.tier} size={16} />
             {e.identityType && e.identityType !== 'internal' && (
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>{e.identityType === 'guest' ? 'Guest' : 'External'}</span>
             )}
@@ -1111,7 +1129,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               ? <StatusLabel label="Removed" color="hsl(var(--color-red))" size="sm" />
               : teamView
                 ? <StatusLabel label={sm.label} color={sm.fg} size="sm" />
-                : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)"><StatusLabel label={sm.label} color={sm.fg} size="sm" /></button>}
+                : page && e.status === 'active' ? null
+                  : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)"><StatusLabel label={sm.label} color={sm.fg} size="sm" /></button>}
             {!onSchedule && !isRemoved && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)' }}>Off the Schedule</span>}
             {!isRemoved && <LeavingLine exit={e.scheduledExit} />}
           </div>
@@ -1121,6 +1140,13 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {page && walk && walk.total > 1 && (
+            <span className="ppl-walk" role="group" aria-label={`Person ${walk.index + 1} of ${walk.total}`}>
+              <button type="button" onClick={walk.onPrev} disabled={!walk.onPrev} aria-label="Previous Person (K)" title="Previous Person (K)"><ChevronLeft size={16} /></button>
+              {walk.index + 1} of {walk.total}
+              <button type="button" onClick={walk.onNext} disabled={!walk.onNext} aria-label="Next Person (J)" title="Next Person (J)"><ChevronRight size={16} /></button>
+            </span>
+          )}
           {e.workEmail && <PersonActions email={e.workEmail} name={fullName(e)} external={e.identityType !== 'internal'} myEmail={viewerEmail} variant="pill" style={HEAD_BTN} />}
           {isRemoved && isAdmin && (
             <button className="primary-btn" onClick={restoreToNexus} disabled={restoreBusy}
@@ -1134,7 +1160,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               <CheckCircle size={13} /> Provision
             </button>
           )}
-          {actions.length > 0 && <ActionsMenu items={actions} />}
+          {actions.length > 0 && <ActionsMenu items={actions} quiet={page} />}
         </div>
       </div>
       {isRemoved && (
@@ -1238,16 +1264,16 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           {shownTab === 'overview' && (
             <OverviewTab e={e} employees={employees} companyName={companyName} viewerEmail={viewerEmail}
               canEdit={canEdit} canSync={canEdit} canSeePay={canSeeComp && !teamView} empTypes={EMP_TYPES}
-              readOnlyCustom={teamView || isRemoved || !canEditProfile}
+              readOnlyCustom={teamView || isRemoved || !canEditProfile} compact={page}
               onSaved={onEmployeeUpdated} toastOk={toastOk} toastErr={toastErr}
               rail={(
                 <>
-                  {!isRemoved && (
+                  {!isRemoved && (!page || focusProbation || ['in_probation', 'extended'].includes(e.probation?.status) || e.probation?.pending) && (
                     <ProbationCard employee={e} focus={focusProbation} toastOk={toastOk} toastErr={toastErr}
                       onChanged={() => onReload?.()} onOffboard={init => { setOffboardInitial(init); setOffboardOpen(true); }} />
                   )}
                   {!isRemoved && <PersonHolds employeeId={e.id} rail title="What They Hold" skip={['reports']} refreshKey={`${eventsKey}-${e.updatedAt || ''}`} />}
-                  <RoleHistory employeeId={e.id} bare refreshKey={`${requestsKey}-${eventsKey}-${e.updatedAt || ''}`} />
+                  <RoleHistory employeeId={e.id} bare hideEmpty={page} refreshKey={`${requestsKey}-${eventsKey}-${e.updatedAt || ''}`} />
                 </>
               )} />
           )}
@@ -1341,7 +1367,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
 // ones that cannot be taken back last and in red. `null` is a divider.
 // The buttons in a person's header stand at one height.
 const HEAD_BTN = { height: 36, padding: '0 14px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box', flex: 'none' };
-function ActionsMenu({ items }) {
+function ActionsMenu({ items, quiet = false, label = 'Actions', icon = null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -1354,11 +1380,15 @@ function ActionsMenu({ items }) {
   }, [open]);
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button type="button" className="primary-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} style={HEAD_BTN}>
-        Actions <ChevronDown size={15} />
-      </button>
+      {icon ? (
+        <button type="button" className="ppl-more" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>{icon}</button>
+      ) : (
+        <button type="button" className={quiet ? 'secondary-btn' : 'primary-btn'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} style={HEAD_BTN}>
+          {label} <ChevronDown size={15} />
+        </button>
+      )}
       {open && (
-        <div role="menu" aria-label="Actions" className="header-user-dropdown" style={{ width: 250 }}>
+        <div role="menu" aria-label={label} className="header-user-dropdown" style={{ width: 250 }}>
           {items.map((it, i) => it.divider
             ? <div key={`d${i}`} className="hud-divider" role="separator" />
             : (
@@ -3886,7 +3916,23 @@ function PendingRoleBadge({ req, onOpen }) {
 const FILTER_TRIGGER = { phone: { minHeight: 46, fontSize: 16 }, desk: { minHeight: 38, fontSize: 13 } }; // type-ok: iOS zooms a field under 16px
 const PHONE_FILTER = { flex: '1 1 calc(50% - 4px)', width: 'auto', minWidth: 0 };
 
-const LIST_FOLD_KEY = 'nx-people-rail';
+const SORT_KEY = 'nx-people-sort';
+function savedSort() {
+  try { const v = JSON.parse(localStorage.getItem(SORT_KEY) || 'null'); return v && typeof v.key === 'string' ? { key: v.key, dir: v.dir === -1 ? -1 : 1 } : DEFAULT_SORT; } catch { return DEFAULT_SORT; }
+}
+
+// The header's Back line while a person's page is open.
+function PersonTrail({ onBack }) {
+  useTrailCrumbs([{ label: 'People', onClick: onBack }]);
+  return null;
+}
+// The list on screen as a CSV file (registerModel.peopleCsv: names and how to reach them - never pay).
+function downloadPeopleCsv(rows, lookups) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([peopleCsv(rows, lookups, e => statusMetaOf(e).label)], { type: 'text/csv' }));
+  a.download = 'people.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 
 export default function HR({ activeSub, onSubChange }) {
   const waiting = useActionCounts();   // the tab counts - `counts` below is the people tallies
@@ -3954,6 +4000,7 @@ export default function HR({ activeSub, onSubChange }) {
   // Inactive tab. The status dropdown narrows further inside a lens.
   const [listTab,   setListTab]   = useState('active');
   const [typeF,     setTypeF]     = useState('All');   // All | employee | contractor | external
+  const [leavingF,  setLeavingF]  = useState(false);   // the sentence's "leaving" phrase: people with a last day set
   // More Details (Oct 27 2026): pick a field to see it on every row, and
   // optionally narrow to a value. Only the fields this viewer may see arrive.
   const [cfDefs,    setCfDefs]    = useState([]);
@@ -3968,7 +4015,31 @@ export default function HR({ activeSub, onSubChange }) {
   const [deletedError, setDeletedError] = useState('');
   const [selectedId, setSelectedIdNow] = useState(null);
   // A person record holding unsaved edits asks before another one opens (11/03/2026).
-  const setSelectedId = (id) => (id === selectedId ? setSelectedIdNow(id) : guardRecordLeave(() => setSelectedIdNow(id)));
+  // An open person has an address (Neil, 12/27/2026): /hr/hr-p:<id>. Back
+  // returns to the list, Forward reopens them, and the link can be sent. The
+  // selection is still state, so a screen with no address (a test, an embed)
+  // works as before.
+  const setSelectedId = (id) => (id === selectedId ? setSelectedIdNow(id) : guardRecordLeave(() => {
+    if (id && !selectedId) listScroll.current = { y: window.scrollY, v: document.querySelector('.viewport')?.scrollTop || 0 };
+    setSelectedIdNow(id);
+    if (id) onSubChange?.(personSub(id));
+    else if (personOfSub(activeSub)) onSubChange?.('hr-people');
+  }));
+  const subWas = useRef('');
+  useEffect(() => {
+    const now = personOfSub(activeSub), was = subWas.current;
+    subWas.current = now;
+    if (now) setSelectedIdNow(now);
+    else if (was) setSelectedIdNow(null);   // Back from a person's page
+  }, [activeSub]);
+  // Back to the list lands where it was left.
+  const listScroll = useRef(null);
+  useEffect(() => {
+    if (selectedId || !listScroll.current) return;
+    const { y, v } = listScroll.current;
+    listScroll.current = null;
+    requestAnimationFrame(() => { window.scrollTo(0, y); const el = document.querySelector('.viewport'); if (el) el.scrollTop = v; });
+  }, [selectedId]);
   const [formOpen,  setFormOpen]  = useState(false);
   const [editing,   setEditing]   = useState(null);
   // Company Setup / Work Sites / Sync M365 moved to the Admin module in full
@@ -3981,6 +4052,8 @@ export default function HR({ activeSub, onSubChange }) {
   // and profile chips; refreshed when People or Checklists is opened.
   const [clProgress, setClProgress] = useState({});
   const [openTab, setOpenTab] = useState('overview'); // the profile tab a jump should land on
+  // The ONE way to open a person from anywhere in People: their page, on a tab.
+  const openPerson = (id, tab = 'overview') => { if (!id) return; setOpenTab(tab); setSelectedId(id); };
   // Bell / email "Review Request" on a role change (Pranshu, Oct 13) lands on
   // hr-role-change-<id>: open the decision right away, then People.
   const [roleDecisionId, setRoleDecisionId] = useState(null);
@@ -4021,13 +4094,13 @@ export default function HR({ activeSub, onSubChange }) {
   const [probationFocus, setProbationFocus] = useState('');
   useEffect(() => {
     const m = String(activeSub || '').match(/^hr-probation-(.+)$/);
-    if (m) { setProbationFocus(m[1]); setOpenTab('overview'); setSelectedId(m[1]); onSubChange?.('hr-people'); }
+    if (m) { setProbationFocus(m[1]); openPerson(m[1]); }
   }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
   // The federal-form bells ("W-4 Signed - <name>", 11/02/2026) land on
   // hr-documents-<employee id>: the person's Documents tab.
   useEffect(() => {
     const m = String(activeSub || '').match(/^hr-documents-(.+)$/);
-    if (m) { setOpenTab('documents'); setSelectedId(m[1]); onSubChange?.('hr-people'); }
+    if (m) openPerson(m[1], 'documents');
   }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const { canAccessModule, can, hrScope } = useRole();
   const canSeeComp = !hrTeam && canAccessModule('hr_comp', 'owner', 'viewer');   // a team view never shows pay
@@ -4132,7 +4205,7 @@ export default function HR({ activeSub, onSubChange }) {
       .catch(() => {});
   }, [sub, selectedId, employees, roleDecisionId]);
   const canStartChecklists = canAccessModule('hr', 'administrator', 'editor');
-  const openChecklistOf = (id) => { setOpenTab('checklists'); setSelectedId(id); onSubChange?.('hr-people'); };
+  const openChecklistOf = (id) => openPerson(id, 'checklists');
   const entityName = id => entities.find(en => en.id === id)?.name || '';
 
   // Department filter choices are the departments actually in use, scoped to the
@@ -4146,7 +4219,7 @@ export default function HR({ activeSub, onSubChange }) {
   // A stat card counts the whole directory, so opening it clears the other
   // filters - the list then holds exactly the number clicked (11/16/2026).
   const clearDirectoryFilters = () => {
-    setSearch(''); setTypeF('All'); setCompanyF([]); setDeptF([]); setCfKey(''); setCfF('');   // the page resets with them
+    setSearch(''); setTypeF('All'); setCompanyF([]); setDeptF([]); setCfKey(''); setCfF(''); setLeavingF(false);   // the page resets with them
   };
   const isExtRow = isExternalPerson;
   // Every filter but the Current / Inactive tab - the tab counts read through
@@ -4165,6 +4238,7 @@ export default function HR({ activeSub, onSubChange }) {
       if (typeF === 'employee' && (isExtRow(e) || e.employmentType === 'contractor')) return false;
       if (typeF === 'contractor' && (isExtRow(e) || e.employmentType !== 'contractor')) return false;
       if (typeF === 'external' && !isExtRow(e)) return false;
+      if (leavingF && !e.scheduledExit) return false;
       if (companyF.length && !companyF.includes(e.company)) return false;
       if (deptF.length && !deptF.includes((e.department || '').trim())) return false;
       if (cfField && !matchesFieldFilter(cfField, e.customFields?.[cfField.fieldKey], cfF)) return false;
@@ -4187,9 +4261,9 @@ export default function HR({ activeSub, onSubChange }) {
       // directory while a status (itself a filter) is picked.
       tabTotal: statusF !== 'All' ? source.length : source.filter(inTab).length,
     };
-  }, [employees, extEmployees, deletedEmployees, showingDeleted, typeF, companyF, deptF, statusF, search, listTab, cfField, cfF]);
+  }, [employees, extEmployees, deletedEmployees, showingDeleted, typeF, companyF, deptF, statusF, search, listTab, cfField, cfF, leavingF]);
   // A filter is on: the count reads "5 of 18" and Clear Filters takes them all off.
-  const directoryFiltered = !!search.trim() || typeF !== 'All' || companyF.length > 0 || deptF.length > 0
+  const directoryFiltered = !!search.trim() || typeF !== 'All' || leavingF || companyF.length > 0 || deptF.length > 0
     || (statusF !== 'All' && !showingDeleted) || (!!cfField && !!cfF);
   const clearAllFilters = () => { clearDirectoryFilters(); setStatusF('All'); setSelectedId(null); };
   const tally = useMemo(() => peopleTallies(employees, extEmployees), [employees, extEmployees]);
@@ -4202,6 +4276,33 @@ export default function HR({ activeSub, onSubChange }) {
     inactive: 'People who have Left or are Inactive - their record stays in Nexus',
   };
 
+  // The register's sentence (proposal, 12/27/2026): each phrase is a way to
+  // narrow the list, counted over what the search and the two pickers leave,
+  // and a phrase at zero is not said. It takes the place of the Worker Type
+  // and Status boxes and the Current / Inactive tabs.
+  const LENS_OF_STATUS = { '__probation:open__': 'probation', [PROBATION_F]: 'probationEnding', '__probation:passed__': 'probationPassed',
+    '__probation:past__': 'probationPast', '__probation:removed__': 'probationRemoved', onboarding: 'onboarding', [PAPERWORK_F]: 'paperwork' };
+  const lens = showingDeleted ? 'deleted' : leavingF ? 'leaving' : LENS_OF_STATUS[statusF] || (statusF !== 'All' ? 'status' : typeF !== 'All' ? typeF : listTab === 'inactive' ? 'inactive' : 'all');
+  const setLens = (k) => {
+    setTypeF('All'); setStatusF('All'); setListTab('active'); setLeavingF(false);
+    const status = Object.keys(LENS_OF_STATUS).find(v => LENS_OF_STATUS[v] === k);
+    if (k === 'employee' || k === 'contractor' || k === 'external') setTypeF(k);
+    else if (status) setStatusF(status);
+    else if (k === 'leaving') setLeavingF(true);
+    else if (k === 'inactive') setListTab('inactive');
+    else if (k === 'deleted') { setStatusF(DELETED_F); loadDeleted(); }
+  };
+  const everyone = useMemo(() => [...employees, ...extEmployees], [employees, extEmployees]);
+  const sentence = useMemo(() => sentenceCounts(everyone, { search, companies: companyF, departments: deptF }), [everyone, search, companyF, deptF]);
+  // The register's order is the walker's order: a person's page steps through
+  // the list as it was sorted. Kept in this browser.
+  const [sort, setSortNow] = useState(savedSort);
+  const setSort = (v) => { setSortNow(v); try { localStorage.setItem(SORT_KEY, JSON.stringify(v)); } catch { /* private mode */ } };
+  const lookups = useMemo(() => registerLookups({ people: everyone, entityName: id => entities.find(en => en.id === id)?.name || '', checklists: clProgress, pendingRoles }),
+    [everyone, entities, clProgress, pendingRoles]);
+  const extraCol = useMemo(() => (cfField ? { label: cfField.label, get: e => formatFieldValue(cfField, e.customFields?.[cfField.fieldKey]) } : null), [cfField]);
+  const ordered = useMemo(() => sortPeople(filtered, sort, lookups, extraCol), [filtered, sort, lookups, extraCol]);
+
   // Pagination over the FILTERED list, so search/filters always reach the whole
   // directory - a match "on page 10" simply becomes page 1 of the results.
   const PAGE_SIZE = 12;
@@ -4212,9 +4313,6 @@ export default function HR({ activeSub, onSubChange }) {
   const paged = useMemo(() => filtered.slice((curPage - 1) * PAGE_SIZE, curPage * PAGE_SIZE),
     [filtered, curPage]);
 
-  // The list folds to pictures, as People > Time's does; remembered in this browser.
-  const [listFolded, setListFoldedNow] = useState(() => readRailFolded(LIST_FOLD_KEY));
-  const setListFolded = (v) => { setListFoldedNow(v); saveRailFolded(v, LIST_FOLD_KEY); };
   const searchBox = (
     <div className="search-bar" style={{ flex: 1, minWidth: 0, ...(isMobile ? { width: '100%', flex: 'none' } : {}) }}>
       <Search size={13} style={{ flexShrink: 0 }} />
@@ -4225,6 +4323,15 @@ export default function HR({ activeSub, onSubChange }) {
 
   const selected = (showingDeleted ? deletedEmployees : [...employees, ...extEmployees])
     .find(e => e.id === selectedId) || null;
+
+  // An address that names nobody in this list (a person outside the caller's
+  // reach, a removed one): say so and show the list.
+  useEffect(() => {
+    if (!selectedId || selected || loading || showingDeleted || error) return;
+    toastErr('That person is not in People.');
+    setSelectedIdNow(null);
+    if (personOfSub(activeSub)) onSubChange?.('hr-people');
+  }, [selectedId, selected, loading, showingDeleted, error]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const onRemovedFromNexus = (id) => {   // Nexus-only removal: drop from the live list and close the profile
     setEmployees(prev => prev.filter(e => e.id !== id));
@@ -4328,15 +4435,59 @@ export default function HR({ activeSub, onSubChange }) {
         {/* The page's actions ride the module bar's right end (one page header, 11/05/2026). */}
         {sub === 'hr-people' && (
           <ModuleActions>
-          {/* order 1: the People summary sentence (order 0) leads the line. */}
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%', order: 1, marginLeft: 'auto' }}>
-            {hrTeam && (
+          {/* The first line under the tabs (Neil, 12/27/2026): search and the
+              pickers, then "..." and + New. Company stands there only while
+              there is more than one. Nothing while a person's page is open. */}
+          {!isMobile && !selected && (
+            <div className="ppl-bar">
+              {searchBox}
+              {entities.length > 1 && (
+                <div className="ppl-bar-pick">
+                  <ChipMultiSelect value={companyF} onChange={v => { setCompanyF(v); setDeptF([]); }} placeholder="All Companies" searchPlaceholder="Search companies…" placeholderInk filter label="Company" triggerStyle={FILTER_TRIGGER.desk}
+                    options={entities.map(en => ({ id: en.id, label: en.name }))} />
+                </div>
+              )}
+              <div className="ppl-bar-pick">
+                <ChipMultiSelect value={deptF} onChange={setDeptF} placeholder="All Departments" searchPlaceholder="Search departments…" placeholderInk filter label="Department" triggerStyle={FILTER_TRIGGER.desk}
+                  options={deptChoices.map(d => ({ id: d, label: d }))} />
+              </div>
+              {/* A More Details field (Oct 27 2026): its column on every row, and the list narrowed by it. */}
+              {cfDefs.length > 0 && (
+                <select className="form-input" aria-label="Show a More Details field" value={cfKey} onChange={e => { setCfKey(e.target.value); setCfF(''); }}
+                  title="Show one of the More Details fields on every row, and narrow the list by it">
+                  <option value="">More Details field</option>
+                  {cfDefs.map(f => <option key={f.fieldKey} value={f.fieldKey}>{f.label}</option>)}
+                </select>
+              )}
+              {cfField && (cfField.fieldType === 'dropdown' || cfField.fieldType === 'checkbox' ? (
+                <FilterSelect aria-label={`Filter by ${cfField.label}`} label={cfField.label} value={cfF} onChange={setCfF} wrapStyle={{ width: 150 }} style={{ width: '100%' }}>
+                  <option value="">Any {cfField.label}</option>
+                  {cfField.fieldType === 'checkbox'
+                    ? <><option value="yes">Yes</option><option value="no">No</option></>
+                    : <>{(cfField.options || []).map(o => <option key={o} value={o}>{o}</option>)}<option value="__empty">No value</option></>}
+                </FilterSelect>
+              ) : (
+                <input className="form-input" aria-label={`Filter by ${cfField.label}`} value={cfF} onChange={e => setCfF(e.target.value)} placeholder={`${cfField.label} contains…`} />
+              ))}
+            </div>
+          )}
+          {/* order 1: the buttons end the line. A phone keeps its summary sentence (order 0) before them. */}
+          <div style={{ display: (!isMobile && selected) ? 'none' : 'flex', gap: 8, flexShrink: 0, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%', order: 1, marginLeft: 'auto' }}>
+            {!isMobile && !hrTeam && (
+              <ActionsMenu label="More" icon={<MoreHorizontal size={17} />} items={[
+                { label: 'Export as CSV', Icon: Download, onClick: () => downloadPeopleCsv(ordered, lookups) },
+                { label: 'Records Audit', Icon: ListChecks, onClick: () => onSubChange?.('hr-tools') },
+                { divider: true },
+                { label: 'Removed People', Icon: Trash2, onClick: () => setLens('deleted') },
+              ]} />
+            )}
+            {isMobile && hrTeam && (
               <span title="As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay."
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
                 <Users size={13} /> Showing: Your Team
               </span>
             )}
-            {isScoped && (
+            {isMobile && isScoped && (
               <span title="Your People access is limited to these companies - people, time and leave outside them are not shown."
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
                 <Building2 size={13} /> Showing: {scopeNames.length ? scopeNames.join(', ') : 'your companies'}
@@ -4381,13 +4532,13 @@ export default function HR({ activeSub, onSubChange }) {
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
           <ToolsTab entityName={entityName} canSyncCodes={canSyncCodes} isMobile={isMobile}
             onApplied={refreshPeople} toastOk={toastOk} toastErr={toastErr}
-            onOpenPerson={(id, tab) => { setOpenTab(tab || 'overview'); setSelectedId(id); onSubChange?.('hr-people'); }} />
+            onOpenPerson={(id, tab) => openPerson(id, tab || 'overview')} />
         </Suspense>
       )}
 
       {sub === 'hr-hiring' && (
         <HiringTab isMobile={isMobile} toastOk={toastOk} toastErr={toastErr} openId={hiringOpenId} onOpened={() => setHiringOpenId('')}
-          onOpenPerson={id => { if (!id) return; setOpenTab('overview'); setSelectedId(id); onSubChange?.('hr-people'); }}
+          onOpenPerson={id => openPerson(id)}
           onEmployeeCreated={emp => { setEmployees(prev => [...prev, emp].sort((a, b) => fullName(a).localeCompare(fullName(b)))); refreshPeople(); }}
           onSendForSignature={c => {
             // E-Sign lives in the Documents module now - stash the offer and jump
@@ -4400,14 +4551,14 @@ export default function HR({ activeSub, onSubChange }) {
           }} />
       )}
       {sub === 'hr-org' && <OrgChartTab employees={employees} externals={extEmployees} entities={entities} onUpdated={onSaved}
-        onOpenRecord={p => { setOpenTab('overview'); setSelectedId(p.id); onSubChange?.('hr-people'); }} toastOk={toastOk} toastErr={toastErr} />}
+        onOpenRecord={p => openPerson(p.id)} toastOk={toastOk} toastErr={toastErr} />}
       {sub === 'hr-investors' && <InvestorChart employees={employees} toastOk={toastOk} toastErr={toastErr} />}
       {/* Leave balances, the year end, approval stand-ins and the old Leave
           history sit under Time > Time Off now (hrPanels, Oct 27 2026). */}
       {sub === 'hr-time' && <TimeAdmin key={activeSub} initialView={TIME_DEEP_LINKS[activeSub]} hrPanels toastOk={toastOk} toastErr={toastErr} />}
       {sub === 'hr-analytics' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={140} />}>
-          <HrAnalytics onOpenPerson={id => { setOpenTab('overview'); setSelectedId(id); onSubChange?.('hr-people'); }} />
+          <HrAnalytics onOpenPerson={id => openPerson(id)} />
         </Suspense>
       )}
       {/* Operations only (Neil, Oct 19: "once it's set up, we should be just
@@ -4450,7 +4601,7 @@ export default function HR({ activeSub, onSubChange }) {
         <LetterRequestsPanel toastOk={toastOk} toastErr={toastErr} />
         {/* The People summary sentence (on a computer it leads the actions
             row). A phone with a record open shows the record, not the line. */}
-        {!hrTeam && !(selected && isMobile) && <PeopleStatCards employees={employees} externals={extEmployees} loading={loading} isMobile={isMobile}
+        {!hrTeam && isMobile && !selected && <PeopleStatCards employees={employees} externals={extEmployees} loading={loading} isMobile={isMobile}
           onStatusFilter={s => { clearDirectoryFilters(); setStatusF(s); setSelectedId(null); }}
           onJumpToDirectory={() => { clearDirectoryFilters(); setListTab('active'); setSelectedId(null); setStatusF('All'); }}
           onGoExits={() => onSubChange?.('hr-exits')}
@@ -4463,7 +4614,70 @@ export default function HR({ activeSub, onSubChange }) {
           </div>
         )}
 
-        {selected && isMobile ? (
+        {!isMobile ? (selected ? (
+          /* A person's own page (Neil, 12/27/2026): the whole width, the
+             header's Back line to the list, and a walker through the list
+             they were opened from - the tab stays as the person changes. */
+          <>
+            <PersonTrail onBack={() => setSelectedId(null)} />
+            <EmployeeDetail key={selected.id} e={selected} employees={everyone} isMobile={false} teamView={hrTeam} page
+              walk={walkOf(ordered, selected.id, setSelectedId)} onTabChange={setOpenTab}
+              companyName={entityName(selected.company)} canSeeComp={canSeeComp} isAdmin={isAdmin}
+              initialTab={openTab} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
+              toastOk={toastOk} toastErr={toastErr} onEmployeeUpdated={onSaved} onRemoved={onRemovedFromNexus} onRestored={onRestoredToNexus}
+              onExternalChanged={refreshPeople} onReload={refreshPeople}
+              onEdit={emp => { setEditing(emp); setFormOpen(true); }}
+              onBack={() => setSelectedId(null)} />
+          </>
+        ) : (
+          /* The register (Neil, 12/27/2026). The sentence IS the filter: each
+             phrase narrows the list, counted over what the search and the
+             pickers leave, and a phrase at zero is not said. It took the place
+             of the Worker Type and Status boxes and the Current / Inactive
+             tabs. The probation phrases after "on probation" (Neil's lenses
+             of Oct 29 2026) are said while one of them is on. */
+          <>
+            <SummaryLine label="People" className="ppl-sentence" parts={showingDeleted ? [
+              { key: 'del', words: <span className="nx-sum-lead">{deletedLoading ? <CountSkeleton width="1.2em" /> : filtered.length} {plural(filtered.length, 'person', 'people')} removed from Nexus</span> },
+              { key: 'back', onClick: () => setLens('all'), words: 'Back to People' },
+            ] : [
+              { key: 'all', onClick: () => setLens('all'), pressed: lens === 'all', title: 'Everyone working here now',
+                words: <span className="nx-sum-lead">{loading ? <CountSkeleton width="1.2em" /> : sentence.current} {plural(sentence.current, 'person', 'people')}</span> },
+              ...[
+                ['employee', n => `${n} ${plural(n, 'employee', 'employees')}`],
+                ['contractor', n => `${n} ${plural(n, 'contractor', 'contractors')}`],
+                ['external', n => `${n} external`],
+                ['onboarding', n => `${n} onboarding`],
+                ['probation', n => `${n} on probation`],
+                ...(lens.startsWith('probation') ? [
+                  ['probationEnding', n => `${n} ending soon`],
+                  ['probationPassed', n => `${n} passed`],
+                  ['probationPast', n => `${n} past probation`],
+                  ['probationRemoved', n => `${n} removed from probation`],
+                ] : []),
+                ['leaving', n => `${n} leaving`],
+                ['paperwork', n => `${n} with paperwork not done`, 'bad'],
+                ['inactive', n => `${n} who left or are inactive`],
+              ].filter(([k]) => !loading && sentence[k] > 0).map(([k, say, tone]) => ({ key: k, onClick: () => setLens(lens === k ? 'all' : k), pressed: lens === k, tone, words: say(sentence[k]) })),
+              hrTeam && { key: 'team', words: 'your team only', title: 'As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay.' },
+              isScoped && { key: 'scope', words: `in ${scopeNames.length ? scopeNames.join(', ') : 'your companies'} only`, title: 'Your People access is limited to these companies - people, time and leave outside them are not shown.' },
+              (search.trim() || companyF.length > 0 || deptF.length > 0 || (!!cfField && !!cfF)) && { key: 'clear', onClick: clearAllFilters, words: 'Clear Filters' },
+            ]} />
+            {(loading || (showingDeleted && deletedLoading)) ? <LoadingState label="Loading people" />
+              : showingDeleted && deletedError ? <ErrorBanner message={deletedError} onRetry={loadDeleted} />
+                : !showingDeleted && everyone.length === 0 ? (
+                  <div style={{ padding: '48px 6px', color: 'var(--muted)' }}>
+                    <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>No people yet.</div>
+                    <div style={{ fontSize: 13, marginTop: 4 }}>Add the first one - everything else in People builds on these records.</div>
+                  </div>
+                ) : (
+                  <PeopleRegister rows={ordered} lookups={lookups} sort={sort} onSort={setSort} extra={extraCol}
+                    avatar={(e) => <Avatar e={e} size={34} card={false} />} onOpen={(e) => openPerson(e.id)}
+                    onState={(e, st) => (st.open === 'role' && pendingRoles[e.id] ? setRoleDecisionId(pendingRoles[e.id].id) : openPerson(e.id, st.open === 'checklists' ? 'checklists' : 'overview'))}
+                    empty={showingDeleted ? 'Nobody has been removed. People removed from Nexus land here, and can be restored with their full record.' : 'Nobody matches. Try fewer words, or clear the filters.'} />
+                )}
+          </>
+        )) : selected && isMobile ? (
           /* Phones keep the focused full-screen profile with an explicit way
              back; desktop now shows the profile IN PLACE beside the list. */
           <>
@@ -4480,7 +4694,7 @@ export default function HR({ activeSub, onSubChange }) {
             onBack={() => setSelectedId(null)} />
           </>
         ) : (
-          /* Directory - Stella's employee table: card header carries the
+          /* A phone's list (the computer's is the register above). Stella's employee table: card header carries the
              search + filters; gray column-header band; avatar + name + email
              rows; whole row opens the profile. */
           <div className="wkc">
@@ -4526,7 +4740,7 @@ export default function HR({ activeSub, onSubChange }) {
                   <option value={PROBATION_F}>Probation Ending</option>
                   <option value={PAPERWORK_F}>Paperwork Not Done</option>
                   {PROBATION_LENSES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
-                  <option value={DELETED_F}>Deleted</option>
+                  <option value={DELETED_F}>Removed People</option>
                 </FilterSelect>
                 {cfDefs.length > 0 && (
                   <select className="form-input" aria-label="Show a More Details field" value={cfKey}
@@ -4582,9 +4796,9 @@ export default function HR({ activeSub, onSubChange }) {
                 <div style={{ fontSize: 14, fontWeight: 600 }}>No employees yet.</div>
                 <div style={{ fontSize: 13, marginTop: 4 }}>Add the first one - everything else in HR builds on these records.</div>
               </div>
-            ) : filtered.length === 0 && isMobile ? (
+            ) : filtered.length === 0 ? (
               <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>No matches.</div>
-            ) : isMobile ? (
+            ) : (
               <>
               <table className="ppl-table">
                 <thead>
@@ -4642,90 +4856,6 @@ export default function HR({ activeSub, onSubChange }) {
                 </div>
               )}
               </>
-            ) : (
-              /* Desktop master-detail: names on the left, the profile opens in
-                 place on the right - no back-navigation. The list paginates;
-                 search/filters run over the WHOLE directory before paging. */
-              <div style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', alignItems: 'stretch' }}>
-                <div className="ts-rail" style={{ width: listFolded ? 64 : 330, borderRight: '1px solid var(--line)', display: 'flex', flexDirection: 'column', minHeight: 460 }}>
-                  {listFolded ? (
-                    <div style={{ display: 'flex', maxHeight: '64vh' }}>
-                      <FoldedRail people={filtered.map(e => ({ email: e.id, name: fullName(e), line: e.jobTitle || e.externalCompany || '', e }))}
-                        email={selectedId} onPick={p => { setOpenTab('overview'); setSelectedId(p.email); }} onExpand={() => setListFolded(false)}
-                        avatar={(p, size) => <Avatar e={p.e} size={size} card={false} />} />
-                    </div>
-                  ) : (<>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '10px 10px 10px 14px', borderBottom: '1px solid var(--line)' }}>
-                    {searchBox}
-                    <button type="button" className="ts-rail-toggle" onClick={() => { setListFolded(true); setSearch(''); }}
-                      aria-label="Show Pictures Only" title="Show Pictures Only - more room for the record">
-                      <PanelLeftClose size={16} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <div style={{ flex: 1, overflowY: 'auto', maxHeight: '64vh' }}>
-                    {!filtered.length && <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>No matches.</div>}
-                    {paged.map(e => {
-                      const sm = statusMetaOf(e);
-                      const active = selectedId === e.id;
-                      return (
-                        <button key={e.id} className={pendingRoles[e.id]?.canDecide && !active ? 'nx-needs-you--row' : undefined} onClick={() => { setOpenTab('overview'); setSelectedId(e.id); }}
-                          style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', padding: '9px 14px', border: 'none', borderBottom: '1px solid var(--line)', cursor: 'pointer', background: active ? 'var(--wk-brand-tint)' : 'none', fontFamily: 'inherit' }}>
-                          <Avatar e={e} />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 600, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 }}>
-                              {fullName(e)}{isExtRow(e) && <ExternalBadge />}<TierMark tier={e.tier} />
-                                <PendingRoleBadge req={pendingRoles[e.id]} onOpen={r => setRoleDecisionId(r.id)} />
-                            </div>
-                            <div className="ppl-cell-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{e.jobTitle || e.externalCompany || e.workEmail || '-'}</div>
-                            {e.scheduledExit && <LeavingLine exit={e.scheduledExit} style={{ marginTop: 2 }} />}
-                            {cfField && (
-                              <div className="ppl-cell-sub" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                <span style={{ fontWeight: 600 }}>{cfField.label}:</span> {cfShown(e) || '-'}
-                              </div>
-                            )}
-                            {e.probation?.ending && <div style={{ marginTop: 4 }}><ProbationBadge p={e.probation} /></div>}
-                          {e.paperwork && <div data-paperwork="" style={{ marginTop: 4, fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-red))' }}>{e.paperwork}</div>}
-                            {(clProgress[e.id] || []).length > 0 && (
-                              <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-                                {clProgress[e.id].map(p => <ChecklistChip key={p.checklistId} p={p} compact onClick={() => openChecklistOf(e.id)} />)}
-                              </div>
-                            )}
-                          </div>
-                          <span title={sm.label} style={{ width: 8, height: 8, borderRadius: '50%', background: sm.fg, flexShrink: 0 }} />
-                          <ChevronRight size={13} style={{ color: 'var(--wk-faint)', flexShrink: 0 }} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {totalPages > 1 && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '9px 12px', borderTop: '1px solid var(--line)', fontSize: 12, color: 'var(--muted)' }}>
-                      <span>{(curPage - 1) * PAGE_SIZE + 1}-{Math.min(curPage * PAGE_SIZE, filtered.length)} of {filtered.length}</span>
-                      <span style={{ flex: 1 }} />
-                      <button className="secondary-btn" style={{ padding: '3px 9px', fontSize: 12 }} disabled={curPage <= 1} onClick={() => setPage(curPage - 1)}>Prev</button>
-                      <span style={{ fontWeight: 700 }}>{curPage}/{totalPages}</span>
-                      <button className="secondary-btn" style={{ padding: '3px 9px', fontSize: 12 }} disabled={curPage >= totalPages} onClick={() => setPage(curPage + 1)}>Next</button>
-                    </div>
-                  )}
-                  </>)}
-                </div>
-                <div style={{ padding: '16px 18px', minWidth: 0 }}>
-                  {selected ? (
-                    <EmployeeDetail key={selected.id} e={selected} employees={[...employees, ...extEmployees]} isMobile={isMobile} teamView={hrTeam}
-                      companyName={entityName(selected.company)} canSeeComp={canSeeComp} isAdmin={isAdmin}
-                      initialTab={openTab} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
-                      toastOk={toastOk} toastErr={toastErr} onEmployeeUpdated={onSaved} onRemoved={onRemovedFromNexus} onRestored={onRestoredToNexus}
-                      onExternalChanged={refreshPeople} onReload={refreshPeople}
-                      onEdit={emp => { setEditing(emp); setFormOpen(true); }}
-                      onBack={() => setSelectedId(null)} />
-                  ) : (
-                    <div style={{ padding: '64px 16px', textAlign: 'center', color: 'var(--muted)' }}>
-                      <Users size={30} style={{ opacity: .25, display: 'block', margin: '0 auto 10px' }} />
-                      <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--ink)' }}>Pick a Person</div>
-                      <div style={{ fontSize: 13, marginTop: 4 }}>Their full profile opens right here - no page hopping.</div>
-                    </div>
-                  )}
-                </div>
-              </div>
             )}
           </div>
         )}

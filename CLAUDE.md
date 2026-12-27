@@ -1971,6 +1971,40 @@ keep the diff minimal.
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **People is a register, and a person is a page (Neil, 12/27/2026: "Still
+  seems messy ... get this really really right", then "Yes build round 1, go
+  with all your recommendations"; `people/PeopleRegister.jsx`,
+  `people/registerModel.js` the ONE set of rules, `views/HR.jsx`).** On a
+  computer the People tab is one row a person across the whole page, everyone
+  on one scroll - never the 330px strip of twelve names beside the record
+  again: name and job title, department, company, reports to, location,
+  started, and Status in WORDS only when something is going on
+  (`stateWords`: "Probation ends 01/09/2027", "Leaving 01/15/2027",
+  "Paperwork not done", a checklist's "3 of 12, 2 late" - red, amber or the
+  live accent only when it needs someone; nothing is said about someone with
+  nothing going on). No dot, no pill, no capital "EXTERNAL" tag (it is said in
+  the row's own line: "Family, external"). A heading sorts its column (kept in
+  this browser) and a narrow page drops columns by name. The first line is
+  search, Company (only with more than one), Department, then "..." (Export as
+  CSV, Records Audit, Removed People) and + New. THE SENTENCE IS THE FILTER
+  (`sentenceCounts`): each phrase narrows the list, counted over what the
+  search and the pickers leave, pressed again it lets go, and a phrase at zero
+  is not said - it replaced the Worker Type and Status boxes, the Current /
+  Inactive tabs and the nine-count summary; never add a filter box back. The
+  probation lenses (Neil, Oct 29 2026) are said after "on probation" once it
+  is pressed. A PERSON OPENS ON A PAGE OF THEIR OWN with an address
+  (`/hr/hr-p:<id>`, `personSub`): the header's Back line returns to the list
+  where it was left, and the arrows beside the name (J / K) walk the list in
+  the order it was sorted, keeping the tab. Everything in People opens a
+  person through `openPerson(id, tab)` - never `setSelectedId` followed by a
+  sub change. On that page: no Active pill (a state is said only when it is
+  not the ordinary one), Actions is a quiet menu so the one solid button is
+  the real next step, what is not on file is ONE line a section (`ReadFacts`
+  in `OverviewTab.jsx`), and More Details, Probation and Role History are
+  drawn only when they hold something. The nine tabs are unchanged (round 2:
+  every tab in Overview's language, and Work Logs, Assets and Checklists only
+  when they hold something). Phones keep their list and record (round 4).
+  `registerModel.test.js` and `HR.register.test.jsx` pin it.
 - **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
   Overview on a computer: the face card leads the left column ("put the face
   card in the top left where Time Off is"), Time Off right under it, then My
