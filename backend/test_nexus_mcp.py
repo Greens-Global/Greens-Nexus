@@ -147,13 +147,20 @@ def test_protocol():
 
 def test_one_tool_writes_and_the_list_is_the_list():
     assert {t["name"] for t in T.TOOLS} == set(T._RUN) == {
-        "whoami", "my_work", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket", "search_kb", "get_kb_page",
+        "whoami", "my_work", "my_updates", "search_tasks", "get_task", "find_people", "search_tickets", "get_ticket",
+        "search_kb", "get_kb_page",
         "underwriting_deals", "underwriting_deal", "underwriting_packages", "underwriting_package_file",
         "underwriting_reading_format", "underwriting_file_reading",
         "list_reviews", "get_review", "marketing_numbers",
         # The schedule, approvals and Operations (Neil, 12/24/2026), each inside nexus_mcp_areas' harness.
         "my_schedule", "schedule_live", "schedule_teams", "team_schedule", "schedule_unshared", "schedule_confirmations",
-        "approvals_waiting", "facility_numbers"}
+        "approvals_waiting", "facility_numbers",
+        # Round three (Neil, 12/26/2026): where a ticket goes, the usage report, files, everyday reads, the
+        # caller's own time off, Construction jobs and Properties - each by its module's own rule.
+        "ticket_options", "assistant_usage", "task_files", "read_task_file", "ticket_files", "read_ticket_file",
+        "my_day", "who_is_in", "nexus_status", "find_notes", "get_note", "my_time_off",
+        "construction_jobs", "construction_job", "construction_punch", "construction_inspections", "construction_daily_logs",
+        "find_properties", "get_property", "property_records", "property_dates"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)
@@ -545,3 +552,152 @@ def test_my_work_also_says_what_else_nexus_waits_on_them_for_and_only_its_title(
     monkeypatch.setattr(next(s for s in MWS.SOURCES if s.key == "training"), "fn", boom)
     got = _tool(hdr, "my_work")[1]
     assert got["couldNotLoad"] == ["Training"] and "Submit Your Time Sheet" in json.dumps(got)
+
+
+# -- 12/26/2026, round two: what changed, whose move it is, what the caller may do --
+
+def test_my_updates_is_the_tasks_home_updates_list_in_words():
+    from datetime import datetime, timedelta, timezone
+    now = datetime.now(timezone.utc)
+    at = lambda mins: (now - timedelta(minutes=mins)).isoformat()                  # noqa: E731
+    _add(m.Task(id="t1", code="TASK-12", title="Fix the gate", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01"),
+         m.Task(id="t2", code="TASK-13", title="Bo's own", access_level="private", assignee_email=BO, assignee_emails=[BO],
+                created_by=BO, created_at="2026-01-01"),
+         m.TaskComment(id="c1", task_id="t1", author_email=BO, body="<p>The keypad is on order</p>", created_at=at(30)),
+         m.TaskActivity(id="a1", type="commented", actor_email=BO, at=at(30), entity_kind="task", entity_id="t1",
+                        entity_code="TASK-12", entity_title="Fix the gate"),
+         m.TaskActivity(id="a2", type="due_changed", actor_email=BO, at=at(200), detail="12/20/2026 to 12/28/2026",
+                        entity_kind="task", entity_id="t1", entity_code="TASK-12", entity_title="Fix the gate"),
+         m.TaskActivity(id="a3", type="commented", actor_email=ANA, at=at(10), entity_kind="task", entity_id="t1",
+                        entity_code="TASK-12", entity_title="Fix the gate"),               # her own: not news to her
+         m.TaskActivity(id="a4", type="completed", actor_email=BO, at=at(20), entity_kind="task", entity_id="t2",
+                        entity_code="TASK-13", entity_title="Bo's own"))                    # not a task of hers
+    hdr = _hdr()
+    got = _tool(hdr, "my_updates")[1]
+    assert [u["taskId"] for u in got["updates"]] == ["t1", "t1"] and got["total"] == 2
+    first, second = got["updates"]
+    assert first["by"] == "Bo B" and first["what"] == ["commented"] and first["said"] == "The keypad is on order"
+    assert first["code"] == "TASK-12" and first["youAre"] == "assignee"
+    assert second["what"] == ["changed the due date: 12/20/2026 to 12/28/2026"]
+    assert "Bo's own" not in json.dumps(got)
+    assert len(_tool(hdr, "my_updates", since=at(60))[1]["updates"]) == 1          # only what is newer than the last look
+    assert _tool(hdr, "my_updates", only="asks")[1]["updates"] == []
+    assert _tool(hdr, "my_updates", since="yesterday afternoon")[0] and _tool(hdr, "my_updates", days=99)[0]
+    GRANTS[ANA] = {}
+    assert _tool(hdr, "my_updates")[0]                                              # the Tasks door, as for every task tool
+
+
+def test_a_task_says_what_the_caller_may_do_and_the_write_tools_agree(monkeypatch):
+    # Bo is on Ana's project to comment, not to edit (the Share panel's Commenter).
+    _add(m.TaskProject(id="p1", name="Shared", access_level="private", owner_email=ANA, member_emails=[BO],
+                       member_roles={BO: "commenter"}),
+         m.Task(id="t1", title="Fix the gate", project_id="p1", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01", status="not_started", priority="medium"))
+    ana, bo = _whdr(monkeypatch), _whdr(monkeypatch, BO)
+    assert _tool(ana, "get_task", id="t1")[1]["youMay"] == {"comment": True, "edit": True, "complete": True}
+    may = _tool(bo, "get_task", id="t1")[1]["youMay"]
+    assert may == {"comment": True, "edit": False, "complete": False}
+    # What it says is what the write tools then do: no change is tried only to be refused.
+    assert _tool(bo, "update_task", id="t1", priority="high")[0] is (not may["edit"])
+    assert _tool(bo, "complete_task", id="t1")[0] is (not may["complete"])
+    assert _tool(bo, "add_task_comment", task_id="t1", text="Looking")[0] is (not may["comment"])
+    assert _tool(ana, "get_task", ids=["t1"])[1]["tasks"][0]["youMay"]["edit"] is True
+
+
+def test_tickets_say_whose_move_it_is_and_list_by_queue():
+    _add(m.TaskTicket(id="k1", code="000041", subject="Printer jam", requester_email=BO, assignee_email=ANA, status="open",
+                      priority="high", created_at="2026-01-02"),
+         m.TaskTicket(id="k2", code="000042", subject="Gate keypad dead", requester_email=BO, status="open", created_at="2026-01-01"),
+         m.TaskTicket(id="k3", code="000043", subject="Printer toner", requester_email=ANA, assignee_email=BO, status="closed",
+                      created_at="2026-01-03"),
+         m.TaskTicket(id="k4", code="000044", subject="Pay question", requester_email=BO, status="open", confidential_desk="hr",
+                      created_at="2026-01-04"),
+         m.TaskComment(id="c1", task_id="k2", author_email=ANA, body="desk only words", internal=True, created_at="2026-01-05"))
+    GRANTS[ANA], GRANTS[BO] = {"tickets": 3}, {}                                     # Ana works the desk, Bo does not
+    ana, bo = _hdr(), _hdr(BO)
+    mine = [r for g in ("overdue", "today", "week", "later") for r in _tool(ana, "my_work")[1][g] if r["kind"] == "ticket"]
+    assert [(r["id"], r["needsReply"]) for r in mine] == [("k1", True)]              # Bo is waiting on her
+    # The desk's queues.
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="mine")[1]["tickets"]] == ["k1"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="unassigned")[1]["tickets"]] == ["k2"]
+    waiting = _tool(ana, "search_tickets", queue="needs_reply")[1]
+    assert {t["id"] for t in waiting["tickets"]} == {"k1", "k2"} and waiting["youMayAssign"] is True
+    row = next(t for t in waiting["tickets"] if t["id"] == "k1")
+    assert row == {"id": "k1", "code": "000041", "subject": "Printer jam", "status": "open", "priority": "high",
+                   "requester": BO, "assignee": ANA, "dueOn": row["dueOn"], "createdOn": "2026-01-02", "needsReply": True}
+    assert [t["id"] for t in _tool(ana, "search_tickets", status="closed")[1]["tickets"]] == ["k3"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", status="all", query="printer")[1]["tickets"]] == ["k3", "k1"]
+    assert [t["id"] for t in _tool(ana, "search_tickets", queue="raised_by_me", status="all")[1]["tickets"]] == ["k3"]
+    everything = json.dumps(_tool(ana, "search_tickets", status="all")[1])
+    assert "Pay question" not in everything and "desk only" not in everything       # never Ask HR, never a note
+    # Off the desk: his own tickets, and he does not assign.
+    his = _tool(bo, "search_tickets", status="all")[1]
+    assert {t["id"] for t in his["tickets"]} == {"k1", "k2", "k3"} and his["youMayAssign"] is False
+    assert _tool(bo, "search_tickets", queue="unassigned")[1]["tickets"][0]["id"] == "k2"
+    assert _tool(ana, "get_ticket", id="k1")[1]["youMayAssign"] is True and _tool(bo, "get_ticket", id="k1")[1]["youMayAssign"] is False
+    assert _tool(ana, "search_tickets")[0] and _tool(ana, "search_tickets", queue="everyone")[0]
+
+
+# -- 12/26/2026, round three: how assistants are used, and ready-made commands --
+
+def test_the_usage_report_is_for_super_administrators_and_holds_counts_only():
+    ana = _hdr()
+    _tool(ana, "search_tasks", query="very private words")
+    _tool(ana, "get_task", id="nope")                                               # refused
+    _tool(ana, "search_tasks", query="x")                                           # bad arguments
+    assert "assistant_usage" not in {t["name"] for t in _rpc(ana, "tools/list").json()["result"]["tools"]}
+    assert _tool(ana, "assistant_usage") == (True, "The usage report is for Super Administrators")
+    import auth as _auth
+    real = _auth._role_for
+    try:                                                                            # Bo is a Super Administrator
+        _auth._role_for = lambda email, db: ("owner", 5) if email == BO else real(email, db)
+        bo = _hdr(BO)
+        assert "assistant_usage" in {t["name"] for t in _rpc(bo, "tools/list").json()["result"]["tools"]}
+        got = _tool(bo, "assistant_usage", days=7)[1]
+    finally:
+        _auth._role_for = real
+    tools = {t["tool"]: t for t in got["tools"]}
+    assert tools["search_tasks"] == {"tool": "search_tasks", "calls": 2, "people": 1, "refused": 0, "failed": 0, "badArguments": 1}
+    assert tools["get_task"]["refused"] == 1 and got["people"] == 2
+    assert {p["person"] for p in got["byPerson"]} == {"Ana A", "Bo B"} and got["connections"]["tokensMade"] == 2
+    assert "private" not in json.dumps(got) and "nope" not in json.dumps(got)
+
+
+def test_ready_made_commands_are_words_for_tools_the_connection_has(monkeypatch):
+    hdr = _hdr()
+    assert "prompts" in _rpc(hdr, "initialize").json()["result"]["capabilities"]
+    listed = {p["name"]: p for p in _rpc(hdr, "prompts/list").json()["result"]["prompts"]}
+    assert {"morning_brief", "weekly_review", "triage_my_tickets"} <= set(listed)
+    assert "post_release_note" not in listed and "file_a_ticket" not in listed      # a read-only connection cannot post or file
+    got = _rpc(hdr, "prompts/get", {"name": "morning_brief"}).json()["result"]
+    assert got["messages"][0]["role"] == "user" and "my_work" in got["messages"][0]["content"]["text"]
+    assert _rpc(hdr, "prompts/get", {"name": "post_release_note", "arguments": {"what_changed": "x"}}).json()["error"]["code"] == -32602
+    assert _rpc(hdr, "prompts/get", {"name": "nope"}).json()["error"]["code"] == -32602
+    writer = _whdr(monkeypatch)
+    names = {p["name"] for p in _rpc(writer, "prompts/list").json()["result"]["prompts"]}
+    assert {"post_release_note", "file_a_ticket"} <= names
+    text = _rpc(writer, "prompts/get", {"name": "file_a_ticket", "arguments": {"problem": "The gate keypad is dead"}}
+                ).json()["result"]["messages"][0]["content"]["text"]
+    assert "The gate keypad is dead" in text and "ticket_options" in text
+    assert "problem is required" in _rpc(writer, "prompts/get", {"name": "file_a_ticket"}).json()["error"]["message"]
+
+
+def test_the_round_three_tools_are_reached_through_the_endpoint_and_hidden_by_their_own_doors(monkeypatch):
+    hdr = _whdr(monkeypatch)
+    names = {t["name"] for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+    # Ana has Tasks and nothing else: no Asset Management, no Construction job, not a Super Administrator.
+    assert not names & {"find_properties", "get_property", "property_records", "property_dates", "construction_jobs",
+                        "construction_job", "construction_punch", "assistant_usage"}
+    assert {"my_day", "who_is_in", "nexus_status", "find_notes", "get_note", "task_files", "read_task_file", "ticket_files",
+            "ticket_options", "my_time_off", "request_time_off", "add_to_note", "remove_from_my_day"} <= names
+    assert _tool(hdr, "find_properties") == (True, "Your Nexus access does not include Asset Management")   # by name too
+    assert _tool(hdr, "construction_jobs")[0] is True
+    assert _tool(hdr, "nexus_status")[1]["note"] == "Nothing is reported down."
+    assert _tool(hdr, "my_day")[1]["tasks"] == [] and _tool(hdr, "who_is_in", query="ana")[1]["people"][0]["name"] == "Ana A"
+    assert _tool(hdr, "task_files", id="TASK-1") == (True, "Task not found")
+    err, pv = _tool(hdr, "request_time_off", type="vacation", start="2099-03-02")      # a preview: nothing is asked for yet
+    assert not err and pv["preview"] and "03/02/2099" in pv["wouldDo"]
+    with database.SessionLocal() as db:
+        assert db.query(m.TimeOffRequest).count() == 0
+    assert "request_time_off" not in {t["name"] for t in _rpc(_hdr(), "tools/list").json()["result"]["tools"]}   # a read-only connection

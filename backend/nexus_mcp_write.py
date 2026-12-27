@@ -67,6 +67,7 @@ import nexus_mcp_approvals as A
 import nexus_mcp_areas as H
 import nexus_mcp_marketing as M
 import nexus_mcp_schedule as S
+import nexus_mcp_timeoff as TO
 import secret_box
 import ticket_confidential
 
@@ -109,6 +110,11 @@ _PERSON = {"type": "string", "minLength": 3, "maxLength": 200,
 _CONFIRM = {"type": "string", "minLength": 10, "maxLength": 4000,
             "description": "Leave out to get a preview. To go ahead, send the confirm code the preview gave, "
                            "with exactly the same other arguments - only after the person has agreed."}
+_PARENT = {**_TASK, "description": "Make it a subtask of this task: its id, or the code people say (TASK-147)."}
+_START = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "The start date, YYYY-MM-DD."}
+_PICTURES = {"type": "array", "maxItems": P.MAX_PICTURES, "items": {
+    "type": "string", "maxLength": 80, "pattern": P.ID_PATTERN, "description": "an id add_picture gave"},
+    "description": "Pictures to attach: ids from add_picture."}
 _TZ = {"type": "integer", "minimum": -840, "maximum": 840,
        "description": "Minutes behind UTC, so 'today' is the caller's day (California 480 or 420, India -330)."}
 
@@ -136,31 +142,46 @@ _ROW = {"type": "object", "additionalProperties": False, "properties": {
 TOOLS = [
     # Level 1 - the caller's own things.
     _tool("create_my_task", "Create My Task", 1,
-          "A task for the caller only (assigned to them, nobody else told).",
+          "A task for the caller only (assigned to them, nobody else told). With `parent` it is a subtask of one of "
+          "the caller's own tasks.",
           _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "due_on": _DATE,
-                "priority": _PRIORITY, "project_id": _ID}, ("title",))),
+                "start_on": _START, "priority": _PRIORITY, "project_id": _ID, "parent": _PARENT}, ("title",))),
     _tool("complete_task", "Complete Task", 1, "Mark one of the caller's own tasks (assigned to or made by them) done.",
           _obj({"id": _TASK}, ("id",))),
     _tool("reopen_task", "Reopen Task", 1, "Reopen one of the caller's own completed tasks.", _obj({"id": _TASK}, ("id",))),
     _tool("add_task_comment", "Add Task Comment", 1,
           "Comment on a task the caller can comment on. The task's people see it as usual; it is marked as written "
-          "with an AI assistant.", _obj({"task_id": _TASK, "text": _TEXT}, ("task_id", "text"))),
+          "with an AI assistant. `pictures` attaches pictures add_picture took in to the comment.",
+          _obj({"task_id": _TASK, "text": _TEXT, "pictures": _PICTURES}, ("task_id", "text"))),
     _tool("add_to_my_day", "Add to My Day", 1, "Put a task the caller can see on their My Day list.",
           _obj({"task_id": _TASK, "day": _DATE, "tz_offset_min": _TZ}, ("task_id",))),
     _tool("create_note", "Create Note", 1, "A private note (only the caller can see it).",
           _obj({"title": _TITLE, "text": {"type": "string", "maxLength": 50000}}, ("title",))),
+    _tool("add_to_note", "Add to a Note", 1,
+          "Add words to the end of one of the caller's OWN notes (find_notes gives its id). Nobody is told. It is not "
+          "taken back by undo_last: Version History in Nexus brings the note back as it was.",
+          _obj({"id": _ID, "text": {"type": "string", "minLength": 1, "maxLength": 20000}}, ("id", "text"))),
+    _tool("remove_from_my_day", "Take off My Day", 1,
+          "Take a task off the caller's My Day list for today. The task itself is not touched.",
+          _obj({"task_id": _TASK}, ("task_id",))),
     # Level 2 - reaches other people: preview, then confirm.
     _tool("create_task", "Create Task", 2,
-          "A task assigned to other Nexus people (each gets the usual bell and email)." + _CONFIRM_NOTE,
+          "A task assigned to other Nexus people (each gets the usual bell and email). With `parent` it is a subtask "
+          "of that task." + _CONFIRM_NOTE,
           _obj({"title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX}, "assignee_emails": _EMAILS,
-                "collaborators": _EMAILS, "due_on": _DATE, "priority": _PRIORITY, "project_id": _ID, "confirm": _CONFIRM},
+                "collaborators": _EMAILS, "due_on": _DATE, "start_on": _START, "priority": _PRIORITY, "project_id": _ID,
+                "parent": _PARENT, "confirm": _CONFIRM},
                ("title", "assignee_emails"))),
     _tool("update_task", "Update Task", 2,
-          "Change a task's title, due date, priority, status or assignees, or add and remove collaborators, where the "
-          "caller may edit it. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
+          "Change a task's title, description, start date, due date, priority, status or assignees, or add and remove "
+          "collaborators, where the caller may edit it (get_task says youMay.edit). description replaces the whole "
+          "description. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
           "only the people they name." + _CONFIRM_NOTE,
-          _obj({"id": _TASK, "title": _TITLE, "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
-                                                         "description": "YYYY-MM-DD, or empty to clear."},
+          _obj({"id": _TASK, "title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX},
+                "start_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
+                             "description": "YYYY-MM-DD, or empty to clear."},
+                "due_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
+                           "description": "YYYY-MM-DD, or empty to clear."},
                 "priority": _PRIORITY, "status": {"type": "string", "enum": ["not_started", "in_progress", "completed"]},
                 "assignee_emails": _EMAILS, "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS,
                 "confirm": _CONFIRM}, ("id",))),
@@ -168,9 +189,19 @@ TOOLS = [
           "Raise a ticket as the caller (never an Ask HR ticket). The desk is told and the caller gets the receipt. "
           "The service desk may name an assignee; anyone may add collaborators. A ticket has ONE assignee: when "
           "several people should handle it, one is the assignee and the rest are collaborators. "
-          "It cannot be undone from here." + _CONFIRM_NOTE,
+          "team, topic and property put it in the right queue (ticket_options lists what may be picked); pictures "
+          "attaches pictures add_picture took in. It cannot be undone from here." + _CONFIRM_NOTE,
           _obj({"subject": _TITLE, "description": _TEXT, "priority": _PRIORITY, "assignee": _PERSON,
-                "collaborators": _EMAILS, "confirm": _CONFIRM}, ("subject", "description"))),
+                "collaborators": _EMAILS,
+                "type": {"type": "string", "minLength": 1, "maxLength": 40, "description": "The kind of ticket, from ticket_options."},
+                "team": {"type": "string", "minLength": 1, "maxLength": 120,
+                         "description": "The team that handles it, by name, from ticket_options (\"IT Support\")."},
+                "topic": {"type": "string", "minLength": 1, "maxLength": 120,
+                          "description": "What it is about: one of that team's topics, from ticket_options."},
+                "property": {"type": "string", "minLength": 1, "maxLength": 200,
+                             "description": "The property it is about: its id or name, from ticket_options."},
+                "unit": {"type": "string", "minLength": 1, "maxLength": 60, "description": "The unit at that property, or Common Area."},
+                "pictures": _PICTURES, "confirm": _CONFIRM}, ("subject", "description"))),
     _tool("update_ticket", "Assign a Ticket", 2,
           "Assign a ticket that is already filed, take its assignee off (assignee \"\"), or add and remove "
           "collaborators, where the caller may do so in Nexus. A ticket has ONE assignee: when several people should "
@@ -182,8 +213,8 @@ TOOLS = [
                 "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS, "confirm": _CONFIRM}, ("id",))),
     _tool("reply_to_ticket", "Reply to Ticket", 2,
           "A public reply on a ticket the caller is part of. The requester gets it by email; it cannot be unsent. "
-          "Never an internal note, never an Ask HR ticket." + _CONFIRM_NOTE,
-          _obj({"ticket_id": _TICKET, "text": _TEXT, "confirm": _CONFIRM}, ("ticket_id", "text"))),
+          "Never an internal note, never an Ask HR ticket. `pictures` attaches pictures add_picture took in." + _CONFIRM_NOTE,
+          _obj({"ticket_id": _TICKET, "text": _TEXT, "pictures": _PICTURES, "confirm": _CONFIRM}, ("ticket_id", "text"))),
     # Level 3 - many at once, through the import engine.
     _tool("import_tasks", "Add Several Tasks", 3,
           f"Up to {IMPORT_MAX} tasks at once through Nexus's import (one bell and one email per person, not per "
@@ -199,9 +230,10 @@ TOOLS = [
           "a channel over a chat when both fit, and say which one it is. Posts nothing.", _obj({"filter": {"type": "string", "maxLength": 100,
                                              "description": "Only places whose name contains these words."}})),
     _tool("add_picture", "Add a Picture for Teams", 1,
-          "Get a picture or screenshot ready for post_to_teams. Take the screenshot with your own tools and save it as "
+          "Get a picture or screenshot ready for post_to_teams, a task comment, a ticket or a ticket reply. Take the screenshot with your own tools and save it as "
           "a file (PNG, JPEG, WebP or GIF), look at it, then call this: the answer has a one-time address and the "
-          "command that sends the file there. Then name the picture in post_to_teams. Tells nobody by itself.",
+          "command that sends the file there. Then name the picture in post_to_teams, add_task_comment, file_ticket or "
+          "reply_to_ticket (`pictures`). Tells nobody by itself.",
           _obj({"name": {"type": "string", "minLength": 1, "maxLength": 80,
                          "description": "What it shows, e.g. 'AMA push before and after'."}}, ("name",))),
     _tool("mark_up_picture", "Mark Up a Picture", 1,
@@ -234,7 +266,7 @@ TOOLS = [
     # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
     *M.WRITE_TOOLS,
     # The Shift Planner and time off (Neil, 12/24/2026), by the planner's and the approver's own rules.
-    *S.WRITE_TOOLS, *A.WRITE_TOOLS,
+    *S.WRITE_TOOLS, *A.WRITE_TOOLS, *TO.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
           "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google; a "
@@ -472,6 +504,46 @@ def _note_html(text: str) -> str:
     return "".join("<p>" + html.escape(p).replace("\n", "<br>") + "</p>" for p in parts)
 
 
+def _shots(user: dict, ids) -> list:
+    """The pictures named (ids add_picture gave), as (name, bytes): a missing one is said now, before
+    anything is written or anyone is told."""
+    ids = list(ids or [])
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "The same picture is named twice.")
+    out = []
+    for pid in ids:
+        data = P.load(user["email"], pid)
+        out.append((pid.rsplit("-", 1)[0] + (".png" if data.startswith(b"\x89PNG") else ".jpg"), data))
+    return out
+
+
+def _data_url(data: bytes) -> str:
+    kind = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return f"data:{kind};base64," + base64.b64encode(data).decode()
+
+
+def _listed(shots: list) -> str:
+    return (f" With {len(shots)} picture{'s' if len(shots) != 1 else ''} attached: "
+            + ", ".join(name for name, _ in shots) + "." if shots else "")
+
+
+def _ticket_pictures(db: Session, user: dict, bg, ticket_id: str, shots: list) -> int:
+    """Each picture onto the ticket through the drawer's own attachment route (its checks, its history
+    line, the requester's bell). The bytes go to Nexus's own storage first; one that cannot be stored
+    is left out and counted, never attached as a broken link."""
+    from routers import tickets
+    from task_files import data_url_to_storage
+    missed = 0
+    for name, data in shots:
+        url = data_url_to_storage(name, _data_url(data))
+        if not url:
+            missed += 1
+            continue
+        tickets.add_ticket_attachment(ticket_id, tickets.TicketAttachmentBody(
+            name=name, size=f"{max(1, len(data) // 1024)} KB", kind="image", url=url), bg, dict(user), db)
+    return missed
+
+
 def _done(summary: str, undo_hint: bool = True, **extra) -> dict:
     out = {"done": True, "summary": summary, **extra}
     if undo_hint:
@@ -492,9 +564,13 @@ def _create_my_task(args, user, db, bg):
     u = _tasks_user(user, db)
     from routers.task_util import require_task_creator
     require_task_creator(u, db)
+    # A subtask of one's OWN task only: one under somebody else's shows on their task, so it asks first.
+    parent = _own_task(db, user, u, args["parent"]) if args.get("parent") else None
     body = tasks.TaskCreate(title=args["title"].strip(), description=args.get("description") or "",
-                            due_on=args.get("due_on") or "", priority=args.get("priority") or "medium",
-                            project_id=args.get("project_id") or "", assignee_emails=[user["email"]])
+                            due_on=args.get("due_on") or "", start_on=args.get("start_on") or "",
+                            priority=args.get("priority") or "medium",
+                            project_id="" if parent is not None else (args.get("project_id") or ""),
+                            parent_task_id=parent.id if parent is not None else "", assignee_emails=[user["email"]])
     t = tasks._create_task(body, bg, u, db, check_people=True, quiet=True)
     _record(db, user, "create_my_task", t["id"], 1, {"kind": "trash_tasks", "ids": [t["id"]]})
     return _done(f"Created your task {t.get('code') or ''} \"{t['title']}\"".replace("  ", " "),
@@ -509,7 +585,7 @@ def _own_task(db, user, u, task_id):
                                                                    (t.owner_email or "").lower()}
     if not mine:
         raise HTTPException(403, "That task is not yours (not assigned to or made by you). "
-                                 "Use update_task, which asks the person first.")
+                                 "Use update_task or create_task, which ask the person first.")
     return t
 
 
@@ -529,9 +605,14 @@ def _add_task_comment(args, user, db, bg):
     from routers import tasks
     u = _tasks_user(user, db)
     t = _task_or_404(db, u, args["task_id"])
+    shots = _shots(user, args.get("pictures"))
     c = tasks.add_comment(t.id, tasks.CommentCreate(body=_marked(args["text"])), bg, True, u, db)
+    for name, data in shots:                  # the composer's own way: a file attached to the comment
+        tasks.add_attachment(t.id, tasks.AttachmentCreate(name=name, size=f"{max(1, len(data) // 1024)} KB", kind="image",
+                                                          url=_data_url(data), comment_id=c["id"]), u, db)
     _record(db, user, "add_task_comment", c["id"], 1, {"kind": "delete_comment", "id": c["id"]})
-    return _done(f"Commented on {_label(t)}.", id=c["id"])
+    P.forget(user["email"], args.get("pictures") or [])
+    return _done(f"Commented on {_label(t)}." + _listed(shots), id=c["id"])
 
 
 def _add_to_my_day(args, user, db, bg):
@@ -554,6 +635,32 @@ def _create_note(args, user, db, bg):
     return _done(f"Created your private note \"{n.get('title') or args['title']}\".", id=n["id"])
 
 
+def _add_to_note(args, user, db, bg):
+    """Words on the end of one of the caller's OWN notes, through the note's own save (its rev, its
+    versions). Not a shared one: other people read those."""
+    from routers import notes
+    me = notes._me(dict(user))
+    n, can = notes._get_or_404(db, args["id"], me)
+    if can != "owner":
+        raise HTTPException(403, "That note is somebody else's. An assistant adds to your own notes only.")
+    if (n.kind or "note") == "board":
+        raise HTTPException(422, "That is a board, not a note. Open it in Nexus to draw on it.")
+    title = n.title or "Untitled"
+    notes.update_note(n.id, notes.NotePatch(rev=n.rev or 1, body=(n.body or "") + _note_html(args["text"])), dict(user), db)
+    _record(db, user, "add_to_note", args["id"], 1, None)
+    return _done(f"Added to your note \"{title}\".", undo_hint=False, id=args["id"],
+                 note="Version History in Nexus brings the note back as it was.")
+
+
+def _remove_from_my_day(args, user, db, bg):
+    import nexus_mcp_tools
+    from routers.task_my_day import MyDayTask, day_for, remove_from_my_day
+    u = _tasks_user(user, db)
+    task_id = nexus_mcp_tools.task_id(db, u, args["task_id"])
+    remove_from_my_day(MyDayTask(day=day_for(db, u["email"].lower()), task_id=task_id), u, db)
+    return _done("Taken off My Day. The task itself is unchanged.", undo_hint=False, id=task_id)
+
+
 # ── Level 2 ──────────────────────────────────────────────────────────────────
 def _create_task(args, user, db, bg, go: bool):
     from routers import tasks
@@ -565,21 +672,26 @@ def _create_task(args, user, db, bg, go: bool):
         raise HTTPException(422, "Name at least one person to assign it to.")
     collaborators = _people(user, db, args.get("collaborators"))
     project = None
-    if args.get("project_id"):
+    parent = _task_or_404(db, u, args["parent"]) if args.get("parent") else None
+    if args.get("project_id") and parent is None:
         project = db.get(models.TaskProject, args["project_id"])
         if project is None:
             raise HTTPException(404, "Project not found")
     if not go:
         bits = [f"Creates the task \"{args['title'].strip()}\"",
-                f"in the project {project.name}" if project else "with no project",
+                f"as a subtask of {_label(parent)}" if parent is not None
+                else f"in the project {project.name}" if project else "with no project",
                 f"assigned to {', '.join(people)} (each gets a bell and an email)",
                 *([f"with {', '.join(collaborators)} as collaborators"] if collaborators else []),
+                *([f"starting {_us(args['start_on'])}"] if args.get("start_on") else []),
                 f"due {_us(args['due_on'])}" if args.get("due_on") else "with no due date",
                 f"priority {args.get('priority') or 'medium'}"]
         return _preview(user, "create_task", args, ", ".join(bits) + ".")
     body = tasks.TaskCreate(title=args["title"].strip(), description=args.get("description") or "",
-                            due_on=args.get("due_on") or "", priority=args.get("priority") or "medium",
-                            project_id=args.get("project_id") or "", assignee_emails=people,
+                            due_on=args.get("due_on") or "", start_on=args.get("start_on") or "",
+                            priority=args.get("priority") or "medium",
+                            project_id="" if parent is not None else (args.get("project_id") or ""),
+                            parent_task_id=parent.id if parent is not None else "", assignee_emails=people,
                             follower_emails=collaborators)
     t = tasks._create_task(body, bg, u, db, check_people=True)
     _record(db, user, "create_task", t["id"], 1, {"kind": "trash_tasks", "ids": [t["id"]]})
@@ -587,7 +699,7 @@ def _create_task(args, user, db, bg, go: bool):
                  id=t["id"], code=t.get("code") or "")
 
 
-_FIELDS = ("title", "due_on", "priority", "status", "assignee_emails")
+_FIELDS = ("title", "description", "start_on", "due_on", "priority", "status", "assignee_emails")
 
 
 def _update_task(args, user, db, bg, go: bool):
@@ -609,19 +721,25 @@ def _update_task(args, user, db, bg, go: bool):
         if after != followers:
             change["follower_emails"] = after
     if not change:
-        raise HTTPException(422, "Say what to change: title, due_on, priority, status, assignee_emails, "
-                                 "add_collaborators or remove_collaborators.")
-    before = {"title": t.title, "due_on": t.due_on or "", "priority": t.priority or "",
+        raise HTTPException(422, "Say what to change: title, description, start_on, due_on, priority, status, "
+                                 "assignee_emails, add_collaborators or remove_collaborators.")
+    if "description" in change:               # paragraphs, as the task's own box keeps them
+        change["description"] = _note_html(change["description"])
+    before = {"title": t.title, "description": t.description or "", "start_on": t.start_on or "",
+              "due_on": t.due_on or "", "priority": t.priority or "",
               "status": t.status or "", "assignee_emails": sorted(task_assignees(t)),
               "follower_emails": followers}
     before = {k: before[k] for k in change}
     if not go:
         def show(k, v):
-            return _us(v) if k == "due_on" else (", ".join(v) or "nobody") if isinstance(v, list) else (v or "none")
+            if k == "description":            # the words it would hold, not its markup
+                import nexus_mcp_tools
+                return f"\"{nexus_mcp_tools._plain(v, 300)}\"" if v else "empty"
+            return _us(v) if k in ("due_on", "start_on") else (", ".join(v) or "nobody") if isinstance(v, list) else (v or "none")
         label = {"follower_emails": "collaborators"}
         lines = [f"{label.get(k) or k.replace('_on', '').replace('_emails', 's').replace('_', ' ')}: {show(k, before[k])} -> "
                  f"{show(k, change[k])}" for k in change]
-        tell = " The people on the task are told as usual." if set(change) - {"title"} else ""
+        tell = " The people on the task are told as usual." if set(change) - {"title", "description", "start_on"} else ""
         return _preview(user, "update_task", args, f"Changes {_label(t)}: " + "; ".join(lines) + "." + tell)
     tasks.update_task(t.id, tasks.TaskUpdate(**change), bg, u, db)
     _record(db, user, "update_task", t.id, 1, {"kind": "task_fields", "id": t.id, "before": before})
@@ -642,11 +760,66 @@ def _may_assign(user: dict, db: Session) -> None:
         raise HTTPException(403, "Only the service desk can assign a ticket. The desk assigns it once it is filed.")
 
 
+def _where_it_goes(args: dict, user: dict, db: Session) -> tuple:
+    """The team, topic, type and property a ticket was asked to be filed with, checked against the
+    ticket form's own choices (nexus_mcp_tools.ticket_teams / ticket_types / ticket_properties):
+    ({TicketBody fields}, [words for the preview]). A choice the form would not offer is refused with
+    the ones it would - never guessed, never dropped."""
+    import nexus_mcp_tools as T
+    fields, said = {}, []
+    team = None
+    if args.get("team") or args.get("topic"):
+        teams = T.ticket_teams(db, user)
+        if args.get("team"):
+            want = " ".join(args["team"].lower().split())
+            team = next((t for t in teams if t["name"].lower() == want), None)
+            if team is None:
+                raise HTTPException(422, f"\"{args['team'].strip()}\" is not a team that takes tickets. Teams: "
+                                         + (", ".join(t["name"] for t in teams) or "none set up") + ".")
+        if args.get("topic"):
+            want = " ".join(args["topic"].lower().split())
+            fits = [(t, tp) for t in ([team] if team else teams) for tp in t["topics"] if tp.lower() == want]
+            if not fits:
+                offered = team["topics"] if team else sorted({tp for t in teams for tp in t["topics"]})
+                raise HTTPException(422, f"\"{args['topic'].strip()}\" is not one of "
+                                         + (f"{team['name']}'s topics" if team else "the topics") + ". Topics: "
+                                         + (", ".join(offered) or "none") + ".")
+            if team is None and len({t["id"] for t, _ in fits}) > 1:
+                raise HTTPException(422, f"More than one team has the topic \"{fits[0][1]}\": "
+                                         + ", ".join(t["name"] for t, _ in fits) + ". Say which team.")
+            team, fields["application"] = fits[0][0], fits[0][1]
+            said.append(f"Topic: {fits[0][1]}.")
+        fields["hr_department_id"] = team["id"]
+        said.insert(0, f"Team: {team['name']}.")
+    if args.get("type"):
+        kinds = T.ticket_types(db)
+        want = args["type"].strip().lower().replace(" ", "_")
+        if want not in kinds:
+            raise HTTPException(422, f"\"{args['type'].strip()}\" is not a kind of ticket. Kinds: " + ", ".join(kinds) + ".")
+        fields["type"] = want
+        said.append(f"Kind: {want.replace('_', ' ')}.")
+    if args.get("unit") and not args.get("property"):
+        raise HTTPException(422, "A unit needs its property: say which property the ticket is about.")
+    if args.get("property"):
+        found = T.ticket_properties(db, user, args["property"])
+        if len(found) != 1:
+            raise HTTPException(422, (f"\"{args['property'].strip()}\" could be more than one property: "
+                                      + "; ".join(f"{f['name']} (id {f['id']})" for f in found[:6]) + ". Use the id.")
+                                if found else f"No property you can pick for a ticket is called \"{args['property'].strip()}\".")
+        fields["property_asset_id"] = found[0]["id"]
+        if args.get("unit"):
+            fields["property_unit"] = args["unit"].strip()
+        said.append(f"Property: {found[0]['name']}" + (f", {args['unit'].strip()}" if args.get("unit") else "") + ".")
+    return fields, said
+
+
 def _file_ticket(args, user, db, bg, go: bool):
     import ticket_taxonomy
     from routers import tickets
+    where, said = _where_it_goes(args, user, db)
+    shots = _shots(user, args.get("pictures"))
     body = tickets.TicketBody(subject=args["subject"].strip(), description=args["description"],
-                              priority=args.get("priority") or "medium")
+                              priority=args.get("priority") or "medium", **where)
     who = _people(user, db, [args.get("assignee")])
     others = [e for e in _people(user, db, args.get("collaborators")) if e not in who]
     if who:
@@ -658,13 +831,18 @@ def _file_ticket(args, user, db, bg, go: bool):
         on = (f" Assigned to {_who(db, who)}, who is told, and it starts In Progress." if who else "")
         on += f" Collaborators: {_who(db, others)}." if others else ""
         return _preview(user, "file_ticket", args,
-                        f"Files a ticket as you: \"{body.subject}\", priority {body.priority}.{on} "
+                        f"Files a ticket as you: \"{body.subject}\", priority {body.priority}."
+                        + ("".join(" " + line for line in said)) + f"{on}{_listed(shots)} "
                         "The desk is told and you get the receipt email. "
                         "It cannot be undone from here (you can close it in Nexus).")
     body.assignee_email, body.watcher_emails = (who or [""])[0], others
     out = tickets.file_ticket(body, bg, dict(user), db)
     _record(db, user, "file_ticket", out.get("id") or "", 1, None)
-    return _done(f"Filed ticket {out.get('code') or ''} \"{body.subject}\".".replace("  ", " "),
+    missed = _ticket_pictures(db, user, bg, out["id"], shots) if shots and out.get("id") else 0
+    P.forget(user["email"], args.get("pictures") or [])
+    return _done(f"Filed ticket {out.get('code') or ''} \"{body.subject}\".".replace("  ", " ")
+                 + (f" {len(shots) - missed} picture{'s' if len(shots) - missed != 1 else ''} attached." if shots else "")
+                 + (f" {missed} could not be stored - add them in Nexus." if missed else ""),
                  undo_hint=False, id=out.get("id") or "", code=out.get("code") or "",
                  assignee=out.get("assigneeId") or "", collaborators=others)
 
@@ -736,14 +914,21 @@ def _update_ticket(args, user, db, bg, go: bool):
 def _reply_to_ticket(args, user, db, bg, go: bool):
     from routers import tickets
     t = _my_ticket(user, db, args["ticket_id"], go)
+    shots = _shots(user, args.get("pictures"))
     if not go:
         return _preview(user, "reply_to_ticket", args,
                         f"Posts this public reply on {t.code or ''} \"{t.subject}\" - the requester "
                         f"({t.requester_email or 'none'}) gets it by email and it cannot be unsent:\n\n"
-                        f"{_marked(args['text'])}")
+                        f"{_marked(args['text'])}" + (f"\n\n{_listed(shots).strip()}" if shots else ""))
+    ticket_id, code, subject = t.id, t.code or "", t.subject
     c = tickets.post_ticket_comment(db, t, dict(user), _marked(args["text"]), False, bg)
-    _record(db, user, "reply_to_ticket", t.id, 1, None)
-    return _done(f"Replied on {t.code or ''} \"{t.subject}\".", undo_hint=False, id=c.id)
+    reply_id = c.id
+    _record(db, user, "reply_to_ticket", ticket_id, 1, None)
+    missed = _ticket_pictures(db, user, bg, ticket_id, shots) if shots else 0
+    P.forget(user["email"], args.get("pictures") or [])
+    return _done(f"Replied on {code} \"{subject}\"."
+                 + (f" {len(shots) - missed} picture{'s' if len(shots) - missed != 1 else ''} attached." if shots else "")
+                 + (f" {missed} could not be stored - add them in Nexus." if missed else ""), undo_hint=False, id=reply_id)
 
 
 # ── Teams ────────────────────────────────────────────────────────────────────
@@ -924,14 +1109,15 @@ def _undo_last(args, user, db, bg):
 _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b: _set_done(a, u, d, b, True),
            "reopen_task": lambda a, u, d, b: _set_done(a, u, d, b, False), "add_task_comment": _add_task_comment,
            "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last,
+           "add_to_note": _add_to_note, "remove_from_my_day": _remove_from_my_day,
            "teams_places": _teams_places, "add_picture": _add_picture,
            "mark_up_picture": _mark_up_picture}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
               "update_ticket": _update_ticket, "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
               "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews,
-              **S.CONFIRMED, **A.CONFIRMED}
+              **S.CONFIRMED, **A.CONFIRMED, **TO.CONFIRMED}
 # The schedule and approvals count against their own daily limits (nexus_mcp_areas.py), inside their tools.
-_OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED)
+_OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED) | set(TO.CONFIRMED)
 
 
 def _count(name: str, args: dict) -> int:
@@ -947,7 +1133,7 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     if name in S.DRAFTS:                      # a schedule draft: nobody is told, its own daily limit
         return S.DRAFTS[name](args, user, db, bg, app)
     if name in _LEVEL1:
-        if name not in ("undo_last", "teams_places", "add_picture", "mark_up_picture"):   # none of them adds a record
+        if name not in ("undo_last", "teams_places", "add_picture", "mark_up_picture", "remove_from_my_day"):   # none adds a record
             _check_cap(db, user["email"], 1)
         return _LEVEL1[name](args, user, db, bg)
     fn = _CONFIRMED[name]

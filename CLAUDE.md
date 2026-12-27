@@ -1185,6 +1185,29 @@ keep the diff minimal.
   somebody else is off, and an employee's time off note, never leave Nexus.
   Another tool, decision or limit is Neil's call.
 
+- **More of Nexus from a person's own Claude or ChatGPT (Neil, 12/25-26/2026:
+  "Everything except draft a knowledge base seems good to do now - build it all
+  together and do properties as well"; `docs/Nexus-MCP.md` "What Real Use
+  Showed" and the sections after The Harness).** The person's own access by the
+  module's own rule, asked at every call - never a second rule. PROPERTIES
+  (`nexus_mcp_assets.py`), CONSTRUCTION jobs (`nexus_mcp_construction.py`) and
+  the FILES on a task or ticket (`nexus_mcp_files.py`) are read only, each
+  behind an allow-list of fields: never a dollar figure, a file link, a code or
+  account number, a vendor's contact details, and never a file from a ticket's
+  internal note. EVERYDAY reads (`nexus_mcp_everyday.py`): My Day, who is in
+  (never why somebody is away), Nexus Status, the person's notes. A person may
+  ask for THEIR OWN time off (`nexus_mcp_timeoff.py`, the form's own route, a
+  preview and a code; protected and confidential leave stay in Nexus). Tasks
+  take subtasks, a description and a start date; a ticket is filed with its
+  team, topic and property from the form's own choices; pictures go on a task
+  comment or a ticket. A confirm code lives 30 minutes; `my_work` is the whole
+  of My Work as titles and due dates, a document to sign only a count;
+  connecting Claude or ChatGPT again ends that person's older connection;
+  `assistant_usage` is for Super Administrators. Ready-made commands
+  (`nexus_mcp_prompts.py`) are words, no access. Not built on purpose:
+  drafting a Knowledge Base page, announcements, status posts, kudos, reading
+  Teams. Another tool, decision or limit is Neil's call.
+
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
   `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
