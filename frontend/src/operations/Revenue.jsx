@@ -22,7 +22,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw, MinusCircle } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
-import { Modal } from '../tasks/components';
+import { DateField, Modal } from '../tasks/components';
+import { Head, Headline } from './Headline';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { money } from './model';
 import SectionPicker from './SectionPicker';
@@ -235,22 +236,11 @@ function StrategyModal({ initial, defaults, onClose, onSaved }) {
 // ── Apply a strategy: choose, preview, save as a Draft ───────────────────────
 
 function Impact({ totals }) {
-  const cards = [
-    ['Tenants Changing', `${totals.eligible} of ${totals.inScope}`, totals.skipped ? `${totals.skipped} skipped` : 'none skipped'],
-    ['Monthly Impact', signed(totals.monthlyIncrease), `${cash(totals.currentMonthly)} -> ${cash(totals.newMonthly)}`],
-    ['Annual Impact', signed(totals.annualIncrease), `Average +${totals.avgIncreasePct}%`],
-    ['Capped', String(totals.capped), 'held at the cap'],
-  ];
   return (
-    <div className="kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-      {cards.map(([label, value, sub]) => (
-        <div className="kpi-card" key={label}>
-          <div className="kpi-label">{label}</div>
-          <div className="kpi-value">{value}</div>
-          <div className="kpi-delta">{sub}</div>
-        </div>
-      ))}
-    </div>
+    <Headline
+      lead={[`${totals.eligible} of ${totals.inScope} tenants change, ${signed(totals.monthlyIncrease)} a month.`]}
+      rest={[`${signed(totals.annualIncrease)} a year`, `${cash(totals.currentMonthly)} to ${cash(totals.newMonthly)} a month`, `average +${totals.avgIncreasePct}%`,
+        totals.skipped ? `${totals.skipped} skipped` : 'none skipped', totals.capped ? `${totals.capped} held at the cap` : null]} />
   );
 }
 
@@ -331,11 +321,11 @@ function ApplyModal({ facilityId, data, strategies, selected, onClose, onSaved, 
             </Field>
           )}
           <Field label="Effective Date" hint={`Needs ${notice} days of notice. Notice goes out by ${formatDate(new Date(new Date(`${effective}T12:00:00`).getTime() - notice * 86400000))}.`}>
-            <input className="form-input" type="date" value={effective} onChange={(e) => setEffective(e.target.value)} aria-label="Effective date" />
+            <DateField title="Effective Date" value={effective} onChange={(v) => v && setEffective(v)} />
           </Field>
         </div>
         {strategyId === 'new' && (
-          <div className="dash-card" style={{ margin: 0 }}>
+          <div className="ops-sec" style={{ margin: 0 }}>
             <StrategyFields f={draft} set={setDraft} />
             <div style={{ marginTop: 12 }}>
               <button type="button" className="secondary-btn" onClick={saveStrategy} disabled={busy || !draft.name.trim()}>Save This Strategy</button>
@@ -724,63 +714,59 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
 
   if (!facilityId) {
     return (
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-title">Pick a Facility</div>
         <div className="dash-card-sub">Pick a facility above to see ECRI Management. Rent changes are planned one facility at a time.</div>
       </div>
     );
   }
 
+  // The page's one button ends its first line (12/09/2026), never a row of its own.
+  const applyBtn = (
+    <button type="button" className="primary-btn ops-btn-sm" disabled={!data} onClick={() => setModal({ kind: 'apply' })}>
+      <Plus size={14} aria-hidden="true" /> Apply Strategy{picked.size ? ` (${picked.size})` : ''}
+    </button>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        {!onSection && (
-          <SectionPicker label="View" value={section} onChange={setSection}
-            options={SECTIONS.map((s) => ({ value: s.key, label: s.label }))} />
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' }}>
-          <button type="button" className="primary-btn" disabled={!data} onClick={() => setModal({ kind: 'apply' })}
-            style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <Plus size={14} aria-hidden="true" /> Apply Strategy{picked.size ? ` (${picked.size})` : ''}
-          </button>
-        </div>
-      </div>
+      {!onSection && (
+        <SectionPicker label="View" value={section} onChange={setSection}
+          options={SECTIONS.map((x) => ({ value: x.key, label: x.label }))} />
+      )}
 
       {state.status === 'loading' && !data && <LoadingState label="Reading the tenants" minHeight={240} />}
       {state.status === 'error' && <ErrorBanner message={state.error?.message || "Couldn't load the tenants."} onRetry={load} />}
 
       {section === 'tenants' && data && (
-        <div className="dash-card">
-          <div className="dash-card-head"><div>
-            <div className="dash-card-title">Current Tenants</div>
-            <div className="dash-card-sub">
-              Each tenant&apos;s current rate against today&apos;s current standard rate, from Cubby as of {formatDate(data.asOf)}. Tick tenants to apply a strategy to just them.
-            </div>
-          </div></div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '4px 0 12px' }}>
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Current Tenants" sub="Each tenant's rate against today's standard rate. Tick tenants to apply a strategy to just them." />
+            {applyBtn}
+          </div>
+          <div className="ops-first-line">
             <input className="form-input" placeholder="Search tenant or unit" value={filters.q} onChange={setF('q')} aria-label="Search tenants" style={{ maxWidth: 220 }} />
             <select className="form-input" value={filters.unitType} onChange={setF('unitType')} aria-label="Filter by unit type" style={{ maxWidth: 200 }}>
               <option value="">All Unit Types</option>
               {data.unitTypes.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Under Standard Rate By More Than
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Under Standard by
               <input className="form-input" type="number" min="0" value={filters.underPct} onChange={setF('underPct')} aria-label="Under standard rate by more than percent" style={{ width: 70 }} />%</label>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Stayed More Than
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Stayed Over
               <input className="form-input" type="number" min="0" value={filters.stayed} onChange={setF('stayed')} aria-label="Stayed more than months" style={{ width: 70 }} />Months</label>
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>No Increase In
               <input className="form-input" type="number" min="0" value={filters.noIncrease} onChange={setF('noIncrease')} aria-label="No increase in months" style={{ width: 70 }} />Months</label>
           </div>
           {/* The same column controls as every Operations table (Oct 28 2026, B5); a name opens the rate history (B16). */}
           <OpsGrid tableKey="revenue:tenants" title={`ECRI Tenants - ${data.facility || ''}`.trim()} where={data.facility} asOf={data.asOf}
-            rows={rows} rowKey={(t) => t.key} label="tenants" search={false} empty="No tenants match these filters."
+            rows={rows} rowKey={(t) => t.key} label="tenants" search={false} limit={25} empty="No tenants match these filters."
             columns={[
               { key: 'pick', fixed: 'start', label: '', sortable: false, width: 34,
                 headCell: <input type="checkbox" aria-label="Select all shown" checked={allPicked}
                   onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((t) => (allPicked ? n.delete(t.key) : n.add(t.key))); return n; })} />,
                 cell: (t) => <input type="checkbox" checked={picked.has(t.key)} onChange={() => toggle(t.key)} aria-label={`Select ${t.tenant}`} /> },
               { key: 'tenant', label: 'Tenant', value: (t) => t.tenant, cell: (t) => <TenantName name={t.tenant} onOpen={() => openHistory(t.key, t.tenant)} /> },
-              { key: 'unit', label: 'Unit', value: (t) => t.unit, cell: (t) => <>{t.unit} <span style={{ color: 'var(--muted)' }}>{t.unitType}</span></> },
-              { key: 'unitType', label: 'Unit Type', value: (t) => t.unitType, cell: (t) => t.unitType },
+              { key: 'unit', label: 'Unit', value: (t) => t.unit, cell: (t) => <b>{t.unit}</b> },
+              { key: 'unitType', label: 'Unit Type', value: (t) => t.unitType, cell: (t) => <span className="ops-nowrap">{t.unitType}</span> },
               { key: 'moveIn', label: 'Move-In', type: 'date', value: (t) => t.moveIn, cell: (t) => formatDate(t.moveIn, '-') },
               { key: 'stay', label: 'Stay (Months)', type: 'int', value: (t) => t.monthsStayed, cell: (t) => stay(t.monthsStayed) },
               { key: 'rent', label: 'Current Rate', type: 'money', value: (t) => t.rent, cell: (t) => cash(t.rent) },
@@ -803,15 +789,11 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
       )}
 
       {section === 'strategies' && (
-        <div className="dash-card">
-          <div className="dash-card-head">
-            <div>
-              <div className="dash-card-title">Strategies</div>
-              <div className="dash-card-sub">Saved rent-change rules. Apply one to a unit type, to selected tenants or to one person.</div>
-            </div>
-            <button type="button" className="secondary-btn" onClick={() => setModal({ kind: 'strategy' })} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              <Plus size={14} aria-hidden="true" /> New Strategy
-            </button>
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Strategies" sub="Saved rent-change rules. Apply one to a unit type, to selected tenants or to one person." />
+            <button type="button" className="secondary-btn ops-btn-sm" onClick={() => setModal({ kind: 'strategy' })}><Plus size={14} aria-hidden="true" /> New Strategy</button>
+            {applyBtn}
           </div>
           <OpsGrid tableKey="revenue:strategies" title="ECRI Strategies" rows={strategies} rowKey={(x) => x.id} label="strategies" search={false}
             empty="No strategies yet. Create one to get started."
@@ -834,11 +816,11 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
       )}
 
       {section === 'batches' && (
-        <div className="dash-card">
-          <div className="dash-card-head"><div>
-            <div className="dash-card-title">Rent Changes</div>
-            <div className="dash-card-sub">Each batch moves Draft, Approved, Notified, Applied. Open one to print notices and get it into Cubby.</div>
-          </div></div>
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Rent Changes" sub="Each batch moves Draft, Approved, Notified, Applied. Open one to print notices and get it into Cubby." />
+            {applyBtn}
+          </div>
           <OpsGrid tableKey="revenue:batches" title="Rent Changes" rows={batches} rowKey={(b) => b.id} label="rent changes" search={false}
             empty="No rent changes at this facility yet." onRowClick={(b) => setModal({ kind: 'batch', id: b.id })}
             columns={[

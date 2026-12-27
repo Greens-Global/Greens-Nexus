@@ -11,6 +11,7 @@ const api = { getOpsCmaReview: vi.fn(), opsCmaCheck: vi.fn(), opsCmaWithdraw: vi
 vi.mock('../../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 vi.mock('../../tasks/components', () => ({
   Modal: ({ children }) => <div>{children}</div>,
+  DateField: ({ value, onChange, title }) => <input aria-label={title} value={value} onChange={(e) => onChange(e.target.value)} />,
   AvatarName: ({ name }) => <span>{name}</span>,
   usePeople: () => [],
 }));

@@ -125,7 +125,7 @@ export default function Reports({ data, facilities, scope, range, section: secti
     ...(choices ? { options: choices.options, format: choices.format, period: meta.period && choices.period?.mode !== 'manual' ? choices.period : { mode: 'previous', unit: 'week' } } : {}) });
 
   const catalogBody = (render) => {
-    if (catalog.status === 'loading') return <div className="dash-card"><SkeletonBlocks count={4} height={52} /></div>;
+    if (catalog.status === 'loading') return <div className="ops-sec"><SkeletonBlocks count={4} height={52} /></div>;
     if (catalog.status === 'error') return <ErrorBanner message="Couldn't load the report list." onRetry={loadCatalog} />;
     return render();
   };
@@ -148,7 +148,7 @@ export default function Reports({ data, facilities, scope, range, section: secti
           onNew={() => setEditing(blankSchedule(null, scope.map((f) => f.id)))} onEdit={(s) => setEditing(s)} />
       ))}
       {section === 'builder' && (
-        <Suspense fallback={<div className="dash-card"><SkeletonBlocks count={3} height={70} /></div>}>
+        <Suspense fallback={<div className="ops-sec"><SkeletonBlocks count={3} height={70} /></div>}>
           <ReportBuilder scope={scope} facilities={facilities} />
         </Suspense>
       )}
@@ -200,7 +200,7 @@ function QuickExports({ data, facilities, scope, range }) {
 
   return (
     <>
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">From Cubby</div>
@@ -215,7 +215,7 @@ function QuickExports({ data, facilities, scope, range }) {
         </ul>
       </div>
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">From This Screen</div>

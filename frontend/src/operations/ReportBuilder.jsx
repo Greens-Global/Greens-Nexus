@@ -10,6 +10,7 @@ import { Group, Play, Plus, Save, Send, Share2, Sparkles, Trash2, X } from 'luci
 import { api, saveBlob } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
+import { DateField } from '../tasks/components';
 import ReportTable from './ReportTable';
 import { ExportMenu } from './ColumnsMenu';
 import { MultiPicker, SectionPicker } from './SectionPicker';
@@ -228,11 +229,11 @@ export default function ReportBuilder({ scope, facilities }) {
   };
 
   if (failed) return <ErrorBanner message={failed} />;
-  if (!registry || !ds) return <div className="dash-card"><SkeletonBlocks count={3} height={70} /></div>;
+  if (!registry || !ds) return <div className="ops-sec"><SkeletonBlocks count={3} height={70} /></div>;
 
   return (
     <>
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">Report Builder{current ? `: ${current.name}` : ''}</div>
@@ -260,8 +261,8 @@ export default function ReportBuilder({ scope, facilities }) {
           )}
           {ds.dated && spec.period === 'custom' && (
             <>
-              <label>From<input type="date" className="form-input" value={spec.from || ''} onChange={(e) => update({ from: e.target.value })} /></label>
-              <label>To<input type="date" className="form-input" value={spec.to || ''} onChange={(e) => update({ to: e.target.value })} /></label>
+              <label>From<DateField title="From" value={spec.from || ''} max={spec.to || ''} onChange={(v) => update({ from: v || '' })} /></label>
+              <label>To<DateField title="To" value={spec.to || ''} min={spec.from || ''} onChange={(v) => update({ to: v || '' })} /></label>
             </>
           )}
           <div style={{ gridColumn: '1 / -1' }}>
@@ -348,7 +349,7 @@ export default function ReportBuilder({ scope, facilities }) {
 
       {result.status === 'error' && <ErrorBanner message={result.error} />}
       {result.data && (
-        <div className="dash-card" style={{ opacity: result.status === 'loading' ? 0.55 : 1 }}>
+        <div className="ops-sec" style={{ opacity: result.status === 'loading' ? 0.55 : 1 }}>
           <div className="dash-card-head">
             <div>
               <div className="dash-card-title">{current?.name || 'Results'}</div>
@@ -364,7 +365,7 @@ export default function ReportBuilder({ scope, facilities }) {
         </div>
       )}
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">Saved Reports</div>

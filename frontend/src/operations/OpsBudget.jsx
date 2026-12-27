@@ -6,7 +6,7 @@
 // /ops-budget/trend (backend/ops_budget.py) - this screen only lays them out
 // and formats them. A missing figure is a dash, never 0%; website visitors
 // and reviews read "Pending API" until those connections are live.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, History, Upload } from 'lucide-react';
 import {
   ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine, LabelList,
@@ -15,6 +15,7 @@ import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { formatDate } from '../lib/datetime';
 import { Legend } from './charts';
+import { Head } from './Headline';
 import { DASH, byKey, fmtValue, monthOptions, monthText, pill } from './opsBudgetFormat';
 import OpsBudgetUpload from './OpsBudgetUpload';
 import HbHistoryPanel from './HbHistoryPanel';
@@ -57,15 +58,10 @@ function Seg({ options, value, onChange, label }) {
   );
 }
 
-function Card({ title, right, children, className = '' }) {
+function Card({ title, right, children, className = '', actions = null }) {
   return (
-    <section className={`dash-card ob-card ${className}`}>
-      {(title || right) && (
-        <div className="ob-card-head">
-          {title && <h3 className="ob-card-title">{title}</h3>}
-          {right && <span className="ob-card-right">{right}</span>}
-        </div>
-      )}
+    <section className={`ops-sec ob-card ${className}`}>
+      {title && <Head title={title} sub={right} right={actions} />}
       {children}
     </section>
   );
@@ -99,9 +95,8 @@ export function SummaryCard({ report }) {
   const s = report.summary;
   const more = (s.attentionCount || 0) - (s.needsAttention || []).length;
   return (
-    <section className="dash-card ob-summary" aria-label="Summary">
-      <div className="ob-eyebrow">{report.segmentLabel} · {report.periodLabel}</div>
-      <p className="ob-headline">{s.headline}</p>
+    <section className="ob-summary" aria-label="Summary">
+      <p className="ops-say-lead">{s.headline}</p>
       <div className="ob-lists">
         <div className="ob-list ob-list-good">
           <h4><CheckCircle2 size={16} aria-hidden="true" /> Going Well</h4>
@@ -119,52 +114,60 @@ export function SummaryCard({ report }) {
   );
 }
 
-// ── KPI cards ────────────────────────────────────────────────────────────────
+// ── Key figures ──────────────────────────────────────────────────────────────
 
 const SCALE_LO = 0.7;
 const pos = (v) => `${Math.max(0, Math.min(1, (v - SCALE_LO) / (1 - SCALE_LO))) * 100}%`;
+const has = (v) => v !== null && v !== undefined;
 
-function OccKpi({ m, title, sub }) {
-  const has = (v) => v !== null && v !== undefined;
+// Where a share sits between 70% and 100%: the bar is now, the tick the budget, the dot last year.
+function Scale({ m }) {
   return (
-    <section className="dash-card ob-kpi" aria-label={title}>
-      <div className="ob-kpi-top"><span className="ob-kpi-title">{title}</span><VarPill unit="pct" variance={m.vsLastYear} suffix=" vs last yr" /></div>
-      <div className="ob-kpi-value">{fmtValue('pct', m.actual)}</div>
-      <div className="ob-kpi-sub">{sub}</div>
-      <div className="ob-scale" title={`Actual ${fmtValue('pct', m.actual)}, budget ${fmtValue('pct', m.budget)}, last year ${fmtValue('pct', m.lastYear)}`}>
-        <div className="ob-scale-track">
-          {has(m.actual) && <div className="ob-scale-fill" style={{ width: pos(m.actual) }} />}
-          {has(m.budget) && <span className="ob-scale-tick" style={{ left: pos(m.budget) }} />}
-          {has(m.lastYear) && <span className="ob-scale-dot" style={{ left: pos(m.lastYear) }} />}
-        </div>
-        <div className="ob-scale-axis"><span>70%</span><span>85%</span><span>100%</span></div>
-      </div>
-      <div className="ob-kpi-legend">
-        <span><i className="ob-key-tick" />Budget {fmtValue('pct', m.budget)}</span>
-        <span><i className="ob-key-dot" />Last year {fmtValue('pct', m.lastYear)}</span>
-      </div>
-    </section>
+    <div className="ob-scale-track" role="img" aria-label={`Actual ${fmtValue('pct', m.actual)}, budget ${fmtValue('pct', m.budget)}, last year ${fmtValue('pct', m.lastYear)}`}>
+      {has(m.actual) && <div className="ob-scale-fill" style={{ width: pos(m.actual) }} />}
+      {has(m.budget) && <span className="ob-scale-tick" style={{ left: pos(m.budget) }} />}
+      {has(m.lastYear) && <span className="ob-scale-dot" style={{ left: pos(m.lastYear) }} />}
+    </div>
   );
 }
 
-function IncomeKpi({ m }) {
-  const vals = [['This period', m.actual, 'ob-bar-now'], ['Budget', m.budget, 'ob-bar-plan'], ['Last year', m.lastYear, 'ob-bar-ly']];
-  const max = Math.max(...vals.map((v) => v[1] || 0)) || 1;
+const KEY_FIGURES = [
+  ['unit_occupancy', 'Units Rented', 'Share of units with a tenant', true],
+  ['sqft_occupancy', 'Space Rented', 'Share of square footage with a tenant', true],
+  ['economic_occupancy', 'Revenue Captured', 'Rent earned vs. full price on every unit', true],
+  ['rental_income', 'Rental Income', 'Rent actually collected for the period'],
+  ['autopay_pct', 'Customers on Autopay', 'Autopay tenants pay on time more often'],
+  ['insurance_take_rate', 'New Rentals With Insurance', 'Share of new move-ins who added coverage'],
+  ['liens', 'Liens Completed', ''],
+  ['tows', 'Tows Completed', 'Vehicle storage only'],
+];
+
+// One row a figure (it was eight boxes). The Budget columns are there once a budget is.
+export function KeyFigures({ m, vehicle, label, actions = null }) {
+  const rows = KEY_FIGURES.filter(([k]) => m[k] && (k !== 'tows' || vehicle));
+  const budget = rows.some(([k]) => has(m[k].budget));
   return (
-    <section className="dash-card ob-kpi" aria-label="Rental income">
-      <div className="ob-kpi-top"><span className="ob-kpi-title">Rental Income</span><VarPill unit="money" variance={m.vsLastYear} suffix=" vs last yr" /></div>
-      <div className="ob-kpi-value">{fmtValue('money', m.actual)}</div>
-      <div className="ob-kpi-sub">Rent actually collected for the period</div>
-      <div className="ob-hbars">
-        {vals.map(([label, v, cls]) => (
-          <div className="ob-hbar" key={label} title={`${label}: ${fmtValue('money', v)}`}>
-            <span className="ob-hbar-label">{label}</span>
-            <span className="ob-hbar-track">{v !== null && v !== undefined && <span className={cls} style={{ width: `${(v / max) * 100}%` }} />}</span>
-            <span className="ob-num">{fmtValue('money', v)}</span>
-          </div>
-        ))}
+    <Card title="Key Figures" right={budget ? label : `${label} - no budget loaded for this site yet`} actions={actions}>
+      <div className="req-table-wrapper">
+        <table className="req-table stack-table ob-keys">
+          <thead><tr><th>Figure</th><th className="num">Actual</th><th>70% to 100%</th>
+            {budget && <><th className="num">Budget</th><th className="num">Vs Budget</th></>}
+            <th className="num">Last Year</th><th className="num">Vs Last Year</th></tr></thead>
+          <tbody>
+            {rows.map(([k, title, about, scale]) => (
+              <tr key={k}>
+                <td><b>{title}</b>{about && <span className="ob-key-about">{about}</span>}</td>
+                <td className="num ob-key-now" data-th="Actual">{fmtValue(m[k].unit, m[k].actual)}</td>
+                <td data-th="">{scale && <Scale m={m[k]} />}</td>
+                {budget && <><td className="num" data-th="Budget">{fmtValue(m[k].unit, m[k].budget)}</td><td className="num" data-th="Vs Budget"><VarPill unit={m[k].unit} variance={m[k].vsBudget} /></td></>}
+                <td className="num" data-th="Last Year">{fmtValue(m[k].unit, m[k].lastYear)}</td>
+                <td className="num" data-th="Vs Last Year"><VarPill unit={m[k].unit} variance={m[k].vsLastYear} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-    </section>
+    </Card>
   );
 }
 
@@ -179,7 +182,7 @@ function InOutChart({ points }) {
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} stackOffset="sign" margin={{ top: 18, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%">
           <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
-          <YAxis hide />
+          <YAxis hide domain={[(lo) => Math.floor(lo * 1.2), (hi) => Math.ceil(hi * 1.1)]} />
           <ReferenceLine y={0} stroke="var(--muted)" strokeDasharray="4 3" />
           <Tooltip cursor={{ fill: 'var(--ops-grid)' }} content={<TipBox rows={(d) => [
             ['Move-Ins', fmtValue('count', d.move_ins), 'var(--ops-s1)'],
@@ -190,7 +193,7 @@ function InOutChart({ points }) {
             <LabelList dataKey="move_ins" position="top" style={{ fontSize: 11, fill: 'var(--ink)', fontWeight: 600 }} />
           </Bar>
           <Bar dataKey="outsNeg" stackId="m" fill="var(--ops-s2)" radius={[0, 0, 4, 4]} isAnimationActive={false}>
-            <LabelList dataKey="move_outs" position="bottom" style={{ fontSize: 11, fill: 'var(--ink)', fontWeight: 600 }} />
+            <LabelList dataKey="move_outs" position="top" style={{ fontSize: 11, fill: 'var(--ink)', fontWeight: 600 }} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>
@@ -263,36 +266,6 @@ function Funnel({ m, month }) {
   );
 }
 
-function Ring({ value, label }) {
-  const r = 34, c = 2 * Math.PI * r;
-  const f = value === null || value === undefined ? 0 : Math.max(0, Math.min(1, value));
-  return (
-    <svg viewBox="0 0 84 84" className="ob-ring" role="img" aria-label={`${label}: ${fmtValue('pct', value)}`}>
-      <circle cx="42" cy="42" r={r} fill="none" stroke="var(--ops-grid)" strokeWidth="9" />
-      {value !== null && value !== undefined && (
-        <circle cx="42" cy="42" r={r} fill="none" stroke="var(--ops-s1)" strokeWidth="9" strokeLinecap="round"
-          strokeDasharray={`${f * c} ${c}`} transform="rotate(-90 42 42)" />
-      )}
-      <text x="42" y="46" textAnchor="middle" className="ob-ring-text">{fmtValue('pct', value)}</text>
-    </svg>
-  );
-}
-
-function RingCard({ title, m, note }) {
-  return (
-    <Card title={title} className="ob-small">
-      <div className="ob-ring-row">
-        <Ring value={m.actual} label={title} />
-        <div>
-          <VarPill unit="pct" variance={m.vsBudget} suffix=" vs target" />
-          <p className="ob-ring-meta">Target {fmtValue('pct', m.budget)} · Last year {fmtValue('pct', m.lastYear)}</p>
-        </div>
-      </div>
-      <p className="ob-card-note">{note}</p>
-    </Card>
-  );
-}
-
 const BUCKETS = [['ar_1_30', 'Under 30 days', 'var(--ob-age-1)'], ['ar_31_60', '31-60 days', 'var(--ob-age-2)'],
   ['ar_61_90', '61-90 days', 'var(--ob-age-3)'], ['ar_90_plus', 'Over 90 days', 'var(--ob-age-4)']];
 
@@ -300,11 +273,7 @@ function UnpaidCard({ m }) {
   const total = m.total_past_due?.actual;
   const share = m.share_over_30?.actual;
   return (
-    <Card title="Unpaid Rent" className="ob-small">
-      <div className="ob-kpi-top">
-        <span className="ob-kpi-value ob-kpi-value-sm">{fmtValue('money', total)}</span>
-        <VarPill unit="money" variance={m.total_past_due?.vsLastYear} suffix=" vs last yr" />
-      </div>
+    <Card title="Unpaid Rent" right={<><b className="ob-unpaid">{fmtValue('money', total)}</b> <VarPill unit="money" variance={m.total_past_due?.vsLastYear} suffix=" vs last yr" /></>}>
       <div className="ob-stack" role="img" aria-label="Unpaid rent by age">
         {total ? BUCKETS.map(([k, label, color]) => {
           const v = m[k]?.actual || 0;
@@ -322,25 +291,6 @@ function UnpaidCard({ m }) {
   );
 }
 
-function CountBox({ title, m }) {
-  return (
-    <div className="ob-countbox">
-      <div className="ob-countbox-title">{title}</div>
-      <div className="ob-kpi-value ob-kpi-value-sm">{fmtValue('count', m?.actual)}</div>
-      <div className="ob-ring-meta">Budget {fmtValue('count', m?.budget)} · Last year {fmtValue('count', m?.lastYear)}</div>
-    </div>
-  );
-}
-
-function LiensCard({ m, vehicle }) {
-  return (
-    <Card title="Liens & Tows" className="ob-small">
-      <CountBox title="Liens completed" m={m.liens} />
-      {vehicle ? <CountBox title="Tows completed" m={m.tows} /> : <p className="ob-card-note">Tows are tracked for vehicle storage only.</p>}
-    </Card>
-  );
-}
-
 // ── All numbers ──────────────────────────────────────────────────────────────
 
 function Cell({ m, v }) {
@@ -352,12 +302,9 @@ export function AllNumbers({ report }) {
   const [open, setOpen] = useState(false);
   const groups = report.sections.map((s) => ({ ...s, rows: report.metrics.filter((m) => m.section === s.key) })).filter((g) => g.rows.length);
   return (
-    <section className="dash-card ob-card" aria-label="All numbers">
+    <section className="ops-sec ob-card" aria-label="All numbers">
       <div className="ob-card-head">
-        <div>
-          <h3 className="ob-card-title">All Numbers</h3>
-          <p className="ob-card-sub">Every metric: budget, actual and last year, for the detail-minded.</p>
-        </div>
+        <Head title="All Numbers" sub="Every metric: budget, actual and last year" />
         <button type="button" className="secondary-btn ob-toggle" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
           {open ? <>Hide Numbers <ChevronUp size={14} aria-hidden="true" /></> : <>Show All Numbers <ChevronDown size={14} aria-hidden="true" /></>}
         </button>
@@ -395,7 +342,10 @@ export function AllNumbers({ report }) {
 
 // ── The screen ───────────────────────────────────────────────────────────────
 
-export default function OpsBudget() {
+// `cubbyFacilityId` is the facility the rest of Operations is on, and `onFacility`
+// moves it from here, so the site picked is the same on every tab.
+export default function OpsBudget({ cubbyFacilityId = '', onFacility, barEnd = null }) {
+  const asked = useRef(0);
   const [meta, setMeta] = useState({ status: 'loading', data: null, error: null });
   const [prefs, setPrefsState] = useState(readPrefs);
   const setPrefs = useCallback((patch) => setPrefsState((p) => { const n = { ...p, ...patch }; savePrefs(n); return n; }), []);
@@ -415,7 +365,13 @@ export default function OpsBudget() {
   useEffect(() => { loadMeta(); }, [loadMeta]);
 
   const facilities = useMemo(() => meta.data?.facilities || [], [meta.data]);
-  const facility = facilities.find((f) => f.id === prefs.facility) || facilities[0];
+  const facility = (cubbyFacilityId && facilities.find((f) => f.cubbyFacilityId === cubbyFacilityId))
+    || facilities.find((f) => f.id === prefs.facility) || facilities[0];
+  const pickFacility = (id) => {
+    setPrefs({ facility: id });
+    const cubby = facilities.find((f) => f.id === id)?.cubbyFacilityId;
+    if (cubby) onFacility?.(cubby);
+  };
   const segment = prefs.segment === 'vehicle' ? 'vehicle' : 'self_storage';
   const period = prefs.period === 'ytd' ? 'ytd' : 'month';
   const months = useMemo(() => (meta.data ? monthOptions(meta.data.historyFrom, meta.data.currentMonth) : []), [meta.data]);
@@ -423,16 +379,17 @@ export default function OpsBudget() {
 
   const loadReport = useCallback(async () => {
     if (!facility || !month) return;
+    const mine = ++asked.current;   // an answer a newer pick has overtaken is dropped
     setRep((s) => ({ ...s, status: s.report ? 'refreshing' : 'loading', error: null }));
     try {
       const [report, trend] = await Promise.all([
         api.getOpsBudget({ facility: facility.id, segment, month, period }),
         api.getOpsBudgetTrend({ facility: facility.id, segment, month, months: 24 }),
       ]);
-      setRep({ status: 'ready', report, trend, error: null });
+      if (mine === asked.current) setRep({ status: 'ready', report, trend, error: null });
     } catch (err) {
       console.error('Ops Budget: could not load the figures', err);
-      setRep((s) => ({ ...s, status: 'error', error: err }));
+      if (mine === asked.current) setRep((s) => ({ ...s, status: 'error', error: err }));
     }
   }, [facility, segment, month, period]);
   useEffect(() => { loadReport(); }, [loadReport]);
@@ -447,43 +404,33 @@ export default function OpsBudget() {
   const m = r ? byKey(r) : {};
   const trend = rep.trend?.points || [];
   const vehicle = segment === 'vehicle';
+  const loadedWords = [
+    facility?.lastWorkbookAt ? `Workbook loaded ${formatDate(facility.lastWorkbookAt)}.` : 'No workbook loaded for this site yet.',
+    facility?.lastCubbyAt ? `Cubby actuals updated ${formatDate(facility.lastCubbyAt)}.` : '',
+    facility?.lastHummingbirdAt ? `Hummingbird history loaded ${formatDate(facility.lastHummingbirdAt)}.` : '',
+  ].filter(Boolean).join(' ');
 
   return (
     <div className="ob-root ops-root">
-      <header className="ob-header">
-        {/* No "Ops Budget" title: the header's tab already says it (12/09/2026). */}
-        <p className="ob-subtitle" style={{ margin: 0, alignSelf: 'center' }}>How each site is doing against plan and against last year</p>
-        <div className="ob-filters">
+      {/* The one filter line, as on every Operations tab; no title (12/09/2026). */}
+      <div className="ops-bar-top">
+        <div className="ops-bar-left">
           <label className="ops-period"><span>Facility</span>
-            <select value={facility?.id || ''} onChange={(e) => setPrefs({ facility: e.target.value })}>
-              {facilities.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            <select value={facility?.id || ''} onChange={(e) => pickFacility(e.target.value)}>
+              {facilities.map((f) => <option key={f.id} value={f.id}>{f.shortName || f.name}</option>)}
             </select>
           </label>
-          <label className="ops-period"><span>Month</span>
+          <label className="ops-period"><span className="sr-only">Month</span>
             <select value={month || ''} onChange={(e) => setPrefs({ month: e.target.value })}>
               {months.map((mo) => <option key={mo} value={mo}>{monthText(mo)}</option>)}
             </select>
           </label>
           <Seg label="Period" value={period} onChange={(v) => setPrefs({ period: v })} options={[['month', 'Month'], ['ytd', 'Year to Date']]} />
-          {meta.data?.canUpload && (
-            <button type="button" className="secondary-btn ob-upload-btn" onClick={() => setUploadOpen(true)}>
-              <Upload size={14} aria-hidden="true" /> Upload Workbook
-            </button>
-          )}
-          {meta.data?.canUpload && (
-            <button type="button" className="secondary-btn ob-upload-btn" onClick={() => setHbOpen(true)}>
-              <History size={14} aria-hidden="true" /> Hummingbird History
-            </button>
-          )}
+          <Seg label="Segment" value={segment} onChange={(v) => setPrefs({ segment: v })} options={[['self_storage', 'Self-Storage'], ['vehicle', 'Vehicle Storage']]} />
         </div>
-      </header>
-      <div className="ob-subbar">
-        <Seg label="Segment" value={segment} onChange={(v) => setPrefs({ segment: v })} options={[['self_storage', 'Self-Storage'], ['vehicle', 'Vehicle Storage']]} />
-        <span className="ops-note ob-loaded">
-          {facility?.lastWorkbookAt ? `Workbook loaded ${formatDate(facility.lastWorkbookAt)}` : 'No workbook loaded for this site yet'}
-          {facility?.lastCubbyAt ? ` · Cubby actuals updated ${formatDate(facility.lastCubbyAt)}` : ''}
-          {facility?.lastHummingbirdAt ? ` · Hummingbird history loaded ${formatDate(facility.lastHummingbirdAt)}` : ''}
-        </span>
+        <div className="ops-bar-right">
+          {barEnd}
+        </div>
       </div>
 
       {rep.status === 'loading' && <SkeletonBlocks count={5} height={140} />}
@@ -494,12 +441,13 @@ export default function OpsBudget() {
         <div className="ob-body" aria-busy={rep.status === 'refreshing'}>
           <SummaryCard report={r} />
 
-          <div className="ob-kpis">
-            <OccKpi m={m.unit_occupancy} title="Units Rented" sub="Share of units with a tenant" />
-            <OccKpi m={m.sqft_occupancy} title="Space Rented" sub="Share of square footage with a tenant" />
-            <OccKpi m={m.economic_occupancy} title="Revenue Captured" sub="Rent earned vs. full price on every unit" />
-            <IncomeKpi m={m.rental_income} />
-          </div>
+          <KeyFigures m={m} vehicle={vehicle} label={`${r.segmentLabel}, ${r.periodLabel}`}
+            actions={meta.data?.canUpload && (
+              <span className="ob-key-acts">
+                <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => setUploadOpen(true)}><Upload size={14} aria-hidden="true" /> Upload Workbook</button>
+                <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => setHbOpen(true)}><History size={14} aria-hidden="true" /> Hummingbird History</button>
+              </span>
+            )} />
 
           <div className="ob-grid-2">
             <Card title="Customers In vs. Out" right="Last 12 months">
@@ -532,17 +480,12 @@ export default function OpsBudget() {
             </Card>
           </div>
 
-          <div className="ob-grid-4">
-            <RingCard title="Customers on Autopay" m={m.autopay_pct} note="Autopay tenants pay on time more often." />
-            <RingCard title="New Rentals With Insurance" m={m.insurance_take_rate} note="Share of new move-ins who added coverage." />
-            <UnpaidCard m={m} />
-            <LiensCard m={m} vehicle={vehicle} />
-          </div>
+          <UnpaidCard m={m} />
 
           <AllNumbers report={r} />
 
           <p className="ops-note ob-footer">
-            Greens Storage · Ops Budget · Fiscal year {fiscal}. {r.notes.join(' ')} Website visitors and reviews switch on once their API connections are live.
+            {loadedWords} Fiscal year {fiscal}. {r.notes.join(' ')} Website visitors and reviews switch on once their API connections are live.
           </p>
         </div>
       )}

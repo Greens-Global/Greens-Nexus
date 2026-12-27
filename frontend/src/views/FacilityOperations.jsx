@@ -29,7 +29,7 @@ import FacilityPicker from '../operations/FacilityPicker';
 import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFilterBar';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
-import { readFacility, saveFacility } from '../operations/facilityChoice';
+import { readFacility, rememberFacility, takeHandoff } from '../operations/facilityChoice';
 import FacilityPlaceLine from '../operations/FacilityPlaceLine';
 import { placeAttention, useFacilityPlaces } from '../operations/facilityPlaces';
 import { useRole } from '../contexts/RoleContext';
@@ -144,9 +144,9 @@ const TABS_NO_TENANTS = without(TABS, TENANT_ITEMS);
 const STAFF_TABS_NO_TENANTS = without(STAFF_TABS, TENANT_ITEMS);
 const viewKey = (screen, view) => (view === SCREEN_VIEWS[screen].first ? screen : `${SCREEN_VIEWS[screen].prefix}-${view}`);
 // Tabs that work on one facility at a time and are not about a period. With
-// All Facilities picked they open on the first facility (the first one with a
-// site model, for the Site Map) and the dropdown shows which; the page's
-// choice itself stays All, so the other tabs still see every facility.
+// several properties picked they open on the one they were last on, else the
+// first (the first with a site model, for the Site Map); the choice itself
+// stays, so the other tabs still cover every property picked.
 const ONE_FACILITY = new Set(['market', 'revenue', 'site-map', 'rate-review']);
 // Pricing Review sits LAST in Revenue Management, beside today's screens, so no existing key lands anywhere new.
 const REVIEW_ITEM = { key: 'rate-review', label: 'Pricing Review', Icon: Scale };
@@ -165,25 +165,15 @@ const findMenu = (tabs, key) => {
   return null;
 };
 
-// The facility choice is remembered per viewer on this device and kept across
-// tabs: operations/facilityChoice.js (another module opens Operations on a facility through it).
-// The State filter (Neil, Oct 21: CA vs TX), remembered the same way. '' = All States.
-const STATE_KEY = 'nexus.ops.state';
-const readState = () => { try { return localStorage.getItem(STATE_KEY) || ''; } catch { return ''; } };
-const saveState = (s) => { try { localStorage.setItem(STATE_KEY, s); } catch { /* not remembered */ } };
-// The states the facilities are in ("CA", "TX"), sorted. Each facility's
-// `state` comes from the server (Cubby: the map pin; TPM stores: their record);
-// one with none shows under All States only.
-const statesOf = (list) => [...new Set(list.map((f) => f.state).filter(Boolean))].sort();
-
+// Which properties every tab covers is the person's own choice (opsPrefs.js), with
+// the period beside it; the tabs that work on one facility at a time remember
+// theirs on this device (facilityChoice.js, which other modules open Operations through).
 export default function FacilityOperations({ activeSub, onSubChange }) {
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
   const [refreshing, setRefreshing] = useState(false);
-  // The ONE facility choice for every tab (Oct 20), remembered on this device.
+  // The facility the one-at-a-time tabs are on, remembered on this device.
   const [picked, setPickedState] = useState(readFacility);
-  const setPicked = useCallback((id) => { setPickedState(id); saveFacility(id); }, []);
-  const [usState, setUsStateRaw] = useState(readState);
-  const setUsState = useCallback((v) => { setUsStateRaw(v); saveState(v); }, []);
+  const keepPicked = useCallback((id) => { setPickedState(id); rememberFacility(id); }, []);
   // Where the last KPI / chart bar pointed: the card to scroll to and, for the
   // past-due table, what to narrow it to. `n` changes on every click so the
   // same target can be asked for twice.
@@ -319,16 +309,6 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   useEffect(() => pollWhileVisible(() => load(), 5 * 60 * 1000), [load]);
 
   const everyFacility = useMemo(() => [...(state.data?.facilities || []), ...thirdParty], [state.data, thirdParty]);
-  // The State filter narrows every tab: "All Facilities" means all of them in
-  // that state. Shown only when the facilities span more than one state; a
-  // remembered state that is not on the list reads as All States.
-  const states = useMemo(() => statesOf(everyFacility), [everyFacility]);
-  const stateOn = states.length > 1 && states.includes(usState) ? usState : '';
-  const facilities = useMemo(
-    () => (stateOn ? everyFacility.filter((f) => f.state === stateOn) : everyFacility),
-    [everyFacility, stateOn],
-  );
-
   // True while the Site Map is on screen with its own search box.
   const [mapSearch, setMapSearch] = useState(false);
   // Which facilities have a site model, for the Site Map's first facility.
@@ -343,32 +323,48 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
     return () => { on = false; };
   }, [screen, modelIds]);
 
-  // A remembered facility that is not on the list (yet, or any more) reads as All.
-  const current = picked === 'all' || facilities.some((f) => f.id === picked) ? picked : 'all';
-  const oneTab = ONE_FACILITY.has(screen);
-  const firstOne = useMemo(() => {
-    if (screen === 'site-map') return modelIds ? facilities.find((f) => modelIds.includes(f.id)) : null;
-    return facilities.find((f) => !isThirdParty(f)) || facilities[0];
-  }, [screen, modelIds, facilities]);
-  const shown = oneTab && current === 'all' ? (firstOne?.id || 'all') : current;
-  const scope = useMemo(
-    () => (shown === 'all' ? facilities : facilities.filter((f) => f.id === shown)),
-    [facilities, shown],
-  );
-  // The Dashboard has its own filter bar (Oct 28 2026 call with Neil, B1): any
-  // set of properties and a preset period or a custom range, kept in the
-  // person's profile; the State and Facility dropdowns stay on every other screen.
+  // ONE choice of properties and period for every tab (Neil, 12/27/2026), kept
+  // in the person's profile: a figure and the list it opens always cover the
+  // same places and days. [] = every property. (It was the Dashboard's own
+  // filter bar, B1, with a separate State and Facility pick on the other tabs.)
   const [dash, patchDash] = useOpsDashboard();
   const isDash = screen === 'overview';
   const dashIds = useMemo(() => (Array.isArray(dash.ids) ? dash.ids.filter((id) => everyFacility.some((f) => f.id === id)) : []),
     [dash.ids, everyFacility]);
+  const pickOne = useCallback((id) => patchDash({ ids: id && id !== 'all' ? [id] : [] }), [patchDash]);
+  // Another module opened Operations on a facility: it becomes the choice, once.
+  useEffect(() => {
+    const take = () => {
+      const id = takeHandoff();
+      if (!id) return;
+      setPickedState(id);
+      if (id !== 'all') pickOne(id);
+    };
+    take();
+    window.addEventListener('nexus:navigate', take);
+    return () => window.removeEventListener('nexus:navigate', take);
+  }, [pickOne]);
+  // A pricing page about one facility opens on one, never on "pick a facility".
+  const oneTab = ONE_FACILITY.has(screen) || (screen === 'pricing' && !['overview', 'discounts'].includes(view));
+  const firstOne = useMemo(() => {
+    const among = dashIds.length ? everyFacility.filter((f) => dashIds.includes(f.id)) : everyFacility;
+    if (screen === 'site-map') return modelIds ? among.find((f) => modelIds.includes(f.id)) || everyFacility.find((f) => modelIds.includes(f.id)) : null;
+    return among.find((f) => !isThirdParty(f)) || among[0];
+  }, [screen, modelIds, everyFacility, dashIds]);
+  // A one-at-a-time tab follows the one property picked; with several (or all)
+  // it is on the one it was last on, else the first.
+  const known = everyFacility.some((f) => f.id === picked) ? picked : '';
+  const shown = dashIds.length === 1 ? dashIds[0] : known || firstOne?.id || '';
+  const pickShown = useCallback((id) => {
+    keepPicked(id);
+    if (dashIds.length === 1) pickOne(id);
+  }, [keepPicked, pickOne, dashIds]);
   const dashPeriod = dash.period === CUSTOM || PERIODS.some((p) => p.key === dash.period) ? dash.period : 'this-month';
   const customOk = dashPeriod === CUSTOM && dash.from && dash.to && dash.from <= dash.to;
   const dashScope = useMemo(() => (dashIds.length ? everyFacility.filter((f) => dashIds.includes(f.id)) : everyFacility),
     [dashIds, everyFacility]);
   const dashCards = Array.isArray(dash.cards) ? dash.cards : DEFAULT_CARDS;
-  // One choice for every tab (12/27/2026): the figure clicked and the list it opens cover the same properties and period.
-  const shownScope = oneTab ? scope : dashScope;
+  const shownScope = useMemo(() => (oneTab ? everyFacility.filter((f) => f.id === shown) : dashScope), [oneTab, everyFacility, shown, dashScope]);
   const single = shownScope.length === 1 ? shownScope[0] : null;
   const data = useMemo(() => combine(shownScope), [shownScope]);
   const many = shownScope.length > 1;
@@ -389,9 +385,25 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   };
   const jump = (tab, shortName, section) => {
     const hit = everyFacility.find((f) => f.shortName === shortName);
-    if (hit) patchDash({ ids: [hit.id] });
+    if (hit) pickOne(hit.id);
     go(tab, section);
   };
+
+  // The right end of the filter line on every tab: when Cubby was read, Refresh and the view.
+  const barEnd = (extra = null) => (
+    <>
+      {state.data && <span className="ops-synced"><SyncStatus data={state.data} syncing={refreshing} /></span>}
+      <span className="ops-bar-icons">
+        {state.data && (
+          <button type="button" className="ops-icon-btn" onClick={refresh} disabled={refreshing} aria-label="Refresh From Cubby" title="Refresh From Cubby">
+            <RefreshCw size={15} aria-hidden="true" />
+          </button>
+        )}
+        {extra}
+        <ViewSizeButtons module="operations" trail="Operations" />
+      </span>
+    </>
+  );
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
@@ -400,7 +412,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
       {notice && <p className="ops-note" role="status" style={{ margin: '0 0 12px' }}>{notice}</p>}
 
       {screen === 'budget' && (
-        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget /></Suspense>
+        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget cubbyFacilityId={shown} onFacility={pickShown} barEnd={barEnd()} /></Suspense>
       )}
 
       {screen !== 'budget' && state.status === 'loading' && <LoadingState size="view" label="Reading the facilities from Cubby" minHeight={320} onRetry={() => load()} />}
@@ -414,7 +426,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
       )}
 
       {screen !== 'budget' && state.status === 'ready' && !everyFacility.length && (
-        <div className="dash-card"><div className="ops-empty">
+        <div className="ops-sec"><div className="ops-empty">
           {state.data?.syncStatus === 'not_configured' ? (canSeeKeyHint ? NOT_CONNECTED : NOT_CONNECTED_PLAIN) : 'Cubby returned no facilities for this account.'}
         </div></div>
       )}
@@ -425,7 +437,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
         </p>
       )}
 
-      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio />}
+      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio ids={dashIds} onIds={(ids) => patchDash({ ids })} barEnd={barEnd()} />}
 
       {state.status === 'ready' && everyFacility.length > 0 && screen !== 'portfolio' && screen !== 'budget' && (
         <div className="ops-root">
@@ -433,7 +445,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           <div className="ops-bar-top">
             <div className="ops-bar-left">
               {oneTab
-                ? <FacilityPicker facilities={everyFacility} value={shown} onChange={setPicked} allowAll={false} />
+                ? <FacilityPicker facilities={everyFacility} value={shown} onChange={pickShown} allowAll={false} />
                 : <DashFilterBar facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} showPeriod={!NO_PERIOD.has(screen)}
                     period={dashPeriod} onPeriod={(p) => patchDash({ period: p })} from={dash.from} to={dash.to}
                     onRange={(from, to) => patchDash({ from, to })} />}
@@ -441,14 +453,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
             </div>
             <div className="ops-bar-right">
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
-              <span className="ops-synced"><SyncStatus data={state.data} syncing={refreshing} /></span>
-              <span className="ops-bar-icons">
-                <button type="button" className="ops-icon-btn" onClick={refresh} disabled={refreshing} aria-label="Refresh From Cubby" title="Refresh From Cubby">
-                  <RefreshCw size={15} aria-hidden="true" />
-                </button>
-                {isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />}
-                <ViewSizeButtons module="operations" trail="Operations" />
-              </span>
+              {barEnd(isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />)}
             </div>
           </div>
           {!NO_PERIOD.has(screen) && dashPeriod === CUSTOM && !customOk && (
@@ -458,7 +463,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {screen === 'overview' && (
             <Overview data={data} scope={dashScope} many={many} range={range} focus={focus} go={go} onJump={jump} hours={storeHours}
               trend={state.data.trend} cards={dashCards} attentionExtra={placeRows}
-              onPick={(id) => patchDash({ ids: [id] })}
+              onPick={pickOne}
               tpm={dashScope.some(isThirdParty) ? <ThirdPartyPanel facilities={dashScope.filter(isThirdParty)} canUpload={canSeeKeyHint} onSaved={loadThirdParty} /> : null} />
           )}
           {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
@@ -479,10 +484,10 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {screen === 'reports' && <Reports data={data} facilities={everyFacility} scope={dashScope} range={range} section={view} onSection={onView('reports')} />}
           {screen === 'revenue' && (canRevenue
             ? <Revenue facility={single} section={view} onSection={onView('revenue')} />
-            : <div className="dash-card"><div className="ops-empty">ECRI Management is for managers and administrators.</div></div>)}
-          {screen === 'site-map' && (current === 'all' && modelIds === null
+            : <div className="ops-sec"><div className="ops-empty">ECRI Management is for managers and administrators.</div></div>)}
+          {screen === 'site-map' && (!shown && modelIds === null
             ? <LoadingState size="section" label="Loading the site map" minHeight={420} />
-            : <Suspense fallback={<LoadingState size="section" label="Loading the site map" minHeight={420} />}><SiteMap facility={single} facilities={facilities} onPick={setPicked} modelIds={modelIds} onMapSearch={setMapSearch} /></Suspense>)}
+            : <Suspense fallback={<LoadingState size="section" label="Loading the site map" minHeight={420} />}><SiteMap facility={single} facilities={everyFacility} onPick={pickShown} modelIds={modelIds} onMapSearch={setMapSearch} /></Suspense>)}
           {screen === 'customer-map' && (
             <Suspense fallback={<LoadingState size="section" label="Loading the customer map" minHeight={420} />}>
               <CustomerMap facility={single} state="" />
@@ -495,7 +500,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           )}
           {screen === 'pricing' && (
             <Suspense fallback={<LoadingState size="section" label="Loading pricing insights" minHeight={320} />}>
-              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={(id) => patchDash({ ids: id === 'all' ? [] : [id] })} onGo={onSubChange} section={view} onSection={onView('pricing')} />
+              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={onSubChange} section={view} onSection={onView('pricing')} />
             </Suspense>
           )}
         </div>

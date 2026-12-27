@@ -79,7 +79,7 @@ beforeEach(() => {
 });
 
 describe('Ops Budget', () => {
-  it('renders the summary, KPI cards and charts for the default month', async () => {
+  it('renders the summary, key figures and charts for the default month', async () => {
     render(<OpsBudget />);
     expect(await screen.findByText(/earning \$10,700 more rent/)).toBeTruthy();
     expect(getOpsBudget).toHaveBeenCalledWith({ facility: 'escondido', segment: 'self_storage', month: '2026-09', period: 'month' });
@@ -92,30 +92,42 @@ describe('Ops Budget', () => {
     expect(screen.getByText('Customers In vs. Out')).toBeTruthy();
     expect(screen.getByText('From Inquiry to Move-In')).toBeTruthy();
     expect(screen.getByText(/Out of every 10 inquiries/)).toBeTruthy();
-    expect(screen.getByText('Tows are tracked for vehicle storage only.')).toBeTruthy();
+    expect(screen.queryByText('Tows Completed')).toBeNull();               // vehicle storage only
     expect(screen.getByText(/Workbook loaded 10\/20\/2026/)).toBeTruthy();
   });
 
   it('shows a dash, never 0%, for a missing rate', async () => {
     render(<OpsBudget />);
-    const card = (await screen.findByRole('region', { name: 'Space Rented' }));
-    expect(within(card).getAllByText('-').length).toBeGreaterThan(0);
-    expect(within(card).queryByText('0.0%')).toBeNull();
+    const row = (await screen.findByText('Space Rented')).closest('tr');
+    expect(within(row).getAllByText('-').length).toBeGreaterThan(0);
+    expect(within(row).queryByText('0.0%')).toBeNull();
+  });
+
+  it('shows the budget columns only once a budget is loaded', async () => {
+    const { unmount } = render(<OpsBudget />);
+    await screen.findByText('Units Rented');
+    expect(screen.getByRole('columnheader', { name: 'Vs Budget' })).toBeTruthy();
+    unmount();
+    getOpsBudget.mockResolvedValue({ ...REPORT, metrics: REPORT.metrics.map((m) => ({ ...m, budget: null, vsBudget: null })) });
+    render(<OpsBudget />);
+    expect(await screen.findByText(/no budget loaded for this site yet/)).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Vs Budget' })).toBeNull();
   });
 
   it('opens All Numbers on demand, with Pending API rows and variance pills', async () => {
     render(<OpsBudget />);
     await screen.findByText(/earning \$10,700/);
-    expect(screen.queryByRole('table')).toBeNull();
+    const all = screen.getByRole('region', { name: 'All numbers' });
+    expect(within(all).queryByRole('table')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Show All Numbers/ }));
-    const table = screen.getByRole('table');
+    const table = within(all).getByRole('table');
     expect(within(table).getByText('Pending API')).toBeTruthy();
     expect(within(table).getByText('Occupancy')).toBeTruthy();
     const occ = within(table).getByText('Unit occupancy').closest('tr');
     expect(within(occ).getByText('96.1%')).toBeTruthy();
     expect(within(occ).getByText('0.8 pts').closest('.ob-pill').className).toContain('ob-pill-bad');
     fireEvent.click(screen.getByRole('button', { name: /Hide Numbers/ }));
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(within(all).queryByRole('table')).toBeNull();
   });
 
   it('switches segment and period, and remembers them', async () => {

@@ -166,11 +166,11 @@ export default function ReportSchedules({ schedules, reports, facilities, onNew,
     if (yes) act(s.id, () => api.deleteOpsReportSchedule(s.id), `${s.name} was deleted.`);
   };
 
-  if (schedules.status === 'loading') return <div className="dash-card"><SkeletonBlocks count={3} height={56} /></div>;
+  if (schedules.status === 'loading') return <div className="ops-sec"><SkeletonBlocks count={3} height={56} /></div>;
 
   const list = schedules.list;
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head" style={{ flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div className="dash-card-title">Scheduled Reports</div>

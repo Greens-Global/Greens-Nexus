@@ -2943,6 +2943,29 @@ keep the diff minimal.
   Every Nexus write goes through `routers.tasks._create_task` / `update_task`
   as the facility project's owner - never a second write path.
 
+- **Operations reads one way (Neil, 12/27/2026: the review
+  `docs/reviews/Operations-Review-2026-12-27.md`, "1. Yes 2. Yes 3. Yes";
+  `views/FacilityOperations.jsx`, `operations/Headline.jsx`,
+  `operations/OpsTabs.jsx`).** ONE choice of properties and ONE period cover
+  every tab, kept in the person's profile (`opsPrefs.useOpsDashboard`) - a
+  figure and the list it opens always cover the same places and days. A tab
+  that works on one facility at a time (`ONE_FACILITY`, a pricing page about
+  one facility, Ops Budget) follows the one property picked, else the facility
+  it was last on; never a second filter store, never a State dropdown (a whole
+  state is a Quick Pick). Another module opens Operations on a facility
+  through `facilityChoice.openFacility` / `saveFacility` - a hand-off taken
+  once. The first line ends in Synced, Refresh and the view icons on every tab
+  (`barEnd`). A page opens on a sentence (`Headline`), never tiles; a section
+  is `ops-sec` (a title over a hairline), never `dash-card` (popovers only); a
+  state is colored words; Export and Columns are quiet words on the title's
+  line; an empty list is one line; a long table keeps its headings in place.
+  Green is rented and ours, gray is vacant, last year or going out. A store
+  another operator runs with no report is never shown as zeros and never
+  counted (autopay, the past-due line). Decided and still to build: Rate
+  Management's 12 pages become about 5 once Miranda has checked the list
+  (`docs/reviews/Rate-Management-Pages.md`; old keys keep landing), and a
+  facility access rule limits EVERYTHING in Operations - figures, reports,
+  emailed files, rates and rent changes - not only tenant details.
 - **Operations > Tenants (Neil, 11/17/2026, `routers/ops_tenants.py`,
   `ops_access.py`, `frontend/src/operations/Tenants.jsx`, plan
   https://claude.ai/artifact/3muEVfH7rFHGcC8MNyE4TP).** Cubby stays the single

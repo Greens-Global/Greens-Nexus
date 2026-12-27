@@ -19,6 +19,7 @@ vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](
 // The shared Modal pulls in the Tasks module's providers; a plain dialog is enough here.
 vi.mock('../tasks/components', () => ({
   Modal: ({ title, children, footer }) => <div role="dialog" aria-label={title}>{children}<div>{footer}</div></div>,
+  DateField: ({ value, onChange, title }) => <input aria-label={title} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 
 const { default: Revenue, filterTenants, defaultEffective, toBody, blankStrategy, overUnderPct, overUnderText } = await import('./Revenue');
@@ -102,8 +103,8 @@ describe('ECRI Management', () => {
     expect(body.strategy.increase_pct).toBe(10);
     expect(body.scope).toEqual({ type: 'unit_type', unitType: '10x10' });
     expect(body.effective_date).toBe('2026-12-01');
-    expect(await within(dialog).findByText('+$120.00')).toBeTruthy();          // annual impact
-    expect(within(dialog).getByText('+$10.00')).toBeTruthy();                  // monthly impact
+    expect(await within(dialog).findByText('1 of 2 tenants change, +$10.00 a month.')).toBeTruthy();
+    expect(within(dialog).getByText('+$120.00 a year')).toBeTruthy();
     expect(within(dialog).getByText(/Moved in less than 12 months/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Save as Draft' }).disabled).toBe(false);
   });

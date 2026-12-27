@@ -225,7 +225,7 @@ function StatsPanel({ data, onShowOverlap }) {
   const overlaps = Object.entries(data.byFacility || {}).flatMap(([id, s]) => (s.closer || []).map((c) => ({ from: id, ...c })));
   return (
     <div className="cm-side">
-      <div className="dash-card cm-stat-card">
+      <div className="ops-sec cm-stat-card">
         <div className="dash-card-title">Trade Area Statistics</div>
         {total === 0 ? (
           <p className="ops-empty cm-none">No customers on the map match these filters.</p>
@@ -248,7 +248,7 @@ function StatsPanel({ data, onShowOverlap }) {
         )}
       </div>
 
-      <div className="dash-card cm-stat-card">
+      <div className="ops-sec cm-stat-card">
         <div className="dash-card-title">Outside 50 Miles</div>
         <p className="cm-big">{n(st.outside50?.count)}</p>
         <p className="cm-hint">{st.outside50?.count ? 'Customers living more than 50 miles from their facility - left out of the default view.' : 'Every customer on the map lives within 50 miles.'}</p>
@@ -260,7 +260,7 @@ function StatsPanel({ data, onShowOverlap }) {
       </div>
 
       {st.competitorsWithin && (
-        <div className="dash-card cm-stat-card">
+        <div className="ops-sec cm-stat-card">
           <div className="dash-card-title">Competitors Within</div>
           <div className="cm-tiles cm-tiles-3">
             {['3', '5', '10'].map((k) => <div key={k}><span>{k} Miles</span><b>{n(st.competitorsWithin[k])}</b></div>)}
@@ -269,7 +269,7 @@ function StatsPanel({ data, onShowOverlap }) {
         </div>
       )}
 
-      <div className="dash-card cm-stat-card">
+      <div className="ops-sec cm-stat-card">
         <div className="dash-card-title">Overlap Between Greens Stores</div>
         {overlaps.length === 0 ? (
           <p className="cm-hint">Every customer here lives closest to the store they rent at.</p>
@@ -297,7 +297,7 @@ function Comparison({ data }) {
   const far = by80[0]; const near = by80[by80.length - 1];
   const ratio = far && near && near.s.radii['80'] ? far.s.radii['80'] / near.s.radii['80'] : 0;
   return (
-    <div className="dash-card cm-compare">
+    <div className="ops-sec cm-compare">
       <div className="dash-card-title">Facility Comparison</div>
       {ratio >= 1.5 && (
         <p className="cm-hint">{far.f.shortName} draws from {ratio.toFixed(1)}x as far as {near.f.shortName} (80% of customers within {miles(far.s.radii['80'])} vs {miles(near.s.radii['80'])}).</p>
@@ -336,7 +336,7 @@ function Comparison({ data }) {
 export default function CustomerMap({ facility, state = '' }) {
   // TPM stores are not in Cubby, so they have no customers here.
   if (facility && isThirdParty(facility)) {
-    return <div className="dash-card"><div className="ops-empty">{facility.shortName || facility.name} is run by another operator, so its customers are not in Cubby. Pick a Greens facility to see its customers.</div></div>;
+    return <div className="ops-sec"><div className="ops-empty">{facility.shortName || facility.name} is run by another operator, so its customers are not in Cubby. Pick a Greens facility to see its customers.</div></div>;
   }
   return <CustomerMapBody facilityId={facility?.id || 'all'} state={state} />;
 }
@@ -400,7 +400,7 @@ function CustomerMapBody({ facilityId, state }) {
   const filtered = kind !== 'all' || since !== 'all' || band !== 'all';
 
   if (!data.facilities.length) {
-    return <div className="dash-card"><div className="ops-empty">No Greens facilities from Cubby to show here.</div></div>;
+    return <div className="ops-sec"><div className="ops-empty">No Greens facilities from Cubby to show here.</div></div>;
   }
 
   return (
@@ -445,7 +445,7 @@ function CustomerMapBody({ facilityId, state }) {
       </p>
 
       <div className="cm-grid">
-        <div className="dash-card cm-map-card">
+        <div className="ops-sec cm-map-card">
           {total.placed === 0 && total.pending > 0 ? (
             <div className="ops-empty cm-placing">
               Placing customers on the map - {n(done)} of {n(total.current)} done. Addresses are looked up about one a second, so the first pass takes an hour or two.

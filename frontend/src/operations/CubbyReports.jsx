@@ -111,7 +111,7 @@ function ReportView({ meta, choices, facilities, today, presets, memorized, fav,
   const pinKey = memorized ? `m:${memorized.id}` : meta.key;
 
   return (
-    <div className="dash-card ops-report-view" style={{ minWidth: 0 }}>
+    <div className="ops-sec ops-report-view" style={{ minWidth: 0 }}>
       <div className="ops-view-head">
         <div style={{ minWidth: 0 }}>
           <button type="button" className="ops-back" onClick={onBack}><ArrowLeft size={13} aria-hidden="true" /> Reports Center</button>

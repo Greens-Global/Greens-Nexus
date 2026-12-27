@@ -76,13 +76,11 @@ beforeEach(() => {
 });
 
 describe('CMA Overview', () => {
-  it('renders the header, cards, the grouped table and the competitor panel', async () => {
+  it('renders the sentence, the grouped table and the competitor panel', async () => {
     apiMock.getOpsRates.mockResolvedValue(VIEW());
     render(<RateManagement facility={FAC} />);
-    expect(await screen.findByText('Greens Storage Fairfield')).toBeTruthy();
-    expect(screen.getByText(/Competitive Market Analysis/)).toBeTruthy();
-    expect(screen.getByText('8 active')).toBeTruthy();
-    expect(screen.getByText('-15.7%')).toBeTruthy();
+    expect(await screen.findByText(/Our web rates are 15\.7% below the market average/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^8 active competitors/ })).toBeTruthy();
     expect(screen.getByText('Subtotal Vehicle Storage')).toBeTruthy();
     expect(screen.getByText('Subtotal Self-Storage')).toBeTruthy();
     for (const h of ['Current Standard Rate', 'Web Rate', 'Avg Days Vacant', 'Comp Promotions', 'Comp Admin Fee', 'Mkt Avg']) {
@@ -91,7 +89,7 @@ describe('CMA Overview', () => {
     const table = screen.getByTestId('rate-table');
     expect(table.textContent).toContain('-$10.17 · -8.2%');
     expect(table.textContent).toContain('Raise halfway to market');
-    expect(screen.getByText('0 changes ready for Cubby')).toBeTruthy();
+    expect(screen.getByText('No changes are ready for Cubby.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /push/i })).toBeNull();          // the switch is off
     expect(screen.getByRole('button', { name: /Export CSV/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Export PDF/ })).toBeNull();
@@ -118,7 +116,7 @@ describe('CMA Overview', () => {
     fireEvent.change(input, { target: { value: '119.50' } });
     fireEvent.blur(input);
     await waitFor(() => expect(apiMock.saveOpsRateDraft).toHaveBeenCalledWith({ facility_id: 'fac_f', unit_type: "12' x 32' Parking", proposed: 119.5 }));
-    expect(await screen.findByText('1 change ready for Cubby')).toBeTruthy();
+    expect(await screen.findByText('1 change is ready for Cubby.')).toBeTruthy();
     expect(screen.getAllByText('+$460').length).toBeGreaterThan(0);
   });
 
@@ -173,7 +171,7 @@ describe('Comp Set & Manual Entry', () => {
     apiMock.getOpsCmaCompset.mockResolvedValue(COMPSET);
     apiMock.saveOpsCmaSurvey.mockResolvedValue(COMPSET);
     render(<RateManagement facility={FAC} section="comps" onSection={() => {}} />);
-    expect(await screen.findByText('Fairfield Competitive Set')).toBeTruthy();
+    expect(await screen.findByText(/competitors around Fairfield$/)).toBeTruthy();
     expect(screen.getAllByText('Closed').length).toBeGreaterThan(0);
     expect(screen.getByText(/Excluded from averages/)).toBeTruthy();
     const form = screen.getByTestId('survey-form');
@@ -314,7 +312,7 @@ describe('Review & Push', () => {
     apiMock.getOpsCmaReview.mockResolvedValue(REVIEW());
     apiMock.applyOpsCmaReview.mockResolvedValue({ results: [{ key: "rate:12' x 32' Parking", unitType: "12' x 32' Parking", status: 'entered' }], review: REVIEW({ rates: [], promos: [] }) });
     render(<RateManagement facility={FAC} section="review" onSection={() => {}} />);
-    expect(await screen.findByText('Review & Mark Entered in Cubby')).toBeTruthy();
+    expect(await screen.findByText(/^Review & Mark Entered in Cubby for/)).toBeTruthy();
     const table = screen.getByTestId('review-table');
     expect(table.textContent).toContain('81% occupied, 8.2% below market avg ($124.67)');
     expect(table.textContent).toContain('First 2 months 50% off');

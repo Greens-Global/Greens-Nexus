@@ -12,6 +12,7 @@
 import { useEffect } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import OpsGrid from './OpsGrid';
+import { Head, Headline } from './Headline';
 import { formatDate } from '../lib/datetime';
 import { mergeAttention } from './facilityPlaces';
 import { AGING, LEAD_STATUS, OFF_MARKET_REASON, agingLabel, attentionItems, collectionSeries, count, historyWindow, money, pastDueTrend, pct, periodStats, tidy } from './model';
@@ -23,34 +24,6 @@ import { AgingChart, CollectionsChart, Legend, MovesChart, PastDueTrendChart, Re
 // "12.4% of a month's rent" - or nothing when there is no whole to take a
 // share of, never "- of a month's rent" (phone review, 11/13/2026).
 const share = (p, words) => (p === '-' ? '' : `${p} ${words}`);
-
-// The page's figures read as words (Neil, 11/17/2026: no stat tiles): one lead
-// sentence, one quiet line under it. A part is plain text or [text, where it
-// goes, onClick] - a figure that opens the list behind it.
-function Said({ part }) {
-  if (!Array.isArray(part)) return part;
-  const [text, to, onClick] = part;
-  return <button type="button" className="ops-said" onClick={onClick} aria-label={`${text}. ${to}`} title={to}>{text}</button>;
-}
-function Headline({ lead, rest = [] }) {
-  const quiet = rest.filter(Boolean);
-  return (
-    <div className="ops-headline">
-      <p className="ops-headline-lead">{lead.filter(Boolean).map((x, i) => <span key={i}><Said part={x} /></span>)}</p>
-      {quiet.length > 0 && (
-        <p className="ops-headline-rest">{quiet.map((x, i) => <span key={i}>{i > 0 && <span aria-hidden="true"> - </span>}<Said part={x} /></span>)}</p>
-      )}
-    </div>
-  );
-}
-
-const Head = ({ title, sub, right }) => (
-  <div className="ops-sec-head">
-    <h3 className="ops-sec-title">{title}</h3>
-    {sub && <span className="ops-sec-sub">{sub}</span>}
-    {right}
-  </div>
-);
 
 // `id` is what a figure scrolls to; the section it lands on is lit for a moment.
 // A section is a title over a hairline, never a box (Neil, 11/17/2026).

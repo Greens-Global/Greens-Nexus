@@ -2019,7 +2019,7 @@ const SHOTS = {
           <K.Col gap={12}>
             <K.Card>
               <K.Title>Past Due by Age</K.Title>
-              <K.Words style={{ display: 'block' }}>Select a bar to list the tenants in it. Older balances are darker.</K.Words>
+              <K.Words style={{ display: 'block' }}>Days past due. Select a bar to list its tenants.</K.Words>
               <K.Row gap={14} style={{ alignItems: 'flex-end', height: 120, marginTop: 14 }}>
                 {bars.map(([label, h, amt], i) => {
                   const bar = (
@@ -2075,21 +2075,22 @@ const SHOTS = {
       return (
         <K.Screen module="Operations" tabs={[<K.Mark key="d" n={1}>{menu('Dashboard', 'Overview')}</K.Mark>, <span key="f">{menu('Facilities')}</span>, <span key="r">{menu('Revenue Management')}</span>, <span key="p">{menu('Reports')}</span>]}>
           <K.Col gap={12}>
-            <K.Row gap={8}>
-              <K.Words style={{ flex: 1 }}>Greens Storage - 9 facilities from Cubby, updates automatically. Synced 2:15 PM</K.Words>
-              <K.Btn icon={RefreshCw}>Refresh</K.Btn>
-            </K.Row>
             <K.Row gap={10} style={{ flexWrap: 'wrap', rowGap: 12 }}>
               <K.Mark n={2}>{box('All Properties (9)')}</K.Mark>
               <K.Mark n={3}>{box('This Month')}</K.Mark>
               <K.Mark n={4} style={{ flex: 1, minWidth: 150 }}><K.SearchBox>Find a unit or tenant</K.SearchBox></K.Mark>
-              <K.Btn>Customize</K.Btn>
+              <K.Words>Synced 2:15 PM</K.Words>
+              <RefreshCw size={14} style={{ color: 'var(--muted)' }} />
             </K.Row>
+            <div>
+              <K.Words tone="ink" size={15} strong style={{ display: 'block' }}>91.4% full, $412K a month in rent, $18.2K past due.</K.Words>
+              <K.Words style={{ display: 'block', marginTop: 4 }}>212 vacant - 64 off market - 41 tenants owe - 68% on autopay - 52 moved in and 38 out this month</K.Words>
+            </div>
             <K.Card>
               <K.Title>Needs Attention</K.Title>
-              <K.Words style={{ display: 'block', marginBottom: 4 }}>Worth a look today. Select one to open it.</K.Words>
-              {attn('Vista', '$4,820 past due - 12% of a month\'s rent', true)}
-              {attn('Escondido', '3 units need an overlock')}
+              <K.Words style={{ display: 'block', marginBottom: 4 }}>Most pressing facility first</K.Words>
+              {attn('Vista', '$4,820 past due - 12% of a month\'s rent - 6 overdue tasks', true)}
+              {attn('Escondido', '3 units need an overlock - 2 overdue tasks')}
               <K.Row gap={10} style={{ padding: '8px 0' }}>
                 <K.Words tone="ink" size={13} strong style={{ display: 'inline-block', width: 84 }}>San Marcos</K.Words>
                 <K.Words tone="ink" size={13}>2 new leads have waited 2+ days</K.Words>

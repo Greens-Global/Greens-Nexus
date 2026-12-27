@@ -16,21 +16,13 @@ import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { formatDate, formatDateTime, formatTime } from '../lib/datetime';
+import { DateField } from '../tasks/components';
+import { Headline } from './Headline';
 import { count, money, pct } from './model';
 import { showsZero } from '../lib/numberText';
 
 const signed = (cents) => { const t = money(Math.abs(cents)); return `${showsZero(t) ? '' : cents > 0 ? '+' : '-'}${t}`; };
 const sizeLabel = (r) => `${r.width} x ${r.depth}${r.parking ? ' Parking' : ''}`;
-
-function Kpi({ label, value, sub }) {
-  return (
-    <div className="kpi-card">
-      <div className="kpi-label">{label}</div>
-      <div className="kpi-value">{value}</div>
-      {sub && <div className="kpi-delta">{sub}</div>}
-    </div>
-  );
-}
 
 // Where we sit against the market median, as words a manager would use.
 function position(r) {
@@ -109,7 +101,7 @@ const CHECK_STATUS = {
 
 function RateMoves({ moves }) {
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head"><div>
         <div className="dash-card-title">Rate Moves</div>
         <div className="dash-card-sub">Competitor rates that changed by 10% or more in the last 30 days, biggest first.</div>
@@ -178,7 +170,7 @@ function Nearby({ facilityId, onSaved }) {
   const d = state.data;
   const list = d?.facilities || [];
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head"><div>
         <div className="dash-card-title">Nearby Storage Facilities</div>
         <div className="dash-card-sub">
@@ -369,7 +361,7 @@ function RecordRate({ competitors, sizes, today, onSaved }) {
         </select>
       </label>
       <label>Monthly Rate ($)<input className="form-input" type="number" min="1" step="1" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} placeholder="189" /></label>
-      <label>Date Seen<input className="form-input" type="date" max={today} value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></label>
+      <label>Date Seen<DateField title="Date Seen" max={today} value={f.on} onChange={(v) => setF({ ...f, on: v || '' })} /></label>
       <label>Promotion<input className="form-input" value={f.promo} maxLength={200} onChange={(e) => setF({ ...f, promo: e.target.value })} placeholder="First month free (optional)" /></label>
       <button type="submit" className="primary-btn" disabled={busy}>Record Rate</button>
       {error && <p className="ops-form-error" role="alert">{error}</p>}
@@ -392,7 +384,7 @@ function Analysis({ facilityId, ready }) {
   };
   const d = state.data;
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head">
         <div>
           <div className="dash-card-title">Written Analysis</div>
@@ -442,7 +434,7 @@ export default function Market({ facility }) {
 
   if (!facility) {
     return (
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-title">Pick a Facility</div>
         <div className="dash-card-sub">Pick a facility above to compare its rates. Rates are compared against the competitors around one facility at a time.</div>
       </div>
@@ -467,13 +459,10 @@ export default function Market({ facility }) {
 
   return (
     <>
-      <div className="kpi-grid">
-        <Kpi label="Competitors Tracked" value={count(m.competitors.length)} sub={`Around ${m.facility}`} />
-        <Kpi label="Sizes Compared" value={`${count(compared.length)} of ${count(m.rows.length)}`} sub={`Needs ${m.minCompetitors} competitor rates per size`} />
-        <Kpi label="Priced Above Market" value={count(above)} sub="More than 3% over the median" />
-        <Kpi label="Priced Below Market" value={count(below)} sub="More than 3% under the median" />
-        <Kpi label="If Suggestions Are Adopted" value={signed(impact)} sub="Per month, on vacant units at the new rate" />
-      </div>
+      <Headline
+        lead={[`${count(compared.length)} of ${count(m.rows.length)} sizes compared with ${count(m.competitors.length)} competitors around ${m.facility}.`]}
+        rest={[`${count(above)} priced more than 3% over the median`, `${count(below)} more than 3% under`,
+          `${signed(impact)} a month if the suggestions are adopted, on vacant units`, `needs ${m.minCompetitors} competitor rates per size`]} />
 
       <p className="ops-note">
         Rates come from the StorTrack feed through Cubby, from each competitor&apos;s own public pricing page, read {every} by an
@@ -488,7 +477,7 @@ export default function Market({ facility }) {
 
       <Analysis key={facilityId} facilityId={facilityId} ready={m.rows.some((r) => r.competitors > 0)} />
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">Our Rates Against the Market</div>
@@ -533,7 +522,7 @@ export default function Market({ facility }) {
       <Nearby key={facilityId} facilityId={facilityId} onSaved={setData} />
 
       <div className="ops-grid-2">
-        <div className="dash-card">
+        <div className="ops-sec">
           <div className="dash-card-head"><div>
             <div className="dash-card-title">Competitors</div>
             <div className="dash-card-sub">Facilities a customer would price against {m.facility}</div>
@@ -546,7 +535,7 @@ export default function Market({ facility }) {
           <AddCompetitor facilityId={facilityId} onSaved={setData} />
         </div>
 
-        <div className="dash-card">
+        <div className="ops-sec">
           <div className="dash-card-head"><div>
             <div className="dash-card-title">Record a Rate</div>
             <div className="dash-card-sub">What a competitor charges for one of our sizes, and the day you saw it. Every entry is kept as history.</div>

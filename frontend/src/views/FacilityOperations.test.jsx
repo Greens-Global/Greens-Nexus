@@ -157,16 +157,16 @@ beforeEach(() => {
   getOpsPricingReviewStatus.mockReset().mockResolvedValue({ reviewScreen: false });
   opsRevenueTenants.mockReset().mockResolvedValue({ facilityId: 'fac_a', facility: 'Temecula', asOf: '2026-10-13', unitTypes: [], defaults: {}, tenants: [] });
   localStorage.removeItem('nexus.ops.facility');   // the remembered facility
-  localStorage.removeItem('nexus.ops.state');      // and state
+  localStorage.removeItem('nexus.ops.facility.open');
 });
 
 describe('Operations module', () => {
   it('draws every tab from one read', async () => {
     const { rerender } = render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
     expect(await screen.findByText('Facility Scorecard')).toBeTruthy();
-    expect(screen.getByText('82.1%')).toBeTruthy();                       // 115 rented of 140 rentable storage units
+    expect(screen.getByRole('button', { name: /^82\.1% full\./ })).toBeTruthy();   // 115 rented of 140 rentable storage units
     rerender(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
-    expect(screen.getByText('Tenants Past Due', { selector: '.dash-card-title' })).toBeTruthy();
+    expect(screen.getByText('Tenants Past Due', { selector: '.ops-sec-title' })).toBeTruthy();
     rerender(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
     expect(screen.getByText('Off-Market Units')).toBeTruthy();
     rerender(<FacilityOperations activeSub="worklist" onSubChange={() => {}} />);
@@ -193,7 +193,7 @@ describe('Operations module', () => {
     await screen.findByText('Facility Scorecard');
     await waitFor(() => expect(getOpsStoreHours).toHaveBeenCalled());
     expect(screen.queryByRole('columnheader', { name: /^Hours,/ })).toBeNull();
-    expect(screen.getByText('82.1%')).toBeTruthy();          // the rest of the screen is untouched
+    expect(screen.getByRole('button', { name: /^82\.1% full\./ })).toBeTruthy();          // the rest of the screen is untouched
   });
 
   // Oct 21 (Visesh): the bar is five dropdowns like Accounting's - every screen
@@ -211,7 +211,7 @@ describe('Operations module', () => {
     expect(screen.queryByLabelText('View')).toBeNull();
     // A menu's own key opens its first item.
     rerender(<FacilityOperations activeSub="facilities" onSubChange={onSubChange} />);
-    expect(screen.getByText('Tenants Past Due', { selector: '.dash-card-title' })).toBeTruthy();
+    expect(screen.getByText('Tenants Past Due', { selector: '.ops-sec-title' })).toBeTruthy();
   });
 
   // Pricing Review (Neil, 11/29/2026): built, not activated. It is in the bar
@@ -263,7 +263,7 @@ describe('Operations module', () => {
     expect(screen.queryByLabelText('Facility')).toBeNull();               // not the one-facility dropdown here
     fireEvent.click(screen.getByRole('button', { name: /All Properties/ }));
     fireEvent.click(screen.getByLabelText(/Temecula/));                   // all but Temecula
-    expect(await screen.findByText('90.0%')).toBeTruthy();                // Murrieta alone: 45 of 50
+    expect(await screen.findByRole('button', { name: /^90\.0% full\./ })).toBeTruthy();   // Murrieta alone: 45 of 50
     expect(screen.queryByText('Facility Scorecard')).toBeNull();
     await waitFor(() => expect(saveTaskTablePrefs).toHaveBeenCalledWith('ops-dash', expect.objectContaining({
       data: expect.objectContaining({ ids: ['fac_b'] }) })));
@@ -284,37 +284,54 @@ describe('Operations module', () => {
     render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
     await screen.findByText('Facility Scorecard');
     const order = () => [...document.querySelectorAll('[data-card]')].map((n) => n.dataset.card);
-    expect(order()).toEqual(['kpis', 'units-by-facility', 'attention', 'rented-trend', 'moves-trend', 'scorecard']);
+    const DEFAULT = ['kpis', 'attention', 'scorecard', 'rented-trend', 'moves-trend', 'past-due-trend', 'collected'];   // no TPM store here, so no TPM card
+    expect(order()).toEqual(DEFAULT);
     fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
     const panel = screen.getByRole('dialog', { name: 'Customize the Dashboard' });
     fireEvent.click(within(panel).getByRole('button', { name: 'Remove Needs Attention' }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Move Facility Scorecard up' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'Move Facility Scorecard down' }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Add Past Due by Age' }));
-    expect(order()).toEqual(['kpis', 'units-by-facility', 'rented-trend', 'scorecard', 'moves-trend', 'aging']);
+    expect(order()).toEqual(['kpis', 'rented-trend', 'scorecard', 'moves-trend', 'past-due-trend', 'collected', 'aging']);
     expect(document.querySelector('[data-card="attention"]')).toBeNull();
     expect(within(document.querySelector('[data-card="aging"]')).getByText('Past Due by Age')).toBeTruthy();
     await waitFor(() => expect(saveTaskTablePrefs).toHaveBeenCalledWith('ops-dash', expect.objectContaining({
-      data: expect.objectContaining({ cards: ['kpis', 'tpm', 'units-by-facility', 'rented-trend', 'scorecard', 'moves-trend', 'aging'] }) })));
+      data: expect.objectContaining({ cards: ['kpis', 'rented-trend', 'scorecard', 'moves-trend', 'past-due-trend', 'collected', 'tpm', 'aging'] }) })));
     fireEvent.click(within(panel).getByRole('button', { name: /Reset to Default/ }));
-    expect(order()).toEqual(['kpis', 'units-by-facility', 'attention', 'rented-trend', 'moves-trend', 'scorecard']);
+    expect(order()).toEqual(DEFAULT);
   });
 
-  it('is one dropdown, not a row of chips, and remembers the facility picked', async () => {
-    localStorage.setItem('nexus.ops.facility', 'fac_b');
-    render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    const btn = await screen.findByLabelText('Facility');
-    expect(btn).toHaveAttribute('aria-haspopup', 'listbox');
+  // Neil, 12/27/2026: one choice of properties and period for every tab. A
+  // figure and the list it opens always cover the same places and days.
+  it('covers the same properties and period on every tab', async () => {
+    __setTablePrefsCache({ 'ops-dash': { data: { ids: ['fac_b'], period: 'last-month' } } });
+    const { rerender } = render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
+    expect(await screen.findByRole('button', { name: /^90\.0% full\./ })).toBeTruthy();   // Murrieta alone
+    for (const tab of ['collections', 'units', 'worklist', 'reports']) {
+      rerender(<FacilityOperations activeSub={tab} onSubChange={() => {}} />);
+      expect(screen.getByRole('button', { name: 'Murrieta' })).toBeTruthy();   // the picker reads the one property
+      expect(screen.getByLabelText('Period').value).toBe('last-month');
+      expect(screen.queryByLabelText('State')).toBeNull();
+    }
+    // A one-at-a-time tab follows the one property picked.
+    rerender(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
     expect(facilityValue()).toBe('fac_b');
-    expect(facilityOptions()).toEqual(['All Facilities', 'Temecula', 'Murrieta']);
-    expect(screen.queryByRole('listbox')).toBeNull();                     // Escape closed it
-    expect(screen.queryByRole('button', { name: 'All Facilities' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Temecula' })).toBeNull();
   });
 
-  it('drives every tab from the one dropdown, and no tab shows a second facility picker', async () => {
+  it('opens on the facility another module handed over, once', async () => {
+    const { openFacility } = await import('../operations/facilityChoice');
+    openFacility('fac_b', 'units');
+    render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
+    expect(await screen.findByRole('button', { name: 'Murrieta' })).toBeTruthy();
+    // Handed over while Operations is already open (a bell): it moves too.
+    openFacility('fac_a', 'units');
+    expect(await screen.findByRole('button', { name: 'Temecula' })).toBeTruthy();
+    expect(localStorage.getItem('nexus.ops.facility.open')).toBeNull();   // read once: a later visit keeps the person's own pick
+  });
+
+  it('keeps the facility across the one-at-a-time tabs, and no tab shows a second facility picker', async () => {
     isManager = true;   // ECRI Management is for managers
     try {
-      const { rerender } = render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
+      const { rerender } = render(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
       await screen.findByLabelText('Facility');
       await pickFacility('fac_b');
       const one = async () => {
@@ -324,20 +341,16 @@ describe('Operations module', () => {
         expect([...document.querySelectorAll('select')].filter((s) => [...s.options].some((o) => o.textContent === 'Temecula'))).toHaveLength(0);
         expect(screen.queryByRole('button', { name: 'Temecula' })).toBeNull();
       };
-      for (const tab of ['collections', 'units', 'worklist', 'reports']) {
-        rerender(<FacilityOperations activeSub={tab} onSubChange={() => {}} />);
-        await one();
-      }
-      rerender(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
       await one();
       await waitFor(() => expect(getOpsRates).toHaveBeenLastCalledWith('fac_b'));
       rerender(<FacilityOperations activeSub="revenue" onSubChange={() => {}} />);
       await one();
       await waitFor(() => expect(opsRevenueTenants).toHaveBeenLastCalledWith('fac_b'));
-      // The Dashboard keeps its own filter bar (B1); back on Units it is still Murrieta.
-      rerender(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
-      expect(screen.queryByLabelText('Facility')).toBeNull();
+      // Every property is still picked for the rest; back on Rate Management it is still Murrieta.
       rerender(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
+      expect(screen.queryByLabelText('Facility')).toBeNull();
+      expect(screen.getByRole('button', { name: 'All Properties (2)' })).toBeTruthy();
+      rerender(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
       expect(facilityValue()).toBe('fac_b');
     } finally {
       isManager = false;
@@ -360,16 +373,15 @@ describe('Operations module', () => {
     }
   });
 
-  it('works the facility list from the keyboard, with All Facilities bold on the left edge', async () => {
-    render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
+  it('works the facility list from the keyboard', async () => {
+    render(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
     await screen.findByLabelText('Facility');
     fireEvent.keyDown(facilityBtn(), { key: 'ArrowDown' });
     const list = screen.getByRole('listbox', { name: 'Facilities' });
-    const [all, temecula, murrieta] = within(list).getAllByRole('option');
-    expect(all).toHaveClass('ops-fp-all');                   // bold, on the heading's edge
+    const [temecula, murrieta] = within(list).getAllByRole('option');
     expect(temecula).toHaveClass('ops-fp-in');               // every facility one indent in
     expect(murrieta).toHaveClass('ops-fp-in');
-    expect(list).toHaveAttribute('aria-activedescendant', all.id);
+    expect(list).toHaveAttribute('aria-activedescendant', temecula.id);
     fireEvent.keyDown(list, { key: 'End' });
     expect(list).toHaveAttribute('aria-activedescendant', murrieta.id);
     fireEvent.keyDown(list, { key: 'ArrowUp' });
@@ -381,43 +393,23 @@ describe('Operations module', () => {
     expect(facilityValue()).toBe('fac_b');
   });
 
-  // Neil (Oct 21): CA vs TX. The State filter narrows the list and what All Facilities means.
-  it('filters by state, remembers it, and hides the filter when there is one state', async () => {
-    const two = { ...PAYLOAD, facilities: [{ ...PAYLOAD.facilities[0], state: 'CA' }, { ...PAYLOAD.facilities[1], state: 'TX' }] };
-    getFacilityOps.mockResolvedValue(two);
-    const { unmount } = render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    const pick = await screen.findByLabelText('State');
-    expect([...pick.options].map((o) => o.textContent)).toEqual(['All States', 'CA', 'TX']);
-    fireEvent.change(pick, { target: { value: 'TX' } });
-    expect(localStorage.getItem('nexus.ops.state')).toBe('TX');
-    // All Facilities is now every facility in Texas - here, Murrieta alone.
-    expect(facilityValue()).toBe('all');
-    expect(screen.getByLabelText('Facility')).toHaveTextContent('All TX Facilities');
-    expect(facilityOptions()).toEqual(['All TX Facilities', 'Murrieta']);
-    unmount();
-    // Remembered on this device.
+  // Neil (Oct 21): CA vs TX - a whole state is one pick in the property picker, on every tab.
+  it('picks a whole state in one click', async () => {
+    getFacilityOps.mockResolvedValue({ ...PAYLOAD, facilities: [{ ...PAYLOAD.facilities[0], state: 'CA' }, { ...PAYLOAD.facilities[1], state: 'TX' }] });
     render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText('State').value).toBe('TX'));
-    expect(facilityOptions()).toEqual(['All TX Facilities', 'Murrieta']);
+    fireEvent.click(await screen.findByRole('button', { name: 'All Properties (2)' }));
+    fireEvent.change(screen.getByLabelText('Quick Pick'), { target: { value: 'State: TX' } });
+    expect(await screen.findByRole('button', { name: 'Murrieta' })).toBeTruthy();
   });
 
-  it('shows no State filter when every facility is in one state', async () => {
-    getFacilityOps.mockResolvedValue({ ...PAYLOAD, facilities: PAYLOAD.facilities.map((f) => ({ ...f, state: 'CA' })) });
-    localStorage.setItem('nexus.ops.state', 'TX');           // a remembered state that is not here reads as All
-    render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    await screen.findByLabelText('Facility');
-    expect(screen.queryByLabelText('State')).toBeNull();
-    expect(facilityOptions()).toEqual(['All Facilities', 'Temecula', 'Murrieta']);
-  });
-
-  it('opens a one-facility tab on the first facility when All Facilities is picked, and keeps All for the rest', async () => {
+  it('opens a one-facility tab on the first facility when every property is picked, and keeps them all for the rest', async () => {
     const { rerender } = render(<FacilityOperations activeSub="market" onSubChange={() => {}} />);
     await screen.findByLabelText('Facility');
     expect(facilityValue()).toBe('fac_a');
     expect(facilityOptions()).toEqual(['Temecula', 'Murrieta']);   // no All on this tab
     await waitFor(() => expect(getOpsRates).toHaveBeenCalledWith('fac_a'));
     rerender(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    expect(facilityValue()).toBe('all');
+    expect(screen.getByRole('button', { name: 'All Properties (2)' })).toBeTruthy();
   });
 
   it('opens the Site Map on the first facility that has a site model', async () => {
@@ -449,16 +441,16 @@ describe('Operations module', () => {
   it('opens the list behind a KPI, on another tab when that is where it lives', async () => {
     const onSubChange = vi.fn();
     render(<FacilityOperations activeSub="overview" onSubChange={onSubChange} />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Past Due, .*Show tenants past due$/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /past due\. Show tenants past due$/ }));
     expect(onSubChange).toHaveBeenCalledWith('collections');
   });
 
   it('narrows the past-due table from a KPI, and clears it again', async () => {
     render(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
     const table = () => document.getElementById('ops-past-due');
-    await screen.findByText('Tenants Past Due', { selector: '.dash-card-title' });
+    await screen.findByText('Tenants Past Due', { selector: '.ops-sec-title' });
     expect(table().querySelectorAll('tbody tr')).toHaveLength(2);          // one per facility
-    fireEvent.click(screen.getByRole('button', { name: /^On Autopay|Older Than 30 Days, / }));
+    fireEvent.click(screen.getByRole('button', { name: /is older than 30 days\./ }));
     expect(screen.getByText(/Older Than 30 Days - 2 of 2/)).toBeTruthy();
     fireEvent.click(screen.getByText(/Older Than 30 Days - 2 of 2/));
     expect(screen.queryByText(/Older Than 30 Days - /)).toBeNull();
@@ -472,39 +464,30 @@ describe('Operations module', () => {
 
   it('re-counts activity when the period changes, and leaves balances alone', async () => {
     render(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
-    await screen.findByText('Tenants Past Due', { selector: '.dash-card-title' });
-    const kpi = (name) => screen.getByRole('button', { name: new RegExp(`^${name}, `) }).querySelector('.kpi-value').textContent;
-    expect(kpi('Collected')).toBe('$6,000');             // this month: $3,000 at each of two facilities
-    expect(kpi('Failed Payments')).toBe('2');
+    await screen.findByText('Tenants Past Due', { selector: '.ops-sec-title' });
+    const said = () => document.querySelector('.ops-say').textContent;
+    expect(said()).toContain('$6,000 collected this month');   // $3,000 at each of two facilities
+    expect(said()).toContain('2 failed payments');
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last-month' } });
-    expect(kpi('Collected')).toBe('$10K');
-    expect(kpi('Failed Payments')).toBe('4');
-    expect(kpi('Past Due')).toBe('$1,800');              // a balance is as of today whatever the period
+    expect(said()).toContain('$10K collected last month');
+    expect(said()).toContain('4 failed payments');
+    expect(said()).toContain('$1,800 past due');               // a balance is as of today whatever the period
   });
 
-  // Oct 23 (Charmi, item 17): a reload lands on the same screen with the same period.
-  it('keeps the period across a reload, and opens fresh when you come back inside Nexus', async () => {
-    const { resetRefreshForTests } = await import('../lib/refreshState');
-    sessionStorage.clear(); resetRefreshForTests();
-    sessionStorage.setItem('nexus.refresh.ops.period', JSON.stringify('last-month'));
+  // Oct 23 (Charmi, item 17): a reload lands on the same screen with the same
+  // period. It is kept in the person's profile, with the properties.
+  it('keeps the period for the person, and ignores one that is no longer offered', async () => {
     const { unmount } = render(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
-    await screen.findByText('Tenants Past Due', { selector: '.dash-card-title' });
-    expect(screen.getByLabelText('Period').value).toBe('last-month');
+    await screen.findByText('Tenants Past Due', { selector: '.ops-sec-title' });
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'last-90' } });
-    expect(JSON.parse(sessionStorage.getItem('nexus.refresh.ops.period'))).toBe('last-90');
+    await waitFor(() => expect(saveTaskTablePrefs).toHaveBeenCalledWith('ops-dash', expect.objectContaining({ data: expect.objectContaining({ period: 'last-90' }) })));
     unmount();
+    const again = render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
+    expect((await screen.findByLabelText('Period')).value).toBe('last-90');
+    again.unmount();
+    __setTablePrefsCache({ 'ops-dash': { data: { period: 'last-decade' } } });
     render(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
-    await screen.findByText('Tenants Past Due', { selector: '.dash-card-title' });
-    expect(screen.getByLabelText('Period').value).toBe('this-month');
-  });
-
-  it('ignores a kept period that is no longer offered', async () => {
-    const { resetRefreshForTests } = await import('../lib/refreshState');
-    sessionStorage.clear(); resetRefreshForTests();
-    sessionStorage.setItem('nexus.refresh.ops.period', JSON.stringify('last-decade'));
-    render(<FacilityOperations activeSub="collections" onSubChange={() => {}} />);
-    await screen.findByText('Tenants Past Due', { selector: '.dash-card-title' });
-    expect(screen.getByLabelText('Period').value).toBe('this-month');
+    expect((await screen.findByLabelText('Period')).value).toBe('this-month');
   });
 
   it('pages a long list instead of growing the page, and finds a row by typing', async () => {
@@ -590,7 +573,7 @@ describe('Operations module', () => {
     await openCompSet();
 
     // The move: $129 to $145, up 12.4%, seen 10/13.
-    const moves = (await screen.findByText('Rate Moves')).closest('.dash-card');
+    const moves = (await screen.findByText('Rate Moves')).closest('.ops-sec');
     expect(moves.textContent).toContain('10% or more in the last 30 days');
     expect([...moves.querySelectorAll('tbody td')].map((td) => td.textContent))
       .toEqual(['Example Storage', '10 x 10', '$129', '$145', '+12.4%', '10/13/2026', 'Website']);
@@ -668,7 +651,7 @@ describe('Cubby sync indicator', () => {
       render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
       expect(await screen.findByText('Cubby Sync Delayed')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-      expect(await screen.findByText('Syncing…')).toBeTruthy();
+      expect(await screen.findByText(/Syncing from Cubby/)).toBeTruthy();
       await vi.advanceTimersByTimeAsync(3500);
       await waitFor(() => expect(getFacilityOps).toHaveBeenLastCalledWith(true));
       expect(startCubbySync).toHaveBeenCalledTimes(1);

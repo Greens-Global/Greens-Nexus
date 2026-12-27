@@ -4,7 +4,7 @@ Asked for by Neil: a full pass on Operations - the look, how it works, and a ful
 
 **What was read:** about 42,000 lines (screens, server, tests), every screen on a computer and the main ones on a phone, and production (read only).
 "Seen in production" means the case was measured in the live data on 12/27/2026. "Proven" means it was reproduced in a scratch copy with made-up data. "Read" means it follows from the code but was not run.
-Nothing here is fixed yet except where it says **on the branch**.
+Neil's answers, 12/27/2026: the look is a go; combine the Rate Management pages once Miranda has checked the list (`Rate-Management-Pages.md`); a facility access rule limits everything in Operations. **Fixed with the look** marks what the first pull request fixes.
 
 ## How Operations is used today (production)
 
@@ -40,12 +40,12 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 
 | # | What goes wrong | Checked | Where |
 |---|---|---|---|
-| B1 | **A figure clicked on the Overview can open a different facility and a different period,** because the Overview keeps its own choice. **On the branch.** | Proven | `FacilityOperations.jsx:389` |
-| B2 | **Past-Due Balance Over Time is blank for everyone looking at all properties:** it waits for the CubeSmart stores, which have no history. 75 saved days are hidden. **On the branch.** | Seen in production's setup | `model.js pastDueTrend` |
+| B1 | **A figure clicked on the Overview can open a different facility and a different period,** because the Overview keeps its own choice. **Fixed with the look.** | Proven | `FacilityOperations.jsx:389` |
+| B2 | **Past-Due Balance Over Time is blank for everyone looking at all properties:** it waits for the CubeSmart stores, which have no history. 75 saved days are hidden. **Fixed with the look.** | Seen in production's setup | `model.js pastDueTrend` |
 | B3 | **A former tenant's debt shows on the current tenant.** Today: 2 rented units, $1,122.02. Another $910.01 on 3 empty units is missing from the Rent Roll. | Seen in production | `ops_reports.py:508`, `cubby.py:671` |
 | B4 | **Cubby tasks with the same title, day and unit collapse into one,** and the others never reach Nexus Tasks. Today 1 at Valley Center (Cubby 21 open, Nexus 20); every stored task has the wrong id. | Seen in production | `cubby_sync.py:506` |
 | B5 | **Tenants Under Street Rate stops at 40 a facility and does not say so.** Escondido has 446, Valley Center 86, Temecula 56. The export is cut too. | Seen in production | `cubby.py:417` |
-| B6 | **Occupancy is worked out three ways.** Valley Center reads 61.2% in Reports (mailboxes counted), 83.4% in Portfolio and 87.0% on the Overview (measured on the dev data). The Unit Types tables are fixed **on the branch**; Reports and Portfolio are not. | Seen in dev data | `ops_reports.py:150`, `ops_portfolio.py:77` |
+| B6 | **Occupancy is worked out three ways.** Valley Center reads 61.2% in Reports (mailboxes counted), 83.4% in Portfolio and 87.0% on the Overview (measured on the dev data). The Unit Types tables are **fixed with the look**; Reports and Portfolio are not. | Seen in dev data | `ops_reports.py:150`, `ops_portfolio.py:77` |
 | B7 | **Payment Detail's total adds declined, failed and refunded payments.** Production holds $161,846 of payments that were declined, failed or refunded. | Proven | `ops_reports.py:711` |
 | B8 | Receipts by Tax Category counts a payment once per tax line. | Proven | `ops_reports.py:998` |
 | B9 | General Ledger totals stop at 20,000 lines - a two-month run of all sites is already cut. | Read | `ops_reports.py:917` |
@@ -53,7 +53,7 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 | B11 | "Coverage" is blank for every tenant with their own policy. | Proven | `ops_reports.py:1793` |
 | B12 | A unit rented for a future date shows as Off Market with no name (1 at Temecula today). | Seen in production | `cubby.py:209` |
 | B13 | Ops Budget compares part of a month with a whole month's plan. | Read | `OpsBudget.jsx:421` |
-| B14 | Autopay counts the CubeSmart stores' tenants once a report is uploaded. **On the branch.** | Proven | `OpsTabs.jsx` |
+| B14 | Autopay counts the CubeSmart stores' tenants once a report is uploaded. **Fixed with the look.** | Proven | `OpsTabs.jsx` |
 
 ## C. Market rates
 
@@ -63,7 +63,7 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 | C2 | When a competitor lists one size at two prices, the newest row wins and a false price move can be reported. | Proven | `ops_stortrack.py:253` |
 | C3 | Typing one promotion on the CMA page wipes that competitor's admin fee and insurance, and makes an old rate look like today's. | Proven | `CmaMatrix.jsx:92` |
 | C4 | Trends reports a market move when a competitor is only newly added. | Proven | `ops_insights.py:409` |
-| C5 | A slow answer for the last facility replaces the one picked. | Proven | `RateManagement.jsx:35`, `PricingInsights.jsx:474` |
+| C5 | A slow answer for the last facility replaces the one picked. **Fixed with the look** (Portfolio and Ops Budget too). | Proven | `RateManagement.jsx:35`, `PricingInsights.jsx:474` |
 | C6 | Review & Push says "Nothing proposed" when Cubby cannot be read. | Proven | `routers/ops_cma.py:716` |
 | C7 | Refresh Websites reports success when nothing was read. | Proven | `CmaOverview.jsx:231` |
 | C8 | A Viewer can remove a competitor or record a rate. | Proven | `routers/facility_ops.py:220` |
@@ -77,7 +77,7 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 |---|---|---|---|
 | D1 | **An empty but "successful" answer from Cubby wipes a facility to 0 units and saves that day's history as zeros.** Has not happened: no zero day in 75. | Proven | `cubby_sync.py:281, 566` |
 | D2 | **Scheduled reports keep going to people who left.** | Proven | `ops_report_schedules.py`, `ops_report_builder.py` |
-| D3 | **Facility access rules narrow only tenant details.** Settings reads as if they narrow the whole module. Neil's call - see the questions. | Proven | Reports, Summary, Rates, Rent Changes |
+| D3 | **Facility access rules narrow only tenant details.** Settings reads as if they narrow the whole module. Neil, 12/27/2026: they should limit everything. | Proven | Reports, Summary, Rates, Rent Changes |
 | D4 | The maintenance layer on the Site Map ignores a person's property limits. | Proven | `facility_maintenance_map.py:60` |
 | D5 | Opening a saved builder report and pressing Update can change it to every facility. | Read | `ReportBuilder.jsx:200` |
 | D6 | With a CubeSmart store in the list, or a State picked, a report fails or widens to every facility. | Read | `ReportRunDialog.jsx:18` |
@@ -89,24 +89,21 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 
 ## E. The look and how it works
 
-**On the branch (the pictures):** one filter line, one choice of properties and period for every tab, sentences in place of tiles, sections with a hairline in place of boxes, Needs Attention first and by facility, full-width lists, quiet table buttons, plain words in place of pills, green in place of blue and orange, a shorter phone.
+**Done with the look:** one filter line, one choice of properties and period for every tab, sentences in place of tiles, sections with a hairline in place of boxes, Needs Attention first and by facility, full-width lists, quiet table buttons, plain words in place of pills, green in place of blue and orange, a shorter phone.
 
-**Still to do in the same style:**
+**Still to do:**
 
 1. **Rate Management has 12 pages; about 5 would do.** CMA (with Competitive Pricing), Rates (CMA Overview with Standard Rates), History (with Trends), Review & Push, Insights (with Revenue at Risk and Discounts). Comp Set opens from CMA; ECRI moves under ECRI Management. Old links keep working.
-2. **All seven Pricing Insights pages open with the same list,** so the page you picked starts below the fold or only says "Pick a facility above".
-3. **Portfolio is half empty:** revenue, allowances and net revenue are dashes for every site, tables are cut, and it says no Ops budget exists.
-4. **ECRI tenants on a phone is 34,660 pixels tall** - about 41 screens. On a computer each row is seven lines because the unit type is printed twice.
-5. **The CMA Overview table has 19 columns,** with the proposal at the far right, off screen.
-6. **Approve & Push is one click** on live prices, with everything ticked. It should be press and hold.
-7. **Find a Unit or Tenant is a dead end:** it stops at 12 with no word and only opens Cubby.
-8. Exceptions has read "Coming Soon" under Monthly Required since October.
-9. Drill-downs open as a centered box, not a sheet from the right; some date boxes are the browser's own.
+2. **Portfolio is half empty:** revenue, allowances and net revenue are dashes for every site, and it says no Ops budget exists.
+3. **The CMA Overview table has 19 columns,** with the proposal at the far right. The unit type now stays in sight.
+4. **Approve & Push is one click** on live prices, with everything ticked. It should be press and hold.
+5. **Find a Unit or Tenant is a dead end:** it stops at 12 with no word and only opens Cubby.
+6. Exceptions has read "Coming Soon" under Monthly Required since October.
 
 ## Suggested order
 
-1. **The look** - the branch, finished across every tab, with its tests.
-2. **Money first** - A1 to A14, before the first rent-change batch.
+1. **The look** - every tab. The first pull request.
+2. **Money first** - A1 to A14 and the facility access rule (D3), before the first rent-change batch.
 3. **Right numbers** - B and D1, D2.
 4. **Rate Management down to 5 pages** - with C.
 5. **Reports, Portfolio and Ops Budget** - the rest of B and D.

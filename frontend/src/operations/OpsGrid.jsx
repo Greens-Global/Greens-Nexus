@@ -94,7 +94,7 @@ export default function OpsGrid({
   }).catch((err) => console.error('Operations list export failed', err));
 
   return (
-    <div className={`ops-grid ${className}`}>
+    <div className={`ops-grid ${limit > 0 ? 'is-paged ' : ''}${className}`}>
       <div className={`ops-table-tools${head ? ' has-head' : ''}`}>
         {head}
         {search && rows.length > (limit || 8) ? (

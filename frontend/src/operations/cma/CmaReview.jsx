@@ -17,7 +17,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, Eye, Plus, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, LoadingState } from '../../components/AsyncState';
-import { Modal, AvatarName, usePeople } from '../../tasks/components';
+import { DateField, Modal, AvatarName, usePeople } from '../../tasks/components';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { dash, exportRows, requestId, signedUsd, usd } from './cmaModel';
 import { dialog } from '../../ui/dialog';
@@ -94,10 +94,10 @@ function PromoModal({ data, onClose, onSaved }) {
               <label>{f.calculation === 'percent' ? 'Percent Off' : 'Amount Off ($)'}<input className="form-input" inputMode="decimal" value={f.amount} onChange={set('amount')} /></label>
             )}
             <label>Number of Periods<input className="form-input" type="number" min="1" max="24" value={f.periods} onChange={set('periods')} /></label>
-            <label>Start Date<input className="form-input" type="date" value={f.start} onChange={set('start')} /></label>
+            <label>Start Date<DateField title="Start Date" value={f.start} onChange={(v) => set('start')({ target: { value: v || '' } })} /></label>
           </>
         )}
-        <label>End Date<input className="form-input" type="date" value={f.end} onChange={set('end')} /></label>
+        <label>End Date<DateField title="End Date" value={f.end} onChange={(v) => set('end')({ target: { value: v || '' } })} /></label>
         <label className="nx-fill" style={{ gridColumn: '1 / -1' }}>Why<textarea className="form-input" rows={3} value={f.reason} maxLength={300} onChange={set('reason')} placeholder="66% occupied with 47 vacant; rate already below market" /></label>
       </div>
       <fieldset style={{ border: '1px solid var(--line)', borderRadius: 10, marginTop: 12, padding: '8px 12px' }}>
@@ -239,13 +239,12 @@ export default function CmaReview({ facility, onSection, onChanged }) {
 
   return (
     <>
-      <div className="dash-card" data-testid="cma-review">
-        <div className="cma-crumb"><button type="button" onClick={() => onSection('overview')}>CMA · {d.facility}</button> / Review &amp; Push</div>
+      <div className="ops-sec" data-testid="cma-review">
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
           <div>
-            <h2 className="cma-title">{d.pushOn ? 'Review & Push to Cubby' : 'Review & Mark Entered in Cubby'}</h2>
+            <h2 className="ops-say-lead">{items.length ? `${items.length} ${items.length === 1 ? 'change' : 'changes'} to review.` : 'Nothing to review.'}</h2>
             <div className="cma-sub">
-              {d.name} · {items.length} {items.length === 1 ? 'change' : 'changes'} proposed{proposers.length ? ` by ${proposers.join(', ')}` : ''} · nothing changes in Cubby until approved
+              {d.pushOn ? 'Review & Push to Cubby' : 'Review & Mark Entered in Cubby'} for {d.name}{proposers.length ? ` - proposed by ${proposers.join(', ')}` : ''} - nothing changes in Cubby until approved
             </div>
           </div>
           {items.length > 0 && <span style={{ fontWeight: 600, color: 'var(--warn-fg)' }}>Awaiting Approval</span>}
@@ -360,7 +359,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                   <label style={{ flexDirection: 'row', gap: 6, fontWeight: 400 }}><input type="radio" name="send" checked={send === 'immediate'} onChange={() => setSend('immediate')} /> Immediately after approval</label>
                 </fieldset>
               )}
-              <label>Effective Date<input className="form-input" type="date" value={effective} onChange={(e) => setEffective(e.target.value)} aria-label="Effective date" /></label>
+              <label>Effective Date<DateField title="Effective Date" value={effective} onChange={(v) => setEffective(v || '')} /></label>
               <label>Note for the Log<input className="form-input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Oct CMA - 12x32 below market, 12x26 promo test" /></label>
             </div>
             {needsOwner && role !== 'owner' && <p className="cma-note" style={{ color: 'var(--warn-fg)' }}>A ticked change needs the Owner as approver.</p>}

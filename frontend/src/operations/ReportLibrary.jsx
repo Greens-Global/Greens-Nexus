@@ -110,7 +110,7 @@ export default function ReportLibrary({ reports, categories, favorites, recent, 
   };
 
   return (
-    <div className="dash-card ops-center">
+    <div className="ops-sec ops-center">
       <section className="ops-rc" aria-labelledby="ops-rc-monthly">
         <div className="ops-rc-head">
           <h2 id="ops-rc-monthly" className="ops-rc-title">Monthly Required</h2>

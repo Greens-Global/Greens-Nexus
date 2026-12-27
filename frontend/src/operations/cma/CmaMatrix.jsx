@@ -125,7 +125,7 @@ export default function CmaMatrix({ view: v, onReload }) {
 
   const colSpan = 5 + shownComps.length * 2 + 2;
   return (
-    <div className="dash-card cma-matrix-card" data-testid="cma-matrix">
+    <div className="ops-sec cma-matrix-card" data-testid="cma-matrix">
       <div className="cma-matrix-head">
         <p className="cma-matrix-line">
           <strong>{v.name}</strong> - {count(v.rows.length)} unit types, {count(comps.length)} competitors

@@ -120,7 +120,7 @@ function Sre({ months }) {
 export default function ThirdPartyPanel({ facilities = [], canUpload = false, onSaved }) {
   const [open, setOpen] = useState(false);
   if (!facilities.length) return null;
-  const one = facilities.length === 1 ? facilities[0] : null;
+  const one = facilities.length === 1 && facilities[0].thirdParty.dataAsOf ? facilities[0] : null;
   const props = facilities.map((f) => ({ id: f.thirdParty.propertyId, shortName: f.shortName, managedLabel: managedLabel(f) }));
   const uploadBtn = canUpload && (
     <button type="button" className="secondary-btn" onClick={() => setOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -131,14 +131,14 @@ export default function ThirdPartyPanel({ facilities = [], canUpload = false, on
   if (!one && facilities.every((f) => !f.thirdParty.dataAsOf)) {
     return (
       <p className="ops-sec-none" data-testid="tp-panel">
-        {facilities.map((f) => f.shortName).join(', ')} are run by {facilities[0].thirdParty.sourceLabel || 'another operator'} and no report has been uploaded yet, so they are not in these figures.
+        {facilities.map((f) => f.shortName).join(', ')} {facilities.length === 1 ? 'is' : 'are'} run by {facilities[0].thirdParty.sourceLabel || 'another operator'} and no report has been uploaded yet, so {facilities.length === 1 ? 'it is' : 'they are'} not in these figures.
         {canUpload && <> <button type="button" className="ops-linkbtn" onClick={() => setOpen(true)}>Upload Report</button></>}
         {open && <ThirdPartyUpload properties={props} defaultPropertyId="" onClose={() => setOpen(false)} onSaved={onSaved} />}
       </p>
     );
   }
   return (
-    <div className="dash-card" data-testid="tp-panel">
+    <div className="ops-sec" data-testid="tp-panel">
       <div className="dash-card-head">
         <div>
           <div className="dash-card-title">{one ? `${one.shortName} - ${managedLabel(one)}` : 'TPM Stores'}</div>
