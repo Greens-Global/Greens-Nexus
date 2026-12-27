@@ -51,7 +51,7 @@ def _line(n, journal="APJ", **more):
             "journal": journal, "gl_code": "61000", "account_name": "Salaries", "memo": "", "description": f"Line {n}",
             "location": "15000", "location_name": "Greens Escondido, LLC.", "department": "100", "department_name": "Operations",
             "vendor_id": "V001", "vendor_name": "Acme Supply", "customer_id": "", "customer_name": "",
-            "employee_id": "E77", "employee_name": "Pat Private", "debit": 10.5 * n, "credit": 0, **more}
+            "employee_id": "", "employee_name": "", "debit": 10.5 * n, "credit": 0, **more}
 
 
 def _fake(path, params):
@@ -91,8 +91,12 @@ def _fake(path, params):
             {"account_no": "62000", "title": "Repairs", "section": "expense", "bucket": "V002", "debit": 900, "credit": 0},
             {"account_no": "61000", "title": "Salaries", "section": "expense", "bucket": "", "debit": 300, "credit": 0}]}
     if path.endswith("/search"):
-        rows = WORLD.get("lines") or [_line(1), _line(2, journal="PYRJ", description="Payroll 11/02 - Pat Private"),
-                                      _line(3, memo="SSN 123-45-6789 acct 000123456789 rt 021000021")]
+        rows = WORLD.get("lines") or [_line(1), _line(2, journal="PYRJ", description="Payroll 11/02 - Pat Private",
+                                                      employee_id="E77", employee_name="Pat Private"),
+                                      _line(3, memo="SSN 123-45-6789 acct 000123456789 rt 021000021"),
+                                      # Pay off the payroll journal: a bonus accrual and a contractor's fee, each booked to a person.
+                                      _line(6, journal="GJ", description="Bonus accrual Q4 - Pat Private", employee_id="E77", employee_name="Pat Private"),
+                                      _line(7, journal="APJ", vendor_name="Pat Private", employee_name="Pat Private")]
         return {"ok": True, "rows": rows, "total": 40, "debit": 420.0, "credit": 0}
     if path.endswith("/entry"):
         journal = {ENTRY: "APJ", PAY_ENTRY: "pyrj", BLIND_ENTRY: ""}[params["id"]]
@@ -104,7 +108,7 @@ def _fake(path, params):
                     {"id": "x2", "line_no": 2, "gl_code": "20000", "account_name": "Accounts Payable", "description": "", "location": "15000",
                      "location_name": "Greens Escondido, LLC.", "debit": 0, "credit": 75.5, "intacct_record_no": "r2"}],
                 "intacct": [{"record_no": "r1", "journal": journal, "batch_no": "B7", "doc": "BILL-9", "vendor_id": "V001", "vendor_name": "Acme Supply",
-                             "employee_id": "E77", "employee_name": "Pat Private", "memo": "Flyers"}]}
+                             "memo": "Flyers", **(WORLD.get("entry_person") or {})}]}
     raise AssertionError(f"not faked: {path}")
 
 
@@ -219,7 +223,7 @@ def test_a_person_limited_to_one_entity_reads_only_theirs():
     WORLD["entry_lines"] = [{"gl_code": "60500", "location": "15000", "debit": 5, "credit": 0}, {"gl_code": "20000", "location": "90000", "debit": 0, "credit": 5}]
     A._ACCT_CACHE.clear()
     e = _refused("accounting_entry", _u(LIM), id=ENTRY)
-    assert (e.status_code, e.detail) == (403, "This entry includes an entity outside your accounting access.")
+    assert (e.status_code, e.detail) == (404, AC.NO_ENTRY)          # the same answer as an entry that is not there
     assert _run("accounting_entry", _u(ANA), id=ENTRY)["lines"][1]["entity"] == "90000"
 
 
@@ -340,10 +344,13 @@ def test_account_lines_never_carry_an_employee_and_leave_payroll_out():
     asked = _asked("search")[-1]
     assert asked == {"from": "2026-11-01", "to": "2026-11-30", "account": "61000", "vendor": "V001", "book": "accrual", "offset": 0, "limit": 3}
     assert "employee" not in asked and len(_asked("search")) == 1
-    # The payroll-journal line is left out and counted; the totals stay the ledger's own.
+    # The payroll-journal line is left out and counted - and so is pay on ANY journal: a line booked to a person.
     assert [x["entryNo"] for x in out["lines"]] == ["IA-1", "IA-3"]
-    assert out["leftOut"]["lines"] == 1 and AC.PAYROLL_WORDS in out["leftOut"]["why"]
-    assert (out["total"], out["debit"], out["credit"], out["net"], out["more"]) == (40, 420.0, 0, 420.0, True)
+    assert out["leftOut"]["lines"] == 3 and AC.PAYROLL_WORDS in out["leftOut"]["why"]
+    # The ledger's own sums (420.00 here) cover the hidden lines too, so they never leave: a hidden line's
+    # amount would be the difference. What is added up is what is shown.
+    assert (out["total"], out["shownDebit"], out["shownCredit"], out["shownNet"], out["more"]) == (40, 42.0, 0, 42.0, True)
+    assert "debit" not in out and "credit" not in out and "420" not in json.dumps(out)
     text = json.dumps(out)
     assert "Pat Private" not in text and "E77" not in text and "employee" not in text.lower().replace("never an employee", "")
     # What pins a line down: the entry, the document, the date, the journal and the entity.
@@ -381,6 +388,13 @@ def test_an_entry_reads_without_the_employee_and_never_a_payroll_one():
     assert out["source"]["entities"] == ["Greens Escondido, LLC."] and out["source"]["period"] == {"date": "2026-11-03"} and out["source"]["journal"] == "APJ"
     e = _refused("accounting_entry", id=PAY_ENTRY)
     assert (e.status_code, e.detail) == (403, AC.PAYROLL_WORDS)
+    # Booked to a person on an ordinary journal (a contractor's fee, a bonus accrual): still pay, still refused.
+    WORLD["entry_person"] = {"employee_id": "E77", "employee_name": "Pat Private"}
+    A._ACCT_CACHE.clear()
+    e = _refused("accounting_entry", id=ENTRY)
+    assert (e.status_code, e.detail) == (403, AC.PERSON_LINE)
+    WORLD.pop("entry_person")
+    A._ACCT_CACHE.clear()
     e = _refused("accounting_entry", id=BLIND_ENTRY)                            # no journal named: it cannot be told from payroll
     assert e.status_code == 403 and "read in Nexus" in e.detail
     assert _refused("accounting_entry", id="nope").status_code == 400          # the route's own check
@@ -426,3 +440,84 @@ def test_an_unset_accounting_app_is_a_plain_refusal_too(monkeypatch):
     monkeypatch.setattr(A, "_ACCT_BASE", "")
     e = _refused("accounting_income_statement")
     assert (e.status_code, e.detail) == (424, AC.DOWN) and CALLS == []
+
+
+# ── What the independent review found (12/27/2026) ───────────────────────────
+def test_a_persons_own_books_never_leave():
+    """An entity that is a person (Accounting > Entities: Individual, Married Couple) is a personal
+    financial statement in all but name."""
+    with database.SessionLocal() as db:
+        db.add(m.LegalEntity(code="90000", legal_name="Family Trust", entity_type="joint"))
+        db.commit()
+    got = _run("accounting_entities")
+    assert "90000" not in {e["code"] for e in got["entities"]} and "person" in got["notHere"]
+    for name, args in EVERY.items():
+        if name not in ("accounting_entities", "accounting_entry"):
+            for word in ("90000", "family trust"):
+                e = _refused(name, **{**args, "entities": word})
+                assert (e.status_code, e.detail) == (403, AC.PERSON_BOOKS), name
+    # "Everything I may read" never takes them along: the read names the others.
+    CALLS.clear()
+    out = _run("accounting_income_statement", period="last_month")
+    asked = _asked("pnl")[-1]
+    assert asked.get("locations") == "12000,15000,15900" and "90000" not in json.dumps(out["source"])
+    # Someone limited to a person's entity alone has nothing to read here.
+    with database.SessionLocal() as db:
+        db.query(m.NexusAccessScope).filter_by(email=LIM).update({"scope_id": "90000"})
+        db.commit()
+    assert _refused("accounting_income_statement", _u(LIM)).detail == AC.PERSON_BOOKS
+    # An entry with a line in a person's books is not there.
+    WORLD["entry_lines"] = [{"gl_code": "60500", "location": "90000", "debit": 5, "credit": 0}, {"gl_code": "20000", "location": "15000", "debit": 0, "credit": 5}]
+    A._ACCT_CACHE.clear()
+    assert _refused("accounting_entry", id=ENTRY).detail == AC.NO_ENTRY
+
+
+def test_a_members_capital_account_leaves_as_one_line_a_kind(monkeypatch):
+    """300xx / 310xx / 320xx are each investor's own equity accounts: Investor Relations' to read, never by name here."""
+    real = _fake
+
+    def fake(path, params):
+        if path.endswith("/reports/balance-sheet"):
+            CALLS.append(("balance-sheet", dict(params)))
+            return {"ok": True, "sections": [{"key": "equity", "accounts": [
+                {"account_no": "31001", "title": "Neil Example - (Contribution)", "amount": -100000},
+                {"account_no": "31002", "title": "Ria Example - (Contribution)", "amount": -50000.5},
+                {"account_no": "32001", "title": "Neil Example - (Distribution)", "amount": 7000},
+                {"account_no": "30000", "title": "Opening Balance Equity", "amount": -10},
+                {"account_no": "39000", "title": "Retained Earnings", "amount": -900}]}]}
+        if path.endswith("/reports/trial-balance"):
+            CALLS.append(("trial-balance", dict(params)))
+            return {"ok": True, "rows": [
+                {"account_no": "32001", "title": "Neil Example - (Distribution)", "section": "equity", "opening": 0, "debit": 7000, "credit": 0, "closing": 7000},
+                {"account_no": "32002", "title": "Ria Example - (Distribution)", "section": "equity", "opening": 0, "debit": 3000, "credit": 0, "closing": 3000},
+                {"account_no": "61000", "title": "Salaries", "section": "expense", "opening": 5, "debit": 30, "credit": 0, "closing": 35}]}
+        return real(path, params)
+    monkeypatch.setattr(A, "_acct_get_sync", fake)
+    bs = _run("accounting_balance_sheet")
+    rows = {a["number"]: a for a in bs["sections"][0]["accounts"]}
+    assert set(rows) == {"30000", "310xx", "320xx", "39000"}
+    assert rows["310xx"]["amount"] == -150000.5 and rows["320xx"]["amount"] == 7000 and "Investor Relations" in rows["310xx"]["name"]
+    assert bs["sections"][0]["total"] == {"amount": -143910.5}                          # the section still adds up
+    tb = _run("accounting_trial_balance")
+    assert [(a["number"], a["debit"], a["closing"]) for a in tb["accounts"]] == [("320xx", 10000, 10000), ("61000", 30, 35)]
+    for out in (bs, tb):
+        assert "Example" not in json.dumps(out)
+    CALLS.clear()
+    for account in ("31001", "32002", "30044"):
+        e = _refused("accounting_account_lines", account=account)
+        assert (e.status_code, e.detail) == (403, AC.MEMBER_WORDS)
+    assert CALLS == []                                                                   # refused before anything is read
+    # On an entry, a member's line says the kind of account, never whose.
+    WORLD["entry_lines"] = [{"gl_code": "32001", "account_name": "Neil Example - (Distribution)", "description": "Q3 distribution Neil Example",
+                             "location": "15000", "debit": 7000, "credit": 0},
+                            {"gl_code": "10100", "account_name": "Operating", "location": "15000", "debit": 0, "credit": 7000}]
+    A._ACCT_CACHE.clear()
+    one = _run("accounting_entry", id=ENTRY)
+    assert one["lines"][0]["account"] == "320xx" and one["lines"][0]["accountName"] == "Members' distributions"
+    assert "Example" not in json.dumps(one)
+
+
+def test_numbers_split_by_dots_spaces_and_dashes_are_masked_too():
+    assert AC._mask("SSN 123.45.6789") == "SSN [number hidden]"
+    assert AC._mask("acct 0001 2345 6789 and 021-000-021") == "acct [number ending 6789] and [number hidden]"
+    assert AC._mask("Invoice 4471 on 2026-11-03 for 1,250.00") == "Invoice 4471 on 2026-11-03 for 1,250.00"   # a date and an amount stay

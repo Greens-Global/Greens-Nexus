@@ -629,11 +629,26 @@ Accounting REPORTS off the never list, for people who already have Accounting.
   figure added up here (a section total, a change, a net) is listed in
   `workedOut`. Amounts are passed through as the accounting app gives them.
 - **Pay stays in Nexus.** A statement's totals include payroll accounts, but
-  the lines of the payroll journal (`accounting_compensation.PAYROLL_JOURNALS`)
-  and a line that names no journal are never returned - they are left out and
-  counted - and a payroll entry is refused. The Employee dimension is never
-  sent or returned. A number shaped like a Social Security or bank account
-  number in a memo is masked.
+  at line level these are never returned - they are left out and counted, and
+  such an entry is refused: a line on the payroll journal
+  (`accounting_compensation.PAYROLL_JOURNALS`), a line that names no journal,
+  and a line BOOKED TO A PERSON on any journal (the Employee dimension is on
+  it: a contractor's fee, a bonus accrual). The ledger's own sums for a result
+  cover the hidden lines, so they are never given - `shownDebit` /
+  `shownCredit` add up the lines on the page. The Employee dimension is never
+  sent or returned. A number shaped like a Social Security, bank account or
+  routing number in a memo or an account's name is masked.
+- **A person's own books stay in Nexus.** An entity that is a person
+  (Accounting > Entities: Individual, Married Couple) is left out of every
+  read, named or not - it is a personal financial statement in all but name.
+  It applies to entities MARKED as people; opening them is Neil's call.
+- **A member's capital account stays in Investor Relations.** The 300xx /
+  310xx / 320xx accounts (`investor_books.partner_kind`) leave as one line a
+  kind, added up here - never a member's name or balance - and their ledger
+  lines are refused. Opening them needs Investor Relations' own read gate, and
+  Neil's word.
+- An entry that is not there and one outside the person's entities read the
+  same ("No entry you may read has that id").
 - **Never here:** anything that writes (the journal entry editor, Reclassify,
   Ask My Accountant, budgets), Employee Compensation, loans, tax returns,
   personal financial statements, leasing tenants, investor books.
@@ -671,7 +686,9 @@ information." Code: `backend/nexus_mcp_records.py`.
 - **`get_vendor`**: name, active or not, the papers (dates for whoever keeps
   them) and the Work tab - its tickets, jobs and properties, each by its own
   module's rule. Business contact and address only for someone with the
-  Accounting grant and the vendor's entity, as on the vendor record. Never, for
+  Accounting grant and the vendor's entity, as on the vendor record. A vendor
+  of an entity outside the person's accounting entity access is not there at
+  all - by name, by id or in a search. Never, for
   anyone: bank or routing numbers, a tax id, 1099 amounts, a balance or any
   dollar figure (spend is `accounting_spend_by_vendor`).
 
@@ -683,11 +700,15 @@ Code: `backend/nexus_mcp_company.py`. Read only.
   person's envelopes with whose turn it is and for how long, by the screen's
   own rule (`esign/sentRequests.js`), each signer's state and the trail.
   Never a field's value, the document, a signing link or an access code, and
-  nothing is sent, reminded, voided or signed. Opening one never records
-  "viewed".
+  nothing is sent, reminded, voided or signed. Reading changes nothing: it
+  never records "viewed", and it never runs the screen's own expiry (which
+  flips a lapsed envelope and rings HR) - expired is said, not written. A
+  signer's address never stands in for a missing name ("a signer").
 - **Counted, never named:** Time Sheets, performance reviews and HR documents
   (corrective action, hiring and separation packets, letters, federal forms,
-  anything that prints pay or belongs to a candidate), and any kind not on the
+  anything that prints pay, is ABOUT an employee or a candidate, or is filed
+  as an employment document - whichever door it was sent through), and any
+  kind not on the
   allow-list (`NAMED_KINDS`: Nexus Sign's own envelopes, change orders, owner
   sign-offs, policies) - for the sender, the signer and an administrator alike.
 - **`whats_new`**: released updates only, as Latest lists them, people only as
@@ -702,7 +723,7 @@ Code: `backend/nexus_mcp_requests.py`.
 
 - **Reads:** `my_items` (what the person holds, when each is due back by
   `item_due`, what waits on them), `find_items` (the catalog as their Items
-  screen lists it, never a cost), `my_purchase_requests` and
+  screen lists it, never a cost; WHO has an item only for an items manager), `my_purchase_requests` and
   `my_reimbursements` (their own only; a receipt is a count, never a link).
 - **`request_purchase`** (a preview, then a one-use code) files a purchase
   request as the person through the Workday form's own route

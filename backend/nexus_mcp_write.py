@@ -467,11 +467,18 @@ def _check_cap(db: Session, email: str, n: int) -> None:
 
 def _record(db: Session, user: dict, name: str, rid: str, n: int, undo: dict | None, area: str = "") -> None:
     """`area` = the part of Nexus whose own daily limit this counts toward ('' = this file's cap)."""
-    db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
-                           user_role=user.get("role") or "", action=DID + name, resource_type="nexus-mcp",
-                           resource_id=rid or "", details=json.dumps({"n": n, "undo": undo, **({"area": area} if area else {})}),
-                           ip_address="", module="settings", kind="create"))
-    db.commit()
+    # The change itself is already made when this runs. A record that cannot be written must never read as
+    # "the change failed": the confirm code would be freed, and a second try would make the change twice
+    # (a second ticket reply, a second purchase request and its bell). It is said in the log instead.
+    try:
+        db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
+                               user_role=user.get("role") or "", action=DID + name, resource_type="nexus-mcp",
+                               resource_id=rid or "", details=json.dumps({"n": n, "undo": undo, **({"area": area} if area else {})}),
+                               ip_address="", module="settings", kind="create"))
+        db.commit()
+    except Exception as e:  # noqa: BLE001
+        db.rollback()
+        print(f"[nexus-mcp] the record of {name} on {rid or '-'} could not be written: {type(e).__name__}")
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────

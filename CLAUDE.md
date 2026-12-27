@@ -1221,9 +1221,13 @@ keep the diff minimal.
   the Accounting grant, through `routers/accounting.py`'s own route functions
   and entity access, with their own off switch (`NEXUS_MCP_AREAS_OFF=accounting`):
   the statements, cash, spend by vendor, an account's ledger lines and one
-  entry. Pay stays out at line level (payroll journal lines and entries, the
-  Employee dimension); nothing writes to the books; never Employee
-  Compensation, loans, tax returns, PFS, leasing tenants or investor books.
+  entry. Pay stays out at line level (the payroll journal, and a line booked
+  to a person on ANY journal; the ledger's own sums for a result are never
+  given, since a hidden line would be the difference); an entity that is a
+  PERSON is left out of every read; a member's capital account (300xx / 310xx
+  / 320xx) leaves as one line a kind; nothing writes to the books; never
+  Employee Compensation, loans, tax returns, PFS, leasing tenants or investor
+  books. Opening any of these wider is Neil's call.
   OPERATIONS REPORTS (`nexus_mcp_ops_reports.py`) give dollars at the facility
   and unit-type level (rent roll, revenue, past due by bucket, rates,
   rent increases, move-ins and move-outs) behind `ops_access.reach` - never a
@@ -1231,8 +1235,10 @@ keep the diff minimal.
   `search_nexus` over `record_kinds`, each kind by its own module's search)
   and VENDORS (`vendor_book.may_pick`; contact details only with the Accounting
   grant; never bank, tax id or a dollar figure). NEXUS SIGN status, What's New
-  and announcements (`nexus_mcp_company.py`): HR documents, Time Sheets and
-  reviews are counted, never named; nothing is sent or signed. A person's own
+  and announcements (`nexus_mcp_company.py`): HR documents (by kind, or ABOUT
+  an employee or candidate, whatever door sent them), Time Sheets and reviews
+  are counted, never named; nothing is sent or signed, and a read never runs
+  the screen's expiry or records a view. A person's own
   ITEMS, purchase requests and reimbursements (`nexus_mcp_requests.py`);
   `request_purchase` is the Workday form's own route behind a preview and a
   code. Tasks take a move, a section and a checklist; a ticket its priority,

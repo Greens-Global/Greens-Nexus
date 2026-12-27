@@ -367,10 +367,12 @@ def test_get_vendor_gives_contact_only_with_accounting_and_never_money():
 
 def test_get_vendor_follows_the_callers_entity_access_and_finds_by_exact_name():
     _add(m.NexusAccessScope(id="s1", email=DEE, module_id="accounting", scope_type="ledger", scope_id="100"))
-    other = _run("get_vendor", _u(DEE), name="family trust roofing")        # entity 900: not hers to read in Accounting
-    assert other["id"] == "V-300" and other["name"] == "Family Trust Roofing" and other["active"] is True
-    assert "contact" not in other and "ref" not in other and "(555)" not in json.dumps(other)
-    assert other["notes"] == ["Accounting has no record of this vendor that you can read."]
+    # Entity 900 is not hers to read in Accounting: its vendor is not there by name, by id or in a search
+    # (the wall Accounting > Vendors keeps - the picker would name it, an assistant does not carry it out).
+    assert _refused("get_vendor", _u(DEE), name="family trust roofing").status_code == 404
+    assert _refused("get_vendor", _u(DEE), id="V-300").status_code == 404
+    assert "V-300" not in json.dumps(_run("find_vendors", _u(DEE), query="family"))
+    assert _run("get_vendor", _u(MEL, 3), id="V-300")["name"] == "Family Trust Roofing"        # no limit on Mel: there
     assert _run("get_vendor", _u(DEE), name="Acme Plumbing")["contact"]["name"] == "Pat Pipe"   # no entity: everyone's
     e = _refused("get_vendor", _u(MEL, 3), name="Twin Vendor")
     assert e.status_code == 409 and "V-400" in e.detail and "V-401" in e.detail

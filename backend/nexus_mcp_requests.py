@@ -225,8 +225,9 @@ def _catalog_row(i: dict, manager: bool) -> dict:
         "makeModel": " ".join(x for x in (i["make"], i["model"], i["year"]) if x), "department": i["department"],
         "location": i["location"], "lent": "for a time" if i["ownershipType"] == "transient" else "for keeps",
         "state": state, "available": state == "Available",
-        # Borrow names who has a checked-out item to everyone; who an item is assigned to is Inventory's, for managers.
-        "withWhom": (i["activeRequestedBy"] if out else i["assignedToName"] if manager and state == "Assigned" else ""),
+        # WHO has an item is for whoever manages items (Inventory). Borrow shows a borrower's name to everyone
+        # in Nexus, but another person's holdings do not leave through an assistant: the state says it is out.
+        "withWhom": ((i["activeRequestedBy"] if out else i["assignedToName"] if state == "Assigned" else "") if manager else ""),
         "dueBack": (i["activeDueDay"] or "") if st == "checked_out" else "",
         "hasPhoto": bool(i["photoUrl"]), "open": _item_link(i["id"])})
 

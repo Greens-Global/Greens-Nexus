@@ -378,3 +378,41 @@ def test_announcements_keep_to_the_audience_and_mark_nothing_read():
     assert _count(m.AnnouncementRead) == marks and _count(m.NexusNotification) == 0
     with database.SessionLocal() as db:
         assert db.query(m.AnnouncementRead).filter(m.AnnouncementRead.email == SAM).count() == 1
+
+
+# ── What the independent review found (12/27/2026) ───────────────────────────
+def test_an_hr_document_sent_through_the_ordinary_wizard_is_counted_too():
+    """No link kind, but it is about an employee, or filed as an employment document."""
+    _envelope("sep", "Separation Agreement and Final Pay - Jane Doe", by=HRR, parties=(BO_NEXT,), employee_id="e-jane")
+    _envelope("emp", "Promotion Letter - Jo Roe", by=HRR, parties=(BO_NEXT,), document_class="employment")
+    _lease("ok", by=HRR)
+    for user in (_u(HRR), _u(ADM, 4)):
+        out = _run("sign_requests", user)
+        assert [r["id"] for r in out["requests"]] == ["ok"], out
+        assert out["notNamed"] == [{"kind": "HR documents", "count": 2}]
+        assert "Separation" not in json.dumps(out) and "Promotion" not in json.dumps(out)
+    assert "Separation" not in json.dumps(_run("sign_requests", _u(BO), box="inbox"))            # its signer too
+    for rid in ("sep", "emp"):
+        assert _refused("sign_request", _u(HRR), id=rid).status_code == 403
+        assert _refused("sign_request", _u(BO), id=rid).status_code == 403
+
+
+def test_reading_as_hr_expires_nothing_and_rings_nobody():
+    _envelope("late", "Late One", by=FAY, parties=(BO_NEXT,), expires_on=(NOW - timedelta(days=3)).strftime("%Y-%m-%d"))
+    events, bells = _count(m.HrSignEvent), _count(m.NexusNotification)
+    for user in (_u(HRR), _u(ADM, 4)):
+        assert [r["id"] for r in _run("sign_requests", user, state="expired")["requests"]] == ["late"]
+        assert _run("sign_request", user, id="late")["stateLine"] == "Expired"
+    assert _run("sign_requests", _u(BO), box="inbox")["requests"] == []                           # lapsed: nothing to sign
+    with database.SessionLocal() as db:
+        assert db.get(m.HrSignRequest, "late").status == "pending"
+    assert (_count(m.HrSignEvent), _count(m.NexusNotification)) == (events, bells)
+
+
+def test_a_signers_address_never_stands_in_for_their_name():
+    """Send To Many stores the email as the name when none is typed."""
+    _envelope("many", "Parking Notice", parties=(("pat@tenant.example", "pat@tenant.example", 1, "notified", None),))
+    row = _run("sign_requests")["requests"][0]
+    assert row["waitingOn"] == ["a signer"] and row["stateLine"].startswith("Waiting on a signer")
+    one = _run("sign_request", id="many")
+    assert one["signerList"][0]["name"] == "a signer" and "tenant.example" not in json.dumps(one)

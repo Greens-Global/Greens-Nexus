@@ -177,7 +177,8 @@ def test_find_items_respects_the_company_wall_and_shows_no_dollar_figure(monkeyp
     got = _run("find_items", query="drill")
     rows = {r["id"]: r for r in got["items"]}
     assert set(rows) == {"i1", "i2", "i3"} and got["found"] == 3                 # co2's Core Drill is behind the wall
-    assert (rows["i1"]["state"], rows["i1"]["withWhom"], rows["i1"]["available"]) == ("Checked Out", "Bo", False)
+    assert (rows["i1"]["state"], rows["i1"]["available"]) == ("Checked Out", False)
+    assert "withWhom" not in rows["i1"]                                           # who has it is Inventory's, for items managers
     assert rows["i1"]["dueBack"] == (_NOW.date() + timedelta(days=2)).isoformat() and rows["i1"]["code"] == "GG-00007"
     assert rows["i2"]["state"] == "Assigned" and "withWhom" not in rows["i2"]     # who it is assigned to is Inventory's
     assert rows["i3"]["state"] == "Available" and rows["i3"]["available"] is True and rows["i3"]["category"] == "Tools"

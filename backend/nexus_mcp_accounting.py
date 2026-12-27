@@ -40,6 +40,10 @@ import nexus_mcp_source as SRC
 HERE = ZoneInfo("America/Los_Angeles")           # the company's clock (Neil, Sep 28)
 NO_ACCOUNTING = "Your Nexus access does not include Accounting"
 PAYROLL_WORDS = "Payroll lines are read in Nexus"
+PERSON_LINE = "A line booked to a person is read in Nexus"
+PERSON_BOOKS = "A person's own books are read in Nexus, never through an AI assistant"
+MEMBER_WORDS = "A member's capital account is read in Nexus, in Investor Relations"
+NO_ENTRY = "No entry you may read has that id"
 DOWN = "Accounting could not be read just now, so there is no figure to give. Try again shortly."
 LEDGER = "Sage Intacct, read through Nexus Accounting"
 KEPT = "Nexus keeps an accounting read for up to 5 minutes, as the Reports screen does"
@@ -119,9 +123,45 @@ def _door(user: dict, db: Session) -> dict:
 
 
 def _scope(user: dict, db: Session) -> dict:
-    """The grant, then the entities the caller is limited to - the routes' own `entity_scope`."""
+    """The grant, then the entities the caller is limited to - the routes' own
+    `entity_scope`. `mcp_people` rides along for `_place`: the entities that are
+    a PERSON (Accounting > Entities: Individual, Married Couple). Their books
+    are a personal financial statement in all but name, and those never leave
+    Nexus - so they are left out of every read here until Neil says otherwise."""
+    import legal_entities
+    import models
     from routers import accounting as A
-    return A.entity_scope(user=_door(user, db), db=db)
+    scope = A.entity_scope(user=_door(user, db), db=db)
+    L = models.LegalEntity
+    scope["mcp_people"] = {c for (c,) in db.query(L.code).filter(L.entity_type.in_(legal_entities.PERSON_TYPES)).all()}
+    return scope
+
+
+def _member_family(number, section: str = "equity", title: str = "") -> str:
+    """'300' / '310' / '320' for an investor's own equity account (investor_books.partner_kind), else ''."""
+    import investor_books
+    no = str(number or "").strip()
+    return no[:3] if investor_books.partner_kind(no, section, title) else ""
+
+
+_FAMILY_WORDS = {"300": "Members' E&C accounts", "310": "Members' contributions", "320": "Members' distributions"}
+
+
+def _fold_members(accounts: list, keys: tuple) -> list:
+    """Each member's own capital account is Investor Relations' (its own read
+    gate, never the Accounting grant alone): the three families leave as one
+    line each, added up here - never a member's name or their own balance."""
+    kept, folded = [], {}
+    for a in accounts or []:
+        fam = _member_family(a.get("account_no"), "equity", a.get("title") or "")
+        if not fam:
+            kept.append(a)
+            continue
+        f = folded.setdefault(fam, {**{k: 0 for k in keys}, "account_no": fam + "xx", "section": a.get("section") or "equity",
+                                    "title": _FAMILY_WORDS[fam] + " (each member's own is read in Investor Relations)"})
+        for k in keys:
+            f[k] = _r2(f[k] + (a.get(k) or 0))
+    return kept + [folded[k] for k in sorted(folded)]
 
 
 def hidden(names, user: dict, db: Session) -> set:
@@ -155,10 +195,14 @@ async def _place(A, scope: dict, asked) -> tuple:
     """(`location`, `locations`, names for the source). A word is a code or a
     name on the caller's own list (report_locations); a code that is not on
     it goes to the route as it is, so `_limit` refuses it in its own words."""
-    listed = {str(e.get("code")): str(e.get("name") or "")
-              for e in (await A.report_locations(scope=scope)).get("entities") or [] if e.get("code")}
+    everyone = {str(e.get("code")): str(e.get("name") or "")
+                for e in (await A.report_locations(scope=scope)).get("entities") or [] if e.get("code")}
+    people = scope.get("mcp_people") or set()
+    listed = {c: n for c, n in everyone.items() if c not in people}
     codes: list = []
     for word in A._csv(asked):
+        if word in people or any(n.casefold() == word.casefold() for c, n in everyone.items() if c in people):
+            raise HTTPException(403, PERSON_BOOKS)
         w = word.casefold()
         hits = [word] if word in listed else ([c for c, n in listed.items() if n.casefold() == w]
                                               or [c for c, n in listed.items() if all(p in n.casefold() for p in w.split())])
@@ -167,6 +211,10 @@ async def _place(A, scope: dict, asked) -> tuple:
         if not hits and (scope["allowed"] is None or not re.fullmatch(r"[A-Za-z0-9._-]{1,24}", word)):
             raise HTTPException(404, f"No entity you may read matches {word!r}. accounting_entities lists them.")
         codes += [c for c in (hits or [word]) if c not in codes]
+    if not codes and people & set(everyone):
+        codes = sorted(listed)                  # "everything I may read" never takes a person's books along
+        if not codes:
+            raise HTTPException(403, PERSON_BOOKS)
     shown = codes or (sorted(scope["allowed"]) if scope["allowed"] is not None else [])
     names = [f"{c} {listed.get(c) or ''}".strip() for c in shown] or ["Every entity"]
     return (codes[0] if len(codes) == 1 else None), (",".join(codes) if len(codes) > 1 else None), names
@@ -307,8 +355,11 @@ def entities(args: dict, user: dict, db: Session) -> dict:
     async def go():
         return await A.report_locations(scope=scope), await A.list_books(scope=scope), await A.my_entity_access(scope=scope)
     places, books, access = _wait(go())
+    people = scope.get("mcp_people") or set()
     return {"entities": [{"code": e.get("code"), "name": e.get("name") or "", **({"parent": e["parent_code"]} if e.get("parent_code") else {})}
-                         for e in places.get("entities") or [] if e.get("code")],
+                         for e in places.get("entities") or [] if e.get("code") and str(e.get("code")) not in people],
+            **({"notHere": f"{len(people)} entit{'y is a person' if len(people) == 1 else 'ies are people'}: {PERSON_BOOKS.lower()}."}
+               if people & {str(e.get("code")) for e in places.get("entities") or []} else {}),
             "books": [{"key": b["key"], "name": b["label"], "kind": b["kind"]} for b in books.get("books") or []]
             or [{"key": "accrual", "name": "Accrual", "kind": "standard"}, {"key": "cash", "name": "Cash", "kind": "standard"}],
             "access": {"limited": access["limited"], "entities": access["entities"]},
@@ -371,10 +422,14 @@ def balance_sheet(args: dict, user: dict, db: Session) -> dict:
     asof = (_iso(args["as_of"], "as_of") if args.get("as_of") else _today()).isoformat()
     book = args.get("book") or "accrual"
     names, data = _read(scope, args, lambda A, at: A.report_balance_sheet(asof=asof, book=book, **at))
-    sections, _ = _lay([_sections(data)], BS, None)
+    laid = _sections(data)
+    if laid.get("equity"):
+        laid["equity"] = _fold_members(laid["equity"], ("amount",))
+    sections, _ = _lay([laid], BS, None)
     return {"report": "Balance Sheet", "asOf": asof, "book": book, "sections": sections,
             **({"accountingAppTotals": data["totals"]} if data.get("totals") else {}),
-            "workedOut": "Balances are the ledger's own, signed as the accounting app gives them. Each section total is added up here.",
+            "workedOut": "Balances are the ledger's own, signed as the accounting app gives them. Each section total is added up here, "
+                         "and so are the members' capital accounts, which leave as one line a kind.",
             "source": _source("Accounting > Reports > Balance Sheet", names, data, period={"asOf": asof}, book=book)}
 
 
@@ -385,10 +440,12 @@ def trial_balance(args: dict, user: dict, db: Session) -> dict:
     names, data = _read(scope, args, lambda A, at: A.report_trial_balance(from_=f.isoformat(), to=t.isoformat(), book=book, **at))
     rows = [{"number": str(r.get("account_no") or ""), "name": r.get("title") or "", "section": r.get("section") or "",
              "opening": r.get("opening") or 0, "debit": r.get("debit") or 0, "credit": r.get("credit") or 0, "closing": r.get("closing") or 0}
-            for r in data.get("rows") or [] if any(abs(r.get(k) or 0) >= 0.005 for k in ("opening", "debit", "credit", "closing"))]
+            for r in _fold_members(data.get("rows") or [], ("opening", "debit", "credit", "closing"))
+            if any(abs(r.get(k) or 0) >= 0.005 for k in ("opening", "debit", "credit", "closing"))]
     return {"report": "Trial Balance", "from": f.isoformat(), "to": t.isoformat(), "book": book,
             "accounts": sorted(rows, key=lambda r: r["number"]), **({"totals": data["totals"]} if data.get("totals") else {}),
-            "note": "Opening is the balance before the period, closing the balance at its end; debits are positive. Nothing is added up here.",
+            "note": "Opening is the balance before the period, closing the balance at its end; debits are positive. Only the members' "
+                    "capital accounts are added up here: they leave as one line a kind.",
             "source": _source("Accounting > Reports > Trial Balance", names, data, period={"from": f.isoformat(), "to": t.isoformat()}, book=book)}
 
 
@@ -397,7 +454,7 @@ def cash_position(args: dict, user: dict, db: Session) -> dict:
     asof = (_iso(args["as_of"], "as_of") if args.get("as_of") else _today()).isoformat()
     names, data = _read(scope, args, lambda A, at: A.report_cash_position(asof=asof, **at))
     return {"report": "Cash Position", "asOf": asof, "total": data.get("total"),
-            "accounts": [{"number": str(a.get("gl_code") or ""), "name": a.get("account_name") or "", "balance": a.get("balance"),
+            "accounts": [{"number": str(a.get("gl_code") or ""), "name": _mask(a.get("account_name")), "balance": a.get("balance"),
                           **({"lastActivity": str(a["last_activity"])[:10]} if a.get("last_activity") else {})} for a in data.get("accounts") or []],
             **({"note": data["note"]} if data.get("note") else {}),
             **({"workedOut": "Several entities are read one by one and added up account by account, as the screen's route does."}
@@ -405,15 +462,18 @@ def cash_position(args: dict, user: dict, db: Session) -> dict:
             "source": _source("Accounting > Reports > Cash Position", names, data, period={"asOf": asof})}
 
 
-_SSN = re.compile(r"(?<!\d)\d{3}[- ]\d{2}[- ]\d{4}(?!\d)")
-_DIGITS = re.compile(r"(?<!\d)\d{9,}(?!\d)")
+_SSN = re.compile(r"(?<!\d)\d{3}[-. ]\d{2}[-. ]\d{4}(?!\d)")
+_DIGITS = re.compile(r"(?<!\d)\d(?:[- ]?\d){8,}(?!\d)")      # nine digits or more, run together or split by spaces and dashes
 
 
 def _mask(text) -> str:
     """A memo is typed by people: a Social Security number or a bank account
     or routing number in one never leaves Nexus."""
     out = _SSN.sub("[number hidden]", str(text or ""))
-    return _DIGITS.sub(lambda m: "[number hidden]" if len(m.group()) == 9 else f"[number ending {m.group()[-4:]}]", out)
+    def hide(m):
+        digits = re.sub(r"\D", "", m.group())
+        return "[number hidden]" if len(digits) == 9 else f"[number ending {digits[-4:]}]"
+    return _DIGITS.sub(hide, out)
 
 
 def _payroll(journal) -> bool:
@@ -425,10 +485,19 @@ def _some(row: dict) -> dict:
     return {k: v for k, v in row.items() if v not in ("", None)}
 
 
+def _named_person(*rows) -> bool:
+    """Booked to a person: the Employee dimension is on it. Pay stays in Nexus
+    whatever journal it sits on - a contractor's fee and a bonus accrual are
+    not on the payroll journal."""
+    return any(str(r.get(k) or "").strip() for r in rows if isinstance(r, dict) for k in ("employee_id", "employee_name", "employee"))
+
+
 def account_lines(args: dict, user: dict, db: Session) -> dict:
     scope = _scope(user, db)
     if _payroll(args.get("journal")):
         raise HTTPException(403, PAYROLL_WORDS)
+    if _member_family(args["account"]):
+        raise HTTPException(403, MEMBER_WORDS)
     f, t, _ = _period(args)
     book, limit, offset = args.get("book") or "accrual", int(args.get("limit") or PAGE), int(args.get("offset") or 0)
     # The search's own route, as a report's drill-down calls it: one account, a period, the entities. Never `employee`.
@@ -442,14 +511,20 @@ def account_lines(args: dict, user: dict, db: Session) -> dict:
                     "memo": _mask(x.get("memo")), "vendorId": x.get("vendor_id"), "vendor": x.get("vendor_name"),
                     "customerId": x.get("customer_id"), "customer": x.get("customer_name"), "department": x.get("department"),
                     "departmentName": x.get("department_name"), "debit": x.get("debit") or 0, "credit": x.get("credit") or 0})
-             for x in raw if x.get("journal") and not _payroll(x.get("journal"))]      # no journal named = it cannot be told from payroll
+             # No journal named = it cannot be told from payroll. Booked to a person = pay, whatever the journal.
+             for x in raw if x.get("journal") and not _payroll(x.get("journal")) and not _named_person(x)]
+    debit, credit = _r2(sum(x["debit"] for x in lines)), _r2(sum(x["credit"] for x in lines))
+    # The ledger's own sums cover every line of the result, the ones left out included - so they are never
+    # given: a hidden line's amount would be the difference. What is added up is what is shown.
     out = {"account": args["account"], "from": f.isoformat(), "to": t.isoformat(), "book": book, "total": int(data.get("total") or 0),
-           "debit": data.get("debit"), "credit": data.get("credit"), "net": _r2((data.get("debit") or 0) - (data.get("credit") or 0)),
+           "shownDebit": debit, "shownCredit": credit, "shownNet": _r2(debit - credit),
            "offset": offset, "more": offset + len(raw) < int(data.get("total") or 0), "lines": lines,
-           "workedOut": "total, debit and credit cover every line of the result, payroll lines included, as the ledger gives them; net is debits less "
-                        "credits, worked out here. There is no running balance: the ledger search does not give one."}
+           "workedOut": "total counts every line of the result. shownDebit, shownCredit and shownNet are the lines on THIS page added up "
+                        "here - page through with offset for the rest. The account's own total for a period is on the statement. "
+                        "There is no running balance: the ledger search does not give one."}
     if len(raw) != len(lines):
-        out["leftOut"] = {"lines": len(raw) - len(lines), "why": f"On the payroll journal, or on no named journal. {PAYROLL_WORDS}. They still count in total, debit and credit."}
+        out["leftOut"] = {"lines": len(raw) - len(lines),
+                          "why": f"On the payroll journal, on no named journal, or booked to a person. {PAYROLL_WORDS}. They are in no sum here."}
     out["source"] = _source(f"Accounting > Reports > General Ledger, account {args['account']} (or any report figure's ledger lines)", names, data,
                             period={"from": f.isoformat(), "to": t.isoformat()}, book=book,
                             filters=_some({k: args.get(k) for k in ("vendor", "customer", "department", "journal")}))
@@ -485,15 +560,31 @@ def spend_by(args: dict, user: dict, db: Session) -> dict:
 def entry(args: dict, user: dict, db: Session) -> dict:
     scope = _scope(user, db)
     from routers import accounting as A
-    data = _wait(A.ledger_entry(args["id"], scope=scope))        # refuses an entry with a line outside the caller's entities
+    try:
+        data = _wait(A.ledger_entry(args["id"], scope=scope))    # refuses an entry with a line outside the caller's entities
+    except HTTPException as e:
+        if e.status_code in (403, 404):                          # one answer for "not there" and "not yours"
+            raise HTTPException(404, NO_ENTRY)
+        raise
     head, extra = data.get("entry") or {}, [g for g in data.get("intacct") or [] if isinstance(g, dict)]
+    if not data.get("lines"):
+        raise HTTPException(404, NO_ENTRY)
+    people = scope.get("mcp_people") or set()
+    if any(str(x.get("location") or "") in people for x in data["lines"]):
+        raise HTTPException(404, NO_ENTRY)
     journal = next((g.get("journal") for g in extra if g.get("journal")), "") or head.get("journal") or ""
     # Pay stays in Nexus: a payroll entry is refused, and so is one that does not say which journal it is on.
     if not journal or any(_payroll(j) for j in [journal] + [g.get("journal") for g in extra]):
         raise HTTPException(403, PAYROLL_WORDS if journal else "This entry does not say which journal it is on, so it is read in Nexus")
+    if _named_person(*extra, *data["lines"]):
+        raise HTTPException(403, PERSON_LINE)
     lines = []
     for i, x in enumerate(data.get("lines") or []):
         g = next((g for g in extra if g.get("record_no") and g.get("record_no") == x.get("intacct_record_no")), {})
+        fam = _member_family(x.get("gl_code"), "equity", x.get("account_name") or "")
+        if fam:                                # a member's own capital account: the kind of account, never whose
+            x = {**x, "gl_code": fam + "xx", "account_name": _FAMILY_WORDS[fam], "description": ""}
+            g = {}
         lines.append(_some({"line": x.get("line_no") or i + 1, "account": x.get("gl_code"), "accountName": x.get("account_name"),
                             "entity": x.get("location"), "entityName": x.get("location_name"), "department": x.get("department"),
                             "departmentName": x.get("department_name"), "memo": _mask(x.get("description") or g.get("memo")),

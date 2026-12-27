@@ -357,6 +357,22 @@ def _books(text: str) -> tuple:
     return [r for r in raw if r.get("id") and vendor_book._ID.match(str(r["id"]))], False
 
 
+def _walled(found: list, user: dict, db: Session) -> list:
+    """`found` less the vendors of an entity outside the caller's accounting
+    entity access - the wall Accounting > Vendors and the vendor record kind
+    keep (record_kinds._vendors). The picker itself shows them by name; an
+    assistant does not carry a walled entity's vendors out of Nexus."""
+    from routers import accounting
+    allowed = accounting.allowed_entities(dict(user), db)
+    if allowed is None:
+        return found
+    try:
+        reach = asyncio.run(accounting._with_children(allowed)) if allowed else set()
+    except Exception:  # noqa: BLE001 - the books did not answer: only the vendors tied to no entity
+        reach = set(allowed)
+    return [r for r in found if not r.get("entity") or r["entity"] in reach]
+
+
 def _vendor_name(r: dict) -> str:
     return r.get("displayName") or r.get("name") or r.get("id") or ""
 
@@ -367,7 +383,8 @@ def find_vendors(args: dict, user: dict, db: Session) -> dict:
     q = " ".join(args["query"].split())[:120]      # the picker's own cut, so both reads are one
     if _books(q)[1]:              # asked first; the picker's read below is then answered from the short cache, not again
         raise HTTPException(424, f"{BOOKS_DOWN}, so vendors cannot be looked up right now. Try again shortly.")
-    got = vendor_book.find(q=q, user=dict(user), db=db)["vendors"]
+    mine = {str(r["id"]) for r in _walled(_books(q)[0], user, db)}        # the short cache answers this second ask
+    got = [v for v in vendor_book.find(q=q, user=dict(user), db=db)["vendors"] if str(v["id"]) in mine]
     ref = _has_accounting(user, db)             # the vendor kind is Accounting's: a ref only where it resolves
     rows = [{"id": v["id"], **({"ref": f"vendor:{v['id']}"} if ref else {}), "name": v["name"], "active": not v["inactive"],
              "papers": PAPERS.get(v["papers"]["state"], v["papers"]["state"]),
@@ -444,6 +461,9 @@ def get_vendor(args: dict, user: dict, db: Session) -> dict:
     if vid and not vendor_book._ID.match(vid):
         raise HTTPException(404, "Vendor not found")
     found, down = _books(vid or name)
+    if vid and any(str(r["id"]) == vid for r in found) and not any(str(r["id"]) == vid for r in _walled(found, user, db)):
+        raise HTTPException(404, "Vendor not found")          # a walled entity's vendor: not there, by any id
+    found = _walled(found, user, db)
     if vid:
         pick = next((r for r in found if str(r["id"]) == vid), None)
     else:

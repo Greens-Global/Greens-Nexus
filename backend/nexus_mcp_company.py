@@ -23,7 +23,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import models
@@ -117,9 +117,27 @@ def _kept_back(d: dict) -> str:
     kind = (d.get("kind") or "").strip()
     if kind in ("timesheet", "perf_review"):
         return kind
-    if kind in HR_KINDS or d.get("printsPay") or d.get("candidateId"):
+    # An envelope ABOUT an employee or a candidate, or filed as an employment document, is HR's whatever
+    # door it was sent through - a separation agreement sent from the ordinary Send wizard carries no kind.
+    if (kind in HR_KINDS or d.get("printsPay") or d.get("candidateId") or d.get("employeeId")
+            or (d.get("docClass") or "").strip().lower() == "employment"):
         return "hr"
     return "" if kind in NAMED_KINDS else "other"
+
+
+def _name(p: dict) -> str:
+    """A signer's name - never their address: Send To Many stores the email as the name when none is typed."""
+    n = str(p.get("name") or "").strip()
+    return n if n and "@" not in n else "a signer"
+
+
+def _ser(E, r, parties) -> dict:
+    """An envelope as the screen reads it, with what `_kept_back` asks about. Expired is SAID, never
+    written: the module's own lists flip a lapsed envelope, log it and ring HR - a read by an assistant
+    changes nothing."""
+    from routers.documents import _envelope_status
+    return {**E._ser_request(r, parties=parties), "status": _envelope_status(r), "kind": r.link_kind or "",
+            "docClass": r.document_class or ""}
 
 
 def _signers(d: dict) -> list:
@@ -142,7 +160,7 @@ def _waiting(d: dict, now: datetime):
         return None
     who = still if d.get("routing") == "parallel" else still[:1]
     since = max((t for t in [_at(d.get("createdAt")), *(_at(p.get("signedAt")) for p in acting)] if t), default=None)
-    return {"who": who, "names": [p.get("name") or "a signer" for p in who], "since": since,
+    return {"who": who, "names": [_name(p) for p in who], "since": since,
             "days": max(0, (now - since).days) if since else 0}
 
 
@@ -156,7 +174,7 @@ def _state_line(d: dict, w, mine: bool = False) -> str:
         return f"Your turn to sign, {days}" if mine else f"Waiting on {people}, {days}"
     if d.get("status") == "declined":
         by = next((p for p in d.get("parties") or [] if p.get("status") == "declined"), None)
-        return f"Declined by {by.get('name') or 'a signer'}" if by else "Declined"
+        return f"Declined by {_name(by)}" if by else "Declined"
     return {"completed": "Fully Executed", "voided": "Voided", "expired": "Expired"}.get(d.get("status"), "Awaiting Signatures")
 
 
@@ -193,38 +211,42 @@ def _parties_of(db: Session, ids: list) -> dict:
 
 def _sent(user: dict, db: Session) -> list:
     """Sent Requests as the screen lists it to this person. An HR reader: the
-    module's own list (`/esign/requests`), which already leaves Time Sheets,
-    reviews and corrective actions out. Anyone else is refused by that list,
-    and gets the envelopes they sent themselves - what `get_request` opens for
-    a Files Editor and the Documents library lists for a sender."""
+    rows `/esign/requests` lists (never a Time Sheet, a review or a corrective
+    action), read here because that route also expires what has lapsed. Anyone
+    else is refused by that list and gets the envelopes they sent themselves -
+    what `get_request` opens for a Files Editor and the Documents library lists
+    for a sender."""
     from routers import esign as E
     from routers.hr import require_hr_read
     R = models.HrSignRequest
     try:
         require_hr_read(user=dict(user), db=db)
+        rows = db.query(R).filter(or_(R.link_kind.is_(None),
+                                      R.link_kind.notin_(("timesheet", "perf_review", "corrective_action")))).all()
     except HTTPException:
-        from routers.documents import _envelope_status
         rows = db.query(R).filter(func.lower(R.created_by) == user["email"].lower()).all()
-        by = _parties_of(db, [r.id for r in rows])
-        # Expired is SAID, never written: a read by an assistant flips no envelope.
-        return [{**E._ser_request(r, parties=by.get(r.id, [])), "status": _envelope_status(r), "kind": r.link_kind or ""}
-                for r in rows]
-    listed = E.list_requests(status="", user=dict(user), db=db)
-    kinds = dict(db.query(R.id, R.link_kind).filter(R.link_kind.isnot(None), R.link_kind != "").all())   # ONE read
-    return [{**d, "kind": kinds.get(d["id"], "")} for d in listed]
+    by = _parties_of(db, [r.id for r in rows])
+    return [_ser(E, r, by.get(r.id, [])) for r in rows]
 
 
 def _inbox(user: dict, db: Session) -> list:
-    """What waits on the caller: the Inbox's own list (`/esign/mine`), then the
-    envelopes and their signers in two reads for how long each has waited."""
+    """What waits on the caller - the Inbox's own rule (`esign.my_signatures`):
+    their own party rows still to act on, never a copy-only recipient or a
+    signature that is applied by itself, on envelopes still out."""
     from routers import esign as E
-    mine = E.my_signatures(user=dict(user), db=db)
-    ids = [m["requestId"] for m in mine]
-    R = models.HrSignRequest
+    P, R, me = models.HrSignParty, models.HrSignRequest, user["email"].lower()
+    mine = [p for p in db.query(P).filter(func.lower(P.email) == me, P.status.in_(["waiting", "notified", "viewed"])).all()
+            if E._role_of(p) in E._ACTING_ROLES and (p.auth_method or "") != "saved_signature"]
+    ids = [p.request_id for p in mine]
     reqs = {r.id: r for r in db.query(R).filter(R.id.in_(ids)).all()} if ids else {}
     by = _parties_of(db, ids)
-    return [{**E._ser_request(reqs[m["requestId"]], parties=by.get(m["requestId"], [])), "kind": m.get("linkKind") or "",
-             "partyId": m["partyId"], "myTurn": bool(m["myTurn"])} for m in mine if m["requestId"] in reqs]
+    out = []
+    for p in mine:
+        r = reqs.get(p.request_id)
+        d = _ser(E, r, by.get(r.id, [])) if r is not None else None
+        if d is not None and d["status"] == "pending":
+            out.append({**d, "partyId": p.id, "myTurn": bool(E._its_their_turn(r, p))})
+    return out
 
 
 def sign_requests(args: dict, user: dict, db: Session) -> dict:
@@ -259,34 +281,35 @@ def sign_request(args: dict, user: dict, db: Session) -> dict:
     rid, u, me = (args.get("id") or "").strip(), dict(user), user["email"].lower()
     party = None
     try:
-        # The panel's own door and read: an HR reader, or a Files Editor for what they sent.
+        # The panel's own door (an HR reader, or a Files Editor for what they sent) and its own gate on the
+        # envelope - not get_request itself, which also expires a lapsed envelope and rings HR.
         E.require_sender_read(user=u, db=db)
-        got = E.get_request(rid, user=u, db=db)
-        names = {p["id"]: p.get("name") or "" for p in got.get("parties") or []}
-        events = [(e["type"], names.get(e.get("partyId") or "", ""), e["at"], e.get("detail") or "") for e in got.get("events") or []]
+        env = E._sender_envelope(db, rid, u)
+        got = _ser(E, env, E._parties(db, rid))
+        names = {p["id"]: _name(p) for p in got.get("parties") or []}
+        trail_rows = db.query(models.HrSignEvent).filter(models.HrSignEvent.request_id == rid).order_by(models.HrSignEvent.at).all()
+        events = [(e.type, names.get(e.party_id or "", ""), e.at, e.detail or "") for e in trail_rows]
     except HTTPException as refused:
         if refused.status_code not in (403, 404):
             raise
         # A signer's door: their own party row, and the trail the signing screen shows them
         # (esign._my_party, _history_rows) - never /mine/{party}, which records "viewed".
-        from routers.documents import _envelope_status
         P = models.HrSignParty
         party = db.query(P).filter(P.request_id == rid, func.lower(P.email) == me).first()
         sent = db.get(models.HrSignRequest, rid) if party is None else None
         if party is not None:
             req, party = E._my_party(db, party.id, u)
-            got = {**E._ser_request(req, parties=E._parties(db, rid)), "status": _envelope_status(req)}
-            known = {p.get("name") for p in got["parties"]}
+            got = _ser(E, req, E._parties(db, rid))
+            known = {_name(p) for p in got["parties"]} - {"a signer"}
             events = [(h["type"], h["actor"] if h["actor"] in known else "", h["at"], h["detail"])
                       for h in E._history_rows(db, req, party)]
         elif sent is not None and (sent.created_by or "").lower() == me:
             # Its sender with neither door (a change order's manager): who is on it and where each
             # stands, as the Documents library shows a sender - the trail stays in Nexus Sign.
-            got, events = {**E._ser_request(sent, parties=E._parties(db, rid)), "status": _envelope_status(sent)}, []
+            got, events = _ser(E, sent, E._parties(db, rid)), []
         else:
             raise HTTPException(404, NOT_FOUND)
     req = db.get(models.HrSignRequest, rid)
-    got["kind"] = (req.link_kind if req is not None else "") or ""
     if _kept_back(got):                       # only once the caller is known to be allowed to open it
         raise HTTPException(403, IN_NEXUS)
     now = datetime.now(timezone.utc)
@@ -296,7 +319,7 @@ def sign_request(args: dict, user: dict, db: Session) -> dict:
     turn = {p["id"] for p in w["who"]} if w else set()
     signers = []
     for p in sorted(_signers(got), key=lambda p: p.get("ordinal") or 0):
-        s = {"name": p.get("name") or "a signer", "order": p.get("ordinal") or 0,
+        s = {"name": _name(p), "order": p.get("ordinal") or 0,
              "role": E._ROLE_LABELS.get(p.get("partyRole") or "signer", "Signer")}
         if p.get("status") in _DONE:
             s.update(state=p["status"], signedOn=_iso(_at(p.get("signedAt"))))
