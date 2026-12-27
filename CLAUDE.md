@@ -2963,9 +2963,41 @@ keep the diff minimal.
   another operator runs with no report is never shown as zeros and never
   counted (autopay, the past-due line). Decided and still to build: Rate
   Management's 12 pages become about 5 once Miranda has checked the list
-  (`docs/reviews/Rate-Management-Pages.md`; old keys keep landing), and a
-  facility access rule limits EVERYTHING in Operations - figures, reports,
-  emailed files, rates and rent changes - not only tenant details.
+  (`docs/reviews/Rate-Management-Pages.md`; old keys keep landing).
+- **A facility access rule limits everything in Operations (Neil, 12/27/2026,
+  `ops_access.py`, `test_ops_access_everywhere.py`).** A rule that names
+  facilities limits the figures, reports, exports, emailed files, rates and
+  rent changes, not only tenant details; no rule = every facility, as before,
+  and Administrators are never limited. Every Operations router carries
+  `Depends(ops_access.reached)`: a request that names a facility outside the
+  rule - in the query, the body, or through a record of it (`OWNERS`) - is a
+  404 before anything runs. A list or total is narrowed with `limit` /
+  `narrow_summary` on a COPY (the summary and the insights are shared), a
+  report that is emailed goes out per person through `by_reach`. A new route
+  takes the same dependency; a new record type gets its `OWNERS` line; Ops
+  Budget has facility ids of its own (`_mine`). A rule may name a store
+  another operator runs ("tp:" ids).
+- **Rent increases and street rates, the 12/27/2026 rules.** A tenant's FIRST
+  letter and Mark Notified are refused once they leave fewer than the
+  strategy's notice days (`ops_revenue_reconcile.Notices` knows who was told
+  and when; only their letter binds Cubby's date). "Hold rent increases" on a
+  tenant's comments keeps them out of new batches, letters, the checklist, the
+  import file and a push (`holds`); so does a lease the last sync shows moving
+  out or changed (`not_to_tell`). A rent typed in Cubby by hand counts as in
+  Cubby: its batch is not canceled and its tenant not in a second one; Not
+  Entered, after a fresh read of Cubby, is the way back. Review & Push approves
+  only the rates the approver had on screen (`seen`), says when a rate is
+  already in Cubby, reads Reverted only once the old rate is back, asks the
+  Owner for over 10% on the STANDARD rate too, and never re-sends an
+  unconfirmed push. Never add a door around it (`/rates/entered` is gone).
+- **Cubby's copy is never wiped by an empty answer (12/27/2026,
+  `cubby_sync.py`).** An answer without its list, or a rent roll, unit list,
+  lease list or customer list gone empty when the last copy had rows, fails
+  that facility and keeps the last good copy and its history. A running sync
+  beats every 30 seconds; three silent minutes is dead. A balance belongs to a
+  unit AND a customer: a former tenant's debt is theirs, on every screen and
+  in every report. Occupancy is rented storage units out of rentable ones,
+  everywhere.
 - **Operations > Tenants (Neil, 11/17/2026, `routers/ops_tenants.py`,
   `ops_access.py`, `frontend/src/operations/Tenants.jsx`, plan
   https://claude.ai/artifact/3muEVfH7rFHGcC8MNyE4TP).** Cubby stays the single
@@ -2981,7 +3013,8 @@ keep the diff minimal.
   `ops_access.reach`: Administrators and above see every facility and tenant
   details; everyone else needs a rule in `ops_access_rules` (Settings >
   Operations > Tenants And Facility Access), by role or by person, that names
-  the facilities and turns Tenant Details on - no rule, no tenant details.
+  the facilities (since 12/27/2026 the rule limits all of Operations, see
+  above) and turns Tenant Details on - no rule, no tenant details.
   A tenant's NAME is fine for everyone in Operations (Neil, 12/06/2026: "A
   name is fine for all in operations") - the unit map, the tenant search, the
   rent roll and the ledger name tenants with Tenant Details off; the rule

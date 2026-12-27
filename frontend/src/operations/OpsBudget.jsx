@@ -97,6 +97,7 @@ export function SummaryCard({ report }) {
   return (
     <section className="ob-summary" aria-label="Summary">
       <p className="ops-say-lead">{s.headline}</p>
+      {report.runningNote && <p className="ops-note" role="note" style={{ margin: '4px 0 0' }}>{report.runningNote}</p>}
       <div className="ob-lists">
         <div className="ob-list ob-list-good">
           <h4><CheckCircle2 size={16} aria-hidden="true" /> Going Well</h4>

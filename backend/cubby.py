@@ -67,6 +67,17 @@ def configured() -> bool:
     return bool(_key())
 
 
+def rows_of(data: dict, key: str, path: str) -> list:
+    """The rows of a Cubby answer. An answer WITHOUT the list is a broken one,
+    never "none": read as empty it would wipe a facility (12/27/2026)."""
+    if not isinstance(data, dict) or key not in data:
+        raise CubbyError(200, f"{path}: Cubby answered without {key}")
+    rows = data[key]
+    if rows is not None and not isinstance(rows, list):
+        raise CubbyError(200, f"{path}: Cubby answered with something that is not a list of {key}")
+    return rows or []
+
+
 def _post(path: str, where: dict) -> dict:
     try:
         r = httpx.post(f"{BASE}/{path}", json={"where": where},
@@ -141,7 +152,7 @@ def pull() -> dict:
             for name, call in _facility_calls(f, raws[i]["today"]).items()]
     with ThreadPoolExecutor(max_workers=10) as pool:
         for (i, name, call), data in zip(jobs, pool.map(lambda j: _post(j[2][0], j[2][1]), jobs)):
-            raws[i][name] = data.get(call[2], [])
+            raws[i][name] = rows_of(data, call[2], call[0])
     return {"organization": (orgs[0].get("name") if orgs else ""), "facilities": facilities, "raw": raws}
 
 
@@ -186,6 +197,45 @@ def task_url(task_id: str) -> str:
     return f"{APP_URL}/tasks/all" if task_id else ""
 
 
+# A unit leased from a later day (Cubby's own rent-roll status): not rented
+# yet, but not empty to rent either, and never "off market".
+MOVING_IN = "SCHEDULED_MOVE_IN"
+
+
+def _unit_customer(row: dict) -> tuple:
+    return (row.get("unitId") or "", row.get("customerId") or "")
+
+
+def _tenancies(rent_roll: list) -> dict:
+    """{(unit id, customer id): rent-roll line} for who has each unit now -
+    renting it, or about to move in."""
+    return {_unit_customer(r): r for r in rent_roll if r.get("customerId") and r.get("status") in ("RENTED", MOVING_IN)}
+
+
+def owed_by(receivables: list) -> dict:
+    """{(unit id, customer id): cents}. What is owed belongs to the person who
+    owes it, never to whoever has the unit now: a former tenant's debt read by
+    unit alone showed on the new tenant (12/27/2026). A person with two leases
+    on one unit owes the sum."""
+    out: dict = defaultdict(int)
+    for e in receivables:
+        out[_unit_customer(e)] += e.get("totalAmount") or 0
+    return out
+
+
+def balance_of(owed: dict, line: dict) -> int:
+    """What the tenant on this rent-roll line owes on this unit. A line Cubby
+    sent with no customer can only be the unit's own."""
+    unit, customer = _unit_customer(line)
+    return owed.get((unit, customer), 0) + (owed.get((unit, ""), 0) if customer else 0)
+
+
+def moved_out_debts(raw: dict) -> list[dict]:
+    """The receivables of people who no longer have the unit they owe on."""
+    now = _tenancies(raw["rent_roll"])
+    return [e for e in raw["receivables"] if e.get("customerId") and e.get("unitId") and _unit_customer(e) not in now]
+
+
 def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
     """One facility's figures. `rules` (ops_unit_classes.load()) says which
     pricing groups are mailboxes and which records are not units at all;
@@ -204,10 +254,11 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
 
     def split(rows):
         return ([r for r in rows if r.get("status") == "RENTED"], [r for r in rows if r.get("status") == "VACANT"],
-                [r for r in rows if r.get("status") not in ("RENTED", "VACANT")])
+                [r for r in rows if r.get("status") == MOVING_IN],
+                [r for r in rows if r.get("status") not in ("RENTED", "VACANT", MOVING_IN)])
     rented = [r for r in rr if r.get("status") == "RENTED"]          # every tenant, mailboxes too
-    s_rented, vacant, held = split(storage)
-    b_rented, b_vacant, b_held = split(boxes)
+    s_rented, vacant, coming, held = split(storage)
+    b_rented, b_vacant, b_coming, b_held = split(boxes)
 
     def area(rows):
         return round(sum((r.get("width") or 0) * (r.get("depth") or 0) for r in rows))
@@ -220,6 +271,7 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
     unit_name = {r["unitId"]: (r.get("unitName") or "").strip() for r in raw["rent_roll"]}
     by_customer = {r["customerId"]: r for r in rented if r.get("customerId")}
     by_unit = {r["unitId"]: r for r in rented}
+    tenancies = _tenancies(raw["rent_roll"])
     # A tenant can rent several units. Cubby's payment rows name the tenant
     # only, so a payment is shown against all of that tenant's units.
     units_of = defaultdict(list)
@@ -232,7 +284,7 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
     groups: dict[str, dict] = {}
     for r in rr:
         name = (r.get("pricingGroupName") or "Other").strip()
-        g = groups.setdefault(name, {"name": name, "total": 0, "rented": 0, "vacant": 0, "unavailable": 0,
+        g = groups.setdefault(name, {"name": name, "total": 0, "rented": 0, "vacant": 0, "movingIn": 0, "unavailable": 0,
                                      "street": r.get("standardRate") or 0, "rentSum": 0, "vacantPotential": 0,
                                      "width": r.get("width") or 0, "depth": r.get("depth") or 0,
                                      "parking": "parking" in name.lower(), "kind": kind_of[r.get("unitId")]})
@@ -243,6 +295,8 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
         elif r.get("status") == "VACANT":
             g["vacant"] += 1
             g["vacantPotential"] += r.get("standardRate") or 0
+        elif r.get("status") == MOVING_IN:
+            g["movingIn"] += 1
         else:
             g["unavailable"] += 1
     unit_types = sorted(groups.values(), key=lambda g: (-g["vacantPotential"], g["name"]))
@@ -262,12 +316,16 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
         for k, v in amounts.items():
             buckets[k] += v
         oldest = next((AGING_KEYS[k] for k in reversed(AGING[:5]) if amounts.get(AGING_KEYS[k])), "d0_30")
-        row = by_unit.get(e.get("unitId")) or {}   # the unit that owes, not the tenant's other units
+        # The tenancy that owes: this person on this unit. Someone who moved out
+        # has none, so the new tenant's autopay, lock and paid-through never
+        # show on the old tenant's debt.
+        row = (tenancies.get(_unit_customer(e)) if e.get("customerId") else by_unit.get(e.get("unitId"))) or {}
         past_due_rows.append({
             "unit": (e.get("unitName") or "").strip(), "tenant": e.get("customerName") or "",
             "amount": e.get("totalAmount") or 0, "oldest": oldest, "buckets": amounts,
             "autoPay": bool(row.get("autoPayEnabled")), "overlocked": bool(row.get("overlockApplied")),
             "paidThrough": row.get("paidThroughDate") or "", "url": _tenant_url(e.get("customerId")),
+            "movedOut": bool(e.get("customerId") and e.get("unitId")) and not row,
         })
     past_due_rows.sort(key=lambda r: -r["amount"])
     past_due = sum(r["amount"] for r in past_due_rows)
@@ -305,11 +363,15 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
                        and (le.get("moveInDate") or "9") <= end and not ((le.get("moveOutDate") or "") and le["moveOutDate"] <= end))
         history.append({"month": ym, "moveIns": moved_in.get(ym, 0), "moveOuts": moved_out.get(ym, 0), "rented": occupied})
 
+    names = {c.get("customerId"): (c.get("name") or f"{c.get('firstName') or ''} {c.get('lastName') or ''}").strip()
+             for c in raw.get("customers", [])}
     active = [le for le in leases if not ((le.get("moveOutDate") or "") and le["moveOutDate"] <= today_s)]
 
     def lease_row(le, when):
-        row = by_customer.get(le.get("customerId")) or {}
-        return {"unit": unit_name.get(le.get("unitId"), ""), "tenant": row.get("customerName") or "",
+        # A person moving in is on no rented line yet: their name is on the
+        # unit's own line, else in Cubby's customer list.
+        row = by_customer.get(le.get("customerId")) or tenancies.get(_unit_customer(le)) or {}
+        return {"unit": unit_name.get(le.get("unitId"), ""), "tenant": row.get("customerName") or names.get(le.get("customerId"), ""),
                 "date": when, "url": _tenant_url(le.get("customerId"))}
     moving_out = sorted((lease_row(le, (le.get("scheduledMoveOut") or {}).get("moveOutDate") or "")
                          for le in active if le.get("scheduledMoveOut")), key=lambda r: r["date"])
@@ -327,13 +389,11 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
         except ValueError:
             return 0
     leads = raw["leads"]
-    lead_names = {c.get("customerId"): (c.get("name") or f"{c.get('firstName') or ''} {c.get('lastName') or ''}").strip()
-                  for c in raw.get("customers", [])}
     lead_status = defaultdict(int)
     for ld in leads:
         lead_status[ld.get("status") or "UNKNOWN"] += 1
     open_leads = sorted(({
-        "tenant": lead_names.get(ld.get("customerId"), ""),
+        "tenant": names.get(ld.get("customerId"), ""),
         "status": ld.get("status") or "", "source": (ld.get("customSource") or ld.get("source") or "").strip(),
         "createdAt": ld.get("createdAt") or "", "ageDays": age_days(ld.get("createdAt")),
         "targetMoveIn": ld.get("targetMoveInDate") or "", "url": _tenant_url(ld.get("customerId")),
@@ -380,11 +440,13 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
         # Two-letter state for the Operations State filter (Oct 21). Nexus keeps no
         # address (strip_pii), so it comes from the map pin - Portfolio's rule.
         "state": _state_of(fac),
-        # Storage units only. Rentable = rented + vacant; off market = the rest.
-        "units": {"total": len(storage), "rented": len(s_rented), "vacant": len(vacant), "unavailable": len(held)},
+        # Storage units only. Rentable = rented + vacant. A unit leased from a
+        # later day (movingIn) is in neither, nor off market; the rest is.
+        "units": {"total": len(storage), "rented": len(s_rented), "vacant": len(vacant), "movingIn": len(coming), "unavailable": len(held)},
         # Mailboxes, counted apart (Neil, Oct 20 2026). Cubby marks an unrented
         # mailbox unrentable, so its occupancy is rented of ALL mailboxes.
-        "mailboxes": {"total": len(boxes), "rented": len(b_rented), "vacant": len(b_vacant), "unavailable": len(b_held)},
+        "mailboxes": {"total": len(boxes), "rented": len(b_rented), "vacant": len(b_vacant), "movingIn": len(b_coming),
+                      "unavailable": len(b_held)},
         "excludedUnits": len(raw["rent_roll"]) - len(rr),
         "area": {"total": area(storage), "rented": area(s_rented)},
         "rent": {"rentRoll": rent_roll, "mailboxRentRoll": mailbox_rent_roll,
@@ -405,7 +467,7 @@ def summarize_facility(fac: dict, raw: dict, rules: dict | None = None) -> dict:
                          "type": (r.get("pricingGroupName") or "").strip(), "rent": r.get("monthlyRentalAmount") or 0,
                          "street": r.get("standardRate") or 0, "moveIn": r.get("moveInDate") or "",
                          "lastChange": r.get("lastRentChangeDate") or "", "url": _tenant_url(r.get("customerId"))}
-                        for r in below[:40]],
+                        for r in below],
         "offMarket": sorted(({"unit": (r.get("unitName") or "").strip(), "type": (r.get("pricingGroupName") or "").strip(),
                               "reason": unit_reason.get(r["unitId"], {}).get("unrentableReason") or "OTHER",
                               "note": unit_reason.get(r["unitId"], {}).get("unrentableReasonNote") or "",
@@ -549,7 +611,8 @@ def _from_db() -> dict | None:
         raws = [{**by[f["facilityId"]], "today": _facility_today(f)} for f in facilities]
         R = m.CubbySyncRun
         last = db.query(R).filter(R.status != "running").order_by(R.started_at.desc()).first()
-        running = db.query(R.id).filter(R.status == "running").first() is not None
+        import cubby_sync
+        running = cubby_sync.is_running(db)
         stamps = [synced[f["facilityId"]] for f in facilities]
         return {"organization": facs[0].organization or "", "facilities": facilities, "raw": raws,
                 "syncedAt": min(stamps) if all(stamps) else "",
@@ -666,44 +729,69 @@ def _dollars(cents) -> str:
     return f"{(cents or 0) / 100:z.2f}"
 
 
-def lookup(q: str, limit: int = 12) -> list[dict]:
-    """Find a unit or a tenant across every facility - the question staff open
+def lookup(q: str, limit: int = 12, only: set | None = None) -> list[dict]:
+    """Find a unit or a tenant across every facility (`only`: the ids a person
+    sees, ops_access.reach; None = all) - the question staff open
     Cubby for most ("is B211 paid?", "what does this tenant rent?"). Blocking."""
     q = (q or "").strip().lower()
     if len(q) < 2:
         return []
     out = []
     for fac, raw in _rows():
-        owed = {e.get("unitId"): e.get("totalAmount") or 0 for e in raw["receivables"]}
+        if only is not None and fac["facilityId"] not in only:
+            continue
+        owed = owed_by(raw["receivables"])
+
+        def rank_of(unit: str, tenant: str):
+            # A unit number is matched from its start ("b2" finds B211, not AB21); a name anywhere.
+            return 0 if unit.lower() == q else 1 if unit.lower().startswith(q) else 2 if q in tenant.lower() else None
+
         for r in raw["rent_roll"]:
             unit = (r.get("unitName") or "").strip()
             tenant = r.get("customerName") or ""
-            # A unit number is matched from its start ("b2" finds B211, not AB21); a name anywhere.
-            rank = 0 if unit.lower() == q else 1 if unit.lower().startswith(q) else 2 if q in tenant.lower() else None
+            rank = rank_of(unit, tenant)
             if rank is None:
                 continue
             rented = r.get("status") == "RENTED"
-            out.append((rank, unit, {
+            coming = r.get("status") == MOVING_IN      # leased from a later day: named, not off market
+            out.append((rank, unit, 0, {
                 "facility": _short(fac), "facilityId": fac["facilityId"], "unit": unit,
                 "type": (r.get("pricingGroupName") or "").strip(),
-                "status": "rented" if rented else "vacant" if r.get("status") == "VACANT" else "off-market",
+                "status": ("rented" if rented else "moving-in" if coming
+                           else "vacant" if r.get("status") == "VACANT" else "off-market"),
                 "street": r.get("standardRate") or 0,
-                "tenant": tenant if rented else "", "rent": r.get("monthlyRentalAmount") or 0 if rented else 0,
-                "balance": owed.get(r["unitId"], 0) if rented else 0,
+                "tenant": tenant if rented or coming else "",
+                "rent": r.get("monthlyRentalAmount") or 0 if rented or coming else 0,
+                "balance": balance_of(owed, r) if rented or coming else 0,
                 "paidThrough": r.get("paidThroughDate") or "" if rented else "",
-                "moveIn": r.get("moveInDate") or "" if rented else "",
+                "moveIn": r.get("moveInDate") or "" if rented or coming else "",
                 "autoPay": bool(r.get("autoPayEnabled")) if rented else False,
                 "overlocked": bool(r.get("overlockApplied")),
-                "url": _tenant_url(r.get("customerId")) if rented else "",
+                "url": _tenant_url(r.get("customerId")) if rented or coming else "",
             }))
-    out.sort(key=lambda t: (t[0], t[1]))
-    return [row for _, _, row in out[:limit]]
+        # Someone who moved out and still owes is found under their own name.
+        gone: dict = {}
+        for e in moved_out_debts(raw):
+            gone.setdefault(_unit_customer(e), e)
+        for key, e in gone.items():
+            unit, tenant = (e.get("unitName") or "").strip(), e.get("customerName") or ""
+            rank = rank_of(unit, tenant)
+            if rank is None or not owed[key]:
+                continue
+            out.append((rank, unit, 1, {
+                "facility": _short(fac), "facilityId": fac["facilityId"], "unit": unit,
+                "type": (e.get("pricingGroupName") or "").strip(), "status": "moved-out", "street": 0,
+                "tenant": tenant, "rent": 0, "balance": owed[key], "paidThrough": "", "moveIn": "",
+                "autoPay": False, "overlocked": False, "url": _tenant_url(e.get("customerId")),
+            }))
+    out.sort(key=lambda t: t[:3])
+    return [t[3] for t in out[:limit]]
 
 
 REPORTS = {"rent-roll": "Rent Roll", "aged-receivables": "Aged Receivables"}
 
 
-def report(kind: str, facility_id: str = "") -> dict:
+def report(kind: str, facility_id: str = "", only: set | None = None) -> dict:
     """A Cubby report as columns and rows, ready to save as a spreadsheet.
     Tenant name, unit and money only - the same line the screen draws: no
     phone, email or address leaves here. Blocking."""
@@ -711,25 +799,32 @@ def report(kind: str, facility_id: str = "") -> dict:
     rows: list[list] = []
     as_of = ""
     for fac, raw in _rows():
-        if facility_id and fac["facilityId"] != facility_id:
+        if (facility_id and fac["facilityId"] != facility_id) or (only is not None and fac["facilityId"] not in only):
             continue
         as_of = raw["today"].isoformat()
         name = _short(fac)
         if kind == "rent-roll":
             cols = ["Facility", "Unit", "Unit Type", "Width", "Depth", "Status", "Tenant", "Company", "Move-In Date",
                     "Street Rate", "Monthly Rent", "Rent vs Street", "Paid Through", "Autopay", "Overlocked", "Balance Due"]
-            owed = {e.get("unitId"): e.get("totalAmount") or 0 for e in raw["receivables"]}
+            owed = owed_by(raw["receivables"])
+            words = {"RENTED": "Rented", MOVING_IN: "Moving In"}
             for r in sorted(raw["rent_roll"], key=lambda r: (r.get("unitName") or "")):
                 rented = r.get("status") == "RENTED"
                 rows.append([
                     name, (r.get("unitName") or "").strip(), (r.get("pricingGroupName") or "").strip(),
-                    r.get("width") or "", r.get("depth") or "", (r.get("status") or "").title(),
+                    r.get("width") or "", r.get("depth") or "",
+                    words.get(r.get("status")) or (r.get("status") or "").title(),
                     r.get("customerName") or "", r.get("companyName") or "", _us(r.get("moveInDate") or ""),
                     _dollars(r.get("standardRate")), _dollars(r.get("monthlyRentalAmount")) if rented else "",
                     _dollars((r.get("monthlyRentalAmount") or 0) - (r.get("standardRate") or 0)) if rented else "",
                     _us(r.get("paidThroughDate") or ""), ("Yes" if r.get("autoPayEnabled") else "No") if rented else "",
-                    "Yes" if r.get("overlockApplied") else "No", _dollars(owed.get(r["unitId"], 0)) if rented else "",
+                    "Yes" if r.get("overlockApplied") else "No", _dollars(balance_of(owed, r)) if rented or r.get("status") == MOVING_IN else "",
                 ])
+            # What people who moved out still owe, under their own names, so the
+            # balances add up to Aged Receivables.
+            for e in sorted(moved_out_debts(raw), key=lambda e: (e.get("unitName") or "", e.get("customerName") or "")):
+                rows.append([name, (e.get("unitName") or "").strip(), (e.get("pricingGroupName") or "").strip(), "", "", "Moved Out",
+                             e.get("customerName") or ""] + [""] * 8 + [_dollars(e.get("totalAmount"))])
         elif kind == "aged-receivables":
             cols = ["Facility", "Unit", "Unit Type", "Tenant", "Total Due"] + ["0-30 Days", "31-60 Days", "61-90 Days", "91-120 Days", "120+ Days"]
             for e in sorted(raw["receivables"], key=lambda e: -(e.get("totalAmount") or 0)):

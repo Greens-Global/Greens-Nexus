@@ -526,10 +526,11 @@ def test_a_rates_page_must_be_a_web_address(db, cubby_stub):
     c = _competitor(db, "fac_api", "Patch Storage")
     for bad in ("javascript:alert(1)", "ftp://example.com/rates", "www.example.com/rates", "https://"):
         with pytest.raises(HTTPException) as e:
-            asyncio.run(facility_ops.update_competitor(c.id, facility_ops.CompetitorBody(rates_url=bad), db))
+            asyncio.run(facility_ops.update_competitor(c.id, facility_ops.CompetitorBody(rates_url=bad), {"email": "m@x", "level": 3}, db))
         assert e.value.status_code == 422
     out = asyncio.run(facility_ops.update_competitor(
-        c.id, facility_ops.CompetitorBody(rates_url=" https://www.example.com/rates ", watch=False), db))
+        c.id, facility_ops.CompetitorBody(rates_url=" https://www.example.com/rates ", watch=False),
+        {"email": "m@x", "level": 3}, db))
     mine = next(x for x in out["competitors"] if x["id"] == c.id)
     assert (mine["ratesUrl"], mine["watch"]) == ("https://www.example.com/rates", False)
     with pytest.raises(Exception):

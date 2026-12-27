@@ -7286,7 +7286,7 @@ class CubbyLead(Base):
 class CubbyReceivable(Base):
     """One aged-receivables line: what a tenant owes on a unit, by age."""
     __tablename__ = "cubby_receivables"
-    id          = Column(String, primary_key=True)          # "<facility_id>:<unitId>:<customerId>"
+    id          = Column(String, primary_key=True)          # "<facility_id>:<leaseId>" ("<facility_id>:<unitId>:<customerId>" when Cubby names no lease)
     facility_id = Column(String, index=True, nullable=False)
     unit_id     = Column(String, default="")
     customer_id = Column(String, default="")
@@ -7319,6 +7319,7 @@ class CubbySyncRun(Base):
     status       = Column(String, default="running")        # running | ok | partial | failed
     facilities   = Column(JSON, default=dict)
     error        = Column(Text, default="")
+    heartbeat_at = Column(String, default="")               # UTC iso a running sync last said it is alive (12/27/2026)
     __table_args__ = (
         Index("ux_cubby_sync_running", "status", unique=True,
               sqlite_where=(status == "running"), postgresql_where=(status == "running")),
@@ -7908,6 +7909,12 @@ class OpsRateDraft(Base):
     updated_by         = Column(String, default="")
     updated_at         = Column(String, default="")
     created_at         = Column(String, default="")
+    # 12/27/2026: what Cubby held when this was proposed (so a rate staff type
+    # into Cubby before pressing Mark Entered still has its "from" side), and
+    # the change this proposal takes back (OpsCmaChange.id), when it is a revert.
+    base_sell_cents    = Column(Integer)
+    base_set_cents     = Column(Integer)
+    revert_of          = Column(String, default="")
 
 
 class OpsRatePush(Base):
@@ -10927,10 +10934,10 @@ class LegalEntityOwner(Base):
 class OpsTenantComment(Base):
     """Revenue Management (Oct 28 2026 call with Neil, B16): staff notes on a
     tenant's rents - "can't handle an increase" - kept per lease so the ECRI
-    rules can read them later. Append-only: a note is never edited; a note
-    taken back is marked withdrawn, never deleted. `hold` is the note's own
-    "hold rent increases" mark (nothing reads it yet - the ECRI strategies are
-    pending, P10). RLS on dev and prod."""
+    rules can read them. Append-only: a note is never edited; a note taken
+    back is marked withdrawn, never deleted. `hold` keeps the tenant out of
+    every new batch, letter and push until it is taken back
+    (ops_revenue_reconcile.holds, 12/27/2026). RLS on dev and prod."""
     __tablename__ = "ops_tenant_comments"
     id            = Column(String, primary_key=True)
     facility_id   = Column(String, index=True, nullable=False)

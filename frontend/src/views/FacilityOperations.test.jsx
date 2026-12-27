@@ -718,7 +718,7 @@ describe('No Cubby key on the server', () => {
 describe('Operations figures', () => {
   it('adds facilities into one block and merges the monthly series', () => {
     const all = combine(PAYLOAD.facilities);
-    expect(all.units).toEqual({ total: 150, rented: 115, vacant: 25, unavailable: 10 });
+    expect(all.units).toEqual({ total: 150, rented: 115, vacant: 25, movingIn: 0, unavailable: 10 });
     expect(all.pastDue.total).toBe(180000);
     expect(all.history.map((h) => h.rented)).toEqual([136, 140]);
     expect(all.unitTypes).toHaveLength(1);

@@ -2,7 +2,6 @@
 
   GET  /facility-ops/rates            the table, the cards, the drafts
   PUT  /facility-ops/rates/draft      propose (or clear) a unit type's new rate
-  POST /facility-ops/rates/entered    Mark Entered in Cubby: record rates staff typed into Cubby by hand
   GET  /facility-ops/rates/history    our recorded rate changes + competitors' rates for one unit type
   GET  /facility-ops/rates/comps      one unit type, competitor by competitor (the rates the market figures use)
 
@@ -10,9 +9,10 @@ Pushing is locked behind ONE switch (Visesh, Oct 21 2026: "keep the feature of
 pushing but keep it locked"): Settings > Global Settings > Operations > Push to
 Cubby, OFF by default. While it is off no Cubby write is ever made: staff
 enter the new rates in Cubby themselves, from the review or the printable
-checklist, then mark them entered here, which records who and when in
-`ops_rate_pushes` (status "entered" - the table keeps its old name), clears
-the draft, and is the rate history.
+checklist, then approve and mark them entered in Review & Push, which records
+who and when in `ops_rate_pushes` (status "entered" - the table keeps its old
+name), clears the draft, and is the rate history. The old POST /rates/entered
+is gone (12/27/2026): it recorded a rate with no approval rule asked.
 
 Same door as the rest of Operations to look. Proposing a rate and marking it
 entered take a manager or an Operations editor grant. Market math:
@@ -38,6 +38,7 @@ from sqlalchemy.orm import Session
 import auth
 import cubby
 import models
+import ops_access
 import ops_cma
 import ops_cubby_push
 import ops_market
@@ -49,7 +50,7 @@ from routers import facility_ops
 router = APIRouter(
     prefix="/facility-ops/rates",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 require_editor = require_level_or_module(3, "operations", "editor")
@@ -70,7 +71,8 @@ def _can_edit(user: dict, db: Session) -> bool:
 
 def _draft_dict(d: models.OpsRateDraft) -> dict:
     return {"proposed": d.proposed_cents, "proposedSet": d.proposed_set_cents, "note": d.note or "",
-            "updatedBy": d.updated_by or "", "updatedAt": d.updated_at or ""}
+            "updatedBy": d.updated_by or "", "updatedAt": d.updated_at or "",
+            "baseSell": d.base_sell_cents, "baseSet": d.base_set_cents, "revertOf": d.revert_of or ""}
 
 
 def _push_dict(p: models.OpsRatePush) -> dict:
@@ -101,30 +103,53 @@ def _latest_surveys(db: Session, fid: str) -> dict[str, models.OpsCmaSurvey]:
     return out
 
 
+def _standing(db: Session, fid: str) -> dict[str, dict]:
+    """{competitor id: {"special", "adminFee", "insurance"}} - what staff last
+    heard of each. A survey that says nothing of the fee or the insurance (one
+    rate typed on the CMA) leaves the last ones standing. A special heard with
+    prices belongs to those sizes and rides on their rates; only one from a
+    survey that priced nothing speaks for the whole store (12/27/2026: "50% off
+    parking" showed on its 8 x 10 storage)."""
+    priced = {sid for (sid,) in db.query(models.OpsCompetitorRate.survey_id)
+              .filter(models.OpsCompetitorRate.facility_id == fid, models.OpsCompetitorRate.survey_id != "").distinct()}
+    out: dict[str, dict] = {}
+    for sv in (db.query(models.OpsCmaSurvey).filter(models.OpsCmaSurvey.facility_id == fid)
+               .order_by(models.OpsCmaSurvey.survey_date, models.OpsCmaSurvey.created_at).all()):
+        s = out.setdefault(sv.competitor_id, {"special": "", "adminFee": None, "insurance": ""})
+        if sv.id not in priced:
+            s["special"] = sv.special or ""
+        if sv.admin_fee_cents is not None:
+            s["adminFee"] = sv.admin_fee_cents
+        if sv.insurance:
+            s["insurance"] = sv.insurance
+    return out
+
+
 def _obs_dict(r: models.OpsCompetitorRate) -> dict:
     return {"competitor_id": r.competitor_id, "width": r.width, "depth": r.depth, "parking": bool(r.parking),
             "rate_cents": r.rate_cents, "observed_on": r.observed_on, "created_at": r.created_at,
             "climate": r.climate, "source": r.source or "manual", "online_cents": r.online_cents,
             "promo_cents": r.promo_cents, "promo": r.promo or "", "space_type": r.space_type or "",
             "matched_unit_type": r.matched_unit_type or "", "locked_until": r.locked_until or "",
-            "size_note": r.size_note or ""}
+            "size_note": r.size_note or "", "drive_up": r.drive_up, "elevator": r.elevator, "survey_id": r.survey_id or "",
+            "id": r.id}
 
 
 def _observations(db: Session, fid: str, origin: tuple | None = None) -> tuple[list[dict], dict[str, dict]]:
     """(every competitor rate observation for the facility with the detail the
     comparison list shows, {ACTIVE competitor id: name, distance, price
-    source and the newest survey's special / admin fee / insurance}). Closed
+    source and the special / admin fee / insurance standing}). Closed
     and removed competitors are not in it, so they count nowhere.
     `origin` is our facility's (lat, lng): a competitor with no recorded
     distance gets the straight-line one; None = not known."""
-    surveys = _latest_surveys(db, fid)
+    surveys, standing = _latest_surveys(db, fid), _standing(db, fid)
+    nothing = {"special": "", "adminFee": None, "insurance": ""}
     comps = {}
     for c in (db.query(models.OpsCompetitor)
               .filter(models.OpsCompetitor.facility_id == fid, models.OpsCompetitor.active == True).all()):  # noqa: E712
         sv = surveys.get(c.id)
         comps[c.id] = {"name": c.name, "distanceMiles": ops_rate_mgmt.distance_miles(c.distance_miles, origin, c.lat, c.lng),
-                       "priceSource": c.price_source or "", "special": (sv.special if sv else "") or "",
-                       "adminFee": sv.admin_fee_cents if sv else None, "insurance": (sv.insurance if sv else "") or "",
+                       "priceSource": c.price_source or "", **standing.get(c.id, nothing),
                        "surveyDate": (sv.survey_date if sv else "") or ""}
     obs = [_obs_dict(r) for r in db.query(models.OpsCompetitorRate).filter(models.OpsCompetitorRate.facility_id == fid).all()]
     return obs, comps
@@ -230,6 +255,7 @@ def _view(db: Session, facility: dict, groups: list, fac: dict, groups_error: st
         "freshDays": market["freshDays"], "minCompetitors": ops_cma.MIN_COMPS,
         "pushes": [_push_dict(p) for p in pushes],
         "proposedPromos": open_changes,
+        "engine": market["engine"],      # is the reader of competitors' own websites connected on this server
         "canEdit": _can_edit(user, db), "canMark": _can_edit(user, db),
         # Push to Cubby (Oct 21 2026): only with the Operations switch on.
         **ops_cubby_push.status(db, user), "canPush": ops_cubby_push.may_push(user),
@@ -257,7 +283,8 @@ async def save_draft(body: DraftBody, user: dict = Depends(require_editor), db: 
     if not any(t["name"] == body.unit_type for t in facility["unitTypes"]):
         raise HTTPException(status_code=404, detail="That unit type is not at this facility")
     groups, fac, err = await _groups(body.facility_id)
-    gid = ((ops_rate_mgmt.group_index(groups).get(body.unit_type)) or {}).get("pricingGroupId") or ""
+    group = ops_rate_mgmt.group_index(groups).get(body.unit_type) or {}
+    gid = group.get("pricingGroupId") or ""
 
     def _save():
         d = (db.query(models.OpsRateDraft)
@@ -274,6 +301,13 @@ async def save_draft(body: DraftBody, user: dict = Depends(require_editor), db: 
             d.pricing_group_id = gid
             d.proposed_cents = int(round(body.proposed * 100))
             d.proposed_set_cents = int(round(body.proposed_set * 100)) if body.proposed_set is not None else None
+            p = ops_rate_mgmt.plan(group.get("standardRate"), ops_rate_mgmt.sell_of(group) or 0, d.proposed_cents,
+                                   d.proposed_set_cents)
+            if group and (ops_rate_mgmt.sell_of(group), group.get("standardRate")) != (p["newSell"], p["newSet"]):
+                d.base_sell_cents, d.base_set_cents = ops_rate_mgmt.sell_of(group), group.get("standardRate")
+            first = db.get(models.OpsCmaChange, d.revert_of) if d.revert_of else None
+            if first is not None and (d.proposed_cents, p["newSet"]) != (first.old_web_cents, first.old_standard_cents):
+                d.revert_of = ""                         # retyped: no longer the way back
             d.note = (body.note or "").strip()
             d.updated_by = user.get("email") or ""
             d.updated_at = _now()
@@ -283,68 +317,6 @@ async def save_draft(body: DraftBody, user: dict = Depends(require_editor), db: 
 
 
 ENTERED_DETAIL = "Entered in Cubby by hand"
-
-
-class SeenRates(BaseModel):
-    set: Optional[int] = Field(default=None, ge=0, le=10_000_000)    # cents, as the review showed them
-    sell: Optional[int] = Field(default=None, ge=0, le=10_000_000)
-
-
-class EnteredBody(BaseModel):
-    facility_id: str
-    unit_types: list[str] = Field(min_length=1, max_length=200)
-    # What the review showed as today's rates, per unit type. Once staff have
-    # typed the new rate into Cubby, a fresh read already shows it, so the
-    # "from" side of the record comes from what the person reviewed.
-    seen: dict[str, SeenRates] = Field(default_factory=dict)
-
-
-@router.post("/entered")
-async def mark_entered(body: EnteredBody, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
-    """Staff entered these drafts in Cubby by hand. Records each one (who,
-    when, old -> new) in `ops_rate_pushes` with status "entered" and clears
-    its draft. Never calls Cubby to change anything."""
-    facility = await facility_ops._facility(body.facility_id)
-    groups, fac, err = await _groups(body.facility_id)
-    idx = ops_rate_mgmt.group_index(groups)
-    types = {t["name"]: t for t in facility["unitTypes"]}
-    batch = str(uuid.uuid4())
-    email = user.get("email") or ""
-
-    def _one(name: str) -> dict:
-        d = (db.query(models.OpsRateDraft)
-             .filter(models.OpsRateDraft.facility_id == body.facility_id, models.OpsRateDraft.unit_type == name)
-             .with_for_update().first())
-        g = idx.get(name) or {}
-        t = types.get(name) or {}
-        rec = models.OpsRatePush(id=str(uuid.uuid4()), batch_id=batch, facility_id=body.facility_id, unit_type=name,
-                                 vacant=t.get("vacant") or 0, pushed_by=email, pushed_at=_now())
-        if not d:
-            rec.status, rec.detail = "skipped", "No proposed rate (someone may have marked or cleared it)"
-        else:
-            seen = body.seen.get(name)
-            old_set = seen.set if seen and seen.set is not None else g.get("standardRate")
-            if seen and seen.sell is not None:
-                old_sell = seen.sell
-            else:
-                old_sell = ops_rate_mgmt.sell_of(g) if g else t.get("street")
-            p = ops_rate_mgmt.plan(old_set, old_sell or 0, d.proposed_cents, d.proposed_set_cents)
-            rec.pricing_group_id = d.pricing_group_id or g.get("pricingGroupId") or ""
-            rec.old_set_cents, rec.old_sell_cents = old_set, old_sell
-            rec.new_set_cents, rec.new_sell_cents = p["newSet"], p["newSell"]
-            rec.monthly_delta_cents = (p["newSell"] - old_sell) * rec.vacant if old_sell is not None else 0
-            rec.status, rec.detail = "entered", ENTERED_DETAIL
-            db.delete(d)
-        db.add(rec)
-        db.commit()
-        return _push_dict(rec)
-
-    results = await asyncio.to_thread(lambda: [_one(n) for n in dict.fromkeys(body.unit_types)])
-    ops_rate_mgmt.forget(body.facility_id)
-    groups, fac, err = await _groups(body.facility_id, fresh=True)
-    view = await asyncio.to_thread(_view, db, facility, groups, fac, err, user)
-    print(f"[ops-rates] entered {batch}: {sum(r['status'] == 'entered' for r in results)} marked entered in Cubby")
-    return {"batchId": batch, "results": results, "view": view}
 
 
 @router.get("/history")

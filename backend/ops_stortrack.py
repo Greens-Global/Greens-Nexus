@@ -41,7 +41,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import cubby_warehouse
-from ops_market import FRESH_DAYS, size_key
+from ops_market import FRESH_DAYS, variant
 import job_switch
 
 SETTING_KEY = "stortrack_sync"
@@ -161,11 +161,17 @@ def normalize(row: dict):
     }
 
 
-def variant(r) -> tuple:
-    """Size and unit type: what one price is a price OF."""
-    get = r.get if isinstance(r, dict) else (lambda k: getattr(r, k))
-    return (size_key(get("width"), get("depth"), bool(get("parking"))), get("climate"), get("drive_up"),
-            get("elevator"), (get("space_type") or "").lower())
+def lowest_listings(items: list[dict]) -> list[dict]:
+    """One row per store, variant and day: the LOWEST of its listings that day
+    (normalized rows). A store may list the very same kind of unit at two
+    prices; keeping whichever came last made its price jump between the two
+    with nothing changed (12/27/2026)."""
+    best: dict[tuple, dict] = {}
+    for n in items:
+        k = (n["facility_id"], n["key"], n["day"], variant(n))
+        if k not in best or n["rate_cents"] < best[k]["rate_cents"]:
+            best[k] = n
+    return sorted(best.values(), key=lambda n: n["day"])
 
 
 def _prices(r) -> tuple:
@@ -199,7 +205,7 @@ def import_rows(db, rows: list[dict], now: datetime = None) -> dict:
     commit. Safe to run again over the same rows."""
     import models
     now_s = (now or _now()).isoformat()
-    usable = sorted(filter(None, (normalize(r) for r in rows)), key=lambda n: n["day"])
+    usable = lowest_listings([n for n in (normalize(r) for r in rows) if n])
     counts = {"rowsRead": len(rows), "rowsUsable": len(usable), "competitorsAdded": 0,
               "ratesWritten": 0, "ratesUpdated": 0, "unchanged": 0, "skippedRemoved": 0}
     if not usable:
@@ -217,7 +223,9 @@ def import_rows(db, rows: list[dict], now: datetime = None) -> dict:
         series: dict[tuple, list] = {}     # (competitor, variant) -> rows sorted by day
         if ids:
             for r in (db.query(models.OpsCompetitorRate)
-                      .filter(models.OpsCompetitorRate.competitor_id.in_(ids), models.OpsCompetitorRate.source == SOURCE)
+                      .filter(models.OpsCompetitorRate.competitor_id.in_(ids), models.OpsCompetitorRate.source == SOURCE,
+                              # A promotion a person added to a feed rate is a row of its own; the feed never rewrites it.
+                              models.OpsCompetitorRate.entered_by == ENTERED_BY)
                       .all()):
                 series.setdefault((r.competitor_id, variant(r)), []).append(r)
         for lst in series.values():
@@ -338,6 +346,11 @@ def sync(db, trigger: str = "schedule", by: str = "") -> dict:
         started = _now()
         _write_state(db, {**state, "lastStatus": "running", "startedAt": started.isoformat(), "trigger": trigger}, by)
         since, until = window(state, started.date())
+        if not state.get("lowestListing"):
+            # Once (12/27/2026): the days already stored kept one listing of
+            # several by chance. Read them all again so each holds its lowest -
+            # otherwise the next read would look like a price cut.
+            since = started.date() - timedelta(days=FRESH_DAYS)
         try:
             rows = cubby_warehouse.stor_track_rows(since, until)
             counts = import_rows(db, rows, started)
@@ -365,7 +378,7 @@ def sync(db, trigger: str = "schedule", by: str = "") -> dict:
         _write_state(db, {"lastStatus": "ok", "lastDetail": detail, "lastSyncedAt": _now().isoformat(),
                           "lastAttemptAt": _now().isoformat(), "trigger": trigger,
                           "lastCollected": max(newest, state.get("lastCollected", "")),
-                          "since": since.isoformat(), **counts, **listing_counts}, by)
+                          "lowestListing": True, "since": since.isoformat(), **counts, **listing_counts}, by)
         print(f"[stortrack] {trigger}: {detail}")
         return {"status": "ok", "detail": detail, **counts}
     finally:

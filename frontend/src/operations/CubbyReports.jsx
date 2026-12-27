@@ -6,7 +6,7 @@
 // units, and takes preset columns (B10), with the period / facilities /
 // options one click away and Memorize, Schedule and Export (B8) beside them.
 // Cubby itself only hands out files.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bookmark, CalendarClock, ChevronDown, Pin, SlidersHorizontal, Star } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
@@ -49,6 +49,7 @@ function Headline({ summary }) {
 const withoutShape = (options) => Object.fromEntries(Object.entries(options || {}).filter(([k]) => !SHAPE_KEYS.includes(k)));
 
 function ReportView({ meta, choices, facilities, today, presets, memorized, fav, pinned, onFavorite, onPin, onBack, onChange, onSchedule, canSchedule, center }) {
+  const asked = useRef(0);
   const [report, setReport] = useState({ status: 'loading' });
   const [drill, setDrill] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -65,12 +66,14 @@ function ReportView({ meta, choices, facilities, today, presets, memorized, fav,
   const where = facilitiesWords(req.facilityIds, facilities).replace(/ \(\d+\)$/, '');
 
   const load = useCallback(async () => {
+    const mine = ++asked.current;   // an answer a newer choice has overtaken is dropped
     setReport((r) => ({ status: 'loading', data: r.data?.key === meta.key ? r.data : null }));
     try {
-      setReport({ status: 'ready', data: await api.opsReport(meta.key, req) });
+      const data = await api.opsReport(meta.key, req);
+      if (mine === asked.current) setReport({ status: 'ready', data });
     } catch (err) {
       console.error('Operations report failed', err);
-      setReport({ status: 'error', error: err?.message || "Couldn't build this report." });
+      if (mine === asked.current) setReport({ status: 'error', error: err?.message || "Couldn't build this report." });
     }
   }, [meta.key, req]);
   useEffect(() => { load(); }, [load]);

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 import cubby
 import models
+import ops_access
 import ops_report_builder as builder
 import ops_reports
 from auth import company_of, get_current_user, require_level_or_module
@@ -36,7 +37,7 @@ from database import get_db
 router = APIRouter(
     prefix="/ops-reports",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 _manage = require_level_or_module(3, "operations", "editor")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -56,6 +57,27 @@ async def _call(fn, *args):
         raise HTTPException(status_code=424, detail=f"Cubby did not answer: {e.message}") from e
 
 
+def _limited(reached: dict, ids: list[str], one: str = "") -> Optional[list[str]]:
+    """The facilities a report may cover for this person: what they asked for,
+    inside what they see (ops_access). None = every one."""
+    if reached["facilities"] is None or one:         # one named facility was already checked at the door
+        return [i for i in ids if i.strip()] or None
+    return ops_access.cubby_only(ops_access.limit(reached, ids)) or ["none"]
+
+
+def _limited_spec(reached: dict, spec: dict) -> dict:
+    if reached["facilities"] is None:
+        return spec
+    return {**spec, "facilities": _limited(reached, list(spec.get("facilities") or []))}
+
+
+def _names_only_theirs(user: dict, db: Session, ids) -> None:
+    """A saved or scheduled report never names a facility its maker cannot see."""
+    got = ops_access.reach(user, db)
+    if any(not ops_access.sees(got, str(i)) for i in ids or []):
+        raise HTTPException(status_code=404, detail=ops_access.NOT_HERE)
+
+
 @router.get("/catalog")
 def get_catalog():
     return ops_reports.catalog()
@@ -63,8 +85,8 @@ def get_catalog():
 
 @router.get("/run/{kind}")
 async def run_report(kind: str, request: Request, facility_id: str = "", start: str = "", end: str = "",
-                     facility_ids: str = ""):
-    ids = [i for i in facility_ids.split(",") if i.strip()] or None
+                     facility_ids: str = "", reached: dict = Depends(ops_access.reached)):
+    ids = _limited(reached, facility_ids.split(","), facility_id)
     opts = {k: v for k, v in request.query_params.items() if k in ops_reports.OPTION_DEFS or k in ops_reports.SHAPE_OPTIONS}
     return await _call(ops_reports.run, kind, facility_id, start, end, ids, opts)
 
@@ -96,8 +118,8 @@ def get_registry():
 
 
 @router.post("/builder/run")
-async def builder_run(body: RunBody):
-    return await _call(builder.run, body.spec)
+async def builder_run(body: RunBody, reached: dict = Depends(ops_access.reached)):
+    return await _call(builder.run, _limited_spec(reached, body.spec))
 
 
 # ── Saved reports ─────────────────────────────────────────────────────────────
@@ -172,6 +194,19 @@ def _apply(db: Session, row: models.OpsSavedReport, body: SavedBody) -> None:
         raise HTTPException(status_code=422, detail="A scheduled report needs at least one recipient")
 
 
+def _saved_restart(row: models.OpsSavedReport) -> None:
+    """A schedule just set or re-timed starts at its NEXT occurrence: the one
+    that already passed this week (or month) is not sent at once."""
+    row.last_sent_period = builder.due_period(row.schedule or "", row.schedule_day or 0, builder._local_now())
+
+
+def _take_over(db: Session, row, me: str) -> None:
+    """An administrator who turns a leaver's schedule back on is its owner
+    from then on; otherwise the next scan would only pause it again."""
+    if row.owner_email != me and builder.has_left(row.owner_email, db):
+        row.owner_email = me
+
+
 def _visible(db: Session, me: str):
     R = models.OpsSavedReport
     return db.query(R).filter(or_(R.owner_email == me, R.shared.is_(True))).order_by(R.name).all()
@@ -200,7 +235,10 @@ def create_saved(body: SavedBody, user: dict = Depends(_manage), db: Session = D
     me = user["email"].lower()
     row = models.OpsSavedReport(id=builder.new_id(), owner_email=me, name="", spec={}, shared=False, schedule="",
                                 schedule_day=0, recipients=[], created_at=_now(), updated_at=_now(), last_sent_period="")
+    if body.spec is not None:
+        _names_only_theirs(user, db, body.spec.get("facilities"))
     _apply(db, row, body)
+    _saved_restart(row)
     db.add(row)
     db.commit()
     return {"report": _out(row, me, user.get("level", 0))}
@@ -209,9 +247,18 @@ def create_saved(body: SavedBody, user: dict = Depends(_manage), db: Session = D
 @router.patch("/saved/{report_id}")
 def update_saved(report_id: str, body: SavedBody, user: dict = Depends(_manage), db: Session = Depends(get_db)):
     row = _own(db, report_id, user)
+    was = (row.schedule or "", row.schedule_day or 0)
+    if body.spec is not None:
+        _names_only_theirs(user, db, body.spec.get("facilities"))
     _apply(db, row, body)
     row.updated_at = _now()
-    if body.schedule is not None or body.scheduleDay is not None:
+    if row.schedule:
+        _take_over(db, row, user["email"].lower())
+    # The dialog always sends the timing back; only a real change re-times it,
+    # and never past a send that failed and is still owed.
+    if (row.schedule or "", row.schedule_day or 0) != was and not row.last_error:
+        _saved_restart(row)
+    if any(v is not None for v in (body.schedule, body.scheduleDay, body.recipients, body.spec)):
         row.last_error = ""
     db.commit()
     return {"report": _out(row, user["email"].lower(), user.get("level", 0))}
@@ -338,8 +385,9 @@ def _export_catalog(kind: str, ids: list[str], start: str, end: str, options: di
 
 @router.get("/export/{kind}")
 async def export_report(kind: str, format: str = Query("xlsx"), facility_ids: str = "", facility_id: str = "",
-                        start: str = "", end: str = "", options: str = ""):
-    data, media, fname = await _call(_export_catalog, kind, _ids(facility_ids, facility_id), start, end,
+                        start: str = "", end: str = "", options: str = "", reached: dict = Depends(ops_access.reached)):
+    ids = _ids(facility_ids, facility_id)
+    data, media, fname = await _call(_export_catalog, kind, _limited(reached, ids, facility_id) or [], start, end,
                                      _options(options), _fmt(format))
     return _file(data, media, fname)
 
@@ -354,8 +402,8 @@ def _export_builder(spec: dict, name: str, fmt: str):
 
 
 @router.post("/builder/export")
-async def builder_export(body: BuilderExportBody, format: str = Query("xlsx")):
-    data, media, fname = await _call(_export_builder, body.spec, (body.name or "").strip()[:120], _fmt(format))
+async def builder_export(body: BuilderExportBody, format: str = Query("xlsx"), reached: dict = Depends(ops_access.reached)):
+    data, media, fname = await _call(_export_builder, _limited_spec(reached, body.spec), (body.name or "").strip()[:120], _fmt(format))
     return _file(data, media, fname)
 
 
@@ -488,6 +536,7 @@ def create_schedule(body: ScheduleBody, user: dict = Depends(_manage), db: Sessi
         id=builder.new_id(), owner_email=me, name="", kind="", facility_ids=[], period={"mode": "previous", "unit": "month"},
         options={}, format="xlsx", frequency="weekly", day=0, hour=7, include_weekends=False, active=True, recipients=[],
         last_sent_period="", last_sent_at="", last_attempt_at="", last_error="", created_at=_now(), updated_at=_now())
+    _names_only_theirs(user, db, body.facilityIds)
     _sched_apply(db, row, body)
     _sched_restart(row)
     db.add(row)
@@ -498,12 +547,21 @@ def create_schedule(body: ScheduleBody, user: dict = Depends(_manage), db: Sessi
 @router.patch("/schedules/{schedule_id}")
 def update_schedule(schedule_id: str, body: ScheduleBody, user: dict = Depends(_manage), db: Session = Depends(get_db)):
     row = _sched_own(db, schedule_id, user)
-    was_active = bool(row.active)
+
+    def timing():
+        return row.frequency, row.day or 0, row.hour or 0, bool(row.include_weekends)
+    was_active, was = bool(row.active), timing()
+    _names_only_theirs(user, db, body.facilityIds)
     _sched_apply(db, row, body)
-    retimed = any(v is not None for v in (body.frequency, body.day, body.hour, body.includeWeekends))
-    if retimed or (row.active and not was_active):
+    if row.active:
+        _take_over(db, row, user["email"].lower())
+    # The dialog always sends the timing back, so only a real change (or
+    # turning it on) re-times it - and never past a send that failed and is
+    # still owed: fixing it sends that one at the next scan.
+    if (timing() != was or (row.active and not was_active)) and not row.last_error:
         _sched_restart(row)
-    elif any(v is not None for v in (body.kind, body.facilityIds, body.period, body.options, body.format, body.recipients)):
+    if body.active or any(v is not None for v in (body.kind, body.facilityIds, body.period, body.options, body.format,
+                                                  body.recipients, body.frequency, body.day, body.hour)):
         row.last_error = ""
     row.updated_at = _now()
     db.commit()
@@ -534,6 +592,6 @@ async def send_schedule(schedule_id: str, body: SendBody, user: dict = Depends(_
     except graph_mail.GraphMailError as e:
         raise HTTPException(status_code=424, detail=f"The email was not sent: {str(e)[:300]}") from e
     if not body.to_me:
-        row.last_sent_at, row.last_error = _now(), ""
+        row.last_sent_at, row.last_error = _now(), out.get("error", "")
         await asyncio.to_thread(db.commit)
     return out

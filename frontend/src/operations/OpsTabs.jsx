@@ -253,7 +253,7 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
             { head: 'Amount', num: true, cell: (r) => money(r.amount, { exact: true }) },
             { head: 'Oldest Balance', cell: (r) => agingLabel(r.oldest) },
             { head: 'Paid Through', cell: (r) => formatDate(r.paidThrough, '-') },
-            { head: 'Autopay', cell: (r) => (r.autoPay ? 'On' : 'Off') },
+            { head: 'Autopay', cell: (r) => (r.movedOut ? '-' : r.autoPay ? 'On' : 'Off') },
           ]} />
       );
       case 'failed': return (
@@ -329,7 +329,7 @@ export function Overview({ data, scope, many, range, focus, go, onPick, onJump, 
 // What the Tenants Past Due table can be narrowed to, and what to call it.
 const PAST_DUE_FILTERS = {
   older: { label: 'Older Than 30 Days', keep: (r) => r.oldest !== 'd0_30' },
-  'no-autopay': { label: 'Not on Autopay', keep: (r) => !r.autoPay },
+  'no-autopay': { label: 'Not on Autopay', keep: (r) => !r.autoPay && !r.movedOut },
   ...Object.fromEntries(AGING.map((a) => [a.key, { label: a.label, keep: (r) => (r.buckets?.[a.key] || 0) > 0 }])),
 };
 
@@ -379,9 +379,10 @@ export function Collections({ data, scope, trend, many, range, focus, go }) {
           facilityCol(many),
           { head: 'Amount', num: true, cell: (r) => money(r.amount, { exact: true }) },
           { head: 'Oldest Balance', cell: (r) => badge(r.oldest === 'd0_30' ? '' : r.oldest === 'd30_60' ? 'warn' : 'bad', agingLabel(r.oldest)) },
-          { head: 'Paid Through', cell: (r) => formatDate(r.paidThrough, '-') },
-          { head: 'Autopay', cell: (r) => (r.autoPay ? 'On' : 'Off') },
-          { head: 'Overlocked', cell: (r) => (r.overlocked ? 'Yes' : 'No') },
+          // Someone who moved out still owes, but the unit's autopay, lock and paid-through date are the new tenant's.
+          { head: 'Paid Through', cell: (r) => (r.movedOut ? <span className="ops-tone is-quiet">Moved out</span> : formatDate(r.paidThrough, '-')) },
+          { head: 'Autopay', cell: (r) => (r.movedOut ? '-' : r.autoPay ? 'On' : 'Off') },
+          { head: 'Overlocked', cell: (r) => (r.movedOut ? '-' : r.overlocked ? 'Yes' : 'No') },
           { head: '', num: true, cell: (r) => <CubbyLink url={r.url} /> },
         ]} />
 
@@ -415,6 +416,7 @@ export function Units({ data, many, focus, go }) {
         rest={[
           `${pct(data.units.vacant, data.units.rented + data.units.vacant)} of rentable units`,
           [`${count(data.units.unavailable)} off market`, 'Show the off-market units and why', () => go('units', 'off-market')],
+          data.units.movingIn ? [`${count(data.units.movingIn)} leased for a later move-in`, 'Show upcoming move-ins', () => go('worklist', 'move-ins')] : null,
           [`${count(data.rent.belowStreetCount)} tenants pay ${money(data.rent.belowStreetGap, { compact: true })} a month under street rate`, 'Show tenants paying under the street rate', () => go('units', 'below-street')],
           data.area.rented ? `${money(storageRent(data) / data.area.rented, { exact: true })} rent per rented sq ft` : null,
         ]} />
@@ -509,7 +511,7 @@ export function Worklist({ data, many, focus, go }) {
         ]} />
 
       <TableCard id="move-outs" focus={focus} tableKey="tabs:move-outs" title="Scheduled Move-Outs" sub="Units about to come back on the market" limit={6} label="move-outs" empty="No move-outs scheduled." rows={data.moves.movingOut} columns={moveCols('Moving Out')} />
-      <TableCard tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />
+      <TableCard id="move-ins" focus={focus} tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />
     </>
   );
 }

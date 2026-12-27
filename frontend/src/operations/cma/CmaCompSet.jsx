@@ -33,8 +33,8 @@ const COMPSET_COLUMNS = [
   { header: 'Source', get: (x) => x.r?.source || '', width: 10 },
   { header: 'Observed', get: (x) => (x.r ? formatDate(x.r.observedOn) : ''), width: 12 },
   { header: 'Current Special', get: (x) => x.c.lastSurvey?.special || '', width: 28 },
-  { header: 'Admin Fee', get: (x) => (x.c.lastSurvey?.adminFee == null ? '' : usd(x.c.lastSurvey.adminFee)), width: 10 },
-  { header: 'Insurance', get: (x) => x.c.lastSurvey?.insurance || '', width: 18 },
+  { header: 'Admin Fee', get: (x) => (x.c.standing?.adminFee == null ? '' : usd(x.c.standing.adminFee)), width: 10 },
+  { header: 'Insurance', get: (x) => x.c.standing?.insurance || '', width: 18 },
 ];
 
 function Badge({ c }) {
@@ -62,8 +62,8 @@ function CompetitorCard({ c, on, onPick }) {
 
 // The survey form for one competitor (mockup: survey fields + Rates by Unit).
 function SurveyForm({ data, c, onSaved }) {
-  const [f, setF] = useState({ date: data.asOf, method: 'phone', by: '', special: c.lastSurvey?.special || '',
-    fee: c.lastSurvey?.adminFee == null ? '' : String(c.lastSurvey.adminFee / 100), insurance: c.lastSurvey?.insurance || '' });
+  const [f, setF] = useState({ date: data.asOf, method: 'phone', by: '', special: c.standing?.special || '',
+    fee: c.standing?.adminFee == null ? '' : String(c.standing.adminFee / 100), insurance: c.standing?.insurance || '' });
   const [rows, setRows] = useState([blankRow()]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -317,7 +317,7 @@ export function ImportModal({ data, onClose, onDone }) {
                     <td data-th="Competitor">{r.competitor || dash}</td>
                     <td data-th="Size">{r.width ? `${r.width} x ${r.depth}${r.parking ? ' parking' : ''}` : dash}</td>
                     <td className="num" data-th="Street">{usd(r.street)}</td>
-                    <td data-th="Compares To">{r.matchedUnitType || dash}</td>
+                    <td data-th="Compares To">{r.matchedUnitType || (r.width ? 'By size' : dash)}{r.note ? <div className="cma-type-sub">{r.note}</div> : null}</td>
                     <td data-th="Date">{r.observedOn ? formatDate(r.observedOn) : dash}</td>
                     <td data-th="Check">{r.ok ? <span className="status-badge status-approved">Ready</span>
                       : <span className="cma-error" style={{ margin: 0 }}>{r.errors.join('; ')}</span>}</td>
@@ -377,7 +377,7 @@ export default function CmaCompSet({ facility }) {
     <>
       <div className="ops-sec" data-testid="cma-compset">
         <h2 className="ops-say-lead">{d.competitors.length} {d.competitors.length === 1 ? 'competitor' : 'competitors'} around {d.facility}</h2>
-        <div className="cma-sub">Competitors from Cubby&apos;s market data and the facilities around this one. Website comps are read daily; manual comps are entered here after a call or drive-by.</div>
+        <div className="cma-sub">Competitors from Cubby&apos;s market data and the facilities around this one. {d.readerConnected ? 'Website comps are read daily; manual' : 'Manual'} comps are entered here after a call or drive-by.</div>
         <div className="cma-actions">
           <button type="button" className="secondary-btn cma-btn" onClick={reimport}><RefreshCw size={14} aria-hidden="true" /> Re-Import From Cubby</button>
           <button type="button" className="primary-btn cma-btn" onClick={() => setModal('add')}><Plus size={14} aria-hidden="true" /> Add Competitor</button>

@@ -3,9 +3,10 @@
 // facility on one line, grouped Self-Storage, Vehicle Storage and Mailboxes,
 // our rates, then each competitor's rate (and how far it sits above or below
 // our Web Rate) and current promotion, then the market average and our
-// variance. Typing a competitor's rate or promotion in its cell records it as
-// a manual survey for that unit type (POST /facility-ops/cma/surveys, the same
-// path as Add Manual Rate), so it counts from the moment it is saved.
+// variance. Typing a competitor's rate in its cell records it as a manual
+// survey for that unit type (POST /facility-ops/cma/surveys, the same path as
+// Add Manual Rate), so it counts from the moment it is saved. Typing only a
+// promotion (POST /facility-ops/cma/specials) leaves the rate as it is.
 // Compact on purpose (B18): one line per unit type, the header row and the
 // unit type column stay put while the rest scrolls (B6).
 import { Fragment, useMemo, useRef, useState } from 'react';
@@ -89,9 +90,14 @@ export default function CmaMatrix({ view: v, onReload }) {
     if (!street) { setError(`Enter ${c.name}'s rate for ${sizeOf(r)} first; a promotion is kept with a rate.`); return false; }
     const parking = r.parking || r.category === 'Vehicle Storage';
     try {
-      await api.saveOpsCmaSurvey({
+      // A promotion alone says nothing about the rate: the rate keeps its own
+      // date and source, so an old website price is not made to look new.
+      if (rate === undefined) await api.saveOpsCmaSpecial({
+        facility_id: v.facilityId, competitor_id: c.id, unit_type: r.name, special, method, surveyed_by: by.trim(),
+      });
+      else await api.saveOpsCmaSurvey({
         facility_id: v.facilityId, competitor_id: c.id, survey_date: v.asOf, method, surveyed_by: by.trim(),
-        special: special !== undefined ? special : (have?.promo || ''), admin_fee: null, insurance: '',
+        special: have?.promo || '', admin_fee: null, insurance: '',
         rates: [{ their_size: r.width && r.depth ? `${r.width} x ${r.depth}` : r.name.slice(0, 40), kind: parking ? 'parking' : 'storage',
           street, online: null, matched_unit_type: r.name }],
       });
@@ -156,7 +162,7 @@ export default function CmaMatrix({ view: v, onReload }) {
       </div>
       {error && <p className="cma-error" role="alert">{error}</p>}
       {note && <p className="ops-filter-line" role="status">{note}</p>}
-      {v.canEdit && <p className="ops-filter-line">Click a competitor&apos;s rate or promotion to type it; Enter saves it as a {METHODS.find(([k]) => k === method)?.[1].toLowerCase()} survey for today.</p>}
+      {v.canEdit && <p className="ops-filter-line">Click a competitor&apos;s rate or promotion to type it; Enter saves it. A rate counts from today, as a {METHODS.find(([k]) => k === method)?.[1].toLowerCase()} survey; a promotion leaves the rate and its date as they are.</p>}
 
       <div className="req-table-wrapper ops-scroll cma-matrix-wrap">
         <table className="req-table cma-matrix">

@@ -200,6 +200,7 @@ export default function Portfolio({ ids = NONE, onIds, barEnd = null }) {
   const by = d.byProperty;
   const showBudget = d.budget.available;
   const occ = Object.fromEntries(t.occupancy.map((r) => [r.key, r]));
+  const rentable = t.rentable || { units: t.totalUnits, sqft: t.totalSqft, unitPct: occ.occupied.unitPct, sqftPct: occ.occupied.sqftPct };
   const show = (title, rows, columns, sub) => setDrill({ title, rows, columns, sub });
   const units = (status) => show(`${STATUS_LABEL[status]} Units`, lists.units.filter((u) => u.status === status), UNIT_COLS);
   const moves = (title, from, to, kind) => show(title, lists.moves.filter((m) => m.date >= from && m.date <= to && (!kind || m.kind === kind)), MOVE_COLS,
@@ -234,12 +235,13 @@ export default function Portfolio({ ids = NONE, onIds, barEnd = null }) {
         <>
           <Headline
             lead={[
-              [`${pctText(occ.occupied.unitPct)} of units rented`, 'Show the rented units', () => units('occupied')], ', ',
-              [`${pctText(occ.occupied.sqftPct)} of square feet`, 'Show the rented units', () => units('occupied')], '. ',
+              [`${pctText(rentable.unitPct)} of rentable units rented`, 'Show the rented units', () => units('occupied')], ', ',
+              [`${pctText(rentable.sqftPct)} of square feet`, 'Show the rented units', () => units('occupied')], '. ',
               ...(t.collected.mtd == null ? [] : [[`${money(t.collected.mtd, { compact: true })} collected`, 'Show the payments received', () => show('Payments Received, Month to Date', lists.payments, PAY_COLS)], ' this month.']),
             ]}
             rest={[
-              `${count(occ.occupied.units)} of ${count(t.totalUnits)} units`, `${count(occ.occupied.sqft)} of ${count(t.totalSqft)} sq ft`,
+              `${count(occ.occupied.units)} of ${count(rentable.units)} rentable units`, `${count(occ.occupied.sqft)} of ${count(rentable.sqft)} sq ft`,
+              t.totalUnits > rentable.units ? `${count(t.totalUnits - rentable.units)} off market` : null,
               [`${money(t.rentRoll, { compact: true })} a month in scheduled rent`, 'Show the rented units', () => units('occupied')],
               t.netRentals.mtd ? [`${count(t.netRentals.mtd.ins)} moved in and ${count(t.netRentals.mtd.outs)} out (${signed(net(t.netRentals.mtd))})`, 'Show the move-ins and move-outs',
                 () => moves('Move-Ins and Move-Outs, Month to Date', monthStart, d.through)] : null,
@@ -253,10 +255,10 @@ export default function Portfolio({ ids = NONE, onIds, barEnd = null }) {
             <Card title="Move-Out Trend" sub="This year vs prior year, by month" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
               <TrendChart trend={t.trend} field="moveOuts" fmt={count} onMonth={monthMoves('out')} />
             </Card>
-            <Card title="Square Foot Occupancy Trend" sub="Occupied sq ft at month end" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
+            <Card title="Square Foot Occupancy Trend" sub="Rented out of rentable, at month end" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
               <TrendChart trend={t.trend} field="sqftPct" fmt={(v) => `${Number(v).toFixed(1)}%`} />
             </Card>
-            <Card title="Occupancy by Status" sub={t.mailboxesExcluded ? `Storage units only - ${count(t.mailboxesExcluded)} mailboxes left out` : 'Storage units'}>
+            <Card title="Occupancy by Status" sub={t.mailboxesExcluded ? `Share of every storage unit - ${count(t.mailboxesExcluded)} mailboxes left out` : 'Share of every storage unit'}>
               <div className="req-table-wrapper">
                 <table className="req-table pf-table">
                   <thead><tr><th>Status</th><th className="num">Units</th><th className="num">Unit %</th><th className="num">Sq Ft</th><th className="num">Sq Ft %</th></tr></thead>

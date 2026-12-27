@@ -91,6 +91,9 @@ function Unit({ data, open }) {
         data.tenant && ['Balance Due', usd(data.balance)], data.reason && ['Off Market', [data.reason, data.note].filter(Boolean).join(': ')],
         ['Overlocked', data.overlocked ? 'Yes' : 'No']]} />
       {data.tenant && <p style={{ fontSize: 13 }}>Rented by {tenantBtn(data.tenant.customerId, data.tenant.name)}</p>}
+      {(data.formerBalances || []).map((b) => (
+        <p key={b.customerId} style={{ fontSize: 13 }}>{tenantBtn(b.customerId, b.tenant)}, who left, still owes {usd(b.total)}</p>
+      ))}
       <Section title="Rental History">
         <Table empty="Cubby has no tenancies for this unit." rows={data.history} cols={[
           ['Tenant', (r) => tenantBtn(r.customerId, r.tenant)], ['Moved In', (r) => formatDate(r.moveIn)],

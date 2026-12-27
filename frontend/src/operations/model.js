@@ -159,8 +159,8 @@ export function combine(facilities) {
   const types = new Map();
   for (const f of fs) {
     for (const t of f.unitTypes) {
-      const hit = types.get(t.name) || { name: t.name, kind: t.kind || 'storage', total: 0, rented: 0, vacant: 0, unavailable: 0, rentSum: 0, vacantPotential: 0, streetSum: 0 };
-      for (const k of ['total', 'rented', 'vacant', 'unavailable', 'rentSum', 'vacantPotential']) hit[k] += t[k] || 0;
+      const hit = types.get(t.name) || { name: t.name, kind: t.kind || 'storage', total: 0, rented: 0, vacant: 0, movingIn: 0, unavailable: 0, rentSum: 0, vacantPotential: 0, streetSum: 0 };
+      for (const k of ['total', 'rented', 'vacant', 'movingIn', 'unavailable', 'rentSum', 'vacantPotential']) hit[k] += t[k] || 0;
       hit.streetSum += (t.street || 0) * (t.total || 0);
       types.set(t.name, hit);
     }
@@ -173,6 +173,8 @@ export function combine(facilities) {
     units: {
       total: sumBy(fs, (f) => f.units.total), rented: sumBy(fs, (f) => f.units.rented),
       vacant: sumBy(fs, (f) => f.units.vacant), unavailable: sumBy(fs, (f) => f.units.unavailable),
+      // Leased from a later day: not rented yet, not empty to rent, not off market (12/27/2026).
+      movingIn: sumBy(fs, (f) => f.units.movingIn),
     },
     // Counted apart from storage (Oct 20 2026, see occupancy.js).
     mailboxes: {

@@ -4,7 +4,7 @@ Asked for by Neil: a full pass on Operations - the look, how it works, and a ful
 
 **What was read:** about 42,000 lines (screens, server, tests), every screen on a computer and the main ones on a phone, and production (read only).
 "Seen in production" means the case was measured in the live data on 12/27/2026. "Proven" means it was reproduced in a scratch copy with made-up data. "Read" means it follows from the code but was not run.
-Neil's answers, 12/27/2026: the look is a go; combine the Rate Management pages once Miranda has checked the list (`Rate-Management-Pages.md`); a facility access rule limits everything in Operations. **Fixed with the look** marks what the first pull request fixes.
+Neil's answers, 12/27/2026: the look is a go; combine the Rate Management pages once Miranda has checked the list (`Rate-Management-Pages.md`); a facility access rule limits everything in Operations. Neil, the same day: "First do the fixes and then we will merge". **Everything in A, B and D, and C1 to C9, is now fixed in the same pull request;** what is left is listed at the end. Production had no batches, rate changes, schedules or access rules, so nothing already saved had to be corrected.
 
 ## How Operations is used today (production)
 
@@ -15,7 +15,7 @@ Neil's answers, 12/27/2026: the look is a go; combine the Rate Management pages 
 - Rental income stops after August 2026: Hummingbird ended and nothing from Cubby fills that figure.
 - The three CubeSmart stores (Austin, Georgetown, Sachse) have no report uploaded.
 
-## A. Fix before anyone uses Rent Changes or Push
+## A. Fix before anyone uses Rent Changes or Push - fixed
 
 | # | What goes wrong | Checked | Where |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Neil's answers, 12/27/2026: the look is a go; combine the Rate Management pages 
 
 No cents-for-dollars mistake and no way for one rent increase to be sent twice was found.
 
-## B. Numbers that are wrong or missing on screen
+## B. Numbers that are wrong or missing on screen - fixed
 
 | # | What goes wrong | Checked | Where |
 |---|---|---|---|
@@ -55,7 +55,7 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 | B13 | Ops Budget compares part of a month with a whole month's plan. | Read | `OpsBudget.jsx:421` |
 | B14 | Autopay counts the CubeSmart stores' tenants once a report is uploaded. **Fixed with the look.** | Proven | `OpsTabs.jsx` |
 
-## C. Market rates
+## C. Market rates - C1 to C9 fixed
 
 | # | What goes wrong | Checked | Where |
 |---|---|---|---|
@@ -71,7 +71,7 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 | C10 | Three pages suggest three different rates for the same unit type. | Read | CMA Overview, Standard Rates, Market |
 | C11 | Our web rate is compared with competitors' in-store rate. The like-for-like version is built but switched off (Neil, 11/29). | Read | `ops_rate_mgmt.py:141` |
 
-## D. Safety and reliability
+## D. Safety and reliability - fixed
 
 | # | What goes wrong | Checked | Where |
 |---|---|---|---|
@@ -96,14 +96,16 @@ No cents-for-dollars mistake and no way for one rent increase to be sent twice w
 1. **Rate Management has 12 pages; about 5 would do.** CMA (with Competitive Pricing), Rates (CMA Overview with Standard Rates), History (with Trends), Review & Push, Insights (with Revenue at Risk and Discounts). Comp Set opens from CMA; ECRI moves under ECRI Management. Old links keep working.
 2. **Portfolio is half empty:** revenue, allowances and net revenue are dashes for every site, and it says no Ops budget exists.
 3. **The CMA Overview table has 19 columns,** with the proposal at the far right. The unit type now stays in sight.
-4. **Approve & Push is one click** on live prices, with everything ticked. It should be press and hold.
+4. **Approve & Push was one click** on live prices, with everything ticked. It is press and hold now.
 5. **Find a Unit or Tenant is a dead end:** it stops at 12 with no word and only opens Cubby.
 6. Exceptions has read "Coming Soon" under Monthly Required since October.
 
-## Suggested order
+## What is left
 
-1. **The look** - every tab. The first pull request.
-2. **Money first** - A1 to A14 and the facility access rule (D3), before the first rent-change batch.
-3. **Right numbers** - B and D1, D2.
-4. **Rate Management down to 5 pages** - with C.
-5. **Reports, Portfolio and Ops Budget** - the rest of B and D.
+1. **Rate Management down to 5 pages**, once Miranda has checked `Rate-Management-Pages.md`. C10 (three pages, three suggested rates) is her first question there.
+2. **C11, web rate against web rate:** built, switched off by Neil on 11/29/2026. His call.
+3. **The monthly dollar effect** of a street rate counts occupied units (Miranda's briefing) on the CMA and vacant units in the log. Ask her which.
+4. **Section E, 2 to 6**, except the hold on Approve & Push, which is done.
+5. The Site Map still draws a unit leased from a later day as off market, without the name.
+6. `ops_specials.py` reads "First Month Free, 6 month minimum" as six free months. It is not switched on; fix it before Pricing Review is.
+7. Rental income stops after August 2026: nothing from Cubby fills it yet.

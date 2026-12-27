@@ -598,9 +598,9 @@ def test_facility_numbers_are_counts_and_percents_only():
     _facilities()
     got = _tool(_connect(MIA), "facility_numbers")[1]
     tem = next(f for f in got["facilities"] if f["facility"] == "Temecula")
-    assert (tem["units"], tem["rented"], tem["occupancyPct"], tem["tenantsPastDue"], tem["autopayPct"]) == (100, 90, 90.0, 4, 50.0)
+    assert (tem["units"], tem["rented"], tem["occupancyPct"], tem["tenantsPastDue"], tem["autopayPct"]) == (100, 90, 91.8, 4, 50.0)
     assert (tem["rentedChange"], tem["moveIns"], tem["moveOuts"]) == (5, 1, 1)
-    assert got["all"]["rented"] == 130 and got["all"]["occupancyPct"] == 65.0
+    assert got["all"]["rented"] == 130 and got["all"]["occupancyPct"] == 66.3
     said = json.dumps(got)
     for never in ("12345", "987", "_cents", "Pat", "rentRoll", "$"):
         assert never not in said, never

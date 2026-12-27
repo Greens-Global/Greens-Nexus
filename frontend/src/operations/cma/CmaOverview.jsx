@@ -224,11 +224,19 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
     const list = (v.competitors || []).filter((c) => c.ratesUrl && c.watch);
     if (!list.length) { setNote('No competitor has a rates page to read. Set one under Comp Set & Manual Entry.'); return; }
     setNote('Reading competitor websites');
+    // An answer is not a reading: a page that blocks readers or shows no
+    // prices answers fine too, so what counts is how the read itself went.
     let read = 0;
+    let recent = 0;
     for (const c of list) {
-      try { await api.checkOpsCompetitor(c.id); read += 1; } catch (err) { if (err?.status !== 409) console.error('Operations: website check failed', err); }
+      try {
+        const m = await api.checkOpsCompetitor(c.id);
+        if ((m?.competitors || []).find((x) => x.id === c.id)?.lastStatus === 'ok') read += 1;
+      } catch (err) { if (err?.status === 409) recent += 1; else console.error('Operations: website check failed', err); }
     }
-    setNote(`${read} of ${list.length} competitor websites read${read < list.length ? ' (the rest were read in the last 10 minutes or could not be read)' : ''}.`);
+    const missed = list.length - read - recent;
+    setNote([`${read} of ${list.length} competitor websites read`, recent ? `${recent} read in the last 10 minutes` : '',
+      missed ? `${missed} could not be read (see Website Reading & Nearby under Comp Set)` : ''].filter(Boolean).join(' - ').concat('.'));
     onReload();
   };
   const exportAll = (format) => {
@@ -270,7 +278,7 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
         </span>
         <span className="cma-ready-acts">
           <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => onSection('history')}><History size={14} aria-hidden="true" /> Rate History</button>
-          <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={refreshWebsites} disabled={note === 'Reading competitor websites'}><RefreshCw size={14} aria-hidden="true" /> Refresh Websites</button>
+          {v.engine?.connected && <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={refreshWebsites} disabled={note === 'Reading competitor websites'}><RefreshCw size={14} aria-hidden="true" /> Refresh Websites</button>}
           <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => exportAll('csv')}><Download size={14} aria-hidden="true" /> Export CSV</button>
           <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => exportAll('xls')}><Download size={14} aria-hidden="true" /> Export XLS</button>
           <button type="button" onClick={() => onSection('review')} disabled={!nReady} className="primary-btn ops-btn-sm">

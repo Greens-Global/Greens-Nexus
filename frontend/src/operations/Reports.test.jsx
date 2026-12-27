@@ -367,4 +367,63 @@ describe('Operations > Reports Center', () => {
     expect(sent.options.addColumns).toBe('unitClass');
     expect(JSON.parse(sent.options.filters)).toEqual({ rent: { min: 50000 } });
   });
+
+  // 12/27/2026 (review D5, D6): whose rows a report covers never changes by itself.
+  const TPM = { id: 'tp:austin', shortName: 'Austin', asOf: '2026-08-31', thirdParty: { managedBy: 'CubeSmart' } };
+  const THREE = [...FACS, { id: 'fac_c', shortName: 'Escondido', asOf: '2026-10-15' }];
+  const at = (scope, section, data = {}) => render(<Reports data={data} facilities={[...THREE, TPM]} scope={scope} range={RANGE} section={section} onSection={() => {}} />);
+
+  it('leaves a store that is not on Cubby out of what a report asks for', async () => {
+    at([THREE[0], THREE[1], TPM], 'reports');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rent Roll' }));
+    await screen.findByText('Ada Sample');
+    expect(api.opsReport.mock.calls[0][1].facilityIds).toEqual(['fac_a', 'fac_b']);
+  });
+
+  it('says so, and asks for nothing, when only such a store is picked', async () => {
+    at([TPM], 'reports');
+    expect(await screen.findByText(/Austin is not on it/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rent Roll' })).toBeNull();
+    expect(api.opsReport).not.toHaveBeenCalled();
+  });
+
+  const SPEC = { dataset: 'units', dimensions: ['facility'], measures: [{ id: 'm1', agg: 'count', field: '' }], formulas: [], filters: [], period: 'this-month', facilities: ['fac_c'] };
+  const RESULT = { spec: SPEC, dataset: 'Units', facility: 'Escondido', period: null, asOf: '2026-10-15', count: 1,
+    columns: [{ key: 'facility', label: 'Facility', type: 'text' }], rows: [{ facility: 'Escondido' }], totals: {} };
+
+  it('keeps a saved report on its own facilities through Export and Update, until they are changed on purpose', async () => {
+    api.opsSavedReports.mockResolvedValue({ reports: [{ id: 'r1', name: 'Escondido Units', spec: SPEC, mine: true, canEdit: true, shared: false,
+      schedule: 'weekly', scheduleDay: 0, recipients: ['neil@greensglobal.com'], owner: 'neil@greensglobal.com', lastError: '' }] });
+    api.opsBuilderRun.mockResolvedValue(RESULT);
+    api.updateOpsSavedReport.mockResolvedValue({ report: { id: 'r1', name: 'Escondido Units', spec: SPEC } });
+    at([...THREE, TPM], 'builder');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }));
+    expect(await screen.findByText(/as this report was saved/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Run Report' }));
+    await waitFor(() => expect(api.opsBuilderRun).toHaveBeenCalledTimes(2));
+    expect(api.opsBuilderRun.mock.calls.map(([x]) => x.facilities)).toEqual([['fac_c'], ['fac_c']]);
+    fireEvent.click(screen.getByRole('button', { name: 'Update Saved Report' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save Report' }));
+    await waitFor(() => expect(api.updateOpsSavedReport).toHaveBeenCalled());
+    expect(api.updateOpsSavedReport.mock.calls[0][1].spec.facilities).toEqual(['fac_c']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Use All Facilities (3) Instead' }));
+    await waitFor(() => expect(api.opsBuilderRun).toHaveBeenCalledTimes(3));
+    expect(api.opsBuilderRun.mock.calls[2][0].facilities).toEqual([]);
+  });
+
+  it('builds for exactly the properties picked, not one or all', async () => {
+    api.opsBuilderRun.mockResolvedValue(RESULT);
+    at([THREE[0], THREE[1]], 'builder');
+    fireEvent.click(await screen.findByRole('button', { name: 'Run Report' }));
+    await waitFor(() => expect(api.opsBuilderRun).toHaveBeenCalled());
+    expect(api.opsBuilderRun.mock.calls[0][0].facilities).toEqual(['fac_a', 'fac_b']);
+  });
+
+  it('says why a schedule was paused', async () => {
+    const paused = { id: 's1', name: 'Weekly', kind: 'rent-roll', frequency: 'weekly', day: 0, hour: 7, active: false, recipients: [], facilityIds: [], format: 'xlsx',
+      canEdit: true, mine: true, lastError: 'Paused: nobody on the list is still active in People. Pick who should get it, then turn it back on.' };
+    api.opsReportSchedules.mockResolvedValue([paused]);
+    at(THREE, 'scheduled');
+    expect((await screen.findByText(/Paused: nobody on the list/)).textContent).not.toContain('Last send failed');
+  });
 });

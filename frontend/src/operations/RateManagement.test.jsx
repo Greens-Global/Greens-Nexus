@@ -38,6 +38,7 @@ const csvMock = vi.hoisted(() => ({ downloadCsv: vi.fn() }));
 vi.mock('./csv', async (orig) => ({ ...(await orig()), downloadCsv: csvMock.downloadCsv }));
 
 const { default: RateManagement } = await import('./RateManagement');
+const { dialog: nxDialog } = await import('../ui/dialog');
 
 const FAC = { id: 'fac_f', shortName: 'Fairfield' };
 const comp = (over) => ({ competitorId: 'tri', competitor: 'Tri-City Boat & RV Storage', distanceMiles: 0.2, rate: 11000, online: null,
@@ -98,6 +99,23 @@ describe('CMA Overview', () => {
     const panel = screen.getByTestId('comp-panel');
     expect(within(panel).getByText('Security Public Storage')).toBeTruthy();
     expect(within(panel).getByText('50% off 6 mo.')).toBeTruthy();
+  });
+
+  it('counts only the websites that were really read, and offers none while the reader is off', async () => {
+    const sites = ['a', 'b', 'c'].map((id) => ({ id, name: id, ratesUrl: 'https://x.test', watch: true }));
+    apiMock.getOpsRates.mockResolvedValue(VIEW(ROWS, { competitors: sites, engine: { connected: true } }));
+    apiMock.checkOpsCompetitor.mockImplementation(async (id) => {
+      if (id === 'c') throw Object.assign(new Error('recent'), { status: 409 });
+      return { competitors: [{ id, lastStatus: id === 'a' ? 'ok' : 'blocked' }] };
+    });
+    const { unmount } = render(<RateManagement facility={FAC} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh Websites' }));
+    expect(await screen.findByText(/^1 of 3 competitor websites read - 1 read in the last 10 minutes - 1 could not be read/)).toBeTruthy();
+    unmount();
+    apiMock.getOpsRates.mockResolvedValue(VIEW(ROWS, { competitors: sites, engine: { connected: false } }));
+    render(<RateManagement facility={FAC} />);
+    await screen.findByTestId('ready-bar');
+    expect(screen.queryByRole('button', { name: 'Refresh Websites' })).toBeNull();
   });
 
   it('filters Self-Storage and Vehicle Storage with pills', async () => {
@@ -333,8 +351,11 @@ describe('Review & Push', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Preview What Cubby Will Show/ }));
     expect(within(screen.getByTestId('preview-table')).getByText(/was \$114\.50/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Include Fall Promo'));
+    const ask = vi.spyOn(nxDialog, 'confirm').mockResolvedValue(true);          // the hold (12/27/2026)
     fireEvent.click(screen.getByRole('button', { name: 'Approve & Push 1 Change' }));
     await waitFor(() => expect(apiMock.applyOpsCmaReview).toHaveBeenCalled());
+    expect(ask.mock.calls[0][1]).toMatchObject({ hold: true });
+    ask.mockRestore();
     expect(apiMock.applyOpsCmaReview.mock.calls[0][0]).toMatchObject({ mode: 'push', send: 'effective', promos: [] });
   });
 

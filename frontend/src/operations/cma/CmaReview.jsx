@@ -13,7 +13,7 @@
 // Different Rates, and one sent with no answer is Not Confirmed Yet - read
 // with Check Again, never sent twice. A state is plain words in its color on
 // the row's own line, never a pill.
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Check, Eye, Plus, RefreshCw, RotateCcw, Send, X } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, LoadingState } from '../../components/AsyncState';
@@ -21,7 +21,7 @@ import { DateField, Modal, AvatarName, usePeople } from '../../tasks/components'
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { dash, exportRows, requestId, signedUsd, usd } from './cmaModel';
 import { dialog } from '../../ui/dialog';
-import HoldButton from '../../ui/HoldButton';
+import HoldButton, { HOLD_MAJOR_MS } from '../../ui/HoldButton';
 
 const STATUS = {
   approved: ['muted', 'Approved'], pushed: ['ok', 'Pushed to Cubby'], entered: ['ok', 'Entered in Cubby'],
@@ -158,6 +158,9 @@ export default function CmaReview({ facility, onSection, onChanged }) {
   const [error, setError] = useState('');
   const [results, setResults] = useState([]);
   const [modal, setModal] = useState('');
+  // One id per attempt at the same choice: pressed again after a dropped
+  // line, the server answers with what the first one did.
+  const attempt = useRef({ of: '', id: '' });
   const load = useCallback(async () => {
     try { setState({ status: 'ready', data: await api.getOpsCmaReview(fid) }); } catch (err) {
       console.error('Operations: review could not be loaded', err);
@@ -188,24 +191,42 @@ export default function CmaReview({ facility, onSection, onChanged }) {
   const setView = (data) => { setState({ status: 'ready', data }); onChanged?.(); };
 
   const apply = async (mode) => {
+    const rates = chosen.filter((x) => x.type === 'rate');
+    if (mode === 'push') {
+      const n = chosen.length;
+      const ok = await dialog.confirm(
+        send === 'immediate' && rates.length
+          ? `${rates.map((x) => `${x.unitType} to ${usd(x.newWeb)}`).join(', ')}. New renters see ${rates.length === 1 ? 'this rate' : 'these rates'} as soon as Cubby takes ${rates.length === 1 ? 'it' : 'them'}.`
+          : `${n} ${n === 1 ? 'change goes' : 'changes go'} to Cubby on ${n === 1 ? 'its' : 'their'} effective date (${usDay(effective || firstEff)}).`,
+        { title: `Approve & Push ${n} ${n === 1 ? 'Change' : 'Changes'}?`, hold: true, holdMs: HOLD_MAJOR_MS, confirmText: 'Approve & Push', doneText: 'Started', holdIcon: Send });
+      if (!ok) return;
+    }
+    // The rates on this screen go along: the server approves these or nothing.
+    const plan = {
+      approver_role: role, send, effective_date: effective, note, mode,
+      rates: rates.map((x) => x.unitType),
+      seen: Object.fromEntries(rates.map((x) => [x.unitType, { nowWeb: x.nowWeb, newWeb: x.newWeb, nowStandard: x.nowStandard, newStandard: x.newStandard }])),
+      promos: chosen.filter((x) => x.type === 'promo').map((x) => x.id),
+    };
+    const of = JSON.stringify(plan);
+    if (attempt.current.of !== of) attempt.current = { of, id: requestId() };
     setBusy(mode); setError(''); setResults([]);
     try {
-      const out = await api.applyOpsCmaReview({
-        facility_id: fid, request_id: requestId(), approver_role: role, send, effective_date: effective, note, mode,
-        rates: chosen.filter((x) => x.type === 'rate').map((x) => x.unitType),
-        promos: chosen.filter((x) => x.type === 'promo').map((x) => x.id),
-      });
+      const out = await api.applyOpsCmaReview({ facility_id: fid, request_id: attempt.current.id, ...plan });
+      attempt.current = { of: '', id: '' };
       setResults(out.results);
       setPicked(null);
       setView(out.review);
     } catch (err) {
       console.error('Operations: review could not be applied', err);
-      setError(err?.message || 'That could not be saved. Nothing was changed. Try again.');
+      // It may have gone through (a long push, a dropped line): read the page again and say so.
+      setError(err?.message || 'That did not come back. Look at the list below before trying again.');
+      try { setView(await api.getOpsCmaReview(fid)); } catch { /* the message stands */ }
     } finally { setBusy(''); }
   };
   const reject = async () => {
-    const why = window.prompt('Return these to the proposer? A note for them (optional):', '');
-    if (why === null) return;
+    const why = await dialog.prompt('Return these to the proposer? A note for them (optional):', { title: 'Reject', confirmText: 'Return' });
+    if (why == null) return;
     setBusy('reject'); setError('');
     try {
       setView(await api.rejectOpsCmaReview({ facility_id: fid, note: why, rates: chosen.filter((x) => x.type === 'rate').map((x) => x.unitType),
@@ -242,13 +263,18 @@ export default function CmaReview({ facility, onSection, onChanged }) {
       <div className="ops-sec" data-testid="cma-review">
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
           <div>
-            <h2 className="ops-say-lead">{items.length ? `${items.length} ${items.length === 1 ? 'change' : 'changes'} to review.` : 'Nothing to review.'}</h2>
+            <h2 className="ops-say-lead">{items.length ? `${items.length} ${items.length === 1 ? 'change' : 'changes'} to review.` : (d.waiting || []).length ? `${d.waiting.length} proposed, but Cubby could not be read.` : 'Nothing to review.'}</h2>
             <div className="cma-sub">
               {d.pushOn ? 'Review & Push to Cubby' : 'Review & Mark Entered in Cubby'} for {d.name}{proposers.length ? ` - proposed by ${proposers.join(', ')}` : ''} - nothing changes in Cubby until approved
             </div>
           </div>
           {items.length > 0 && <span style={{ fontWeight: 600, color: 'var(--warn-fg)' }}>Awaiting Approval</span>}
         </div>
+        {(d.waiting || []).length > 0 && (
+          <p className="cma-note" role="alert" style={{ color: 'var(--warn-fg)' }}>
+            Cubby&apos;s pricing groups could not be read ({d.groupsError}), so {d.waiting.join(', ')} can&apos;t be approved yet. <button type="button" className="rm-linkbtn" onClick={load}>Try Again</button>
+          </p>
+        )}
         {d.pushHere === false && (
           <p className="cma-note" data-testid="push-not-here">This copy of Nexus does not push to Cubby - push from nexus.greensglobal.com.</p>
         )}
@@ -269,7 +295,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
       <div className="cma-side">
         <section className="cma-panel" aria-label="Proposed changes">
           {items.length === 0 ? (
-            <div className="ops-empty">Nothing proposed. Type a Proposed rate on the CMA Overview, or propose a promotion.</div>
+            <div className="ops-empty">{(d.waiting || []).length ? 'The proposals come back once Cubby answers.' : <>Nothing proposed. Type a Proposed rate on the CMA Overview, or propose a promotion.</>}</div>
           ) : (
             <div className="req-table-wrapper">
               <table className="req-table stack-table cma-table" data-testid="review-table">
@@ -310,7 +336,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                           <td data-th="Change"><MoveWords now={x.nowWeb} next={x.newWeb} /><div className="cma-type-sub">Web (sell) rate</div></td>
                           <td className="num" data-th="Now in Cubby">{usd(x.nowWeb)}</td>
                           <td className="num" data-th="New"><strong>{usd(x.newWeb)}</strong></td>
-                          <td data-th="Why"><div className="cma-why">{x.why}</div>{guard}</td>
+                          <td data-th="Why">{x.inCubby && <div className="cma-why" style={{ color: 'var(--ok-fg)', fontWeight: 600 }}>Already in Cubby - Mark Entered to record it</div>}<div className="cma-why">{x.why}</div>{guard}</td>
                           <td data-th="Effective" style={{ whiteSpace: 'nowrap' }}>{usDay(effective || x.effective)}</td>
                           <td data-th="Who It Affects">{x.affects}</td>
                         </tr>
@@ -437,7 +463,10 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                               onConfirm={async () => setView(await api.opsCmaWithdraw(c.id))} />
                           </span>
                         )}
-                        {c.kind === 'rate' && ['pushed', 'entered'].includes(c.status) && !c.revertedAt && d.roles.ops_manager && (
+                        {c.kind === 'rate' && ['pushed', 'entered'].includes(c.status) && !c.revertedAt && c.revertWaiting && (
+                          <span className="cma-type-sub">Revert waiting for approval above</span>
+                        )}
+                        {c.kind === 'rate' && ['pushed', 'entered'].includes(c.status) && !c.revertedAt && !c.revertWaiting && d.roles.ops_manager && (
                           <button type="button" className="secondary-btn cma-btn" disabled={!!busy} style={{ marginLeft: 6 }}
                             onClick={async () => await dialog.confirm(pushReady ? `Push the old rates for ${c.unitType} back to Cubby now?` : `Propose the old rates for ${c.unitType} again?`, { title: 'Revert Rates', confirmText: 'Revert' }) && act(() => api.revertOpsCmaChange(c.id), 'revert')}
                             aria-label={`Revert ${c.unitType}`}><RotateCcw size={13} aria-hidden="true" /> Revert</button>

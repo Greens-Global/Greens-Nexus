@@ -80,6 +80,14 @@ describe('Portfolio', () => {
   });
 
   // The choice is the one every Operations tab follows, so the page hands it in and is told of a change.
+  it('reads occupancy out of the units that can be rented', async () => {
+    getOpsPortfolio.mockResolvedValue({ ...PAYLOAD, total: { ...PAYLOAD.total, totalUnits: 10, rentable: { units: 6, sqft: 600, unitPct: 50, sqftPct: 50 } } });
+    render(<Portfolio />);
+    expect(await screen.findByText(/50\.00% of rentable units rented/)).toBeTruthy();
+    expect(screen.getByText(/3 of 6 rentable units/)).toBeTruthy();
+    expect(screen.getByText(/4 off market/)).toBeTruthy();
+  });
+
   it('picks properties for every tab, and shows Not Connected Yet', async () => {
     const onIds = vi.fn();
     const { rerender } = render(<Portfolio ids={[]} onIds={onIds} />);

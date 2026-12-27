@@ -22,8 +22,16 @@ A facility that fails keeps its previous rows; the run is then `partial`.
 One run at a time across every worker and instance: a `running` row in
 cubby_sync_runs is the lock (a partial unique index allows only one). A
 plain row, not an advisory lock, so it works through the Supabase pooler.
-A run that never finished (the worker died) is closed as failed after
-STALE_RUN_MIN.
+A run says it is alive every HEARTBEAT_SEC (heartbeat_at); one silent for
+DEAD_AFTER_SEC belongs to a worker that died and is closed as failed, so a
+restart costs minutes, not half an hour (12/27/2026). A run that was closed
+stops writing: every save starts by beating on its own `running` row in the
+same transaction (`_mine`), which also holds the next run off until that save
+is in - two runs never write at once.
+
+An answer from Cubby that is empty where the last copy was not is refused
+(`_shrunk`): the facility keeps its rows and the run says so. Cubby answering
+200 with nothing in it would otherwise read as a facility with no units.
 
 Privacy: phone, email, address, date of birth and ID numbers are stripped
 from every row of the `cubby_*` tables BEFORE it is written (`strip_pii`),
@@ -46,11 +54,14 @@ import hmac
 import json
 import re
 import threading
+import time
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import and_, func, not_, or_
 from sqlalchemy.exc import IntegrityError
 
 import cubby
@@ -59,7 +70,10 @@ import secret_box
 
 PAYMENTS_START = date(2026, 9, 15)   # Cubby has payments from this day on
 PAYMENT_DAYS = 45                    # re-read window for late status changes
-STALE_RUN_MIN = 30                   # a `running` row older than this is a dead run
+HEARTBEAT_SEC = 30                   # a running sync says it is alive this often
+DEAD_AFTER_SEC = 180                 # ...and one silent this long is dead
+MAX_RUN_MIN = 60                     # a run stuck this long stops beating, so the next one can start
+STALE_RUN_MIN = 30                   # a `running` row from before heartbeats (none on it) is dead after this
 MANUAL_GAP_SEC = 180                 # Refresh: at most one sync per 3 minutes
 WORKERS = 10                         # Cubby calls in flight at once
 NOT_CONFIGURED_EVERY_SEC = 3600      # a missing key is recorded at most this often
@@ -144,6 +158,73 @@ def payments_from(synced_through: str, today: date) -> date:
 
 # ── The run lock ──────────────────────────────────────────────────────────────
 
+def _dead(R):
+    """The condition for a run whose worker is gone."""
+    beat = _iso(_now() - timedelta(seconds=DEAD_AFTER_SEC))
+    old = _iso(_now() - timedelta(minutes=STALE_RUN_MIN))
+    quiet = func.coalesce(R.heartbeat_at, "")
+    return and_(R.status == "running", or_(and_(quiet != "", quiet < beat), and_(quiet == "", R.started_at < old)))
+
+
+def is_running(db) -> bool:
+    """Is a sync really going - a dead one that nobody closed yet is not."""
+    import models
+    R = models.CubbySyncRun
+    return db.query(R.id).filter(R.status == "running", not_(_dead(R))).first() is not None
+
+
+def _close_dead(db) -> None:
+    """One statement, so the database looks at the row again if the run beat
+    while this waited for it. Commits."""
+    import models
+    R = models.CubbySyncRun
+    db.query(R).filter(_dead(R)).update(
+        {"status": "failed", "finished_at": _iso(_now()), "error": "Did not finish (the server restarted during the run)"},
+        synchronize_session=False)
+    db.commit()
+
+
+def _mine(db, run_id: str) -> bool:
+    """Is this run still the one that may write? Beats on its row in the
+    CALLER's transaction, so nobody can close it before that commits."""
+    import models
+    R = models.CubbySyncRun
+    return bool(db.query(R).filter(R.id == run_id, R.status == "running")
+                .update({"heartbeat_at": _iso(_now())}, synchronize_session=False))
+
+
+def _beat(run_id: str) -> bool:
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        ok = _mine(db, run_id)
+        db.commit()
+        return ok
+    finally:
+        db.close()
+
+
+@contextmanager
+def _heartbeat(run_id: str):
+    """Beat from a thread of its own while the run waits on Cubby."""
+    stop = threading.Event()
+    until = time.monotonic() + MAX_RUN_MIN * 60
+
+    def go():
+        while not stop.wait(HEARTBEAT_SEC) and time.monotonic() < until:
+            try:
+                if not _beat(run_id):
+                    return
+            except Exception as e:  # noqa: BLE001 - a missed beat is not a dead run
+                print(f"[cubby] heartbeat missed: {type(e).__name__}")
+    t = threading.Thread(target=go, daemon=True, name="cubby-heartbeat")
+    t.start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
 def claim(trigger: str, requested_by: str = "") -> str | None:
     """Open a run (status running) and return its id, or None when another run
     is already going. Closes a dead run first."""
@@ -151,15 +232,10 @@ def claim(trigger: str, requested_by: str = "") -> str | None:
     from database import SessionLocal
     db = SessionLocal()
     try:
-        cutoff = _iso(_now() - timedelta(minutes=STALE_RUN_MIN))
-        for r in (db.query(models.CubbySyncRun)
-                  .filter(models.CubbySyncRun.status == "running", models.CubbySyncRun.started_at < cutoff).all()):
-            r.status, r.finished_at = "failed", _iso(_now())
-            r.error = "Did not finish (the server restarted or the run took too long)"
-        db.commit()
-        rid = str(uuid.uuid4())
+        _close_dead(db)
+        rid, stamp = str(uuid.uuid4()), _iso(_now())
         db.add(models.CubbySyncRun(id=rid, trigger=trigger, requested_by=requested_by,
-                                   started_at=_iso(_now()), status="running", facilities={}, error=""))
+                                   started_at=stamp, heartbeat_at=stamp, status="running", facilities={}, error=""))
         try:
             db.commit()
         except IntegrityError:
@@ -175,10 +251,12 @@ def _finish(run_id: str, status: str, facilities: dict, error: str = "") -> None
     from database import SessionLocal
     db = SessionLocal()
     try:
-        r = db.get(models.CubbySyncRun, run_id)
-        if r is not None:
-            r.status, r.finished_at, r.facilities, r.error = status, _iso(_now()), facilities, error[:2000]
-            db.commit()
+        R = models.CubbySyncRun
+        # Only while it is still open: a run closed as dead keeps that word.
+        db.query(R).filter(R.id == run_id, R.status == "running").update(
+            {"status": status, "finished_at": _iso(_now()), "facilities": facilities, "error": error[:2000]},
+            synchronize_session=False)
+        db.commit()
     finally:
         db.close()
 
@@ -200,7 +278,7 @@ def status() -> dict:
     db = SessionLocal()
     try:
         R = models.CubbySyncRun
-        running = db.query(R).filter(R.status == "running").first()
+        running = db.query(R).filter(R.status == "running", not_(_dead(R))).first()
         last = db.query(R).filter(R.status != "running").order_by(R.started_at.desc()).first()
         stamps = [f.synced_at for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)).all()]
         return {"running": running is not None, "current": _run_json(running), "last": _run_json(last),
@@ -240,7 +318,8 @@ def start_manual(requested_by: str) -> tuple[str | None, str]:
     db = SessionLocal()
     try:
         R = models.CubbySyncRun
-        if db.query(R).filter(R.status == "running").first() is not None:
+        _close_dead(db)
+        if is_running(db):
             return None, "running"
         last = db.query(R).filter(R.status != "not_configured").order_by(R.started_at.desc()).first()
         if last is not None and last.started_at >= _iso(_now() - timedelta(seconds=MANUAL_GAP_SEC)):
@@ -279,7 +358,7 @@ def _pull_all(facilities: list[dict], since: dict[str, date]) -> dict[str, dict]
     def call(job):
         fid, name, path, where, key = job
         try:
-            return job, cubby._post(path, where).get(key, []), None
+            return job, cubby.rows_of(cubby._post(path, where), key, path), None
         except cubby.CubbyError as e:
             return job, None, f"{name}: {e.message}"[:300]
         except Exception as e:  # noqa: BLE001 - one bad call fails its facility, not the run
@@ -487,10 +566,12 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
                       "status": ld.get("status") or "", "created_at": ld.get("createdAt") or "", "data": ld})
     insert(m.CubbyLead, leads)
 
+    # One line per LEASE (12/27/2026): keyed by unit and customer, the second
+    # lease of one person on one unit was dropped and its debt with it.
     recs, seen = [], set()
     for e in pulled.get("receivables", []):
         e = strip_pii(e)
-        key = f"{e.get('unitId') or ''}:{e.get('customerId') or ''}"
+        key = str(e.get("leaseId") or "") or f"{e.get('unitId') or ''}:{e.get('customerId') or ''}"
         if key == ":":
             key = _rid(e, "", "unitName", "customerName", "totalAmount")
         if key in seen:
@@ -503,7 +584,9 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
     tasks, seen = [], set()
     for t in pulled.get("tasks", []):
         t = strip_pii(t)
-        tid = _rid(t, "taskId", "title", "dueDate", "unitId")
+        # tasks/search calls it `id`. Read as "taskId" it was never there, so two
+        # tasks with one title, day and unit became one (12/27/2026).
+        tid = str(t.get("id") or "") or _rid(t, "taskId", "title", "dueDate", "unitId")
         if tid in seen:
             continue
         seen.add(tid)
@@ -571,30 +654,98 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
 
 # ── The run ───────────────────────────────────────────────────────────────────
 
+class _Refused(Exception):
+    """Cubby's answer is not believed. The message is plain words, no data."""
+
+
+# What a facility that had some can never suddenly have none of. Tasks, money
+# owed and leads are left out: an empty list of those can be true.
+_NEVER_EMPTIES = (("rent_roll", "rent roll"), ("units", "unit list"), ("leases", "leases"), ("customers", "customers"))
+
+
+def _shrunk(db, fid: str, pulled: dict) -> None:
+    """Refuse an answer that is empty where the last good copy was not. A new
+    facility, with nothing saved yet, may be empty."""
+    import models as m
+    U = m.CubbyUnit
+    empty = [(k, words) for k, words in _NEVER_EMPTIES if not pulled.get(k)]
+    if not empty:
+        return
+    had = {"leases": lambda: db.query(m.CubbyRental.id).filter(m.CubbyRental.facility_id == fid).first(),
+           "customers": lambda: db.query(m.CubbyCustomer.id).filter(m.CubbyCustomer.facility_id == fid).first()}
+    kinds = {k for k, _ in empty}
+    if kinds & {"rent_roll", "units"}:
+        lines = [d or {} for (d,) in db.query(U.data).filter(U.facility_id == fid).all()]
+        had["rent_roll"] = lambda: any(d.get("rentRoll") for d in lines)
+        had["units"] = lambda: any(d.get("unit") for d in lines)
+    gone = [words for k, words in empty if had[k]()]
+    if gone:
+        raise _Refused(f"Cubby answered with an empty {' and '.join(gone)}, so the last copy was kept")
+
+
+def _facility_list(db) -> tuple[list[dict], str, set, str]:
+    """(facilities, organization name, ids to leave as they are, a note).
+    Raises _Refused when Cubby names none and Nexus knows some."""
+    import models
+    F = models.CubbyFacility
+    orgs = cubby.rows_of(cubby._post("organizations/search", {}), "organizations", "organizations/search")
+    known = {f.facility_id: str((f.data or {}).get("organizationId") or "")
+             for f in db.query(F).filter(F.enabled.is_(True)).all()}
+    db.commit()              # nothing held while Cubby is asked
+    facilities, keep, note = [], set(), ""
+    for org in orgs:
+        oid = org["organizationId"]
+        rows = cubby.rows_of(cubby._post("facilities/search", {"organizationId": oid}), "facilities", "facilities/search")
+        if not rows:
+            mine = {fid for fid, o in known.items() if o == str(oid)}
+            if mine:
+                keep |= mine
+                note = "Cubby listed no facilities for an organization that had some, so the last copy was kept"
+        facilities += rows
+    facilities = [f for f in facilities if f.get("enabled", True) and f.get("facilityId")]
+    if known and not facilities:
+        raise _Refused("Cubby listed no facilities, so the last copy was kept")
+    return facilities, (orgs[0].get("name") if orgs else ""), keep, note
+
+
 def run_claimed(run_id: str) -> dict:
     """Do the sync for a run opened by claim(). Blocking. Always closes the run."""
+    with _heartbeat(run_id):
+        return _run(run_id)
+
+
+def _lost(run_id: str) -> dict:
+    """Another run took over while this one was silent: write nothing more."""
+    print(f"[cubby] sync {run_id} was closed as dead while it was still going - it stopped writing")
+    return {"status": "lost"}
+
+
+def _run(run_id: str) -> dict:
     import models
     from database import SessionLocal
     results: dict[str, dict] = {}
+    db = SessionLocal()
     try:
-        orgs = cubby._post("organizations/search", {}).get("organizations", [])
-        facilities = []
-        for org in orgs:
-            facilities += cubby._post("facilities/search", {"organizationId": org["organizationId"]}).get("facilities", [])
-        facilities = [f for f in facilities if f.get("enabled", True) and f.get("facilityId")]
-        org_name = orgs[0].get("name") if orgs else ""
+        facilities, org_name, keep, list_note = _facility_list(db)
+    except _Refused as e:
+        _finish(run_id, "failed", {}, f"Facility list: {e}")
+        return {"status": "failed"}
     except cubby.CubbyError as e:
         _finish(run_id, "failed", {}, f"Facility list: {e.message}"[:300])
         return {"status": "failed"}
     except Exception as e:  # noqa: BLE001
         _finish(run_id, "failed", {}, f"Facility list: {type(e).__name__}")
         return {"status": "failed"}
+    finally:
+        db.close()
 
     db = SessionLocal()
     try:
+        if not _mine(db, run_id):
+            return _lost(run_id)
         known = {f.facility_id: f.payments_synced_through for f in db.query(models.CubbyFacility).all()}
         # A facility Cubby no longer lists is hidden, not deleted.
-        live = {f["facilityId"] for f in facilities}
+        live = {f["facilityId"] for f in facilities} | keep
         for f in db.query(models.CubbyFacility).filter(models.CubbyFacility.enabled.is_(True)).all():
             if f.facility_id not in live:
                 f.enabled = False
@@ -614,16 +765,25 @@ def run_claimed(run_id: str) -> dict:
             continue
         db = SessionLocal()
         try:
+            if not _mine(db, run_id):
+                return _lost(run_id)
+            _shrunk(db, fid, got)
             counts = _write_facility(db, org_name, fac, got, _iso(_now()))
             db.commit()
             results[fid] = {"name": name, "status": "ok", "counts": counts}
             if got.get("warnings"):
                 results[fid]["warnings"] = [w[:300] for w in got["warnings"]]
+        except _Refused as e:
+            db.rollback()
+            results[fid] = {"name": name, "status": "failed", "error": str(e)}
         except Exception as e:  # noqa: BLE001 - this facility keeps its previous rows
             db.rollback()
             results[fid] = {"name": name, "status": "failed", "error": f"Saving: {type(e).__name__}"}
         finally:
             db.close()
+
+    if not _beat(run_id):
+        return _lost(run_id)
 
     # Pricing Insights (Oct 20 2026, cubby_pricing.py): pricing groups,
     # discounts and scheduled rent changes, change-tracked. READ ONLY, and its
@@ -635,6 +795,9 @@ def run_claimed(run_id: str) -> dict:
             results[fid]["pricing"] = st
     except Exception as e:  # noqa: BLE001
         print(f"[cubby] pricing sync skipped: {type(e).__name__}")
+
+    if not _beat(run_id):
+        return _lost(run_id)
 
     # Cubby tasks -> Nexus Tasks (Neil, Oct 30 2026, cubby_tasks.py): the
     # facilities whose rows were just saved. Its own try, like pricing - it
@@ -656,6 +819,11 @@ def run_claimed(run_id: str) -> dict:
     if not results:
         state = "ok"
     errors = "; ".join(f"{r['name']}: {r['error']}" for r in results.values() if r["status"] != "ok")
+    if list_note:
+        state = "partial" if ok else "failed"
+        errors = "; ".join(x for x in (list_note, errors) if x)
+    if not _beat(run_id):
+        return _lost(run_id)
     _finish(run_id, state, results, errors)
     if ok:
         try:

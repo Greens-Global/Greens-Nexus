@@ -5,7 +5,7 @@
 // weekly or monthly. The server holds the list of what may be picked
 // (GET /ops-reports/builder/registry) and refuses anything else.
 // Lazy-loaded from Reports.jsx.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Play, Plus, Save, Send, Share2, Sparkles, Trash2, X } from 'lucide-react';
 import { api, saveBlob } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
@@ -14,6 +14,7 @@ import { DateField } from '../tasks/components';
 import ReportTable from './ReportTable';
 import { ExportMenu } from './ColumnsMenu';
 import { MultiPicker, SectionPicker } from './SectionPicker';
+import { facilitiesWords } from './reportFields';
 import { dialog } from '../ui/dialog';
 
 const PRESETS = [
@@ -21,8 +22,8 @@ const PRESETS = [
     measures: [{ id: 'rent', agg: 'sum', field: 'rent' }, { id: 'occ_sqft', agg: 'sum', field: 'occupied_area' }],
     formulas: [{ id: 'per_sqft', label: 'Rent per Occupied Sq Ft', expr: 'rent / occ_sqft', format: 'money' }] } },
   { name: 'Occupancy by Unit Type', spec: { dataset: 'units', dimensions: ['facility', 'unit_type'], period: 'this-month',
-    measures: [{ id: 'units', agg: 'count', field: '' }, { id: 'occupied', agg: 'sum', field: 'occupied' }],
-    formulas: [{ id: 'occ', label: 'Occupancy', expr: 'occupied / units', format: 'pct' }] } },
+    measures: [{ id: 'units', agg: 'count', field: '' }, { id: 'occupied', agg: 'sum', field: 'occupied' }, { id: 'rentable', agg: 'sum', field: 'rentable' }],
+    formulas: [{ id: 'occ', label: 'Occupancy (of Rentable)', expr: 'occupied / rentable', format: 'pct' }] } },
   { name: 'Collections by Month', spec: { dataset: 'payments', dimensions: ['facility', 'month'], period: 'last-12',
     measures: [{ id: 'collected', agg: 'sum', field: 'collected' }, { id: 'payments', agg: 'count', field: '' }, { id: 'failed', agg: 'sum', field: 'failed' }],
     formulas: [{ id: 'fail_rate', label: 'Failure Rate', expr: 'failed / payments', format: 'pct' }] } },
@@ -189,7 +190,13 @@ export default function ReportBuilder({ scope, facilities }) {
   const [saving, setSaving] = useState(null);
   const [sharing, setSharing] = useState(null);
   const [notice, setNotice] = useState('');
-  const one = scope.length === 1 && facilities.length > 1 ? scope[0] : null;
+  // Whose rows: the page's properties while building; a saved report keeps the
+  // facilities it was saved with (`kept`) until someone changes them on
+  // purpose - opening it for a look must not change what gets emailed.
+  const [kept, setKept] = useState(null);
+  const pageIds = useMemo(() => (scope.length >= facilities.length ? [] : scope.map((f) => f.id)), [scope, facilities]);
+  const facilityIds = kept || pageIds;
+  const asked = useRef(0);
 
   const loadSaved = useCallback(() => api.opsSavedReports().then((o) => setSaved(o.reports || [])).catch(() => {}), []);
   useEffect(() => {
@@ -198,15 +205,17 @@ export default function ReportBuilder({ scope, facilities }) {
   }, [loadSaved]);
 
   const ds = useMemo(() => registry?.datasets.find((d) => d.key === spec.dataset), [registry, spec.dataset]);
-  const fullSpec = useMemo(() => ({ ...spec, facilities: one ? [one.id] : [] }), [spec, one]);
+  const fullSpec = useMemo(() => ({ ...spec, facilities: facilityIds }), [spec, facilityIds]);
   const ids = [...spec.measures.map((m) => m.id), ...spec.formulas.map((f) => f.id)];
 
   const run = async (s = fullSpec) => {
+    const mine = ++asked.current;   // an answer a newer run has overtaken is dropped
     setResult((r) => ({ ...r, status: 'loading' }));
     try {
-      setResult({ status: 'ready', data: await api.opsBuilderRun(s) });
+      const data = await api.opsBuilderRun(s);
+      if (mine === asked.current) setResult({ status: 'ready', data });
     } catch (err) {
-      setResult({ status: 'error', error: err?.message || 'The report could not run.' });
+      if (mine === asked.current) setResult({ status: 'error', error: err?.message || 'The report could not run.' });
     }
   };
 
@@ -219,8 +228,9 @@ export default function ReportBuilder({ scope, facilities }) {
   const loadSpec = (s, report = null) => {
     setSpec({ ...blank(s.dataset), ...s, filters: s.filters || [] });
     setCurrent(report);
+    setKept(report ? s.facilities || [] : null);
     setResult({ status: 'idle' });
-    run({ ...s, facilities: report ? s.facilities || [] : (one ? [one.id] : []) });
+    run({ ...s, facilities: report ? s.facilities || [] : pageIds });
   };
 
   const act = async (fn, ok) => {
@@ -248,7 +258,7 @@ export default function ReportBuilder({ scope, facilities }) {
 
         <div className="ops-form" style={{ marginTop: 6 }}>
           <label>Dataset
-            <select className="form-input" value={spec.dataset} onChange={(e) => { setSpec(blank(e.target.value)); setCurrent(null); }}>
+            <select className="form-input" value={spec.dataset} onChange={(e) => { setSpec(blank(e.target.value)); setCurrent(null); setKept(null); }}>
               {registry.datasets.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}
             </select>
           </label>
@@ -344,7 +354,12 @@ export default function ReportBuilder({ scope, facilities }) {
           }} />
         </div>
         {exportError && <p className="ops-form-error" role="alert" style={{ marginTop: 8 }}>{exportError}</p>}
-        <p className="ops-note" style={{ marginTop: 10 }}>Facilities: {one ? one.shortName : 'All Facilities'} (the picker at the top of the page).</p>
+        <p className="ops-note" style={{ marginTop: 10 }}>
+          Facilities: {facilitiesWords(facilityIds, facilities)} {kept ? '(as this report was saved).' : '(the picker at the top of the page).'}
+          {kept && kept.join() !== pageIds.join() && (
+            <> <button type="button" className="ops-cell" onClick={() => { setKept(null); run({ ...spec, facilities: pageIds }); }}>Use {facilitiesWords(pageIds, facilities)} Instead</button></>
+          )}
+        </p>
       </div>
 
       {result.status === 'error' && <ErrorBanner message={result.error} />}
@@ -387,7 +402,7 @@ export default function ReportBuilder({ scope, facilities }) {
                     {registry.datasets.find((d) => d.key === r.spec.dataset)?.label}{r.mine ? '' : ` - by ${r.owner}`}
                     {r.schedule ? ` - to ${r.recipients.length} ${r.recipients.length === 1 ? 'person' : 'people'}` : ''}
                     {r.lastSentAt ? ` - last sent ${formatDateTime(r.lastSentAt)}` : ''}
-                    {r.lastError ? ' - the last send failed and will be retried' : ''}
+                    {!r.lastError ? '' : r.lastError.startsWith('Paused') ? ` - ${r.lastError}` : ' - the last send failed and will be retried'}
                   </div>
                 </div>
                 <div className="ops-comp-actions">

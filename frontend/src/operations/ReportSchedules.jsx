@@ -230,7 +230,7 @@ export default function ReportSchedules({ schedules, reports, facilities, onNew,
                     </td>
                     <td data-label="Last Sent">
                       <div>{s.lastSentAt ? formatDateTime(s.lastSentAt) : <span className="ops-lib-sub">Not Sent Yet</span>}</div>
-                      {s.lastError && <div className="ops-sched-err" title={s.lastError}>Last send failed: {s.lastError}</div>}
+                      {s.lastError && <div className="ops-sched-err" title={s.lastError}>{s.lastError.startsWith('Paused') ? s.lastError : `Last send failed: ${s.lastError}`}</div>}
                     </td>
                     <td className="ops-lib-acts">
                       <button type="button" className="secondary-btn ops-btn-sm" disabled={busy === s.id}

@@ -64,7 +64,7 @@ describe('occupancy rule', () => {
     const all = combine([facility('vc', 'Valley Center'), facility('es', 'Escondido', {
       units: { total: 802, rented: 773, vacant: 24, unavailable: 5 }, mailboxes: { total: 77, rented: 29, vacant: 0, unavailable: 48 },
     })]);
-    expect(all.units).toEqual({ total: 1370, rented: 1238, vacant: 104, unavailable: 28 });
+    expect(all.units).toEqual({ total: 1370, rented: 1238, vacant: 104, movingIn: 0, unavailable: 28 });
     expect(all.mailboxes).toEqual({ total: 356, rented: 72, vacant: 0, unavailable: 284 });
     expect(all.unitTypes.find((t) => t.kind === 'mailbox').total).toBe(558);
   });

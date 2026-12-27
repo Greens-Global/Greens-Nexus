@@ -96,6 +96,13 @@ describe('Ops Budget', () => {
     expect(screen.getByText(/Workbook loaded 10\/20\/2026/)).toBeTruthy();
   });
 
+  it('says a month is still running and how far the figures reach', async () => {
+    getOpsBudget.mockResolvedValue({ ...REPORT, periodLabel: 'October 2026, through 10/10/2026', runningNote: 'October 2026 is still running. Figures are through 10/10/2026.' });
+    render(<OpsBudget />);
+    expect(await screen.findByText(/October 2026 is still running/)).toBeTruthy();
+    expect(screen.getAllByText(/through 10\/10\/2026/).length).toBeGreaterThan(1);
+  });
+
   it('shows a dash, never 0%, for a missing rate', async () => {
     render(<OpsBudget />);
     const row = (await screen.findByText('Space Rented')).closest('tr');
