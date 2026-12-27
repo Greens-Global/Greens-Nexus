@@ -11,10 +11,14 @@
 
 import { useState } from 'react';
 import { Modal } from './Modal.jsx';
+import { DateField } from '../../../tasks/components.jsx';
+import { isPermitDateKey, permitDay } from '../../lib/permits.js';
+
+const isBlank = (v) => { const s = String(v ?? '').trim(); return !s || /^n\/?a$/i.test(s); };
 
 /** Heuristic: fields whose key/label suggests free-text content get a full-width textarea. */
 function isLongTextField(key) {
-  return /note|submittal|description|comment|scope|condition/i.test(key);
+  return !isPermitDateKey(key) && /note|submittal|description|comment|scope|condition/i.test(key);
 }
 
 /**
@@ -68,7 +72,7 @@ export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }
         </>
       }
     >
-      <div className="form-grid">
+      <div className="form-grid am-form">
         {cols.map(([key, label, options]) => (
           <div key={key} className={isLongTextField(key) ? 'form-group form-group-full' : 'form-group'}>
             <label>{label || key}</label>
@@ -79,6 +83,11 @@ export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }
                   <option key={opt} value={opt}>{opt}</option>
                 ))}
               </select>
+            ) : isPermitDateKey(key) && (permitDay(values[key]) || isBlank(values[key])) ? (
+              // The Nexus date box; words that are not a day ("TBD") stay a typed field.
+              <div className="form-input" role="group" aria-label={label || key} style={{ display: 'flex', alignItems: 'center' }}>
+                <DateField value={permitDay(values[key])} onChange={(v) => setField(key, v || '')} title={label || key} style={{ flex: 1 }} />
+              </div>
             ) : isLongTextField(key) ? (
               <textarea className="form-input" rows={3} value={values[key]} onChange={(e) => setField(key, e.target.value)} />
             ) : (

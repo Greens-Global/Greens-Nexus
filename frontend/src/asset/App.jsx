@@ -43,7 +43,9 @@ import { AssetTitleBand } from './components/asset/AssetTitleBand.jsx';
 import { ParcelManager } from './components/asset/ParcelManager.jsx';
 import { AddAssetModal } from './components/asset/AddAssetModal.jsx';
 import { TimelineTracker } from './components/asset/TimelineTracker.jsx';
-import { SimpleRecordTable } from './components/shared/SimpleRecordTable.jsx';
+import { PermitsTable } from './components/asset/PermitsTable.jsx';
+import { TimelineTable } from './components/asset/TimelineTable.jsx';
+import { mergedPermits } from './lib/permits.js';
 import { AssetEgnyteDocs, ConnectEgnyteEmpty } from './components/asset/AssetEgnyteDocs.jsx';
 import { SimpleRowModal } from './components/shared/SimpleRowModal.jsx';
 import { TimelineStatusModal } from './components/asset/TimelineStatusModal.jsx';
@@ -80,7 +82,7 @@ const NEW_ITEMS = [
   { key: 'equipment', label: 'Heavy Equipment', hint: 'A loader, a lift, a generator', Icon: Wrench },
   { key: 'import', label: 'Import From a Spreadsheet...', hint: 'Many at once, from a CSV', Icon: Upload, sep: true },
 ];
-const ADD_NOUN = { warranties: 'Warranty', inspections: 'Inspection', documents: 'Plan or Document', utilities: 'Utility', ahj: 'Authority', vendors: 'Vendor', permit: 'Permit', vservice: 'Service Record', odometer: 'Odometer Reading', vdocs: 'Document' };
+const ADD_NOUN = { warranties: 'Warranty', inspections: 'Inspection', documents: 'Plan or Document', utilities: 'Utility', ahj: 'Agency', vendors: 'Vendor', permit: 'Permit', vservice: 'Service Record', odometer: 'Odometer Reading', vdocs: 'Document' };
 const NOOP = () => {};
 // Fields kept as ids on the asset's row, never as snapshot values.
 const ROW_ONLY = new Set(['company', 'egnyte', 'facility', 'worksites']);
@@ -154,6 +156,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
   // property's Maintenance on that tab (and the ticket). Consumed once, then the
   // address becomes the asset's own.
   const [ticketFocus, setTicketFocus] = useState(null);
+  const [datesStart, setDatesStart] = useState('');   // the Dates list another tab's words open on
   const [subSeen, setSubSeen] = useState(null);
   const [subMissing, setSubMissing] = useState(false);
   const ticketSub = /^(tickets|needs-action|services):([^:]+)(?::(.+))?$/.exec(activeSub || '');
@@ -318,6 +321,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     const go = () => {
       setActiveId(null); setView('portfolio'); setPanel(null);
       setPortTab(tab);
+      setDatesStart(tab === 'dates' ? opts.mode || '' : '');
       if (tab === 'properties' && opts.preset) {
         const p = presetView(opts.preset, me);
         if (p) { const next = { ...freshView(), ...p, filters: normalizeFilters(p.filters) }; setPview(next); setCommitted(encodeView(next)); }
@@ -1007,7 +1011,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
     active ? `${facilityIdOf(active)}|${joinIds(siteIdsOf(active))}|${active.entityCode || ''}|${active.companyId || ''}` : '');
   const recordViews = active ? recordViewsFor(assetKind) : [];
   const onRecords = recordViews.includes(view);
-  const recCount = (key) => (!active ? 0 : key === 'permit' ? (active.permits || []).length : recordsFor(key).length);
+  const recCount = (key) => (!active ? 0 : key === 'permit' ? mergedPermits(active.permits).length : recordsFor(key).length);
   const withRows = listedRecordViews(recordViews, recCount, view);
   const hasTimeline = !!active && ((active.timeline || []).length > 0 || view === 'timeline');
   const openAdd = (coll) => {
@@ -1077,7 +1081,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
 
   const flagCount = visibleProperties.reduce((n, p) => n + ((p.reviewFlags || []).length), 0);
   // Properties with no ledger entity yet - asked of the people who may set it.
-  const ledgerCount = canEditAssets ? unlinkedProperties(visibleProperties).length : 0;
+  // Counted by property, as the register lists them - a parcel reads its lead property's entity.
+  const liveIds = new Set(visibleProperties.map((p) => p.id));
+  const ledgerCount = canEditAssets ? unlinkedProperties(visibleProperties).filter((p) => !(p.parentId && liveIds.has(p.parentId))).length : 0;
   const portfolioActions = (
     <>
       {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
@@ -1160,8 +1166,9 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
           {portTab === 'overview' && <OverviewTab {...tabProps} actions={portfolioActions} openAsset={openers.overview} onPatchAsset={onPatchAsset} />}
           {portTab === 'fleet' && <FleetTab {...tabProps} actions={portfolioActions} openAsset={openers.fleet} />}
           {portTab === 'development' && <DevelopmentTab {...tabProps} actions={portfolioActions} openAsset={openers.development} />}
-          {portTab === 'maintenance' && <MaintenanceTab {...tabProps} actions={portfolioActions} openAsset={openers.maintenance} />}
-          {portTab === 'dates' && <DatesTab {...tabProps} actions={portfolioActions} openAsset={openers.dates} onPatchAsset={onPatchAsset} />}
+          {portTab === 'maintenance' && <MaintenanceTab {...tabProps} actions={portfolioActions} openAsset={openers.maintenance}
+            onOpenTicket={(propertyId, ticketId) => { setTicketFocus({ propertyId, ticketId, tab: 'open', at: Date.now() }); openers.maintenance(propertyId, 'maintenance'); }} />}
+          {portTab === 'dates' && <DatesTab key={datesStart || 'dates'} startMode={datesStart} {...tabProps} actions={portfolioActions} openAsset={openers.dates} onPatchAsset={onPatchAsset} />}
           {portTab === 'activity' && (
             <ActivityTab {...tabProps} actions={portfolioActions} openAsset={openers.activity} logs={store.logs || []} onGoTo={goToLogEntry} onUndo={undoLogEntry} canUndo={canUndo}
               lastSeen={lastManageVisit} onSeen={markManageSeen} />
@@ -1172,7 +1179,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       {/* ---------------- An open asset ---------------- */}
       {active && (
         <>
-          <AssetTitleBand asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone} place={place}
+          <AssetTitleBand compact={view !== 'property'} asset={active} all={visibleProperties} companies={companyList.companies} metric={metrics[active.id]} phone={phone} place={place}
             position={position} canEdit={view === 'property'} editing={editState.editing} dirty={editState.dirty} serverOk={serverOk}
             onEdit={() => editGuard.startEdit?.()} onCancel={() => editGuard.cancel?.()} onSave={() => editGuard.save?.()}
             onTogglePrivate={() => togglePrivate(active.id)} onDuplicate={() => duplicateAsset(false)}
@@ -1195,8 +1202,6 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
               </div>
             </div>
           )}
-          {onRecords && recordHint(view) && <div className="at-hint">{recordLabel(view)} - {recordHint(view)}</div>}
-
           {view === 'property' && (
             <AssetOverviewPage asset={active} store={store} editing={editState.editing} onTab={navigate} onGoTo={goToLogEntry} place={place}
               onStartEdit={(field) => { if (field) setHighlight({ tab: 'property', section: '', field: String(field).toLowerCase(), item: '', at: Date.now() }); editGuard.startEdit?.(); }}
@@ -1248,33 +1253,18 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
           {view === 'timeline' && (
             <>
               <TimelineTracker rows={active.timeline} />
-              <SimpleRecordTable
-                title="Development Timeline"
-                subtitle={active.name}
-                rows={active.timeline}
-                cols={TIMELINE_FIELDS}
-                query={filters.timeline || ''}
-                onQueryChange={setQuery('timeline')}
+              <TimelineTable rows={active.timeline} query={filters.timeline || ''} onQueryChange={setQuery('timeline')}
                 highlightItem={highlight?.section === 'Timeline' ? highlight.item : ''}
                 onAdd={() => setModal({ type: 'plist', field: 'timeline', index: null, fields: TIMELINE_FIELDS.filter(([k]) => k !== 'status') })}
                 onEdit={(i) => setModal({ type: 'plist', field: 'timeline', index: i, fields: TIMELINE_FIELDS.filter(([k]) => k !== 'status') })}
-                onStatusClick={(i, current) => setModal({ type: 'tstatus', index: i, current })}
-              />
+                onStatusClick={(i, current) => setModal({ type: 'tstatus', index: i, current })} />
             </>
           )}
           {view === 'permit' && (
-            <SimpleRecordTable
-              title="Permits"
-              subtitle={active.name}
-              rows={active.permits}
-              cols={permitColumns(active.permits)}
-              query={filters.permit || ''}
-              onQueryChange={setQuery('permit')}
+            <PermitsTable rows={active.permits || []} query={filters.permit || ''} onQueryChange={setQuery('permit')}
               highlightItem={highlight?.section === 'Permit' ? highlight.item : ''}
               onAdd={() => setModal({ type: 'plist', field: 'permits', index: null, fields: permitColumns(active.permits) })}
-              onEdit={(i) => setModal({ type: 'plist', field: 'permits', index: i, fields: permitColumns(active.permits) })}
-              onDelete={(i) => deletePropertyListRow('permits', i, permitColumns(active.permits))}
-            />
+              onEdit={(i) => setModal({ type: 'plist', field: 'permits', index: i, fields: permitColumns(active.permits) })} />
           )}
         </>
       )}
@@ -1352,7 +1342,7 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       )}
       {modal?.type === 'plist' && (
         <SimpleRowModal
-          title={modal.field === 'timeline' ? 'Timeline Row' : 'Permit Row'}
+          title={modal.field === 'timeline' ? 'Approval' : 'Permit'}
           fields={modal.fields}
           row={modal.index != null && active ? active[modal.field][modal.index] : null}
           onSave={(patch) => savePropertyListRow(modal.field, modal.index, patch, modal.fields)}

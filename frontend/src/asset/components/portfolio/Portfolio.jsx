@@ -99,7 +99,7 @@ export function Portfolio({
   const setFilters = (next) => onView({ ...v, filters: normalizeFilters(next) });
   const apply = (next) => onView({ ...next, filters: normalizeFilters(next.filters), mode: next.mode || '' });
   const showPreset = (key) => {
-    const map = { passed: 'passed-dates', 'no-manager': 'no-manager', mistyped: 'mistyped-dates' };
+    const map = { passed: 'passed-dates', 'no-manager': 'no-manager', mistyped: 'mistyped-dates', sizes: 'mistyped-sizes' };
     const p = presetView(map[key] || key, me);
     if (p) apply({ ...p, groupBy: p.groupBy || v.groupBy, sort: v.sort, columns: v.columns });
   };

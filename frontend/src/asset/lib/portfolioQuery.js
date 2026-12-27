@@ -20,14 +20,16 @@
 //   dueMonth { cat, month } - "tax due in december"
 // Within one facet the picks are OR'd ("Type Self-Storage or Retail"); facets AND.
 
-import { toNumber, acresOf } from './format.js';
+import { toNumber } from './format.js';
+import { buildingSize, lotSize, badSizes } from './sizes.js';
+import { mergedPermits, permitOpen } from './permits.js';
 import { inferAssetKind } from './vehicleFields.js';
 import { assetCompleteness, US_ST, cityRegion, searchHaystack } from './assetMetrics.js';
 import { typeLabel, deriveType, TYPES } from './portfolioCards.js';
 import { parcelAcres } from './parcelGrouping.js';
 import { companyIdOf, companyName } from './companies.js';
 import { baseStage } from './stages.js';
-import { collectCriticalDates } from './criticalItems.js';
+import { collectCriticalDates, dateOnceKey } from './criticalItems.js';
 
 export const NONE = '__none__';
 
@@ -65,6 +67,7 @@ export const SHOW_OPTIONS = [
   ['private', 'Private', true],
   ['passed', 'A date passed', false],
   ['mistyped', 'A date that looks mistyped', false],
+  ['badsize', 'A size that looks mistyped', false],
   ['flagged', 'Flagged for review', false],
   ['changed', 'Changed this month', false],
   ['tickets', 'Has open tickets', false],
@@ -127,14 +130,14 @@ export const cityOf = (asset) => normSpace(String(cityRegion(asset) || '').split
 // ------------------------------------------------------------------------------------------
 
 const unitsOf = (m) => toNumber(m.unitsTotal) || toNumber(m.unitsClimate) + toNumber(m.unitsNonClimate) + toNumber(m.unitsRV);
-const memberAcres = (m) => acresOf(m.acreage, m.acreageUnit) || parcelAcres(m);
+const memberAcres = (m) => { const lot = lotSize(m); return lot.suspect ? 0 : lot.acres || parcelAcres(m); };
 
 /** { acres, sf, units, parcels } for a property and its linked parcels. */
 export function measuresOf(asset, all = []) {
   const members = asset.parentId ? [asset] : [asset, ...all.filter((x) => x.parentId === asset.id && !x.deleted)];
   return {
     acres: members.reduce((n, m) => n + memberAcres(m), 0),
-    sf: members.reduce((n, m) => n + toNumber(m.nrsf), 0),
+    sf: members.reduce((n, m) => n + buildingSize(m).sf, 0),
     units: members.reduce((n, m) => n + unitsOf(m), 0),
     parcels: members.length,
     members,
@@ -176,8 +179,7 @@ const monthOf = (v) => {
   return us ? +us[1] : 0;
 };
 
-const OPEN_PERMIT = (status) => !/closed|approved|permitted|issued|final|n\/a|^na$/i.test(String(status || '').trim());
-export const openPermitCount = (asset) => (asset.permits || []).filter((p) => OPEN_PERMIT(p.status || p.Status || p['Status'])).length;
+export const openPermitCount = (asset) => mergedPermits(asset.permits).filter(({ row }) => permitOpen(row)).length;
 
 // ------------------------------------------------------------------------------------------
 // The context: everything per asset worked out once per store
@@ -221,6 +223,7 @@ export function buildContext({ assets = [], store = {}, companies = [], metrics 
     if (real.some((d) => Number.isFinite(d.days) && d.days <= 30)) shows.add('due');
     if (passed.length) shows.add('passed');
     if (mistyped.length) shows.add('mistyped');
+    if (m.members.some((x) => badSizes(x).length)) shows.add('badsize');
     if (m.members.some((x) => assetCompleteness(x).pct < 100)) shows.add('missing');
     if ((a.timeline || []).length) shows.add('timeline');
     if (openPermitCount(a)) shows.add('permits');
@@ -248,8 +251,9 @@ export function buildContext({ assets = [], store = {}, companies = [], metrics 
       shows,
       months: real.map((d) => ({ cat: d.cat, month: monthOf(d.date) })),
       dates: own,
-      passed: passed.length,
-      mistyped: mistyped.length,
+      passed: new Set(passed.map((d) => dateOnceKey(d, a.id))).size,
+      mistyped: new Set(mistyped.map((d) => dateOnceKey(d, a.id))).size,
+      badSizes: m.members.flatMap(badSizes).length,
       changedAt: changed[a.id] || '',
       occupancy: metrics?.[a.id]?.occupancy,
       haystack: [a.name, a.siteName, a.entity, companyName(companies, companyId), a.manager, cityRegion(a), typeLabel(a), a.address, searchHaystack(a), a.devStage]
@@ -484,19 +488,20 @@ export function summarySentence(rows, ctx) {
 
 /** What needs you on the current list: { passed, noManager, mistyped, items } (zeros left to the caller). */
 export function needsOf(rows, ctx) {
-  let passed = 0; let mistyped = 0; let noManager = 0;
+  let passed = 0; let mistyped = 0; let noManager = 0; let sizes = 0;
   const items = [];
   rows.forEach((a) => {
     const f = ctx.byId[a.id];
     if (!f) return;
     passed += f.passed;
     mistyped += f.mistyped;
+    sizes += f.badSizes;
     if (f.manager === NONE) noManager += 1;
     f.dates.forEach((d) => { if (d.suspect || d.days < 0) items.push({ ...d, assetId: a.id, assetName: nameOf(a) }); });
   });
   // Real dates first, most overdue first; a date that cannot be real has no day count.
   items.sort((x, y) => (x.suspect === y.suspect ? (x.suspect ? 0 : x.days - y.days) : x.suspect ? 1 : -1));
-  return { passed, mistyped, noManager, items };
+  return { passed, mistyped, noManager, sizes, items };
 }
 
 // ------------------------------------------------------------------------------------------
@@ -549,6 +554,7 @@ const PRESET_VIEW = {
   'needs-attention': (me) => ({ id: 'attention', filters: suggestedFilters('attention', me) }),
   'missing-details': (me) => ({ id: 'missing', filters: suggestedFilters('missing', me) }),
   'in-development': (me) => ({ id: 'development', filters: suggestedFilters('development', me), groupBy: 'stage' }),
+  'mistyped-sizes': () => ({ id: 'preset', name: 'Sizes That Look Mistyped', filters: { ...EMPTY_FILTERS, shows: ['badsize'] } }),
   'mistyped-dates': () => ({ id: 'preset', name: 'Dates That Look Mistyped', filters: { ...EMPTY_FILTERS, shows: ['mistyped'] } }),
   'passed-dates': () => ({ id: 'preset', name: 'Dates Passed', filters: { ...EMPTY_FILTERS, shows: ['passed'] } }),
   'no-company': () => ({ id: 'preset', name: 'No Company', filters: { ...EMPTY_FILTERS, company: [NONE] } }),
@@ -748,7 +754,7 @@ export function searchSuggestions(text, ctx, options, store = {}, filters = EMPT
 // Inside Records: utilities, AHJ, permits, vendors, a vehicle's VIN or plate.
 const RECORD_SEARCH = [
   ['utilities', 'Utilities', (r) => [r.provider, r.accountNumber, r.service], (r) => r.provider || r.accountNumber, (r) => `${r.service || 'Utility'}`],
-  ['ahj', 'AHJ', (r) => [r.jurisdiction, r.authority, r.accountOrPermit], (r) => r.jurisdiction || r.authority, (r) => r.authority || 'Authority'],
+  ['ahj', 'Agency', (r) => [r.jurisdiction, r.authority, r.accountOrPermit], (r) => r.jurisdiction || r.authority, (r) => r.authority || 'Authority'],
   ['vendors', 'Vendors', (r) => [r.company, r.category, r.contactName], (r) => r.company, (r) => r.category || 'Vendor'],
 ];
 

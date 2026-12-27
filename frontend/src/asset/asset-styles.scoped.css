@@ -154,7 +154,7 @@
 /* Shared by the page and the menus (menus are portaled to <body>, outside .nexus-asset-root). */
 .pt-dim{color:var(--text-secondary)}
 .pt-sep{color:var(--text-muted);margin:0 8px}
-.pt-link{border:none;background:none;padding:0;font:inherit;font-size:13px;font-weight:500;color:var(--pine);cursor:pointer;text-align:left}
+.pt-link{border:none;background:none;padding:0;font:inherit;font-size:13px;font-weight:500;color:hsl(var(--color-green));cursor:pointer;text-align:left}
 .pt-link:hover{text-decoration:underline;text-underline-offset:3px}
 .pt-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:none;border-radius:8px;background:none;color:var(--text-secondary);cursor:pointer}
 .pt-icon-btn:hover:not(:disabled){background:var(--mist);color:var(--text-primary)}
@@ -424,4 +424,108 @@
   .nexus-asset-root .at-subrow-right{padding-bottom:10px}
   .nexus-asset-root .at-search{flex:1;width:auto}
   .nexus-asset-root .at-search .form-input{font-size:16px} /* type-ok: iOS zooms a field under 16px */
+}
+
+/* ==========================================================================================
+   The 12/27/2026 pass. A list's rows line up, a table is rows a thumb can read on a phone,
+   and an open asset's records start near the top of the window.
+   ========================================================================================== */
+.nexus-asset-root .pt-tile-photo.is-empty,.nexus-asset-root .pt-thumb.is-empty,.nexus-asset-root .pt-prow-thumb.is-empty,.nexus-asset-root .am-tile-photo.is-empty{background:color-mix(in srgb,var(--text-primary) 5%,transparent)}
+.nexus-asset-root .am-tile-photo{display:flex;align-items:center;justify-content:center;aspect-ratio:16/10;border-radius:10px;overflow:hidden;color:var(--text-muted)}
+.nexus-asset-root .am-tile-photo img{width:100%;height:100%;display:block}
+
+/* A record table's toolbar: the sentence, then search and New at the end of the same line. */
+.nexus-asset-root .am-toolbar{display:flex;align-items:center;gap:12px;min-height:36px;margin-bottom:8px}
+.nexus-asset-root .am-toolbar > p{flex:1;min-width:0}
+.nexus-asset-root .am-toolbar-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.nexus-asset-root .am-new{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;font-size:13px;white-space:nowrap}
+.nexus-asset-root .am-note{margin:0 0 8px;font-size:13px;line-height:1.5;color:var(--text-secondary)}
+.nexus-asset-root .am-permit-note{margin-top:2px;font-size:12px;line-height:1.45;color:var(--text-secondary);display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.nexus-asset-root .am-status{border:none;background:none;padding:2px 0;font:inherit;text-align:left;cursor:pointer;white-space:nowrap}
+.nexus-asset-root .am-status:hover{text-decoration:underline;text-underline-offset:3px}
+
+/* The Overview's worklist: one grid, so what, where and when line up down the page. */
+.nexus-asset-root .am-work{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,4fr) minmax(0,3fr) 150px;gap:4px 20px;align-items:baseline;padding:11px 0;border-bottom:1px solid var(--border-color);font-size:13px}
+.nexus-asset-root .am-work > div{min-width:0}
+.nexus-asset-root .am-work.is-child .am-work-what{padding-left:22px}
+.nexus-asset-root .am-work-acts{display:flex;justify-content:flex-end;gap:14px}
+
+/* Maintenance: a property, then its open tickets. */
+.nexus-asset-root .am-prop-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding-bottom:8px;border-bottom:1px solid var(--border-color)}
+.nexus-asset-root .am-head-link{border:none;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-align:left}
+.nexus-asset-root .am-head-link:hover{text-decoration:underline;text-underline-offset:3px}
+.nexus-asset-root .am-ticket{display:grid;grid-template-columns:minmax(0,1fr) 120px 150px 130px;gap:4px 20px;align-items:baseline;width:100%;padding:10px 0;border:none;border-bottom:1px solid var(--border-color);background:none;font:inherit;font-size:13px;color:var(--text-primary);text-align:left;cursor:pointer}
+.nexus-asset-root .am-ticket:hover,.nexus-asset-root .am-ticket:focus-visible{background:var(--bg-secondary)}
+.nexus-asset-root .am-ticket-what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nexus-asset-root .am-ticket-what b{font-weight:600}
+.nexus-asset-root .am-ticket-what > span{margin-left:6px;font-size:12px;color:var(--text-secondary)}
+.nexus-asset-root .am-ticket-due{text-align:right;font-variant-numeric:tabular-nums}
+
+/* A form's labels are words, not capitals (its dialogs are drawn outside .nexus-asset-root). */
+.am-form .form-group label{text-transform:none;letter-spacing:0;color:var(--text-secondary)}
+
+/* Activity: one line an entry. */
+.nexus-asset-root .am-log{display:flex;align-items:baseline;gap:10px;width:100%;padding:10px 0;border:none;background:none;font:inherit;font-size:13px;color:var(--text-primary);text-align:left;cursor:pointer}
+.nexus-asset-root .am-log:hover{background:var(--bg-secondary)}
+.nexus-asset-root .am-log-chev{flex-shrink:0;align-self:center;color:var(--text-muted);transition:transform .15s}
+.nexus-asset-root .am-log[aria-expanded="true"] .am-log-chev{transform:rotate(90deg)}
+.nexus-asset-root .am-log-what{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nexus-asset-root .am-log-what b{font-weight:600}
+.nexus-asset-root .am-log[aria-expanded="true"] .am-log-what{white-space:normal}
+.nexus-asset-root .am-log-who{flex:0 0 auto;font-size:12px;color:var(--text-secondary)}
+.nexus-asset-root .am-log-when{flex:0 0 66px;font-size:12px;color:var(--text-secondary);text-align:right;font-variant-numeric:tabular-nums}
+.nexus-asset-root .am-log-more{padding:0 0 12px 24px}
+
+/* An open asset: the band away from Overview, and its parcels in one line. */
+.nexus-asset-root .at-band.is-compact{align-items:center;gap:14px;margin-bottom:12px}
+.nexus-asset-root .at-band.is-compact .at-name{font-size:18px}
+.nexus-asset-root .at-band.is-compact .at-meta{margin-top:2px}
+.nexus-asset-root .at-mini{width:64px;height:46px;border-radius:8px}
+.nexus-asset-root .at-band.is-compact.is-phone{flex-direction:row;align-items:flex-start}
+.nexus-asset-root .at-band.is-compact.is-phone .at-actions{margin-top:0;flex-wrap:nowrap}
+.nexus-asset-root .at-band.is-compact.is-phone .at-walk{display:none}
+.nexus-asset-root .at-parcels{margin:0 0 16px}
+.nexus-asset-root .at-parcels-line{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:13px;color:var(--text-secondary)}
+.nexus-asset-root .at-parcels-pick{max-width:260px;padding:4px 2px;border:none;border-bottom:1px solid var(--border-color);background:transparent;font:inherit;font-size:13px;font-weight:600;color:var(--text-primary);cursor:pointer}
+.nexus-asset-root .at-parcels-pick:focus-visible{outline:2px solid hsl(var(--color-blue));outline-offset:2px}
+
+/* The edit form: two fields a row, the label over its box. */
+.nexus-asset-root .gt-edit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 28px}
+.nexus-asset-root .gt-frow.gt-editing{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-width:0;align-content:start}
+.nexus-asset-root .gt-frow.gt-editing.is-wide{grid-column:1 / -1}
+.nexus-asset-root .gt-edit-label{font-size:12px;font-weight:500;color:var(--text-secondary);min-height:28px;display:flex;align-items:center}
+.nexus-asset-root .gt-edit-box{grid-column:1 / -1;min-width:0}
+
+@media (max-width:640px){
+  .nexus-asset-root .gt-edit-grid{grid-template-columns:minmax(0,1fr)}
+  /* A field's flag stays out of the way while reading on a phone; a set one still shows. */
+  .nexus-asset-root .gt-frow:not(.gt-editing) .gt-flag:not(.on){display:none !important}
+  .nexus-asset-root .gt-read-grid{grid-template-columns:repeat(2,minmax(0,1fr)) !important;column-gap:16px !important}
+  /* A line of facts that wraps has no dot hanging at its start. */
+  .nexus-asset-root .at-meta{column-gap:12px;row-gap:2px}
+  .nexus-asset-root .at-meta .pt-sep{display:none}
+  .nexus-asset-root .pt-first-row[data-first-line]{align-items:flex-start}
+  .nexus-asset-root .am-toolbar{flex-wrap:wrap}
+  .nexus-asset-root .am-toolbar > p{flex:1 1 100%}
+  .nexus-asset-root .am-toolbar-right{flex:1 1 100%;margin-left:0}
+  .nexus-asset-root .am-toolbar-right > div{flex:1 1 auto !important}
+  .nexus-asset-root .am-work{grid-template-columns:minmax(0,1fr) auto;padding:12px 0}
+  .nexus-asset-root .am-work-what,.nexus-asset-root .am-work-where{grid-column:1 / -1}
+  .nexus-asset-root .am-ticket{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:12px 0}
+  .nexus-asset-root .am-ticket-what{grid-column:1 / -1;white-space:normal}
+  .nexus-asset-root .am-log{flex-wrap:wrap;gap:2px 8px;padding:12px 0}
+  .nexus-asset-root .am-log-what{flex:1 1 calc(100% - 30px);white-space:normal}
+  .nexus-asset-root .am-log-who{margin-left:22px}
+  .nexus-asset-root .am-log-when{flex:0 0 auto}
+  /* A table read as rows: the first cell on its own line, then what is on file, in a line. */
+  .nexus-asset-root .am-table-wrap{overflow:visible !important}
+  .nexus-asset-root .am-table{display:block;min-width:0 !important}
+  .nexus-asset-root .am-table thead{display:none}
+  .nexus-asset-root .am-table tbody{display:block}
+  .nexus-asset-root .am-table tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px;padding:12px 0;border-bottom:1px solid var(--border-color)}
+  .nexus-asset-root .am-table td{display:block;padding:0 !important;border:none !important;width:auto !important;text-align:left !important}
+  .nexus-asset-root .am-table td:first-child{flex:1 1 100%;min-width:0}
+  .nexus-asset-root .am-table td:empty,.nexus-asset-root .am-table td:has(> .am-none:only-child),.nexus-asset-root .am-table .am-desk{display:none}
+  .nexus-asset-root .am-table td[data-say]::before{content:attr(data-say) " ";color:var(--text-secondary)}
+  .nexus-asset-root .am-table tr.am-group{padding:22px 0 8px}
 }

@@ -168,7 +168,7 @@ export function RecordModal({ coll, row, canDelete = true, requireReason = false
           )}
         </div>
       )}
-      <div className="form-grid">
+      <div className="form-grid am-form">
         {fields.map((f) => (
           <FieldInput
             key={f.k}

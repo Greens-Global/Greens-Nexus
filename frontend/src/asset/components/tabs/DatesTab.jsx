@@ -12,12 +12,13 @@ import { ChevronRight, ChevronDown } from 'lucide-react';
 import { collectDates, itemsForMode, groupDates, missingByKind, markItems, addDatePatch, datesSummary, DATE_MODES, DATE_KINDS, kindLabel, actionFor, relativeDays, toneOfDays, plural } from '../../lib/datesModel.js';
 import { formatDate } from '../../lib/format.js';
 import { pushToast } from '../shared/ToastHost.jsx';
+import { dialog } from '../../../ui/dialog.jsx';
 import { DateField } from '../../../tasks/components.jsx';
 import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, Table, GroupRow, LinkButton, Quiet, td, toneColor } from './tabParts.jsx';
 
 const HEAD = [
   { key: 'what', label: 'What', style: { width: '26%' } },
-  { key: 'where', label: 'How Many', style: { width: '24%' } },
+  { key: 'where', label: 'Where', style: { width: '24%' } },
   { key: 'when', label: 'When', style: { width: '18%' } },
   { key: 'stands', label: 'Where It Stands' },
   { key: 'act', label: '', style: { width: 1 } },
@@ -28,15 +29,15 @@ function Actions({ item, canEdit, onMark, openAsset }) {
   return (
     <span style={{ display: 'inline-flex', gap: 14, justifyContent: 'flex-end', whiteSpace: 'nowrap' }}>
       {action && canEdit && <LinkButton onClick={(e) => { e.stopPropagation(); onMark([item]); }}>{action}</LinkButton>}
-      <LinkButton tone={item.suspect ? 'orange' : 'quiet'} onClick={(e) => { e.stopPropagation(); openAsset?.(item.id, item.tab, item.recordId || ''); }}>
+      <LinkButton tone={item.suspect ? 'live' : 'quiet'} onClick={(e) => { e.stopPropagation(); openAsset?.(item.id, item.tab, item.recordId || ''); }}>
         {item.suspect ? 'Fix' : 'Open'}
       </LinkButton>
     </span>
   );
 }
 
-export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canEdit = false }) {
-  const [mode, setMode] = useState('next90');
+export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canEdit = false, startMode = '' }) {
+  const [mode, setMode] = useState(DATE_MODES.some((m) => m.key === startMode) ? startMode : 'next90');
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
   const [open, setOpen] = useState(() => new Set());
@@ -65,6 +66,16 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
     const n = markItems(items, byId, onPatchAsset);
     if (n && pushToast) pushToast(`${items.length === 1 ? 'Rolled to next year' : `${plural(items.length, 'date')} rolled to next year`} - Undo is in Activity.`);
   };
+  // Many at once is asked first, in words that say how many and where (12/27/2026: one click used
+  // to roll 45 properties' tax dates).
+  const markMany = async (r) => {
+    const verb = r.action === 'Mark Paid' ? 'paid' : 'renewed';
+    const oldest = r.items.reduce((m, x) => Math.min(m, x.days), 0);
+    const ok = await dialog.confirm(
+      `This marks ${plural(r.items.length, 'date')} at ${r.where} as ${verb} and moves each one to next year.${oldest < -365 ? ' Some are more than a year old - open the row to look at them first.' : ''} Each one can be undone in Activity.`,
+      { title: `${r.action.replace('Mark ', 'Mark All ')}?`, confirmText: r.action.replace('Mark ', 'Mark All ') });
+    if (ok) mark(r.items);
+  };
   // A first date typed on the Missing row: one patch, one Activity entry, and the row leaves the list.
   const addDate = (kind, asset, isoDay) => {
     const out = addDatePatch(kind, isoDay);
@@ -75,12 +86,12 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
   const toggle = (key) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
 
   const sentence = [
-    sum.passed > 0 && <span key="p" style={{ color: C.red }}>{plural(sum.passed, 'date')} passed without being marked done</span>,
+    sum.passed > 0 && <span key="p" style={{ color: C.red }}>{plural(sum.passed, 'date')} passed</span>,
     sum.due90 > 0 && <span key="d">{sum.due90.toLocaleString('en-US')} due in the next 90 days</span>,
-    sum.assets > 0 && sum.withInsurance < sum.assets && (
-      <span key="i">{sum.withInsurance === 0 ? 'no asset has an insurance expiration on file' : `only ${sum.withInsurance} of ${sum.assets} assets have an insurance expiration on file`}</span>
+    sum.assets > 0 && sum.withInsurance < sum.assets && mode !== 'missing' && (
+      <LinkButton key="i" tone="ink" style={{ fontWeight: 500, whiteSpace: 'normal', textAlign: 'left' }} onClick={() => setMode('missing')}>{plural(sum.assets - sum.withInsurance, 'asset has', 'assets have')} no insurance date</LinkButton>
     ),
-    sum.suspect > 0 && <span key="s" style={{ color: C.orange }}>{plural(sum.suspect, 'date')} {sum.suspect === 1 ? 'looks' : 'look'} mistyped</span>,
+    sum.suspect > 0 && <span key="s" style={{ color: C.live }}>{plural(sum.suspect, 'date')} {sum.suspect === 1 ? 'looks' : 'look'} mistyped</span>,
   ];
   const nothingAtAll = !sentence.some(Boolean);
 
@@ -122,7 +133,7 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
         <Table label="Dates" head={HEAD}>
           {groups.map((g) => (
             <tbody key={g.key}>
-              <GroupRow cols={HEAD.length} label={g.label} tone={g.key === 'suspect' ? 'orange' : undefined} />
+              <GroupRow cols={HEAD.length} label={g.label} tone={g.key === 'suspect' ? 'live' : undefined} />
               {g.rows.map((r) => {
                 const many = r.items.length > 1;
                 const isOpen = open.has(r.key);
@@ -142,7 +153,7 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
                       <td style={{ ...td, color: toneColor(r.tone), fontWeight: r.tone === 'quiet' ? 400 : 600 }}>{r.stands}</td>
                       <td style={{ ...td, textAlign: 'right' }}>
                         {many
-                          ? (r.action && canEdit && <LinkButton onClick={(e) => { e.stopPropagation(); mark(r.items); }} aria-label={`${r.action} for all ${r.items.length}`}>{r.action.replace('Mark ', 'Mark All ')}</LinkButton>)
+                          ? (r.action && canEdit && <LinkButton onClick={(e) => { e.stopPropagation(); markMany(r); }} aria-label={`${r.action} for all ${r.items.length}`}>{r.action.replace('Mark ', 'Mark All ')}</LinkButton>)
                           : <Actions item={one} canEdit={canEdit} onMark={mark} openAsset={openAsset} />}
                       </td>
                     </tr>
@@ -151,7 +162,7 @@ export function DatesTab({ actions, store, assets, openAsset, onPatchAsset, canE
                         <td style={{ ...td, paddingLeft: 32, color: C.muted }}>{x.detail || kindLabel(x.kind)}</td>
                         <td style={td}>{x.assetName}</td>
                         <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{x.suspect ? x.date : formatDate(x.iso)}</td>
-                        <td style={{ ...td, color: x.suspect ? C.orange : toneColor(toneOfDays(x.days)) }}>{x.suspect ? 'Check this date' : relativeDays(x.days)}</td>
+                        <td style={{ ...td, color: x.suspect ? C.live : toneColor(toneOfDays(x.days)) }}>{x.suspect ? 'Check this date' : relativeDays(x.days)}</td>
                         <td style={{ ...td, textAlign: 'right' }}><Actions item={x} canEdit={canEdit} onMark={mark} openAsset={openAsset} /></td>
                       </tr>
                     ))}

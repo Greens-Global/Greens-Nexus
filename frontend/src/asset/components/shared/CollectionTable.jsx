@@ -147,6 +147,14 @@ export function CollectionTable({ coll, rows, active, filters = {}, setFilters, 
   const sentence = summaryOverride ? pairsSentence(summaryOverride) : recordType.sentence ? recordType.sentence(rows, active) : [];
   const quickAdd = QUICK_ADD_CONFIG[coll];
   const noun = recordType.plural.toLowerCase();
+  // A column nothing is on file for says nothing row after row, so it is not drawn (the first
+  // two always are, and a short list keeps them all). The form still asks for every field.
+  const filled = (col) => rows.some((r) => {
+    if (col.chip) return !!col.chip(r);
+    const t = cellText(col, r, active).trim();
+    return (t !== '' && t !== '-') || !!(col.sub && col.sub(r));
+  });
+  const cols = recordType.cols.map((col, ci) => [col, ci]).filter(([col, ci]) => ci < 2 || rows.length < 3 || filled(col));
 
   return (
     <div style={{ minWidth: 0 }}>
@@ -195,7 +203,7 @@ export function CollectionTable({ coll, rows, active, filters = {}, setFilters, 
             <thead>
               <tr>
                 {leadColumn && <th style={{ ...TH, padding: '8px 12px' }}>{leadColumn.label}</th>}
-                {recordType.cols.map((col, ci) => (
+                {cols.map(([col, ci]) => (
                   <th key={col.label} aria-sort={sortCol === ci ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'} style={TH}>
                     {/* The sort control is a button filling the header cell (keyboard reachable). */}
                     <button type="button" title={`Sort by ${col.label}`}
@@ -226,7 +234,7 @@ export function CollectionTable({ coll, rows, active, filters = {}, setFilters, 
                         {leadColumn.render(row)}
                       </td>
                     )}
-                    {recordType.cols.map((col, ci) => {
+                    {cols.map(([col, ci]) => {
                       const chip = col.chip ? col.chip(row) : null;
                       const sub = col.sub ? col.sub(row) : null;
                       const text = cellText(col, row, active).trim();

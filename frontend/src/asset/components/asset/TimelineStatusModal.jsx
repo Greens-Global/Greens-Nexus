@@ -4,7 +4,7 @@
 // filtered out there).
 //
 // Called from the asset page's "Development Timeline" tab via the Status column's chip button
-// (see SimpleRecordTable's onStatusClick, ../shared/SimpleRecordTable.jsx).
+// (see TimelineTable's onStatusClick, ./TimelineTable.jsx).
 //
 // IMPORTANT for integration: onSave is called with THREE args - (status, date, reason) - since
 // the original app requires a reason for every timeline status change (recorded in the activity
@@ -51,7 +51,7 @@ export function TimelineStatusModal({ current, onSave, onClose }) {
         </>
       }
     >
-      <div className="form-grid">
+      <div className="form-grid am-form">
         <div className="form-group">
           <label htmlFor="timeline-status">Status</label>
           <select id="timeline-status" className="form-input" value={status} aria-invalid={errors.status ? true : undefined} onChange={(e) => { setStatus(e.target.value); setErrors((er) => ({ ...er, status: '' })); }}>

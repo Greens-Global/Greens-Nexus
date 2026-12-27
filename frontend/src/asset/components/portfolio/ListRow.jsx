@@ -1,5 +1,7 @@
 import { ChevronRight } from 'lucide-react';
-import { cityRegion, typeIcon } from '../../lib/portfolioCards.js';
+import { cityRegion } from '../../lib/portfolioCards.js';
+import { stageWords } from '../../lib/stages.js';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 import { stageInk } from '../../lib/portfolioQuery.js';
 
 /**
@@ -8,16 +10,12 @@ import { stageInk } from '../../lib/portfolioQuery.js';
  * The whole row is the button.
  */
 export function ListRow({ asset, open, selected = false }) {
-  const photo = (asset.images && asset.images[0]) || asset.image || '';
-  const Icon = typeIcon(asset);
   const name = asset.siteName && !asset.parentId ? asset.siteName : (asset.name || 'Unnamed property');
-  const stage = String(asset.devStage || '').replace(/^Stabili[sz]ed\s*[-–]+\s*/i, '');
+  const stage = stageWords(asset.devStage);
   const place = cityRegion(asset);
   return (
     <button type="button" className={`pt-prow${selected ? ' is-last' : ''}`} onClick={() => open(asset.id)}>
-      <span className={`pt-prow-thumb${photo ? '' : ' is-empty'}`} aria-hidden="true">
-        {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <Icon size={22} strokeWidth={1.5} />}
-      </span>
+      <AssetPhoto asset={asset} className="pt-prow-thumb" size={22} />
       <span className="pt-prow-words">
         <span className="pt-prow-name">{name}</span>
         <span className="pt-prow-meta">
