@@ -12,7 +12,7 @@ The doors are Operations' own, asked at every call: the module's door
 which facilities. A facility outside a person's reach is not there.
 
 Never from here, on purpose: a tenant (no name, unit, contact detail, gate
-code or balance), a dollar figure (rent roll, past due amounts, rates),
+code or balance), a dollar figure from THIS tool (the reports with dollars are nexus_mcp_ops_reports.py),
 leads, pricing, anything that writes to Cubby. A maintenance ticket is a
 ticket: search_tickets and get_ticket already read those by the ticket
 module's own rules.

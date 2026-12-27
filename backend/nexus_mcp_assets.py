@@ -390,8 +390,11 @@ def _next_service(own, rows: list, vehicle: bool):
 
 def property_dates(args: dict, user: dict, db: Session) -> dict:
     """The Dates tab's own choice of dates - frontend/src/asset/lib/criticalItems.js
-    collectCriticalDates (read by lib/datesModel.js) - except Loan Maturity,
-    which is financing and stays in Nexus."""
+    collectCriticalDates (read by lib/datesModel.js). Loan Maturity is in it
+    as a DATE only (Neil, 12/26/2026) - never the loan's amount, rate or lender.
+    What is coming up leads, soonest first; what already lapsed follows, the
+    most recent first, so a warranty that ran out years ago never hides next
+    week's inspection."""
     import property_links as L
     seen = _seen(user, db)
     only = _one(seen, args.get("property")) if str(args.get("property") or "").strip() else None
@@ -420,6 +423,7 @@ def property_dates(args: dict, user: dict, db: Session) -> dict:
         if kind == "property":
             for one in str(pl.get("taxDue") or snap.get("due dates") or "").split(","):
                 push(p, "asset", "Property tax due", one)
+            push(p, "asset", "Loan maturity", snap.get("maturity date"))
             for row in pl.get("permits") or []:
                 # A closed permit, or one that lapsed over a year ago, is history, not work.
                 if not isinstance(row, dict) or _P_DONE.search(_pv(row, _P_STATUS)):
@@ -437,11 +441,14 @@ def property_dates(args: dict, user: dict, db: Session) -> dict:
         x = r.payload or {}
         for field, what, names in RECORD_DATES.get(r.collection, ()):
             push(pool[r.property_id], r.collection, what, x.get(field), next((x[n] for n in names if x.get(n)), ""))
-    items.sort(key=lambda i: (i["date"], i["asset"].casefold(), i["what"]))
+    ahead = sorted((i for i in items if i["days"] >= 0), key=lambda i: (i["date"], i["asset"].casefold(), i["what"]))
+    behind = sorted((i for i in items if i["days"] < 0), key=lambda i: (-i["days"], i["asset"].casefold(), i["what"]))
+    items = ahead + behind
     page, more = _page(items, args, PAGE_MAX)
     return {"today": today.isoformat(), "through": until.isoformat(), "total": len(items),
             "pastDue": sum(1 for i in items if i["days"] < 0), "dates": page, "next_offset": more,
-            "note": "`days` is counted from today; below zero is past due. A date that cannot be read is left out."}
+            "note": "What is coming up leads, soonest first; what is past due follows, the most recent first. `days` is "
+                    "counted from today; below zero is past due. A date that cannot be read is left out."}
 
 
 RUN = {"find_properties": find_properties, "get_property": get_property, "property_records": property_records,

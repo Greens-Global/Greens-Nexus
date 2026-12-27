@@ -198,7 +198,7 @@ def test_nexus_status_lists_what_is_live_and_nothing_about_people():
     assert [p["title"] for p in out["posts"]] == ["Database upgrade", "Tasks are loading slowly"]   # newest first
     plan, slow = out["posts"]
     assert slow["kind"] == "Incident" and slow["severity"] == "Slow" and slow["stage"] == "Identified"
-    assert slow["modules"] == ["tasks"] and slow["state"] == "Open" and slow["alsoHaveIt"] == 1
+    assert slow["modules"] == ["Tasks & Projects"] and slow["state"] == "Open" and slow["alsoHaveIt"] == 1   # its name, not its key
     assert slow["latestUpdate"].startswith("Fix xxx") and slow["latestUpdate"].endswith("(cut)") and len(slow["latestUpdate"]) < 620
     assert plan["kind"] == "Planned Window" and plan["severity"] == "Maintenance" and plan["modules"] == ["All of Nexus"]
     assert plan["started"] == S._iso(start) and plan["ends"] == S._iso(start + timedelta(hours=1))
