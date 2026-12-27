@@ -265,7 +265,7 @@ def test_revenue_by_month_adds_up_to_the_payments():
     assert [x["month"] for x in tem["months"]] == [PREV.isoformat()[:7], THIS.isoformat()[:7]]
     assert [x["collected"] for x in tem["months"]] == [210.0, 150.0] and tem["collected"] == 360.0
     assert [x["failedPayments"] for x in tem["months"]] == [0, 1]
-    assert tem["months"][1]["occupiedAtMonthEnd"] == 3 and tem["months"][1]["units"] == 5 and tem["months"][1]["rentRollAtMonthEnd"] == 640.0
+    assert tem["months"][1]["occupiedAtMonthEnd"] == 3 and tem["months"][1]["rentableUnits"] == 4 and tem["months"][1]["rentRollAtMonthEnd"] == 640.0
     assert mur["collected"] == 180.0 and got["all"] == {"collected": 540.0, "failedPayments": 1}
     assert got["all"]["collected"] == sum(f["collected"] for f in got["facilities"])
     assert _refused("ops_revenue", MIA, **{"from": "2020-01", "to": "2026-12"})[0] == 422          # more than 24 months
