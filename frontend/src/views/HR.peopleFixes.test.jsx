@@ -72,12 +72,12 @@ describe('People fixes (11/16/2026)', () => {
     expect(screen.queryAllByText('Mia Mid')).toHaveLength(0);
   }, 20000);
 
-  it('a stat card clears the other filters, so the list matches the number clicked', async () => {
+  it('Clear Filters takes the search off, so the list is whole again', async () => {
     await renderPeople();
     const box = screen.getByPlaceholderText('Search people…');
     fireEvent.change(box, { target: { value: 'nora' } });
     expect(screen.queryAllByText('Mia Mid')).toHaveLength(0);
-    fireEvent.click(screen.getByTitle('See the directory'));                          // the People tile
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
     expect(box.value).toBe('');
     expect(screen.getAllByText('Mia Mid').length).toBeGreaterThan(0);
   }, 20000);
@@ -85,12 +85,13 @@ describe('People fixes (11/16/2026)', () => {
   it('a failed Deleted list shows the error, not "Nobody has been removed.", and Retry reloads that list', async () => {
     fail.add('getDeletedEmployees');
     await renderPeople();
-    fireEvent.change(screen.getByDisplayValue('All Statuses'), { target: { value: '__deleted__' } });
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Removed People' }));
     expect(await screen.findByText('getDeletedEmployees failed')).toBeTruthy();
-    expect(screen.queryByText('Nobody has been removed.')).toBeNull();
+    expect(screen.queryByText(/^Nobody has been removed\./)).toBeNull();
     fail.clear();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Nobody has been removed.')).toBeTruthy();
+    expect(await screen.findByText(/^Nobody has been removed\./)).toBeTruthy();
     expect(count('getDeletedEmployees')).toBe(2);
   }, 20000);
 

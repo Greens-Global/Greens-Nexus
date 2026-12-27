@@ -42,10 +42,13 @@ async function renderPeople(activeSub = 'hr-people') {
   await screen.findAllByText('Mia Mid');
 }
 
+const rowOf = (name) => screen.getAllByText(name).find(el => el.closest('.ppl-reg-name'));
+
 describe('People limited to my team', () => {
-  it('shows People and Time only, the team chip, and no Add Person', async () => {
+  it('shows People and Time only, says it is the team, and no Add Person', async () => {
     await renderPeople();
-    expect(screen.getByText('Showing: Your Team')).toBeTruthy();
+    expect(screen.getByText('your team only')).toBeTruthy();   // words in the sentence, no chip (12/27/2026)
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();   // no export, audit or removed people for a manager
     expect(screen.queryByRole('button', { name: /Add Person/ })).toBeNull();
     expect(screen.getAllByText('Time').length).toBeGreaterThan(0);   // the strip is there...
     expect(screen.getByRole('button', { name: 'Hiring' })).toBeTruthy();   // Hiring in full (Pranshu, 12/08/2026)
@@ -69,19 +72,19 @@ describe('People limited to my team', () => {
 
   it('falls back to People when a deep link points at a hidden section', async () => {
     await renderPeople('hr-org');
-    expect(screen.getByText('Showing: Your Team')).toBeTruthy();
+    expect(screen.getByText('your team only')).toBeTruthy();
   }, 20000);
 
   it('names the manager themself as "you", not "no manager"', async () => {
     await renderPeople();
-    fireEvent.click(screen.getAllByText('Mia Mid')[0]);   // reports to val@x.com - the viewer, not in their own list
+    fireEvent.click(rowOf('Mia Mid'));   // reports to val@x.com - the viewer, not in their own list
     expect(screen.getByText('Reports To')).toBeTruthy(); expect(screen.getByText('You')).toBeTruthy();   // the facts line under the name
     expect(screen.queryByText(/no manager/i)).toBeNull();
   }, 20000);
 
   it("shows a DIRECT report's Pay & Benefits read only - no Edit, no bank, no upload", async () => {
     await renderPeople();
-    fireEvent.click(screen.getAllByText('Mia Mid')[0]);   // reports to val@x.com, the viewer
+    fireEvent.click(rowOf('Mia Mid'));   // reports to val@x.com, the viewer
     fireEvent.click(screen.getByRole('button', { name: 'Pay' }));
     expect(await screen.findByText(/\$5,200/)).toBeTruthy();
     expect(screen.getByText(/Read only · your direct report/)).toBeTruthy();

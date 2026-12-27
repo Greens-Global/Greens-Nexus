@@ -303,9 +303,9 @@ export default function OverviewTab({
               </div>
             ) : (
               <ReadFacts compact={compact} items={[
-                { label: 'Work Email', value: e.workEmail, span: compact ? undefined : 2 },
+                { label: 'Work Email', value: e.workEmail, span: 2 },
                 { label: 'Mobile Phone', value: e.phone },
-                { label: 'Personal Email', value: e.personalEmail, span: compact ? undefined : 2 },
+                { label: 'Personal Email', value: e.personalEmail, span: 2 },
                 { label: 'Work Phone', value: e.officePhone },
                 ...(e.otherPhones || []).map(x => ({ label: x.kind, note: x.hrOnly ? 'HR only' : '', node: <a href={`tel:${x.number.replace(/[^+\d]/g, '')}`} className="pr-link">{x.number}</a> })),
                 { label: 'Office', value: e.location },
