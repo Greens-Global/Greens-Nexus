@@ -72,11 +72,13 @@ class SpecError(Exception):
 DATASETS = {
     "units": {
         "label": "Units", "about": "Every unit as of the last Cubby sync: one row per unit.", "date": None,
-        "dims": {"facility": "Facility", "unit_type": "Unit Type", "size": "Size", "status": "Status"},
+        "dims": {"facility": "Facility", "unit_type": "Unit Type", "unit_class": "Unit Class", "size": "Size", "status": "Status"},
         "fields": {"area": ("Area (Sq Ft)", "area"), "occupied": ("Occupied (1 or 0)", "number"),
                    "vacant": ("Vacant (1 or 0)", "number"), "off_market": ("Off Market (1 or 0)", "number"),
                    "occupied_area": ("Occupied Sq Ft", "area"), "street_rate": ("Street Rate", "money"),
-                   "rent": ("Monthly Rent (Rented Units)", "money"), "balance": ("Balance Due", "money")},
+                   "rentable": ("Rentable: Rented or Vacant (1 or 0)", "number"),
+                   "rent": ("Monthly Rent (Rented Units)", "money"), "balance": ("Balance Due", "money"),
+                   "former_balance": ("Former Tenants' Balance", "money")},
     },
     "rentals": {
         "label": "Rentals", "about": "Every tenancy, past and current: one row per lease, dated by its move-in.", "date": "move_in",
@@ -336,16 +338,19 @@ def _rows(dataset: str, d: ops_reports.Data, a: str, b: str) -> list[dict]:
     short = {f["id"]: f["short"] for f in d.facs}
     out = []
     if dataset == "units":
-        owed = defaultdict(int)
-        for r in d.receivables():
-            owed[(r["fid"], r["unitId"])] += r["total"]
+        owed, gone = ops_reports._owed(d)
+        former = defaultdict(int)
+        for r in gone:
+            former[(r["fid"], r["unitId"])] += r["total"]
         for u in d.units.values():
             rented = u["status"] == "RENTED"
-            out.append({"facility": short[u["fid"]], "unit_type": u["type"], "size": u["size"] or "Unknown", "status": u["statusLabel"],
+            out.append({"facility": short[u["fid"]], "unit_type": u["type"], "unit_class": ops_reports._unit_class_label(d, u), "size": u["size"] or "Unknown", "status": u["statusLabel"],
                         "area": u["area"], "occupied": 1 if rented else 0, "vacant": 1 if u["status"] == "VACANT" else 0,
+                        "rentable": 1 if rented or u["status"] == "VACANT" else 0,
                         "off_market": 0 if rented or u["status"] == "VACANT" else 1, "occupied_area": u["area"] if rented else 0,
                         "street_rate": u["street"], "rent": u["rent"] if rented else None,
-                        "balance": owed.get((u["fid"], u["id"]), 0) if rented else None})
+                        "balance": owed.get((u["fid"], u["id"]), 0) if rented else None,
+                        "former_balance": former.get((u["fid"], u["id"]), 0)})
     elif dataset == "rentals":
         for r in d.rentals():
             if not (r["moveIn"] and a <= r["moveIn"] <= b):
@@ -488,6 +493,13 @@ def _cell(v, t: str) -> str:
     return s
 
 
+def plain_number(v) -> str:
+    """A number a spreadsheet reads back exactly: no exponent, no thousands
+    separator, four decimals at most (1234567 is never 1.23457e+06)."""
+    s = f"{v:z.4f}".rstrip("0").rstrip(".")
+    return s or "0"
+
+
 def to_csv(result: dict) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
@@ -506,7 +518,7 @@ def to_csv(result: dict) -> str:
             elif t == "pct":
                 s = f"{v:z.1f}"
             elif t == "num":
-                s = f"{round(v, 4):g}"
+                s = plain_number(v)
             else:
                 s = _cell(v, "text")
             if s and s[0] in "=+-@" and not re.match(r"^-?\d", s):
@@ -576,20 +588,114 @@ def _claim(db, report_id: str, period: str, previous: str) -> bool:
     return n == 1
 
 
+# ── Who still gets it (12/27/2026) ───────────────────────────────────────────
+#
+# Recipients are checked against Nexus People when a schedule is saved; people
+# leave after that. Every send asks again, for both kinds of schedule.
+
+PAUSED = "Paused"          # last_error starts with it: turned off by Nexus, with the reason
+
+
+def still_here(emails, db=None) -> list[str]:
+    """The addresses, in order, whose Nexus People row is still active. Blocking."""
+    from sqlalchemy import func, or_
+
+    import models
+    clean = [e for e in dict.fromkeys((x or "").strip().lower() for x in emails or []) if e]
+    if not clean:
+        return []
+    own = db is None
+    if own:
+        from database import SessionLocal
+        db = SessionLocal()
+    try:
+        E = models.NexusEmployee
+        here = {(r[0] or "").strip().lower() for r in db.query(E.work_email)
+                .filter(func.lower(E.work_email).in_(clean), or_(E.status.is_(None), E.status.notin_(("inactive", "offboarded")))).all()}
+    finally:
+        if own:
+            db.close()
+    return [e for e in clean if e in here]
+
+
+def has_left(email: str, db) -> bool:
+    """Every People row for the address says Left (auth.py's own rule; an
+    address with no row has not left)."""
+    from sqlalchemy import func
+
+    import models
+    E = models.NexusEmployee
+    rows = db.query(E.status).filter(func.lower(E.work_email) == (email or "").strip().lower()).all()
+    return bool(rows) and all((r[0] or "") == "offboarded" for r in rows)
+
+
+def why_paused(db, row) -> str:
+    """Why this schedule must not go out any more, or ''."""
+    if has_left(row.owner_email, db):
+        return f"{PAUSED}: {row.owner_email}, who set it up, has left. An administrator can turn it back on."
+    if not still_here(row.recipients, db):
+        return f"{PAUSED}: nobody on the list is still active in People. Pick who should get it, then turn it back on."
+    return ""
+
+
+def tell_owner(db, row, reason: str) -> None:
+    """One bell to the owner that a schedule stopped. The caller commits."""
+    import json
+
+    import models
+    from auth import company_of
+    if has_left(row.owner_email, db):
+        return
+    db.add(models.NexusNotification(
+        id=str(uuid.uuid4()), type="ops_report_paused", recipient=row.owner_email, title=f"Scheduled Report Paused: {row.name}",
+        body=reason.partition(": ")[2][:1].upper() + reason.partition(": ")[2][1:], ref_id=row.id, item_name=row.name,
+        requested_by="", action=json.dumps({"view": "operations", "sub": "reports"}), actioned=False, read_by="",
+        company=company_of(row.owner_email, db), created_at=datetime.now(timezone.utc).isoformat(), priority=0))
+
+
+NOBODY = "Nobody on the list is still active in People"
+NONE_MAY_SEE = "Nobody on the list may see the facilities in this report (Settings > Operations > Tenants And Facility Access)"
+
+
+def mail_each(mails: list[dict]) -> str:
+    """Send one email per group of people who see the same facilities. The
+    first failure raises when nothing went out (the send is tried again);
+    after that it comes back as words, so nobody gets the report twice."""
+    import graph_mail
+    failed = ""
+    for i, m in enumerate(mails):
+        try:
+            graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, cc=None, **m)
+        except Exception as e:  # noqa: BLE001 - the others still get theirs
+            if i == 0:
+                raise
+            failed = f"Not sent to {', '.join(m['to'])}: {str(e)[:150]}"
+    return failed
+
+
 def send_report(db, row, period: str = "", to: list[str] | None = None) -> dict:
-    """Run a saved report and email it (one email to every recipient). Raises
+    """Run a saved report and email it: one email to everyone who sees the
+    same facilities (ops_access.by_reach - usually one). Raises
     graph_mail.GraphMailError when the mail does not go."""
     import graph_mail
-    result = run(row.spec or {})
-    subject, html = render_email(row.name, result, row.owner_email)
-    recipients = to if to is not None else list(row.recipients or [])
+
+    import ops_access
+    recipients = to if to is not None else still_here(row.recipients, db)
     if not recipients:
-        raise graph_mail.GraphMailError("No recipient")
-    stamp = (result.get("period") or {}).get("to") or result["asOf"]
-    fname = f"{re.sub(r'[^A-Za-z0-9 _-]', '', row.name)[:60] or 'Ops Report'} - {us_date(stamp).replace('/', '-')}.csv"
-    graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=recipients, cc=None, subject=subject, html=html,
-                         attachments=[(fname, "text/csv", ("﻿" + to_csv(result)).encode("utf-8"))])
-    return {"sent": True, "to": recipients, "lines": len(result["rows"])}
+        raise graph_mail.GraphMailError(NOBODY)
+    spec, mails, got, lines = row.spec or {}, [], [], 0
+    for facs, people in ops_access.by_reach(recipients, spec.get("facilities"), db, row.owner_email):
+        result = run({**spec, "facilities": facs})
+        subject, html = render_email(row.name, result, row.owner_email)
+        stamp = (result.get("period") or {}).get("to") or result["asOf"]
+        fname = f"{re.sub(r'[^A-Za-z0-9 _-]', '', row.name)[:60] or 'Ops Report'} - {us_date(stamp).replace('/', '-')}.csv"
+        mails.append({"to": people, "subject": subject, "html": html,
+                      "attachments": [(fname, "text/csv", ("\ufeff" + to_csv(result)).encode("utf-8"))]})
+        got, lines = got + people, max(lines, len(result["rows"]))
+    if not mails:
+        raise graph_mail.GraphMailError(NONE_MAY_SEE)
+    failed = mail_each(mails)
+    return {"sent": True, "to": got, "lines": lines, **({"error": failed} if failed else {})}
 
 
 def scan_once(now: datetime | None = None) -> int:
@@ -614,12 +720,18 @@ def scan_once(now: datetime | None = None) -> int:
             if row.last_attempt_at and ops_reports._age(row.last_attempt_at) < RETRY_AFTER_SEC and row.last_error:
                 continue
             previous = row.last_sent_period or ""
+            reason = why_paused(db, row)
+            if reason:
+                tell_owner(db, row, reason)
+                row.schedule, row.last_error = "", reason
+                db.commit()
+                continue
             if not _claim(db, row.id, period, previous):
                 continue
             db.refresh(row)
             try:
-                send_report(db, row, period)
-                row.last_sent_at, row.last_error = datetime.now(timezone.utc).isoformat(), ""
+                out = send_report(db, row, period)
+                row.last_sent_at, row.last_error = datetime.now(timezone.utc).isoformat(), out.get("error", "")
                 db.commit()
                 sent += 1
             except Exception as e:  # noqa: BLE001 - give the claim back; retried after RETRY_AFTER_SEC

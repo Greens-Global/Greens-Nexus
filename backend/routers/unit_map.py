@@ -47,6 +47,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import models
+import ops_access
 import ops_market
 import secret_box
 from app_url import app_url
@@ -66,7 +67,7 @@ MARKET_BAND = 0.05    # within 5% of the market median counts as "at market"
 ops_router = APIRouter(
     prefix="/facility-ops/site-map",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 public_router = APIRouter(prefix="/unit-map", tags=["Customer Unit Map"])
 require_ops_edit = require_level_or_module(2, "operations", "editor")
@@ -360,10 +361,11 @@ def _site_map(db: Session, facility_id: str) -> Dict[str, Any]:
 
 
 @ops_router.get("/facilities")
-async def site_map_facilities():
+async def site_map_facilities(reached: dict = Depends(ops_access.reached)):
     """Which Operations facilities have a site model, keyed by Cubby facility id."""
     rows = await asyncio.to_thread(site_models.list_models)
-    return [{"facilityId": m["cubbyFacilityId"], "modelId": m["id"], "name": m["name"]} for m in rows if m.get("cubbyFacilityId")]
+    return [{"facilityId": m["cubbyFacilityId"], "modelId": m["id"], "name": m["name"]} for m in rows
+            if m.get("cubbyFacilityId") and ops_access.sees(reached, m["cubbyFacilityId"])]
 
 
 @ops_router.get("")
@@ -670,7 +672,7 @@ def _ticket_tenant(db: Session, property_id: str, unit: str, user: dict) -> Dict
     if prop is None or not property_links.viewable(prop, user) or not want or want == L.COMMON_AREA.upper():
         return {"tenant": ""}
     fid = L.facility_for_property(db, prop)
-    if not fid:
+    if not fid or not ops_access.sees(ops_access.reach(user, db), fid):
         return {"tenant": ""}
     try:
         _fac, raw = _cubby_rows(fid)

@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 // Rate Management > CMA (Oct 28 2026 call with Neil, B17 / B18): every unit
 // type grouped Self-Storage / Vehicle Storage / Mailboxes, each competitor's
 // rate, its distance from ours and its promotion, typed in place.
-const api = { saveOpsCmaSurvey: vi.fn(), getTaskTablePrefs: vi.fn(), saveTaskTablePrefs: vi.fn() };
+const api = { saveOpsCmaSurvey: vi.fn(), saveOpsCmaSpecial: vi.fn(), getTaskTablePrefs: vi.fn(), saveTaskTablePrefs: vi.fn() };
 vi.mock('../../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ myEmail: 'jane.walker@greensglobal.com' }) }));
 
@@ -29,6 +29,7 @@ beforeEach(() => {
   api.getTaskTablePrefs.mockResolvedValue({ prefs: {} });
   api.saveTaskTablePrefs.mockResolvedValue({});
   api.saveOpsCmaSurvey.mockResolvedValue({});
+  api.saveOpsCmaSpecial.mockReset().mockResolvedValue({});
 });
 
 describe('Rate Management > CMA', () => {
@@ -64,6 +65,21 @@ describe('Rate Management > CMA', () => {
       rates: [{ their_size: '10 x 20', kind: 'parking', street: 89.5, matched_unit_type: "10' x 20' Parking - Gravel, Drive-In" }],
     });
     await waitFor(() => expect(onReload).toHaveBeenCalled());
+  });
+
+  it('saves a promotion by itself, so the rate keeps its own date and source', async () => {
+    const onReload = vi.fn();
+    api.saveOpsCmaSurvey.mockClear();
+    render(<CmaMatrix view={VIEW} onReload={onReload} />);
+    const name = "StorQuest promotion for 10' x 10' Storage - Drive-Up";
+    fireEvent.click(screen.getByRole('button', { name }));
+    const box = screen.getByRole('textbox', { name });
+    fireEvent.change(box, { target: { value: '50% off' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(onReload).toHaveBeenCalled());
+    expect(api.saveOpsCmaSpecial).toHaveBeenCalledWith({ facility_id: 'fac_t', competitor_id: 'c1',
+      unit_type: "10' x 10' Storage - Drive-Up", special: '50% off', method: 'phone', surveyed_by: 'Jane Walker' });
+    expect(api.saveOpsCmaSurvey).not.toHaveBeenCalled();
   });
 
   it('keeps a promotion with a rate, never alone', () => {

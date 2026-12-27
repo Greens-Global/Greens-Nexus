@@ -1208,6 +1208,43 @@ keep the diff minimal.
   drafting a Knowledge Base page, announcements, status posts, kudos, reading
   Teams. Another tool, decision or limit is Neil's call.
 
+- **Asking the data from a person's own Claude or ChatGPT (Neil, 12/26/2026:
+  "ready to start adding accounting and ops reports where we can start asking
+  the data"; "Any information that comes out should provide the sources to the
+  mcp so we can back validate any mess ups"; `docs/Nexus-MCP.md` from
+  "Accounting Reports" to "Deeper Task and Ticket Edits").** EVERY ANSWER
+  CARRIES ITS SOURCE (`backend/nexus_mcp_source.py`): the place in Nexus that
+  shows the same thing, when it was read, and for a figure the companies,
+  period, book and system behind it; a row carries its record's code and
+  address. A new tool returns one - never a figure with nothing behind it.
+  ACCOUNTING REPORTS (`nexus_mcp_accounting.py`) are read only, for people with
+  the Accounting grant, through `routers/accounting.py`'s own route functions
+  and entity access, with their own off switch (`NEXUS_MCP_AREAS_OFF=accounting`):
+  the statements, cash, spend by vendor, an account's ledger lines and one
+  entry. Pay stays out at line level (the payroll journal, and a line booked
+  to a person on ANY journal; the ledger's own sums for a result are never
+  given, since a hidden line would be the difference); an entity that is a
+  PERSON is left out of every read; a member's capital account (300xx / 310xx
+  / 320xx) leaves as one line a kind; nothing writes to the books; never
+  Employee Compensation, loans, tax returns, PFS, leasing tenants or investor
+  books. Opening any of these wider is Neil's call.
+  OPERATIONS REPORTS (`nexus_mcp_ops_reports.py`) give dollars at the facility
+  and unit-type level (rent roll, revenue, past due by bucket, rates,
+  rent increases, move-ins and move-outs) behind `ops_access.reach` - never a
+  tenant, never a write to Cubby. ONE SEARCH (`nexus_mcp_records.py`,
+  `search_nexus` over `record_kinds`, each kind by its own module's search)
+  and VENDORS (`vendor_book.may_pick`; contact details only with the Accounting
+  grant; never bank, tax id or a dollar figure). NEXUS SIGN status, What's New
+  and announcements (`nexus_mcp_company.py`): HR documents (by kind, or ABOUT
+  an employee or candidate, whatever door sent them), Time Sheets and reviews
+  are counted, never named; nothing is sent or signed, and a read never runs
+  the screen's expiry or records a view. A person's own
+  ITEMS, purchase requests and reimbursements (`nexus_mcp_requests.py`);
+  `request_purchase` is the Workday form's own route behind a preview and a
+  code. Tasks take a move, a section and a checklist; a ticket its priority,
+  status and resolution by the ticket screen's own rules. Another tool,
+  decision or limit is Neil's call.
+
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
   `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
@@ -2943,6 +2980,61 @@ keep the diff minimal.
   Every Nexus write goes through `routers.tasks._create_task` / `update_task`
   as the facility project's owner - never a second write path.
 
+- **Operations reads one way (Neil, 12/27/2026: the review
+  `docs/reviews/Operations-Review-2026-12-27.md`, "1. Yes 2. Yes 3. Yes";
+  `views/FacilityOperations.jsx`, `operations/Headline.jsx`,
+  `operations/OpsTabs.jsx`).** ONE choice of properties and ONE period cover
+  every tab, kept in the person's profile (`opsPrefs.useOpsDashboard`) - a
+  figure and the list it opens always cover the same places and days. A tab
+  that works on one facility at a time (`ONE_FACILITY`, a pricing page about
+  one facility, Ops Budget) follows the one property picked, else the facility
+  it was last on; never a second filter store, never a State dropdown (a whole
+  state is a Quick Pick). Another module opens Operations on a facility
+  through `facilityChoice.openFacility` / `saveFacility` - a hand-off taken
+  once. The first line ends in Synced, Refresh and the view icons on every tab
+  (`barEnd`). A page opens on a sentence (`Headline`), never tiles; a section
+  is `ops-sec` (a title over a hairline), never `dash-card` (popovers only); a
+  state is colored words; Export and Columns are quiet words on the title's
+  line; an empty list is one line; a long table keeps its headings in place.
+  Green is rented and ours, gray is vacant, last year or going out. A store
+  another operator runs with no report is never shown as zeros and never
+  counted (autopay, the past-due line). Decided and still to build: Rate
+  Management's 12 pages become about 5 once Miranda has checked the list
+  (`docs/reviews/Rate-Management-Pages.md`; old keys keep landing).
+- **A facility access rule limits everything in Operations (Neil, 12/27/2026,
+  `ops_access.py`, `test_ops_access_everywhere.py`).** A rule that names
+  facilities limits the figures, reports, exports, emailed files, rates and
+  rent changes, not only tenant details; no rule = every facility, as before,
+  and Administrators are never limited. Every Operations router carries
+  `Depends(ops_access.reached)`: a request that names a facility outside the
+  rule - in the query, the body, or through a record of it (`OWNERS`) - is a
+  404 before anything runs. A list or total is narrowed with `limit` /
+  `narrow_summary` on a COPY (the summary and the insights are shared), a
+  report that is emailed goes out per person through `by_reach`. A new route
+  takes the same dependency; a new record type gets its `OWNERS` line; Ops
+  Budget has facility ids of its own (`_mine`). A rule may name a store
+  another operator runs ("tp:" ids).
+- **Rent increases and street rates, the 12/27/2026 rules.** A tenant's FIRST
+  letter and Mark Notified are refused once they leave fewer than the
+  strategy's notice days (`ops_revenue_reconcile.Notices` knows who was told
+  and when; only their letter binds Cubby's date). "Hold rent increases" on a
+  tenant's comments keeps them out of new batches, letters, the checklist, the
+  import file and a push (`holds`); so does a lease the last sync shows moving
+  out or changed (`not_to_tell`). A rent typed in Cubby by hand counts as in
+  Cubby: its batch is not canceled and its tenant not in a second one; Not
+  Entered, after a fresh read of Cubby, is the way back. Review & Push approves
+  only the rates the approver had on screen (`seen`), says when a rate is
+  already in Cubby, reads Reverted only once the old rate is back, asks the
+  Owner for over 10% on the STANDARD rate too, and never re-sends an
+  unconfirmed push. Never add a door around it (`/rates/entered` is gone).
+- **Cubby's copy is never wiped by an empty answer (12/27/2026,
+  `cubby_sync.py`).** An answer without its list, or a rent roll, unit list,
+  lease list or customer list gone empty when the last copy had rows, fails
+  that facility and keeps the last good copy and its history. A running sync
+  beats every 30 seconds; three silent minutes is dead. A balance belongs to a
+  unit AND a customer: a former tenant's debt is theirs, on every screen and
+  in every report. Occupancy is rented storage units out of rentable ones,
+  everywhere.
 - **Operations > Tenants (Neil, 11/17/2026, `routers/ops_tenants.py`,
   `ops_access.py`, `frontend/src/operations/Tenants.jsx`, plan
   https://claude.ai/artifact/3muEVfH7rFHGcC8MNyE4TP).** Cubby stays the single
@@ -2958,7 +3050,8 @@ keep the diff minimal.
   `ops_access.reach`: Administrators and above see every facility and tenant
   details; everyone else needs a rule in `ops_access_rules` (Settings >
   Operations > Tenants And Facility Access), by role or by person, that names
-  the facilities and turns Tenant Details on - no rule, no tenant details.
+  the facilities (since 12/27/2026 the rule limits all of Operations, see
+  above) and turns Tenant Details on - no rule, no tenant details.
   A tenant's NAME is fine for everyone in Operations (Neil, 12/06/2026: "A
   name is fine for all in operations") - the unit map, the tenant search, the
   rent roll and the ledger name tenants with Tenant Details off; the rule
@@ -3660,8 +3753,8 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   Asset Management only through its per-row save (`post_changes`) as the
   person closing out, under their edit permission, with fixed `cx-<record
   id>` ids that are only ever created, never overwritten, never PUT
-  /workspace. "Done needs a photo" is enforced on the construction punch
-  route only - completing a punch task from Tasks does not ask (known gap).
+  /workspace. "Done needs a photo" holds from Tasks too
+  (`construction_tasks.punch_needs_photo`).
   AI stays off: nothing in the module waits on it.
   **Round Two (Neil, 11/05/2026, plan
   https://claude.ai/artifact/EpG2gQr8KVi1ZZRaM6zVBE):** a Target Finish
@@ -3672,7 +3765,7 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   square foot on Money and the dashboard's Program table, which reads the
   same `/construction/money/flags` figures as the tab); permits and
   inspections are the closeout records live from day one (`due_on` on an
-  inspection = its scheduled day; the Permits And Inspections tab on a
+  inspection = its scheduled day; the Permits tab on a
   Project; `construction_field.inspection_tick` bells the superintendent the
   day before, a Failed result bells the managers); a daily log's `subs`
   lines are the subcontractors on site (`construction_field.clean_subs`);
@@ -3697,6 +3790,31 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   the one rule; `expiry_tick` (in `field_loop`) bells the managers at 30 /
   7 / 0 days once per paper and date. Never a second compliance store, no
   contact or payment details here, nothing written to Intacct.
+- **Construction, the full pass (Neil, 12/27/2026, review
+  https://claude.ai/artifact/C2i5FMyuz7RFxgpC2bSYyY).** The tabs are JOBS and
+  DAILY LOGS ("Project Dashboard" and "Site Activity" before; the ids and old
+  addresses did not change). JOBS is a register that opens on what each job
+  NEEDS, in words, worst first (`JobsList.jsx`; the 11/17 look - no tiles, no
+  weather strip, no boxes): ONE rule, `construction_attention.for_jobs`, read
+  by the list, the job's Overview and Daily Logs - never a second "needs a
+  look" count. AT RISK (his call) is a missed milestone, an overdue RFI or 10
+  points behind the schedule (`construction_health.BEHIND_POINTS`); Late is
+  past the target finish. A job's tabs are the weekly ones with the rest under
+  More (`lib/job.splitTabs`; the open tab always stands in the bar), and a
+  state is a colored word (`StateWord.jsx`), a row's Remove quiet until it is
+  touched. THE WEEKLY REPORT drafts itself Friday at 5:00 PM on the jobsite's
+  clock and is SKIPPED when nothing happened that week
+  (`construction_worker.week_has_anything`). A PERMIT IS ONE LINE on the
+  property: the job's record adopts the property's own row by permit number
+  (`construction_permits.next_list`, `number_key`), keeps every note and date,
+  and hands the row back if it leaves the job; `merge_doubled_once` joined the
+  ones already doubled. Managers get a bell 30 and 7 days before a permit runs
+  out and the day it does (`construction_field.permit_tick`, one per job and
+  day, settled when it is renewed, finaled or removed). Every ask is settled
+  by its record through `bell_checks/construction.py`. A declined change order
+  goes back to Draft (`/redraft`) or is voided, never a dead end. Edit Job
+  sends the `modifiedAt` it opened with: a job somebody else saved is a 409,
+  never overwritten. Every "today" is the jobsite's own, never UTC.
 - **Drawings (Round Two item 9, 11/06/2026, `routers/construction_drawings.py`):**
   a register only, no pins. A sheet's file is a `construction_media` row of kind
   `drawing` (the one upload, `make_media`, the one Egnyte sweep, filed to

@@ -35,10 +35,13 @@ from sqlalchemy.orm import Session
 import models
 
 SCHEDULE, APPROVALS, OPERATIONS = "schedule", "approvals", "operations"
-AREAS = (SCHEDULE, APPROVALS, OPERATIONS)
+# Accounting reports (Neil, 12/26/2026): read only, so it has no limits of its own - only the off switch.
+ACCOUNTING = "accounting"
+AREAS = (SCHEDULE, APPROVALS, OPERATIONS, ACCOUNTING)
 OFF_SAYS = {SCHEDULE: "The schedule is not reachable from an AI assistant right now. Use the Shift Planner in Nexus.",
             APPROVALS: "Approvals are not reachable from an AI assistant right now. Use Dashboard > Approvals in Nexus.",
-            OPERATIONS: "Operations is not reachable from an AI assistant right now. Use Operations in Nexus."}
+            OPERATIONS: "Operations is not reachable from an AI assistant right now. Use Operations in Nexus.",
+            ACCOUNTING: "Accounting is not reachable from an AI assistant right now. Use Accounting > Reports in Nexus."}
 
 # ── the limits ───────────────────────────────────────────────────────────────
 READ_DAYS = 35            # a schedule read: five weeks at most

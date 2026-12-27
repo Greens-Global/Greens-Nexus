@@ -217,7 +217,7 @@ def test_reads_come_from_the_database_without_calling_cubby(fake):
     assert fake.calls == []
     assert [f["shortName"] for f in data["facilities"]] == ["Murrieta", "Temecula"]
     tem = data["facilities"][1]
-    assert tem["units"] == {"total": 2, "rented": 1, "vacant": 1, "unavailable": 0}
+    assert tem["units"] == {"total": 2, "rented": 1, "vacant": 1, "movingIn": 0, "unavailable": 0}
     assert tem["pastDue"]["total"] == 30000 and tem["leads"]["rows"][0]["tenant"] == "Robin Lead"
     assert (tem["lat"], tem["lng"]) == (33.4936, -117.1484)
     assert data["syncStatus"] == "ok" and data["syncedAt"] and data["fetchedAt"] == data["syncedAt"]
@@ -434,3 +434,200 @@ def test_a_broken_tenant_write_keeps_the_last_copy_and_the_facility(fake, monkey
     assert fac["warnings"] == ["tenants: kept from the previous sync (ValueError)"] and fac["counts"]["units"] == 2
     assert len(_q(models.OpsTenant, facility_id="fac_a")) == 3         # the previous rows
     assert "555-0142" not in capsys.readouterr().out                   # the type only, never a value
+
+
+# ── 12/27/2026: the review's findings ─────────────────────────────────────────
+
+def _patch(fake, monkeypatch, change):
+    """Cubby's answer with `change(path, where, answer)` applied to it."""
+    real = fake.__call__
+
+    def post(path, where):
+        return change(path, where, real(path, where))
+    monkeypatch.setattr(cubby, "_post", post)
+
+
+def _snap(fid):
+    return [(s.snapshot_date, s.units_total, s.rent_roll_cents) for s in _q(models.CubbyDailySnapshot, facility_id=fid)]
+
+
+def test_two_tasks_with_the_same_title_day_and_unit_are_two_tasks(fake, monkeypatch):
+    same = {"title": "Call Past Due Tenants", "dueDate": "2026-10-10"}
+    _patch(fake, monkeypatch, lambda path, where, out: {"tasks": [{"id": f"task_{n}", **same} for n in (1, 2, 3)]}
+           if path == "tasks/search" else out)
+    cubby_sync.sync_all("schedule")
+    assert sorted(t.task_id for t in _q(models.CubbyTask, facility_id="fac_a")) == ["task_1", "task_2", "task_3"]
+
+
+def test_every_lease_keeps_its_own_receivable(fake, monkeypatch):
+    def two(path, where, out):
+        if path != "reports/aged-receivables":
+            return out
+        e = out["entries"][0]
+        return {"entries": [{**e, "leaseId": "l1", "totalAmount": 10000}, {**e, "leaseId": "l2", "totalAmount": 30000}]}
+    _patch(fake, monkeypatch, two)
+    cubby_sync.sync_all("schedule")
+    assert sorted(r.total_cents for r in _q(models.CubbyReceivable, facility_id="fac_a")) == [10000, 30000]
+    cubby.forget()
+    assert [f["pastDue"]["total"] for f in cubby.summary()["facilities"]] == [40000, 40000]
+
+
+@pytest.mark.parametrize("path,answer,words", [
+    ("reports/rent-roll", {}, "without entries"),
+    ("reports/rent-roll", {"entries": []}, "empty rent roll"),
+    ("reports/rent-roll", {"entries": None}, "empty rent roll"),
+    ("units/search", {"units": []}, "empty unit list"),
+    ("customers/search", {"customers": []}, "empty customers"),
+    ("leases/search", {"leases": []}, "empty leases"),
+])
+def test_an_empty_answer_never_wipes_a_facility(fake, monkeypatch, path, answer, words):
+    cubby_sync.sync_all("schedule")
+    before = _snap("fac_a")
+    phones = [t.phone for t in _q(models.OpsTenant, facility_id="fac_a")]
+    _patch(fake, monkeypatch, lambda p, where, out: answer
+           if p == path and "fac_a" in (where.get("facilityId"), *(where.get("facilityIds") or [])) else out)
+    out = cubby_sync.sync_all("schedule")
+    assert out["status"] == "partial" and words in out["facilities"]["fac_a"]["error"]
+    assert out["facilities"]["fac_b"]["status"] == "ok"
+    assert len(_q(models.CubbyUnit, facility_id="fac_a")) == 2 and len(_q(models.CubbyRental, facility_id="fac_a")) == 2
+    assert [t.phone for t in _q(models.OpsTenant, facility_id="fac_a")] == phones
+    assert _snap("fac_a") == before and before[0][1] == 2          # the day's history is the last good copy
+    run = sorted(_q(models.CubbySyncRun), key=lambda r: r.started_at)[-1]
+    assert run.status == "partial" and "Temecula" in run.error and words in run.error
+
+
+@pytest.mark.parametrize("path,key,model", [
+    ("reports/aged-receivables", "entries", models.CubbyReceivable), ("leads/search", "leads", models.CubbyLead),
+    ("tasks/search", "tasks", models.CubbyTask), ("payments/search", "payments", models.CubbyPayment)])
+def test_a_list_that_can_be_empty_never_stops_its_facility(fake, monkeypatch, path, key, model):
+    """Two of our facilities have had no open task: should Cubby leave an empty
+    list out of its answer, the facility still syncs and that list is kept."""
+    cubby_sync.sync_all("schedule")
+    if model is models.CubbyPayment:                       # one inside the window that is read again
+        db = SessionLocal()
+        db.add(models.CubbyPayment(id="fac_a:kept", facility_id="fac_a", payment_id="kept", payment_date=date.today().isoformat(), data={}))
+        db.commit()
+        db.close()
+    before = sorted(r.id for r in _q(model, facility_id="fac_a"))
+    names = sorted(c.customer_id for c in _q(models.CubbyCustomer, facility_id="fac_a"))
+    _patch(fake, monkeypatch, lambda p, where, out: {} if p == path else out)
+    out = cubby_sync.sync_all("schedule")
+    assert out["status"] == "ok" and any(f"without {key}" in w for w in out["facilities"]["fac_a"]["warnings"])
+    assert before and sorted(r.id for r in _q(model, facility_id="fac_a")) == before
+    assert sorted(c.customer_id for c in _q(models.CubbyCustomer, facility_id="fac_a")) == names
+
+
+def test_money_owed_and_tasks_may_really_reach_zero(fake, monkeypatch):
+    cubby_sync.sync_all("schedule")
+    _patch(fake, monkeypatch, lambda p, where, out: {"entries": []} if p == "reports/aged-receivables"
+           else {"tasks": []} if p == "tasks/search" else out)
+    assert cubby_sync.sync_all("schedule")["status"] == "ok"
+    assert _q(models.CubbyReceivable) == [] and _q(models.CubbyTask) == []
+
+
+def test_a_new_facility_may_be_empty(fake, monkeypatch):
+    _patch(fake, monkeypatch, lambda p, where, out: {k: [] for k in out} if "fac_b" in str(where) else out)
+    out = cubby_sync.sync_all("schedule")
+    assert out["status"] == "ok" and out["facilities"]["fac_b"]["counts"]["units"] == 0
+    assert cubby_sync.sync_all("schedule")["status"] == "ok"       # and stay empty
+
+
+@pytest.mark.parametrize("path,answer", [("facilities/search", {"facilities": []}), ("facilities/search", {}),
+                                         ("organizations/search", {"organizations": []})])
+def test_an_empty_facility_list_hides_nothing(fake, monkeypatch, path, answer):
+    cubby_sync.sync_all("schedule")
+    _patch(fake, monkeypatch, lambda p, where, out: answer if p == path else out)
+    assert cubby_sync.sync_all("schedule")["status"] == "failed"
+    assert [f.enabled for f in _q(models.CubbyFacility)] == [True, True]
+    assert "Facility list" in sorted(_q(models.CubbySyncRun), key=lambda r: r.started_at)[-1].error
+
+
+def test_one_organization_listing_nothing_keeps_its_facilities(fake, monkeypatch):
+    def orgs(p, where, out):
+        if p == "organizations/search":
+            return {"organizations": [{"organizationId": "org_1", "name": "Greens Storage"}, {"organizationId": "org_2", "name": "Two"}]}
+        return out
+    db = SessionLocal()
+    db.add(models.CubbyFacility(facility_id="fac_z", name="Greens Storage Other", enabled=True, data={"organizationId": "org_2"}))
+    db.commit()
+    db.close()
+    _patch(fake, monkeypatch, orgs)
+    inner = cubby._post
+    monkeypatch.setattr(cubby, "_post", lambda p, where: {"facilities": []} if where == {"organizationId": "org_2"} else inner(p, where))
+    out = cubby_sync.sync_all("schedule")
+    assert out["status"] == "partial" and out["facilities"]["fac_a"]["status"] == "ok"
+    assert _q(models.CubbyFacility, facility_id="fac_z")[0].enabled is True
+
+
+def _ago(seconds):
+    from datetime import timedelta
+    return cubby_sync._iso(cubby_sync._now() - timedelta(seconds=seconds))
+
+
+def _run_row(rid, started, beat):
+    db = SessionLocal()
+    db.add(models.CubbySyncRun(id=rid, trigger="schedule", started_at=_ago(started), heartbeat_at=_ago(beat) if beat is not None else "",
+                               status="running"))
+    db.commit()
+    db.close()
+
+
+def test_a_run_silent_for_three_minutes_is_dead(fake):
+    _run_row("killed", 600, 200)                                    # the server restarted ten minutes in
+    assert cubby_sync.status()["running"] is False                  # the screen does not say Syncing for it
+    assert cubby_sync.sync_all("schedule")["status"] == "ok"        # it was half an hour before the next one could start
+    row = _q(models.CubbySyncRun, id="killed")[0]
+    assert row.status == "failed" and "restarted" in row.error
+
+
+def test_a_long_run_that_still_beats_is_not_taken_over(fake):
+    _run_row("slow", 45 * 60, 20)                                   # 45 minutes in, alive 20 seconds ago
+    assert cubby_sync.sync_all("schedule") == {"status": "skipped"}
+    assert cubby_sync.start_manual("ops@greensglobal.com") == (None, "running")
+    assert _q(models.CubbySyncRun, id="slow")[0].status == "running"
+
+
+def test_a_run_from_before_heartbeats_keeps_the_old_rule(fake):
+    _run_row("old-code", 600, None)
+    assert cubby_sync.sync_all("schedule") == {"status": "skipped"}
+
+
+def test_refresh_after_a_restart_starts_at_once(fake):
+    _run_row("killed", 600, 200)
+    rid, why = cubby_sync.start_manual("ops@greensglobal.com")
+    assert rid and why == ""
+
+
+def test_a_run_that_was_closed_writes_nothing_more(fake, monkeypatch):
+    """Two runs never write at once: the one another run replaced stops at its
+    next save, even though Cubby answered it."""
+    cubby_sync.sync_all("schedule")
+    rid = cubby_sync.claim("schedule")
+    before = {f.facility_id: f.synced_at for f in _q(models.CubbyFacility)}
+    real = cubby_sync._pull_all
+
+    def pull_then_lose(*a, **k):
+        out = real(*a, **k)
+        db = SessionLocal()
+        db.query(models.CubbySyncRun).filter_by(id=rid).update({"heartbeat_at": _ago(600)})
+        db.commit()
+        db.close()
+        assert cubby_sync.claim("manual", "ops@greensglobal.com")   # the next one takes over
+        return out
+    monkeypatch.setattr(cubby_sync, "_pull_all", pull_then_lose)
+    assert cubby_sync.run_claimed(rid) == {"status": "lost"}
+    assert {f.facility_id: f.synced_at for f in _q(models.CubbyFacility)} == before
+    assert _q(models.CubbySyncRun, id=rid)[0].status == "failed"    # and its last word stays
+
+
+def test_a_waiting_run_says_it_is_alive(fake, monkeypatch):
+    import time
+    monkeypatch.setattr(cubby_sync, "HEARTBEAT_SEC", 0.02)
+    rid = cubby_sync.claim("schedule")
+    first = _q(models.CubbySyncRun, id=rid)[0].heartbeat_at
+    with cubby_sync._heartbeat(rid):
+        for _ in range(100):
+            time.sleep(0.02)
+            if _q(models.CubbySyncRun, id=rid)[0].heartbeat_at > first:
+                break
+    assert _q(models.CubbySyncRun, id=rid)[0].heartbeat_at > first

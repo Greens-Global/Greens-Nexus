@@ -165,13 +165,14 @@ def property_job_log_folder(property_folder: str, job: str, log_date: str) -> st
 
 def media_filename(*, uploaded_by: str, taken_at: str, uploaded_at: str,
                    kind: str, mime_type: str, description: str = "",
-                   original_name: str = "", media_id: str = "") -> str:
+                   original_name: str = "", media_id: str = "", zone=None) -> str:
     """`sagar.shoundik-0913-formwork.jpg`
 
     Three parts, each earning its place when someone browses the folder in
     Egnyte months later with no app in front of them: who shot it, when during
     the day, and what it shows. `taken_at` wins over `uploaded_at` for the time
-    - the whole point is the moment on site.
+    - the whole point is the moment on site, so it is said on the jobsite's
+    own clock (`zone`, a tzinfo; 12/27/2026 - the name said UTC).
 
     A short id suffix is appended when the description is empty, because
     `sagar.shoundik-0913-photo.jpg` collides the instant someone takes two
@@ -181,6 +182,8 @@ def media_filename(*, uploaded_by: str, taken_at: str, uploaded_at: str,
     who = _UNSAFE.sub("", who) or "unknown"
 
     when = _parse_iso(taken_at) or _parse_iso(uploaded_at)
+    if when and zone is not None and "T" in str(taken_at or uploaded_at or ""):   # a bare date has no time to move
+        when = when.astimezone(zone)
     hhmm = when.strftime("%H%M") if when else "0000"
 
     what = _slug(description)

@@ -11,9 +11,9 @@
 // changes, requests not yet billed) stays plain and says where it comes from.
 // Every table's columns resize, kept per person (useColumnWidths).
 import { lazy, Suspense, useState } from 'react';
-import { Landmark, Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus } from 'lucide-react';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import ProgressTrack from '../../ui/ProgressTrack';
 import Amount from '../../components/accounting/Amount';
 import { ColumnResizer } from '../../components/accounting/reportControls';
@@ -35,18 +35,18 @@ const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const h3 = { fontSize: 15, fontWeight: 700, margin: 0, color: 'var(--text-primary)' };
 const STAGE_TONE = { requested: TONE.yellow, posting: TONE.blue, received: TONE.blue, paid: TONE.green };
 
+// One figure on one line: its name and where it comes from, the amount at the end.
 function Figure({ label, value, hint, onDrill, testId, tone }) {
   const text = value == null ? '-' : usd(value);
+  const num = { fontSize: 15, fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: tone || 'var(--text-primary)' };
   return (
-    <div data-money-figure={testId} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, padding: '12px 14px', border: '1px solid var(--border-color)', borderRadius: 10, background: 'var(--bg-card)' }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>{label}</span>
+    <div data-money-figure={testId} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '2px 20px', alignItems: 'baseline', alignContent: 'start', padding: '10px 0', borderTop: '1px solid var(--border-color)' }}>
+      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{label}</span>
       {onDrill && value != null ? (
         <button type="button" className="acct-drill" onClick={onDrill} title="See the ledger lines behind this amount" aria-label={`Ledger lines behind ${label}`}
-          style={{ border: 'none', background: 'none', margin: 0, padding: 0, fontFamily: 'inherit', cursor: 'pointer', fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums', textAlign: 'left', width: 'fit-content', color: tone || 'var(--text-primary)', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 4 }}>{text}</button>
-      ) : (
-        <span style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: tone || 'var(--text-primary)' }}>{text}</span>
-      )}
-      {hint && <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>{hint}</span>}
+          style={{ ...num, border: 'none', background: 'none', margin: 0, padding: 0, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'right', textDecoration: 'underline', textDecorationColor: 'var(--border-color)', textUnderlineOffset: 4 }}>{text}</button>
+      ) : <span style={{ ...num, textAlign: 'right' }}>{text}</span>}
+      {hint && <span style={{ gridColumn: 1, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.45 }}>{hint}</span>}
     </div>
   );
 }
@@ -152,11 +152,9 @@ export default function MoneyTab({ project, money, onEdit }) {
   const openLine = budgetSheet && budgetSheet !== 'new' && budgetSheet !== 'several' ? (m.budgetLines?.rows || []).find((b) => b.id === budgetSheet) : null;
 
   return (
-    <div className="acct-module" data-money-tab={project.id} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="acct-module" data-money-tab={project.id} style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
       <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <Landmark size={16} style={{ color: 'var(--text-secondary)' }} />
-          <h3 style={h3}>Money</h3>
           {m.mapped && (
             <span style={quiet}>
               From the books - Project-Job <b>{link.project}</b> on {link.entityName ? `${link.entityName} (${link.entity})` : link.entity}, posted through {formatDate(m.asOf, m.asOf)}
@@ -174,7 +172,7 @@ export default function MoneyTab({ project, money, onEdit }) {
           </div>
         )}
         {m.booksError && <ErrorBanner message={m.booksError} onRetry={reload} />}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0 48px' }}>
           <Figure testId="budget" label="Budget" value={m.budget?.amount || null}
             hint={lineBudget ? `The job's budget lines${m.budget.approvedChanges ? ' plus approved changes' : ''}. Kept in Nexus, line by line below.`
               : m.budget?.amount ? `The job's contract value${m.budget.approvedChanges ? ' plus approved changes' : ''}. Not in the books by Project-Job.` : 'Set a contract value on Edit Job, or add budget lines below.'} />
@@ -216,7 +214,7 @@ export default function MoneyTab({ project, money, onEdit }) {
       {client && (
         <div data-money-client="" style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h3 style={h3}>{project.clientName ? `From the Client - ${project.clientName}` : 'From the Client'}</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0 48px' }}>
             <Figure testId="billed" label="Billed to Client" value={client.billed.amount}
               hint="Revenue posted to this Project-Job. Open it for the ledger lines."
               onDrill={client.billed.accounts.length ? () => setLines({ row: { key: 'client-billed', label: 'Billed to Client', client: true, code: '', amount: client.billed.amount, accounts: client.billed.accounts } }) : null} />

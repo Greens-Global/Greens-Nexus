@@ -9,9 +9,11 @@
 // Rate" (webRate - what we sell at; Miranda's rate algorithm fills it in once
 // it is connected, ops_cma.algorithm_web_rate), "Walk-In Rate".
 import { Fragment, useMemo, useState } from 'react';
-import { Download, History, Plus, RefreshCw, Send, Users } from 'lucide-react';
+import { Download, History, Plus, RefreshCw, Send } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate } from '../../lib/datetime';
+import { Headline } from '../Headline';
+import { fixed } from '../../lib/numberText';
 import { count } from '../model';
 import ManualRateModal from './ManualRateModal';
 import {
@@ -47,17 +49,6 @@ const TIPS = {
 
 function Th({ label, tip, num }) {
   return <th className={num ? 'num' : undefined} title={tip}>{label}</th>;
-}
-
-function Kpi({ label, value, sub, tone, children }) {
-  return (
-    <div className={`cma-kpi${tone ? ` cma-kpi-${tone}` : ''}`}>
-      <div className="cma-kpi-label">{label}</div>
-      {value != null && <div className="cma-kpi-value">{value}</div>}
-      {sub && <div className="cma-kpi-sub">{sub}</div>}
-      {children}
-    </div>
-  );
 }
 
 function ProposedInput({ row, disabled, onSave }) {
@@ -233,11 +224,19 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
     const list = (v.competitors || []).filter((c) => c.ratesUrl && c.watch);
     if (!list.length) { setNote('No competitor has a rates page to read. Set one under Comp Set & Manual Entry.'); return; }
     setNote('Reading competitor websites');
+    // An answer is not a reading: a page that blocks readers or shows no
+    // prices answers fine too, so what counts is how the read itself went.
     let read = 0;
+    let recent = 0;
     for (const c of list) {
-      try { await api.checkOpsCompetitor(c.id); read += 1; } catch (err) { if (err?.status !== 409) console.error('Operations: website check failed', err); }
+      try {
+        const m = await api.checkOpsCompetitor(c.id);
+        if ((m?.competitors || []).find((x) => x.id === c.id)?.lastStatus === 'ok') read += 1;
+      } catch (err) { if (err?.status === 409) recent += 1; else console.error('Operations: website check failed', err); }
     }
-    setNote(`${read} of ${list.length} competitor websites read${read < list.length ? ' (the rest were read in the last 10 minutes or could not be read)' : ''}.`);
+    const missed = list.length - read - recent;
+    setNote([`${read} of ${list.length} competitor websites read`, recent ? `${recent} read in the last 10 minutes` : '',
+      missed ? `${missed} could not be read (see Website Reading & Nearby under Comp Set)` : ''].filter(Boolean).join(' - ').concat('.'));
     onReload();
   };
   const exportAll = (format) => {
@@ -253,57 +252,44 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
 
   return (
     <>
-      <div className="dash-card" data-testid="cma-overview">
-        <div className="cma-eyebrow">Competitive Market Analysis · Confidential</div>
-        <h2 className="cma-title">{v.name}</h2>
-        <div className="cma-meta">
-          {v.address && <span>{v.address}</span>}
-          <span>Last survey {v.lastSurvey ? formatDate(v.lastSurvey) : 'none yet'}{v.lastSurveyBy ? ` · ${v.lastSurveyBy}` : ''}</span>
-          <span>Unit counts &amp; our rates: live from Cubby</span>
-          <span>Competitor websites: read daily</span>
-          {v.billingCycle === 'DAYS_28' && <span>Cubby rates here are per 28 days</span>}
-        </div>
-        <div className="cma-actions">
-          <button type="button" className="secondary-btn cma-btn" onClick={() => onSection('history')}><History size={14} aria-hidden="true" /> Rate History</button>
-          <button type="button" className="secondary-btn cma-btn" onClick={() => onSection('comps')}><Users size={14} aria-hidden="true" /> Comp Set &amp; Manual Entry</button>
-          <button type="button" className="secondary-btn cma-btn" onClick={refreshWebsites} disabled={note === 'Reading competitor websites'}><RefreshCw size={14} aria-hidden="true" /> Refresh Websites</button>
-          <button type="button" className="primary-btn cma-btn" onClick={() => exportAll('csv')}><Download size={14} aria-hidden="true" /> Export CSV</button>
-          <button type="button" className="secondary-btn cma-btn" onClick={() => exportAll('xls')}><Download size={14} aria-hidden="true" /> Export XLS</button>
-        </div>
+      <div data-testid="cma-overview">
+        <Headline
+          lead={[k.vsMarket == null ? 'No market average yet. ' : `Our web rates are ${fixed(Math.abs(k.vsMarket) * 100, 1)}% ${k.vsMarket < 0 ? 'below' : 'above'} the market average. `,
+            `${nReady ? count(nReady) : 'No'} ${nReady === 1 ? 'change is' : 'changes are'} ready for Cubby.`]}
+          rest={[
+            `${count(k.belowMarket)} of ${count(k.rateable)} rateable unit types below market`,
+            k.units ? `${fixed((k.rented / k.units) * 100, 1)}% occupied (${count(k.rented)} of ${count(k.units)}, ${count(k.offline)} offline)` : null,
+            [`${count(cs.active)} active competitors`, 'Open Comp Set & Manual Entry', () => onSection('comps')],
+            cs.manual ? `${count(cs.manual)} manual` : null,
+            `last survey ${v.lastSurvey ? formatDate(v.lastSurvey) : 'none yet'}${v.lastSurveyBy ? ` by ${v.lastSurveyBy}` : ''}`,
+            v.billingCycle === 'DAYS_28' ? 'Cubby rates here are per 28 days' : null,
+          ]} />
+        {attention.length > 0 && <p className="ops-say-rest"><span className="ops-tone is-warn">Needs Attention</span> {attention.slice(0, 4).map((a, i) => <span key={a}>{i > 0 && ' - '}<span>{a}</span></span>)}</p>}
         {note && <p className="cma-note" role="status">{note}</p>}
-        {!v.cubbyGroups.ok && <p className="cma-note" role="status">Cubby&apos;s pricing groups could not be read, so the rates show the rent roll&apos;s standard rate.</p>}
+        {!v.cubbyGroups.ok && !attention.some((a) => /pricing groups/i.test(a)) && <p className="cma-note" role="status">Cubby&apos;s pricing groups could not be read, so the rates show the rent roll&apos;s standard rate.</p>}
       </div>
 
-      <div className="cma-kpis">
-        <Kpi label="Competitive Set" value={`${count(cs.active)} active`}
-          sub={`${count(cs.web + cs.stortrack)} website-synced · ${count(cs.manual)} manual · ${count(cs.closed)} closed (excluded)`} />
-        <Kpi label="Web Rate vs Market Avg" value={pctText(k.vsMarket)} tone={k.vsMarket < 0 ? 'below' : undefined}
-          sub={`${count(k.belowMarket)} of ${count(k.rateable)} rateable unit types below market`} />
-        <Kpi label="Occupancy (Cubby)" value={k.units ? `${((k.rented / k.units) * 100).toFixed(1)}%` : dash}
-          sub={`${count(k.rented)} occupied of ${count(k.units)} units · ${count(k.offline)} offline`} />
-        <Kpi label="Needs Attention" tone="attn">
-          {attention.length ? <ul>{attention.slice(0, 4).map((a) => <li key={a}>{a}</li>)}</ul> : <div className="cma-kpi-sub">Nothing needs attention.</div>}
-        </Kpi>
-      </div>
-
-      <div className="cma-banner" data-testid="ready-bar">
-        <div>
-          <div className="cma-banner-title">{nReady} {nReady === 1 ? 'change' : 'changes'} ready for Cubby</div>
-          <div className="cma-banner-sub">
-            {nReady
-              ? [...ready.map((r) => `${sizeOf(r)} web rate ${signedUsd(r.proposed - r.sell)}`), promos ? `${promos} ${promos === 1 ? 'promotion' : 'promotions'}` : '']
-                .filter(Boolean).join(' · ')
-              : 'Type a Proposed rate below, or click a Suggested price, to add one.'}
-          </div>
-        </div>
-        <button type="button" onClick={() => onSection('review')} disabled={!nReady} className="cma-btn">
-          <Send size={14} aria-hidden="true" /> {v.pushOn ? 'Review & Push to Cubby' : 'Review Changes'}
-        </button>
+      <div className="cma-ready" data-testid="ready-bar">
+        <span>
+          {nReady
+            ? [...ready.map((r) => `${sizeOf(r)} web rate ${signedUsd(r.proposed - r.sell)}`), promos ? `${promos} ${promos === 1 ? 'promotion' : 'promotions'}` : '']
+              .filter(Boolean).join(' - ')
+            : 'Type a Proposed rate below, or click a Suggested price, to add one.'}
+        </span>
+        <span className="cma-ready-acts">
+          <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => onSection('history')}><History size={14} aria-hidden="true" /> Rate History</button>
+          {v.engine?.connected && <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={refreshWebsites} disabled={note === 'Reading competitor websites'}><RefreshCw size={14} aria-hidden="true" /> Refresh Websites</button>}
+          <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => exportAll('csv')}><Download size={14} aria-hidden="true" /> Export CSV</button>
+          <button type="button" className="secondary-btn ops-btn-sm ops-quiet" onClick={() => exportAll('xls')}><Download size={14} aria-hidden="true" /> Export XLS</button>
+          <button type="button" onClick={() => onSection('review')} disabled={!nReady} className="primary-btn ops-btn-sm">
+            <Send size={14} aria-hidden="true" /> {v.pushOn ? 'Review & Push to Cubby' : 'Review Changes'}
+          </button>
+        </span>
       </div>
 
       {error && <p className="cma-error" role="alert">{error}</p>}
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="cma-tablebar">
           <div className="cma-pills" role="group" aria-label="Unit types">
             {FILTERS.map(([key, label]) => (

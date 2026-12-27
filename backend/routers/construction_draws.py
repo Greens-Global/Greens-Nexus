@@ -35,8 +35,9 @@ import models
 from auth import get_current_user
 from database import get_db
 from routers import accounting as acct
-from routers.construction import _DAY, _log_activity, _may_review, _project, now_iso
-from routers.construction_money import _amount, _chart, _commit_ctx, _dollars, _entity_gate, _entity_ok, _link, _today
+from construction_field import is_day
+from routers.construction import _log_activity, _may_review, _project, now_iso
+from routers.construction_money import _amount, _chart, _commit_ctx, _dollars, _entity_gate, _entity_ok, _link, _lock_job, _today
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -46,7 +47,7 @@ _NOTE_MAX, _LENDER_MAX = 2000, 120
 
 def _day(v, what: str) -> str:
     s = str(v or "").strip()
-    if not _DAY.match(s):
+    if not is_day(s):
         raise HTTPException(422, f"{what} must be a date.")
     return s
 
@@ -162,6 +163,7 @@ def _check_day(through: str, today: str, earlier) -> None:
 
 def _create(ctx: dict, body: DrawIn, through: str, actual) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
+    _lock_job(db, p.id)                       # one draft at a time, one number each
     lines = budget.job_lines(db, p.id)
     if not lines:
         raise HTTPException(422, "Add the job's budget lines first - a draw is drawn against them.")
@@ -173,7 +175,7 @@ def _create(ctx: dict, body: DrawIn, through: str, actual) -> dict:
     number = max([int(d.number or 0) for d in rows], default=0) + 1
     d = models.ConstructionDraw(
         id=str(uuid.uuid4()), project_id=p.id, number=number, through_on=through, status="draft",
-        lines=draws.propose(lines, actual, draws.previously_drawn(rows)), lender=" ".join((body.lender or "").split())[:_LENDER_MAX],
+        lines=draws.propose(lines, actual, draws.previously_drawn(rows, lines=lines)), lender=" ".join((body.lender or "").split())[:_LENDER_MAX],
         notes=(body.notes or "").strip()[:_NOTE_MAX], created_by=me, created_at=now_iso(), modified_at=now_iso())
     db.add(d)
     _log_activity(db, project_id=p.id, entity_kind="draw", entity_id=d.id, type="draw_started", actor_email=me,
@@ -202,7 +204,8 @@ def _edit_ctx(draw_id: str, user: dict = Depends(get_current_user), db: Session 
 
 def _locked(db: Session, draw_id: str):
     D = models.ConstructionDraw
-    return db.query(D).filter(D.id == draw_id).with_for_update().first()
+    # As it is now: the request read it before its call to the accounting app.
+    return db.query(D).filter(D.id == draw_id).with_for_update().populate_existing().first()
 
 
 class DrawPatch(BaseModel):
@@ -215,6 +218,8 @@ class DrawPatch(BaseModel):
 def _patch(ctx: dict, body: DrawPatch) -> dict:
     db, p = ctx["db"], ctx["p"]
     d = _locked(db, ctx["d"].id)
+    if d.status == "void":
+        raise HTTPException(409, "This draw is void.")
     if d.status != "draft":
         # The lender and the notes stay editable; the request itself does not.
         if body.lines is not None or body.through_on is not None:
@@ -242,8 +247,6 @@ async def edit_draw(body: DrawPatch, ctx: dict = Depends(_edit_ctx)):
     """A draft's lines ([{lineId, amount}] for the lines changed) and the day
     it runs through; the lender and notes on any draw that is not void."""
     await _entity_gate(ctx)
-    if ctx["d"].status == "void":
-        raise HTTPException(409, "This draw is void.")
     return await asyncio.to_thread(_patch, ctx, body)
 
 
@@ -252,8 +255,8 @@ def _propose(ctx: dict, actual) -> dict:
     d = _locked(db, ctx["d"].id)
     if d.status != "draft":
         raise HTTPException(409, "Only a draft is proposed again.")
-    rows = draws.job_draws(db, p.id)
-    d.lines = draws.propose(budget.job_lines(db, p.id), actual, draws.previously_drawn(rows, int(d.number or 0)))
+    rows, lines = draws.job_draws(db, p.id), budget.job_lines(db, p.id)
+    d.lines = draws.propose(lines, actual, draws.previously_drawn(rows, int(d.number or 0), lines=lines))
     d.modified_at = now_iso()
     db.commit()
     return {"ok": True, "id": d.id, "amount": draws.amount_of(d), "booksRead": actual is not None}
@@ -279,6 +282,7 @@ class StatusIn(BaseModel):
 
 def _status(ctx: dict, body: StatusIn) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
+    _lock_job(db, p.id)          # a draw ahead of it or after it cannot move meanwhile
     d = _locked(db, ctx["d"].id)
     was, act = d.status or "draft", body.action
     asked = draws.amount_of(d)
@@ -300,7 +304,7 @@ def _status(ctx: dict, body: StatusIn) -> dict:
     elif act == "fund":
         if was != "submitted":
             raise HTTPException(409, "Only a submitted draw is funded.")
-        on = _DAY.match(str(body.funded_on or "")) and str(body.funded_on) or ""
+        on = str(body.funded_on) if is_day(body.funded_on) else ""
         if not on:
             raise HTTPException(422, "Give the day it was funded.")
         if on > ctx["today"]:

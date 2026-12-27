@@ -99,6 +99,13 @@ def _facilities(db: Session) -> dict[str, str]:
             for f in db.query(F).filter(F.enabled.is_(True)).all()}
 
 
+def _other_stores(db: Session) -> dict[str, str]:
+    """{"tp:<id>": short name} of the stores another operator runs for us - a
+    rule can name them too, now that a rule limits every Operations figure."""
+    import third_party
+    return {f"tp:{p.id}": p.short_name or p.name or "" for p in third_party.properties(db)}
+
+
 def _details_reach(user: dict, db: Session) -> dict:
     """The caller's reach, or 403 when it carries no tenant details."""
     reached = ops_access.reach(user, db)
@@ -148,7 +155,7 @@ def _access_out(db: Session) -> dict:
     names.update({("person", email): name for email, name in people.items()})
     out = sorted((_rule_out(r, names) for r in rules), key=lambda r: (r["subjectType"] != "group", r["subjectName"].lower()))
     return {"rules": out,
-            "facilities": sorted(({"id": fid, "name": name} for fid, name in _facilities(db).items()),
+            "facilities": sorted(({"id": fid, "name": name} for fid, name in {**_facilities(db), **_other_stores(db)}.items()),
                                  key=lambda f: f["name"].lower()),
             "groups": sorted(({"id": g.id, "name": g.name or "", "isJobRole": bool(g.is_job_role)} for g in groups),
                              key=lambda g: g["name"].lower())}
@@ -183,8 +190,8 @@ def put_access(body: RuleBody, user: dict = Depends(_require_manage), db: Sessio
     ids = list(dict.fromkeys(f.strip() for f in body.facilityIds if f and f.strip()))
     F = models.CubbyFacility
     known = {fid for (fid,) in db.query(F.facility_id).filter(F.facility_id.in_(ids)).all()} if ids else set()
-    if set(ids) - known:
-        raise HTTPException(status_code=422, detail="One of the facilities is not a Cubby facility.")
+    if set(ids) - known - set(_other_stores(db)):
+        raise HTTPException(status_code=422, detail="One of the facilities is not in Operations.")
 
     R = models.OpsAccessRule
     row = db.query(R).filter(R.subject_type == kind, R.subject_id == sid).with_for_update().first()

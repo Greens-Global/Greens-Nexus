@@ -343,7 +343,7 @@ function SearchHere({ on, onChange }) {
 }
 function SearchGone({ onGone }) {
   useEffect(() => { onGone?.(false); }, [onGone]);
-  return <div className="dash-card"><div className="ops-empty">The site map hit a problem. Switch facility or layer to try again.</div></div>;
+  return <div className="ops-sec"><div className="ops-empty">The site map hit a problem. Switch facility or layer to try again.</div></div>;
 }
 
 // onMapSearch(true) once the map (and its search box) is on screen, false
@@ -428,13 +428,13 @@ export default function SiteMap({ facility, facilities = [], onPick = null, mode
 
   if (!facility) {
     return (
-      <div className="dash-card"><div className="ops-empty">Pick a facility above to see the Site Map.</div></div>
+      <div className="ops-sec"><div className="ops-empty">Pick a facility above to see the Site Map.</div></div>
     );
   }
   if (state.status === 'loading' || state.status === 'idle') return <LoadingState size="section" label="Loading the site map" minHeight={520} />;
   if (state.status === 'error') {
     return state.error?.status === 404
-      ? <div className="dash-card"><div className="ops-empty">{facility.shortName} has no site model yet. Site models are built from the property's plans (Asset Management).</div></div>
+      ? <div className="ops-sec"><div className="ops-empty">{facility.shortName} has no site model yet. Site models are built from the property's plans (Asset Management).</div></div>
       : <ErrorBanner message="Couldn't load the site map." onRetry={load} />;
   }
   const vacantLong = units.filter((u) => occupancyOf(u, facts[u.n]) === 'vacant' && (daysVacantOf(u, facts[u.n]) || 0) >= 90).length;

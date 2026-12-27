@@ -47,6 +47,7 @@ from statistics import median
 
 FRESH_DAYS = 120       # an observation older than this no longer counts as "the market"
 MIN_COMPETITORS = 2
+LISTED_DAYS = 14       # a feed listing not seen again within this long is no longer offered
 MAX_STEP = 0.10        # never suggest moving a street rate more than 10% at once
 
 # How full we are -> where we should sit against the market median.
@@ -75,27 +76,71 @@ def unit_climate(name: str):
     return None
 
 
+def climate_of_type(unit_type: dict):
+    """Is one of OUR unit types climate controlled: Cubby's own flag first
+    (`climate` on the type, routers.facility_ops._facility), its name only when
+    Cubby does not say. Escondido's "10' x 10' Storage - Interior, Lower" is
+    climate controlled by its features alone (12/27/2026)."""
+    said = unit_type.get("climate")
+    return unit_climate(unit_type.get("name")) if said is None else bool(said)
+
+
+def variant(r) -> tuple:
+    """Size and unit type: what one price is a price OF. Takes a row or a dict."""
+    get = r.get if isinstance(r, dict) else (lambda k: getattr(r, k))
+    return (size_key(get("width"), get("depth"), bool(get("parking"))), get("climate"), get("drive_up"),
+            get("elevator"), (get("space_type") or "").lower())
+
+
+def current(rows: list[dict], climate=None) -> dict | None:
+    """ONE competitor's price for one size, from its observations of it.
+
+    `climate` (True / False) prefers the same kind of unit; a row that does not
+    say (None) fits either. The source heard from most recently speaks for the
+    competitor. A store lists one size several ways (drive-up, upstairs, inside),
+    and the feed writes an unchanged price again only once a week - so the row
+    written last is whichever price MOVED last, not what the store charges
+    (12/27/2026: a $200 unit going to $205 hid the $100 one). The latest row of
+    EACH variant still listed counts, and the lowest of them is the price. What
+    a person recorded counts the same way within its survey; a rate typed on
+    its own replaces what came before."""
+    rows = [o for o in rows if o.get("rate_cents")]
+    if not rows:
+        return None
+    fits = rows if climate is None else [o for o in rows if o.get("climate") is None or bool(o["climate"]) == climate]
+    rows = fits or rows
+
+    def when(o):
+        return (o.get("observed_on") or "", o.get("created_at") or "", -o["rate_cents"])
+    newest = max(rows, key=when)
+    source = newest.get("source") or "manual"
+    same = [o for o in rows if (o.get("source") or "manual") == source]
+    if source == "stortrack":
+        since = (date.fromisoformat(newest["observed_on"]) - timedelta(days=LISTED_DAYS)).isoformat()
+        same = [o for o in same if (o.get("observed_on") or "") >= since]
+    elif newest.get("survey_id"):
+        same = [o for o in same if o.get("survey_id") == newest["survey_id"]]
+    else:
+        return newest
+    latest: dict[tuple, dict] = {}
+    for o in same:
+        v = variant(o)
+        if v not in latest or when(o) > when(latest[v]):
+            latest[v] = o
+    return min(latest.values(), key=lambda o: (o["rate_cents"], o.get("space_type") or ""))
+
+
 def latest_rates(observations: list[dict], today: date, climate=None) -> dict[str, dict[str, dict]]:
-    """{size_key: {competitor_id: newest fresh observation}}.
-
-    `climate` (True / False) prefers a competitor's observations of the same
-    kind of unit; one that does not say (None) fits either. Among the newest
-    fitting observations of one day the lowest rate is the competitor's price
-    for that size (StorTrack lists drive-up and elevator units side by side)."""
+    """{size_key: {competitor_id: its price now (`current`)}}, from the
+    observations of the last FRESH_DAYS."""
     cutoff = (today - timedelta(days=FRESH_DAYS)).isoformat()
-    out: dict[str, dict[str, dict]] = {}
-
-    def rank(o):
-        fits = climate is None or o.get("climate") is None or bool(o["climate"]) == climate
-        return (fits, o["observed_on"], o.get("created_at") or "", -o["rate_cents"])
+    seen: dict[str, dict[str, list]] = {}
     for o in observations:
         if (o.get("observed_on") or "") < cutoff or not o.get("rate_cents"):
             continue
         key = size_key(o.get("width"), o.get("depth"), bool(o.get("parking")))
-        held = out.setdefault(key, {}).get(o["competitor_id"])
-        if held is None or rank(o) > rank(held):
-            out[key][o["competitor_id"]] = o
-    return out
+        seen.setdefault(key, {}).setdefault(o["competitor_id"], []).append(o)
+    return {k: {cid: current(rows, climate) for cid, rows in by.items()} for k, by in seen.items()}
 
 
 def suggest(street: int, market: int, rented: int, vacant: int) -> tuple[int, str]:
@@ -120,7 +165,7 @@ def compare(unit_types: list[dict], observations: list[dict], competitors: dict[
     for t in unit_types:
         if not t.get("width") or not t.get("depth"):
             continue
-        climate = unit_climate(t.get("name"))
+        climate = climate_of_type(t)
         if climate not in markets:
             markets[climate] = latest_rates(observations, today, climate)
         market = markets[climate]

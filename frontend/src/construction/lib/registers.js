@@ -24,13 +24,14 @@ export function isOverdue(kind, row, todayISO) {
 }
 
 // Days an RFI or submittal has been out: from when it went out to when it
-// came back - or to today while it is still open. null for a milestone or a
-// row with no start.
+// came back - or to today while it is still open. null for a milestone, a row
+// with no start, and one closed with no answer (it is not still aging).
 export function daysOpen(kind, row, todayISO) {
   if (kind === 'milestones') return null;
   const start = row.submittedOn || String(row.createdAt || '').slice(0, 10);
   if (!start) return null;
-  const end = OPEN[kind](row) ? todayISO : (kind === 'rfis' ? row.answeredOn : row.returnedOn) || todayISO;
+  const end = OPEN[kind](row) ? todayISO : (kind === 'rfis' ? row.answeredOn : row.returnedOn);
+  if (!end) return null;
   const d = dayDiff(start, end);
   return d == null || d < 0 ? null : d;
 }

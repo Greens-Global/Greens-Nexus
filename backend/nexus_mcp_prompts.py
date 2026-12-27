@@ -53,6 +53,26 @@ PROMPTS = [
              "Feature, Improvement or Bug Fix), a plain title, one or two short lines on what changed for people and "
              "where it is in Nexus, and the pull request number if there is one. Plain words, no jargon. Show me the "
              "preview from post_to_teams and post only after my yes."},
+    # Round four (Neil, 12/26/2026): asking the data, with where each figure came from.
+    {"name": "month_in_numbers", "title": "Month in Numbers", "needs": {"accounting_income_statement"},
+     "description": "Last month's income statement against the month before, with what moved most and where to check it.",
+     "arguments": [{"name": "company", "description": "A company's name or code (default: every company you may read).",
+                    "required": False}],
+     "text": "Give me last month in numbers from Nexus Accounting. Company: {company}\n\nCall accounting_entities if a "
+             "company is named, to get its code. Call accounting_income_statement with period \"last_month\" and compare "
+             "\"prior_period\". Tell me revenue, operating expenses and net income against the month before, then the five "
+             "accounts that moved most, each with its account number. For the largest one, call accounting_account_lines "
+             "and name the entries behind it. Use only the figures the tools return - work nothing out beyond a "
+             "difference, and say when a figure is one you worked out. End with a Sources line: the report, the "
+             f"companies, the dates and the book, exactly as each answer's `source` gives them. {_DATES} {_ASK}"},
+    {"name": "facility_check", "title": "Facility Check", "needs": {"ops_rent_roll"},
+     "description": "One facility at a glance: how full it is, rent against street rate, past due and recent move-ins.",
+     "arguments": [{"name": "facility", "description": "The facility's name.", "required": True}],
+     "text": "Give me a check on this facility from Nexus Operations: {facility}\n\nCall ops_rent_roll, ops_delinquency "
+             "and ops_activity (months 3) for it, and ops_rates if I may. Tell me how full it is, the unit types furthest "
+             "below street rate, what is past due by how late, and move-ins against move-outs. Never name a tenant. Use "
+             "only the figures the tools return and end with a Sources line: the report and how old the Cubby data is, "
+             f"as each answer's `source` gives them. {_DATES} {_ASK}"},
 ]
 BY_NAME = {p["name"]: p for p in PROMPTS}
 

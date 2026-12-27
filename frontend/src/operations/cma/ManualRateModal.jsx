@@ -5,7 +5,7 @@
 // pricing group, so it counts for it straight away.
 import { useState } from 'react';
 import { api } from '../../api';
-import { Modal } from '../../tasks/components';
+import { DateField, Modal } from '../../tasks/components';
 import { sizeOf } from './cmaModel';
 
 const METHODS = [['phone', 'Phone Call'], ['drive_by', 'Drive-By'], ['walk_in', 'Walk-In / Mystery Shop'], ['flyer', 'Flyer / Signage']];
@@ -69,7 +69,7 @@ export default function ManualRateModal({ view, row, onClose, onSaved }) {
         {f.competitor === NEW && (
           <label>New Competitor Name<input className="form-input" value={f.newName} onChange={set('newName')} maxLength={120} placeholder="Tri-City Boat & RV Storage" /></label>
         )}
-        <label>Survey Date<input className="form-input" type="date" value={f.date} max={view.asOf} onChange={set('date')} /></label>
+        <label>Survey Date<DateField title="Survey Date" value={f.date} max={view.asOf} onChange={(v) => set('date')({ target: { value: v || '' } })} /></label>
         <label>Method
           <select className="form-input" value={f.method} onChange={set('method')}>
             {METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

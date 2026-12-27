@@ -18,11 +18,12 @@
 // holds (Confirmed, Held, Not Sure It Landed...), read back by the server. Cubby's
 // "Tenant rates" import file works with the switch off, on the production API only.
 // Street rates for new renters are Market Rates' job, not this tab's.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw, MinusCircle } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
-import { Modal } from '../tasks/components';
+import { DateField, Modal } from '../tasks/components';
+import { Head, Headline } from './Headline';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { money } from './model';
 import SectionPicker from './SectionPicker';
@@ -32,7 +33,7 @@ import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { FS } from '../lib/typeScale';
 import ChangeState from './revenue/ChangeState';
-import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
+import { CHECKABLE, ENTERABLE, LEAVABLE, OUT_OF_BATCH, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 import { signOf, signedFixed } from '../lib/numberText';
@@ -98,6 +99,14 @@ function TenantName({ name, onOpen }) {
   return <button type="button" className="ops-cell" onClick={(e) => { e.stopPropagation(); onOpen(); }} title="Rate history and comments">{name || '-'}</button>;
 }
 const historyKey = (r) => r.leaseId || r.key || (r.unitId ? `unit:${r.unitId}` : '');
+
+// "In an Approved Batch"; a left-out import file is still being watched.
+function pendingWords(p) {
+  if (p.status === 'canceled') return 'In a Canceled Batch, Still in Cubby';
+  if (p.reason) return 'Watching an Old Import File';
+  const w = STATUS[p.status]?.[1] || '';
+  return `In ${/^[AEIOU]/.test(w) ? 'an' : 'a'} ${w} Batch`;
+}
 
 function Badge({ map, value }) {
   const [cls, label] = map[value] || ['pill-muted', value];
@@ -235,22 +244,11 @@ function StrategyModal({ initial, defaults, onClose, onSaved }) {
 // ── Apply a strategy: choose, preview, save as a Draft ───────────────────────
 
 function Impact({ totals }) {
-  const cards = [
-    ['Tenants Changing', `${totals.eligible} of ${totals.inScope}`, totals.skipped ? `${totals.skipped} skipped` : 'none skipped'],
-    ['Monthly Impact', signed(totals.monthlyIncrease), `${cash(totals.currentMonthly)} -> ${cash(totals.newMonthly)}`],
-    ['Annual Impact', signed(totals.annualIncrease), `Average +${totals.avgIncreasePct}%`],
-    ['Capped', String(totals.capped), 'held at the cap'],
-  ];
   return (
-    <div className="kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-      {cards.map(([label, value, sub]) => (
-        <div className="kpi-card" key={label}>
-          <div className="kpi-label">{label}</div>
-          <div className="kpi-value">{value}</div>
-          <div className="kpi-delta">{sub}</div>
-        </div>
-      ))}
-    </div>
+    <Headline
+      lead={[`${totals.eligible} of ${totals.inScope} tenants change, ${signed(totals.monthlyIncrease)} a month.`]}
+      rest={[`${signed(totals.annualIncrease)} a year`, `${cash(totals.currentMonthly)} to ${cash(totals.newMonthly)} a month`, `average +${totals.avgIncreasePct}%`,
+        totals.skipped ? `${totals.skipped} skipped` : 'none skipped', totals.capped ? `${totals.capped} held at the cap` : null]} />
   );
 }
 
@@ -274,14 +272,24 @@ function ApplyModal({ facilityId, data, strategies, selected, onClose, onSaved, 
       : scopeType === 'tenant' ? { type: 'tenant', keys: [oneKey] } : { type: 'tenants', keys: selected },
     effective_date: effective,
   });
-  // Any change to the inputs makes the preview stale.
-  useEffect(() => { setResult(null); }, [strategyId, draft, scopeType, unitType, oneKey, effective]);
+  // Any change to the inputs makes the preview stale - one still on its way
+  // too: `asked` is the plan on screen, and an answer to an older one is
+  // dropped. Save as Draft sends the plan that was previewed, never the boxes
+  // as they stand by then (12/27/2026).
+  const asked = useRef(0);
+  const plan = useRef(null);
+  useEffect(() => { asked.current += 1; plan.current = null; setResult(null); }, [strategyId, draft, scopeType, unitType, oneKey, effective]);
 
   const run = async (save) => {
     setBusy(true); setErr('');
     try {
-      if (save) { onSaved(await api.opsRevenueCreateBatch(body())); return; }
-      setResult(await api.opsRevenuePreview(body()));
+      if (save) { if (plan.current) onSaved(await api.opsRevenueCreateBatch(plan.current)); return; }
+      const mine = asked.current;
+      const sent = body();
+      const out = await api.opsRevenuePreview(sent);
+      if (mine !== asked.current) return;
+      plan.current = sent;
+      setResult(out);
     } catch (e) { setErr(e?.message || "Couldn't build the preview."); } finally { setBusy(false); }
   };
   const saveStrategy = async () => {
@@ -300,7 +308,7 @@ function ApplyModal({ facilityId, data, strategies, selected, onClose, onSaved, 
         <button type="button" className="secondary-btn" onClick={() => run(false)} disabled={busy}>{busy && !result ? 'Working…' : 'Preview'}</button>
         <button type="button" className="primary-btn" onClick={() => run(true)} disabled={busy || !result || !result.totals.eligible}>Save as Draft</button>
       </>}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="ops-root" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {err && <ErrorBanner message={err} />}
         <div style={grid}>
           <Field label="Strategy">
@@ -331,11 +339,11 @@ function ApplyModal({ facilityId, data, strategies, selected, onClose, onSaved, 
             </Field>
           )}
           <Field label="Effective Date" hint={`Needs ${notice} days of notice. Notice goes out by ${formatDate(new Date(new Date(`${effective}T12:00:00`).getTime() - notice * 86400000))}.`}>
-            <input className="form-input" type="date" value={effective} onChange={(e) => setEffective(e.target.value)} aria-label="Effective date" />
+            <DateField title="Effective Date" value={effective} onChange={(v) => v && setEffective(v)} />
           </Field>
         </div>
         {strategyId === 'new' && (
-          <div className="dash-card" style={{ margin: 0 }}>
+          <div className="ops-sec" style={{ margin: 0 }}>
             <StrategyFields f={draft} set={setDraft} />
             <div style={{ marginTop: 12 }}>
               <button type="button" className="secondary-btn" onClick={saveStrategy} disabled={busy || !draft.name.trim()}>Save This Strategy</button>
@@ -397,7 +405,12 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
 
   const act = async (key, fn) => {
     setBusy(key); setErr('');
-    try { const out = await fn(); if (out) setB(out); onChanged(); } catch (e) { setErr(e?.message || 'That did not work.'); } finally { setBusy(''); }
+    try { const out = await fn(); if (out) setB(out); onChanged(); } catch (e) {
+      // It may have gone through on the server (a long push, a dropped line):
+      // the rows are read again so they never offer what already happened.
+      setErr(e?.message || 'That did not work.');
+      try { setB(await api.opsRevenueBatch(batchId)); } catch { /* the message stands */ }
+    } finally { setBusy(''); }
   };
   const status = (s, ask) => act(s, async () => {
     if (ask && !(await dialog.confirm(ask, { cancelText: 'Go Back' }))) return null;
@@ -417,6 +430,12 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const notSent = async (c) => {
     setErr('');
     const out = await api.opsRevenueNotSent(batchId, c.id);
+    if (out?.batch) setB(out.batch);
+    onChanged();
+  };
+  const notEntered = async (c) => {
+    setErr('');
+    const out = await api.opsRevenueNotEntered(batchId, c.id);
     if (out?.batch) setB(out.batch);
     onChanged();
   };
@@ -471,6 +490,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     } catch (e) {
       setErr(e?.message || 'That did not work.');
       setProgress(sent ? `Stopped after ${sent} of ${ids.length}.` : '');
+      try { setB(await api.opsRevenueBatch(batchId)); } catch { /* the message stands */ }
     } finally {
       setBusy('');
       onChanged();
@@ -511,6 +531,8 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const exportCsv = () => act('export', async () => {
     const x = await api.opsRevenueExport(batchId);
     downloadCsv(csvName('Rent Changes', x.facility, x.asOf), x.columns, x.rows);
+    const out = x.leftOut || [];
+    setLeaveNote(out.length ? `Not in the file: ${out.map((t) => `${t.unit} ${t.tenant} - ${t.why}`).join(' ')}` : '');
     return null;
   });
 
@@ -525,7 +547,10 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const canPush = open && mayPushHere(b);
   const mayManage = b.mayPush !== false;   // Managers and above: Check Again, Leave Out and the import file
   const fileHere = mayManage && b.pushHere !== false;   // the server makes the import file on production only
-  const lettersOut = b.status === 'notified' || !!b.lettersPrintedAt;   // tenants may already hold a letter
+  // Who may already hold a letter: whoever was in a print, else - no print kept
+  // its list - everyone once letters are printed or the batch is Notified.
+  const prints = (b.audit || []).filter((a) => a.action === 'letters' && a.detail?.changeIds);
+  const hasLetter = (c) => (prints.length ? prints.some((a) => a.detail.changeIds.includes(c.id)) : b.status === 'notified' || !!b.lettersPrintedAt);
   const pushIds = (b.changes || []).filter((c) => PUSHABLE.includes(c.status) && c.leaseId);
   const noCancel = cancelBlocked(b);
   const leftOut = lettersLeftOut(b);
@@ -535,14 +560,17 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
     <Modal title={`${b.scopeLabel} - ${b.strategyName}`} onClose={onClose} minHeight="60vh"
       footer={<>
         {['draft', 'approved', 'notified'].includes(b.status) && (noCancel
-          ? <span style={quiet} data-testid="ecri-no-cancel">Check the rows sent to Cubby or in an import file first.</span>
+          ? <span style={quiet} data-testid="ecri-no-cancel">A row is in Cubby, or in an import file, so this batch can&apos;t be canceled yet.</span>
           : <button type="button" className="secondary-btn" disabled={!!busy} onClick={() => status('canceled', 'Cancel this batch? Nothing already in Cubby is undone.')}>Cancel Batch</button>
         )}
         {b.status === 'draft' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('approved')}>Approve</button>}
         {b.status === 'approved' && <button type="button" className="primary-btn" disabled={!!busy} onClick={() => status('notified', 'Mark notified? Confirm every tenant was sent their written notice.')}>Mark Notified</button>}
+        {b.status === 'notified' && (b.done ?? b.inCubby) < b.count && (
+          <span style={quiet}>{b.count - (b.done ?? b.inCubby)} not in Cubby yet.</span>
+        )}
         {b.status === 'notified' && <button type="button" className="primary-btn" disabled={!!busy || (b.done ?? b.inCubby) < b.count} onClick={() => status('applied')}>Mark Applied</button>}
       </>}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="ops-root ops-batch" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {err && <ErrorBanner message={err} />}
         {leaveNote && <p role="status" data-testid="ecri-leave-note" style={{ margin: 0, fontSize: FS.body }}>{leaveNote}</p>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
@@ -561,12 +589,12 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
         )}
         {b.status !== 'draft' && b.status !== 'canceled' && b.lettersPrintedAt && (
           <p style={quiet} data-testid="ecri-letters-printed">
-            Letters printed {formatDate(b.lettersPrintedAt)} - Cubby must use the letters&apos; date for any tenant not yet in Cubby.
+            Letters printed {formatDate(b.lettersPrintedAt)} - Cubby must use the letters&apos; date for every tenant who has one.
           </p>
         )}
         {b.status !== 'draft' && b.status !== 'canceled' && leftOut > 0 && (
           <p style={quiet} data-testid="ecri-letters-left-out">
-            {leftOut} {leftOut === 1 ? 'tenant' : 'tenants'} left out of the letters - their Cubby change needs a check.
+            {leftOut} {leftOut === 1 ? 'tenant' : 'tenants'} left out of the letters - on hold, leaving, too late for the notice days, or their Cubby change needs a check.
           </p>
         )}
         <p className="ops-note" style={{ margin: 0 }}>
@@ -599,6 +627,9 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             <p style={quiet}>In Cubby: Tenant rates &gt; Import, choose this file. Nexus marks each tenant Confirmed when Cubby shows the change.</p>
           </div>
         )}
+        {open && mayManage && (b.changes || []).some((c) => LEAVABLE.includes(c.status) && hasLetter(c)) && (
+          <p style={quiet}>Leaving out a tenant who was sent a letter? Tell them the increase is off.</p>
+        )}
         <div className="req-table-wrapper">
           <table className="req-table stack-table">
             <thead><tr>
@@ -615,7 +646,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                   <td data-th="Current Rate" className="num">{cash(c.rent)}</td>
                   <td data-th="New Rate" className="num">{cash(c.newRent)}</td>
                   <td data-th="Change" className="num">{signed(c.increase)}</td>
-                  <td data-th="Cubby"><ChangeState change={c} /></td>
+                  <td data-th="Cubby"><ChangeState change={c} />{hasLetter(c) && !OUT_OF_BATCH.includes(c.status) && <div style={{ fontSize: FS.label, color: 'var(--muted)' }}>Letter sent</div>}</td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                     {b.status === 'draft' && c.status !== 'removed' && (
                       <button type="button" className="icon-btn" title="Remove from batch" aria-label={`Remove ${c.tenant}`} disabled={!!busy}
@@ -634,6 +665,11 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                         onClick={() => act(c.id, () => api.opsRevenueEntered(batchId, c.id))} aria-label={`Mark ${c.tenant} Entered in Cubby`}
                         style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Check size={13} aria-hidden="true" /> Entered in Cubby</button>
                     )}
+                    {open && mayManage && c.status === 'entered' && c.leaseId && (
+                      <HoldButton label="Not Entered" doneLabel="Checked" size="sm" icon={RotateCcw} holdMs={HOLD_RECORD_MS}
+                        ariaLabel={`${c.tenant} Was Not Entered in Cubby`} disabled={!!busy} onConfirm={() => notEntered(c)}
+                        fallbackMessage={`Was ${c.tenant}'s rent not entered after all? Nexus checks Cubby first and puts the row back only if Cubby shows no change.`} />
+                    )}
                     {open && mayManage && LEAVABLE.includes(c.status) && (
                       <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, whiteSpace: 'normal', marginLeft: 6 }}>
                         <HoldButton label="Leave Out" doneLabel="Done" size="sm" icon={MinusCircle} holdMs={HOLD_RECORD_MS}
@@ -643,9 +679,6 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                             : `Leave ${c.tenant} out of this batch? Their rent is not changed in Cubby.`} />
                         {c.status === 'in_file' && (
                           <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Throw away the import file or delete this tenant&apos;s row from it - Nexus keeps watching this tenant for 60 days.</span>
-                        )}
-                        {lettersOut && (c.status === 'pending' || c.status === 'held') && (
-                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>This tenant was sent a letter - tell them the increase is off.</span>
                         )}
                       </div>
                     )}
@@ -668,7 +701,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 600 }}>History</summary>
             <ul style={{ fontSize: 13, color: 'var(--muted)', paddingLeft: 18 }}>
               {b.audit.map((a, i) => (
-                <li key={i}>{formatDateTime(a.at)} - {a.actor} - {a.action.replace('_', ' ')}{a.detail?.unit ? ` (${a.detail.unit})` : ''}{a.detail?.error ? `: ${a.detail.error}` : ''}</li>
+                <li key={i}>{formatDateTime(a.at)} - {a.actor} - {a.action.replaceAll('_', ' ')}{a.detail?.unit ? ` (${a.detail.unit})` : ''}{a.detail?.error ? `: ${a.detail.error}` : ''}</li>
               ))}
             </ul>
           </details>
@@ -691,6 +724,9 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
   const [state, setState] = useState({ status: 'idle', data: null, error: null });
   const [strategies, setStrategies] = useState([]);
   const [batches, setBatches] = useState([]);
+  const [batchErr, setBatchErr] = useState('');
+  const at = useRef('');            // the facility on screen: an answer for another one is dropped
+  at.current = facilityId;
   const [filters, setFilters] = useState({ unitType: '', q: '', underPct: '', stayed: '', noIncrease: '' });
   const [picked, setPicked] = useState(() => new Set());
   const [modal, setModal] = useState(null);   // {kind: 'apply' | 'strategy' | 'batch', ...}
@@ -702,18 +738,29 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
   }, []);
   const loadBatches = useCallback(async () => {
     if (!facilityId) return;
-    try { setBatches((await api.opsRevenueBatches(facilityId)).batches || []); } catch { /* shown empty */ }
+    try {
+      const got = (await api.opsRevenueBatches(facilityId)).batches || [];
+      if (at.current === facilityId) { setBatches(got); setBatchErr(''); }
+    } catch (e) {
+      if (at.current === facilityId) setBatchErr(e?.message || "Couldn't load the rent changes.");
+    }
   }, [facilityId]);
   const load = useCallback(async () => {
     if (!facilityId) return;
     setState((s) => ({ status: 'loading', data: s.data?.facilityId === facilityId ? s.data : null, error: null }));
     try {
-      setState({ status: 'ready', data: await api.opsRevenueTenants(facilityId), error: null });
+      const got = await api.opsRevenueTenants(facilityId);
+      if (at.current === facilityId) setState({ status: 'ready', data: got, error: null });
     } catch (err) {
-      setState({ status: 'error', data: null, error: err });
+      if (at.current === facilityId) setState({ status: 'error', data: null, error: err });
     }
   }, [facilityId]);
-  useEffect(() => { setPicked(new Set()); load(); loadBatches(); }, [load, loadBatches]);
+  useEffect(() => {
+    // Another facility: nothing of the last one stays on screen or picked.
+    setPicked(new Set()); setBatches([]); setBatchErr(''); setModal(null); setHistory(null);
+    setFilters((f) => ({ ...f, unitType: '' }));
+    load(); loadBatches();
+  }, [load, loadBatches]);
   useEffect(() => { loadStrategies(); }, [loadStrategies]);
 
   const data = state.data;
@@ -724,63 +771,59 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
 
   if (!facilityId) {
     return (
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-title">Pick a Facility</div>
         <div className="dash-card-sub">Pick a facility above to see ECRI Management. Rent changes are planned one facility at a time.</div>
       </div>
     );
   }
 
+  // The page's one button ends its first line (12/09/2026), never a row of its own.
+  const applyBtn = (
+    <button type="button" className="primary-btn ops-btn-sm" disabled={!data} onClick={() => setModal({ kind: 'apply' })}>
+      <Plus size={14} aria-hidden="true" /> Apply Strategy{picked.size ? ` (${picked.size})` : ''}
+    </button>
+  );
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        {!onSection && (
-          <SectionPicker label="View" value={section} onChange={setSection}
-            options={SECTIONS.map((s) => ({ value: s.key, label: s.label }))} />
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginLeft: 'auto' }}>
-          <button type="button" className="primary-btn" disabled={!data} onClick={() => setModal({ kind: 'apply' })}
-            style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-            <Plus size={14} aria-hidden="true" /> Apply Strategy{picked.size ? ` (${picked.size})` : ''}
-          </button>
-        </div>
-      </div>
+      {!onSection && (
+        <SectionPicker label="View" value={section} onChange={setSection}
+          options={SECTIONS.map((x) => ({ value: x.key, label: x.label }))} />
+      )}
 
       {state.status === 'loading' && !data && <LoadingState label="Reading the tenants" minHeight={240} />}
       {state.status === 'error' && <ErrorBanner message={state.error?.message || "Couldn't load the tenants."} onRetry={load} />}
 
       {section === 'tenants' && data && (
-        <div className="dash-card">
-          <div className="dash-card-head"><div>
-            <div className="dash-card-title">Current Tenants</div>
-            <div className="dash-card-sub">
-              Each tenant&apos;s current rate against today&apos;s current standard rate, from Cubby as of {formatDate(data.asOf)}. Tick tenants to apply a strategy to just them.
-            </div>
-          </div></div>
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', margin: '4px 0 12px' }}>
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Current Tenants" sub="Each tenant's rate against today's standard rate. Tick tenants to apply a strategy to just them." />
+            {applyBtn}
+          </div>
+          <div className="ops-first-line">
             <input className="form-input" placeholder="Search tenant or unit" value={filters.q} onChange={setF('q')} aria-label="Search tenants" style={{ maxWidth: 220 }} />
             <select className="form-input" value={filters.unitType} onChange={setF('unitType')} aria-label="Filter by unit type" style={{ maxWidth: 200 }}>
               <option value="">All Unit Types</option>
               {data.unitTypes.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Under Standard Rate By More Than
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Under Standard by
               <input className="form-input" type="number" min="0" value={filters.underPct} onChange={setF('underPct')} aria-label="Under standard rate by more than percent" style={{ width: 70 }} />%</label>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Stayed More Than
+            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Stayed Over
               <input className="form-input" type="number" min="0" value={filters.stayed} onChange={setF('stayed')} aria-label="Stayed more than months" style={{ width: 70 }} />Months</label>
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>No Increase In
               <input className="form-input" type="number" min="0" value={filters.noIncrease} onChange={setF('noIncrease')} aria-label="No increase in months" style={{ width: 70 }} />Months</label>
           </div>
           {/* The same column controls as every Operations table (Oct 28 2026, B5); a name opens the rate history (B16). */}
           <OpsGrid tableKey="revenue:tenants" title={`ECRI Tenants - ${data.facility || ''}`.trim()} where={data.facility} asOf={data.asOf}
-            rows={rows} rowKey={(t) => t.key} label="tenants" search={false} empty="No tenants match these filters."
+            rows={rows} rowKey={(t) => t.key} label="tenants" search={false} limit={25} empty="No tenants match these filters."
             columns={[
               { key: 'pick', fixed: 'start', label: '', sortable: false, width: 34,
                 headCell: <input type="checkbox" aria-label="Select all shown" checked={allPicked}
                   onChange={() => setPicked((s) => { const n = new Set(s); rows.forEach((t) => (allPicked ? n.delete(t.key) : n.add(t.key))); return n; })} />,
                 cell: (t) => <input type="checkbox" checked={picked.has(t.key)} onChange={() => toggle(t.key)} aria-label={`Select ${t.tenant}`} /> },
               { key: 'tenant', label: 'Tenant', value: (t) => t.tenant, cell: (t) => <TenantName name={t.tenant} onOpen={() => openHistory(t.key, t.tenant)} /> },
-              { key: 'unit', label: 'Unit', value: (t) => t.unit, cell: (t) => <>{t.unit} <span style={{ color: 'var(--muted)' }}>{t.unitType}</span></> },
-              { key: 'unitType', label: 'Unit Type', value: (t) => t.unitType, cell: (t) => t.unitType },
+              { key: 'unit', label: 'Unit', value: (t) => t.unit, cell: (t) => <b>{t.unit}</b> },
+              { key: 'unitType', label: 'Unit Type', value: (t) => t.unitType, cell: (t) => <span className="ops-nowrap">{t.unitType}</span> },
               { key: 'moveIn', label: 'Move-In', type: 'date', value: (t) => t.moveIn, cell: (t) => formatDate(t.moveIn, '-') },
               { key: 'stay', label: 'Stay (Months)', type: 'int', value: (t) => t.monthsStayed, cell: (t) => stay(t.monthsStayed) },
               { key: 'rent', label: 'Current Rate', type: 'money', value: (t) => t.rent, cell: (t) => cash(t.rent) },
@@ -791,11 +834,12 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
                 cell: (t) => (t.lastIncrease ? `${formatDate(t.lastIncrease)}${t.lastIncreaseSource === 'nexus' ? ' (Nexus)' : ''}` : 'None') },
               { key: 'balance', label: 'Balance', type: 'money', value: (t) => t.balance,
                 cell: (t) => (t.balance ? <span style={t.pastDue ? { color: 'var(--bad-fg)', fontWeight: 600 } : undefined}>{`${cash(t.balance)}${t.pastDue ? ' Past Due' : ''}`}</span> : '-') },
-              { key: 'status', label: 'Status', value: (t) => [t.scheduled ? 'Scheduled in Cubby' : '', t.pending ? `In a ${STATUS[t.pending.status]?.[1] || ''} Batch` : ''].filter(Boolean).join(', '),
+              { key: 'status', label: 'Status', value: (t) => [t.scheduled ? 'Scheduled in Cubby' : '', t.pending ? pendingWords(t.pending) : '', t.hold ? 'On Hold' : ''].filter(Boolean).join(', '),
                 cell: (t) => (
                   <>
                     {t.scheduled && <span className="ops-state" title={`${cash(t.scheduled.amount)} from ${formatDate(t.scheduled.date)}`}>Scheduled in Cubby</span>}
-                    {t.pending && <span className="ops-state">In a {STATUS[t.pending.status]?.[1] || ''} Batch</span>}
+                    {t.pending && <span className="ops-state" title={t.pending.reason || undefined}>{pendingWords(t.pending)}</span>}
+                    {t.hold && <span className="ops-state" title={t.hold.text || undefined}>On Hold</span>}
                   </>
                 ) },
             ]} />
@@ -803,15 +847,11 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
       )}
 
       {section === 'strategies' && (
-        <div className="dash-card">
-          <div className="dash-card-head">
-            <div>
-              <div className="dash-card-title">Strategies</div>
-              <div className="dash-card-sub">Saved rent-change rules. Apply one to a unit type, to selected tenants or to one person.</div>
-            </div>
-            <button type="button" className="secondary-btn" onClick={() => setModal({ kind: 'strategy' })} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-              <Plus size={14} aria-hidden="true" /> New Strategy
-            </button>
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Strategies" sub="Saved rent-change rules. Apply one to a unit type, to selected tenants or to one person." />
+            <button type="button" className="secondary-btn ops-btn-sm" onClick={() => setModal({ kind: 'strategy' })}><Plus size={14} aria-hidden="true" /> New Strategy</button>
+            {applyBtn}
           </div>
           <OpsGrid tableKey="revenue:strategies" title="ECRI Strategies" rows={strategies} rowKey={(x) => x.id} label="strategies" search={false}
             empty="No strategies yet. Create one to get started."
@@ -834,12 +874,13 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
       )}
 
       {section === 'batches' && (
-        <div className="dash-card">
-          <div className="dash-card-head"><div>
-            <div className="dash-card-title">Rent Changes</div>
-            <div className="dash-card-sub">Each batch moves Draft, Approved, Notified, Applied. Open one to print notices and get it into Cubby.</div>
-          </div></div>
-          <OpsGrid tableKey="revenue:batches" title="Rent Changes" rows={batches} rowKey={(b) => b.id} label="rent changes" search={false}
+        <div className="ops-sec">
+          <div className="ops-table-tools has-head">
+            <Head title="Rent Changes" sub="Each batch moves Draft, Approved, Notified, Applied. Open one to print notices and get it into Cubby." />
+            {applyBtn}
+          </div>
+          {batchErr && <ErrorBanner message={batchErr} onRetry={loadBatches} />}
+          {!batchErr && <OpsGrid tableKey="revenue:batches" title="Rent Changes" rows={batches} rowKey={(b) => b.id} label="rent changes" search={false}
             empty="No rent changes at this facility yet." onRowClick={(b) => setModal({ kind: 'batch', id: b.id })}
             columns={[
               { key: 'created', label: 'Created', type: 'date', value: (b) => b.createdAt,
@@ -853,7 +894,7 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
               { key: 'annual', label: 'Annual', type: 'money', value: (b) => b.annualIncrease, cell: (b) => signed(b.annualIncrease) },
               { key: 'inCubby', label: 'In Cubby', type: 'int', value: (b) => b.inCubby, cell: (b) => `${b.inCubby} of ${b.count}` },
               { key: 'status', label: 'Status', value: (b) => STATUS[b.status]?.[1] || b.status, cell: (b) => <Badge map={STATUS} value={b.status} /> },
-            ]} />
+            ]} />}
         </div>
       )}
 
@@ -877,7 +918,7 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
           onChanged={() => { loadBatches(); load(); }} />
       )}
       {history && (
-        <TenantHistory key={history.key} facilityId={facilityId} tenantKey={history.key} name={history.name} onClose={() => setHistory(null)} zIndex={4300} />
+        <TenantHistory key={history.key} facilityId={facilityId} tenantKey={history.key} name={history.name} onClose={() => { setHistory(null); load(); }} zIndex={4300} />
       )}
     </div>
   );

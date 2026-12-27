@@ -127,30 +127,6 @@
   "m365.js": {
     "Intl.DateTimeFormat(": 1
   },
-  "operations/cma/CmaCompSet.jsx": {
-    "type=\"date\"": 1
-  },
-  "operations/cma/CmaReview.jsx": {
-    "type=\"date\"": 3
-  },
-  "operations/cma/ManualRateModal.jsx": {
-    "type=\"date\"": 1
-  },
-  "operations/Market.jsx": {
-    "type=\"date\"": 1
-  },
-  "operations/ReportBuilder.jsx": {
-    "type=\"date\"": 2
-  },
-  "operations/reportFields.jsx": {
-    "type=\"date\"": 3
-  },
-  "operations/Revenue.jsx": {
-    "type=\"date\"": 1
-  },
-  "operations/ThirdPartyUpload.jsx": {
-    "type=\"date\"": 1
-  },
   "tasks/components.jsx": {
     "type=\"date\"": 2
   },

@@ -8,7 +8,7 @@
 //                    and aged receivables, as a spreadsheet (Oct 13).
 // Follows the facility picker; the period only applies where a report is
 // about activity over time.
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import CubbyReports from './CubbyReports';
 import SectionPicker from './SectionPicker';
@@ -20,6 +20,7 @@ import { exportTable } from './ReportTable';
 import { ExportMenu } from './ColumnsMenu';
 import { rentedAll } from './occupancy';
 import { AGING, LEAD_STATUS, OFF_MARKET_REASON, agingLabel, periodStats, tidy } from './model';
+import { isThirdParty } from './thirdParty';
 import { fixed } from '../lib/numberText';
 
 const usd = (cents) => ((Number(cents) || 0) / 100).toFixed(2);
@@ -41,7 +42,7 @@ function localReports(data, facilities, scope, range) {
     ['Tenants Past Due', 'Who owes, how much, and how old the balance is.', () => [
       ['Facility', 'Unit', 'Tenant', 'Amount Due', 'Oldest Balance', ...AGING.map((a) => a.label), 'Paid Through', 'Autopay', 'Overlocked'],
       data.pastDue.rows.map((r) => [r.facility, r.unit, r.tenant, usd(r.amount), agingLabel(r.oldest),
-        ...AGING.map((a) => usd(r.buckets?.[a.key])), formatDate(r.paidThrough), yesNo(r.autoPay), yesNo(r.overlocked)]),
+        ...AGING.map((a) => usd(r.buckets?.[a.key])), formatDate(r.paidThrough), r.movedOut ? 'Moved out' : yesNo(r.autoPay), r.movedOut ? '' : yesNo(r.overlocked)]),
     ]],
     ['Failed Payments', `Declined or returned payments listed for ${range.label.toLowerCase()} (the last 31 days at most).`, () => [
       ['Facility', 'Date', 'Tenant', 'Units Rented', 'Amount', 'Method', 'Reason'],
@@ -52,8 +53,8 @@ function localReports(data, facilities, scope, range) {
       data.payments.daily.filter((d) => d.date >= range.from && d.date <= range.to).map((d) => [formatDate(d.date), usd(d.collected), d.failed]),
     ], true],
     ['Unit Types', 'Occupancy, street rate, average rent and empty rent for every unit type.', () => [
-      ['Unit Type', 'Units', 'Rented', 'Vacant', 'Off Market', 'Occupancy', 'Street Rate', 'Average Rent', 'Empty Rent per Month'],
-      data.unitTypes.map((t) => [t.name, t.total, t.rented, t.vacant, t.unavailable, pctOf(t.rented, t.total), usd(t.street),
+      ['Unit Type', 'Units', 'Rented', 'Vacant', 'Off Market', 'Occupancy (of Rentable)', 'Street Rate', 'Average Rent', 'Empty Rent per Month'],
+      data.unitTypes.map((t) => [t.name, t.total, t.rented, t.vacant, t.unavailable, pctOf(t.rented, t.kind === 'mailbox' ? t.total : t.rented + t.vacant), usd(t.street),
         t.rented ? usd(t.rentSum / t.rented) : '', usd(t.vacantPotential)]),
     ]],
     ['Tenants Under Street Rate', 'Rent-increase candidates: rent, street rate and the gap.', () => [
@@ -92,7 +93,14 @@ const ReportBuilder = lazy(() => import('./ReportBuilder'));
 // The facility is the page's one Facility dropdown (Oct 20); no picker of its own.
 // Operations' top bar picks the view (Reports menu, Oct 21) through `section` /
 // `onSection`; without them the in-page View dropdown does.
-export default function Reports({ data, facilities, scope, range, section: sectionProp, onSection }) {
+export default function Reports({ data, facilities: every, scope: picked, range, section: sectionProp, onSection }) {
+  // Every report, export and schedule here is built from Cubby's rows, so a
+  // store another operator runs is not in the list to pick from: its id is
+  // one the server does not know (12/27/2026). Only such stores picked = the
+  // person is told, and nothing widens to every facility by itself.
+  const facilities = useMemo(() => every.filter((f) => !isThirdParty(f)), [every]);
+  const scope = useMemo(() => picked.filter((f) => !isThirdParty(f)), [picked]);
+  const offCubby = picked.length > 0 && !scope.length;
   const [ownSection, setOwnSection] = useState('reports');
   const section = sectionProp || ownSection;
   const setSection = onSection || setOwnSection;
@@ -125,7 +133,7 @@ export default function Reports({ data, facilities, scope, range, section: secti
     ...(choices ? { options: choices.options, format: choices.format, period: meta.period && choices.period?.mode !== 'manual' ? choices.period : { mode: 'previous', unit: 'week' } } : {}) });
 
   const catalogBody = (render) => {
-    if (catalog.status === 'loading') return <div className="dash-card"><SkeletonBlocks count={4} height={52} /></div>;
+    if (catalog.status === 'loading') return <div className="ops-sec"><SkeletonBlocks count={4} height={52} /></div>;
     if (catalog.status === 'error') return <ErrorBanner message="Couldn't load the report list." onRetry={loadCatalog} />;
     return render();
   };
@@ -139,7 +147,10 @@ export default function Reports({ data, facilities, scope, range, section: secti
         </div>
       )}
       {flash && <div className="ops-rep-flash" role="status">{flash}</div>}
-      {section === 'reports' && catalogBody(() => (
+      {offCubby && (section === 'reports' || section === 'builder') && (
+        <div className="ops-sec"><div className="ops-empty" role="status">Reports are built from Cubby, and {picked.map((f) => f.shortName).join(', ')} {picked.length === 1 ? 'is' : 'are'} not on it. Pick another property above.</div></div>
+      )}
+      {section === 'reports' && !offCubby && catalogBody(() => (
         <CubbyReports catalog={catalog.data} scope={scope} facilities={facilities} range={range} today={today}
           canSchedule={canSchedule} onSchedule={scheduleFrom} />
       ))}
@@ -147,12 +158,12 @@ export default function Reports({ data, facilities, scope, range, section: secti
         <ReportSchedules schedules={schedules} reports={reports} facilities={facilities}
           onNew={() => setEditing(blankSchedule(null, scope.map((f) => f.id)))} onEdit={(s) => setEditing(s)} />
       ))}
-      {section === 'builder' && (
-        <Suspense fallback={<div className="dash-card"><SkeletonBlocks count={3} height={70} /></div>}>
+      {section === 'builder' && !offCubby && (
+        <Suspense fallback={<div className="ops-sec"><SkeletonBlocks count={3} height={70} /></div>}>
           <ReportBuilder scope={scope} facilities={facilities} />
         </Suspense>
       )}
-      {section === 'exports' && <QuickExports data={data} facilities={facilities} scope={scope} range={range} />}
+      {section === 'exports' && <QuickExports data={data} facilities={facilities} scope={picked} range={range} />}
       {editing && (
         <ScheduleDialog initial={editing} reports={reports} facilities={facilities} today={today} onClose={() => setEditing(null)}
           onSaved={(s) => { setEditing(null); setFlash(`${s?.name || 'The schedule'} was saved.`); schedules.reload(); }} />
@@ -164,22 +175,28 @@ export default function Reports({ data, facilities, scope, range, section: secti
 function QuickExports({ data, facilities, scope, range }) {
   const [busy, setBusy] = useState('');
   const [failed, setFailed] = useState('');
-  const one = scope.length === 1 ? scope[0] : null;
-  const where = one ? one.shortName : 'All Facilities';
+  const cubby = scope.filter((f) => !isThirdParty(f));
+  const one = cubby.length === 1 ? cubby[0] : null;
+  const wordsFor = (list) => (list.length === 1 ? list[0].shortName : cubby.length >= facilities.length ? 'All Facilities' : `${list.length} Facilities`);
+  const where = wordsFor(scope);
+  const cubbyWhere = wordsFor(cubby);
   const asOf = facilities[0]?.asOf;
 
   // A list of labels and a list of value rows, as Excel, CSV or PDF (Oct 28 2026, B8).
-  const save = (format, title, labels, rows, day) => {
+  const save = (format, title, labels, rows, day, place = where) => {
     const columns = labels.map((label, i) => ({ key: `c${i}`, label, type: 'text' }));
     const objects = rows.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, v])));
-    return exportTable(format, { title, where, asOf: day, columns, rows: objects });
+    return exportTable(format, { title, where: place, asOf: day, columns, rows: objects });
   };
   const fromCubby = async (kind, title, format) => {
     setBusy(kind);
     setFailed('');
     try {
       const out = await api.facilityOpsReport(kind, one?.id || '');
-      await save(format, out.title || title, out.columns, out.rows, out.asOf || asOf);
+      // The server takes one facility or all of them; for some, keep their lines (the first column names the facility).
+      const some = !one && cubby.length < facilities.length;
+      const rows = some ? out.rows.filter((r) => cubby.some((f) => f.shortName === r[0])) : out.rows;
+      await save(format, out.title || title, out.columns, rows, out.asOf || asOf, cubbyWhere);
     } catch (err) {
       console.error('Operations report export failed', err);
       setFailed(title);
@@ -200,22 +217,22 @@ function QuickExports({ data, facilities, scope, range }) {
 
   return (
     <>
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">From Cubby</div>
-            <div className="dash-card-sub">Cubby&apos;s own reports for {where}, as of now. Tenant name, unit and money only: no phone, email or address.</div>
+            <div className="dash-card-sub">Cubby&apos;s own reports for {cubby.length ? cubbyWhere : 'the facilities on it (none is picked)'}, as of now. Tenant name, unit and money only: no phone, email or address.</div>
           </div>
         </div>
         {failed && <div className="ops-empty" role="alert">{failed} could not be prepared. Try again.</div>}
         <ul className="ops-reports">
           {CUBBY_REPORTS.map(([kind, title, about]) => (
-            <Row key={kind} title={title} about={about} tag="Cubby" onPick={(format) => fromCubby(kind, title, format)} working={busy === kind} />
+            <Row key={kind} title={title} about={about} tag="Cubby" disabled={!cubby.length} onPick={(format) => fromCubby(kind, title, format)} working={busy === kind} />
           ))}
         </ul>
       </div>
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">From This Screen</div>

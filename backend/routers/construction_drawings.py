@@ -32,7 +32,8 @@ import construction_notify
 import models
 from auth import get_current_user
 from database import get_db
-from routers.construction import _DAY, _emit, _log_activity, _may_read, _may_review, _me, _project, now_iso
+from construction_field import is_day
+from routers.construction import _emit, _log_activity, _may_read, _may_review, _me, _project, now_iso
 from routers.construction_field import JobMediaBody, make_media
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
@@ -95,7 +96,7 @@ def add_drawing(job_id: str, body: DrawingIn, user: dict = Depends(get_current_u
         raise HTTPException(422, "Give the sheet number.")
     if not rev:
         raise HTTPException(422, "Give the revision.")
-    if body.revision_on and not _DAY.match(body.revision_on):
+    if body.revision_on and not is_day(body.revision_on):
         raise HTTPException(422, "The revision date must be a full date.")
     if not (body.file.url or "").strip():
         raise HTTPException(422, "Attach the sheet's file.")
