@@ -23,19 +23,19 @@ export const asProperties = (facilities) => facilities.map((f) => ({
 }));
 
 /** The period: a preset key, or a custom range from / to (YYYY-MM-DD). */
-export function DashFilterBar({ facilities, ids, onIds, period, onPeriod, from, to, onRange }) {
+export function DashFilterBar({ facilities, ids, onIds, period, onPeriod, from, to, onRange, showPeriod = true }) {
   const properties = asProperties(facilities);
   return (
     <div className="ops-dash-filters" role="group" aria-label="Dashboard Filters">
       <PropertyPicker properties={properties} ids={ids} onChange={onIds} note="Your Dashboard keeps this choice." />
-      <label className="ops-period">
-        <span>Period</span>
+      {showPeriod && <label className="ops-period">
+        <span className="sr-only">Period</span>
         <select value={period} onChange={(e) => onPeriod(e.target.value)} aria-label="Period">
           {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           <option value={CUSTOM}>Custom Range</option>
         </select>
-      </label>
-      {period === CUSTOM && (
+      </label>}
+      {showPeriod && period === CUSTOM && (
         <span className="ops-dash-range">
           <span className="ops-dash-range-l">From</span>
           <DateField value={from || ''} max={to || ''} onChange={(v) => onRange(v || '', to)} placeholder="Start" />
@@ -64,8 +64,8 @@ export function CustomizeDashboard({ cards, onCards }) {
   };
   return (
     <div className="ops-menu" ref={box}>
-      <button type="button" className="secondary-btn ops-btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <LayoutGrid size={14} aria-hidden="true" /> Customize
+      <button type="button" className="ops-icon-btn" aria-haspopup="dialog" aria-expanded={open} aria-label="Customize" title="Customize" onClick={() => setOpen((o) => !o)}>
+        <LayoutGrid size={15} aria-hidden="true" />
       </button>
       {open && (
         <div className="ops-menu-pop ops-cols-pop dash-card" role="dialog" aria-label="Customize the Dashboard">

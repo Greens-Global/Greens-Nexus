@@ -127,6 +127,16 @@ export default function ThirdPartyPanel({ facilities = [], canUpload = false, on
       <Upload size={14} aria-hidden="true" /> Upload Report
     </button>
   );
+  // Nothing uploaded for any of them: one quiet line, not a section of blanks.
+  if (!one && facilities.every((f) => !f.thirdParty.dataAsOf)) {
+    return (
+      <p className="ops-sec-none" data-testid="tp-panel">
+        {facilities.map((f) => f.shortName).join(', ')} are run by {facilities[0].thirdParty.sourceLabel || 'another operator'} and no report has been uploaded yet, so they are not in these figures.
+        {canUpload && <> <button type="button" className="ops-linkbtn" onClick={() => setOpen(true)}>Upload Report</button></>}
+        {open && <ThirdPartyUpload properties={props} defaultPropertyId="" onClose={() => setOpen(false)} onSaved={onSaved} />}
+      </p>
+    );
+  }
   return (
     <div className="dash-card" data-testid="tp-panel">
       <div className="dash-card-head">

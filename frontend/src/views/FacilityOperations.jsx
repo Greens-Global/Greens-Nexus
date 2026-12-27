@@ -15,7 +15,6 @@ import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { combine, PERIODS, periodRange } from '../operations/model';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
-import { useRefreshState } from '../lib/refreshState';
 import { Overview, Collections, Units, Worklist } from '../operations/OpsTabs';
 import RateManagement from '../operations/RateManagement';
 import Reports from '../operations/Reports';
@@ -26,7 +25,7 @@ import Portfolio from '../operations/Portfolio';
 import Tenants from '../operations/Tenants';
 import ThirdPartyPanel from '../operations/ThirdPartyPanel';
 import { isThirdParty } from '../operations/thirdParty';
-import FacilityPicker, { StatePicker } from '../operations/FacilityPicker';
+import FacilityPicker from '../operations/FacilityPicker';
 import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFilterBar';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
@@ -185,8 +184,6 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const setPicked = useCallback((id) => { setPickedState(id); saveFacility(id); }, []);
   const [usState, setUsStateRaw] = useState(readState);
   const setUsState = useCallback((v) => { setUsStateRaw(v); saveState(v); }, []);
-  // A reload keeps the period picked (Charmi, 10/22, item 17 - lib/refreshState).
-  const [period, setPeriod] = useRefreshState('ops.period', 'this-month', (p) => PERIODS.some((x) => x.key === p));
   // Where the last KPI / chart bar pointed: the card to scroll to and, for the
   // past-due table, what to narrow it to. `n` changes on every click so the
   // same target can be asked for twice.
@@ -370,7 +367,8 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const dashScope = useMemo(() => (dashIds.length ? everyFacility.filter((f) => dashIds.includes(f.id)) : everyFacility),
     [dashIds, everyFacility]);
   const dashCards = Array.isArray(dash.cards) ? dash.cards : DEFAULT_CARDS;
-  const shownScope = isDash ? dashScope : scope;
+  // One choice for every tab (12/27/2026): the figure clicked and the list it opens cover the same properties and period.
+  const shownScope = oneTab ? scope : dashScope;
   const single = shownScope.length === 1 ? shownScope[0] : null;
   const data = useMemo(() => combine(shownScope), [shownScope]);
   const many = shownScope.length > 1;
@@ -380,19 +378,18 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const places = useFacilityPlaces(placeIds);
   const placeRows = useMemo(() => placeAttention(shownScope, places), [shownScope, places]);
   const range = useMemo(() => {
-    const asOf = facilities[0]?.asOf;
-    if (!isDash) return periodRange(period, asOf);
+    const asOf = (everyFacility.find((f) => !isThirdParty(f)) || everyFacility[0])?.asOf;
     if (customOk) return { key: CUSTOM, label: 'Custom Range', from: dash.from, to: dash.to };
     return periodRange(dashPeriod === CUSTOM ? 'this-month' : dashPeriod, asOf);
-  }, [isDash, period, facilities, customOk, dash.from, dash.to, dashPeriod]);
+  }, [everyFacility, customOk, dash.from, dash.to, dashPeriod]);
 
   const go = (tab, section, filter = null) => {
     setFocus({ section, filter, n: Date.now() });
     if (tab !== sub) onSubChange?.(tab);
   };
   const jump = (tab, shortName, section) => {
-    const hit = facilities.find((f) => f.shortName === shortName);
-    if (hit) setPicked(hit.id);
+    const hit = everyFacility.find((f) => f.shortName === shortName);
+    if (hit) patchDash({ ids: [hit.id] });
     go(tab, section);
   };
 
@@ -400,26 +397,6 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       <ModuleTabs tabs={tabs} active={sub} onChange={onSubChange} />
 
-      {/* No page title (Neil, 11/06/2026): the module bar names the tab. Full
-          Screen and Refresh stand at the right end of the sync line (12/09/2026),
-          so Refresh sits on the line about syncing and no row is spent on them. */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', margin: '0 0 6px' }}>
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)', flex: '1 1 320px', minWidth: 0 }}>
-          {state.data
-            ? <>{`${state.data.organization || 'Storage facilities'} - ${(state.data.facilities || []).length} facilities from Cubby${thirdParty.length ? `, ${thirdParty.length} TPM ${thirdParty.length === 1 ? 'store' : 'stores'}` : ''}, updates automatically. `}<SyncStatus data={state.data} syncing={refreshing} /></>
-            : 'Storage facility figures from Cubby'}
-        </p>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginLeft: 'auto' }}>
-          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
-          <ViewSizeButtons module="operations" trail="Operations" />
-          {state.data && (
-            <button type="button" className="secondary-btn" onClick={refresh} disabled={refreshing}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <RefreshCw size={14} aria-hidden="true" /> {refreshing ? 'Syncing…' : 'Refresh'}
-            </button>
-          )}
-        </div>
-      </div>
       {notice && <p className="ops-note" role="status" style={{ margin: '0 0 12px' }}>{notice}</p>}
 
       {screen === 'budget' && (
@@ -452,57 +429,44 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
 
       {state.status === 'ready' && everyFacility.length > 0 && screen !== 'portfolio' && screen !== 'budget' && (
         <div className="ops-root">
+          {/* One line: what the page covers on the left; finding, Customize, when it was read and the view on the right. */}
           <div className="ops-bar-top">
             <div className="ops-bar-left">
-              {isDash ? (
-                <DashFilterBar facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })}
-                  period={dashPeriod} onPeriod={(p) => patchDash({ period: p })} from={dash.from} to={dash.to}
-                  onRange={(from, to) => patchDash({ from, to })} />
-              ) : (
-                <>
-                  {states.length > 1 && <StatePicker states={states} value={stateOn} onChange={setUsState} />}
-                  <FacilityPicker facilities={facilities} value={shown} onChange={setPicked} allowAll={!oneTab}
-                    allLabel={stateOn ? `All ${stateOn} Facilities` : 'All Facilities'} />
-                </>
-              )}
+              {oneTab
+                ? <FacilityPicker facilities={everyFacility} value={shown} onChange={setPicked} allowAll={false} />
+                : <DashFilterBar facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} showPeriod={!NO_PERIOD.has(screen)}
+                    period={dashPeriod} onPeriod={(p) => patchDash({ period: p })} from={dash.from} to={dash.to}
+                    onRange={(from, to) => patchDash({ from, to })} />}
+              {!NO_PERIOD.has(screen) && dashPeriod !== CUSTOM && <span className="ops-range-words">{formatDate(range.from)} - {formatDate(range.to)}</span>}
             </div>
             <div className="ops-bar-right">
-              {/* The Site Map has its own search on the map (units here, tenants anywhere) - one box, not two.
-                  Until that map is on screen (loading, failed, no site model) this Lookup stands in. */}
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
-              {isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />}
-              {!NO_PERIOD.has(screen) && !isDash && (
-                <label className="ops-period">
-                  <span>Period</span>
-                  <select value={period} onChange={(e) => setPeriod(e.target.value)}>
-                    {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-                  </select>
-                </label>
-              )}
+              <span className="ops-synced"><SyncStatus data={state.data} syncing={refreshing} /></span>
+              <span className="ops-bar-icons">
+                <button type="button" className="ops-icon-btn" onClick={refresh} disabled={refreshing} aria-label="Refresh From Cubby" title="Refresh From Cubby">
+                  <RefreshCw size={15} aria-hidden="true" />
+                </button>
+                {isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />}
+                <ViewSizeButtons module="operations" trail="Operations" />
+              </span>
             </div>
           </div>
-          {isDash && dashPeriod === CUSTOM && !customOk && (
+          {!NO_PERIOD.has(screen) && dashPeriod === CUSTOM && !customOk && (
             <p className="ops-note" role="status">Pick both days of the custom range; until then the figures cover this month.</p>
           )}
           {single && !isThirdParty(single) && <FacilityPlaceLine place={places[single.id]} />}
-          {!NO_PERIOD.has(screen) && (
-            <p className="ops-note">
-              Occupancy, rent and balances are as of today. Move-ins, collections and failed payments cover {range.label.toLowerCase()} ({formatDate(range.from)} - {formatDate(range.to)}).
-            </p>
-          )}
-
           {screen === 'overview' && (
             <Overview data={data} scope={dashScope} many={many} range={range} focus={focus} go={go} onJump={jump} hours={storeHours}
               trend={state.data.trend} cards={dashCards} attentionExtra={placeRows}
               onPick={(id) => patchDash({ ids: [id] })}
               tpm={dashScope.some(isThirdParty) ? <ThirdPartyPanel facilities={dashScope.filter(isThirdParty)} canUpload={canSeeKeyHint} onSaved={loadThirdParty} /> : null} />
           )}
-          {screen === 'collections' && <Collections data={data} scope={scope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
+          {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
           {screen === 'units' && <Units data={data} many={many} focus={focus} go={go}
             />}
           {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} />}
-          {screen === 'tenants' && seesTenants && <Tenants facility={current === 'all' ? null : single} many={many}
-            within={stateOn ? facilities.filter((f) => !isThirdParty(f)).map((f) => f.id) : null} />}
+          {screen === 'tenants' && seesTenants && <Tenants facility={single} many={many}
+            within={dashIds.length > 1 ? dashScope.filter((f) => !isThirdParty(f)).map((f) => f.id) : null} />}
           {screen === 'tenants' && tenantAccess === 'no' && <p className="ops-note" style={{ margin: 0 }}>You do not have access to tenant details.</p>}
           {screen === 'tenants' && tenantAccess === 'loading' && <LoadingState size="section" label="Checking your access" minHeight={160} />}
           {screen === 'tenants' && tenantAccess === 'error' && (
@@ -512,7 +476,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
             </p>
           )}
           {screen === 'market' && <RateManagement facility={single && !isThirdParty(single) ? single : null} section={view} onSection={onView('market')} />}
-          {screen === 'reports' && <Reports data={data} facilities={facilities} scope={scope} range={range} section={view} onSection={onView('reports')} />}
+          {screen === 'reports' && <Reports data={data} facilities={everyFacility} scope={dashScope} range={range} section={view} onSection={onView('reports')} />}
           {screen === 'revenue' && (canRevenue
             ? <Revenue facility={single} section={view} onSection={onView('revenue')} />
             : <div className="dash-card"><div className="ops-empty">ECRI Management is for managers and administrators.</div></div>)}
@@ -521,7 +485,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
             : <Suspense fallback={<LoadingState size="section" label="Loading the site map" minHeight={420} />}><SiteMap facility={single} facilities={facilities} onPick={setPicked} modelIds={modelIds} onMapSearch={setMapSearch} /></Suspense>)}
           {screen === 'customer-map' && (
             <Suspense fallback={<LoadingState size="section" label="Loading the customer map" minHeight={420} />}>
-              <CustomerMap facility={current === 'all' ? null : single} state={stateOn} />
+              <CustomerMap facility={single} state="" />
             </Suspense>
           )}
           {screen === 'rate-review' && (
@@ -531,7 +495,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           )}
           {screen === 'pricing' && (
             <Suspense fallback={<LoadingState size="section" label="Loading pricing insights" minHeight={320} />}>
-              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={setPicked} onGo={onSubChange} section={view} onSection={onView('pricing')} />
+              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={(id) => patchDash({ ids: id === 'all' ? [] : [id] })} onGo={onSubChange} section={view} onSection={onView('pricing')} />
             </Suspense>
           )}
         </div>
