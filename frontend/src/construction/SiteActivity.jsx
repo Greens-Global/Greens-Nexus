@@ -26,9 +26,8 @@ import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { StatusLabel } from '../components/StatusLabel';
 import { dialog } from '../ui/dialog';
-import { CARD, ROW, LOG_STATUS, TAG_COLOR, editable, personName, tagLabel } from './ui';
+import { CARD, LOG_STATUS, TAG_COLOR, editable, personName, tagLabel } from './ui';
 import Empty from './Empty';
-import ConstructionInbox from './ConstructionInbox';
 import ReviewQueue from './ReviewQueue';
 import DailyLogCapture from './DailyLogCapture';
 import WeeklyReports from './WeeklyReports';
@@ -37,7 +36,7 @@ import { useConstructionMeta } from './lib/meta';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { loadLogs as loadLogsThroughPhone, prefetchJob, startLog, loadPrefill } from './constructionOffline';
 import { readThrough } from '../lib/offline/store';
-import { ModuleActions } from '../components/ModuleTabs';
+import './construction.css';
 import { formatHoursWords } from '../lib/hoursText';
 
 // The browser's own date - only when the server has not said the jobsite's.
@@ -142,16 +141,7 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       {/* No page title (Neil, 11/06/2026): the module bar names the tab; Start
           Today's Log rides its right end. */}
-      {project && (
-        <ModuleActions>
-          <button className="primary-btn" onClick={startToday} disabled={busy}>
-            <Plus size={16} />{busy ? 'Starting…' : "Start Today's Log"}
-          </button>
-        </ModuleActions>
-      )}
       {savedAt && <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>Opened from this phone (saved {formatDateTime(savedAt, '')}).</p>}
-
-      <ConstructionInbox />
 
       {error && <ErrorBanner message={error} onRetry={loadLogs} />}
 
@@ -167,46 +157,25 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
         </div>
       ) : (
         <>
-          {/* One site: naming it beats a select with a single option. */}
-          {projects.length > 1 ? (
-            <div style={{ ...CARD, marginBottom: 20, padding: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <label htmlFor="site-activity-project" style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                Jobsite
-              </label>
-              <SearchPicker
-                id="site-activity-project"
-                value={projectId}
-                onChange={pick}
-                placeholder="Pick a jobsite"
-                searchPlaceholder="Search jobsites…"
-                options={projects.slice()
-                  .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))
+          <div className="cj-line" data-logs-line="">
+            {projects.length > 1 ? (
+              <SearchPicker id="site-activity-project" value={projectId} onChange={pick} placeholder="Pick a jobsite" searchPlaceholder="Search jobsites…"
+                options={projects.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))
                   .map((p) => ({ id: p.id, label: p.name, hint: p.phase || '' }))} />
-              {project?.phase && (
-                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-                  {project.phase} · {Math.round(project.percentComplete || 0)}% complete
-                </span>
-              )}
-            </div>
-          ) : (
-            <div style={{ marginBottom: 20, fontSize: 15, color: 'var(--text-secondary)' }}>
-              {project?.name}
-              {project?.phase ? ` · ${project.phase}` : ''}
-            </div>
-          )}
+            ) : <b style={{ fontSize: 15 }}>{project?.name}</b>}
+            <div className="cj-say">{logs === null ? '' : `${logs.length || 'No'} daily log${logs.length === 1 ? '' : 's'}`}{logs === null ? '' : '. '}{(project?.attention || []).filter((x) => x.key === 'log').map((x) => <span key="l" className="cj-bad" style={{ fontWeight: 600 }}>{x.text}.</span>)}</div>
+            {project && <button type="button" className="primary-btn" onClick={startToday} disabled={busy}><Plus size={16} />{busy ? 'Starting…' : "Start Today's Log"}</button>}
+          </div>
 
           {/* Managers first: what is waiting on them outranks the archive -
               this jobsite's logs only (11/03/2026). */}
           {canReview && project && (
-            <ReviewQueue key={`${project.id}-${queueKey}`} projectId={project.id}
+            <ReviewQueue key={`${project.id}-${queueKey}`} projectId={project.id} quietWhenEmpty
               onDecided={loadLogs} />
           )}
 
-          <div style={CARD}>
-            <h3 style={{ fontSize: 18, marginBottom: 4 }}>Daily Logs</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 20 }}>
-              What the crew filed from site, newest first
-            </p>
+          <div className="cj-sec">
+            <h3 className="cj-h">Daily Logs</h3>
 
             {logs === null ? (
               <SkeletonBlocks count={3} height={96} borderRadius={8} />
@@ -217,12 +186,12 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
                 hint="A log is one worker, one day on this site. Start one and attach photos, video or a voice note as the day goes."
               />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
                 {logs.map((l) => {
                   const s = LOG_STATUS[l.status] || LOG_STATUS.draft;
                   const text = (aiEnabled && l.aiSummary) || l.notes;
                   return (
-                    <div key={l.id} style={ROW} role={editable(l) ? 'button' : undefined}
+                    <div key={l.id} style={{ borderTop: '1px solid var(--border-color)', padding: '12px 0', display: 'flex', flexDirection: 'column', gap: 6, cursor: editable(l) ? 'pointer' : 'default' }} role={editable(l) ? 'button' : undefined}
                       tabIndex={editable(l) ? 0 : undefined}
                       onClick={() => editable(l) && setCapturing(l)}
                       onKeyDown={(e) => { if (editable(l) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCapturing(l); } }}

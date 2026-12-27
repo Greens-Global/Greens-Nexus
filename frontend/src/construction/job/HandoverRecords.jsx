@@ -54,7 +54,7 @@ function followDefaults(r, project, taskProjectId) {
   if (r.notes) lines.push(r.notes);
   return { title, description: lines.map((l) => `<p>${esc(l)}</p>`).join(''), projectId: taskProjectId };
 }
-function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
+export function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
   const [making, setMaking] = useState(null);
   const [error, setError] = useState('');
   const t = r.followTask;
@@ -142,7 +142,7 @@ const fromRecord = (r) => Object.fromEntries(Object.entries(FIELDS).map(([k, rk]
 
 // Add a record, or Edit one (a permit extended, an inspection moved): the
 // same form, filled in; an edit sends only what changed.
-function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
+export function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
   const [kind, setKind] = useState(record?.kind || kinds[0]);
   const [f, setF] = useState(() => (record ? fromRecord(record) : {}));
   const [busy, setBusy] = useState(false);

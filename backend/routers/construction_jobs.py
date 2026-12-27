@@ -44,7 +44,7 @@ board, an import) does not ask for one.
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -874,8 +874,21 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                    + ([last.author_email] if last else []))
     for c in crew["people"]:
         c["name"] = names.get(c["email"], "")
+    import construction_attention
     import construction_safety
+    from routers.construction import health_for
+    here = construction_attention.for_jobs(db, [p], lambda j: _jobsite_today(db, j), health_for(db, [p])).get(p.id) or {}
+    on_site = here.get("onSite") or {"people": [], "last": ""}
+    hours = construction_labor.hours(db, p, date_from=(_jobsite_today(db, p) - timedelta(days=6)).isoformat())
+    if not _may_review(db, user, p):     # the crew sees their own hours only (GET /labor holds the same line)
+        hours = {**hours, "byPerson": {}, "total": 0}
+    names.update(_names(db, on_site["people"]))
+    ahead = [tasks[i] for i in view.get("lookAheadIds") or [] if i in tasks and not tasks[i].get("completed")]
     return {
+        "attention": here.get("items") or [],
+        "onSite": {"last": on_site["last"], "hours": hours["total"],
+                   "people": [{"email": e, "name": names.get(e, ""), "hours": hours["byPerson"].get(e, 0)} for e in on_site["people"]]},
+        "ahead": ahead[:12], "aheadTotal": len(ahead),
         "meetings": _meetings(db, p, me),
         "safety": construction_safety.facts(db, p, _jobsite_today(db, p)),
         "taskProjectId": (view.get("taskProject") or {}).get("id", ""),

@@ -1929,6 +1929,12 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
         db, {e for p in open_ for e in _emails(p.manager_emails) | _emails(p.worker_emails)})
     rows = [project_to_dict(p, with_cost=_may_see_cost(db, user, p), db=db, health=health.get(p.id),
                             names=names, can_edit=_may_review(db, user, p)) for p in open_]
+    # What each job needs, in words (the 12/27/2026 pass, construction_attention).
+    import construction_attention
+    needs = construction_attention.for_jobs(db, open_, lambda p: construction_company.local_today(db, p), health)
+    for r in rows:
+        r["attention"] = (needs.get(r["id"]) or {}).get("items", [])
+        r["onSite"] = (needs.get(r["id"]) or {}).get("onSite", {"people": [], "last": ""})
     rows.sort(key=construction_health.sort_key)
     ai_on = construction_ai.configured()
     return {

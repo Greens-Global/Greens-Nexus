@@ -201,7 +201,7 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
   );
 }
 
-export default function ReviewQueue({ projectId = '', onDecided }) {
+export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty = false }) {
   const [logs, setLogs] = useState(null);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -246,6 +246,7 @@ export default function ReviewQueue({ projectId = '', onDecided }) {
     }
   };
 
+  if (quietWhenEmpty && !error && !(logs || []).length) return null;
   return (
     <div style={CARD}>
       <h3 style={{ fontSize: 18, marginBottom: 4 }}>

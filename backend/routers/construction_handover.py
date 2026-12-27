@@ -627,6 +627,11 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
             can_schedule = True
         except HTTPException:
             can_schedule = False
+    # The permits this property already has that the job does not carry (12/27/2026):
+    # offered on the Permits tab, so nobody types in a permit Nexus already knows.
+    import construction_permits
+    elsewhere = (construction_permits.not_on_job((prop.payload or {}).get("permits") or [], recs)
+                 if prop is not None and property_links.viewable(prop, user) else [])
     items = {}
     ids = [r.item_id for r in recs if r.item_id]
     if ids:
@@ -650,6 +655,7 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
         "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, ""),
                      "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or ""),
                      "schedule": schedules.get((r.written or {}).get("schedule", {}).get("id") or "")} for r in recs],
+        "propertyPermits": elsewhere,
         "canSchedule": can_schedule,
         "taskProjectId": getattr(p, "task_project_id", "") or "",
         "closeout": dict(p.closeout or {}),

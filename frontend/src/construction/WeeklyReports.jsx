@@ -21,9 +21,10 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
-import { StatusLabel } from '../components/StatusLabel';
+import { dialog } from '../ui/dialog';
+import './construction.css';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
-import { CARD, REPORT_STATUS as STATUS, personName } from './ui';
+import { REPORT_STATUS as STATUS, personName } from './ui';
 import { useConstructionMeta } from './lib/meta';
 import { weekChoices } from './lib/weeks';
 import { formatHoursWords } from '../lib/hoursText';
@@ -187,13 +188,19 @@ export default function WeeklyReports({ project, canReview }) {
   const { aiEnabled } = useConstructionMeta();
   const weeks = weekChoices(project);
   const [week, setWeek] = useState(weeks[0]);
+  const [allWeeks, setAllWeeks] = useState(false);
+  // Another week never throws away typed words without asking (12/27/2026: it did).
+  const pick = async (id) => {
+    if (Object.keys(edits).length && !(await dialog.confirm('Your edits to this week are not saved.', { title: 'Discard Unsaved Changes?', confirmText: 'Discard' }))) return;
+    setEdits({}); setOpenId(id);
+  };
 
   // openId is set functionally rather than read here: as a dependency it would
   // make every tab click re-run the effect and refetch the whole list.
   const load = useCallback(() => {
     setError('');
     api.getConstructionReports(project.id)
-      .then((r) => { setReports(r); if (r.length) setOpenId((cur) => cur || r[0].id); })
+      .then((r) => { setReports(r); })
       .catch((e) => { setReports([]); setError(e.message || 'Could not load reports.'); });
   }, [project.id]);
 
@@ -273,10 +280,10 @@ export default function WeeklyReports({ project, canReview }) {
     : sections[key]);
 
   return (
-    <div style={CARD}>
+    <div className="cj-sec">
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 16 }}>
         <div>
-          <h3 style={{ fontSize: 18, marginBottom: 4 }}>
+          <h3 className="cj-h">
             Weekly Reports
           </h3>
           <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>
@@ -287,7 +294,7 @@ export default function WeeklyReports({ project, canReview }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <label htmlFor="report-week" style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>Week</label>
             <select id="report-week" className="form-input" value={week} onChange={(e) => setWeek(e.target.value)}
-              style={{ width: 'auto', padding: '6px 10px', fontSize: 13 }}>
+              style={{ width: 'auto', padding: '6px 32px 6px 10px', fontSize: 13 }}>
               {weeks.map((w, i) => (
                 <option key={w} value={w}>{i === 0 ? `This Week (${formatDate(w, w)})` : `Week of ${formatDate(w, w)}`}</option>
               ))}
@@ -325,23 +332,18 @@ export default function WeeklyReports({ project, canReview }) {
         </div>
       ) : (
         <>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 18 }}>
-            {reports.map((r) => {
-              const s = STATUS[r.status] || STATUS.draft;
-              const on = r.id === openId;
+          <div style={{ marginBottom: open ? 28 : 0 }} data-report-weeks="">
+            {reports.slice(0, allWeeks ? undefined : 5).map((r) => {
+              const st = r.stats || {};
+              const had = [st.crewDaysPunched ? `${st.crewDaysPunched} crew-day${st.crewDaysPunched === 1 ? '' : 's'}` : '', st.logs ? `${st.logs} log${st.logs === 1 ? '' : 's'}` : '', st.photos ? `${st.photos} photo${st.photos === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
               return (
-                <button key={r.id} type="button" onClick={() => { setOpenId(r.id); setEdits({}); }}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px',
-                           borderRadius: 999, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
-                           border: `1px solid ${on ? 'var(--pine)' : 'var(--border-color)'}`,
-                           backgroundColor: on ? 'var(--bg-primary)' : 'transparent',
-                           fontWeight: on ? 600 : 400 }}>
-                  {formatDate(r.weekStart, r.weekStart)}
-                  {r.version > 1 && <span style={{ color: 'var(--text-secondary)' }}>v{r.version}</span>}
-                  <StatusLabel size="sm" label={s.label} color={s.color} />
+                <button key={r.id} type="button" className="cj-row" aria-expanded={r.id === openId} onClick={() => pick(r.id === openId ? '' : r.id)}>
+                  <span className="cj-row-main"><b style={{ fontWeight: 600 }}>Week of {formatDate(r.weekStart, r.weekStart)}</b>{r.version > 1 ? ` v${r.version}` : ''}<span className="cj-quiet"> · {had || 'nothing recorded that week'}</span></span>
+                  <span className="cj-row-end">{(STATUS[r.status] || STATUS.draft).label}</span>
                 </button>
               );
             })}
+            {!allWeeks && reports.length > 5 && <div className="cj-row"><button type="button" className="cj-link" onClick={() => setAllWeeks(true)}>Show {reports.length - 5} More Weeks</button></div>}
           </div>
 
           {open && (

@@ -106,7 +106,7 @@ export function SiteWeatherStrip({ onOpen }) {
 }
 
 // ── The card on one project ─────────────────────────────────────────────────
-export function SiteWeatherCard({ project }) {
+export function SiteWeatherCard({ project, plain = false }) {
   const has = !!(project.latitude && project.longitude);
   const [data, setData] = useState(null);
   const [site, setSite] = useState(null);
@@ -125,6 +125,7 @@ export function SiteWeatherCard({ project }) {
   useEffect(() => { load(); }, [load]);
   useEffect(() => pollWhileVisible(load, REFRESH_MS), [load]);
 
+  if (!has && plain) return null;
   if (!has) {
     return (
       <div style={{ ...CARD, display: 'flex', alignItems: 'center', gap: 14 }} aria-label="Site weather">
@@ -156,6 +157,19 @@ export function SiteWeatherCard({ project }) {
     ? 'minmax(0, 1.4fr) 20px 44px 30px 30px'
     : 'minmax(80px, 1fr) 22px minmax(70px, 1.2fr) 64px 36px minmax(60px, 2fr) 36px';
   const lo = Math.min(...days.map((d) => d.low)), hi = Math.max(...days.map((d) => d.high)), span = Math.max(1, hi - lo);
+  if (plain) {
+    // One quiet row on the job's Overview (12/27/2026); the week is one click away.
+    if (!data) return null;
+    return (
+      <>
+        <button type="button" className="cj-row" onClick={() => setOpen(true)} data-site-weather="">
+          <span className="cj-row-main">{deg(c.temp)} {sk.text}, high {deg(t.high)}. {todayWords}{site?.flag ? <span className="cj-bad"> - {site.flagDetail || 'work at risk'}</span> : null}</span>
+          <span className="cj-row-end">See the Week</span>
+        </button>
+        {open && <ForecastPopup title={project.name} data={data} onClose={() => setOpen(false)} />}
+      </>
+    );
+  }
   return (
     <div style={{ ...CARD, backgroundImage: data ? `linear-gradient(160deg, rgba(${rgb},0.12), transparent 60%)` : undefined }} aria-label="Site weather">
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>

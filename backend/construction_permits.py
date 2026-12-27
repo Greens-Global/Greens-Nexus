@@ -43,7 +43,9 @@ import models
 PATTERNS = {
     "type": re.compile(r"^(permit\s*/\s*approval(\s*type)?|permit type|type)$", re.I),
     "number": re.compile(r"^permit\s*(no|number|#)\.?$", re.I),
-    "agency": re.compile(r"jurisdiction|agency", re.I),
+    # Never "Agency Contact": production kept a phone number there and the
+    # county was written over it (12/27/2026).
+    "agency": re.compile(r"^(?!.*contact).*(jurisdiction|agency)", re.I),
     "status": re.compile(r"^(permit\s*)?status$", re.I),
     "expiration": re.compile(r"expir", re.I),
 }
@@ -78,6 +80,43 @@ def columns(rows: list) -> dict:
     out = {}
     for part, rx in PATTERNS.items():
         out[part] = next((k for k in keys if rx.search(k) and k not in out.values()), DEFAULTS[part])
+    return out
+
+
+def number_key(v) -> str:
+    """A permit number as it is compared: letters and digits only."""
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+def _iso(v) -> str:
+    text = str(v or "").strip()
+    for fmt, cut in (("%Y-%m-%d", 10), ("%m/%d/%Y", 10)):
+        try:
+            return datetime.strptime(text[:cut], fmt).date().isoformat()
+        except ValueError:
+            continue
+    return ""
+
+
+def not_on_job(rows: list, recs: list) -> list:
+    """The property's permits the job does not carry, by permit number:
+    [{number, title, ahj, dateOn, endOn, status, notes}], for Add to This Job."""
+    have = {number_key(r.number) for r in recs if r.kind == "permit" and number_key(r.number)}
+    out, seen = [], set()
+    for x in rows or []:
+        if not isinstance(x, dict) or str(x.get("id") or "").startswith("cx-"):
+            continue
+        cols = columns([x])
+        n = number_key(x.get(cols["number"]))
+        if not n or n in have or n in seen:
+            continue
+        seen.add(n)
+        issued = next((v for k, v in x.items() if re.search(r"issu", k, re.I)), "")
+        note = next((v for k, v in x.items() if re.search(r"^notes?$", k, re.I)), "")
+        out.append({"number": str(x.get(cols["number"]) or "").strip(), "title": str(x.get(cols["type"]) or "").strip(),
+                    "ahj": str(x.get(cols["agency"]) or "").strip(), "dateOn": _iso(issued),
+                    "endOn": _iso(x.get(cols["expiration"])), "status": str(x.get(cols["status"]) or "").strip(),
+                    "notes": str(note or "").strip()})
     return out
 
 
