@@ -160,7 +160,15 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "ticket_options", "assistant_usage", "task_files", "read_task_file", "ticket_files", "read_ticket_file",
         "my_day", "who_is_in", "nexus_status", "find_notes", "get_note", "my_time_off",
         "construction_jobs", "construction_job", "construction_punch", "construction_inspections", "construction_daily_logs",
-        "find_properties", "get_property", "property_records", "property_dates"}
+        "find_properties", "get_property", "property_records", "property_dates",
+        # Round four (Neil, 12/26/2026: "start asking the data"): Accounting reports, Operations reports, one
+        # search and vendors, Nexus Sign status, What's New, announcements, items and the caller's own requests.
+        "accounting_entities", "accounting_income_statement", "accounting_balance_sheet", "accounting_trial_balance",
+        "accounting_cash_position", "accounting_account_lines", "accounting_spend_by_vendor", "accounting_entry",
+        "ops_rent_roll", "ops_revenue", "ops_delinquency", "ops_rates", "ops_rent_increases", "ops_activity",
+        "search_nexus", "resolve_refs", "find_vendors", "get_vendor",
+        "sign_requests", "sign_request", "whats_new", "announcements",
+        "my_items", "find_items", "my_purchase_requests", "my_reimbursements"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)
@@ -625,7 +633,10 @@ def test_tickets_say_whose_move_it_is_and_list_by_queue():
     assert {t["id"] for t in waiting["tickets"]} == {"k1", "k2"} and waiting["youMayAssign"] is True
     row = next(t for t in waiting["tickets"] if t["id"] == "k1")
     assert row == {"id": "k1", "code": "000041", "subject": "Printer jam", "status": "open", "priority": "high",
-                   "requester": BO, "assignee": ANA, "dueOn": row["dueOn"], "createdOn": "2026-01-02", "needsReply": True}
+                   "requester": BO, "assignee": ANA, "dueOn": row["dueOn"], "createdOn": "2026-01-02", "needsReply": True,
+                   "open": row["open"]}
+    assert row["open"].endswith("/tickets?ticket=k1")                 # the desk's address for the desk
+    assert waiting["source"]["nexus"] == "Tickets" and waiting["source"]["readAt"]   # every answer says where it came from
     assert [t["id"] for t in _tool(ana, "search_tickets", status="closed")[1]["tickets"]] == ["k3"]
     assert [t["id"] for t in _tool(ana, "search_tickets", status="all", query="printer")[1]["tickets"]] == ["k3", "k1"]
     assert [t["id"] for t in _tool(ana, "search_tickets", queue="raised_by_me", status="all")[1]["tickets"]] == ["k3"]
@@ -701,3 +712,52 @@ def test_the_round_three_tools_are_reached_through_the_endpoint_and_hidden_by_th
     with database.SessionLocal() as db:
         assert db.query(m.TimeOffRequest).count() == 0
     assert "request_time_off" not in {t["name"] for t in _rpc(_hdr(), "tools/list").json()["result"]["tools"]}   # a read-only connection
+
+
+# -- 12/26/2026, round four: asking the data, each answer with its source --
+
+def test_the_round_four_tools_are_hidden_by_their_own_doors_and_every_answer_names_its_source(monkeypatch):
+    hdr = _whdr(monkeypatch)
+    names = {t["name"] for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+    # Ana has Tasks and nothing else: no Accounting, no Operations, and she may not pick vendors.
+    gone = {"accounting_entities", "accounting_income_statement", "accounting_account_lines", "accounting_entry",
+            "ops_rent_roll", "ops_revenue", "ops_delinquency", "ops_rates", "ops_rent_increases", "ops_activity"}
+    assert not names & gone, names & gone
+    assert {"search_nexus", "resolve_refs", "sign_requests", "sign_request", "whats_new", "announcements", "my_items",
+            "find_items", "my_purchase_requests", "my_reimbursements", "add_checklist_items", "tick_checklist_item"} <= names
+    for name in ("accounting_income_statement", "ops_rent_roll"):                      # refused by name too
+        assert _tool(hdr, name)[0] is True
+    for name, args in (("sign_requests", {}), ("whats_new", {}), ("announcements", {}), ("my_items", {}),
+                       ("my_purchase_requests", {}), ("my_reimbursements", {}), ("search_nexus", {"query": "gate"}),
+                       ("my_day", {}), ("nexus_status", {}), ("find_people", {"query": "ana"})):
+        err, out = _tool(hdr, name, **args)
+        assert not err and out["source"]["nexus"] and out["source"]["readAt"], (name, out)
+
+
+def test_accounting_has_its_own_off_switch(monkeypatch):
+    GRANTS[ANA] = {"tasks": 2, "accounting": 1}
+    auth.invalidate_role_cache()
+    hdr = _hdr()
+    assert "accounting_income_statement" in {t["name"] for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+    # Through the endpoint itself, the accounting app faked: the figure, its account number and where to check it.
+    from routers import accounting as ACCT
+
+    def app(path, params):
+        if path.endswith("/reports/locations"):
+            return {"ok": True, "entities": [{"code": "15000", "name": "Greens Escondido, LLC.", "parent_code": None}]}
+        assert path.endswith("/reports/pnl"), path
+        return {"ok": True, "sections": [{"key": "revenue", "accounts": [{"account_no": "41000", "title": "Rental Income", "amount": 1000.25}]}]}
+    ACCT._ACCT_CACHE.clear()
+    monkeypatch.setattr(ACCT, "_ACCT_BASE", "http://accounting.invalid")
+    monkeypatch.setattr(ACCT, "_ACCT_KEY", "test-key")
+    monkeypatch.setattr(ACCT, "_acct_get_sync", app)
+    err, out = _tool(hdr, "accounting_income_statement", **{"from": "2026-11-01", "to": "2026-11-30"})
+    assert not err, out
+    assert out["sections"][0]["accounts"][0] == {"number": "41000", "name": "Rental Income", "amount": 1000.25}
+    src = out["source"]
+    assert src["nexus"] == "Accounting > Reports > Income Statement" and src["period"] == {"from": "2026-11-01", "to": "2026-11-30"}
+    assert "Intacct" in src["ledger"] and src["readAt"]
+    monkeypatch.setenv("NEXUS_MCP_AREAS_OFF", "accounting")
+    assert not any(t["name"].startswith("accounting_") for t in _rpc(hdr, "tools/list").json()["result"]["tools"])
+    err, text = _tool(hdr, "accounting_income_statement")
+    assert err and "not reachable from an AI assistant" in text

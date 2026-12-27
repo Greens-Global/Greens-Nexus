@@ -29,13 +29,19 @@ import auth
 import kb_access
 import kb_blocks
 import models
+import nexus_mcp_accounting as AC
 import nexus_mcp_approvals as A
+import nexus_mcp_areas as H
 import nexus_mcp_assets as PA
+import nexus_mcp_company as C
 import nexus_mcp_construction as CX
 import nexus_mcp_everyday as E
 import nexus_mcp_files as F
 import nexus_mcp_marketing as M
 import nexus_mcp_operations as O
+import nexus_mcp_ops_reports as R
+import nexus_mcp_records as RC
+import nexus_mcp_requests as RQ
 import nexus_mcp_schedule as S
 import nexus_mcp_timeoff as TO
 import ticket_confidential
@@ -211,6 +217,13 @@ TOOLS = [
     *F.READ_TOOLS, *E.READ_TOOLS, *CX.READ_TOOLS,
     # Properties (Asset Management): the assets the caller may see there, their records and their dates.
     *PA.READ_TOOLS,
+    # Round four (Neil, 12/26/2026: "start asking the data"), every answer with its source. Accounting REPORTS
+    # for people with Accounting access, by its own entity rule, behind its own off switch; Nexus Sign status,
+    # What's New and announcements; a person's own items, purchase requests and reimbursements.
+    *AC.READ_TOOLS, *C.READ_TOOLS, *RQ.READ_TOOLS,
+    # Operations reports (dollars by facility and unit type, never a tenant), and one search over the record
+    # kinds with vendor lookup.
+    *R.READ_TOOLS, *RC.READ_TOOLS,
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 
@@ -497,6 +510,7 @@ def _task_rows(db: Session, u: dict, rows: list, mine: list) -> list:
     seen = {p.id for p in tasks._openable_tasks(db, u, [above[t.parent_task_id] for t in rows
                                                         if t.parent_task_id in above])}
     names = {p.id: p.name or "" for p in mine}
+    import nexus_mcp_source as SRC
 
     def project_of(t) -> str:
         cur, steps = t, 0
@@ -512,7 +526,8 @@ def _task_rows(db: Session, u: dict, rows: list, mine: list) -> list:
                     "assignees": sorted(task_assignees(t)), "projectId": pid if pid in names else "",
                     "projectName": names.get(pid, ""), "dueOn": (t.due_on or "")[:10], "priority": t.priority or "",
                     "status": t.status or "",
-                    "parentTitle": parent.title if parent is not None and parent.id in seen else ""})
+                    "parentTitle": parent.title if parent is not None and parent.id in seen else "",
+                    "open": SRC.task_link(t.id)})
     return out
 
 
@@ -666,7 +681,8 @@ def _you_may(db: Session, u: dict, t) -> dict:
     return {"comment": edit or ok("commenter"), "edit": edit, "complete": edit or own}
 
 
-def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS_MAX, cap: int = 4000) -> list:
+def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS_MAX, cap: int = 4000,
+                  checklist: bool = False) -> list:
     """What get_task says of each of `rows` (tasks the caller may open), in a
     fixed handful of statements however many there are."""
     ids = [t.id for t in rows]
@@ -684,6 +700,10 @@ def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS
     # A project is named only to someone who sees it: a task can be seen through itself, not its project.
     names = {p.id: p.name or "" for p in _projects(u, db)} if any(t.project_id for t in rows) else {}
     people = names_of(db, [e for t in rows for e in (*task_assignees(t), *email_list(t.follower_emails))])
+    sections = ({s.id: s.name or "" for s in db.query(models.TaskSection)
+                 .filter(models.TaskSection.id.in_({t.section_id for t in rows if t.section_id})).all()}
+                if any(t.section_id for t in rows) else {})
+    import nexus_mcp_source as SRC
     out = []
     for t in rows:
         assignees, collaborators = sorted(task_assignees(t)), email_list(t.follower_emails)
@@ -693,6 +713,12 @@ def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS
             "status": t.status or "", "priority": t.priority or "", "completed": bool(t.completed),
             "completedAt": t.completed_at or "", "startOn": t.start_on or "", "dueOn": t.due_on or "",
             "project": names.get(t.project_id or "", ""), "createdBy": t.created_by or "",
+            "section": sections.get(t.section_id or "", "") if names.get(t.project_id or "") else "",
+            "checklistDone": t.checklist_done or 0, "checklistTotal": t.checklist_total or 0,
+            # The checklist's lines, where one task is read (the task's own rule for who reads them).
+            **({"checklist": [{"id": c["id"], "title": c.get("title") or "", "done": bool(c.get("done"))}
+                              for c in _checklist(db, u, t)]} if checklist else {}),
+            "open": SRC.task_link(t.id),
             "assignees": assignees, "collaborators": collaborators,
             "names": {e: people[e] for e in (*assignees, *collaborators) if e in people},
             "parent": {"id": parent.id, "code": parent.code or "", "title": parent.title} if parent is not None else None,
@@ -704,12 +730,19 @@ def _task_details(db: Session, u: dict, rows: list, comments_max: int = COMMENTS
     return out
 
 
+def _checklist(db: Session, u: dict, t) -> list:
+    try:
+        return tasks.list_checklist(t.id, u, db) if (t.checklist_total or 0) else []
+    except HTTPException:
+        return []
+
+
 def _get_task(args, user, db):
     u = _tasks_user(user, db)
     if not args.get("ids"):
         if not args.get("id"):
             raise HTTPException(422, "Give the task's id or code - or ids, for several at once.")
-        return _task_details(db, u, [tasks._wall_task(db, u, task_id(db, u, args["id"]))])[0]
+        return _task_details(db, u, [tasks._wall_task(db, u, task_id(db, u, args["id"]))], checklist=True)[0]
     # Several at once (12/25/2026: one assistant read 34 tasks in 34 calls).
     refs = list(dict.fromkeys([*([args["id"]] if args.get("id") else []), *args["ids"]]))[:TASKS_AT_ONCE]
     ids, missing = {}, []
@@ -752,6 +785,11 @@ def _search_tickets(args, user, db):
 _TICKET_DONE = ("resolved", "closed")
 
 
+def _ticket_open(user: dict, ticket_id: str, requester: str) -> str:
+    import nexus_mcp_source as SRC
+    return SRC.ticket_link(ticket_id, for_requester=(requester or "").lower() == user["email"].lower())
+
+
 def _may_assign(user: dict, db: Session) -> bool:
     """Handing out a ticket is the service desk's (ticket_roles.can_assign), as on the screen."""
     import ticket_roles
@@ -789,7 +827,8 @@ def _ticket_list(args: dict, user: dict, db: Session, limit: int) -> dict:
                          "status": r.get("status") or "", "priority": r.get("priority") or "",
                          "requester": r.get("requesterId") or "", "assignee": r.get("assigneeId") or "",
                          "dueOn": (r.get("slaDueAt") or r.get("slaDueOn") or "")[:10],
-                         "createdOn": (r.get("createdAt") or "")[:10], "needsReply": bool(r.get("needsReply"))}
+                         "createdOn": (r.get("createdAt") or "")[:10], "needsReply": bool(r.get("needsReply")),
+                         "open": _ticket_open(user, r["id"], r.get("requesterId") or "")}
                         for r in rows[:limit]],
             "total": len(rows), "youMayAssign": _may_assign(user, db)}
 
@@ -891,7 +930,19 @@ def hidden(names, user: dict, db: Session) -> set:
     """Of these tools, the ones of this file this person must not be shown."""
     mine = {"assistant_usage"} & set(names) if int(user.get("level") or 0) < 5 else set()
     return (mine | F.hidden(names, user, db) | E.hidden(names, user, db) | CX.hidden(names, user, db)
-            | PA.hidden(names, user, db))
+            | PA.hidden(names, user, db) | _accounting_hidden(names, user, db) | C.hidden(names, user, db)
+            | RQ.hidden(names, user, db) | R.hidden(names, user, db) | RC.hidden(names, user, db))
+
+
+def _accounting_hidden(names, user: dict, db: Session) -> set:
+    return (AC.READS & set(names)) if not H.is_on(H.ACCOUNTING) else AC.hidden(names, user, db)
+
+
+def _accounting(run):
+    def go(args, user, db):
+        H.require_on(H.ACCOUNTING)            # the one switch that turns Accounting off for every assistant
+        return run(args, user, db)
+    return go
 
 
 def _get_ticket(args, user, db):
@@ -913,6 +964,7 @@ def _get_ticket(args, user, db):
             "type": t.type or "", "status": t.status or "", "priority": t.priority or "",
             "requester": t.requester_email or "", "assignee": t.assignee_email or "",
             "dueOn": (t.sla_due_at or t.sla_due_on or "")[:10], "youMayAssign": _may_assign(user, db),
+            "open": _ticket_open(user, t.id, t.requester_email),
             "comments": _comments(rows), "commentCount": len(rows)}
 
 
@@ -1069,7 +1121,7 @@ _RUN = {"whoami": _whoami, "my_work": _my_work, "my_updates": _my_updates, "sear
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
         "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **TO.RUN, **O.RUN,
-        **F.RUN, **E.RUN, **CX.RUN, **PA.RUN}
+        **F.RUN, **E.RUN, **CX.RUN, **PA.RUN, **{k: _accounting(v) for k, v in AC.RUN.items()}, **C.RUN, **RQ.RUN, **R.RUN, **RC.RUN}
 
 
 def call(name: str, args: dict, user: dict, db: Session):
