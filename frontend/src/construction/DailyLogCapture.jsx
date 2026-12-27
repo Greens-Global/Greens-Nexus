@@ -45,7 +45,7 @@ import { LOG_TAGS, TAG_COLOR, TONE } from './ui';
 import { formatDateTime, formatTime } from '../lib/datetime';
 import { isOffline } from '../lib/offline/store';
 import SyncState from '../components/offline/SyncState';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { addLogPhoto, loadPrefill, saveLogPatch, submitLog } from './constructionOffline';
 import { formatHoursWords } from '../lib/hoursText';
 import LoadingButton from '../ui/LoadingButton';

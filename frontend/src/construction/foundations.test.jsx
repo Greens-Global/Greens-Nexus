@@ -42,6 +42,7 @@ vi.mock('../api', () => ({ api: {
   getJobTimeline: vi.fn(async () => ({ photos: [], pairs: [] })),
   // The Job page (phase 2): its Overview reads what the job is connected to.
   getJobConnected: vi.fn(),
+  startConstructionLog: vi.fn(),
   // The fleet on the job, for an Equipment delay's Report It.
   getJobEquipment: vi.fn(async () => ({ fleet: [] })),
 } }));
@@ -58,7 +59,6 @@ const { default: EditJobSheet } = await import('./EditJobSheet');
 const { default: ReviewQueue } = await import('./ReviewQueue');
 const { default: WeeklyReports } = await import('./WeeklyReports');
 const { default: Registers } = await import('./Registers');
-const { default: HealthRow } = await import('./HealthRow');
 const { changesFor, savedOf, invalidReason } = await import('./lib/jobForm');
 const { healthFacts } = await import('./lib/health');
 const { parseConstructionSub } = await import('./lib/navigation');
@@ -118,7 +118,7 @@ describe('Edit Job sheet', () => {
   it('opens from the project page and saves only what changed, in one Save', async () => {
     api.updateConstructionProject.mockResolvedValue({ ...project, phase: 'Finishes' });
     const onSaved = vi.fn();
-    render(<EditJobSheet project={project} onClose={() => {}} onSaved={onSaved} />);
+    render(<EditJobSheet project={{ ...project, modifiedAt: '2026-11-03T10:00:00Z' }} onClose={() => {}} onSaved={onSaved} />);
     expect(screen.getByText('Edit Job')).toBeInTheDocument();
     const save = screen.getByRole('button', { name: /^Save$/ });
     expect(save).toBeDisabled();                       // nothing changed yet
@@ -128,7 +128,7 @@ describe('Edit Job sheet', () => {
     fireEvent.change(screen.getByLabelText('Property'), { target: { value: 'prop1' } });
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(api.updateConstructionProject).toHaveBeenCalledWith('p1',
-      { phase: 'Finishes', status: 'on_hold', property_id: 'prop1' }));
+      { phase: 'Finishes', status: 'on_hold', property_id: 'prop1', expected_modified_at: '2026-11-03T10:00:00Z' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
@@ -203,8 +203,7 @@ describe('AI is off', () => {
 
   it('the dashboard counts the crew\'s tags, not AI safety flags', async () => {
     render(<ConstructionDashboard />);
-    expect(await screen.findByText('Flagged by Crew')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/1 Delay · 2 Safety \(7 days\)/)).toBeInTheDocument());
+    expect(await screen.findByText(/The crew flagged 1 Delay, 2 Safety this week\./)).toBeInTheDocument();
     expect(screen.queryByText(/raised by AI/i)).not.toBeInTheDocument();
   });
 
@@ -220,14 +219,9 @@ describe('AI is off', () => {
   });
 });
 
-describe('Health row', () => {
+describe('Health', () => {
   it('says the state and the facts a manager acts on', () => {
-    render(<HealthRow health={health} />);
-    expect(screen.getByText('Late')).toBeInTheDocument();
-    expect(screen.getByText('3 days past target')).toBeInTheDocument();
-    expect(screen.getByText(/Final Inspection in 3 days \(11\/06\/2026\)/)).toBeInTheDocument();
-    expect(screen.getByText('1 RFI overdue')).toBeInTheDocument();
-    expect(screen.getByText('No log in 3 days')).toBeInTheDocument();
+    expect(healthFacts(health).map((f) => f.text)).toEqual(['3 days past target', 'Final Inspection in 3 days (11/06/2026)', '1 RFI overdue', 'No log in 3 days']);
   });
 
   it('says how many times the target moved, with the last reason (Round Two)', () => {
@@ -247,9 +241,19 @@ describe('Health row', () => {
     expect(healthFacts(health).some((f) => f.key === 'property')).toBe(false);
   });
 
-  it('every project card carries it, and the progress track turns red past the target', async () => {
+  it('every job says its state and what it needs in words, and the progress track turns red past the target', async () => {
+    const needs = ['3 days past the target finish', '2 milestones missed', '6 permits expire 02/02/2027, in 37 days', '30 tasks overdue', '2 subs with no current insurance on file']
+      .map((text, i) => ({ key: `k${i}`, text, tone: i < 2 ? 'bad' : 'warn', tab: 'schedule' }));
+    api.getConstructionOverview.mockResolvedValue({ projects: [{ ...project, attention: needs, onSite: { people: ['ana.ruiz@greensglobal.com'], last: '2026-11-02' } }] });
     const { container } = render(<ConstructionDashboard />);
-    await waitFor(() => expect(container.querySelector('[data-project-card="p1"] [data-health-row]')).toBeTruthy());
+    await waitFor(() => expect(container.querySelector('[data-project-card="p1"]')).toBeTruthy());
+    const row = container.querySelector('[data-project-card="p1"]').textContent;
+    expect(row).toContain('Late');
+    expect(row).toContain('6 permits expire 02/02/2027, in 37 days');
+    expect(row).toContain('and 1 more');
+    expect(row).toContain('1 on site this week');
+    expect(screen.getByText(/1 late or at risk/)).toBeInTheDocument();
+    expect(container.querySelector('.kpi-card')).toBeNull();                          // no tiles (11/17/2026)
     expect(container.querySelector('[data-project-card="p1"] .nx-track.is-overdue')).toBeTruthy();
   });
 });
@@ -262,19 +266,16 @@ describe('Project URLs', () => {
     expect(parseConstructionSub('')).toEqual({ tab: 'construction-dashboard', projectId: '' });
   });
 
-  it('a card opens its project through the URL, and Open Site Activity carries the project', async () => {
+  it('a job opens through the URL, starts today\'s log in place and still offers Edit Job', async () => {
     const onOpenProject = vi.fn();
     api.getJobConnected.mockResolvedValue({ needsYou: {}, punch: {}, crew: { people: [] }, tickets: [], nextMilestones: [], lastLog: null, property: null });
     const { rerender } = render(<ConstructionDashboard onOpenProject={onOpenProject} projectId="" />);
-    fireEvent.click(await screen.findByText(project.address));
+    fireEvent.click(await screen.findByText(project.name));
     expect(onOpenProject).toHaveBeenCalledWith('p1');
     rerender(<ConstructionDashboard onOpenProject={onOpenProject} projectId="p1" />);
-    const seen = [];
-    const on = (e) => seen.push(e.detail);
-    window.addEventListener('nexus:navigate', on);
-    fireEvent.click(await screen.findByRole('button', { name: 'Open Site Activity' }));
-    window.removeEventListener('nexus:navigate', on);
-    expect(seen).toEqual([{ view: 'ops', sub: 'activity:p1' }]);
+    api.startConstructionLog.mockResolvedValue({ id: 'l9', projectId: 'p1', logDate: '2026-11-03', status: 'draft', notes: '', tags: [] });
+    fireEvent.click((await screen.findAllByRole('button', { name: /Start Today's Log/ }))[0]);
+    expect(await screen.findByRole('heading', { name: 'Daily Log' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Edit Job/ })).toBeInTheDocument();
   });
 });
@@ -284,8 +285,23 @@ describe('Holds', () => {
     api.getConstructionReports.mockResolvedValue([{ id: 'r1', projectId: 'p1', weekStart: '2026-11-02', weekEnd: '2026-11-08',
       title: 'Week of 11/02/2026', status: 'draft', version: 1, sections: {}, sectionOrder: [], stats: {} }]);
     const { container } = render(<WeeklyReports project={project} canReview />);
+    fireEvent.click(await screen.findByRole('button', { name: /Week of 11\/02\/2026/ }));
     await waitFor(() => expect(container.querySelector('.nx-hold.nx-hold-send')).toBeTruthy());
     expect(container.querySelector('.nx-hold').textContent).toContain('Publish');
+  });
+
+  it('another week never throws away typed words without asking (12/27/2026)', async () => {
+    const wk = (id, weekStart) => ({ id, projectId: 'p1', weekStart, weekEnd: weekStart, title: `Report ${id}`, status: 'draft', version: 1,
+      sections: { summary_of_progress: { text: 'As drafted', ai_text: 'As drafted', sources: [] } }, sectionOrder: ['summary_of_progress'], stats: {} });
+    api.getConstructionReports.mockResolvedValue([wk('r1', '2026-11-02'), wk('r2', '2026-10-26')]);
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
+    render(<WeeklyReports project={project} canReview />);
+    fireEvent.click(await screen.findByRole('button', { name: /Week of 11\/02\/2026/ }));
+    fireEvent.change(await screen.findByDisplayValue('As drafted'), { target: { value: 'My words' } });
+    fireEvent.click(screen.getByRole('button', { name: /Week of 10\/26\/2026/ }));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(screen.getByDisplayValue('My words')).toBeInTheDocument();
+    ask.mockRestore();
   });
 
   it('a register row\'s Remove is a hold too, and the row opens as a sheet', async () => {
@@ -366,6 +382,7 @@ describe('Pure rules', () => {
     const rfi = { status: 'open', submittedOn: '2026-10-20', dueOn: '2026-10-27' };
     expect(isOverdue('rfis', rfi, '2026-11-03')).toBe(true);
     expect(daysOpen('rfis', rfi, '2026-11-03')).toBe(14);
+    expect(daysOpen('rfis', { ...rfi, status: 'closed' }, '2026-11-03')).toBeNull();   // closed with no answer stops aging
     expect(isOverdue('rfis', { ...rfi, status: 'answered' }, '2026-11-03')).toBe(false);
   });
 

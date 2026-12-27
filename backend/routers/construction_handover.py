@@ -32,7 +32,7 @@ import models
 from auth import get_current_user
 from database import get_db
 from idempotency import Idem, idempotency
-from routers.construction import (_DAY, _EMAIL, _emit, _log_activity, _may_log, _may_read, _may_review,
+from routers.construction import (_EMAIL, _emit, _log_activity, _may_log, _may_read, _may_review,
                                   _may_see_cost, _me, _project)
 from services import construction_storage as storage
 
@@ -67,6 +67,20 @@ def _one_url(u: str, project_id: str) -> str:
     return (_urls_ok([u], project_id, "The file") or [""])[0] if (u or "").strip() else ""
 
 
+def _day_ok(v, words: str) -> None:
+    """A real calendar day, not only its shape (12/27/2026)."""
+    from construction_field import is_day
+    if not is_day(v):
+        raise HTTPException(422, words)
+
+
+def _tdict(db: Session, user: dict, p, t) -> dict:
+    """A field ticket for this reader, as the Changes tab lists it: each
+    person's hours for a job reviewer, else the crew's one total (review M4;
+    Sign answered any crew member with everyone's hours)."""
+    return cc.ticket_to_dict(t, full_labor=_may_review(db, user, p))
+
+
 def _replayed(idem: Idem, db, user):
     return idem.replay(db, user)
 
@@ -93,10 +107,19 @@ def job_changes(job_id: str, user: dict = Depends(get_current_user), db: Session
     cos = db.query(C).filter(C.project_id == p.id, C.deleted_at == "").order_by(C.created_at.desc()).all() if money else []
     names = _names(db, [t.created_by for t in tickets] + [c.created_by for c in cos] + [c.approver_email for c in cos])
     full = _may_review(db, user, p)
+    # A ticket whose change order was voided or declined before that freed it
+    # (12/27/2026) reads as signed: it can be priced again.
+    held = [t.change_order_id for t in tickets if t.status == "priced" and t.change_order_id]
+    live = ({i for (i,) in db.query(C.id).filter(C.id.in_(held), C.deleted_at == "", C.status.notin_(cc.DEAD)).all()}
+            if held else set())
+
+    def _t(t):
+        d = cc.ticket_to_dict(t, names, full_labor=full)
+        return {**d, "status": "signed", "changeOrderId": ""} if d["status"] == "priced" and t.change_order_id not in live else d
     return {
         # Each person's hours only for a job reviewer (review M4): the crew
         # sees one total line - the hours-only rule of the labor tab.
-        "fieldTickets": [cc.ticket_to_dict(t, names, full_labor=full) for t in tickets],
+        "fieldTickets": [_t(t) for t in tickets],
         "changeOrders": [cc.co_to_dict(c, names) for c in cos],
         "totals": cc.totals(cos) if money else None,
         "contractValue": (p.contract_value or 0.0) if money else None,
@@ -113,8 +136,7 @@ def field_ticket_labor(job_id: str, date: str = "", user: dict = Depends(get_cur
     if not _may_log(db, user, p):
         raise HTTPException(403, "You are not on this job.")
     day = (date or "").strip()[:10] or construction_company.local_today(db, p).isoformat()
-    if not _DAY.match(day):
-        raise HTTPException(422, "date must be a full date (YYYY-MM-DD)")
+    _day_ok(day, "date must be a full date (YYYY-MM-DD)")
     return cc.ticket_labor(db, user, p, day, full=_may_review(db, user, p))
 
 
@@ -134,8 +156,8 @@ class TicketBody(BaseModel):
 
 def _apply_ticket(db, user, p, t, data: dict) -> None:
     if data.get("work_date") is not None:
-        if data["work_date"] and not _DAY.match(data["work_date"]):
-            raise HTTPException(422, "The work date must be a full date.")
+        if data["work_date"]:
+            _day_ok(data["work_date"], "The work date must be a full date.")
         t.work_date = data["work_date"] or t.work_date
     if data.get("description") is not None:
         t.description = data["description"].strip()[:4000]
@@ -195,7 +217,7 @@ def create_field_ticket(job_id: str, body: TicketBody, user: dict = Depends(get_
         if was is not None:
             if was.project_id != p.id or (was.created_by or "").lower() != _me(user):
                 raise HTTPException(409, "That field ticket id is taken.")
-            return cc.ticket_to_dict(was)
+            return _tdict(db, user, p, was)
     data = body.model_dump(exclude_unset=True)
     if not (data.get("description") or "").strip():
         raise HTTPException(422, "Say what extra work was done.")
@@ -208,7 +230,7 @@ def create_field_ticket(job_id: str, body: TicketBody, user: dict = Depends(get_
     db.add(t)
     _log_activity(db, project_id=p.id, entity_kind="field_ticket", entity_id=t.id, type="created",
                   actor_email=_me(user), detail=f"wrote field ticket {t.number}" + (" (signed)" if t.status == "signed" else ""))
-    return _finish(idem, db, user, cc.ticket_to_dict(t), 201)
+    return _finish(idem, db, user, _tdict(db, user, p, t), 201)
 
 
 def _ticket(db, ticket_id: str, user):
@@ -234,7 +256,7 @@ def update_field_ticket(ticket_id: str, body: TicketBody, user: dict = Depends(g
         raise HTTPException(409, "A signed field ticket is the customer's record and cannot be changed.")
     _apply_ticket(db, user, p, t, body.model_dump(exclude_unset=True))
     t.modified_at = cc.now()
-    return _finish(idem, db, user, cc.ticket_to_dict(t))
+    return _finish(idem, db, user, _tdict(db, user, p, t))
 
 
 class SignBody(BaseModel):
@@ -255,7 +277,7 @@ def sign_field_ticket(ticket_id: str, body: SignBody, user: dict = Depends(get_c
     if not _may_log(db, user, p):
         raise HTTPException(403, "You are not on this job.")
     if t.status == "signed":
-        return cc.ticket_to_dict(t)
+        return _tdict(db, user, p, t)
     if t.status != "open":
         raise HTTPException(409, "This field ticket can no longer be signed.")
     _apply_ticket(db, user, p, t, {k: v for k, v in body.model_dump(exclude_unset=True).items()
@@ -265,7 +287,7 @@ def sign_field_ticket(ticket_id: str, body: SignBody, user: dict = Depends(get_c
     _log_activity(db, project_id=p.id, entity_kind="field_ticket", entity_id=t.id, type="signed",
                   actor_email=_me(user), detail=f"{t.signed_name} signed field ticket {t.number}")
     _emit(db, "field_ticket.signed", t, user, extra={"job_id": p.id})
-    return _finish(idem, db, user, cc.ticket_to_dict(t))
+    return _finish(idem, db, user, _tdict(db, user, p, t))
 
 
 @router.post("/field-tickets/{ticket_id}/void")
@@ -275,13 +297,13 @@ def void_field_ticket(ticket_id: str, user: dict = Depends(get_current_user), db
         raise HTTPException(403, "Only its writer or a job manager can void this field ticket.")
     if t.status == "signed" and not _may_review(db, user, p):
         raise HTTPException(403, "The customer signed this one - only a job manager can void it.")
-    if t.status == "priced":
+    if t.status == "priced" and cc.held_by(db, t) is not None:
         raise HTTPException(409, "This field ticket is on a change order - void the change order instead.")
     t.status, t.modified_at = "void", cc.now()
     _log_activity(db, project_id=p.id, entity_kind="field_ticket", entity_id=t.id, type="voided",
                   actor_email=_me(user), detail=f"voided field ticket {t.number}")
     db.commit()
-    return cc.ticket_to_dict(t)
+    return _tdict(db, user, p, t)
 
 
 # ── Change orders ────────────────────────────────────────────────────────────
@@ -331,12 +353,10 @@ def _apply_co(db, user, p, c, data: dict) -> None:
             if em == _me(user):
                 raise HTTPException(422, "The approver must be someone else.")
             from routers.construction import _check_people
-            import task_automation
             _check_people(db, user, [em])
-            ap = task_automation._person_user(db, em)
             # Review M2: the approver reads the amount, so they must be a job
             # reviewer who may see the contract value.
-            if not ap or not _may_review(db, ap, p) or not _may_see_cost(db, ap, p):
+            if not cc.may_approve(db, em, p):
                 raise HTTPException(422, "The approver must be a manager of this job who can see its money.")
         # Review M3: once an approver was asked, the pricer cannot take them off.
         if not em and (c.approver_email or "") and _approval_asked(db, c):
@@ -376,7 +396,7 @@ def create_change_order(job_id: str, body: COBody, user: dict = Depends(get_curr
         t = cc.find_ticket(db, body.field_ticket_id)
         if t is None or t.project_id != p.id:
             raise HTTPException(422, "Pick a field ticket from this job.")
-        if t.status != "signed":
+        if t.status != "signed" and not (t.status == "priced" and cc.held_by(db, t) is None):
             raise HTTPException(409, "Only a signed field ticket can be priced." if t.status == "open"
                                 else "That field ticket is already on a change order.")
         c.field_ticket_id = t.id
@@ -403,14 +423,15 @@ def _from_rfi(db, p, c, rfi_id: str) -> None:
     """Prefill a draft from an answered RFI (Round Three, 11/11/2026): its
     number and subject as the title, the question and answer as the
     description, its cost and schedule impact as the amount and days. ONE
-    live change order per RFI - a second is refused while one is not void."""
+    live change order per RFI - a second is refused while one is not void or
+    declined."""
     R, C = models.ConstructionRfi, models.ConstructionChangeOrder
     r = db.query(R).filter(R.id == rfi_id, R.deleted_at == "").first()
     if r is None or r.project_id != p.id:
         raise HTTPException(422, "Pick an RFI from this job.")
     if (r.status or "open") not in ("answered", "closed"):
         raise HTTPException(409, "Only an answered RFI can become a change order.")
-    was = (db.query(C).filter(C.rfi_id == r.id, C.deleted_at == "", C.status != "void").first())
+    was = (db.query(C).filter(C.rfi_id == r.id, C.deleted_at == "", C.status.notin_(cc.DEAD)).first())
     if was is not None:
         raise HTTPException(409, f"This RFI is already on change order {was.number}.")
     c.rfi_id = r.id
@@ -424,10 +445,20 @@ def _from_rfi(db, p, c, rfi_id: str) -> None:
 
 
 def _co(db, co_id: str, user):
-    c = db.get(models.ConstructionChangeOrder, co_id)
+    """The change order, read under its row lock (12/27/2026: a Send Back and
+    an Approve at once each decided on what the other had not saved), and its
+    job. One a server left mid-send is put right first."""
+    C = models.ConstructionChangeOrder
+
+    def read():
+        return db.query(C).filter(C.id == co_id).with_for_update().populate_existing().first()
+    c = read()
     if c is None or c.deleted_at:
         raise HTTPException(404, "Change order not found")
     p = _project(db, c.project_id, user)
+    if c.status == "sending" and cc.is_stale(c.modified_at):
+        cc.unstick(db, c)
+        c = read()
     return c, p
 
 
@@ -470,11 +501,38 @@ def _claim_co(db, c, frm: str, to: str, **values) -> None:
     db.refresh(c)
 
 
-def _ready_to_send(c) -> None:
+def _ready_to_send(db, p, c) -> None:
     if not (c.signer_name or "").strip() or not _EMAIL.match((c.signer_email or "").strip()):
         raise HTTPException(422, "Name the owner or client who signs it, with their email.")
     if not (c.title or "").strip():
         raise HTTPException(422, "Give the change order a title.")
+    if c.approver_email and not c.approved_at and not cc.may_approve(db, c.approver_email, p):
+        raise HTTPException(422, "Its approver can no longer approve it. Edit it and pick someone else.")
+
+
+def _send(db, user, p, c, back: str, **undo) -> models.ConstructionChangeOrder:
+    """One envelope for a change order claimed as "sending". Whatever goes
+    wrong it never stays there (12/27/2026: a storage timeout is not a
+    RuntimeError, and left it with no way on): Sent when the envelope did get
+    out, else back to `back` with the reason."""
+    cid = c.id
+    try:
+        cc.send_for_signature(db, user, p, c)
+    except Exception as e:   # noqa: BLE001 - every failure puts it back
+        db.rollback()
+        c = db.query(models.ConstructionChangeOrder).filter_by(id=cid).populate_existing().one()
+        if c.status == "sending":
+            rid = cc.live_envelope(db, cc.LINK_KIND, cid)
+            if rid:
+                _claim_co(db, c, "sending", "sent", esign_request_id=rid, sent_at=cc.now())
+                return c
+            _claim_co(db, c, "sending", back, **undo)
+        print(f"[construction-changes] send {cid}: {type(e).__name__}: {e}")
+        if isinstance(e, HTTPException):
+            raise
+        raise HTTPException(502, str(e) if isinstance(e, RuntimeError)
+                            else "Nexus Sign did not answer just now - nothing was sent. Try again in a minute.")
+    return db.get(models.ConstructionChangeOrder, cid)
 
 
 @router.post("/change-orders/{co_id}/send")
@@ -492,7 +550,7 @@ def send_change_order(co_id: str, body: COBody = None, user: dict = Depends(get_
     if body is not None:
         data = {k: v for k, v in body.model_dump(exclude_unset=True).items() if k in ("signer_name", "signer_email")}
         _apply_co(db, user, p, c, data)
-    _ready_to_send(c)
+    _ready_to_send(db, p, c)
     if c.approver_email and not c.approved_at:
         db.flush()
         _claim_co(db, c, "draft", "awaiting_approval")
@@ -501,12 +559,7 @@ def send_change_order(co_id: str, body: COBody = None, user: dict = Depends(get_
         return _finish(idem, db, user, cc.co_to_dict(c))
     db.flush()
     _claim_co(db, c, "draft", "sending")
-    try:
-        cc.send_for_signature(db, user, p, c)
-    except RuntimeError as e:
-        _claim_co(db, c, "sending", "draft")
-        raise HTTPException(502, str(e))
-    c = db.get(models.ConstructionChangeOrder, co_id)
+    c = _send(db, user, p, c, "draft")
     _emit(db, "change_order.sent", c, user, extra={"job_id": p.id})
     return _finish(idem, db, user, cc.co_to_dict(c))
 
@@ -530,16 +583,11 @@ def approve_change_order(co_id: str, user: dict = Depends(get_current_user), db:
     if not _may_review(db, user, p) or not _may_see_cost(db, user, p):
         raise HTTPException(403, "Only a manager of this job who can see its money can approve it.")
     _claim_co(db, c, "awaiting_approval", "sending", approved_by=_me(user), approved_at=cc.now())
+    c = _send(db, user, p, c, "awaiting_approval", approved_by="", approved_at="")
+    # Said once it is true (12/27/2026): the envelope is out.
     cc._bell(db, p, c, c.approver_email, "Change Order Approved",
-             f"You approved {c.number} {c.title} on {p.name}. It went to {c.signer_name} for signature.", done=True)
+             f"You approved {c.number} {c.title} on {p.name}. It went to {c.signer_name} for signature.", done=True, quiet=True)
     cc._activity(db, p, c, "approved", _me(user), f"approved {c.number}")
-    db.commit()
-    try:
-        cc.send_for_signature(db, user, p, c)
-    except RuntimeError as e:
-        _claim_co(db, c, "sending", "awaiting_approval", approved_by="", approved_at="")
-        raise HTTPException(502, str(e))
-    c = db.get(models.ConstructionChangeOrder, co_id)
     _emit(db, "change_order.approved", c, user, extra={"job_id": p.id})
     return _finish(idem, db, user, cc.co_to_dict(c))
 
@@ -556,9 +604,9 @@ def send_back_change_order(co_id: str, body: DecideBody, user: dict = Depends(ge
     note = (body.note or "").strip()[:500]
     if not note:
         raise HTTPException(422, "Say what should change before it is sent again.")
-    c.status, c.decline_reason, c.modified_at = "draft", note, cc.now()
+    c.status, c.decline_reason, c.declined_at, c.modified_at = "draft", note, "", cc.now()
     c.approved_by, c.approved_at = "", ""
-    cc._bell(db, p, c, c.approver_email, "Change Order Sent Back", f"You sent {c.number} back: {note}", done=True)
+    cc._bell(db, p, c, c.approver_email, "Change Order Sent Back", f"You sent {c.number} back: {note}", done=True, quiet=True)
     if c.created_by:
         cc._bell(db, p, c, c.created_by, "Change Order Sent Back",
                  f"{c.number} {c.title} on {p.name} was sent back: {note}")
@@ -578,18 +626,48 @@ def void_change_order(co_id: str, body: DecideBody, user: dict = Depends(get_cur
     if c.status == "signed":
         raise HTTPException(409, "A signed change order moved the contract - write a credit change order instead.")
     if c.status == "void":
+        cc.free_ticket(db, c)          # one voided in Nexus Sign before that freed its ticket
+        db.commit()
         return cc.co_to_dict(c)
+    if c.status == "sending":
+        raise HTTPException(409, "It is being sent for signature right now - try again in a minute.")
     reason = (body.note or "").strip()[:300] or "voided by the job manager"
     cc.void_envelope(db, c, _me(user), reason)
     c.status, c.modified_at = "void", cc.now()
     import construction_notify
     construction_notify.close_bells(db, ref_id=f"co:{c.id}", family=cc.CO_FAMILY, kind="change_order",
                                     title="Change Order Voided", body=f"{c.number} {c.title} on {p.name} was voided.")
+    cc.free_ticket(db, c)              # the ticket can be priced again
+    cc._activity(db, p, c, "voided", _me(user), f"voided {c.number}: {reason}")
+    db.commit()
+    return cc.co_to_dict(c)
+
+
+@router.post("/change-orders/{co_id}/redraft")
+def redraft_change_order(co_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """A declined change order back to Draft (12/27/2026): the owner said no,
+    or the signing link ran out - change it and send it again, as a new
+    envelope. Its field ticket or RFI comes back with it, unless another
+    change order has it by now. An internal approver approves again."""
+    c, p = _co(db, co_id, user)
+    _pricer(db, user, p)
+    if c.status != "declined":
+        raise HTTPException(409, "Only a declined change order goes back to draft.")
+    C = models.ConstructionChangeOrder
     if c.field_ticket_id:
         t = cc.find_ticket(db, c.field_ticket_id)
-        if t is not None and t.status == "priced":
-            t.status, t.change_order_id = "signed", ""     # the ticket can be priced again
-    cc._activity(db, p, c, "voided", _me(user), f"voided {c.number}: {reason}")
+        other = cc.held_by(db, t) if t is not None and t.status == "priced" and t.change_order_id != c.id else None
+        if other is not None:
+            raise HTTPException(409, f"Its field ticket is on change order {other.number} now. Void that one first.")
+        if t is None or t.status not in ("signed", "priced"):
+            raise HTTPException(409, "Its field ticket was voided, so write a new change order instead.")
+        t.status, t.change_order_id, t.modified_at = "priced", c.id, cc.now()
+    if c.rfi_id:
+        other = db.query(C).filter(C.rfi_id == c.rfi_id, C.id != c.id, C.deleted_at == "", C.status.notin_(cc.DEAD)).first()
+        if other is not None:
+            raise HTTPException(409, f"Its RFI is on change order {other.number} now. Void that one first.")
+    c.status, c.modified_at, c.approved_by, c.approved_at = "draft", cc.now(), "", ""
+    cc._activity(db, p, c, "redrafted", _me(user), f"put {c.number} back to draft")
     db.commit()
     return cc.co_to_dict(c)
 
@@ -627,6 +705,11 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
             can_schedule = True
         except HTTPException:
             can_schedule = False
+    # The permits this property already has that the job does not carry (12/27/2026):
+    # offered on the Permits tab, so nobody types in a permit Nexus already knows.
+    import construction_permits
+    elsewhere = (construction_permits.not_on_job((prop.payload or {}).get("permits") or [], recs)
+                 if prop is not None and property_links.viewable(prop, user) else [])
     items = {}
     ids = [r.item_id for r in recs if r.item_id]
     if ids:
@@ -650,9 +733,10 @@ def job_closeout(job_id: str, user: dict = Depends(get_current_user), db: Sessio
         "records": [{**cx.record_to_dict(r), "itemName": items.get(r.item_id, ""),
                      "followTask": tasks.get((r.written or {}).get("followTask", {}).get("id") or ""),
                      "schedule": schedules.get((r.written or {}).get("schedule", {}).get("id") or "")} for r in recs],
+        "propertyPermits": elsewhere,
         "canSchedule": can_schedule,
         "taskProjectId": getattr(p, "task_project_id", "") or "",
-        "closeout": dict(p.closeout or {}),
+        "closeout": {**dict(p.closeout or {}), **({"signoff": cx.signoff_of(p) or None} if (p.closeout or {}).get("signoff") else {})},
         "property": ({"id": prop.id, "name": property_links.display_name(prop), "canWrite": asset_write}
                      if prop is not None and property_links.viewable(prop, user) else None),
         "canAdd": _may_log(db, user, p), "canClose": _may_review(db, user, p),
@@ -682,8 +766,8 @@ class RecordBody(BaseModel):
 
 def _apply_record(db, user, p, r, data: dict) -> None:
     for k in ("start_on", "end_on", "date_on", "due_on"):
-        if data.get(k) and not _DAY.match(data[k]):
-            raise HTTPException(422, "Dates must be full dates.")
+        if data.get(k):
+            _day_ok(data[k], "Dates must be full dates.")
     if data.get("result") is not None and data["result"] not in cx.RESULTS:
         raise HTTPException(422, "The result is Passed, Failed, Partial or Pending.")
     if data.get("category") is not None and data["category"] and data["category"] not in cx.DOC_CATEGORIES:
@@ -774,8 +858,14 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
         _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="edited",
                       actor_email=_me(user), detail=f"changed the {r.kind} {r.title or r.number}: " + "; ".join(moved))
     r.modified_at = cx.now()
-    if r.kind == "inspection" and (r.result or "") == "failed" and was != "failed":
-        cx.failed_bell(db, p, r, _me(user))
+    db.flush()
+    if r.kind == "inspection":
+        cx.settle_bells(db, r)
+        if (r.result or "") == "failed" and was != "failed":
+            cx.failed_bell(db, p, r, _me(user))
+    elif r.kind == "permit":
+        import construction_field   # renewed or finaled: its "Permits Expiring" bell has less to say
+        construction_field.settle_permits(db, p)
     if r.kind in ("permit", "inspection"):
         import construction_permits
         construction_permits.sync(db, user, p, r)
@@ -854,6 +944,12 @@ def remove_closeout_record(record_id: str, user: dict = Depends(get_current_user
     if (r.written or {}).get("asset"):
         raise HTTPException(409, "This record is already in Asset Management - it stays there.")
     r.deleted_at = cx.now()
+    db.flush()
+    if r.kind == "inspection":
+        cx.settle_bells(db, r, gone=True)
+    elif r.kind == "permit":
+        import construction_field
+        construction_field.settle_permits(db, p)
     if r.kind in ("permit", "inspection") and (r.written or {}).get("permitList", {}).get("id"):
         import construction_permits   # its row leaves the property too
         construction_permits.sync(db, user, p, r, remove=True)
@@ -874,7 +970,9 @@ def close_out(job_id: str, body: CloseBody = None, user: dict = Depends(get_curr
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a job manager can close a job out.")
     recs = cx.write_back(db, user, p) if (body is None or body.write_back) else []
-    p = db.get(models.ConstructionProject, p.id)
+    # Under the row's lock: two presses close it once, and the sign-off beside it stands.
+    P = models.ConstructionProject
+    p = db.query(P).filter(P.id == p.id).with_for_update().populate_existing().first()
     state = dict(p.closeout or {})
     first = not state.get("closedOutAt")
     if first:
@@ -889,6 +987,9 @@ def close_out(job_id: str, body: CloseBody = None, user: dict = Depends(get_curr
             _emit(db, "job.status_changed", p, user, changes={"status": (was, "complete")})
         _emit(db, "job.closed_out", p, user, extra={"records": len(recs)})
         import construction_property
+        import construction_field
+        db.flush()
+        construction_field.settle_permits(db, p)      # a closed job's permits are nobody's morning bell
         construction_property.log_closed_out(db, p, _me(user), sum(   # rows this close out wrote, not ones already there
             1 for r in recs if (r.written or {}).get("asset") and not (r.written or {})["asset"].get("already")))
     db.commit()
@@ -902,9 +1003,14 @@ class SignoffBody(BaseModel):
 
 
 @router.post("/projects/{job_id}/closeout/signoff")
-def send_signoff(job_id: str, body: SignoffBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def send_signoff(job_id: str, body: SignoffBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+                 idem: Idem = Depends(idempotency)):
     """The owner's or client's sign-off on substantial completion, through
-    Nexus Sign (one envelope; link_kind owner_signoff)."""
+    Nexus Sign (one envelope; link_kind owner_signoff). Claimed before it is
+    sent (cx.claim_signoff), so two presses make one envelope."""
+    hit = _replayed(idem, db, user)
+    if hit is not None:
+        return hit
     p = _project(db, job_id, user)
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a job manager can send the sign-off.")
@@ -912,11 +1018,23 @@ def send_signoff(job_id: str, body: SignoffBody, user: dict = Depends(get_curren
     em = (body.signer_email or "").strip().lower()
     if not name or not _EMAIL.match(em):
         raise HTTPException(422, "Name the owner or client who signs, with their email.")
-    so = ((p.closeout or {}).get("signoff") or {})
-    if so.get("status") in ("sent", "signed"):
-        raise HTTPException(409, "The sign-off was already sent." if so["status"] == "sent" else "The owner already signed.")
+    so, claim = cx.claim_signoff(db, p.id)
+    if not claim:
+        raise HTTPException(409, {"sent": "The sign-off was already sent.", "signed": "The owner already signed."}.get(
+            so.get("status"), "The sign-off is being sent right now."))
+    p = db.get(models.ConstructionProject, job_id)
     try:
         out = cx.send_signoff(db, user, p, name, em)
-    except RuntimeError as e:
-        raise HTTPException(502, str(e))
-    return {"signoff": out}
+    except Exception as e:   # noqa: BLE001 - every failure hands the claim back
+        db.rollback()
+        rid = cc.live_envelope(db, cx.SIGNOFF_KIND, job_id)
+        if rid:                                    # it did get out: this is the one
+            out = cx.keep_signoff(db, user, job_id, rid, name, em)
+        else:
+            cx.release_signoff(db, job_id)
+            print(f"[construction-closeout] sign-off {job_id}: {type(e).__name__}: {e}")
+            if isinstance(e, HTTPException):
+                raise
+            raise HTTPException(502, str(e) if isinstance(e, RuntimeError)
+                                else "Nexus Sign did not answer just now - nothing was sent. Try again in a minute.")
+    return _finish(idem, db, user, {"signoff": out})

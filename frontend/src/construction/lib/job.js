@@ -23,7 +23,7 @@ const ALL = [
   { key: 'drawings', label: 'Drawings' },
   // Round Two (11/05/2026): permits and inspections live from day one, not
   // only at closeout. Projects only - a work order rarely pulls a permit.
-  { key: 'permits', label: 'Permits And Inspections' },
+  { key: 'permits', label: 'Permits' },
   // Round Two item 7: the subs on the job (Intacct vendors) and their papers.
   { key: 'subs', label: 'Subs' },
   { key: 'changes', label: 'Changes' },
@@ -51,6 +51,19 @@ export function jobTabs(jobType, { money = false } = {}) {
   return withMoney(ALL, money);
 }
 
+// The tab bar is what a job uses every week; the rest sit under More
+// (12/27/2026: twelve tabs in a row, most of them empty). The one that is
+// open always stands in the bar.
+const DAILY = new Set(['overview', 'schedule', 'punch', 'permits', 'field', 'photos', 'subs', 'money']);
+const BAR = ['overview', 'schedule', 'permits', 'punch', 'field', 'photos', 'subs', 'money'];
+export function splitTabs(tabs, active) {
+  const at = (t) => { const i = BAR.indexOf(t.key); return i < 0 ? 99 : i; };
+  return {
+    shown: tabs.filter((t) => DAILY.has(t.key) || t.key === active).sort((a, b) => at(a) - at(b)),
+    more: tabs.filter((t) => !DAILY.has(t.key) && t.key !== active),
+  };
+}
+
 // A tab the job does not have (a work order opened on Schedule) lands on Overview.
 export function tabFor(jobType, tab, opts = {}) {
   return jobTabs(jobType, opts).some((t) => t.key === tab) ? tab : 'overview';
@@ -64,7 +77,8 @@ export const PUNCH_STATE = {
 };
 
 export function punchState(task, verifiedStatusId) {
-  if (verifiedStatusId && task.status === verifiedStatusId) return 'verified';
+  // An item reopened from Tasks keeps the Verified status word: only a done one is verified.
+  if (task.completed && verifiedStatusId && task.status === verifiedStatusId) return 'verified';
   return task.completed ? 'done' : 'open';
 }
 

@@ -44,7 +44,7 @@ const { default: PunchTab } = await import('./PunchTab');
 const { default: ScheduleTab } = await import('./ScheduleTab');
 const { default: TicketJobAction } = await import('../../tickets/TicketJobAction');
 const { default: PropertyJobs } = await import('../../components/PropertyJobs');
-const { jobTabs, tabFor, punchState } = await import('../lib/job');
+const { jobTabs, splitTabs, tabFor, punchState } = await import('../lib/job');
 const { parseConstructionSub, projectSub } = await import('../lib/navigation');
 
 const ANA = 'ana.lopez@greensglobal.com';
@@ -109,10 +109,19 @@ describe('Job tabs and the URL', () => {
   it('the page draws the work order tabs and a click asks for the tab', async () => {
     const onTab = vi.fn();
     render(<JobPage project={base} tab="overview" onTab={onTab} onBack={() => {}} />);
-    const labels = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(labels).toEqual(['Overview', 'Tasks', 'Field', 'Photos', 'Changes', 'Closeout']);
+    const labels = screen.getAllByRole('tab').map((t) => t.textContent.trim());
+    expect(labels).toEqual(['Overview', 'Tasks', 'Field', 'Photos', 'More']);
+    fireEvent.click(screen.getByRole('tab', { name: /More/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Closeout' }));
+    expect(onTab).toHaveBeenCalledWith('closeout');
     fireEvent.click(screen.getByRole('tab', { name: 'Field' }));
     expect(onTab).toHaveBeenCalledWith('field');
+  });
+
+  it('the open tab always stands in the bar, and the weekly ones come first (12/27/2026)', () => {
+    const { shown, more } = splitTabs(jobTabs('project', { money: true }), 'rfis');
+    expect(shown.map((t) => t.key)).toEqual(['overview', 'schedule', 'permits', 'punch', 'field', 'photos', 'subs', 'money', 'rfis']);
+    expect(more.map((t) => t.key)).toEqual(['drawings', 'changes', 'closeout']);
   });
 
   it('the Overview says what needs you, the crew, the source ticket and the property', async () => {
@@ -120,19 +129,18 @@ describe('Job tabs and the URL', () => {
     const { container } = render(<JobPage project={base} tab="overview" onTab={onTab} onBack={() => {}} />);
     expect(await screen.findByText(/2 RFIs to answer/)).toBeInTheDocument();
     expect(screen.getByText(/1 punch item assigned to you/)).toBeInTheDocument();
-    expect(container.querySelector('[data-job-card="crew"]').textContent).toContain('Ana Lopez');
-    expect(container.querySelector('[data-job-card="crew"]').textContent).toContain('2 days · 16h');
-    expect(container.querySelector('[data-job-card="tickets"]').textContent).toContain('TK-12');
-    expect(container.querySelector('[data-job-card="tickets"]').textContent).toContain('Requested by Sam Lee');
-    expect(container.querySelector('[data-job-card="property"]').textContent).toContain('Escondido Yard');
-    expect(container.querySelector('[data-job-card="log"]').textContent).toContain('11/02/2026');
-    // A work order has no milestones card.
-    expect(container.querySelector('[data-job-card="milestones"]')).toBeNull();
+    const part = (k) => container.querySelector(`[data-job-part="${k}"]`)?.textContent || '';
+    expect(part('site')).toContain('Scheduled this week: Ana Lopez (2 days)');
+    expect(part('site')).toContain('Last daily log 11/02/2026 by Ana Lopez, approved');
+    expect(part('source')).toContain('TK-12');
+    expect(part('source')).toContain('Requested by Sam Lee');
+    expect(part('property')).toContain('Escondido Yard');
+    expect(part('ahead')).toBe('');                                                  // nothing ahead: not drawn
     fireEvent.click(screen.getByText(/2 RFIs to answer/));
     expect(onTab).toHaveBeenCalledWith('rfis');
   });
 
-  it('Open Tickets Here lists the open tickets at the jobsite the caller can open, most urgent first', async () => {
+  it('the property lists the open tickets at the jobsite the caller can open, most urgent first', async () => {
     api.getJobConnected.mockResolvedValue({
       needsYou: {}, punch: {}, nextMilestones: [], crew: { people: [] }, tickets: [], names: {},
       property: { id: 'prop-1', name: 'Escondido Yard' },
@@ -142,15 +150,15 @@ describe('Job tabs and the URL', () => {
       ] },
     });
     const { container } = render(<JobPage project={{ ...base, propertyId: 'prop-1' }} tab="overview" onTab={() => {}} onBack={() => {}} />);
-    await waitFor(() => expect(container.querySelector('[data-job-card="site-tickets"]')).toBeTruthy());
-    const card = container.querySelector('[data-job-card="site-tickets"]').textContent;
+    await waitFor(() => expect(container.querySelector('[data-job-part="property"]')).toBeTruthy());
+    const card = container.querySelector('[data-job-part="property"]').textContent;
     expect(card).toMatch(/TK-40 · Roll-up door off track.*Urgent · Sam Lee/);
-    expect(card).toContain('Low · Unassigned');
-    expect(card).toContain('and 1 more');
-    expect(card).toContain('New Ticket Here');
+    expect(card).toMatch(/TK-41 · Light out in aisle C.*Unassigned/);
+    expect(card).toContain('and 1 more open ticket');
+    expect(screen.getByText('File a Ticket Here')).toBeInTheDocument();
   });
 
-  it('the Meetings card lists the job meeting notes and New Meeting opens a new one; the Safety card says the three facts', async () => {
+  it('So Far lists the meeting notes and the safety facts, and Start a Meeting opens a new one', async () => {
     api.getJobConnected.mockResolvedValue({
       needsYou: {}, punch: {}, crew: { people: [] }, tickets: [], names: {},
       meetings: [{ id: 'note_1', title: 'Gate Motor Repair Meeting 11/03/2026', day: '2026-11-03' }],
@@ -162,26 +170,34 @@ describe('Job tabs and the URL', () => {
     window.addEventListener('nexus:navigate', nav);
     const { container } = render(<JobPage project={base} tab="overview" onTab={() => {}} onBack={() => {}} />);
     await screen.findByText('Gate Motor Repair Meeting 11/03/2026');
-    const safety = container.querySelector('[data-job-card="safety"]').textContent;
-    expect(safety).toContain('11/02/2026');
-    expect(safety).toContain('12');
-    expect(safety).toContain('Open Safety Tags on Logs2');
+    const safety = container.querySelector('[data-job-part="sofar"]').textContent;
+    expect(safety).toContain('Last toolbox talk11/02/2026');
+    expect(safety).toContain('Days since a near miss or incident12');
+    expect(safety).toContain('Open safety tags on logs2');
     fireEvent.click(screen.getByText('Gate Motor Repair Meeting 11/03/2026'));
     expect(nav.mock.calls.at(-1)[0].detail).toEqual({ view: 'dashboard', sub: 'notes:note_1' });
-    fireEvent.click(screen.getByText('New Meeting'));
+    fireEvent.click(screen.getByText('Start a Meeting'));
     await waitFor(() => expect(nav.mock.calls.at(-1)[0].detail).toEqual({ view: 'dashboard', sub: 'notes:note_2' }));
     expect(api.newJobMeeting).toHaveBeenCalledWith('j1');
     window.removeEventListener('nexus:navigate', nav);
   });
 
-  it('with nothing recorded the Safety card says so', async () => {
+  it('what the job needs opens the place that fixes it, and nothing recorded stays quiet', async () => {
     api.getJobConnected.mockResolvedValue({
       needsYou: {}, punch: {}, crew: { people: [] }, tickets: [], names: {}, meetings: [],
       safety: { lastToolboxTalk: '', daysSinceIncident: null, openSafetyTags: 0, toolboxFormId: 'a', incidentFormId: 'b' },
+      attention: [{ key: 'permits_soon', tone: 'warn', tab: 'permits', text: '6 permits expire 02/02/2027, in 37 days' }],
+      onSite: { people: [{ email: SAM, name: 'Sam Lee', hours: 24.58 }], last: '2026-11-02', hours: 24.58 },
     });
-    const { container } = render(<JobPage project={base} tab="overview" onTab={() => {}} onBack={() => {}} />);
-    await screen.findByText(/No meeting notes yet/);
-    expect(container.querySelector('[data-job-card="safety"]').textContent.match(/None recorded/g)).toHaveLength(2);
+    const onTab = vi.fn();
+    const { container } = render(<JobPage project={{ ...base, targetMoves: [{ from: '2026-10-01', to: '2026-10-09', reason: 'Rain', at: '2026-09-30T18:00:00Z' }] }} tab="overview" onTab={onTab} onBack={() => {}} />);
+    fireEvent.click(await screen.findByText(/6 permits expire 02\/02\/2027/));
+    expect(onTab).toHaveBeenCalledWith('permits');
+    expect(container.querySelector('[data-job-part="site"]').textContent).toContain('24h 35m');
+    expect(container.querySelector('[data-job-fact="moved"]').textContent).toBe('Target moved 1 time (Rain)');
+    const facts = container.querySelector('[data-job-part="sofar"]').textContent;
+    expect(facts).toContain('Last toolbox talkNone yet');
+    expect(facts).not.toContain('near miss or incident');
   });
 });
 
@@ -189,6 +205,7 @@ describe('Punch list', () => {
   it('reads each item\'s state: Open, Done, Verified', () => {
     const v = view();
     expect(v.tasks.filter((t) => t.sectionId === 'sec-p').map((t) => punchState(t, v.verifiedStatusId))).toEqual(['open', 'done', 'verified']);
+    expect(punchState({ completed: false, status: 'st-v' }, 'st-v')).toBe('open');   // reopened from Tasks
   });
 
   it('the crew marks Done with a photo, a reviewer Verifies (with Undo), and the list narrows to one person', async () => {

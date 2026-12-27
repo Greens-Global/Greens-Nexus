@@ -8,15 +8,16 @@
 // finish (the server, once). Money shows only to the people who may see the
 // contract value; the crew sees their field tickets.
 import { useMemo, useState } from 'react';
-import { Plus, FileSignature, Send, Check, Undo2, X } from 'lucide-react';
+import { FileSignature, Send, Check, Undo2, X } from 'lucide-react';
 import { api } from '../../api';
 import { useRole } from '../../contexts/RoleContext';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
+import NewButton from '../../components/NewButton';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
 import { formatDate, formatDateTime } from '../../lib/datetime';
-import { CARD, TONE, personName } from '../ui';
+import { CARD, LINE, TONE, personName } from '../ui';
 import Empty from '../Empty';
 import { clientId, useLoad } from '../lib/job';
 import { loadChanges } from '../constructionOffline';
@@ -27,6 +28,7 @@ import { minus } from '../../lib/numberText';
 const CO_STATUS = {
   draft: { label: 'Draft', color: TONE.slate },
   awaiting_approval: { label: 'Awaiting Approval', color: TONE.yellow },
+  sending: { label: 'Sending', color: TONE.slate },
   sent: { label: 'Sent', color: TONE.blue },
   signed: { label: 'Signed', color: TONE.green },
   declined: { label: 'Declined', color: TONE.red },
@@ -46,10 +48,17 @@ const money = (v) => {
 };
 const days = (n) => (n ? `${n > 0 ? '+' : ''}${n} day${Math.abs(n) === 1 ? '' : 's'}` : 'No schedule change');
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
+const bold = { color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' };
 const small = { padding: '6px 12px', fontSize: 13, minHeight: 36 };
 
 function COSheet({ project, data, from, co, onClose, onSaved }) {
   const signed = (data.fieldTickets || []).filter((t) => t.status === 'signed');
+  // Picking a ticket brings its words and who signed it (12/27/2026: it brought nothing).
+  const pickTicket = (id) => {
+    setTicket(id);
+    const t = signed.find((x) => x.id === id);
+    if (t) setF((x) => ({ ...x, title: (t.description || '').split('\n')[0].slice(0, 120), description: t.description || '', signer_name: t.customerName || t.signedName || x.signer_name, signer_email: t.customerEmail || x.signer_email }));
+  };
   const [ticket, setTicket] = useState(from?.id || '');
   const src = signed.find((t) => t.id === ticket) || from || null;
   const [f, setF] = useState(() => ({
@@ -86,7 +95,7 @@ function COSheet({ project, data, from, co, onClose, onSaved }) {
         <div className="nx-scroll nx-fill" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
           {!co && (
             <label className="form-label">From a Field Ticket
-              <select className="form-input" value={ticket} onChange={(e) => setTicket(e.target.value)}>
+              <select className="form-input" value={ticket} onChange={(e) => pickTicket(e.target.value)}>
                 <option value="">None - write it from scratch</option>
                 {signed.map((t) => <option key={t.id} value={t.id}>{t.number} · {formatDate(t.workDate, t.workDate)} · {(t.description || '').slice(0, 50)}</option>)}
               </select>
@@ -131,7 +140,7 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
   const isApprover = co.approverEmail && co.approverEmail === me && co.status === 'awaiting_approval';
   const ticket = (data.fieldTickets || []).find((t) => t.id === co.fieldTicketId);
   return (
-    <div data-change-order={co.id} style={{ border: '1px solid var(--border-color)', borderRadius: 10, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+    <div data-change-order={co.id} style={{ ...LINE, padding: '13px 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <b style={{ fontSize: 15 }}>{co.number} {co.title}</b>
         <StatusLabel size="sm" label={st.label} color={st.color} />
@@ -143,13 +152,13 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
           co.approverName ? `Approver ${co.approverName}` : '', ticket ? `From ${ticket.number}` : ''].filter(Boolean).join(' · ')}
       </div>
       {co.status === 'signed' && (
-        <div style={quiet}>Signed {formatDateTime(co.signedAt, '')}: contract {money(co.contractBefore)} to {money(co.contractAfter)}
+        <div style={quiet}>Signed {formatDateTime(co.signedAt, '')}{co.appliedAt || co.contractAfter ? `: contract ${money(co.contractBefore)} to ${money(co.contractAfter)}` : '. No contract value is set on this job, so nothing was added to it'}
           {co.finishBefore && co.finishAfter !== co.finishBefore ? `, target finish ${formatDate(co.finishBefore, '')} to ${formatDate(co.finishAfter, '')}` : ''}
           {/* The signed copy is Nexus Sign's (12/05/2026): its own screen and its own gates decide who opens it. */}
           {canPrice && co.esignRequestId && <>{'. '}<a href={`/files/documents-esign-requests?request=${encodeURIComponent(co.esignRequestId)}`} data-co-signed-copy style={{ color: 'hsl(var(--color-blue))' }}>Open the Signed Copy</a></>}
         </div>
       )}
-      {co.declineReason && ['declined', 'draft'].includes(co.status) && <div style={quiet}>{co.status === 'draft' ? 'Sent back' : 'Declined'}: {co.declineReason}</div>}
+      {co.declineReason && ['declined', 'draft'].includes(co.status) && <div style={quiet}>{co.status === 'draft' && !co.declinedAt ? 'Sent back' : 'Declined'}: {co.declineReason}</div>}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {canPrice && co.status === 'draft' && <button className="secondary-btn" style={small} onClick={() => onEdit(co)}>Edit</button>}
@@ -168,7 +177,12 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
             })}><Undo2 size={13} />Send Back</button>
           </>
         )}
-        {canPrice && ['draft', 'awaiting_approval', 'sent'].includes(co.status) && (
+        {canPrice && co.status === 'declined' && (
+          <button className="secondary-btn" style={small} disabled={!!busy} onClick={act('redraft', async () => onEdit(await api.redraftChangeOrder(co.id)))}>
+            <Undo2 size={13} />{busy === 'redraft' ? 'Opening…' : 'Change and Send Again'}
+          </button>
+        )}
+        {canPrice && ['draft', 'awaiting_approval', 'sent', 'declined'].includes(co.status) && (
           <HoldButton label="Void" doneLabel="Voided" icon={X} holdMs={HOLD_RECORD_MS} size="sm"
             onConfirm={() => api.voidChangeOrder(co.id, 'voided by the job manager').then(onChanged)}
             fallbackMessage={`Void ${co.number}? An open signing request is voided too.`} />
@@ -194,28 +208,28 @@ export default function ChangesTab({ project }) {
   return (
     <div>
       {data.canPrice && t && (
-        <section style={{ ...CARD, marginBottom: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }} aria-label="Contract">
-          {[['Contract Value', money(data.contractValue)], ['Approved Changes', money(t.signed)], ['Pending Changes', money(t.pending)],
-            ['Forecast', money((data.contractValue || 0) + (t.pending || 0))]].map(([k, v]) => (
-            <div key={k}><div style={quiet}>{k}</div><div style={{ fontWeight: 700, fontSize: 18, fontVariantNumeric: 'tabular-nums' }}>{v}</div></div>
-          ))}
-          {data.targetFinishOn && <div><div style={quiet}>Target Finish</div><div style={{ fontWeight: 700 }}>{formatDate(data.targetFinishOn, '')}</div></div>}
-        </section>
+        <p data-contract-line="" style={{ ...quiet, margin: '0 0 28px', maxWidth: 820 }}>
+          {data.contractValue ? <>The contract is <b style={bold}>{money(data.contractValue)}</b></> : 'No contract value is set on this job'}
+          {t.signed ? <>, including <b style={bold}>{money(t.signed)}</b> of approved changes</> : ''}{t.pending ? <> and <b style={bold}>{money(t.pending)}</b> not decided yet</> : ''}.
+          {data.contractValue && t.pending ? <> It would come to <b style={bold}>{money(data.contractValue + t.pending)}</b>.</> : ''}
+          {data.targetFinishOn ? ` Target finish ${formatDate(data.targetFinishOn, '')}.` : ''}
+        </p>
       )}
 
-      <section style={{ ...CARD, marginBottom: 14 }} aria-label="Field Tickets">
+      <section style={CARD} aria-label="Field Tickets">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
           <h3 style={{ fontSize: 18, margin: 0 }}>Field Tickets</h3>
           <span style={{ flex: 1 }} />
-          {data.canWrite && <button className="primary-btn" onClick={() => setTicketOpen(true)}><Plus size={14} />New Field Ticket</button>}
+          <NewButton items={[...(data.canWrite ? [{ key: 'ticket', label: 'Field Ticket', hint: 'Extra work, signed by the customer on site' }] : []), ...(data.canPrice ? [{ key: 'co', label: 'Change Order', hint: 'Priced, and signed by the owner in Nexus Sign' }] : [])]}
+            onPick={(k) => (k === 'co' ? setCoOpen({}) : setTicketOpen(true))} />
         </div>
         <p style={{ ...quiet, margin: '0 0 12px' }}>Extra work, signed by the customer on site. Quantities only - a manager prices it as a change order.</p>
         {tickets.length === 0 ? <Empty icon={FileSignature} title="No field tickets" hint="When the customer asks for extra work, write it up here and have them sign on the phone." /> : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div>
             {tickets.map((tk) => {
               const st = TICKET_STATUS[tk.status] || TICKET_STATUS.open;
               return (
-                <div key={tk.id} data-field-ticket={tk.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '10px 12px', border: '1px solid var(--border-color)', borderRadius: 8 }}>
+                <div key={tk.id} data-field-ticket={tk.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '12px 0', ...LINE }}>
                   <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                     <div style={{ fontWeight: 600, fontSize: 15 }}>{tk.number} · {formatDate(tk.workDate, tk.workDate)}</div>
                     <div style={{ ...quiet, overflowWrap: 'anywhere' }}>{tk.description}</div>
@@ -238,11 +252,9 @@ export default function ChangesTab({ project }) {
         <section style={CARD} aria-label="Change Orders">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
             <h3 style={{ fontSize: 18, margin: 0 }}>Change Orders</h3>
-            <span style={{ flex: 1 }} />
-            <button className="secondary-btn" onClick={() => setCoOpen({})}><Plus size={14} />New Change Order</button>
           </div>
           {cos.length === 0 ? <Empty icon={FileSignature} title="No change orders" hint="Price a signed field ticket, or write a change order from scratch. The owner signs it in Nexus Sign." /> : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
               {cos.map((co) => <COCard key={co.id} co={co} data={data} me={me} canPrice={data.canPrice} onChanged={reload} onEdit={(c) => setCoOpen({ co: c })} />)}
             </div>
           )}

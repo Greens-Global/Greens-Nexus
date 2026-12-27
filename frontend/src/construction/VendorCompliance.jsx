@@ -7,7 +7,7 @@
 // words come from the server (backend/vendor_compliance.py - the one rule).
 import { useEffect, useState } from 'react';
 import { api } from '../api';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { DateField } from '../tasks/components';
 import { formatDate } from '../lib/datetime';
 import { TONE } from './ui';

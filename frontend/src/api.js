@@ -4120,6 +4120,8 @@ api.updateChangeOrder = (coId, data) => req(`/construction/change-orders/${encod
 api.sendChangeOrder = (coId, data = {}) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/send`, data);
 api.approveChangeOrder = (coId) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/approve`, {});
 api.sendBackChangeOrder = (coId, note) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/send-back`, { note });
+// A declined change order back to Draft, to change and send again (12/27/2026).
+api.redraftChangeOrder = (coId) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/redraft`, {});
 api.voidChangeOrder = (coId, note = '') => _post(`/construction/change-orders/${encodeURIComponent(coId)}/void`, { note });
 api.getJobCloseout = (jobId) => req(`${_jp(jobId)}/closeout`);
 api.addCloseoutRecord = (jobId, data, opts = {}) => _post(`${_jp(jobId)}/closeout/records`, data, opts);

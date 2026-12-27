@@ -5485,6 +5485,32 @@ def _startup_seeds():
             db.close()
     except Exception as e:
         print(f"[startup] construction company backfill skipped: {e}")
+    # The permits a property listed twice become one row each, once (Neil, 12/27/2026).
+    try:
+        import construction_permits
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = construction_permits.merge_doubled_once(db)
+            if n is not None:
+                print(f"[startup] construction: {n} doubled permit(s) merged on their property (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] construction doubled permits skipped: {e}")
+    # The "Weekly Report Drafted" bells from before are settled, once (Neil, 12/27/2026).
+    try:
+        import construction_worker
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = construction_worker.settle_old_draft_bells_once(db)
+            if n is not None:
+                print(f"[startup] construction: {n} old weekly report bell(s) settled (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] construction old report bells skipped: {e}")
     # The Job, connected (Neil, 11/03/2026): each construction milestone moves
     # into its job's task project once (construction_tasks.migrate_milestones -
     # idempotent on construction_milestones.migrated_task_id; the old rows stay).

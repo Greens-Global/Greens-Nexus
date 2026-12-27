@@ -41,9 +41,6 @@ vi.mock('../api', () => ({ api: {
   // Field and Closeout (phase 3): the log's prefill, the report's photos.
   getLogPrefill: vi.fn(async () => null),
   getJobTimeline: vi.fn(async () => ({ photos: [], pairs: [] })),
-  // The dashboard renders ConstructionInbox, which reads the shared bell feed.
-  // Listed here so this harness matches what the tree actually calls - the
-  // strip is covered on its own in ConstructionInbox.test.jsx.
   getNotifications: vi.fn(),
   markNotifRead: vi.fn(),
   // 11/03/2026: the AI status (everything AI hides while it is off), one
@@ -55,6 +52,7 @@ vi.mock('../api', () => ({ api: {
   getTaskProjectTemplates: vi.fn(),
   // Round Three (11/11/2026): an answered RFI made into a change order.
   createChangeOrder: vi.fn(),
+  getJobConnected: vi.fn(),
 } }));
 
 // The capture screen talks to Supabase Storage directly. Stubbed at the helper
@@ -146,17 +144,15 @@ beforeEach(() => {
 });
 
 describe('ConstructionDashboard', () => {
-  it('shows the weather at each site, the first wet hour and a flag; a tile opens its project (Neil, 10/30/2026)', async () => {
-    render(<ConstructionDashboard />);
-    const strip = await screen.findByLabelText('Weather at each site');
-    await waitFor(() => expect(strip.textContent).toContain('Rain from 7 AM · 75%'));
-    expect(strip.textContent).toContain('52°');
-    expect(strip.textContent).toContain('Rain');                                    // the red flag
-    expect(strip.textContent).toContain('No map point yet - add the jobsite address.');
-    fireEvent.click(screen.getByTitle(`Open ${project.name}`));
-    // The project's own card: its sky, its week, the full forecast a click away.
-    expect(await screen.findByLabelText('Site weather')).toBeTruthy();
+  it('says each site\'s weather in the job\'s own row, and a job opens with its week one press away (Neil, 10/30/2026)', async () => {
+    api.getJobConnected.mockResolvedValue({ needsYou: {}, attention: [], tickets: [], onSite: { people: [] } });
+    const { container } = render(<ConstructionDashboard />);
+    await waitFor(() => expect(container.querySelector('[data-project-card="p1"]').textContent).toMatch(/52° .+, rain from 7 AM/));
+    fireEvent.click(container.querySelector('[data-project-card="p1"]'));
     await waitFor(() => expect(api.weather).toHaveBeenCalledWith(33.49, -117.15, 'imperial'));
+    const row = await waitFor(() => { const r = container.querySelector('[data-site-weather]'); expect(r).toBeTruthy(); return r; });
+    await waitFor(() => expect(row.textContent).toContain('Rain from 7 AM · 75%'));
+    expect(row.textContent).toContain('75% chance of rain');                          // the flag, in words
   });
 
   it('places a new project from its Google Maps link, so its weather is read at that exact point (Pranshu, 11/02/2026)', async () => {
@@ -181,9 +177,7 @@ describe('ConstructionDashboard', () => {
   it('renders the overview once loaded', async () => {
     render(<ConstructionDashboard />);
     expect(screen.getByRole('button', { name: /New Job/ })).toBeInTheDocument();   // the frame; the title is the module bar's (11/06/2026)
-    // Asserted on the address, not the name: the review queue renders above the
-    // project list and names the same jobsite, so getByText(name) matches twice.
-    await waitFor(() => expect(screen.getByText(project.address)).toBeInTheDocument());
+    await waitFor(() => expect(document.querySelector('[data-project-card="p1"]')).toBeTruthy());
   });
 
   it('shows a loading state that is not mistakable for empty', () => {

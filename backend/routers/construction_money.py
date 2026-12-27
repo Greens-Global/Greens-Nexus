@@ -41,12 +41,21 @@ import models
 from auth import get_current_user
 from database import get_db
 from routers import accounting as acct
-from routers.construction import _DAY, _log_activity, _may_review, _may_see_cost, _project, _visible_projects, now_iso
+from construction_field import is_day
+from routers.construction import _log_activity, _may_review, _may_see_cost, _project, _visible_projects, now_iso
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
 
 _CODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.\-/]{0,59}$")
+
+
+def _lock_job(db: Session, project_id: str) -> None:
+    """One at a time for what a job numbers or keeps one of (a commitment's
+    number, a budget line per cost code, one draft draw): taken before the
+    rows are read, held to the commit (12/27/2026)."""
+    P = models.ConstructionProject
+    db.query(P.id).filter(P.id == project_id).with_for_update().first()
 
 
 def _today(db: Session, p) -> str:
@@ -111,7 +120,7 @@ def _money_context(project_id: str, user: dict = Depends(get_current_user), db: 
         "budgetLineRows": lines,
         # The client's contract as it stands (its approved changes in it): what
         # Left to Bill is worked out from, whatever the budget is made of.
-        "contract": round(float(p.contract_value or 0) + money.unapplied_approved(changes), 2),
+        "contract": round(float(p.contract_value or 0) + money.unapplied_approved(changes), 2) if p.contract_value else 0.0,
         "changes": {"rows": changes, "approved": approved, "pending": pending},
         "spend": spend, "committed": money.requested_not_billed(spend, p.currency or "USD"),
         "canMap": _may_review(db, user, p),
@@ -160,7 +169,7 @@ async def job_money(ctx: dict = Depends(_money_context)):
         except HTTPException as e:
             out["booksError"] = str(e.detail)
     out["commitments"] = money.commitments_view(commitments, billed)
-    out["committedByCode"] = money.committed_by_code(commitments)
+    out["committedByCode"] = money.committed_by_code(commitments, billed)
     # The budget line by line, with Committed and Actual beside each (11/28/2026).
     out["budgetLines"] = construction_budget.view(lines, out["actual"], out["committedByCode"])
     # The forecast adds what is committed and not billed yet (Round Two item 8).
@@ -177,21 +186,25 @@ def _flag_context(user: dict = Depends(get_current_user), db: Session = Depends(
     tab), with each job's budget and requested-not-billed read in one pass."""
     if int(user.get("level") or 0) < money.MIN_LEVEL or not money.has_accounting_grant(user, db):
         return {"jobs": [], "allowed": set()}
-    line_totals = construction_budget.totals_by_job(db, [p.id for p in _visible_projects(db, user)])
+    seen = _visible_projects(db, user)
+    line_totals = construction_budget.totals_by_job(db, [p.id for p in seen])
     # A job has a budget to be over once it has a contract value or budget lines.
-    rows = [p for p in _visible_projects(db, user)
+    rows = [p for p in seen
             if _may_see_cost(db, user, p) and (p.contract_value or line_totals.get(p.id))
             and (p.intacct_project_id or "") and (p.intacct_entity or "")]
     committed = money.committed_by_job(db, rows)
+    # One read each for every job (12/27/2026: it was two or more per job).
+    by_change = money.changes_by_job(db, [p.id for p in rows])
+    by_commitment = money.commitments_by_job(db, [p.id for p in rows])
     jobs = []
     for p in rows:
-        changes = money.job_changes(db, p.id)
+        changes = by_change.get(p.id, [])
         approved = sum(c["amount"] for c in changes if c["state"] == "approved")
         jobs.append({"id": p.id, **_link(p), "today": _today(db, p),
                      "budget": money.budget_of(p, approved, money.unapplied_approved(changes), line_totals.get(p.id))["amount"],
                      "committed": committed.get(p.id, 0.0),
                      "pending": sum(c["amount"] for c in changes if c["state"] == "pending"),
-                     "commitments": money.job_commitments(db, p.id)})
+                     "commitments": by_commitment.get(p.id, [])})
     return {"jobs": jobs, "allowed": acct.allowed_entities(user, db)}
 
 
@@ -206,8 +219,20 @@ async def money_flags(ctx: dict = Depends(_flag_context)):
         groups.setdefault((j["entity"], j["today"]), []).append(j)
     flags = {}
     chart = await _chart() if groups else None
+    # The jobs with commitments read their vendors' billing too: side by side,
+    # a few at a time, not one after the other (12/27/2026).
+    gate = asyncio.Semaphore(6)
+
+    async def vendors(j):
+        async with gate:
+            try:
+                return j["id"], await _billed(j, j["today"], chart)
+            except HTTPException:
+                return j["id"], None
+    reach = {e: await _entity_ok(ctx["allowed"], e) for e in {k[0] for k in groups}}
+    billing = dict(await asyncio.gather(*[vendors(j) for j in ctx["jobs"] if j["commitments"] and reach.get(j["entity"])]))
     for (entity, today), jobs in groups.items():
-        if not await _entity_ok(ctx["allowed"], entity):
+        if not reach[entity]:
             continue
         try:
             data = await acct._acct_get("/api/internal/reports/buckets", {
@@ -220,11 +245,8 @@ async def money_flags(ctx: dict = Depends(_flag_context)):
             actual = cost.get(j["project"], 0.0)
             committed = j["committed"]
             if j["commitments"]:
-                # A job with commitments reads its vendors' billing too (one
-                # cached read per such job) - the same figure as the tab.
-                try:
-                    billed = await _billed(j, today, chart)
-                except HTTPException:
+                billed = billing.get(j["id"])     # the same figure as the tab
+                if billed is None:
                     continue
                 committed += money.commitments_view(j["commitments"], billed)["open"]
             # The Program table (Round Two, 11/05/2026) reads the same figures
@@ -239,8 +261,7 @@ async def money_flags(ctx: dict = Depends(_flag_context)):
 def _picker_context(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     if int(user.get("level") or 0) < money.MIN_LEVEL or not money.has_accounting_grant(user, db):
         raise HTTPException(403, "Mapping a job to the books needs a manager with Accounting access.")
-    from datetime import date
-    return {"allowed": acct.allowed_entities(user, db), "today": date.today().isoformat()}
+    return {"allowed": acct.allowed_entities(user, db), "today": construction_company.local_today(db, None).isoformat()}
 
 
 async def _codes_on_entity(entity: str, today: str, code: str = "") -> dict:
@@ -396,7 +417,7 @@ def _amount(v, what: str = "The amount") -> float:
         x = round(float(v), 2)
     except (TypeError, ValueError):
         raise HTTPException(422, f"{what} must be a number.")
-    if x < 0 or x > 1_000_000_000:
+    if x != x or x < 0 or x > 1_000_000_000:
         raise HTTPException(422, f"{what} must be between 0 and 1,000,000,000.")
     return x
 
@@ -436,10 +457,19 @@ class CommitmentIn(BaseModel):
     notes: Optional[str] = ""
 
 
+def _locked(ctx: dict):
+    """The commitment as it is NOW, under its lock. populate_existing: the
+    request read it before its call to the accounting app, and without it the
+    lock hands back that older copy (12/27/2026: a waiver was lost so)."""
+    C = models.ConstructionCommitment
+    return ctx["db"].query(C).filter(C.id == ctx["c"].id).with_for_update().populate_existing().first()
+
+
 def _create(ctx: dict, body: CommitmentIn, vid: str, vendor_name: str) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
     C = models.ConstructionCommitment
     prefix = money.COMMIT_PREFIX[body.kind]
+    _lock_job(db, p.id)
     top = 0
     for (n,) in db.query(C.number).filter(C.project_id == p.id, C.number.like(f"{prefix}-%")).all():
         try:
@@ -492,8 +522,7 @@ class CommitmentPatch(BaseModel):
 
 def _patch(ctx: dict, body: CommitmentPatch) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
-    C = models.ConstructionCommitment
-    c = db.query(C).filter(C.id == ctx["c"].id).with_for_update().first()
+    c = _locked(ctx)
     if c.status == "void":
         raise HTTPException(409, "This commitment is void.")
     if body.amount is not None:
@@ -551,8 +580,7 @@ class WaiverIn(BaseModel):
 
 def _add_waiver(ctx: dict, body: WaiverIn) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
-    C = models.ConstructionCommitment
-    c = db.query(C).filter(C.id == ctx["c"].id).with_for_update().first()
+    c = _locked(ctx)
     if c.status == "void":
         raise HTTPException(409, "This commitment is void.")
     if len(c.waivers or []) >= _WAIVERS_MAX:
@@ -577,17 +605,16 @@ async def add_waiver(body: WaiverIn, ctx: dict = Depends(_found_ctx)):
     await _entity_gate(ctx)
     if body.kind not in money.WAIVER_KINDS:
         raise HTTPException(422, "Pick the kind of waiver.")
-    if not _DAY.match(body.through_on or ""):
+    if not is_day(body.through_on):
         raise HTTPException(422, "Through needs a date.")
-    if body.received_on and not _DAY.match(body.received_on):
+    if body.received_on and not is_day(body.received_on):
         raise HTTPException(422, "Received needs a date.")
     return await asyncio.to_thread(_add_waiver, ctx, body)
 
 
 def _remove_waiver(ctx: dict, waiver_id: str) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
-    C = models.ConstructionCommitment
-    c = db.query(C).filter(C.id == ctx["c"].id).with_for_update().first()
+    c = _locked(ctx)
     ws = [dict(w) for w in (c.waivers or [])]
     hit = next((w for w in ws if w.get("id") == waiver_id and not w.get("removedAt")), None)
     if hit is None:

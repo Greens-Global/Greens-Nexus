@@ -20,13 +20,18 @@ THREE THINGS THIS HAD TO GET RIGHT, none of them obvious:
    CLAUDE.md and the corrected task_notify_loop.
 
 3. Egnyte errors are not all equal. `_raise` in services/egnyte.py preserves
-   401/403/404/409 and maps everything else to 502. The first group is permanent
-   for a sweep - a bad token or a missing folder will not fix itself by being
-   retried 4 times - so those go straight to `dead` instead of burning attempts.
+   401/403/404/409 (429 for throttling) and maps everything else to 502. A
+   refused token (401) or throttling is about Egnyte, not the file: the tick
+   stops and nothing is counted against anyone. 403/404/409 will not fix
+   themselves in four minutes, so the file is set aside at once; everything
+   else gets max_attempts. A file set aside is tried again once a day, for as
+   long as it takes (_retry_failed, 12/27/2026) - Egnyte is the record copy,
+   and one bad afternoon used to drop every photo of it for good.
 """
 import asyncio
 import os
-from datetime import date, datetime, timezone
+import uuid
+from datetime import date, datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy.exc import IntegrityError
@@ -46,8 +51,11 @@ _STARTUP_DELAY_SEC = 105   # a free slot: reminders 60, task_notify 75, timecloc
 _BATCH = 20                # bounded so one tick cannot hold the lock for minutes
 _DOWNLOAD_TIMEOUT = 120
 
-# Egnyte statuses that will never succeed by being retried.
-_PERMANENT = (401, 403, 404, 409)
+# Egnyte statuses that do not fix themselves by being retried a minute later.
+_PERMANENT = (403, 404, 409)
+# Not this file's fault: leave the queue as it is and stop the tick.
+_NOT_THE_FILE = (401, 429)
+_RETRY_FAILED_AFTER = timedelta(hours=24)
 
 
 def _acquire_sweep_lock(db) -> None:
@@ -241,12 +249,26 @@ def media_folder(db, project, day: str, memo: dict | None = None) -> str:
 def _media_day(db, media) -> str:
     """The jobsite day a media row files under: its daily log's date, else (a
     job photo with no log - the photo timeline, a punch Done photo, an
-    attached Mark Up; 11/03/2026) the day it was taken."""
+    attached Mark Up; 11/03/2026) the day it was taken on site (12/27/2026: a
+    5:30 PM photo was filed under tomorrow)."""
     log = (db.query(models.ConstructionDailyLog)
            .filter(models.ConstructionDailyLog.id == media.daily_log_id).first()) if media.daily_log_id else None
     if media.daily_log_id and not log:
         return ""
-    return log.log_date if log else ((media.taken_at or media.uploaded_at or "")[:10])
+    if log:
+        return log.log_date
+    at = media.taken_at or media.uploaded_at or ""
+    if "T" not in at:
+        return at[:10]                     # a day with no time (a drawing's revision)
+    from construction_field import local_day_of
+    return local_day_of(at, _zone(db, media.project_id))
+
+
+def _zone(db, project_id: str):
+    """The jobsite's own clock, as a tzinfo."""
+    from zoneinfo import ZoneInfo
+    import construction_company
+    return ZoneInfo(construction_company.zone_of(db, db.get(models.ConstructionProject, project_id)))
 
 
 def _file_one(db, media) -> None:
@@ -290,7 +312,7 @@ def _file_one(db, media) -> None:
         uploaded_by=media.uploaded_by or "", taken_at=media.taken_at or "",
         uploaded_at=media.uploaded_at or "", kind=media.kind,
         mime_type=media.mime_type or "", description=media.description or "",
-        original_name="", media_id=media.id)
+        original_name="", media_id=media.id, zone=_zone(db, media.project_id))
     dest = egnyte_svc.norm(f"{folder}/{name}")
 
     # upload_file does not create missing parents; create_folder is idempotent
@@ -539,6 +561,21 @@ def _release_held(db) -> int:
     return released
 
 
+def _retry_failed(db) -> int:
+    """Files set aside a day ago or longer go back to the queue for one more
+    try (12/27/2026). Not committed. Returns how many."""
+    M, J = models.ConstructionMedia, models.ConstructionAIJob
+    cutoff = (datetime.now(timezone.utc) - _RETRY_FAILED_AFTER).isoformat()
+    due = [mid for (mid,) in db.query(M.id).join(J, (J.subject_id == M.id) & (J.kind == "egnyte_sync"))
+           .filter(M.egnyte_status == "failed", M.deleted_at == "", J.finished_at < cutoff).limit(500).all()]
+    if not due:
+        return 0
+    db.query(M).filter(M.id.in_(due)).update({M.egnyte_status: "pending"}, synchronize_session=False)
+    db.query(J).filter(J.kind == "egnyte_sync", J.subject_id.in_(due)).update(
+        {J.status: "queued", J.attempts: J.max_attempts - 1}, synchronize_session=False)
+    return len(due)
+
+
 def sweep_once() -> dict:
     """One tick. Synchronous by design - the caller runs it in a thread."""
     if job_switch.off("construction_sweep"):   # Workflows > Automations switch
@@ -559,21 +596,34 @@ def sweep_once() -> dict:
             return counts
         # Inside the lock's transaction; committed with the rows below.
         counts["released"] = _release_held(db)
+        counts["retried"] = _retry_failed(db)
         rows = (db.query(models.ConstructionMedia)
                 .filter(models.ConstructionMedia.egnyte_status == "pending",
                         models.ConstructionMedia.deleted_at == "")
                 .order_by(models.ConstructionMedia.uploaded_at)
                 .limit(_BATCH).all())
-        for m in rows:
+        for i, m in enumerate(rows):
+            # The lock ends with the transaction, and every file commits: it
+            # is taken again for each one, and the row read again under it, so
+            # two workers never file the same photo (12/27/2026).
+            if i and not _try_sweep_lock(db):
+                break
+            if m.egnyte_status != "pending" or (m.deleted_at or ""):
+                continue
             job = (db.query(models.ConstructionAIJob)
                    .filter(models.ConstructionAIJob.kind == "egnyte_sync",
                            models.ConstructionAIJob.subject_id == m.id).first())
-            attempts = (job.attempts if job else 0) + 1
-            max_attempts = (job.max_attempts if job else 4)
+            if job is None:     # its tries have to be counted somewhere
+                job = models.ConstructionAIJob(id=str(uuid.uuid4()), project_id=m.project_id, kind="egnyte_sync",
+                                               subject_id=m.id, status="queued", priority=30, depends_on=[],
+                                               attempts=0, max_attempts=4, queued_at=_now())
+                db.add(job)
+            attempts = (job.attempts or 0) + 1
+            max_attempts = job.max_attempts or 4
+            stop = False
             try:
                 _file_one(db, m)
-                if job:
-                    job.status, job.finished_at, job.attempts = "done", _now(), attempts
+                job.status, job.finished_at, job.attempts = "done", _now(), attempts
                 counts["filed"] += 1
             except PinnedFolderMissing as e:
                 # Not an attempt: nothing is wrong with the file. It waits,
@@ -584,19 +634,25 @@ def sweep_once() -> dict:
                 counts["held"] += 1
             except Exception as e:
                 status = getattr(e, "status", None)
-                permanent = status in _PERMANENT
                 m.egnyte_error = str(e)[:500]
-                if permanent or attempts >= max_attempts:
-                    m.egnyte_status = "failed"
-                    if job:
-                        job.status, job.error, job.finished_at = "dead", m.egnyte_error, _now()
-                    counts["dead"] += 1
-                else:
-                    # Left 'pending' so the next tick picks it up again.
+                if status in _NOT_THE_FILE:
                     counts["failed"] += 1
-                if job:
+                    stop = True
+                else:
+                    # No line to Egnyte (or to storage): the rest of the batch
+                    # would only fail the same way.
+                    stop = isinstance(e, (httpx.TransportError, ConnectionError))
+                    if status in _PERMANENT or attempts >= max_attempts:
+                        m.egnyte_status = "failed"      # until _retry_failed, tomorrow
+                        job.status, job.error, job.finished_at = "dead", m.egnyte_error, _now()
+                        counts["dead"] += 1
+                    else:
+                        # Left 'pending' so the next tick picks it up again.
+                        counts["failed"] += 1
                     job.attempts, job.heartbeat_at = attempts, _now()
             db.commit()
+            if stop:
+                break
         db.commit()   # the releases, when no row was swept
     except Exception as e:
         db.rollback()
@@ -760,7 +816,12 @@ def run_ai_jobs_once() -> dict:
                 .order_by(models.ConstructionAIJob.priority,
                           models.ConstructionAIJob.queued_at)
                 .limit(_BATCH).all())
-        for job in jobs:
+        for i, job in enumerate(jobs):
+            # As in sweep_once: the lock went with the last commit (12/27/2026).
+            if i and not _try_sweep_lock(db):
+                break
+            if job.status != "queued":
+                continue
             deps = [d for d in (job.depends_on or []) if d]
             if deps:
                 unfinished = (db.query(models.ConstructionAIJob)
@@ -804,6 +865,65 @@ def run_ai_jobs_once() -> dict:
 # module was written, documented as "the weekday the draft is cut" - and nothing
 # cut anything. A manager had to remember to press Generate, which is the manual
 # step the module exists to delete.
+CUT_FROM_HOUR = 17      # 5:00 PM on site (Neil, 12/27/2026)
+
+
+def week_has_anything(db, project, week_start: str) -> bool:
+    """Did anything happen on this job in the week (Neil, 12/27/2026: a week
+    that holds nothing gets no report and no bell)? A filed log (never a
+    draft), a job photo, a clock-in at the jobsite, a punch item worked on, or
+    a change order, RFI or submittal touched. Stops at the first yes."""
+    from zoneinfo import ZoneInfo
+    import construction_company
+    import construction_labor
+    import construction_tasks
+    pid, first = project.id, date.fromisoformat(week_start[:10])
+    end = first + timedelta(days=7)
+    # The week's edges as UTC timestamps, as every *_at column is stored.
+    zone = ZoneInfo(construction_company.zone_of(db, project))
+    lo, hi = (datetime(d.year, d.month, d.day, tzinfo=zone).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+              for d in (first, end))
+    L, M, T = models.ConstructionDailyLog, models.ConstructionMedia, models.TimePunch
+    if db.query(L.id).filter(L.project_id == pid, L.deleted_at == "", L.status != "draft",
+                             L.log_date >= first.isoformat(), L.log_date < end.isoformat()).first():
+        return True
+    if db.query(T.id).filter(T.jobsite == construction_labor.key_for(pid), T.kind == "in",
+                             (T.voided == 0) | (T.voided.is_(None)),
+                             T.local_date >= first.isoformat(), T.local_date < end.isoformat()).first():
+        return True
+    if any(lo <= (taken or up or "") < hi for taken, up in
+           db.query(M.taken_at, M.uploaded_at).filter(M.project_id == pid, M.deleted_at == "",
+                                                      M.daily_log_id == "", M.kind.in_(("photo", "video"))).all()):
+        return True
+    for R in (models.ConstructionChangeOrder, models.ConstructionRfi, models.ConstructionSubmittal):
+        if db.query(R.id).filter(R.project_id == pid, R.deleted_at == "",
+                                 R.modified_at >= lo, R.modified_at < hi).first():
+            return True
+    tp = construction_tasks.task_project(db, project)
+    sec = construction_tasks.punch_section(db, tp, create=False) if tp is not None else None
+    K = models.Task
+    return sec is not None and db.query(K.id).filter(
+        K.project_id == tp.id, K.section_id == sec.id, K.modified_at >= lo, K.modified_at < hi).first() is not None
+
+
+OLD_DRAFT_BELLS_MARK = "construction_old_draft_bells_2026_12_27"
+
+
+def settle_old_draft_bells_once(db):
+    """Neil, 12/27/2026: every "Weekly Report Drafted" bell still open from
+    before - most for weeks with nothing in them - is settled, once. The draft
+    reports themselves stay. How many, or None when it already ran."""
+    import bell_settle
+    N = models.NexusNotification
+    if db.query(models.NexusSetting).filter(models.NexusSetting.key == OLD_DRAFT_BELLS_MARK).first():
+        return None
+    rows = db.query(N).filter(N.type == "construction_report_draft",
+                              (N.actioned.is_(False)) | (N.actioned.is_(None))).all()
+    for row in rows:
+        bell_settle.close(row)
+    db.add(models.NexusSetting(key=OLD_DRAFT_BELLS_MARK, value=str(len(rows)), updated_by="system", updated_at=_now()))
+    db.commit()
+    return len(rows)
 
 
 def _model_weekday(d: date) -> int:
@@ -825,7 +945,10 @@ def week_start_for(d: date, week_starts_on: int) -> date:
 
 
 def cut_due_drafts(today: date = None, now: datetime = None) -> dict | None:
-    """Draft this week's report for every project whose report day is today.
+    """Draft this week's report for every project whose report day is today,
+    from 5:00 PM on site (Neil, 12/27/2026 - it was cut at midnight, before the
+    day it was for). A week with nothing in it is not cut and rings nobody.
+    An hour missed is made up later the same evening.
 
     The draft covers the week IN PROGRESS - a Friday cut on a Mon-Sun project
     reports Monday through today, so the manager edits over the weekend while
@@ -839,14 +962,15 @@ def cut_due_drafts(today: date = None, now: datetime = None) -> dict | None:
 
     Each project's day is its JOBSITE's day (construction_company.local_today,
     11/03/2026) - a Friday cut is the Friday on site, not in UTC - so `today`
-    (a test's fixed date) applies to every project only when given.
+    (a test's fixed date, any hour) applies to every project only when given.
 
     The construction_ai switch (Workflows > Automations) stops the MODEL, not
     the report: with it off, or AI off on the server, the draft is still cut,
     written without AI (construction_report.draft_offline)."""
     import construction_company
     use_ai = not job_switch.off("construction_ai")
-    counts = {"cut": 0, "skipped": 0, "failed": 0}
+    counts = {"cut": 0, "skipped": 0, "failed": 0, "empty": 0}
+    from zoneinfo import ZoneInfo
     db = SessionLocal()
     try:
         _acquire_sweep_lock(db)   # same lock as the sweep: one worker cuts drafts
@@ -858,6 +982,10 @@ def cut_due_drafts(today: date = None, now: datetime = None) -> dict | None:
             day = today or construction_company.local_today(db, p, now)
             if _model_weekday(day) != (p.report_day if p.report_day is not None else 5):
                 continue
+            if today is None:
+                on_site = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(construction_company.zone_of(db, p)))
+                if on_site.hour < CUT_FROM_HOUR:
+                    continue
             ws = week_start_for(day, construction_company.week_starts(p)).isoformat()
             # The lock is transaction-scoped and every project commits, so it
             # is taken again for each one: two workers never both pass the
@@ -869,6 +997,9 @@ def cut_due_drafts(today: date = None, now: datetime = None) -> dict | None:
                                 models.ConstructionWeeklyReport.deleted_at == "").first())
             if existing:
                 counts["skipped"] += 1
+                continue
+            if not week_has_anything(db, p, ws):
+                counts["empty"] += 1
                 continue
             try:
                 import construction_notify
@@ -914,8 +1045,7 @@ async def construction_sweep_loop() -> None:
             await asyncio.to_thread(run_ai_jobs_once)
             # Once an hour, not every minute: each project's report day is its
             # jobsite's own day (11/03/2026), which starts at a different UTC
-            # hour per zone, so a once-a-UTC-day check would cut a Pacific
-            # site's Friday draft on Thursday evening or miss it. The existence
+            # hour per zone, and the cut waits for 5:00 PM there. The existence
             # check makes every later pass in the same week do nothing.
             today = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
             if today != last_draft_day:
