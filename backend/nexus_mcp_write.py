@@ -66,6 +66,7 @@ import mcp_pictures as P
 import nexus_mcp_approvals as A
 import nexus_mcp_areas as H
 import nexus_mcp_marketing as M
+import nexus_mcp_requests as RQ
 import nexus_mcp_schedule as S
 import nexus_mcp_timeoff as TO
 import secret_box
@@ -161,6 +162,16 @@ TOOLS = [
           "Add words to the end of one of the caller's OWN notes (find_notes gives its id). Nobody is told. It is not "
           "taken back by undo_last: Version History in Nexus brings the note back as it was.",
           _obj({"id": _ID, "text": {"type": "string", "minLength": 1, "maxLength": 20000}}, ("id", "text"))),
+    _tool("add_checklist_items", "Add Checklist Lines", 1,
+          "Add lines to the checklist of one of the caller's own tasks (assigned to or made by them). Nobody is told.",
+          _obj({"task_id": _TASK, "items": {"type": "array", "minItems": 1, "maxItems": 50,
+                                            "items": {"type": "string", "minLength": 1, "maxLength": 300}}},
+               ("task_id", "items"))),
+    _tool("tick_checklist_item", "Tick a Checklist Line", 1,
+          "Tick (or untick) one line of the checklist on one of the caller's own tasks. get_task lists the lines.",
+          _obj({"task_id": _TASK, "item": {"type": "string", "minLength": 1, "maxLength": 300,
+                                           "description": "The line's id, or its words."},
+                "done": {"type": "boolean", "description": "Default true. false unticks it."}}, ("task_id", "item"))),
     _tool("remove_from_my_day", "Take off My Day", 1,
           "Take a task off the caller's My Day list for today. The task itself is not touched.",
           _obj({"task_id": _TASK}, ("task_id",))),
@@ -175,7 +186,7 @@ TOOLS = [
     _tool("update_task", "Update Task", 2,
           "Change a task's title, description, start date, due date, priority, status or assignees, or add and remove "
           "collaborators, where the caller may edit it (get_task says youMay.edit). description replaces the whole "
-          "description. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
+          "description. project moves it (its subtasks go along) and section files it within its project. assignee_emails replaces the assignees; add_collaborators and remove_collaborators change "
           "only the people they name." + _CONFIRM_NOTE,
           _obj({"id": _TASK, "title": _TITLE, "description": {"type": "string", "maxLength": TEXT_MAX},
                 "start_on": {"type": "string", "pattern": r"^(\d{4}-\d{2}-\d{2})?$",
@@ -184,6 +195,10 @@ TOOLS = [
                            "description": "YYYY-MM-DD, or empty to clear."},
                 "priority": _PRIORITY, "status": {"type": "string", "enum": ["not_started", "in_progress", "completed"]},
                 "assignee_emails": _EMAILS, "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS,
+                "project": {"type": "string", "minLength": 1, "maxLength": 200,
+                            "description": "Move the task to this project: its id or its name."},
+                "section": {"type": "string", "maxLength": 120,
+                            "description": "Put the task in this section of its project, by name. Empty takes it out of its section."},
                 "confirm": _CONFIRM}, ("id",))),
     _tool("file_ticket", "File a Ticket", 2,
           "Raise a ticket as the caller (never an Ask HR ticket). The desk is told and the caller gets the receipt. "
@@ -202,15 +217,25 @@ TOOLS = [
                              "description": "The property it is about: its id or name, from ticket_options."},
                 "unit": {"type": "string", "minLength": 1, "maxLength": 60, "description": "The unit at that property, or Common Area."},
                 "pictures": _PICTURES, "confirm": _CONFIRM}, ("subject", "description"))),
-    _tool("update_ticket", "Assign a Ticket", 2,
-          "Assign a ticket that is already filed, take its assignee off (assignee \"\"), or add and remove "
-          "collaborators, where the caller may do so in Nexus. A ticket has ONE assignee: when several people should "
+    _tool("update_ticket", "Update a Ticket", 2,
+          "Change a ticket that is already filed, where the caller may do so in Nexus: assign it, take its assignee "
+          "off (assignee \"\"), add and remove collaborators, change its priority or its status, and resolve it - "
+          "resolving one still being worked needs `resolution` (what was done to fix it); whoever raised it may "
+          "resolve their own, confirm a resolution (status closed, with a rating of 1 to 5) or reopen it. A ticket has ONE assignee: when several people should "
           "handle it, one is the assignee and the rest are collaborators. add_collaborators and remove_collaborators "
           "change only the people they name. Takes the id from search_tickets, my_work or file_ticket. Never an Ask HR "
           "ticket. The people are told, so undo_last does not take it back - assign it again instead." + _CONFIRM_NOTE,
           _obj({"id": _TICKET, "assignee": {**_PERSON, "minLength": 0,
                                         "description": _PERSON["description"] + " Empty takes the assignee off."},
-                "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS, "confirm": _CONFIRM}, ("id",))),
+                "add_collaborators": _EMAILS, "remove_collaborators": _EMAILS, "priority": _PRIORITY,
+                "status": {"type": "string", "minLength": 1, "maxLength": 40,
+                           "description": "open, in_progress, waiting_for_user, resolved, closed, reopened and the "
+                                          "desk's other statuses."},
+                "resolution": {"type": "string", "minLength": 1, "maxLength": 2000,
+                               "description": "What was done to fix it. The person's own words: ask them for it."},
+                "rating": {"type": "integer", "minimum": 1, "maximum": 5,
+                           "description": "The requester's stars for how it was handled, when confirming a resolution."},
+                "confirm": _CONFIRM}, ("id",))),
     _tool("reply_to_ticket", "Reply to Ticket", 2,
           "A public reply on a ticket the caller is part of. The requester gets it by email; it cannot be unsent. "
           "Never an internal note, never an Ask HR ticket. `pictures` attaches pictures add_picture took in." + _CONFIRM_NOTE,
@@ -266,7 +291,7 @@ TOOLS = [
     # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
     *M.WRITE_TOOLS,
     # The Shift Planner and time off (Neil, 12/24/2026), by the planner's and the approver's own rules.
-    *S.WRITE_TOOLS, *A.WRITE_TOOLS, *TO.WRITE_TOOLS,
+    *S.WRITE_TOOLS, *A.WRITE_TOOLS, *TO.WRITE_TOOLS, *RQ.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
           "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google; a "
@@ -652,6 +677,39 @@ def _add_to_note(args, user, db, bg):
                  note="Version History in Nexus brings the note back as it was.")
 
 
+def _add_checklist_items(args, user, db, bg):
+    from routers import tasks
+    u = _tasks_user(user, db)
+    t = _own_task(db, user, u, args["task_id"])
+    out = tasks.add_checklist_items(t.id, tasks.ChecklistItemCreate(title="", titles=[i.strip() for i in args["items"]]), u, db)
+    ids = [i["id"] for i in out["items"]]
+    _record(db, user, "add_checklist_items", t.id, 1, {"kind": "checklist_delete", "ids": ids})
+    return _done(f"Added {len(ids)} checklist line{'s' if len(ids) != 1 else ''} to {_label(t)}.", id=t.id, items=ids)
+
+
+def _tick_checklist_item(args, user, db, bg):
+    import nexus_mcp_tools
+    from routers import tasks
+    u = _tasks_user(user, db)
+    t = _own_task(db, user, u, args["task_id"])
+    rows, want = tasks.list_checklist(t.id, u, db), args["item"].strip()
+    words = nexus_mcp_tools._words(want)
+    hits = ([r for r in rows if r["id"] == want]
+            or [r for r in rows if nexus_mcp_tools._words(r.get("title") or "") == words]
+            or [r for r in rows if words and all(w in (r.get("title") or "").lower() for w in words)])
+    if len(hits) != 1:
+        lines = "; ".join(f"\"{r.get('title') or ''}\"" for r in (hits or rows)[:12])
+        raise HTTPException(422, (f"More than one line fits \"{want}\": " if hits else f"No checklist line on {_label(t)} "
+                                  f"is \"{want}\". Its lines: ") + (lines or "none") + ".")
+    done = args.get("done", True)
+    line = hits[0]
+    if bool(line.get("done")) == done:
+        return {"done": False, "summary": f"\"{line.get('title')}\" is already {'ticked' if done else 'not ticked'}."}
+    tasks.update_checklist_item(line["id"], tasks.ChecklistItemUpdate(done=done), u, db)
+    _record(db, user, "tick_checklist_item", line["id"], 1, {"kind": "checklist_tick", "id": line["id"], "done": not done})
+    return _done(f"{'Ticked' if done else 'Unticked'} \"{line.get('title')}\" on {_label(t)}.", id=line["id"])
+
+
 def _remove_from_my_day(args, user, db, bg):
     import nexus_mcp_tools
     from routers.task_my_day import MyDayTask, day_for, remove_from_my_day
@@ -711,6 +769,33 @@ def _update_task(args, user, db, bg, go: bool):
     change = {k: args[k] for k in _FIELDS if k in args}
     if "assignee_emails" in change:
         change["assignee_emails"] = _people(user, db, change["assignee_emails"])
+    named = {"": "none"}                      # project and section ids as the words a person reads
+    if "project" in args:                     # among the projects the caller may see; the move itself is the module's
+        import nexus_mcp_tools
+        to = nexus_mcp_tools._project_named(nexus_mcp_tools._projects(u, db), args["project"])
+        named[to.id] = to.name
+        if to.id != (t.project_id or ""):
+            change["project_id"] = to.id
+    if "section" in args:
+        pid = change.get("project_id") or t.project_id or ""
+        if not pid:
+            raise HTTPException(422, "A section belongs to a project, and this task is in none.")
+        rows = db.query(models.TaskSection).filter(models.TaskSection.project_id == pid).all()
+        named.update({r.id: r.name for r in rows})
+        want = " ".join(args["section"].lower().split())
+        hits = [r for r in rows if " ".join((r.name or "").lower().split()) == want]
+        if want and len(hits) != 1:
+            raise HTTPException(422, f"\"{args['section'].strip()}\" is not a section of that project. Sections: "
+                                     + (", ".join(sorted(r.name for r in rows)) or "none") + ".")
+        to_section = hits[0].id if want else ""
+        if to_section != (t.section_id or "") or "project_id" in change:
+            change["section_id"] = to_section
+    if t.project_id and t.project_id not in named:
+        was = db.get(models.TaskProject, t.project_id)
+        named[t.project_id] = was.name if was is not None else "a project"
+    if t.section_id and t.section_id not in named:
+        was = db.get(models.TaskSection, t.section_id)
+        named[t.section_id] = was.name if was is not None else "a section"
     followers = email_list(t.follower_emails)
     if args.get("add_collaborators") or args.get("remove_collaborators"):
         off = _on_list(db, args.get("remove_collaborators"), followers)
@@ -722,24 +807,29 @@ def _update_task(args, user, db, bg, go: bool):
             change["follower_emails"] = after
     if not change:
         raise HTTPException(422, "Say what to change: title, description, start_on, due_on, priority, status, "
-                                 "assignee_emails, add_collaborators or remove_collaborators.")
+                                 "assignee_emails, add_collaborators, remove_collaborators, project or section - "
+                                 "and check it is not that way already.")
     if "description" in change:               # paragraphs, as the task's own box keeps them
         change["description"] = _note_html(change["description"])
     before = {"title": t.title, "description": t.description or "", "start_on": t.start_on or "",
               "due_on": t.due_on or "", "priority": t.priority or "",
+              "project_id": t.project_id or "", "section_id": t.section_id or "",
               "status": t.status or "", "assignee_emails": sorted(task_assignees(t)),
               "follower_emails": followers}
     before = {k: before[k] for k in change}
     if not go:
         def show(k, v):
+            if k in ("project_id", "section_id"):
+                return named.get(v) or "none"
             if k == "description":            # the words it would hold, not its markup
                 import nexus_mcp_tools
                 return f"\"{nexus_mcp_tools._plain(v, 300)}\"" if v else "empty"
             return _us(v) if k in ("due_on", "start_on") else (", ".join(v) or "nobody") if isinstance(v, list) else (v or "none")
-        label = {"follower_emails": "collaborators"}
+        label = {"follower_emails": "collaborators", "project_id": "project", "section_id": "section"}
         lines = [f"{label.get(k) or k.replace('_on', '').replace('_emails', 's').replace('_', ' ')}: {show(k, before[k])} -> "
                  f"{show(k, change[k])}" for k in change]
-        tell = " The people on the task are told as usual." if set(change) - {"title", "description", "start_on"} else ""
+        tell = (" The people on the task are told as usual."
+                if set(change) - {"title", "description", "start_on", "section_id"} else "")
         return _preview(user, "update_task", args, f"Changes {_label(t)}: " + "; ".join(lines) + "." + tell)
     tasks.update_task(t.id, tasks.TaskUpdate(**change), bg, u, db)
     _record(db, user, "update_task", t.id, 1, {"kind": "task_fields", "id": t.id, "before": before})
@@ -861,10 +951,14 @@ def _my_ticket(user: dict, db: Session, ticket_id: str, lock: bool):
     return t
 
 
+_TICKET_OVER = ("resolved", "closed")
+
+
 def _update_ticket(args, user, db, bg, go: bool):
-    """Who is on a ticket. The screen's own save (update_ticket) does it and
-    tells people; its refusals are asked here first, so a preview never offers
-    what the save would refuse."""
+    """Who is on a ticket, its priority, its status and how it was resolved.
+    The screen's own save (update_ticket) does it and tells people; its
+    refusals are asked here first, so a preview never offers what the save
+    would refuse."""
     from routers import tickets
     t = _my_ticket(user, db, args["id"], go)
     on_now = [e.strip().lower() for e in (t.watcher_emails or []) if e and e.strip()]
@@ -890,15 +984,53 @@ def _update_ticket(args, user, db, bg, go: bool):
             change["watcher_emails"] = after
             lines.append(f"collaborators: {_who(db, on_now)} -> {_who(db, after)}")
             told += [e for e in after if e not in on_now]
+    if args.get("priority") and args["priority"] != (t.priority or ""):
+        change["priority"] = args["priority"]
+        lines.append(f"priority: {t.priority or 'none'} -> {args['priority']}")
+    if args.get("status"):
+        want = args["status"].strip().lower().replace(" ", "_")
+        if want not in tickets.TICKET_STATUSES:
+            raise HTTPException(422, f"\"{args['status'].strip()}\" is not a ticket status. Statuses: "
+                                     + ", ".join(tickets.TICKET_STATUSES) + ".")
+        if want != (t.status or "open"):
+            change["status"] = want
+            lines.append(f"status: {(t.status or 'open').replace('_', ' ')} -> {want.replace('_', ' ')}")
+            told += [e for e in ((t.requester_email or "").lower(), had) if e]
+    if args.get("resolution"):                # the person's words, marked like every other thing written from here
+        change["resolution_note"] = _marked(args["resolution"])
+        lines.append(f"resolution: \"{args['resolution'].strip()[:300]}\"")
+    if args.get("rating"):
+        change["csat_rating"] = int(args["rating"])
+        lines.append(f"rating: {int(args['rating'])} of 5")
     if not change:
-        raise HTTPException(422, "Nothing would change: say who the assignee is, or who to add or remove as a "
-                                 "collaborator, and check they are not already on it.")
+        raise HTTPException(422, "Nothing would change: say the assignee, who to add or remove as a collaborator, "
+                                 "the priority, the status or the resolution, and check it is not that way already.")
     if not tickets._may_patch_ticket(db, t, dict(user)):
         raise HTTPException(403, "Only the service desk or the person who raised it can change this ticket.")
     scope = tickets._ticket_edit_scope(db, t, dict(user))
+    # The save's own rules for a status move, asked here so a preview never offers what it would refuse.
+    mine = tickets._requester_self_resolve(db, t, dict(user), change)      # "a colleague helped me": their own, still active
+    if mine and scope is not None:
+        scope = scope | tickets._REQUESTER_RESOLVE_FIELDS
     if scope is not None and set(change) - scope:
         raise HTTPException(403, (f"This ticket is being worked by {_who(db, [had])} - only they" if had else "Only the desk")
-                            + " or a manager can hand it on.")
+                            + " or a manager can change that on it.")
+    if "status" in change:
+        move = (t.status, change["status"])
+        if tickets._is_requester_only(db, t, dict(user)) and not mine:
+            if move == ("closed", "reopened"):
+                raise HTTPException(403, "This ticket is closed. If the problem is back, file a new ticket.")
+            if move not in (("resolved", "closed"), ("resolved", "reopened")):
+                raise HTTPException(403, "Whoever raised a ticket can resolve it, confirm its resolution (closed) or reopen "
+                                         "it - other status changes are the desk's to make.")
+            if move == ("resolved", "closed") and not 1 <= int(change.get("csat_rating") or t.csat_rating or 0) <= 5:
+                raise HTTPException(422, "Confirming a resolution needs the person's rating of how it was handled: "
+                                         "ask them for 1 to 5 stars and send it as rating.")
+        note = change.get("resolution_note") or t.resolution_note or ""
+        if change["status"] in _TICKET_OVER and t.status not in _TICKET_OVER and not mine and not note.strip():
+            raise HTTPException(422, "Resolving a ticket needs what was done to fix it: ask the person and send it as resolution.")
+        import maintenance_services
+        maintenance_services.require_finish_photo(db, t, change)           # a preventive ticket is finished with a photo, in Nexus
     name = f"{t.code + ' ' if t.code else ''}\"{t.subject}\""
     if not go:
         told = [e for e in dict.fromkeys(told) if e != user["email"].lower()]
@@ -1066,7 +1198,8 @@ def _undo_last(args, user, db, bg):
     if not undo:
         return {"done": False, "summary": f"The latest change ({what}) cannot be undone from here - "
                                           "it has been sent. Fix it in Nexus."}
-    u = _tasks_user(user, db) if undo["kind"] in ("trash_tasks", "task_fields", "delete_comment", "my_day_remove") \
+    u = _tasks_user(user, db) if undo["kind"] in ("trash_tasks", "task_fields", "delete_comment", "my_day_remove",
+                                                  "checklist_delete", "checklist_tick") \
         else dict(user)
     kind, missed = undo["kind"], 0
     if kind == "trash_tasks":
@@ -1082,6 +1215,15 @@ def _undo_last(args, user, db, bg):
         tasks.delete_comment(undo["id"], u, db)
     elif kind == "my_day_remove":
         remove_from_my_day(MyDayTask(day=undo["day"], task_id=undo["task_id"]), u, db)
+    elif kind == "checklist_delete":
+        for item_id in undo["ids"]:
+            try:
+                tasks.delete_checklist_item(item_id, u, db)
+            except HTTPException:
+                db.rollback()
+                missed += 1
+    elif kind == "checklist_tick":
+        tasks.update_checklist_item(undo["id"], tasks.ChecklistItemUpdate(done=bool(undo["done"])), u, db)
     elif kind == "trash_note":
         notes.trash_note(undo["id"], dict(user), db)
     elif kind == "review_replies":
@@ -1099,7 +1241,8 @@ def _undo_last(args, user, db, bg):
     db.commit()
     note = {"trash_tasks": "moved to the Trash (restorable there)", "task_fields": "put back as it was",
             "delete_comment": "comment removed", "my_day_remove": "taken off My Day",
-            "trash_note": "note moved to the Trash", "review_replies": "Google is back as it was before",
+            "trash_note": "note moved to the Trash", "checklist_delete": "the checklist lines are taken off",
+            "checklist_tick": "the checklist line is back as it was", "review_replies": "Google is back as it was before",
             "sched": "the schedule draft is back as it was", "day_note": "the day note is back as it was"}[kind]
     return {"done": True, "summary": f"Undid {what}: {note}" + (f" ({missed} left as they are)" if missed and kind in ("review_replies", "sched")
                                                                       else f" ({missed} already gone)" if missed else "") + "."}
@@ -1110,12 +1253,13 @@ _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b
            "reopen_task": lambda a, u, d, b: _set_done(a, u, d, b, False), "add_task_comment": _add_task_comment,
            "add_to_my_day": _add_to_my_day, "create_note": _create_note, "undo_last": _undo_last,
            "add_to_note": _add_to_note, "remove_from_my_day": _remove_from_my_day,
+           "add_checklist_items": _add_checklist_items, "tick_checklist_item": _tick_checklist_item,
            "teams_places": _teams_places, "add_picture": _add_picture,
            "mark_up_picture": _mark_up_picture}
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
               "update_ticket": _update_ticket, "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
               "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews,
-              **S.CONFIRMED, **A.CONFIRMED, **TO.CONFIRMED}
+              **S.CONFIRMED, **A.CONFIRMED, **TO.CONFIRMED, **RQ.CONFIRMED}
 # The schedule and approvals count against their own daily limits (nexus_mcp_areas.py), inside their tools.
 _OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED) | set(TO.CONFIRMED)
 
@@ -1159,7 +1303,7 @@ def call(name: str, args: dict, user: dict, db: Session, bg: BackgroundTasks, ap
     try:
         own = ({"import_id": "mcp-" + claims["n"]} if name == "import_tasks"
                else {"state": claims.get("s") or "", "app": app}
-               if name in M.WRITES or name in _OWN_LIMITS or name == "post_to_teams" else {})
+               if name in M.WRITES or name in _OWN_LIMITS or name in RQ.WRITES or name == "post_to_teams" else {})
         out = fn(clean, user, db, bg, True, **own)
     except Exception:
         _release(db, claim_id)

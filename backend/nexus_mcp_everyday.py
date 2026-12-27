@@ -58,7 +58,7 @@ READ_TOOLS = [
     _tool("find_notes", "Find Notes",
           "The caller's own notes and boards, and the ones shared with them, whose title or words hold the phrase. "
           "get_note reads one.",
-          ["query"], {"query": {**_WORDS, "description": "Words from the note, as one phrase."},
+          ["query"], {"query": {**_WORDS, "description": "Words from the note, in any order."},
                       "limit": {"type": "integer", "minimum": 1, "maximum": NOTES_MAX}}),
     _tool("get_note", "Get Note",
           "The text of one note the caller owns or was shared. A long note comes in parts: pass next_offset back as "
@@ -178,10 +178,13 @@ def nexus_status(args: dict, user: dict, db: Session) -> dict:
     u = status._inside(dict(user))
     got = status.snapshot(db, u)      # the page's own read; read_status would also run the one-time import
     want = _squash(args.get("module") or "")
+    # A post names a module by its key ("myhr"); people say its name ("Workday"). Both find it.
+    from audit_modules import MODULE_LABELS
     posts = []
     for d in got["open"] + got["planned"]:
         mods = list(d.get("modules") or [])
-        if want and status.ALL not in mods and not any(want in _squash(m) or _squash(m) in want for m in mods):
+        said = [_squash(m) for m in mods] + [_squash(MODULE_LABELS.get(m) or "") for m in mods]
+        if want and status.ALL not in mods and not any(s and (want in s or s in want) for s in said):
             continue
         planned = d["kind"] == "planned"
         last = (d.get("updates") or [None])[-1] or {}
@@ -191,7 +194,7 @@ def nexus_status(args: dict, user: dict, db: Session) -> dict:
             "severity": _SEVERITY.get("maintenance" if planned else d.get("impact"), "Notice"),
             "state": _PHASE.get(d.get("phase"), ""),
             "stage": "" if planned else status.STAGE_WORDS.get(d.get("stage"), ""),
-            "modules": ["All of Nexus" if m == status.ALL else m for m in mods],
+            "modules": ["All of Nexus" if m == status.ALL else (MODULE_LABELS.get(m) or m) for m in mods],
             "systems": [status.SYSTEMS[k] for k in d.get("systems") or [] if k in status.SYSTEMS],
             "locations": sorted(got["places"][i] for i in d.get("siteIds") or [] if got["places"].get(i)),
             "job": got["jobs"].get(d.get("jobId") or "", ""),
@@ -218,7 +221,14 @@ def _snippet(text: str, term: str, size: int = 220) -> str:
 
 def find_notes(args: dict, user: dict, db: Session) -> dict:
     from routers import notes
-    hits = notes.search_notes(q=args["query"], limit=int(args.get("limit") or 10), user=dict(user), db=db)["notes"]
+    limit = int(args.get("limit") or 10)
+    hits = notes.search_notes(q=args["query"], limit=limit, user=dict(user), db=db)["notes"]
+    asked = [w for w in args["query"].lower().split() if len(w) >= 2][:5]
+    if not hits and len(asked) > 1:
+        # The module looks for the words as ONE phrase. When that finds nothing, each word is asked by
+        # itself and the notes every word found are kept - still only notes that search gave this caller.
+        found = [{h["id"]: h for h in notes.search_notes(q=w, limit=20, user=dict(user), db=db)["notes"]} for w in asked]
+        hits = [h for i, h in found[0].items() if all(i in other for other in found[1:])][:limit]
     N = models.NexusNote
     # The route hands no words back; ONE read for the notes it already let through.
     words = dict(db.query(N.id, N.text).filter(N.id.in_([h["id"] for h in hits])).all()) if hits else {}

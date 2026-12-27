@@ -30,7 +30,7 @@ FILE = "https://x.supabase.co/storage/v1/object/public/asset-files/roof.pdf"
 NEVER = ("$", "4,250,000", "4250000", "48211", "1257", "912.55", "3,300", "457.25", "187.5", "http", "supabase",
          "/Shared", "data:", "4411#", "9087", "7731", "POL-778899", "ACCT-778812", "MTR-20931", "PRM-ACCT-31",
          "TAX-ACCT-5521", "REG-555", "TTL-888", "LN-0099-77", "67000", "GT Holdings", "951-555", "@roofco.com",
-         "bob@fixit.com", "Rita Rep", "Loan", "docFile", "mapUrl", "egnyte")
+         "bob@fixit.com", "Rita Rep", "Loan Number", "docFile", "mapUrl", "egnyte")
 
 
 def iso(n):
@@ -243,19 +243,21 @@ def test_dates_come_soonest_first_inside_the_window():
     out = _run("property_dates", ANA)
     assert out["today"] == TODAY.isoformat() and out["through"] == iso(60)
     got = [(d["assetId"], d["what"], d["name"], d["days"]) for d in out["dates"]]
+    # What is coming up leads, soonest first; what lapsed follows, the most recent first (Neil, 12/26/2026) -
+    # and a loan's maturity is in it as a date, never its number or amount.
     assert got == [
-        ("temecula", "Property tax due", "", -12),
-        ("truck-7", "Registration expiration", "", -5),
-        ("temecula", "Inspection due", "Fire Sprinkler", -3),
+        ("temecula", "Loan maturity", "", 10),
         ("temecula", "Permit expiration", "Grading", 20),          # not the finaled one, nor the one a year gone
         ("temecula", "Warranty expiration", "Roof", 30),
         ("temecula", "Insurance policy expiration", "", 40),
         ("temecula", "Contract end", "GateCo", 45),
         ("temecula", "Maintenance follow-up due", "HVAC", 55),
+        ("temecula", "Inspection due", "Fire Sprinkler", -3),
+        ("truck-7", "Registration expiration", "", -5),
+        ("temecula", "Property tax due", "", -12),
     ]
-    assert out["pastDue"] == 3 and out["total"] == 8 and out["next_offset"] is None
-    assert [d["date"] for d in out["dates"]] == sorted(d["date"] for d in out["dates"])
-    assert out["dates"][2] == {"asset": "Greens Temecula", "assetId": "temecula", "collection": "inspections",
+    assert out["pastDue"] == 3 and out["total"] == 9 and out["next_offset"] is None
+    assert out["dates"][6] == {"asset": "Greens Temecula", "assetId": "temecula", "collection": "inspections",
                                "what": "Inspection due", "name": "Fire Sprinkler", "date": iso(-3), "days": -3}
     wide = [(d["what"], d["days"]) for d in _run("property_dates", ANA, days=365)["dates"]]
     assert ("Vendor insurance certificate expiration", 90) in wide and ("Property tax due", 100) in wide

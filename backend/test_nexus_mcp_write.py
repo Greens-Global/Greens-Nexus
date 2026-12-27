@@ -114,7 +114,10 @@ def test_tools_say_they_write_and_the_list_is_the_list():
                               "schedule_copy_week", "schedule_discard_changes", "schedule_share", "schedule_day_note",
                               "schedule_nudge", "decide_time_off",
                               # Round three (Neil, 12/26/2026): a note of one's own, My Day, the caller's own time off.
-                              "add_to_note", "remove_from_my_day", "request_time_off"}
+                              "add_to_note", "remove_from_my_day", "request_time_off",
+                              "add_checklist_items", "tick_checklist_item",
+                              # Round four: a purchase request, by the Workday form's own route.
+                              "request_purchase"}
     assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED) | set(W.S.DRAFTS)
     # What reaches people is never a draft tool: sharing, a note, a reminder and a decision all take the code.
     assert {"schedule_share", "schedule_day_note", "schedule_nudge", "decide_time_off", "schedule_discard_changes",
@@ -817,3 +820,101 @@ def test_a_note_of_ones_own_takes_more_words_and_my_day_gives_a_task_back():
     assert not err and off["id"] == "t1"
     with database.SessionLocal() as db:
         assert db.get(m.Task, "t1") is not None and not db.get(m.Task, "t1").completed
+
+
+# ── 12/26/2026, round four: deeper edits - a checklist, a move, a section, a ticket's status ──
+def test_a_checklist_is_added_to_ticked_and_taken_back_on_ones_own_task():
+    _add(_task(), _task("t2", title="Theirs", assignee_email=BO, assignee_emails=[BO], created_by=BO))
+    hdr = _hdr()
+    err, out = _tool(hdr, "add_checklist_items", task_id="t1", items=["Order the motor", "Call the vendor"])
+    assert not err and out["done"] and len(out["items"]) == 2, out
+    got = _tool(hdr, "get_task", id="t1")[1]
+    assert [(c["title"], c["done"]) for c in got["checklist"]] == [("Order the motor", False), ("Call the vendor", False)]
+    assert (got["checklistDone"], got["checklistTotal"]) == (0, 2) and got["open"].endswith("task=t1")
+    assert not _tool(hdr, "tick_checklist_item", task_id="t1", item="call vendor")[0]            # by its words, any order
+    assert [c["done"] for c in _tool(hdr, "get_task", id="t1")[1]["checklist"]] == [False, True]
+    assert "already ticked" in _tool(hdr, "tick_checklist_item", task_id="t1", item="Call the vendor")[1]["summary"]
+    _tool(hdr, "undo_last")                                                                       # the tick comes back off
+    assert [c["done"] for c in _tool(hdr, "get_task", id="t1")[1]["checklist"]] == [False, False]
+    err, text = _tool(hdr, "tick_checklist_item", task_id="t1", item="the")                       # two lines fit: neither is ticked
+    assert err and "More than one line" in text
+    err, text = _tool(hdr, "tick_checklist_item", task_id="t1", item="Paint it")
+    assert err and "Order the motor" in text                                                      # says what is there
+    assert _tool(hdr, "add_checklist_items", task_id="t2", items=["x"])[0] is True                # not their own task
+    assert _count(m.TaskChecklistItem, task_id="t2") == 0
+
+
+def test_a_task_moves_to_a_project_and_a_section_by_name_and_undo_puts_it_back():
+    _add(m.TaskProject(id="p1", name="Fairfield", owner_email=ANA),
+         m.TaskProject(id="p2", name="Temecula", owner_email=ANA),
+         m.TaskSection(id="s1", project_id="p2", name="This Week"), m.TaskSection(id="s2", project_id="p2", name="Later"),
+         _task(project_id="p1"))
+    hdr = _hdr()
+    err, text = _tool(hdr, "update_task", id="t1", section="This Week")
+    assert err and "not a section of that project" in text                                        # Fairfield has none
+    ask = dict(id="t1", project="temecula", section="this week")
+    pv = _tool(hdr, "update_task", **ask)[1]
+    assert "project: Fairfield -> Temecula" in pv["wouldDo"] and "section: none -> This Week" in pv["wouldDo"], pv["wouldDo"]
+    assert not _tool(hdr, "update_task", **ask, confirm=pv["confirm"])[0]
+    with database.SessionLocal() as db:
+        assert (db.get(m.Task, "t1").project_id, db.get(m.Task, "t1").section_id) == ("p2", "s1")
+    got = _tool(hdr, "get_task", id="t1")[1]
+    assert (got["project"], got["section"]) == ("Temecula", "This Week")
+    err, text = _tool(hdr, "update_task", id="t1", section="Someday")
+    assert err and "Later, This Week" in text                                                     # names the sections it has
+    pv = _tool(hdr, "update_task", id="t1", section="Later")[1]
+    assert "told as usual" not in pv["wouldDo"]                                                   # filing it tells nobody
+    assert not _tool(hdr, "update_task", id="t1", section="Later", confirm=pv["confirm"])[0]
+    _tool(hdr, "undo_last")
+    with database.SessionLocal() as db:
+        assert db.get(m.Task, "t1").section_id == "s1"
+
+
+def test_a_ticket_is_resolved_with_what_fixed_it_and_its_requester_confirms_with_a_rating(explicit):
+    _add(_ticket(requester_email=BO, assignee_email=ANA, status="in_progress"))
+    desk = _desk()
+    err, text = _tool(desk, "update_ticket", id="k1", status="resolved")
+    assert err and "what was done to fix it" in text                                              # the save's own rule, asked first
+    assert _tool(desk, "update_ticket", id="k1", status="finished")[0] is True                    # not a status
+    ask = dict(id="k1", status="resolved", resolution="Reset the permissions on the shared drive.", priority="high")
+    pv = _tool(desk, "update_ticket", **ask)[1]
+    for words in ("status: in progress -> resolved", "priority: medium -> high", "Reset the permissions", "Nexus tells bo X"):
+        assert words in pv["wouldDo"], pv["wouldDo"]
+    assert _row()[2] == "in_progress"
+    assert not _tool(desk, "update_ticket", **ask, confirm=pv["confirm"])[0]
+    with database.SessionLocal() as db:
+        t = db.get(m.TaskTicket, "k1")
+        assert (t.status, t.priority) == ("resolved", "high") and t.resolution_note.startswith("Reset the permissions")
+    bo = _hdr(BO)                                                                                 # who raised it: confirm or reopen
+    err, text = _tool(bo, "update_ticket", id="k1", status="in_progress")
+    assert err and "the desk's to make" in text
+    err, text = _tool(bo, "update_ticket", id="k1", status="closed")
+    assert err and "1 to 5 stars" in text
+    pv = _tool(bo, "update_ticket", id="k1", status="closed", rating=5)[1]
+    assert not _tool(bo, "update_ticket", id="k1", status="closed", rating=5, confirm=pv["confirm"])[0]
+    with database.SessionLocal() as db:
+        assert (db.get(m.TaskTicket, "k1").status, db.get(m.TaskTicket, "k1").csat_rating) == ("closed", 5)
+    err, text = _tool(bo, "update_ticket", id="k1", status="reopened")
+    assert err and "file a new ticket" in text
+
+
+def test_whoever_raised_a_ticket_may_resolve_their_own(explicit):
+    _add(_ticket(requester_email=ANA, assignee_email=BO, status="in_progress"))
+    hdr = _hdr()
+    assert _tool(hdr, "update_ticket", id="k1", priority="urgent")[0] is True                     # being worked: not theirs to edit
+    pv = _tool(hdr, "update_ticket", id="k1", status="resolved")[1]                               # "a colleague helped me"
+    assert not _tool(hdr, "update_ticket", id="k1", status="resolved", confirm=pv["confirm"])[0]
+    with database.SessionLocal() as db:
+        t = db.get(m.TaskTicket, "k1")
+        assert t.status == "resolved" and "Resolved by the requester" in t.resolution_note
+
+
+def test_every_answer_says_where_it_came_from():
+    _add(_task())
+    hdr = _hdr()
+    for name, args, place in (("whoami", {}, "My Profile"), ("my_work", {}, "Dashboard > My Work"),
+                              ("search_tasks", {"query": "gate"}, "Tasks"), ("get_task", {"id": "t1"}, "Tasks")):
+        err, out = _tool(hdr, name, **args)
+        assert not err and out["source"]["nexus"] == place and out["source"]["readAt"].endswith("Z"), (name, out)
+    assert _tool(hdr, "search_tasks", query="gate")[1]["tasks"][0]["open"].endswith("/tasks/mine?task=t1")
+    assert "source" not in _tool(hdr, "update_task", id="t1", priority="high")[1]                 # a preview is not an answer

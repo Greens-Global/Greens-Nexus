@@ -1208,6 +1208,37 @@ keep the diff minimal.
   drafting a Knowledge Base page, announcements, status posts, kudos, reading
   Teams. Another tool, decision or limit is Neil's call.
 
+- **Asking the data from a person's own Claude or ChatGPT (Neil, 12/26/2026:
+  "ready to start adding accounting and ops reports where we can start asking
+  the data"; "Any information that comes out should provide the sources to the
+  mcp so we can back validate any mess ups"; `docs/Nexus-MCP.md` from
+  "Accounting Reports" to "Deeper Task and Ticket Edits").** EVERY ANSWER
+  CARRIES ITS SOURCE (`backend/nexus_mcp_source.py`): the place in Nexus that
+  shows the same thing, when it was read, and for a figure the companies,
+  period, book and system behind it; a row carries its record's code and
+  address. A new tool returns one - never a figure with nothing behind it.
+  ACCOUNTING REPORTS (`nexus_mcp_accounting.py`) are read only, for people with
+  the Accounting grant, through `routers/accounting.py`'s own route functions
+  and entity access, with their own off switch (`NEXUS_MCP_AREAS_OFF=accounting`):
+  the statements, cash, spend by vendor, an account's ledger lines and one
+  entry. Pay stays out at line level (payroll journal lines and entries, the
+  Employee dimension); nothing writes to the books; never Employee
+  Compensation, loans, tax returns, PFS, leasing tenants or investor books.
+  OPERATIONS REPORTS (`nexus_mcp_ops_reports.py`) give dollars at the facility
+  and unit-type level (rent roll, revenue, past due by bucket, rates,
+  rent increases, move-ins and move-outs) behind `ops_access.reach` - never a
+  tenant, never a write to Cubby. ONE SEARCH (`nexus_mcp_records.py`,
+  `search_nexus` over `record_kinds`, each kind by its own module's search)
+  and VENDORS (`vendor_book.may_pick`; contact details only with the Accounting
+  grant; never bank, tax id or a dollar figure). NEXUS SIGN status, What's New
+  and announcements (`nexus_mcp_company.py`): HR documents, Time Sheets and
+  reviews are counted, never named; nothing is sent or signed. A person's own
+  ITEMS, purchase requests and reimbursements (`nexus_mcp_requests.py`);
+  `request_purchase` is the Workday form's own route behind a preview and a
+  code. Tasks take a move, a section and a checklist; a ticket its priority,
+  status and resolution by the ticket screen's own rules. Another tool,
+  decision or limit is Neil's call.
+
 - **The Nexus Map (Neil, 12/09/2026, plan
   https://claude.ai/artifact/UzreP78WktssPAv7TMBEv3; `frontend/scripts/nexus-map/`,
   `frontend/src/nexusMap/`).** What's New > Map is a picture of THIS copy of
