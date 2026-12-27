@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 
 import cubby
 import models
+import ops_access
 import ops_cubby_push
 import ops_revenue as rev
 import ops_revenue_reconcile as recon
@@ -44,7 +45,7 @@ from database import get_db
 router = APIRouter(
     prefix="/facility-ops/revenue",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(3, "operations", "full"))],
+    dependencies=[Depends(require_level_or_module(3, "operations", "full")), Depends(ops_access.reached)],
 )
 
 # ── Facility rows ─────────────────────────────────────────────────────────────
@@ -92,13 +93,13 @@ def _history(db: Session, facility_id: str, today: date, fresh: bool = False):
             continue
         eff = rev.change_day(c, b)
         if b.status == "canceled":
-            if c.status == "confirmed" and eff and eff <= today_s:
+            if c.status in rev.DONE and eff and eff <= today_s:
                 upcoming = False          # a change Cubby made and that took effect: the last increase
             else:
                 upcoming = True
         else:
             upcoming = (b.status in rev.OPEN_BATCH or (b.status == "applied" and eff > today_s)
-                        or (c.status in rev.IN_CUBBY_OR_FILE and c.status != "confirmed"))
+                        or (c.status in rev.IN_CUBBY_OR_FILE and c.status not in rev.DONE))
         if upcoming:
             pending[c.lease_id] = {"batchId": b.id, "status": b.status, "effective": eff}
         elif c.status in rev.IN_CUBBY and eff > last.get(c.lease_id, ""):
@@ -116,7 +117,7 @@ async def _tenants(db: Session, facility_id: str):
 
     def _build():
         last, pending = _history(db, facility_id, raw["today"])
-        return rev.tenant_rows(raw, last, pending)
+        return rev.tenant_rows(raw, last, pending, recon.holds(db, facility_id))
     rows = await asyncio.to_thread(_build)
     return fac, raw["today"], rows
 
@@ -277,9 +278,13 @@ def _audit(db, batch_id, actor, action, change_id="", **detail):
                                   action=action, detail=detail, created_at=rev.now_iso()))
 
 
-def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> dict:
-    changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
-               .order_by(models.OpsRevenueChange.unit_name).all())
+def _batch_out(db: Session, b, full: bool = False, user: dict | None = None, changes: list | None = None,
+               push: dict | None = None) -> dict:
+    """`changes` / `push`: already read by a list of batches, so forty of them
+    are not eighty reads."""
+    if changes is None:
+        changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
+                   .order_by(models.OpsRevenueChange.unit_name).all())
     live = [c for c in changes if c.status not in rev.OUT]
     monthly = sum((c.new_cents or 0) - (c.current_cents or 0) for c in live)
     counts: dict[str, int] = {}
@@ -299,7 +304,7 @@ def _batch_out(db: Session, b, full: bool = False, user: dict | None = None) -> 
         "counts": counts,
     }
     # pushOn / writeConfigured / pushHere / pushReady (Oct 21 2026), and mayPush for the person (12/09/2026)
-    out.update(ops_cubby_push.status(db, user))
+    out.update(push if push is not None else ops_cubby_push.status(db, user))
     out["mayPush"] = ops_cubby_push.may_push(user)
     if full:
         zone = recon.facility_zone(db, b.facility_id) if any(c.status == "withdrawn" for c in changes) else None
@@ -392,12 +397,21 @@ def _lock_facility(db: Session, facility_id: str, email: str) -> None:
 
 
 @router.get("/batches")
-def list_batches(facility_id: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_batches(facility_id: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+                 reached: dict = Depends(ops_access.reached)):
     q = db.query(models.OpsRevenueBatch)
+    if reached["facilities"] is not None:
+        q = q.filter(models.OpsRevenueBatch.facility_id.in_(reached["facilities"]))
     if facility_id:
         q = q.filter(models.OpsRevenueBatch.facility_id == facility_id)
-    return {"batches": [_batch_out(db, b, user=user)
-                        for b in q.order_by(models.OpsRevenueBatch.created_at.desc()).limit(200).all()]}
+    batches = q.order_by(models.OpsRevenueBatch.created_at.desc()).limit(200).all()
+    C = models.OpsRevenueChange
+    rows: dict[str, list] = {b.id: [] for b in batches}
+    if rows:
+        for c in db.query(C).filter(C.batch_id.in_(list(rows))).order_by(C.unit_name).all():
+            rows[c.batch_id].append(c)
+    push = ops_cubby_push.status(db, user)
+    return {"batches": [_batch_out(db, b, user=user, changes=rows[b.id], push=push) for b in batches]}
 
 
 def _get_batch(db: Session, bid: str, lock: bool = False):
@@ -435,6 +449,8 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
             raise HTTPException(status_code=409, detail=(
                 f"The effective date no longer leaves {days} days of notice. Cancel this batch and build a new one "
                 f"with a later date."))
+    if body.status == "notified":
+        _notice_still_fits(db, b, live)
     if body.status == "canceled":
         # A canceled batch must never leave a change behind in Cubby, or in
         # an import file on someone's computer, that nobody tracks.
@@ -444,8 +460,9 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
             raise HTTPException(status_code=409, detail=(
                 f"{n} change{'s' if n != 1 else ''} {'are' if n != 1 else 'is'} in Cubby or in a Cubby import file - "
                 f"{'they' if n != 1 else 'it'} must be checked first, so this batch is not canceled. Press Check on "
-                f"each one; a change Cubby holds stays in this batch until the batch is Applied, and one that is "
-                f"wrong in Cubby is fixed there and marked Entered in Cubby."))
+                f"each one; a change Cubby holds stays in this batch until the batch is Applied, one that is wrong in "
+                f"Cubby is fixed there and marked Entered in Cubby, and one marked Entered in Cubby by mistake is "
+                f"put back with Not Entered."))
     if body.status == "applied":
         # Applied only when Cubby holds every row: confirmed from Cubby's own
         # copy, or typed there by hand (12/09/2026). Nothing sets it by itself.
@@ -463,6 +480,28 @@ def set_status(bid: str, body: StatusBody, user: dict = Depends(get_current_user
     _audit(db, b.id, user["email"], body.status, note=(body.note or "").strip())
     db.commit()
     return _batch_out(db, b, full=True, user=user)
+
+
+def _notice_still_fits(db: Session, b, live: list) -> None:
+    """Mark Notified says the tenants were given notice - on the day their
+    letters were printed here, else today. Refused when that leaves fewer
+    days than the batch promises (12/27/2026: a batch for 12/01 printed on
+    11/24 went to Cubby with 7 days of notice)."""
+    zone, today = _zone_today(db, b)
+    told = recon.Notices(db, b, zone)
+    skip = recon.not_to_tell(db, b, live, today)
+    rows = [c for c in rev.letter_rows(live) if c.id not in skip]
+    if told.printed:
+        rows = [c for c in rows if c.id in told.printed]
+    if any(recon.short_notice(b, c, told.day(c) or today) for c in rows):
+        raise HTTPException(status_code=409, detail=_too_late(b))
+
+
+def _too_late(b) -> str:
+    days = recon.notice_days(b)
+    return (f"The last day to give {days} days of notice for {rev.us_date(b.effective_date)} was "
+            f"{rev.us_date(b.notice_date)}. Cancel this batch and build a new one with a later date, or push it to "
+            f"Cubby first and print the letters with the date Cubby gives.")
 
 
 def _get_change(db: Session, b, cid: str, lock: bool = False):
@@ -583,9 +622,11 @@ def _reread(db: Session, bid: str, ids: list, live: dict, email: str, action: st
             continue
         zone, today = _zone_today(db, b)
         status, words, seen, notice = recon.read_back(c, live.get(c.lease_id), recon.row_floor(b, c, today, zone),
-                                                      today, prev, zone=zone, letters=recon.letters_date(b))
+                                                      today, prev, zone=zone, letters=recon.letters_date(db, b, c))
         recon.record(c, status, words, seen, notice, rev.now_iso())
         recon.audit(db, b.id, email, action, change_id=c.id, unit=c.unit_name, was=prev, now=status, detail=words)
+        if prev == "mismatch" and status != "mismatch":
+            recon.settle_mismatch(db, b.id)
         db.commit()
         out[cid] = _result(c, status, words)
     return out
@@ -629,12 +670,14 @@ def _push_rows(db: Session, bid: str, ids: list, email: str) -> list:
         results.update(_reread(db, bid, [(p[0], p[1], p[2]) for p in plan if p[1] == "unknown"], live, email,
                                "rechecked"))
         go = []
+        on_hold = recon.holds(db, facility_id)
         for cid, prev, stamp, lease_id in (p for p in plan if p[1] != "unknown"):
             b, c = _relock(db, bid, cid, prev, stamp)
             if c is None:
                 results[cid] = _changed_meanwhile(cid, b)
             else:
-                why = recon.live_problem(c, live.get(lease_id), _zone_today(db, b)[1])
+                why = (f"{rev.hold_words(on_hold[lease_id])}, so nothing was sent." if lease_id in on_hold
+                       else recon.live_problem(c, live.get(lease_id), _zone_today(db, b)[1]))
                 if why:
                     results[cid] = _hold(db, b, c, email, why)
                 else:
@@ -673,8 +716,10 @@ def _send(db: Session, bid: str, go: list, email: str, results: dict) -> None:
         days = recon.notice_days(b)
         floor = recon.floor_for(b, today)
         sched = scheds.get(lease_id)
-        # Once Notified the letters are out: Cubby's date must be their date.
-        why = recon.schedule_problem(sched, floor, today, days, rev.CUBBY_SENDS_NOTICE, exact=recon.letters_date(b))
+        # Once this tenant's letter is out, Cubby's date must be its date.
+        told = recon.Notices(db, b, zone)
+        why = recon.schedule_problem(sched, floor, today, days, rev.CUBBY_SENDS_NOTICE, exact=told.date(c),
+                                     noticed=told.day(c))
         if why:
             results[cid] = _hold(db, b, c, email, why)
             db.commit()
@@ -756,7 +801,7 @@ def _send(db: Session, bid: str, go: list, email: str, results: dict) -> None:
             continue                             # changed by someone else meanwhile
         zone, today = _zone_today(db, b)
         status, words, seen, notice = recon.read_back(c, back.get(c.lease_id), recon.row_floor(b, c, today, zone),
-                                                      today, "pushed", zone=zone, letters=recon.letters_date(b))
+                                                      today, "pushed", zone=zone, letters=recon.letters_date(db, b, c))
         recon.record(c, status, words, seen, notice, rev.now_iso())
         recon.audit(db, b.id, c.pushed_by or "", status, change_id=c.id, unit=c.unit_name, detail=words)
         db.commit()
@@ -909,7 +954,7 @@ def mark_not_sent(bid: str, cid: str, user: dict = Depends(get_current_user), db
     else:
         today = recon.facility_today(zone)
         status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, "unknown",
-                                                      zone=zone, letters=recon.letters_date(b))
+                                                      zone=zone, letters=recon.letters_date(db, b, c))
         recon.record(c, status, words, seen, notice, stamp)
         recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was="unknown", now=status,
                     detail=words)
@@ -1001,7 +1046,7 @@ def leave_out(bid: str, cid: str, body: LeaveOutBody = LeaveOutBody(), user: dic
     if recon.shows_file_amount(c, lease):
         # The file already landed: what Cubby holds is recorded, nothing left out.
         status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, "in_file",
-                                                      zone=zone, letters=recon.letters_date(b))
+                                                      zone=zone, letters=recon.letters_date(db, b, c))
         recon.record(c, status, words, seen, notice, stamp)
         recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was="in_file", now=status,
                     detail=words)
@@ -1083,6 +1128,7 @@ def import_file(bid: str, body: ImportFileBody = ImportFileBody(), user: dict = 
         raise HTTPException(status_code=424, detail=(
             f"Cubby did not answer the live check, so no file was made: {e.message}")[:500]) from e
     stamp = rev.now_iso()
+    on_hold = recon.holds(db, facility_id)
     in_file, other, kept = [], 0, 0
     for cid, prev, pstamp, lease_id in plan:
         b, c = _relock(db, bid, cid, prev, pstamp)
@@ -1096,12 +1142,13 @@ def import_file(bid: str, body: ImportFileBody = ImportFileBody(), user: dict = 
             # Cubby already shows something for a row in an earlier file: read it, never file it twice.
             zone, today = _zone_today(db, b)
             status, words, seen, notice = recon.read_back(c, lease, recon.row_floor(b, c, today, zone), today, prev,
-                                                          zone=zone, letters=recon.letters_date(b))
+                                                          zone=zone, letters=recon.letters_date(db, b, c))
             recon.record(c, status, words, seen, notice, stamp)
             recon.audit(db, b.id, email, "checked", change_id=c.id, unit=c.unit_name, was=prev, now=status, detail=words)
             other += 1
             continue
-        why = recon.live_problem(c, lease, _zone_today(db, b)[1])
+        why = (f"{rev.hold_words(on_hold[lease_id])}, so nothing was sent." if lease_id in on_hold
+               else recon.live_problem(c, lease, _zone_today(db, b)[1]))
         if why and prev == "in_file":
             # Already in a file on someone's computer: it stays In the Import
             # File (the sync still reads it), left out of this one, with why.
@@ -1158,46 +1205,112 @@ def mark_entered(bid: str, cid: str, user: dict = Depends(get_current_user), db:
     was = c.status
     c.status, c.pushed_by, c.pushed_at = "entered", user["email"], rev.now_iso()
     recon.audit(db, b.id, user["email"], "entered", change_id=c.id, unit=c.unit_name, toCents=c.new_cents, was=was)
+    recon.settle_mismatch(db, b.id)
     db.commit()
     return _batch_out(db, b, full=True, user=user)
 
 
+@router.post("/batches/{bid}/changes/{cid}/not-entered")
+def mark_not_entered(bid: str, cid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Entered in Cubby was pressed by mistake (12/27/2026: an entered row now
+    keeps its batch from being canceled, so there has to be a way back). A
+    Manager and above; Cubby is read FRESH first, and only when it shows no
+    rent change and the rent unchanged does the row go back to Pending.
+    Nothing is sent. 200 {"result", "batch"}."""
+    _check_ready(user)
+    b = _get_batch(db, bid, lock=True)
+    if b.status not in ("approved", "notified"):
+        raise HTTPException(status_code=409, detail=f"This batch is {b.status.title()}, so its rows do not change")
+    c = _get_change(db, b, cid, lock=True)
+    if c.status != "entered":
+        raise HTTPException(status_code=409, detail="Only a change marked Entered in Cubby can be put back")
+    if not c.lease_id:
+        raise HTTPException(status_code=409, detail="Cubby has no lease for this unit to read")
+    snap = (c.status, c.pushed_at or "")
+    lease_id, facility_id = c.lease_id, b.facility_id
+    db.commit()
+    try:
+        live = ops_cubby_push.read_leases(facility_id, [lease_id])
+    except cubby.CubbyError as e:
+        raise HTTPException(status_code=424, detail=f"Cubby did not answer, so nothing changed: {e.message}"[:500]) from e
+    b, c = _relock(db, bid, cid, snap[0], snap[1])
+    if c is None:
+        db.commit()
+        out = _result(cid, "skipped", "Someone changed this row a moment ago. Look at it again.")
+        return {"result": out, "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+    zone, today = _zone_today(db, b)
+    lease = live.get(lease_id)
+    if (lease is None or not recon.nothing_scheduled(lease, today)
+            or recon._int(lease.get("monthlyRentalAmount")) != int(c.current_cents or 0)):
+        db.commit()
+        raise HTTPException(status_code=409, detail=(
+            f"Cubby shows {recon.what_cubby_showed(lease, today).removesuffix(' - not the change in the file')}, so this "
+            f"row stays Entered in Cubby. Undo the change in Cubby first."))
+    stamp = rev.now_iso()
+    words = (f"Entered in Cubby taken back by {user.get('name') or user['email']} on {recon.us_time(stamp, zone)}: Cubby "
+             f"showed no rent change.")
+    recon.record(c, "pending", words, "", "", stamp)
+    recon.audit(db, b.id, user["email"], "not_entered", change_id=c.id, unit=c.unit_name, was="entered")
+    db.commit()
+    return {"result": _result(c, "pending", words), "batch": _batch_out(db, _get_batch(db, bid), full=True, user=user)}
+
+
 # ── Notices and the export (staff send them; Nexus never emails a tenant) ────
+
+def _left_out(changes, skip: dict) -> list[dict]:
+    """The tenants left out of the letters or the merge, and why."""
+    return [{"unit": c.unit_name or "", "tenant": c.tenant_name or "", "why": skip[c.id]} for c in changes if c.id in skip]
+
 
 @router.get("/batches/{bid}/export")
 def export_batch(bid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Mail-merge rows and the Cubby checklist, as columns and rows."""
+    """Mail-merge rows and the Cubby checklist, as columns and rows. A tenant
+    on hold or leaving is not in it (`leftOut` says who and why): they get no
+    letter and no new rent is typed for them."""
     b = _get_batch(db, bid)
     changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
                .order_by(models.OpsRevenueChange.unit_name).all())
-    _audit(db, b.id, user["email"], "export")
+    skip = recon.not_to_tell(db, b, changes, _zone_today(db, b)[1])
+    ids = [c.id for c in changes if c.status not in rev.OUT and c.id not in skip]
+    _audit(db, b.id, user["email"], "export", changeIds=ids)
     db.commit()
     return {"title": "Rent Changes", "facility": b.facility_name, "asOf": b.effective_date,
-            "columns": rev.MERGE_COLUMNS, "rows": rev.merge_rows(b, changes)}
+            "columns": rev.MERGE_COLUMNS, "rows": rev.merge_rows(b, changes, skip), "leftOut": _left_out(changes, skip)}
 
 
-LEFT_OUT_HEADER = "X-Nexus-Left-Out"   # rows with no letter (mismatch, unknown); needs CORS expose_headers
+LEFT_OUT_HEADER = "X-Nexus-Left-Out"   # rows with no letter; needs CORS expose_headers
 
 
 @router.get("/batches/{bid}/letters.pdf")
 def letters(bid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The notice letters. A tenant's FIRST letter must leave the batch's
+    notice days (12/27/2026) - a copy of one already given may be printed
+    any day. No letter for a tenant on hold or leaving, for a row Cubby
+    holds differently, or for one that may not have landed."""
     b = _get_batch(db, bid)
     if b.status not in ("approved", "notified", "applied"):
         raise HTTPException(status_code=409, detail="Approve the batch before printing notices")
     changes = (db.query(models.OpsRevenueChange).filter(models.OpsRevenueChange.batch_id == b.id)
                .order_by(models.OpsRevenueChange.unit_name).all())
-    rows = rev.letter_rows(changes)
-    # No letter for a row Cubby holds differently or that may not have landed.
-    left = sum(1 for c in changes if c.status in rev.NO_LETTER)
+    zone, today = _zone_today(db, b)
+    skip = recon.not_to_tell(db, b, changes, today)
+    told = recon.Notices(db, b, zone)
+    due = [c for c in rev.letter_rows(changes) if c.id not in skip]
+    rows = [c for c in due if told.day(c) is not None or not recon.short_notice(b, c, today)]
+    late = len(due) - len(rows)
+    if late and not rows:
+        raise HTTPException(status_code=409, detail=_too_late(b))
+    odd = sum(1 for c in changes if c.status in rev.NO_LETTER)
+    left = odd + len(skip) + late
     if not rows:
         raise HTTPException(status_code=409, detail="No tenant in this batch needs a letter from Nexus" + (
-            f" ({left} left out: {'they do' if left != 1 else 'it does'} not match Cubby or may not have landed - "
-            f"check {'them' if left != 1 else 'it'} first)." if left else ""))
-    pdf = rev.letters_pdf(b, rows, recon.facility_today(recon.facility_zone(db, b.facility_id)))
-    _audit(db, b.id, user["email"], "letters", letters=len(rows), leftOut=left)
+            f" ({odd} left out: {'they do' if odd != 1 else 'it does'} not match Cubby or may not have landed - "
+            f"check {'them' if odd != 1 else 'it'} first)." if odd else
+            f" ({len(skip)} left out: on hold, or Cubby shows the lease changed)." if skip else ""))
+    pdf = rev.letters_pdf(b, rows, today)
+    _audit(db, b.id, user["email"], "letters", letters=len(rows), leftOut=left, changeIds=[c.id for c in rows])
     if not (b.letters_printed_at or ""):
-        # From now on Cubby must hold the letters' date (recon.letters_date),
-        # Notified or not: staff may mail them before marking it.
+        # The first print, for the line on screen; who was in it is the audit row's changeIds.
         locked = _get_batch(db, bid, lock=True)
         if not (locked.letters_printed_at or ""):
             locked.letters_printed_at, locked.letters_printed_by = rev.now_iso(), user["email"]

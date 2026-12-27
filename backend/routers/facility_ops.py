@@ -18,9 +18,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+import auth
 import cubby
 import cubby_sync
 import models
+import ops_access
 import ops_market
 import ops_market_engine
 import ops_stortrack
@@ -31,7 +33,7 @@ from database import get_db
 router = APIRouter(
     prefix="/facility-ops",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 
@@ -56,37 +58,35 @@ async def _from_cubby(fn, *args):
 
 
 @router.get("/summary")
-async def summary(fresh: bool = False):
-    return await _from_cubby(cubby.summary, fresh)
+async def summary(fresh: bool = False, reached: dict = Depends(ops_access.reached)):
+    return ops_access.narrow_summary(reached, await _from_cubby(cubby.summary, fresh))
 
 
 @router.get("/store-hours")
-def store_hours(days: int = 7, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def store_hours(days: int = 7, db: Session = Depends(get_db), reached: dict = Depends(ops_access.reached)):
     """Hours clocked at each store over the last `days` complete days, for the
     Facility Scorecard (ops_store_hours.py, Neil 11/21/2026). Hours and a head
     count only - never pay, never a name. A store is tied to its Time Clock
     work sites by place; a store tied to none is absent. The facility access
     rules narrow which stores a person reads."""
-    import ops_access
     import ops_store_hours
     from zoneinfo import ZoneInfo
-    reached = ops_access.reach(user, db)
     today = datetime.now(ZoneInfo(cubby.DEFAULT_TZ)).date()
     return ops_store_hours.hours(db, None if reached["facilities"] is None else sorted(reached["facilities"]), today, days)
 
 
 @router.get("/lookup")
-async def lookup(q: str = ""):
-    """Find a unit or tenant across every facility."""
-    return {"results": await _from_cubby(cubby.lookup, q)}
+async def lookup(q: str = "", reached: dict = Depends(ops_access.reached)):
+    """Find a unit or tenant across every facility the person sees."""
+    return {"results": await _from_cubby(cubby.lookup, q, 12, reached["facilities"])}
 
 
 @router.get("/report/{kind}")
-async def report(kind: str, facility_id: str = ""):
+async def report(kind: str, facility_id: str = "", reached: dict = Depends(ops_access.reached)):
     """A Cubby report (rent-roll, aged-receivables) as columns and rows."""
     if kind not in cubby.REPORTS:
         raise HTTPException(status_code=404, detail="No such report")
-    return await _from_cubby(cubby.report, kind, facility_id)
+    return await _from_cubby(cubby.report, kind, facility_id, reached["facilities"])
 
 
 # ── Cubby sync (Oct 15 2026): the screen reads the database; Refresh asks for a sync ──
@@ -172,7 +172,8 @@ def _rate_dict(r: models.OpsCompetitorRate) -> dict:
 def _obs(r: models.OpsCompetitorRate) -> dict:
     return {"competitor_id": r.competitor_id, "width": r.width, "depth": r.depth, "parking": bool(r.parking),
             "rate_cents": r.rate_cents, "observed_on": r.observed_on, "created_at": r.created_at,
-            "climate": r.climate, "source": r.source or "manual"}
+            "climate": r.climate, "source": r.source or "manual", "drive_up": r.drive_up, "elevator": r.elevator,
+            "space_type": r.space_type or "", "survey_id": r.survey_id or ""}
 
 
 def _market(db: Session, facility: dict) -> dict:
@@ -203,22 +204,71 @@ def _engine_connected() -> bool:
     return construction_ai.configured()
 
 
+def _climates(facility_id: str) -> dict:
+    """{unit type name: True / False} where Cubby's pricing group says whether
+    it is climate controlled (its features, kept by cubby_pricing). Two groups
+    of one name that disagree say nothing. Blocking; never fails the screen."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        said: dict[str, set] = {}
+        for name, climate in (db.query(models.CubbyPricingGroup.name, models.CubbyPricingGroup.climate)
+                              .filter(models.CubbyPricingGroup.facility_id == facility_id,
+                                      models.CubbyPricingGroup.active.is_(True)).all()):
+            said.setdefault((name or "").strip(), set()).add(climate)
+        return {n: next(iter(v)) for n, v in said.items() if len(v) == 1 and None not in v}
+    except Exception as e:  # noqa: BLE001 - the unit type's name still answers
+        print(f"[facility-ops] climate flags unavailable: {type(e).__name__}")
+        return {}
+    finally:
+        db.close()
+
+
 async def _facility(facility_id: str) -> dict:
     data = await _from_cubby(cubby.summary, False)
     hit = next((f for f in data["facilities"] if f["id"] == facility_id), None)
     if not hit:
         raise HTTPException(status_code=404, detail="Facility not found")
-    return hit
+    climates = await asyncio.to_thread(_climates, facility_id)
+    # A copy: the summary is shared by every reader. Parking has no climate.
+    return {**hit, "unitTypes": [{**t, "climate": None if t.get("parking") else climates.get((t.get("name") or "").strip())}
+                                 for t in hit.get("unitTypes") or []]}
+
+
+# Changing the comp set or a competitor's rate moves the market average, so it
+# takes what the CMA asks for (12/27/2026: a Viewer could do it here).
+require_editor = require_level_or_module(3, "operations", "editor")
+
+
+def set_competitor_closed(db: Session, c: models.OpsCompetitor, closed: bool, note: str, by: str) -> None:
+    """The ONE way a competitor leaves the comp set or comes back: kept for
+    history, struck through on Comp Set, out of every average, with a line in
+    the change log. The caller commits."""
+    c.closed, c.active = closed, not closed
+    c.closed_note = (note or "").strip() if closed else ""
+    text = (f"{c.name} marked closed - removed from averages{f' ({c.closed_note})' if c.closed_note else ''}"
+            if closed else f"{c.name} reopened - counted in averages again")
+    db.add(models.OpsCmaEvent(id=str(uuid.uuid4()), facility_id=c.facility_id, at=_now(), kind="comp_set",
+                              unit_type="", text=text[:500], by=by))
+
+
+def _may_edit(user: dict, db: Session) -> bool:
+    if user.get("level", 0) >= 3:
+        return True
+    try:
+        return auth._module_level(user["email"], "operations", db) >= auth._MODULE_LEVEL_RANK["editor"]
+    except Exception:  # noqa: BLE001 - a flag on the screen must not 500 it
+        return False
 
 
 @router.get("/market")
-async def market(facility_id: str, db: Session = Depends(get_db)):
+async def market(facility_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     facility = await _facility(facility_id)
-    return await asyncio.to_thread(_market, db, facility)
+    return await asyncio.to_thread(lambda: {**_market(db, facility), "canEdit": _may_edit(user, db)})
 
 
 @router.post("/market/competitors", status_code=201)
-async def add_competitor(body: CompetitorBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+async def add_competitor(body: CompetitorBody, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
     if not (body.name or "").strip():
         raise HTTPException(status_code=422, detail="A competitor needs a name")
     rates_url = _rates_url(body.rates_url)
@@ -240,7 +290,7 @@ async def add_competitor(body: CompetitorBody, user: dict = Depends(get_current_
 
 
 @router.patch("/market/competitors/{competitor_id}")
-async def update_competitor(competitor_id: str, body: CompetitorBody, db: Session = Depends(get_db)):
+async def update_competitor(competitor_id: str, body: CompetitorBody, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
     c = await asyncio.to_thread(lambda: db.get(models.OpsCompetitor, competitor_id))
     if not c or not c.active:
         raise HTTPException(status_code=404, detail="Competitor not found")
@@ -265,15 +315,16 @@ async def update_competitor(competitor_id: str, body: CompetitorBody, db: Sessio
 
 
 @router.delete("/market/competitors/{competitor_id}")
-async def remove_competitor(competitor_id: str, db: Session = Depends(get_db)):
-    """Stops counting this competitor. Its recorded rates are kept."""
+async def remove_competitor(competitor_id: str, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
+    """Stops counting this competitor: closed, as on Comp Set & Manual Entry,
+    so it can be reopened there. Its recorded rates are kept."""
     c = await asyncio.to_thread(lambda: db.get(models.OpsCompetitor, competitor_id))
     if not c or not c.active:
         raise HTTPException(status_code=404, detail="Competitor not found")
     facility = await _facility(c.facility_id)
 
     def _save():
-        c.active = False
+        set_competitor_closed(db, c, True, "", user["email"])
         db.commit()
         return _market(db, facility)
     return await asyncio.to_thread(_save)
@@ -334,7 +385,7 @@ async def market_nearby(facility_id: str, radius_km: float = ops_market_engine.D
 
 
 @router.post("/market/rates", status_code=201)
-async def record_rate(body: RateBody, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+async def record_rate(body: RateBody, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
     c = await asyncio.to_thread(lambda: db.get(models.OpsCompetitor, body.competitor_id))
     if not c or not c.active:
         raise HTTPException(status_code=404, detail="Competitor not found")
@@ -379,13 +430,16 @@ async def market_analysis(facility_id: str, db: Session = Depends(get_db)):
 # ── StorTrack (Oct 2026): Cubby's competitor rate feed, from its BigQuery warehouse ──
 
 @router.post("/market/stortrack/sync")
-async def stortrack_sync(facility_id: str = "", user: dict = Depends(require_manager), db: Session = Depends(get_db)):
+async def stortrack_sync(facility_id: str = "", user: dict = Depends(require_manager), db: Session = Depends(get_db),
+                         reached: dict = Depends(ops_access.reached)):
     """Import the newest StorTrack rates now (managers and above). The same
     incremental import the schedule runs; it waits for the answer (a minute or
     so at most) and returns the facility's refreshed tab when one is named."""
     import cubby_warehouse
     if not cubby_warehouse.configured():
         raise HTTPException(status_code=503, detail=ops_stortrack.NOT_CONNECTED)
+    if not facility_id and reached["facilities"] is not None:
+        raise HTTPException(status_code=422, detail="Pick a facility")
     result = await asyncio.to_thread(ops_stortrack.sync, db, "manual", user.get("email") or "")
     if result["status"] == "busy":
         raise HTTPException(status_code=409, detail="A StorTrack sync is already running. The rates will update when it finishes.")

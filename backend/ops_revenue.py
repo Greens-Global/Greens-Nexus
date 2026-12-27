@@ -60,7 +60,9 @@ DONE = ("confirmed", "entered")
 # Rows that are in Cubby, on their way there, or in a Tenant rates import file
 # someone has: they keep their lease out of any new batch and their batch from
 # being canceled, whatever the batch's own status (12/09/2026).
-IN_CUBBY_OR_FILE = ("in_file", "pushed", "unknown", "mismatch", "confirmed")
+# "entered" too (12/27/2026): a rent typed in Cubby by hand is in Cubby all the
+# same - a canceled batch must not forget it and let the tenant into a second one.
+IN_CUBBY_OR_FILE = ("in_file", "pushed", "unknown", "mismatch", "confirmed", "entered")
 # Rows that get no letter: Cubby holds something other than the change, or
 # nobody knows yet whether it landed - a letter could name the wrong rent or day.
 NO_LETTER = ("mismatch", "unknown")
@@ -160,7 +162,8 @@ def stale_schedule(lease: dict, today: date) -> bool:
     return amt == rent
 
 
-def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None = None) -> list[dict]:
+def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None = None,
+                holds: dict | None = None) -> list[dict]:
     """Every current tenant at one facility, one row per rented unit.
 
     raw         one facility's rows as cubby.py keeps them (rent_roll,
@@ -168,12 +171,19 @@ def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None 
     nexus_last  {leaseId: YYYY-MM-DD} rent changes Nexus applied (used when
                 Cubby has no lastRentChangeDate for the tenant)
     pending     {leaseId: {"batchId", "status", "effective"}} open Nexus batches
+    holds       {leaseId, or "unit:<unitId>" with no lease: {"by", "at"}} tenants
+                someone put on "hold rent increases" (ops_revenue_reconcile.holds)
     """
     today: date = raw["today"]
     today_s = today.isoformat()
     nexus_last = nexus_last or {}
     pending = pending or {}
-    owed = {e.get("unitId"): int(e.get("totalAmount") or 0) for e in raw.get("receivables", [])}
+    holds = holds or {}
+    # What THIS tenant owes: a former tenant's debt can still sit on the unit.
+    owed: dict[tuple, int] = {}
+    for e in raw.get("receivables", []):
+        k = (e.get("unitId"), e.get("customerId") or "")
+        owed[k] = owed.get(k, 0) + int(e.get("totalAmount") or 0)
     leases = _active_lease_by_unit(raw.get("leases", []), today_s)
     rows = []
     for r in raw.get("rent_roll", []):
@@ -188,7 +198,7 @@ def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None 
         cubby_last = r.get("lastRentChangeDate") or ""
         nexus = nexus_last.get(lease_id, "") if lease_id else ""
         last, source = (cubby_last, "cubby") if cubby_last >= nexus and cubby_last else ((nexus, "nexus") if nexus else ("", ""))
-        balance = max(owed.get(uid, 0), 0)
+        balance = max(owed.get((uid, r.get("customerId") or ""), 0) + (owed.get((uid, ""), 0) if r.get("customerId") else 0), 0)
         paid_through = r.get("paidThroughDate") or ""
         sched_date = le.get("rentChangeScheduledDate") or ""
         sched_amt = le.get("rentChangeNewRentAmount")
@@ -209,6 +219,7 @@ def tenant_rows(raw: dict, nexus_last: dict | None = None, pending: dict | None 
             "paidThrough": paid_through,
             "scheduled": ({"date": sched_date, "amount": int(sched_amt)} if sched_date and sched_amt is not None else None),
             "pending": pending.get(lease_id) if lease_id else None,
+            "hold": holds.get(lease_id or f"unit:{uid}"),
             "url": cubby._tenant_url(r.get("customerId") or ""),
         })
     rows.sort(key=lambda t: (t["unit"], t["tenant"]))
@@ -247,12 +258,20 @@ def _cap(s: dict, street: int) -> int | None:
     return street
 
 
+def hold_words(h: dict) -> str:
+    """Why a tenant someone put on hold is skipped, in one line."""
+    who = (h or {}).get("by") or ""
+    return "Rent increases are on hold for this tenant" + (f" ({who}, {us_date(h.get('at'))})" if who else "")
+
+
 def propose(s: dict, t: dict, asof: date) -> dict:
     """One tenant under one strategy: the new rent, or why they are skipped.
     Months are counted to `asof` (the effective date: the time between rent
     changes is what the rule limits)."""
     reasons = []
     rent, street = t["rent"], t["street"]
+    if t.get("hold"):
+        reasons.append(hold_words(t["hold"]))
     if rent <= 0:
         reasons.append("Comped unit ($0 rent)")
     stayed = months_between(_d(t["moveIn"]), asof)
@@ -343,10 +362,12 @@ CHANGE_STATUS = {"pending": "Not Yet in Cubby", "held": "Held - Not Sent", "push
                  "withdrawn": "Left Out - Watching the File"}
 
 
-def merge_rows(batch, changes) -> list[list]:
+def merge_rows(batch, changes, skip=()) -> list[list]:
+    """`skip`: the ids of tenants who must not be told or typed in (moving
+    out, on hold...) - the route says who and why."""
     out = []
     for c in changes:
-        if c.status in OUT:
+        if c.status in OUT or c.id in skip:
             continue
         inc = (c.new_cents or 0) - (c.current_cents or 0)
         out.append([

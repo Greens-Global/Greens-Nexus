@@ -153,7 +153,7 @@ def test_letter_rows_and_cubby_sends_notice():
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-TABLES = (models.OpsRevenueStrategy, models.OpsRevenueBatch, models.OpsRevenueChange, models.OpsRevenueAudit)
+TABLES = (models.OpsRevenueStrategy, models.OpsRevenueBatch, models.OpsRevenueChange, models.OpsRevenueAudit, models.OpsTenantComment)
 
 
 def _is_read(url: str) -> bool:
@@ -1305,7 +1305,7 @@ def test_letters_leave_out_mismatch_and_unknown_and_say_how_many(client, monkeyp
         acts = [a.detail for a in db.query(models.OpsRevenueAudit).filter(models.OpsRevenueAudit.action == "letters").all()]
     finally:
         db.close()
-    assert {"letters": 1, "leftOut": 1} in acts
+    assert any((a["letters"], a["leftOut"], a["changeIds"]) == (1, 1, [a2]) for a in acts)
 
 
 def test_a_file_row_whose_lease_changed_stays_in_the_file_on_a_new_download(client, monkeypatch):
@@ -1662,3 +1662,205 @@ def test_letters_printed_before_notified_bind_cubbys_date(client, monkeypatch):
     # Printed again: the first stamp stays.
     assert client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf").status_code == 200
     assert client.get(f"/facility-ops/revenue/batches/{bid}").json()["lettersPrintedAt"] == first
+
+
+# ── The 12/27/2026 review: late letters, holds, movers, entered rows, bells ──
+
+def _stored(changes: dict) -> None:
+    """The last sync's copy of the leases, with `changes` laid over them."""
+    db = SessionLocal()
+    try:
+        for lid, le in _cubby_leases().items():
+            db.merge(models.CubbyRental(id=f"fac_t:{lid}", facility_id="fac_t", data={**le, **changes.get(lid, {})}))
+        db.commit()
+    finally:
+        db.close()
+
+
+def _on_day(monkeypatch, day: date):
+    monkeypatch.setattr(cubby, "_facility_today", lambda fac: day)
+    tick = itertools.count()
+    monkeypatch.setattr(rev, "now_iso", lambda: datetime.fromtimestamp(
+        datetime(day.year, day.month, day.day, 18, 0, tzinfo=timezone.utc).timestamp() + next(tick), timezone.utc).isoformat())
+
+
+def test_letters_printed_too_late_are_refused_and_nothing_goes_with_short_notice(client, monkeypatch):
+    bid, a1, a2 = _ready(client, monkeypatch)                                  # 12/01/2026 with 30 days: 11/01 is the last day
+    _on_day(monkeypatch, date(2026, 11, 24))
+    client.guard.notice = "2026-11-24"
+    r = client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf")
+    assert r.status_code == 409 and "30 days of notice for 12/01/2026 was 11/01/2026" in r.json()["detail"]
+    r = client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "notified"})
+    assert r.status_code == 409 and "11/01/2026" in r.json()["detail"]
+    out = _push(client, bid, a1)
+    assert out["result"]["status"] == "held" and "earlier than 12/24/2026" in out["result"]["message"] and _sends(client) == 0
+    # Cubby gives a later date: it goes, and THEN its letter may be printed, with Cubby's date. A2 has none yet.
+    client.guard.when = "2027-01-01"
+    assert _push(client, bid, a1)["result"]["status"] == "confirmed"
+    r = client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf")
+    assert r.status_code == 200 and r.headers["x-nexus-left-out"] == "1"
+    # A2 was not in that print, so no letter binds it to 12/01: Cubby's later date still goes.
+    assert _push(client, bid, a2)["result"]["status"] == "confirmed"
+
+
+def test_letters_on_time_may_be_printed_again_and_marked_later(client, monkeypatch):
+    bid, a1, _ = _ready(client, monkeypatch)
+    assert client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf").status_code == 200       # 10/20
+    _on_day(monkeypatch, date(2026, 11, 10))
+    client.guard.notice = "2026-11-10"
+    assert client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf").status_code == 200       # a copy
+    assert client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "notified"}).status_code == 200
+    assert _push(client, bid, a1)["result"]["status"] == "confirmed"                               # the letter's own date
+
+
+def test_a_letter_that_went_out_late_never_reaches_cubby():
+    late = recon.schedule_problem({"rentChangeDate": "2026-12-01", "noticeDate": "2026-11-24"}, date(2026, 12, 24),
+                                  date(2026, 11, 24), 30, False, exact=date(2026, 12, 1), noticed=date(2026, 11, 24))
+    assert "only 7 days before 12/01/2026" in late and "Nothing was sent" in late
+    assert recon.schedule_problem({"rentChangeDate": "2026-12-01", "noticeDate": "2026-11-24"}, date(2026, 12, 24),
+                                  date(2026, 11, 24), 30, False, exact=date(2026, 12, 1), noticed=date(2026, 11, 1)) == ""
+
+
+def _hold(client, key="lease_a1"):
+    r = client.post("/facility-ops/revenue/tenant-comments", json={
+        "facility_id": "fac_t", "key": key, "text": "On a fixed income", "hold": True})
+    assert r.status_code == 201, r.text
+    return r.json()["comments"][0]["id"]
+
+
+def test_hold_keeps_a_tenant_out_of_every_new_batch_until_taken_back(client):
+    cid = _hold(client)
+    body = _plan(client)
+    out = client.post("/facility-ops/revenue/preview", json=body).json()
+    a1 = next(r for r in out["rows"] if r["unit"] == "A1")
+    assert not a1["eligible"] and a1["reasons"][0].startswith("Rent increases are on hold for this tenant (ops.manager@")
+    assert [c["unit"] for c in client.post("/facility-ops/revenue/batches", json=body).json()["changes"]] == ["A2"]
+    client.post(f"/facility-ops/revenue/tenant-comments/{cid}/withdraw")
+    out = client.post("/facility-ops/revenue/preview", json=body).json()
+    assert next(r for r in out["rows"] if r["unit"] == "A1")["eligible"]
+
+
+def test_a_hold_set_after_approval_stops_the_letter_the_checklist_and_the_push(client, monkeypatch):
+    bid, a1, a2 = _ready(client, monkeypatch)
+    _hold(client)
+    r = client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf")
+    assert r.status_code == 200 and r.headers["x-nexus-left-out"] == "1"
+    out = client.get(f"/facility-ops/revenue/batches/{bid}/export").json()
+    assert [r[2] for r in out["rows"]] == ["A2"] and out["leftOut"][0]["unit"] == "A1" and "on hold" in out["leftOut"][0]["why"]
+    got = _push(client, bid, a1)["result"]
+    assert got["status"] == "held" and "on hold" in got["message"] and _sends(client) == 0
+    r = client.post(f"/facility-ops/revenue/batches/{bid}/import-file", json={})
+    assert r.status_code == 200 and r.headers["x-nexus-in-file"] == "1"
+
+
+def test_a_tenant_moving_out_gets_no_letter(client, monkeypatch):
+    bid, a1, _ = _ready(client, monkeypatch)
+    _stored({"lease_a1": {"moveOutDate": "2026-11-05"}})
+    seen = []
+    real = rev.letters_pdf
+    monkeypatch.setattr(rev, "letters_pdf", lambda b, rows, today: (seen.extend(c.unit_name for c in rows), real(b, rows, today))[1])
+    r = client.get(f"/facility-ops/revenue/batches/{bid}/letters.pdf")
+    assert r.status_code == 200 and seen == ["A2"] and r.headers["x-nexus-left-out"] == "1"
+    why = client.get(f"/facility-ops/revenue/batches/{bid}/export").json()["leftOut"]
+    assert [w["unit"] for w in why] == ["A1"] and "11/05/2026" in why[0]["why"]
+
+
+def test_a_rent_typed_in_cubby_keeps_its_batch_and_its_lease(client, monkeypatch):
+    monkeypatch.setenv(ops_cubby_push.READ_KEY_ENV, "test-read-key-not-real")
+    bid, a1, _ = _approved(client)
+    client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/entered")
+    r = client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "canceled"})
+    assert r.status_code == 409 and "Not Entered" in r.json()["detail"]
+    # Really in Cubby: it stays. A mistake (Cubby shows nothing): it goes back to Pending, and the batch cancels.
+    client.guard.leases["lease_a1"].update({"rentChangeScheduledDate": "2026-12-01", "rentChangeNewRentAmount": 10800})
+    r = client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/not-entered")
+    assert r.status_code == 409 and "$108.00 on 12/01/2026" in r.json()["detail"]
+    client.guard.leases["lease_a1"].update({"rentChangeScheduledDate": None, "rentChangeNewRentAmount": None})
+    out = client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/not-entered").json()
+    assert out["result"]["status"] == "pending" and _row(out, a1)["pushedBy"] == ""
+    assert client.post(f"/facility-ops/revenue/batches/{bid}/status", json={"status": "canceled"}).status_code == 200
+
+
+def test_an_entered_row_of_an_old_canceled_batch_still_blocks_a_second(client):
+    bid, a1, _ = _approved(client)
+    client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/entered")
+    db = SessionLocal()
+    try:
+        db.get(models.OpsRevenueBatch, bid).status = "canceled"
+        db.commit()
+    finally:
+        db.close()
+    out = client.post("/facility-ops/revenue/preview", json=_plan(client)).json()
+    assert not next(r for r in out["rows"] if r["unit"] == "A1")["eligible"]
+
+
+def test_a_former_tenants_debt_is_not_this_tenants_balance():
+    raw = _raw()
+    raw["receivables"] = [{"unitId": "a1", "customerId": "cust_gone", "totalAmount": 45000},
+                          {"unitId": "a5", "customerId": "cust_a5", "totalAmount": 5000}]
+    rows = {t["unit"]: t["balance"] for t in rev.tenant_rows(raw)}
+    assert rows["A1"] == 0 and rows["A5"] == 5000
+
+
+def test_the_mismatch_bell_opens_its_facility_and_is_settled(client, monkeypatch):
+    import json as _json
+    import bell_reconcile
+    import bell_checks.operations  # noqa: F401
+    bid, a1, _ = _ready(client, monkeypatch)
+    _push(client, bid, a1)
+    assert _reconcile(_cubby_leases())["mismatch"] == 1
+    db = SessionLocal()
+    try:
+        n = db.query(models.NexusNotification).filter(models.NexusNotification.ref_id == bid).one()
+        assert _json.loads(n.action)["facility"] == "fac_t" and not n.actioned
+        owed = next(c for c in bell_reconcile.CHECKS if c.name == "ops_revenue_mismatch").owed
+        assert owed(db, n, {}) is True
+        client.post(f"/facility-ops/revenue/batches/{bid}/changes/{a1}/entered")          # fixed in Cubby by hand
+        db.expire_all()
+        n = db.query(models.NexusNotification).filter(models.NexusNotification.ref_id == bid).one()
+        assert n.actioned and owed(db, n, {}) is False
+    finally:
+        db.close()
+
+
+def test_the_batch_list_asks_the_same_few_questions_however_long(client, monkeypatch):
+    from sqlalchemy import event
+    from database import engine
+    db = SessionLocal()
+    try:
+        for i in range(12):
+            db.add(models.OpsRevenueBatch(id=f"b{i}", facility_id="fac_t", status="draft", created_at=str(i)))
+            db.add(models.OpsRevenueChange(id=f"c{i}", batch_id=f"b{i}", facility_id="fac_t", unit_name="A", new_cents=2, current_cents=1))
+        db.commit()
+    finally:
+        db.close()
+    seen = []
+    fn = lambda *a: seen.append(a[2])                                         # noqa: E731
+    event.listen(engine, "before_cursor_execute", fn)
+    try:
+        got = client.get("/facility-ops/revenue/batches?facility_id=fac_t").json()["batches"]
+    finally:
+        event.remove(engine, "before_cursor_execute", fn)
+    assert len(got) == 12 and all(b["count"] == 1 for b in got) and len(seen) <= 8
+
+
+def test_the_sync_leaves_long_finished_batches_alone(client, monkeypatch):
+    bid, a1, _ = _ready(client, monkeypatch)
+    _push(client, bid, a1)
+    leases = _cubby_leases()
+    leases["lease_a1"].update({"monthlyRentalAmount": 10800})
+    assert _reconcile(leases, today=date(2026, 12, 2))["checked"] == 1
+    db = SessionLocal()
+    locked = []
+    try:
+        real = db.query
+
+        def spy(*a, **k):
+            if a and a[0] is models.OpsRevenueBatch:
+                locked.append(1)
+            return real(*a, **k)
+        monkeypatch.setattr(db, "query", spy)
+        recon.reconcile_facility(db, "fac_t", leases, date(2027, 2, 1), LATER)
+    finally:
+        db.close()
+    assert locked == []

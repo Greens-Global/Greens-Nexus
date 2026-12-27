@@ -1831,6 +1831,12 @@ def _run_migrations():
             "ALTER TABLE hr_departments ADD COLUMN teams_team_id VARCHAR DEFAULT ''",
             "ALTER TABLE hr_departments ADD COLUMN teams_team_name VARCHAR DEFAULT ''",
             "ALTER TABLE hr_departments ADD COLUMN teams_channels JSON DEFAULT '[]'",
+            # 12/27/2026: a running Cubby sync says it is alive (cubby_sync.py) - models.CubbySyncRun
+            "ALTER TABLE cubby_sync_runs ADD COLUMN heartbeat_at VARCHAR DEFAULT ''",
+            # 12/27/2026: a proposed street rate keeps the rates it was proposed from - models.OpsRateDraft
+            "ALTER TABLE ops_rate_drafts ADD COLUMN base_sell_cents INTEGER",
+            "ALTER TABLE ops_rate_drafts ADD COLUMN base_set_cents INTEGER",
+            "ALTER TABLE ops_rate_drafts ADD COLUMN revert_of VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4416,6 +4422,12 @@ def _run_migrations():
         "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_team_name VARCHAR DEFAULT ''",
         "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_channels JSON DEFAULT '[]'",
         "ALTER TABLE department_team_members ENABLE ROW LEVEL SECURITY",
+        # 12/27/2026: a running Cubby sync says it is alive (cubby_sync.py) - models.CubbySyncRun
+        "ALTER TABLE cubby_sync_runs ADD COLUMN IF NOT EXISTS heartbeat_at VARCHAR DEFAULT ''",
+        # 12/27/2026: a proposed street rate keeps the rates it was proposed from - models.OpsRateDraft
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_sell_cents INTEGER",
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_set_cents INTEGER",
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS revert_of VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

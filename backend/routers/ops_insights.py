@@ -17,20 +17,21 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException
 
 import cubby
+import ops_access
 import ops_insights
 from auth import require_level_or_module
 
 router = APIRouter(
     prefix="/facility-ops/insights",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 
 @router.get("")
-async def insights(facility_id: str = ""):
+async def insights(facility_id: str = "", reached: dict = Depends(ops_access.reached)):
     try:
-        return await asyncio.to_thread(ops_insights.payload, facility_id)
+        return await asyncio.to_thread(ops_insights.payload, facility_id, reached["facilities"])
     except cubby.CubbyError as e:
         # 424, never 502 (Cloudflare replaces a 502 body and hides the reason).
         raise HTTPException(status_code=424, detail=f"Cubby did not answer: {e.message}") from e

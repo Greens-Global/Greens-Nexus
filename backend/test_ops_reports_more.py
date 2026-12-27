@@ -271,7 +271,7 @@ def test_options_are_whitelisted_and_described(client):
     full = _run(client, "rent-roll", facility_id="fac_a")
     occ = _run(client, "rent-roll", facility_id="fac_a", occupiedOnly="true")
     assert len(full["rows"]) == 5 and {r["status"] for r in occ["rows"]} == {"Rented"} and len(occ["rows"]) == 3
-    assert next(s for s in occ["summary"] if s["label"] == "Units")["value"] == 5         # still out of every unit
+    assert next(s for s in occ["summary"] if s["label"] == "Storage Units")["value"] == 5         # still out of every unit
     assert _run(client, "rent-roll", ignoreParking="true")["options"] == {"occupiedOnly": False, "excludeMailboxes": False, "excludeNonStandard": False}   # not this report's: dropped
     assert client.get("/ops-reports/run/rent-roll", params={"occupiedOnly": "maybe"}).status_code == 422
     occs = _run(client, "occupancy-statistics", facility_id="fac_a", ignoreParking="1")

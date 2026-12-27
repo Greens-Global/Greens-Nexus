@@ -29,7 +29,7 @@ describe('Operations access rules', () => {
   it('lists a rule a row: who, which facilities, tenant details', async () => {
     render(<OpsAccessSettings />);
     expect(await screen.findByText('Priya Shah')).toBeTruthy();
-    expect(screen.getByText(/Everyone else sees tenant details only when a rule here says so/)).toBeTruthy();
+    expect(screen.getByText(/a rule that names facilities limits all of Operations to them/)).toBeTruthy();
     // A person carries their job title, a role the quiet word.
     expect(await within(rowOf('Priya Shah')).findByText('Regional Manager')).toBeTruthy();
     expect(within(rowOf('Site Managers')).getByText('Role')).toBeTruthy();
