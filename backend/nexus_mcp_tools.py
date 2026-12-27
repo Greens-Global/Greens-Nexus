@@ -30,9 +30,14 @@ import kb_access
 import kb_blocks
 import models
 import nexus_mcp_approvals as A
+import nexus_mcp_assets as PA
+import nexus_mcp_construction as CX
+import nexus_mcp_everyday as E
+import nexus_mcp_files as F
 import nexus_mcp_marketing as M
 import nexus_mcp_operations as O
 import nexus_mcp_schedule as S
+import nexus_mcp_timeoff as TO
 import ticket_confidential
 import underwriting_reading
 from routers import kb, my_work, tasks, tickets
@@ -143,6 +148,11 @@ TOOLS = [
           "One ticket: its details, its assignee and collaborators, its latest public replies, and whether the caller "
           "may assign it. Takes the id from my_work or search_tickets, or the ticket's number (000081, or just 81).",
           _obj({"id": _TICKET_REF}, ("id",))),
+    _tool("ticket_options", "Ticket Options",
+          "What a new ticket of the caller's may be filed with: the teams that take tickets and each team's topics, the "
+          "kinds of ticket, and - with `property` words - the properties that match. Read it before file_ticket so "
+          "the ticket lands in the right queue.",
+          _obj({"property": {**_OPT_TEXT, "description": "Words from a property's name, to find the one a ticket is about."}})),
     _tool("search_kb", "Search Knowledge Base", "Published Knowledge Base pages (policies, SOPs, guides) the caller may read.",
           _obj({"query": _QUERY, "limit": _LIMIT}, ("query",))),
     _tool("get_kb_page", "Get Knowledge Base Page",
@@ -186,10 +196,21 @@ TOOLS = [
                 "name": {**_OPT_TEXT, "description": "A name for a new package, like \"Cedar Ridge - Offering Memorandum\"."},
                 "sender": {**_OPT_TEXT, "description": "Who sent the package, when the documents say."}},
                ("reading",)), write=True),
+    # For Super Administrators (Neil, 12/26/2026): how assistants are being used, from the AuditLog rows.
+    _tool("assistant_usage", "Assistant Usage",
+          "For Super Administrators: how people's AI assistants have used Nexus lately - how many people, which tools "
+          "were called and how often, which calls were refused or failed, what changes were made, and who connected. "
+          "Counts only: never what anybody searched for, read or wrote.",
+          _obj({"days": {"type": "integer", "minimum": 1, "maximum": 90, "description": "How far back (default 14)."}})),
     # Marketing (Neil, 12/22/2026): the caller needs the Marketing grant and sees their own locations only.
     *M.READ_TOOLS,
     # The schedule, approvals and Operations (Neil, 12/24/2026), each behind its own switch.
-    *S.READ_TOOLS, *A.READ_TOOLS, *O.READ_TOOLS,
+    *S.READ_TOOLS, *A.READ_TOOLS, *TO.READ_TOOLS, *O.READ_TOOLS,
+    # Round three (Neil, 12/26/2026), each in its own file by its module's own rules: the files on a task or
+    # a ticket, My Day / who is in / Nexus Status / notes, and Construction jobs.
+    *F.READ_TOOLS, *E.READ_TOOLS, *CX.READ_TOOLS,
+    # Properties (Asset Management): the assets the caller may see there, their records and their dates.
+    *PA.READ_TOOLS,
 ]
 BY_NAME = {t["name"]: t for t in TOOLS}
 
@@ -773,6 +794,106 @@ def _ticket_list(args: dict, user: dict, db: Session, limit: int) -> dict:
             "total": len(rows), "youMayAssign": _may_assign(user, db)}
 
 
+# ── Filing a ticket where it belongs (12/26/2026) ───────────────────────────
+# Every ticket an assistant filed landed in default routing and the desk sorted it again. The choices
+# are the ticket form's own: the caller's company's departments that the desk keeps help topics for,
+# those topics, the desk's ticket types, and the properties the ticket picker would offer this person.
+def ticket_teams(db: Session, user: dict) -> list:
+    import ticket_taxonomy
+    company = tickets._intake_company(db, dict(user), "", user["email"])
+    groups = ticket_taxonomy.get_config(db).get("helpTopics") or []
+    out = []
+    for d in db.query(models.HrDepartment).filter(models.HrDepartment.company_id == company).all():
+        group = next((g for g in groups if (d.name or "").strip().lower() in (g.get("departments") or [])), None)
+        if group is not None:
+            out.append({"id": d.id, "name": d.name,
+                        "topics": [tp["name"] for tp in group.get("topics") or [] if tp.get("name")]})
+    return sorted(out, key=lambda t: t["name"].lower())
+
+
+def ticket_types(db: Session) -> list:
+    import ticket_taxonomy
+    extra = [k for k in ticket_taxonomy.get_config(db)["types"] if k not in ticket_taxonomy.TICKET_TYPES]
+    return [*ticket_taxonomy.TICKET_TYPES, *extra]
+
+
+def ticket_properties(db: Session, user: dict, words: str) -> list:
+    """The properties the ticket form's picker offers this person (property_links.is_listed) that the words name."""
+    import property_links
+    asked, allowed = _words(words), property_links.asset_scope(db, dict(user))
+    exact = " ".join((words or "").lower().split())
+    hits = []
+    for prop in db.query(models.PropertyAsset).all():
+        name = property_links.display_name(prop)
+        if not property_links.is_listed(prop, dict(user), allowed=allowed):
+            continue
+        if prop.id == (words or "").strip() or name.lower() == exact:
+            return [{"id": prop.id, "name": name}]
+        if asked and all(w in name.lower() for w in asked):
+            hits.append({"id": prop.id, "name": name})
+    return sorted(hits, key=lambda h: h["name"].lower())
+
+
+def _ticket_options(args, user, db):
+    out = {"teams": ticket_teams(db, user), "types": ticket_types(db), "youMayAssign": _may_assign(user, db),
+           "note": "team, topic, type and property are all optional on file_ticket; without them the desk sorts it."}
+    if (args.get("property") or "").strip():
+        found = ticket_properties(db, user, args["property"])
+        out["properties"], out["propertiesFound"] = found[:20], len(found)
+    return out
+
+
+# ── How assistants are used (Super Administrators) ──────────────────────────
+def _assistant_usage(args, user, db):
+    if int(user.get("level") or 0) < 5:
+        raise HTTPException(403, "The usage report is for Super Administrators")
+    from datetime import timedelta
+    days = int(args.get("days") or 14)
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    L = models.AuditLog
+    rows = (db.query(L.action, L.user_email, L.details, L.timestamp)
+            .filter(L.action.like("nexus_mcp_%"), L.timestamp >= since).all())
+    tools, changes, people, daily, other = {}, {}, {}, {}, {}
+    for action, email, details, at in rows:
+        name, email = action[len("nexus_mcp_"):], (email or "").lower()
+        if name.startswith("did_"):           # a change that was made
+            changes[name[4:]] = changes.get(name[4:], 0) + 1
+            people.setdefault(email, {"calls": 0, "changes": 0})["changes"] += 1
+            continue
+        if name in ("token_mint", "token_revoke", "app_connect", "app_revoke", "app_replaced", "undone"):
+            other[name] = other.get(name, 0) + 1
+            continue
+        t = tools.setdefault(name, {"calls": 0, "people": set(), "refused": 0, "failed": 0, "badArguments": 0})
+        t["calls"] += 1
+        t["people"].add(email)
+        how = (details or "")[:40]
+        for key, mark in (("refused", '"refused"'), ("failed", '"failed"'), ("badArguments", '"bad_args"')):
+            if mark in how:
+                t[key] += 1
+        people.setdefault(email, {"calls": 0, "changes": 0})["calls"] += 1
+        daily[(at or "")[:10]] = daily.get((at or "")[:10], 0) + 1
+    names = names_of(db, people)
+    return {"days": days, "people": len(people), "calls": sum(t["calls"] for t in tools.values()),
+            "changesMade": sum(changes.values()),
+            "tools": [{"tool": k, **{**v, "people": len(v["people"])}}
+                      for k, v in sorted(tools.items(), key=lambda kv: -kv[1]["calls"])],
+            "changes": [{"tool": k, "made": n} for k, n in sorted(changes.items(), key=lambda kv: -kv[1])],
+            "byPerson": [{"person": names.get(e) or e, **v}
+                         for e, v in sorted(people.items(), key=lambda kv: -(kv[1]["calls"] + kv[1]["changes"]))],
+            "callsByDay": dict(sorted(daily.items())),
+            "connections": {"connected": other.get("app_connect", 0), "replacedByANewerOne": other.get("app_replaced", 0),
+                            "disconnected": other.get("app_revoke", 0), "tokensMade": other.get("token_mint", 0),
+                            "tokensRevoked": other.get("token_revoke", 0), "undone": other.get("undone", 0)},
+            "note": "Refused, failed and bad-argument counts are recorded from 12/26/2026 on. Counts only."}
+
+
+def hidden(names, user: dict, db: Session) -> set:
+    """Of these tools, the ones of this file this person must not be shown."""
+    mine = {"assistant_usage"} & set(names) if int(user.get("level") or 0) < 5 else set()
+    return (mine | F.hidden(names, user, db) | E.hidden(names, user, db) | CX.hidden(names, user, db)
+            | PA.hidden(names, user, db))
+
+
 def _get_ticket(args, user, db):
     # Not opted in to confidential tickets: an Ask HR ticket is a plain 404
     # here for everyone, its requester and HR included.
@@ -943,10 +1064,12 @@ def _uw_file_reading(args, user, db):
 
 
 _RUN = {"whoami": _whoami, "my_work": _my_work, "my_updates": _my_updates, "search_tasks": _search_tasks, "get_task": _get_task, "find_people": _find_people,
-        "search_tickets": _search_tickets, "get_ticket": _get_ticket, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
+        "search_tickets": _search_tickets, "get_ticket": _get_ticket, "ticket_options": _ticket_options,
+        "assistant_usage": _assistant_usage, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
-        "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **O.RUN}
+        "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **TO.RUN, **O.RUN,
+        **F.RUN, **E.RUN, **CX.RUN, **PA.RUN}
 
 
 def call(name: str, args: dict, user: dict, db: Session):

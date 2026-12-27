@@ -112,7 +112,9 @@ def test_tools_say_they_write_and_the_list_is_the_list():
                               # The Shift Planner and time off (Neil, 12/24/2026): drafts at once, the rest confirmed.
                               "schedule_add_shifts", "schedule_change_shift", "schedule_remove_shifts",
                               "schedule_copy_week", "schedule_discard_changes", "schedule_share", "schedule_day_note",
-                              "schedule_nudge", "decide_time_off"}
+                              "schedule_nudge", "decide_time_off",
+                              # Round three (Neil, 12/26/2026): a note of one's own, My Day, the caller's own time off.
+                              "add_to_note", "remove_from_my_day", "request_time_off"}
     assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED) | set(W.S.DRAFTS)
     # What reaches people is never a draft tool: sharing, a note, a reminder and a decision all take the code.
     assert {"schedule_share", "schedule_day_note", "schedule_nudge", "decide_time_off", "schedule_discard_changes",
@@ -690,3 +692,128 @@ def test_one_place_is_asked_of_teams_by_itself_and_channels_are_read_side_by_sid
     # Every team's channels, in the teams' own order, one failing team left out.
     names = [c["name"] for c in TP.channels("tok")]
     assert names == [f"Team {i:02d} > General" for i in range(12) if i != 5]
+
+
+# ── 12/26/2026, round three: subtasks, the description, pictures, where a ticket goes ──
+PIC = "gate-photo-" + "a" * 32
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 2000
+
+
+def _pictures(monkeypatch, forgotten):
+    def load(email, pid):
+        if pid != PIC:
+            raise W.HTTPException(404, "That picture was not uploaded")
+        return PNG
+    monkeypatch.setattr(W.P, "load", load)
+    monkeypatch.setattr(W.P, "forget", lambda email, ids: forgotten.extend(ids))
+    import task_files
+    monkeypatch.setattr(task_files, "data_url_to_storage",
+                        lambda name, url: f"https://abc.supabase.co/storage/v1/object/public/task-files/mcp/{name}")
+    import routers.tasks as tasks_router
+    monkeypatch.setattr(tasks_router, "data_url_to_storage",
+                        lambda name, url: f"https://abc.supabase.co/storage/v1/object/public/task-files/mcp/{name}")
+
+
+def test_a_subtask_a_description_and_a_start_date():
+    _add(_task("t1", code="TASK-12"), _task("t9", code="TASK-19", title="Bo's", assignee_email=BO, assignee_emails=[BO], created_by=BO))
+    hdr = _hdr()
+    # A subtask of one's own task runs at once; under somebody else's it asks first.
+    err, sub = _tool(hdr, "create_my_task", title="Order the keypad", parent="TASK-12", start_on="2026-12-28")
+    assert not err, sub
+    with database.SessionLocal() as db:
+        kid = db.get(m.Task, sub["id"])
+        assert kid.parent_task_id == "t1" and kid.start_on == "2026-12-28" and not kid.project_id
+    err, why = _tool(hdr, "create_my_task", title="Sneak", parent="TASK-19")
+    assert err and "not yours" in why
+    err, pv = _tool(hdr, "create_task", title="Wire it", assignee_emails=[BO], parent="t1")
+    assert not err and 'as a subtask of TASK-12 "Fix the gate"' in pv["wouldDo"]
+    err, done = _tool(hdr, "create_task", title="Wire it", assignee_emails=[BO], parent="t1", confirm=pv["confirm"])
+    assert not err and _count(m.Task, parent_task_id="t1") == 2
+    # The description and the start date change, are shown first, and go back with undo.
+    err, pv = _tool(hdr, "update_task", id="t1", description="First line\n\nSecond <b>line</b>", start_on="2026-12-27")
+    assert not err and '"First line' in pv["wouldDo"] and "12/27/2026" in pv["wouldDo"] and "told" not in pv["wouldDo"]
+    assert not _tool(hdr, "update_task", id="t1", description="First line\n\nSecond <b>line</b>", start_on="2026-12-27",
+                     confirm=pv["confirm"])[0]
+    with database.SessionLocal() as db:
+        t = db.get(m.Task, "t1")
+        assert t.description == "<p>First line</p><p>Second &lt;b&gt;line&lt;/b&gt;</p>" and t.start_on == "2026-12-27"
+    assert _tool(hdr, "undo_last")[1]["done"]
+    with database.SessionLocal() as db:
+        assert not db.get(m.Task, "t1").description and not db.get(m.Task, "t1").start_on
+
+
+def test_a_picture_goes_on_a_task_comment(monkeypatch):
+    forgotten = []
+    _pictures(monkeypatch, forgotten)
+    _add(_task())
+    hdr = _hdr()
+    err, why = _tool(hdr, "add_task_comment", task_id="t1", text="See", pictures=["nope-" + "b" * 32])
+    assert err and _count(m.TaskComment) == 0                                      # a missing picture: nothing is written
+    err, c = _tool(hdr, "add_task_comment", task_id="t1", text="See the gate", pictures=[PIC])
+    assert not err and "gate-photo.png" in c["summary"] and forgotten == [PIC]
+    with database.SessionLocal() as db:
+        a = db.query(m.TaskAttachment).one()
+        assert (a.task_id, a.comment_id, a.name, a.kind) == ("t1", c["id"], "gate-photo.png", "image")
+        assert a.url.startswith("https://abc.supabase.co/") and "base64" not in a.url
+
+
+def test_a_ticket_is_filed_where_it_belongs_with_its_pictures(monkeypatch, explicit):
+    forgotten = []
+    _pictures(monkeypatch, forgotten)
+    with database.SessionLocal() as db:                                            # Ana's company, and its IT desk
+        db.query(m.NexusEmployee).filter_by(work_email=ANA).update({"company": "co1"})
+        db.add_all([m.HrDepartment(id="d-it", company_id="co1", name="IT Support"),
+                    m.HrDepartment(id="d-other", company_id="co2", name="IT Support"),
+                    m.HrDepartment(id="d-acct", company_id="co1", name="Bookkeeping"),
+                    m.PropertyAsset(id="gs-fairfield", name="GS Fairfield", payload={"name": "GS Fairfield"}),
+                    m.PropertyAsset(id="gs-secret", name="GS Hidden", payload={"name": "GS Hidden", "private": True})])
+        db.commit()
+    hdr = _hdr()
+    opts = _tool(hdr, "ticket_options", property="fairfield")[1]
+    assert [t["name"] for t in opts["teams"]] == ["IT Support"] and "Printer or Scanner" in opts["teams"][0]["topics"]
+    assert opts["properties"] == [{"id": "gs-fairfield", "name": "GS Fairfield"}] and "incident" in opts["types"]
+    assert _tool(hdr, "ticket_options", property="gs")[1]["propertiesFound"] == 1   # a private property is not offered
+    args = dict(subject="Printer jam", description="It jams on every page", team="it support", topic="printer or scanner",
+                type="incident", property="GS Fairfield", pictures=[PIC])
+    err, pv = _tool(hdr, "file_ticket", **args)
+    assert not err, pv
+    for words in ("Team: IT Support.", "Topic: Printer or Scanner.", "Kind: incident.", "Property: GS Fairfield.", "gate-photo.png"):
+        assert words in pv["wouldDo"], words
+    assert _count(m.TaskTicket) == 0
+    err, done = _tool(hdr, "file_ticket", **args, confirm=pv["confirm"])
+    assert not err and "1 picture attached" in done["summary"], done
+    with database.SessionLocal() as db:
+        t = db.query(m.TaskTicket).one()
+        assert (t.hr_department_id, t.application, t.type, t.property_asset_id) == ("d-it", "Printer or Scanner", "incident", "gs-fairfield")
+        assert db.query(m.TaskAttachment).filter_by(task_id=t.id).one().name == "gate-photo.png"
+    # What the form would not offer is refused with what it would, and nothing is filed.
+    for bad, said in ((dict(team="Bookkeeping"), "not a team that takes tickets"), (dict(topic="Coffee"), "is not one of"),
+                      (dict(type="party"), "not a kind of ticket"), (dict(property="GS Hidden"), "No property you can pick"),
+                      (dict(unit="B12"), "needs its property")):
+        err, why = _tool(hdr, "file_ticket", subject="x", description="y", **bad)
+        assert err and said in why, (bad, why)
+    assert _count(m.TaskTicket) == 1
+    # A reply carries a picture the same way.
+    forgotten.clear()
+    pv = _tool(hdr, "reply_to_ticket", ticket_id=done["id"], text="Still jammed", pictures=[PIC])[1]
+    assert "gate-photo.png" in pv["wouldDo"]
+    err, sent = _tool(hdr, "reply_to_ticket", ticket_id=done["id"], text="Still jammed", pictures=[PIC], confirm=pv["confirm"])
+    assert not err and "1 picture attached" in sent["summary"] and forgotten == [PIC]
+    assert _count(m.TaskAttachment, task_id=done["id"]) == 2
+
+
+def test_a_note_of_ones_own_takes_more_words_and_my_day_gives_a_task_back():
+    hdr = _hdr()
+    note = _tool(hdr, "create_note", title="Call notes", text="First")[1]
+    err, out = _tool(hdr, "add_to_note", id=note["id"], text="Second <script>x</script>")
+    assert not err and "Call notes" in out["summary"]
+    with database.SessionLocal() as db:
+        n = db.get(m.NexusNote, note["id"])
+        assert n.body == "<p>First</p><p>Second &lt;script&gt;x&lt;/script&gt;</p>" and n.rev == 2
+    assert _tool(_hdr(BO), "add_to_note", id=note["id"], text="Mine now")[0]        # not Bo's note: not there for him
+    _add(_task("t1", code="TASK-12"))
+    assert not _tool(hdr, "add_to_my_day", task_id="t1")[0]
+    err, off = _tool(hdr, "remove_from_my_day", task_id="TASK-12")
+    assert not err and off["id"] == "t1"
+    with database.SessionLocal() as db:
+        assert db.get(m.Task, "t1") is not None and not db.get(m.Task, "t1").completed

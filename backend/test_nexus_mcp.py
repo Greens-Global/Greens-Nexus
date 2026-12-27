@@ -154,7 +154,13 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "list_reviews", "get_review", "marketing_numbers",
         # The schedule, approvals and Operations (Neil, 12/24/2026), each inside nexus_mcp_areas' harness.
         "my_schedule", "schedule_live", "schedule_teams", "team_schedule", "schedule_unshared", "schedule_confirmations",
-        "approvals_waiting", "facility_numbers"}
+        "approvals_waiting", "facility_numbers",
+        # Round three (Neil, 12/26/2026): where a ticket goes, the usage report, files, everyday reads, the
+        # caller's own time off, Construction jobs and Properties - each by its module's own rule.
+        "ticket_options", "assistant_usage", "task_files", "read_task_file", "ticket_files", "read_ticket_file",
+        "my_day", "who_is_in", "nexus_status", "find_notes", "get_note", "my_time_off",
+        "construction_jobs", "construction_job", "construction_punch", "construction_inspections", "construction_daily_logs",
+        "find_properties", "get_property", "property_records", "property_dates"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)
@@ -631,3 +637,67 @@ def test_tickets_say_whose_move_it_is_and_list_by_queue():
     assert _tool(bo, "search_tickets", queue="unassigned")[1]["tickets"][0]["id"] == "k2"
     assert _tool(ana, "get_ticket", id="k1")[1]["youMayAssign"] is True and _tool(bo, "get_ticket", id="k1")[1]["youMayAssign"] is False
     assert _tool(ana, "search_tickets")[0] and _tool(ana, "search_tickets", queue="everyone")[0]
+
+
+# -- 12/26/2026, round three: how assistants are used, and ready-made commands --
+
+def test_the_usage_report_is_for_super_administrators_and_holds_counts_only():
+    ana = _hdr()
+    _tool(ana, "search_tasks", query="very private words")
+    _tool(ana, "get_task", id="nope")                                               # refused
+    _tool(ana, "search_tasks", query="x")                                           # bad arguments
+    assert "assistant_usage" not in {t["name"] for t in _rpc(ana, "tools/list").json()["result"]["tools"]}
+    assert _tool(ana, "assistant_usage") == (True, "The usage report is for Super Administrators")
+    import auth as _auth
+    real = _auth._role_for
+    try:                                                                            # Bo is a Super Administrator
+        _auth._role_for = lambda email, db: ("owner", 5) if email == BO else real(email, db)
+        bo = _hdr(BO)
+        assert "assistant_usage" in {t["name"] for t in _rpc(bo, "tools/list").json()["result"]["tools"]}
+        got = _tool(bo, "assistant_usage", days=7)[1]
+    finally:
+        _auth._role_for = real
+    tools = {t["tool"]: t for t in got["tools"]}
+    assert tools["search_tasks"] == {"tool": "search_tasks", "calls": 2, "people": 1, "refused": 0, "failed": 0, "badArguments": 1}
+    assert tools["get_task"]["refused"] == 1 and got["people"] == 2
+    assert {p["person"] for p in got["byPerson"]} == {"Ana A", "Bo B"} and got["connections"]["tokensMade"] == 2
+    assert "private" not in json.dumps(got) and "nope" not in json.dumps(got)
+
+
+def test_ready_made_commands_are_words_for_tools_the_connection_has(monkeypatch):
+    hdr = _hdr()
+    assert "prompts" in _rpc(hdr, "initialize").json()["result"]["capabilities"]
+    listed = {p["name"]: p for p in _rpc(hdr, "prompts/list").json()["result"]["prompts"]}
+    assert {"morning_brief", "weekly_review", "triage_my_tickets"} <= set(listed)
+    assert "post_release_note" not in listed and "file_a_ticket" not in listed      # a read-only connection cannot post or file
+    got = _rpc(hdr, "prompts/get", {"name": "morning_brief"}).json()["result"]
+    assert got["messages"][0]["role"] == "user" and "my_work" in got["messages"][0]["content"]["text"]
+    assert _rpc(hdr, "prompts/get", {"name": "post_release_note", "arguments": {"what_changed": "x"}}).json()["error"]["code"] == -32602
+    assert _rpc(hdr, "prompts/get", {"name": "nope"}).json()["error"]["code"] == -32602
+    writer = _whdr(monkeypatch)
+    names = {p["name"] for p in _rpc(writer, "prompts/list").json()["result"]["prompts"]}
+    assert {"post_release_note", "file_a_ticket"} <= names
+    text = _rpc(writer, "prompts/get", {"name": "file_a_ticket", "arguments": {"problem": "The gate keypad is dead"}}
+                ).json()["result"]["messages"][0]["content"]["text"]
+    assert "The gate keypad is dead" in text and "ticket_options" in text
+    assert "problem is required" in _rpc(writer, "prompts/get", {"name": "file_a_ticket"}).json()["error"]["message"]
+
+
+def test_the_round_three_tools_are_reached_through_the_endpoint_and_hidden_by_their_own_doors(monkeypatch):
+    hdr = _whdr(monkeypatch)
+    names = {t["name"] for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+    # Ana has Tasks and nothing else: no Asset Management, no Construction job, not a Super Administrator.
+    assert not names & {"find_properties", "get_property", "property_records", "property_dates", "construction_jobs",
+                        "construction_job", "construction_punch", "assistant_usage"}
+    assert {"my_day", "who_is_in", "nexus_status", "find_notes", "get_note", "task_files", "read_task_file", "ticket_files",
+            "ticket_options", "my_time_off", "request_time_off", "add_to_note", "remove_from_my_day"} <= names
+    assert _tool(hdr, "find_properties") == (True, "Your Nexus access does not include Asset Management")   # by name too
+    assert _tool(hdr, "construction_jobs")[0] is True
+    assert _tool(hdr, "nexus_status")[1]["note"] == "Nothing is reported down."
+    assert _tool(hdr, "my_day")[1]["tasks"] == [] and _tool(hdr, "who_is_in", query="ana")[1]["people"][0]["name"] == "Ana A"
+    assert _tool(hdr, "task_files", id="TASK-1") == (True, "Task not found")
+    err, pv = _tool(hdr, "request_time_off", type="vacation", start="2099-03-02")      # a preview: nothing is asked for yet
+    assert not err and pv["preview"] and "03/02/2099" in pv["wouldDo"]
+    with database.SessionLocal() as db:
+        assert db.query(m.TimeOffRequest).count() == 0
+    assert "request_time_off" not in {t["name"] for t in _rpc(_hdr(), "tools/list").json()["result"]["tools"]}   # a read-only connection

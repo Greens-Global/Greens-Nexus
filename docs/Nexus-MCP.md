@@ -7,6 +7,9 @@ Build Mode only.
 ## What It Is
 
 - Address: `<Nexus API>/nexus-mcp/mcp` (Streamable HTTP, plain JSON).
+- Round three (Neil, 12/26/2026) added Properties, Construction jobs, the files
+  on a task or a ticket, My Day, who is in, Nexus Status, notes, a person's own
+  time off and ready-made commands: each has its section below.
 - Reads by default (writing: see Making Changes). Read tools: `whoami`, `my_work`, `my_updates`, `search_tasks`, `get_task`,
   `find_people`, `search_tickets`, `get_ticket`, `search_kb`, `get_kb_page`, and for holders of
   the Underwriting grant `underwriting_deals`, `underwriting_deal`,
@@ -129,6 +132,41 @@ module's own rule:
   agent, their own tickets for everyone else), with the priority, requester,
   assignee and due date on each row. Never an Ask HR ticket, and never a
   comment - a desk row's latest one can be an internal note.
+
+Round three (Neil, 12/26/2026: "Everything except draft a knowledge base
+seems good to do now - build it all together and do properties as well"). Each
+piece is the module's own rule; the new areas have their own sections below
+(Properties, Construction, Attached Files, Everyday Reads, Requesting Time
+Off, Ready-Made Commands).
+
+- **Connecting the same assistant again ends the older connection** (Neil:
+  "Ok"). Production held 20 live connections and 8 in use: each reconnect left
+  the one before it alive for 30 days, counting toward the 10 a person may
+  have. Only Claude and ChatGPT - a tool on the person's own computer may be
+  one of several computers. One AuditLog row `nexus_mcp_app_replaced` each.
+  The catch: a person with two Claude accounts connects the first again.
+- **Subtasks, the description, the start date** (Neil: "Ok fix that and
+  add"). `create_my_task` and `create_task` take `parent` (a subtask; under
+  somebody else's task it is `create_task`, which asks first) and `start_on`;
+  `update_task` takes `description` (the whole description, kept as
+  paragraphs) and `start_on`. Undo puts them back.
+- **A ticket is filed where it belongs.** `ticket_options` reads the ticket
+  form's own choices - the caller's company's departments that the desk keeps
+  help topics for, those topics, the ticket types, and the properties the
+  ticket picker offers that person - and `file_ticket` takes `team`, `topic`,
+  `type`, `property` and `unit`. A choice the form would not offer is refused
+  with the ones it would; nothing is guessed. The preview names each.
+- **Pictures on a task comment and on a ticket.** The pictures `add_picture`
+  takes in (the Teams ones) also go in `pictures` on `add_task_comment`,
+  `file_ticket` and `reply_to_ticket`: stored in Nexus's own storage, then
+  attached through the task's and the ticket's own attachment routes.
+- **Notes and My Day.** `add_to_note` adds words to the end of one of the
+  caller's OWN notes through the note's own save (no undo: Version History);
+  `remove_from_my_day` takes a task off today's list.
+- **`assistant_usage`** (Super Administrators only, hidden from everyone
+  else): people, calls by tool, refused / failed / bad arguments, changes
+  made, connections, calls by day - the AuditLog's `nexus_mcp_` rows, counts
+  only.
 
 ```sql
 -- which tools assistants get refused on, last 14 days
@@ -452,6 +490,112 @@ Code: `backend/nexus_mcp_operations.py`. One tool, read only: `facility_numbers`
 - **Never here:** a tenant (name, unit, contact, gate code, balance), a dollar
   figure (rent roll, past due, rates), leads, pricing, anything that writes to
   Cubby. A maintenance ticket is a ticket: `search_tickets` reads those.
+
+## Properties (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_assets.py`. Read only: `find_properties`,
+`get_property`, `property_records`, `property_dates`.
+
+- **Who:** Asset Management's own door (`require_asset_read`) and the exact rule
+  `GET /property-assets/workspace` applies (`_visible_ids`): a Private asset is
+  an officer's alone, scope rows narrow the rest, the Trash is not read. An
+  asset the caller may not see is "Property not found". Someone without Asset
+  Management is not shown the tools.
+- **What:** properties, vehicles and heavy equipment by words, kind, state and
+  stage; one asset's details, spec sheet and how many rows each collection
+  holds; one collection's rows; and the dated things coming up or lapsed, which
+  mirror the Dates tab (`frontend/src/asset/lib/criticalItems.js`).
+- **An allow-list of fields per collection.** Never here: a dollar figure
+  (value, loan, cost, tax amount), a file or photo link (a row says it has
+  files), gate / alarm / lockbox codes, account, policy and meter numbers,
+  vendor phones and emails, the entity code, tenants, Loan Maturity. Words
+  people typed are scrubbed of amounts, links, emails and phone numbers too.
+- Maintenance done through tickets is a ticket: `search_tickets` reads it.
+
+## Construction (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_construction.py`. Read only: `construction_jobs`,
+`construction_job`, `construction_punch`, `construction_inspections`,
+`construction_daily_logs`.
+
+- **Who:** the job's own rule, `routers.construction._visible_projects`
+  (`_may_read` on every live job). A job that is not theirs is "Job not found";
+  someone on no job is not shown the tools.
+- **What:** each read is the tab's own (`_project_view` for the punch list,
+  `list_logs` for daily logs, the Closeout records for permits and inspections,
+  `_subs_out` for subs with the papers WORD, `target_moves` for a Target Finish
+  that moved and why).
+- **Never here:** money of any kind - contract, change orders, commitments,
+  billed to date, cost, pay (hours are hours) - file and drawing links, Intacct
+  codes, vendor ids and contact details, outside-link tokens. There is no change
+  order tool.
+
+## Attached Files (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_files.py`. Read only: `task_files`, `read_task_file`,
+`ticket_files`, `read_ticket_file`.
+
+- A file is handed over as its WORDS, 12,000 characters a part, or one page as
+  a picture for a scan or an image - the way Underwriting package files are. A
+  file link, a signed link or a storage path never leaves.
+- **Who:** `get_task`'s and `get_ticket`'s own gates. Never an Ask HR ticket.
+- **Internal notes stay in Nexus.** A ticket's file is left out when a live
+  internal note shows or links it, when a deleted internal note may have
+  carried it (its author's files from the day before it to ten minutes after),
+  and when it is a maintenance record's document (the invoice names the cost).
+  This holds for the desk too. A file added in the Attachments panel that no
+  note names is shown, as Nexus shows it to the requester.
+- Only Nexus's own storage is read (`routers.files.parse_public_url`), 25 MB
+  at most; an outside address is never fetched. An Egnyte or web link is
+  listed with its address and not read.
+
+## Everyday Reads (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_everyday.py`. Read only.
+
+- `my_day` - today's My Day list and its suggestions (`get_my_day`).
+- `who_is_in` - the Contact Directory's own answer for today (On Shift, On
+  Break, Off Shift, Company Holiday, Away) with the person's time zone and
+  working hours. **Never why somebody is away**: time off and leave both read
+  "Away", with the day they are back when the directory gives one. Never a
+  phone, a personal email or Teams presence.
+- `nexus_status` - the live Nexus Status posts and planned windows the caller
+  may see (`status.snapshot`). Never a person or the audience.
+- `find_notes`, `get_note` - the caller's own notes and those shared with them
+  (the Notes module's rule), text in parts. Reading does not mark a note seen;
+  a board never gives up its drawing; a meeting note gives its own text, never
+  a Teams transcript.
+
+## Requesting Time Off (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_timeoff.py`. `my_time_off` (read) and
+`request_time_off` (level 2: a preview, then a one-use code).
+
+- **A person's own request, never anybody else's**, through the Request Time
+  Off form's own route (`timeclock.request_timeoff`), so every rule of the form
+  holds: requests turned off for the company, overlaps, HR's second approval,
+  the manager's bell.
+- The reasons are the form's four (Personal, Sick, Vacation, Medical
+  Appointment); a part of a day is two clock times on one day.
+- **In Nexus only:** Bereavement and Reproductive Loss (confidential, with
+  details that do not pass through an assistant), a confidential request, a
+  date that has passed.
+- The note is the person's own words: the assistant asks for it and never
+  writes one. The preview names who decides and who is told.
+- The code carries a print of the person's requests on those days: one made
+  meanwhile stops it. No undo - it is cancelled in Nexus. 10 a day
+  (`REQUESTS_DAILY`), counted apart from the 100; `NEXUS_MCP_AREAS_OFF=approvals`
+  turns it off with the rest of approvals.
+- `my_time_off` is the person's own requests and the balances Workday shows
+  them; it stays readable when requests are turned off.
+
+## Ready-Made Commands (Neil, 12/26/2026)
+
+Code: `backend/nexus_mcp_prompts.py` (MCP "prompts"): Morning Brief, Weekly
+Review, Triage My Tickets, File a Ticket, Post a Release Note. Each is only
+words that ask for tools the person already has, so one whose tools the
+connection lacks is not offered. Claude lists them where a person picks what to
+do; an assistant that does not support prompts simply does not show them.
 
 ## Adding a Tool
 
