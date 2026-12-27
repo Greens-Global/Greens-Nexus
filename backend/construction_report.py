@@ -47,7 +47,7 @@ _TIMEOUT = 180
 # in a claim.
 SECTIONS = [
     ("summary_of_progress", "Summary of Progress:"),
-    ("rfis_and_submittals", "RFI's and Submittals"),
+    ("rfis_and_submittals", "RFIs and Submittals"),
     ("cost_exposures", "Cost Exposures"),
     ("critical_milestones", "Critical Milestones"),
     # Real health (Neil, 11/03/2026, plan phase 3): four more row-derived
@@ -62,7 +62,7 @@ SECTIONS = [
 ]
 
 HEALTH_WORDS = {"late": "Late", "at_risk": "At Risk", "on_track": "On Track", "complete": "Complete"}
-CO_WORDS = {"draft": "Draft", "awaiting_approval": "Awaiting Approval", "sent": "Sent", "signed": "Signed",
+CO_WORDS = {"draft": "Draft", "awaiting_approval": "Awaiting Approval", "sending": "Sending", "sent": "Sent", "signed": "Signed",
             "declined": "Declined", "void": "Void"}
 
 # The one section the model writes. Everything else is assembled from rows.
@@ -80,6 +80,12 @@ def _us(iso) -> str:
         return date.fromisoformat(str(iso or "")[:10]).strftime("%m/%d/%Y")
     except ValueError:
         return str(iso or "")
+
+
+def _hw(hours) -> str:
+    """Hours a reader sees: '31h 30m', never 31.5 (12/27/2026)."""
+    from construction_field import hours_words
+    return hours_words(hours)
 
 
 def _now() -> str:
@@ -180,7 +186,7 @@ def gather(db, project, week_start: str) -> dict:
             "punchVerified": punch.get("verified", 0),
             "delayHours": delays.get("total", 0), "weatherDelayHours": delays.get("weather", 0),
             "changeOrdersSigned": len([c for c in cos if c.status == "signed"]),
-            "changeOrdersPending": len([c for c in cos if c.status in ("draft", "awaiting_approval", "sent")]),
+            "changeOrdersPending": len([c for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent")]),
             "pairs": len(pairs),
             "subCrewDays": subs_on_site["crewDays"], "subHours": subs_on_site["hours"],
         },
@@ -409,7 +415,7 @@ def draft_offline(project, data: dict) -> dict:
         "summary_of_progress": bullets,
         "executive_summary": (
             f"{project.name}, {week}. {data['stats']['logs']} approved daily log(s), "
-            f"{data['stats']['crewDays']} crew-days, {data['stats']['hours']} hours. "
+            f"{data['stats']['crewDays']} crew-days, {_hw(data['stats']['hours'])} worked. "
             "Written without AI assistance - the daily notes are reproduced as filed."),
         "risks": [], "recommendations": [],
         "sparse": data["stats"]["logs"] < 3,
@@ -450,6 +456,12 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
 
     One line per bullet; the PDF splits on newlines."""
     log_src = [{"type": "log", "id": l.id} for l in data["logs"]]
+    import construction_field
+    tz = construction_field._zone(db, project)
+
+    def _on_site(at) -> str:
+        """The day a moment fell on at the jobsite, MM/DD/YYYY (12/27/2026)."""
+        return _us(construction_field.local_day_of(at, tz))
 
     s = {}
     # The model returns bullets as a list; store them as lines so `text` stays a
@@ -519,14 +531,14 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
             lines.append(f"Milestone reached: {m.name} {_us(m.actual_date)}")
         st = data["stats"]
         lines.append(f"Crew-days from Time Clock punches: {st.get('crewDaysPunched', 0)} "
-                     f"({st.get('hoursPunched', 0)} hours)")
+                     f"({_hw(st.get('hoursPunched', 0))})")
         sb = data.get("subsOnSite") or {}
         if sb.get("crewDays") or sb.get("hours"):
-            by = ", ".join(f"{n} {h:g} h" for n, h in sorted((sb.get("byName") or {}).items()))
-            lines.append(f"Subcontractors on site: {sb['crewDays']} crew-days ({sb['hours']:g} hours)"
+            by = ", ".join(f"{n} {_hw(h)}" for n, h in sorted((sb.get("byName") or {}).items()))
+            lines.append(f"Subcontractors on site: {sb['crewDays']} crew-days ({_hw(sb['hours'])})"
                          + (f": {by}" if by else ""))
         for mv in data.get("targetMoves") or []:
-            lines.append(f"Target finish moved {_us(mv['at'])}: {_us(mv['from'])} to {_us(mv['to'])} - {mv['reason']}")
+            lines.append(f"Target finish moved {_on_site(mv['at'])}: {_us(mv['from'])} to {_us(mv['to'])} - {mv['reason']}")
         sf = data.get("safety")
         if sf:
             lines.append(f"Last toolbox talk: {_us(sf['lastToolboxTalk']) if sf['lastToolboxTalk'] else 'none recorded'}")
@@ -554,16 +566,16 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
             continue
         bits = [CO_WORDS.get(c.status, c.status.title())]
         if c.status == "signed" and c.signed_at:
-            bits.append(_us(c.signed_at))
+            bits.append(_on_site(c.signed_at))
         if c.schedule_impact_days:
             bits.append(f"{c.schedule_impact_days:+d} day{'s' if abs(c.schedule_impact_days) != 1 else ''}")
         head = f"{c.number or 'CO'} {c.title or 'Change Order'}"
         plain.append(f"{head} ({', '.join(bits)})")
         money.append(f"{head} - {_money(c.amount)} ({', '.join(bits)})")
     signed_n = len([c for c in cos if c.status == "signed"])
-    pending_n = len([c for c in cos if c.status in ("draft", "awaiting_approval", "sent")])
+    pending_n = len([c for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent")])
     signed = sum(c.amount or 0 for c in cos if c.status == "signed")
-    pending = sum(c.amount or 0 for c in cos if c.status in ("draft", "awaiting_approval", "sent"))
+    pending = sum(c.amount or 0 for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent"))
     if plain:
         plain.append(f"Approved changes: {signed_n} signed; pending: {pending_n}")
         money.append(f"Approved changes: {_money(signed)}; pending: {_money(pending)}")
@@ -573,17 +585,16 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
                                 "money": "\n".join(money) or "None currently."}
 
     d = data.get("delays") or {}
-    import construction_field
     dl = []
     if d.get("total"):
-        dl.append(f"Weather delays: {d.get('weather', 0):g} hours")
+        dl.append(f"Weather delays: {_hw(d.get('weather', 0))}")
         for cause, hrs in sorted((d.get("byCause") or {}).items()):
             if cause != "weather":
-                dl.append(f"{construction_field.DELAY_LABEL.get(cause, cause.title())} delays: {hrs:g} hours")
+                dl.append(f"{construction_field.DELAY_LABEL.get(cause, cause.title())} delays: {_hw(hrs)}")
         for x in d.get("lines") or []:
             note = f" - {x['note']}" if x.get("note") else ""
             dl.append(f"{_us(x['date'])}: {construction_field.DELAY_LABEL.get(x['cause'], x['cause'])}, "
-                      f"{x['hours']:g} hours{note}")
+                      f"{_hw(x['hours'])}{note}")
     s["weather_and_delays"] = _section("\n".join(dl) or "No delays logged.",
                                        [{"type": "log", "id": lg.id} for lg in data["logs"] if (getattr(lg, "delays", None) or [])])
     return s

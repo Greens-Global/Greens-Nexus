@@ -125,27 +125,21 @@ function cubesmartFacility(over = {}) {
 }
 
 describe('Operations facility picker', () => {
-  it('lists a CubeSmart store under its TPM heading, lined up with All Facilities, and shows how old its data is', async () => {
+  it('lists a CubeSmart store under its TPM heading, lined up with the rest, and shows how old its data is', async () => {
     // One Cubby store beside the TPM one, so both kinds of row are in the list.
     const own = { ...cubesmartFacility(), id: 'fac_a', name: 'Greens Storage Temecula', shortName: 'Temecula', thirdParty: undefined, managedBy: undefined, managedLabel: undefined };
     getFacilityOps.mockResolvedValue({ organization: 'Greens Storage', facilities: [own], trend: [], syncedAt: new Date().toISOString(), syncStatus: 'ok', cubbyConfigured: true });
     getThirdPartyFacilities.mockResolvedValue({ facilities: [cubesmartFacility()] });
-    const { unmount } = render(<FacilityOperations activeSub="units" onSubChange={() => {}} />);
-    // The page's one Facility dropdown lists the store under its TPM heading.
+    const { unmount } = render(<FacilityOperations activeSub="revenue-management" onSubChange={() => {}} />);
+    // A one-facility tab lists the store under its TPM heading.
     const btn = await screen.findByLabelText('Facility');
-    await waitFor(() => expect(screen.getByText(/1 TPM store/)).toBeInTheDocument());
     fireEvent.click(btn);
     const list = screen.getByRole('listbox', { name: 'Facilities' });
-    const group = within(list).getByRole('group', { name: 'TPM · CubeSmart' });
+    const group = await within(list).findByRole('group', { name: 'TPM · CubeSmart' });
     expect(within(group).getByRole('option', { name: 'Austin' })).toBeInTheDocument();
     expect(within(list).queryByText(/Managed/)).toBeNull();
-    // Miranda (Oct 21): All Facilities (bold) and the heading share the left
-    // edge, and every facility under either sits at the same indent.
-    const all = within(list).getByRole('option', { name: 'All Facilities' });
-    const heading = within(list).getByText('TPM · CubeSmart');
-    expect(all).toHaveClass('ops-fp-all');
-    expect(all).not.toHaveClass('ops-fp-in');
-    expect(heading).toHaveClass('ops-fp-head');
+    // Miranda (Oct 21): every facility sits at the same indent, under the heading or not.
+    expect(within(list).getByText('TPM · CubeSmart')).toHaveClass('ops-fp-head');
     expect(within(list).getByRole('option', { name: 'Temecula' })).toHaveClass('ops-fp-in');
     expect(within(group).getByRole('option', { name: 'Austin' })).toHaveClass('ops-fp-in');
     fireEvent.click(within(group).getByRole('option', { name: 'Austin' }));
@@ -154,10 +148,11 @@ describe('Operations facility picker', () => {
     expect(within(bar).getByText('TPM · CubeSmart')).toBeInTheDocument();
     expect(within(bar).getByText('Data as of 10/19/2026')).toBeInTheDocument();
     unmount();
-    // The Dashboard picks its own properties (Oct 28 2026, B1): Austin alone.
+    // The property picker the other tabs share: Austin alone.
     render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
     fireEvent.click(await screen.findByRole('button', { name: /All Properties/ }));
-    fireEvent.click(screen.getByLabelText(/Temecula/));
+    fireEvent.click(await screen.findByLabelText(/Austin/));                // all but Austin
+    fireEvent.click(screen.getByLabelText(/Austin/)); fireEvent.click(screen.getByLabelText(/Temecula/));
     const panel = await screen.findByTestId('tp-panel');
     expect(within(panel).getByText('Austin - TPM · CubeSmart')).toBeInTheDocument();
     expect(within(panel).getByText('Data as of 10/19/2026')).toBeInTheDocument();
@@ -165,8 +160,8 @@ describe('Operations facility picker', () => {
     expect(within(panel).getByText('Accrued Rent')).toBeInTheDocument();
     // the Overview KPIs come from the store's reports
     // storage occupancy is rented of rentable (rented + vacant) since the mailbox split: 2491 / 2905
-    expect(screen.getByRole('button', { name: /^Storage Occupancy, 85\.7%/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /^Monthly Rent Roll, \$187(\.2)?K/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^85\.7% full\./ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^\$187(\.2)?K a month in rent/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Upload Report/ })).toBeInTheDocument();
   });
 
@@ -174,10 +169,25 @@ describe('Operations facility picker', () => {
     getFacilityOps.mockResolvedValue({ organization: 'Greens Storage', facilities: [], trend: [], syncedAt: new Date().toISOString(), syncStatus: 'ok', cubbyConfigured: true });
     getThirdPartyFacilities.mockResolvedValue({ facilities: [cubesmartFacility({ thirdParty: { ...cubesmartFacility().thirdParty, stale: true, dataAsOf: '2026-10-01' } })] });
     render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
-    await waitFor(() => expect(screen.getByText(/1 TPM store/)).toBeInTheDocument());
     const panel = await screen.findByTestId('tp-panel');
     expect(within(panel).getByText('Data as of 10/01/2026')).toBeInTheDocument();
     expect(within(panel).getByText('Stale')).toBeInTheDocument();
     await waitFor(() => expect(getThirdPartyFacilities).toHaveBeenCalled());
+  });
+
+  // 12/27/2026: production has three CubeSmart stores with nothing uploaded. They
+  // blanked the past-due line and read as stores with zero units.
+  it('keeps a store with no report out of the figures, in one line', async () => {
+    (await import('../tasks/tableCols')).__setTablePrefsCache({});   // the pick made in a test above
+    const own = { ...cubesmartFacility(), id: 'fac_a', name: 'Greens Storage Temecula', shortName: 'Temecula', autoPay: 2000, thirdParty: undefined, managedBy: undefined, managedLabel: undefined };
+    const empty = cubesmartFacility({ units: { total: 0, rented: 0, vacant: 0, unavailable: 0 }, history: [], thirdParty: { ...cubesmartFacility().thirdParty, dataAsOf: '', stale: true, flash: null, sre: [] } });
+    const day = (d, n) => ({ facilityId: 'fac_a', date: d, pastDue: n });
+    getFacilityOps.mockResolvedValue({ organization: 'Greens Storage', facilities: [own], trend: [day('2026-10-17', 100), day('2026-10-18', 200), day('2026-10-19', 300)], syncedAt: new Date().toISOString(), syncStatus: 'ok', cubbyConfigured: true });
+    getThirdPartyFacilities.mockResolvedValue({ facilities: [empty] });
+    render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
+    expect(await screen.findByText(/run by CubeSmart and no report has been uploaded yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Austin' })).toBeNull();                          // no row of zeros
+    expect(screen.queryByText(/This line starts drawing after three days/)).toBeNull();          // the past-due line draws
+    expect(document.querySelector('.ops-say').textContent).toContain('80% on autopay');     // 2,000 of its 2,491 renters
   });
 });

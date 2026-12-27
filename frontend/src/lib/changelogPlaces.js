@@ -74,8 +74,8 @@ export const SITE = [
   S('credvault', 'Passwords', ['passwords', 'credentials', 'credential vault']),
   S('workflows', 'Workflows', ['workflows', 'automations']),
   S('it', 'IT', ['network dashboard']),
-  S('ops', 'Construction', ['construction', 'construction jobs', 'site activity', 'jobsite', 'site models'], [
-    P('dashboard', 'Project Dashboard', ['project dashboard']),
+  S('ops', 'Construction', ['construction', 'construction jobs', 'site activity', 'daily logs', 'jobsite', 'site models'], [
+    P('dashboard', 'Jobs', ['project dashboard']),
   ]),
   S('operations', 'Operations', ['operations', 'ops', 'ops polish', 'facility operations', 'cubby'], [
     P('collections', 'Collections', ['collections']),

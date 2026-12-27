@@ -232,3 +232,73 @@ def test_send_now_to_me_and_to_everyone(client, mail):
 def test_builder_loop_calls_the_schedule_scan():
     import inspect
     assert "ops_report_schedules.scan_once" in inspect.getsource(builder.ops_report_schedule_loop)
+
+
+# ── Who still gets it, and a fix sends what is owed (12/27/2026, D2 and D7) ──
+
+def _status(email, status):
+    db = SessionLocal()
+    try:
+        db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).update({"status": status})
+        db.commit()
+    finally:
+        db.close()
+
+
+MON = datetime(2026, 10, 19, 8, 0, tzinfo=TZ)
+
+
+def test_a_person_who_left_gets_no_more_reports(client, mail):
+    _make(client)
+    _status(OTHER, "offboarded")
+    assert sched.scan_once(MON) == 1 and mail[0]["to"] == [OPS]
+    sid = client.get("/ops-reports/schedules").json()["schedules"][0]["id"]
+    assert client.post(f"/ops-reports/schedules/{sid}/send", json={}).json()["to"] == [OPS]      # Send Now too
+
+
+def test_a_schedule_with_nobody_left_is_paused_and_its_owner_told_once(client, mail):
+    sid = _make(client, recipients=[OTHER])
+    _status(OTHER, "offboarded")
+    assert sched.scan_once(MON) == 0 and sched.scan_once(MON) == 0 and not mail
+    s = client.get("/ops-reports/schedules").json()["schedules"][0]
+    assert s["active"] is False and s["lastError"].startswith("Paused: nobody on the list")
+    db = SessionLocal()
+    try:
+        bells = db.query(models.NexusNotification).filter_by(type="ops_report_paused").all()
+        assert [(b.recipient, b.ref_id) for b in bells] == [(OPS, sid)]
+    finally:
+        db.close()
+    # Picking someone and turning it back on sends the one it owes.
+    r = client.patch(f"/ops-reports/schedules/{sid}", json=_body(recipients=[OPS], active=True))
+    assert r.status_code == 200 and r.json()["schedule"]["lastError"] == ""
+    assert sched.scan_once(MON) == 1 and mail[0]["to"] == [OPS]
+
+
+def test_a_leavers_schedule_is_paused_until_an_administrator_takes_it_over(client, mail, monkeypatch):
+    sid = _make(client, recipients=[OTHER])
+    _status(OPS, "offboarded")
+    assert sched.scan_once(MON) == 0 and not mail
+    s = client.get("/ops-reports/schedules").json()["schedules"][0]
+    assert s["active"] is False and "has left" in s["lastError"]
+    out = _client(level=4, email="boss@greensglobal.com").patch(f"/ops-reports/schedules/{sid}", json={"active": True}).json()["schedule"]
+    assert out["owner"] == "boss@greensglobal.com" and out["active"] is True
+    assert sched.scan_once(MON) == 1
+
+
+def test_fixing_a_failed_schedule_sends_the_one_it_owes(client, mail, monkeypatch):
+    sid = _make(client)
+    monkeypatch.setattr(sched, "local_now", lambda: MON)
+    monkeypatch.setattr(sched, "MAX_ATTACH_BYTES", 100)
+    assert sched.scan_once(MON) == 0
+    monkeypatch.setattr(sched, "MAX_ATTACH_BYTES", 3 * 1024 * 1024)
+    client.patch(f"/ops-reports/schedules/{sid}", json=_body(format="csv"))       # the dialog sends every field back
+    assert sched.scan_once(MON) == 1 and len(mail) == 1
+
+
+def test_an_edit_that_leaves_the_timing_alone_does_not_skip_and_a_new_time_waits(client, mail, monkeypatch):
+    sid = _make(client)
+    monkeypatch.setattr(sched, "local_now", lambda: MON)
+    client.patch(f"/ops-reports/schedules/{sid}", json=_body(name="Renamed"))
+    assert sched.scan_once(MON) == 1
+    client.patch(f"/ops-reports/schedules/{sid}", json=_body(frequency="monthly", day=1))
+    assert sched.scan_once(MON) == 0                                              # the 1st has passed: next month

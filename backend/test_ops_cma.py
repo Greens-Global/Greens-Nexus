@@ -11,7 +11,7 @@ import json
 import os
 import re
 import tempfile
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 _tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp.close()
@@ -293,7 +293,7 @@ def test_import_rows_are_checked_one_by_one():
              "Survey Date": "10/15/2026"},
             {"Competitor": "Nobody", "Their Size": "huge", "Kind": "Boat", "Street Rate": "abc", "Survey Date": "13/40/2026"}]
     out = ops_cma.read_import(rows, {"tri-city": "tri"}, TYPES, TODAY)
-    assert out[0]["ok"] and out[0]["street"] == 11000 and out[0]["matchedUnitType"] == "12' x 32' Parking"
+    assert out[0]["ok"] and out[0]["street"] == 11000 and out[0]["matchedUnitType"] == ""     # an exact size matches by size
     assert out[0]["observedOn"] == "2026-10-15" and out[0]["row"] == 2
     errs = " ".join(out[1]["errors"])
     for bit in ("not in this facility", "Their Size", "Street Rate", "Survey Date"):
@@ -382,7 +382,7 @@ def test_import_previews_then_saves_the_good_rows(db, fake):
     done = c.post("/facility-ops/cma/import", json={"facility_id": FAC, "rows": rows, "commit": True}).json()
     assert done["saved"] == 1
     r = db.query(models.OpsCompetitorRate).one()
-    assert (r.rate_cents, r.matched_unit_type, r.source) == (11000, "12' x 32' Parking", "manual")
+    assert (r.rate_cents, r.matched_unit_type, r.source) == (11000, "", "manual")
     assert db.query(models.OpsCmaSurvey).one().admin_fee_cents == 2000
 
 
@@ -395,7 +395,15 @@ def _propose(c, dollars=119.5, name="12' x 32' Parking", proposed_set=None):
     assert c.put("/facility-ops/rates/draft", json=body).status_code == 200
 
 
+def _seen(c):
+    """The rates Review & Push shows right now, as the screen sends them back."""
+    r = c.get("/facility-ops/cma/review", params={"facility_id": FAC}).json()
+    return {x["unitType"]: {k: x[k] for k in ("nowWeb", "newWeb", "nowStandard", "newStandard")} for x in r["rates"]}
+
+
 def _apply(c, mode="entered", role="ops_manager", rid="req-00000001", send="immediate", rates=("12' x 32' Parking",), **kw):
+    if "seen" not in kw:
+        kw["seen"] = _seen(c)
     return c.post("/facility-ops/cma/review/apply", json={"facility_id": FAC, "request_id": rid, "rates": list(rates),
                                                           "approver_role": role, "send": send, "mode": mode, **kw})
 
@@ -628,7 +636,9 @@ def test_a_timeout_is_unknown_and_is_never_sent_twice(db, pushing):
         assert r.status_code == 409 and "Check Again" in r.json()["detail"]
     assert cma_router.run_due(db, date(2026, 12, 1)) == 0                # the queue never touches it
     pushing.timeout = False
-    rv = _post(c, res["id"], "retry").json()                             # reads first: ours is there
+    r = _post(c, res["id"], "retry")                                     # never from Push Again, whatever Cubby shows
+    assert r.status_code == 409 and "Check Again" in r.json()["detail"]
+    rv = _post(c, res["id"], "check").json()                             # a read: ours is there
     x = _decided(rv, res["id"])
     assert x["status"] == "pushed" and "confirmed by a later read" in x["detail"] and len(pushing.writes_sent()) == 1
     assert sorted(p.status for p in db.query(models.OpsRatePush).all()) == ["ok", "unknown"]
@@ -642,6 +652,12 @@ def test_a_timeout_that_did_not_land_is_checked_then_pushed_again(db, pushing):
     res = _apply(c, mode="push").json()["results"][0]
     assert res["status"] == "unknown"
     pushing.timeout = False
+    x = _decided(_post(c, res["id"], "check").json(), res["id"])         # seconds later: Cubby may still be finishing it
+    assert x["status"] == "unknown" and "may still be finishing" in x["detail"]
+    assert _post(c, res["id"], "retry").status_code == 409 and _post(c, res["id"], "withdraw").status_code == 409
+    row = _get(db, res["id"])
+    row.done_at = (datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat()
+    db.commit()
     rv = _post(c, res["id"], "check").json()
     assert _decided(rv, res["id"])["status"] == "failed" and len(pushing.writes_sent()) == 1
     rv = _post(c, res["id"], "retry").json()
@@ -699,9 +715,9 @@ def test_a_send_under_way_is_never_sent_again(db, pushing):
     now = datetime.now(timezone.utc).isoformat()
     _row(db, status="unknown", cubby_detail=cma_router.SENDING, done_at=now, done_by="manager@greensglobal.com")
     c = _client()
-    for action in ("retry", "check"):
+    for action, words in (("retry", "Check Again"), ("check", "under way")):
         r = _post(c, "ch-1", action)
-        assert r.status_code == 409 and "under way" in r.json()["detail"]
+        assert r.status_code == 409 and words in r.json()["detail"]
     db.query(models.OpsCmaChange).update({"done_at": "2026-12-01T00:00:00+00:00"})   # long gone: read it
     db.commit()
     rv = _post(c, "ch-1", "check").json()
@@ -832,6 +848,7 @@ def test_each_change_is_committed_on_its_own(db, pushing, monkeypatch):
     db.query(models.OpsRatePush).delete()
     db.commit()
     pushing.groups = _groups()
+    ops_rate_mgmt.forget(FAC)
     _propose(c)
     _propose(c, 119.5, name="8' x 10'")
     real, calls = cma_router._send, []
@@ -1058,7 +1075,9 @@ def test_apply_and_revert_take_the_facility_lock_before_the_open_change_check(db
     monkeypatch.setattr(cma_router, "_open_change", lambda *a, **k: (calls.append("check"), open_(*a, **k))[1])
     c = _client()
     _propose(c)
-    res = _apply(c, mode="push").json()["results"][0]
+    seen = _seen(c)
+    calls.clear()
+    res = _apply(c, mode="push", seen=seen).json()["results"][0]
     assert calls and calls[0] == "lock" and calls.index("lock") < calls.index("check")
     calls.clear()
     _post(c, res["id"], "revert")
@@ -1222,9 +1241,10 @@ def test_an_unknown_change_cubby_cannot_be_read_for_still_may_have_landed(db, pu
     _row(db, status="unknown", cubby_detail="Cubby did not answer, so the change may have landed.",
          done_at="2026-12-01T00:00:00+00:00")
     pushing.read_status = 503
-    rv = _post(_client(), "ch-1", "retry").json()
-    x = _decided(rv, "ch-1")
-    assert x["status"] == "unknown" and "may have landed" in x["detail"] and "nothing was sent again" in x["detail"]
+    r = _post(_client(), "ch-1", "check")
+    assert r.status_code == 424 and "nothing changed" in r.json()["detail"]
+    x = _get(db, "ch-1")
+    assert x.status == "unknown" and "may have landed" in x.cubby_detail
     assert pushing.writes_sent() == []
 
 
@@ -1373,17 +1393,132 @@ def test_reject_returns_it_to_the_proposer(db, fake):
     assert _client(2, "supervisor").post("/facility-ops/cma/review/reject", json={"facility_id": FAC}).status_code == 401
 
 
-def test_revert_with_the_switch_off_proposes_the_old_rate(db, fake):
+def test_a_revert_with_the_switch_off_reads_reverted_only_once_it_is_entered(db, fake):
+    """12/27/2026: it read Reverted at once while Cubby kept the new rate, and
+    the way back was then refused for 7 days."""
     _mockup_market(db)
     c = _client()
     _propose(c)
     res = _apply(c).json()["results"][0]
-    c.post(f"/facility-ops/cma/changes/{res['id']}/revert")
+    fake.group().update({"webRate": 11950, "standardRate": 11900})             # staff typed it
+    ops_rate_mgmt.forget(FAC)
+    rv = _post(c, res["id"], "revert").json()
     d = db.query(models.OpsRateDraft).one()
-    # The note carries the day of the revert (now), as MM/DD/YYYY - read it from the draft's own stamp, never the calendar.
-    assert re.fullmatch(r"Revert to the rates before \d{2}/\d{2}/\d{4}", d.note)
-    assert d.proposed_cents == 11450 and d.note == f"Revert to the rates before {date.fromisoformat(d.updated_at[:10]):%m/%d/%Y}"
+    assert re.fullmatch(r"Revert to the rates before \d{2}/\d{2}/\d{4}", d.note) and d.proposed_cents == 11450
+    x = _decided(rv, res["id"])
+    assert x["status"] == "entered" and x["revertWaiting"] is True and not x["revertedAt"]
+    item = rv["rates"][0]
+    assert item["change"] == "Revert" and item["blocks"] == [] and item["needsOwner"] is False
+    assert _post(c, res["id"], "revert").status_code == 409                    # it is already waiting
+    # Rejected: it can be asked for again. Entered: only now does the first change read Reverted.
+    c.post("/facility-ops/cma/review/reject", json={"facility_id": FAC, "rates": ["12' x 32' Parking"]})
+    _post(c, res["id"], "revert")
+    assert _apply(c, rid="req-00000002").json()["results"][0]["status"] == "entered"
+    first = _get(db, res["id"])
+    assert first.status == "reverted" and first.reverted_by == "manager@greensglobal.com"
     assert fake.writes_sent() == []
+
+
+def test_a_retyped_revert_is_an_ordinary_proposal_again(db, fake):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    res = _apply(c).json()["results"][0]
+    fake.group().update({"webRate": 11950, "standardRate": 11900})
+    ops_rate_mgmt.forget(FAC)
+    _post(c, res["id"], "revert")
+    _propose(c, 117.5)
+    item = c.get(f"/facility-ops/cma/review?facility_id={FAC}").json()["rates"][0]
+    assert item["revertOf"] == "" and any("within 7 days" in b for b in item["blocks"])
+
+
+# ── The 12/27/2026 review ────────────────────────────────────────────────────
+
+def test_only_the_rates_the_approver_saw_are_approved(db, pushing):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    seen = _seen(c)
+    _propose(c, 124.5)                                                         # retyped behind the approver's back
+    r = _apply(c, mode="push", seen=seen).json()["results"][0]
+    assert r["status"] == "skipped" and "changed since you opened this page" in r["detail"] and "$124.50" in r["detail"]
+    assert pushing.writes_sent() == [] and db.query(models.OpsRateDraft).count() == 1
+    r = _apply(c, mode="push", rid="req-00000002", seen={}).json()["results"][0]
+    assert r["status"] == "skipped" and r["detail"].startswith("Reload this page")
+    seen = _seen(c)
+    pushing.group()["webRate"] = 11300                                         # Cubby moved
+    r = _apply(c, mode="push", rid="req-00000003", seen=seen).json()["results"][0]
+    assert r["status"] == "skipped" and "Cubby's rates changed since you opened" in r["detail"]
+    assert pushing.writes_sent() == []
+
+
+def test_a_rate_typed_into_cubby_first_can_still_be_marked_entered(db, fake):
+    """What the screen tells staff to do: type it in Cubby, then Mark Entered."""
+    _mockup_market(db)
+    c = _client()
+    _propose(c)                                                                # 114.50 -> 119.50, standard 114 -> 119
+    fake.group().update({"webRate": 11950, "standardRate": 11900})
+    ops_rate_mgmt.forget(FAC)
+    item = c.get(f"/facility-ops/cma/review?facility_id={FAC}").json()["rates"][0]
+    assert item["inCubby"] is True and (item["nowWeb"], item["newWeb"], item["nowStandard"], item["newStandard"]) == (
+        11450, 11950, 11400, 11900)
+    r = _apply(c).json()["results"][0]
+    assert r["status"] == "entered" and (r["oldWeb"], r["newWeb"]) == (11450, 11950)
+    log = db.query(models.OpsRatePush).one()
+    assert (log.old_sell_cents, log.new_sell_cents, log.monthly_delta_cents) == (11450, 11950, 500 * 21)
+    assert db.query(models.OpsRateDraft).count() == 0
+
+
+def test_a_rate_already_in_cubby_is_not_sent(db, pushing):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    pushing.group().update({"webRate": 11950, "standardRate": 11900})
+    ops_rate_mgmt.forget(FAC)
+    r = _apply(c, mode="push").json()["results"][0]
+    assert r["status"] == "skipped" and "use Mark Entered" in r["detail"] and pushing.writes_sent() == []
+
+
+def test_a_big_standard_rate_change_needs_the_owner_too():
+    g = ops_cma.guard(11450, 11450, 11400, 30000, None, "", TODAY)
+    assert g["needsOwner"] and "standard rate 163.2%" in g["notes"][0]
+    assert not ops_cma.guard(11450, 11950, 11400, 11900, None, "", TODAY)["needsOwner"]
+
+
+def test_review_says_when_cubby_could_not_be_read(db, fake):
+    _mockup_market(db)
+    c = _client()
+    _propose(c)
+    fake.read_status = 503
+    ops_rate_mgmt.forget(FAC)
+    rv = c.get(f"/facility-ops/cma/review?facility_id={FAC}").json()
+    assert rv["rates"] == [] and rv["waiting"] == ["12' x 32' Parking"] and rv["groupsError"]
+
+
+def test_the_seven_days_count_on_the_facilitys_calendar(db, fake):
+    db.merge(models.CubbyFacility(facility_id=FAC, name="Greens Storage Fairfield", time_zone="America/Los_Angeles", data={}))
+    db.add(models.OpsRatePush(id="p-late", facility_id=FAC, unit_type="8' x 10'", status="entered",
+                              pushed_at="2026-10-21T00:30:00+00:00"))          # 5:30 PM on 10/20 in California
+    db.commit()
+    assert cma_router._last_change_on(db, FAC, "8' x 10'") == "2026-10-20"
+
+
+def test_the_queued_runs_bell_is_settled_once_nothing_needs_a_look(db, pushing):
+    import bell_checks.operations  # noqa: F401
+    import bell_reconcile
+    _mockup_market(db)
+    db.merge(models.CubbyFacility(facility_id=FAC, name="Greens Storage Fairfield", time_zone="America/Los_Angeles", data={}))
+    db.commit()
+    _row(db, "ch-1")
+    pushing.group()["webRate"] = 11500                                         # moved in Cubby: held
+    cma_router.run_due(db, date(2026, 12, 1))
+    n = db.query(models.NexusNotification).filter(models.NexusNotification.type == cma_router.BELL_TYPE).one()
+    owed = next(x for x in bell_reconcile.CHECKS if x.name == "ops_cma_push").owed
+    assert not n.actioned and owed(db, n, {}) is True
+    _post(_client(), "ch-1", "withdraw")
+    db.expire_all()
+    n = db.query(models.NexusNotification).filter(models.NexusNotification.type == cma_router.BELL_TYPE).one()
+    assert n.actioned and owed(db, n, {}) is False
 
 
 # ── Rate History ─────────────────────────────────────────────────────────────

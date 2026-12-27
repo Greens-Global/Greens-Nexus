@@ -147,8 +147,11 @@ def zone_of(db: Session, project) -> str:
     if tz and _valid(tz):
         return tz
     try:
+        # Asked for every job of a list, one company at a time (12/27/2026).
+        import request_memo
         from shift_expect import team_tz
-        return team_tz(db, getattr(project, "company_id", "") or "")
+        cid = getattr(project, "company_id", "") or ""
+        return request_memo.get(db, f"team_tz:{cid}", lambda: team_tz(db, cid))
     except Exception:   # noqa: BLE001 - a clock that cannot be read is the default clock
         return "America/Los_Angeles"
 

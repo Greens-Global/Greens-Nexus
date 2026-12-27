@@ -69,8 +69,8 @@ export const SUBMENUS = {
     return tabsFor({ isManager, isAllocator: !!role?.can?.('supervisor') }).map((t) => ({ sub: t.key, label: t.label }));
   },
   ops: [
-    { sub: 'construction-dashboard', label: 'Project Dashboard' },
-    { sub: 'construction-activity',  label: 'Site Activity' },
+    { sub: 'construction-dashboard', label: 'Jobs' },
+    { sub: 'construction-activity',  label: 'Daily Logs' },
   ],
   operations: [
     { sub: 'overview',    label: 'Overview' },

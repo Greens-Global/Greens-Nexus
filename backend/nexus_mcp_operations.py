@@ -12,7 +12,7 @@ The doors are Operations' own, asked at every call: the module's door
 which facilities. A facility outside a person's reach is not there.
 
 Never from here, on purpose: a tenant (no name, unit, contact detail, gate
-code or balance), a dollar figure (rent roll, past due amounts, rates),
+code or balance), a dollar figure from THIS tool (the reports with dollars are nexus_mcp_ops_reports.py),
 leads, pricing, anything that writes to Cubby. A maintenance ticket is a
 ticket: search_tickets and get_ticket already read those by the ticket
 module's own rules.
@@ -114,7 +114,7 @@ def facility_numbers(args: dict, user: dict, db: Session) -> dict:
         was = next((s for s in reversed(snaps) if s.snapshot_date <= since), None)
         row = {"facility": name, "asOf": last.snapshot_date, "units": last.units_total or 0, "rented": last.units_rented or 0,
                "vacant": last.units_vacant or 0, "unavailable": last.units_unavailable or 0,
-               "occupancyPct": _pct(last.units_rented or 0, last.units_total or 0),
+               "occupancyPct": _pct(last.units_rented or 0, (last.units_rented or 0) + (last.units_vacant or 0)),   # rentable units, as the screen reads
                "occupancyBySquareFeetPct": _pct(last.area_rented or 0, last.area_total or 0),
                "tenantsPastDue": last.past_due_tenants or 0,
                "autopayPct": _pct(last.autopay_count or 0, last.renters_total or 0),
@@ -127,7 +127,7 @@ def facility_numbers(args: dict, user: dict, db: Session) -> dict:
                      ("moveIns", row["moveIns"]), ("moveOuts", row["moveOuts"])):
             total[k] += v
     return {"days": days, "from": since, "to": today.isoformat(), "facilities": rows,
-            "all": {**total, "occupancyPct": _pct(total["rented"], total["units"])},
+            "all": {**total, "occupancyPct": _pct(total["rented"], total["rented"] + total["vacant"])},
             "note": "Counts and percents only. Tenants, balances, rent and rates are read in Operations in Nexus."}
 
 

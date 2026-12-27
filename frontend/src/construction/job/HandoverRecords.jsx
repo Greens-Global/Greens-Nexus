@@ -9,7 +9,7 @@
 import { lazy, Suspense, useState } from 'react';
 import { Plus, Building2, Pencil } from 'lucide-react';
 import { api } from '../../api';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { DateField } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
@@ -54,7 +54,7 @@ function followDefaults(r, project, taskProjectId) {
   if (r.notes) lines.push(r.notes);
   return { title, description: lines.map((l) => `<p>${esc(l)}</p>`).join(''), projectId: taskProjectId };
 }
-function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
+export function FollowUp({ r, project, taskProjectId, canAdd, reload }) {
   const [making, setMaking] = useState(null);
   const [error, setError] = useState('');
   const t = r.followTask;
@@ -142,7 +142,7 @@ const fromRecord = (r) => Object.fromEntries(Object.entries(FIELDS).map(([k, rk]
 
 // Add a record, or Edit one (a permit extended, an inspection moved): the
 // same form, filled in; an edit sends only what changed.
-function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
+export function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
   const [kind, setKind] = useState(record?.kind || kinds[0]);
   const [f, setF] = useState(() => (record ? fromRecord(record) : {}));
   const [busy, setBusy] = useState(false);
@@ -219,12 +219,13 @@ export function describe(r) {
   return [(DOC_CATS.find(([k]) => k === r.category) || [0, 'Other'])[1], r.dateOn ? formatDate(r.dateOn, '') : ''];
 }
 
-export default function HandoverRecords({ project, data, reload, kinds = Object.keys(KIND_LABEL), title = 'Handed Over', blurb = null, icon: Icon = Building2 }) {
+export default function HandoverRecords({ project, data, reload, kinds = Object.keys(KIND_LABEL), title = 'What Gets Handed Over', blurb = null, icon: Icon = Building2 }) {
   const records = (data.records || []).filter((r) => kinds.includes(r.kind));
-  const setResult = (r, result) => api.updateCloseoutRecord(r.id, { result }).then(reload).catch(() => {});
+  const [failed, setFailed] = useState(null);   // { id, text }: a result that did not save says so on its row
+  const setResult = (r, result) => { setFailed(null); return api.updateCloseoutRecord(r.id, { result }).then(reload).catch((e) => setFailed({ id: r.id, text: e?.message || 'That result was not saved. Try again.' })); };
   const [editing, setEditing] = useState('');
   return (
-    <section style={{ ...CARD, marginBottom: 14 }} aria-label={title}>
+    <section style={CARD} aria-label={title}>
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><Icon size={16} />{title}</h3>
       <p style={{ ...quiet, margin: '0 0 12px' }}>
         {blurb || (data.property ? <>Close Out adds these to <b>{data.property.name}</b> in Asset Management{data.property.canWrite ? '' : ' (someone with edit access there has to close out, or send them later)'}; an equipment warranty also goes on its item in Items.</>
@@ -247,6 +248,8 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
               <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div style={{ fontSize: 14 }}><b>{KIND_LABEL[r.kind]}</b> · {r.title || r.number}</div>
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
+                {r.notes && <div style={{ fontSize: 13, marginTop: 2 }}>{r.notes}</div>}
+                {failed?.id === r.id && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{failed.text}</div>}
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
                 {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}
                 <ScheduleOffer r={r} project={project} property={data.property} canSchedule={data.canSchedule} reload={reload} />
@@ -261,7 +264,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                   {Object.entries(RESULT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
                 </select>
               ) : res && <StatusLabel size="sm" label={res[0]} color={res[1]} />}
-              <StatusLabel size="sm" label={r.written?.asset ? 'In Asset Management' : 'Not Handed Over'} color={r.written?.asset ? TONE.green : TONE.slate} />
+              {r.written?.asset && <StatusLabel size="sm" label="Handed Over" color={TONE.green} />}
               {data.canAdd && !r.written?.asset && (
                 <button type="button" className="secondary-btn" onClick={() => setEditing(r.id)} aria-label={`Edit ${r.title || r.number}`}
                   style={{ padding: '4px 10px', fontSize: 13 }}><Pencil size={13} /> Edit</button>

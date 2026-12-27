@@ -40,6 +40,13 @@ log for it: ONE bell to the job's superintendent (else its managers), updated
 in place day to day (construction_notify.bell, family "log_missing"). A day a
 Weather Call cancelled at the jobsite is never asked for. `reminder_tick`
 runs in `field_loop` (main.py lifespan, leader only, in a thread).
+
+PERMITS RUNNING OUT (Neil, 12/27/2026). `permit_tick`: a live job's managers
+get a bell 30 days and 7 days before a permit on the job expires and the day
+it does, in the jobsite's morning - one bell per manager, job and day the
+permits run out, naming how many ("6 permits expire 02/02/2027 on GS
+Temecula Renovation"), rewritten in place at each step and settled once none
+of them is left to renew (`settle_permits`).
 """
 from __future__ import annotations
 
@@ -59,6 +66,8 @@ MAX_DELAYS = 12
 REMIND_FROM_HOUR = 7          # jobsite-local: the morning bell waits for the day to start
 TICK_SEC = 15 * 60
 _MARKS_KEY = "construction_log_reminders"
+PERMIT_STEPS = (30, 7, 0)     # days before a permit expires that ring
+PERMIT_LAPSED = 7             # one lapsed longer than this never rings
 
 
 def _now() -> str:
@@ -81,6 +90,23 @@ def local_day_of(iso: str, tz: ZoneInfo) -> str:
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
     return d.astimezone(tz).date().isoformat()
+
+
+def is_day(v) -> bool:
+    """A real calendar day, YYYY-MM-DD (12/27/2026): "2026-13-45" has the
+    shape of one, was saved, and then broke every reader of the row."""
+    s = str(v or "")
+    try:
+        return len(s) == 10 and date.fromisoformat(s).isoformat() == s
+    except ValueError:
+        return False
+
+
+def hours_words(hours) -> str:
+    """Hours a person reads: '7h 30m', never 7.5 (Neil, 11/04/2026) - the
+    Time Sheet's own words."""
+    from timesheet_review import _hm
+    return _hm(float(hours or 0) * 60)
 
 
 def _us(day: str) -> str:
@@ -487,7 +513,7 @@ def remind_one(db: Session, p, now: datetime | None = None, marks: dict | None =
             db, kind="log_missing", family=("log_missing",), recipient=em, ref_id=f"log-missing:{p.id}",
             title="Daily Log Missing",
             body=f"No daily log was filed for {p.name} on {_us(yday)}. Open the job to file it.",
-            label="Open Site Activity", sub=f"activity:{p.id}",
+            label="Open Daily Logs", sub=f"activity:{p.id}",
             company=getattr(p, "company_id", "") or "")
     marks[p.id] = yday
     return bool(to)
@@ -582,15 +608,124 @@ def inspection_tick(db: Session, now: datetime | None = None) -> int:
             continue
         for em in reminder_recipients(db, p):
             construction_notify.bell(
-                db, kind="inspection_due", family=("inspection_due",), recipient=em, ref_id=f"inspection:{r.id}",
+                db, kind="inspection_due", family=("inspection_due", "inspection_failed"), recipient=em, ref_id=f"inspection:{r.id}",
                 title="Inspection Tomorrow",
                 body=f"{r.title or 'Inspection'}{' with ' + r.ahj if r.ahj else ''} on {p.name} is scheduled for {_us(r.due_on)}.",
-                label="Open Permits And Inspections", sub=f"project:{p.id}:permits",
+                label="Open Permits", sub=f"project:{p.id}:permits",
                 company=getattr(p, "company_id", "") or "")
         marks[key] = r.due_on
         n += 1
     _save_marks(db, marks)
     db.commit()
+    return n
+
+
+# ── Permits running out (Neil, 12/27/2026) ───────────────────────────────────
+
+PERMIT_REF = "permits"
+
+
+def permit_ref(job_id: str, day: str) -> str:
+    """The bell's record: the job and the day its permits run out."""
+    return f"{PERMIT_REF}:{job_id}:{day}"
+
+
+def permits_due(db: Session, job_ids) -> dict:
+    """{(job id, day): [permit, ...]} - the permits that run out on a day and
+    still need renewing: not finaled (`passed`), not removed. One read."""
+    R = models.ConstructionCloseoutRecord
+    ids = sorted({j for j in job_ids if j})
+    out: dict = {}
+    if not ids:
+        return out
+    for r in (db.query(R).filter(R.project_id.in_(ids), R.deleted_at == "", R.kind == "permit", R.end_on != "",
+                                 (R.result != "passed") | (R.result.is_(None))).order_by(R.number, R.created_at).all()):
+        if is_day(r.end_on):
+            out.setdefault((r.project_id, r.end_on), []).append(r)
+    return out
+
+
+def _live_job(p) -> bool:
+    return p is not None and not (p.deleted_at or "") and not p.archived and (p.status or "active") == "active"
+
+
+def _permit_words(p, rows: list, day: str, days: int) -> tuple:
+    """(title, body) for the permits of one job that run out on one day."""
+    n = len(rows)
+    one = n == 1
+    if days < 0:
+        title, verb = ("Permit Expired" if one else "Permits Expired"), "expired"
+    elif days == 0:
+        title, verb = ("Permit Expires Today" if one else "Permits Expire Today"), ("expires" if one else "expire")
+    else:
+        title, verb = ("Permit Expiring" if one else "Permits Expiring"), ("expires" if one else "expire")
+    names = [(r.number or r.title or "").strip() for r in rows]
+    names = [x for x in names if x]
+    listed = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "")
+    return title, (f"{n} permit{'' if one else 's'} {verb} {_us(day)} on {p.name}{': ' + listed if listed else ''}. "
+                   f"Renew {'it' if one else 'them'}, or mark {'it' if one else 'them'} finaled.")
+
+
+def permit_tick(db: Session, now: datetime | None = None) -> int:
+    """The 30 day, 7 day and last day bells. A step a down server slept
+    through rings the next morning; a permit added late rings for the step it
+    is already inside. Once per permit, day and step (the loop's marks).
+    Returns how many job days rang."""
+    import construction_notify
+    P = models.ConstructionProject
+    now = now or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    jobs = {p.id: p for p in db.query(P).filter(P.deleted_at == "", P.status == "active").all() if _live_job(p)}
+    marks = _marks(db)
+    n = 0
+    for (jid, day), rows in sorted(permits_due(db, list(jobs)).items()):
+        p = jobs[jid]
+        local = now.astimezone(_zone(db, p))
+        days = (date.fromisoformat(day) - local.date()).days
+        if local.hour < REMIND_FROM_HOUR or days > PERMIT_STEPS[0] or days < -PERMIT_LAPSED:
+            continue
+        step = min(s for s in PERMIT_STEPS if days <= s)
+        keys = [f"permit:{r.id}:{day}:{step}" for r in rows]
+        if all(marks.get(k) for k in keys):
+            continue
+        title, body = _permit_words(p, rows, day, days)
+        for em in construction_notify.reviewers(db, p):
+            construction_notify.bell(
+                db, kind="permit_expiring", family=("permit_expiring",), recipient=em, ref_id=permit_ref(jid, day),
+                title=title, body=body, label="Open Permits", sub=f"project:{jid}:permits",
+                company=getattr(p, "company_id", "") or "")
+        for k in keys:
+            marks[k] = day
+        n += 1
+    if n:
+        _save_marks(db, marks)
+    db.commit()
+    return n
+
+
+def settle_permits(db: Session, p) -> int:
+    """After a permit on the job was renewed, finaled or removed, or the job
+    closed: a bell whose day has no permit left to renew is settled; one with
+    fewer left says so where its reader left it. The caller flushed its
+    change; returns how many settled."""
+    import bell_settle
+    N = models.NexusNotification
+    rows = (db.query(N).filter(N.type == "construction_permit_expiring", N.ref_id.like(f"{PERMIT_REF}:{p.id}:%"),
+                               (N.actioned.is_(False)) | (N.actioned.is_(None))).all())
+    if not rows:
+        return 0
+    due = permits_due(db, [p.id]) if _live_job(p) else {}
+    today = construction_company.local_today(db, p)
+    n = 0
+    for b in rows:
+        day = (b.ref_id or "").rsplit(":", 1)[-1]
+        left = due.get((p.id, day))
+        if left:
+            b.title, b.body = _permit_words(p, left, day, (date.fromisoformat(day) - today).days)
+        else:
+            bell_settle.close(b)
+            n += 1
     return n
 
 
@@ -605,12 +740,20 @@ async def field_loop():
                 db = SessionLocal()
                 try:
                     from vendor_compliance import expiry_tick
-                    return reminder_tick(db) + inspection_tick(db) + expiry_tick(db)
+                    n = 0
+                    # One that fails never takes the others' morning with it (12/27/2026).
+                    for tick in (reminder_tick, inspection_tick, permit_tick, expiry_tick):
+                        try:
+                            n += tick(db)
+                        except Exception as e:   # noqa: BLE001
+                            db.rollback()
+                            print(f"[construction-field] {tick.__name__}: {type(e).__name__}: {e}")
+                    return n
                 finally:
                     db.close()
             n = await asyncio.to_thread(_pass)
             if n:
-                print(f"[construction-field] {n} missing-log reminder(s)")
+                print(f"[construction-field] {n} reminder(s)")
         except Exception as e:  # noqa: BLE001 - the loop must outlive one bad pass
             print(f"[construction-field] pass skipped: {e}")
         await asyncio.sleep(TICK_SEC)

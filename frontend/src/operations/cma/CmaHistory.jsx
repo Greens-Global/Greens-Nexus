@@ -103,7 +103,7 @@ function Chart({ points }) {
   );
 }
 
-export default function CmaHistory({ facility, view, onSection }) {
+export default function CmaHistory({ facility, view }) {
   const types = view.rows;
   const first = types.find((r) => r.ready) || types.find((r) => r.competitors) || types[0];
   const [unit, setUnit] = useState(first?.name || '');
@@ -155,11 +155,10 @@ export default function CmaHistory({ facility, view, onSection }) {
 
   return (
     <>
-      <div className="dash-card" data-testid="cma-history">
-        <div className="cma-crumb"><button type="button" onClick={() => onSection('overview')}>CMA · {view.facility}</button> / Rate History</div>
+      <div className="ops-sec" data-testid="cma-history">
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10 }}>
           <div>
-            <h2 className="cma-title">Rate History · {row ? `${sizeOf(row)} ${row.category === 'Vehicle Storage' ? 'parking' : 'storage'}` : unit}</h2>
+            <h2 className="ops-say-lead">{row ? `${sizeOf(row)} ${row.category === 'Vehicle Storage' ? 'parking' : 'storage'}` : unit}</h2>
             <div className="cma-sub">Our rates from Cubby&apos;s rate changes and daily snapshots, and from Hummingbird month-ends before Cubby · competitor rates from each website read and manual survey.</div>
           </div>
         </div>
@@ -216,23 +215,17 @@ export default function CmaHistory({ facility, view, onSection }) {
                 </div>
               </details>
             </section>
-            <div className="cma-cards">
-              <div className="cma-kpi">
-                <div className="cma-kpi-label">Gap to Market (Web Rate vs Avg)</div>
-                <div className={`cma-kpi-value${d.cards.gap < 0 ? ' cma-below' : ''}`} style={{ fontSize: 18 }}>{d.cards.gap == null ? dash : `${signedUsd(d.cards.gap)} · ${pctText(d.cards.gapPct)}`}</div>
-                <div className="cma-kpi-sub">{formatDate(d.cards.asOf)} · {d.cards.comps} {d.cards.comps === 1 ? 'comp' : 'comps'}</div>
-              </div>
-              <div className="cma-kpi">
-                <div className="cma-kpi-label">Avg In-Place Rent vs Web Rate</div>
-                <div className="cma-kpi-value" style={{ fontSize: 18 }}>{signedUsd(d.cards.rentVsSell)}</div>
-                <div className="cma-kpi-sub">{d.cards.rentVsSell == null ? 'No tenants in this unit type' : d.cards.rentVsSell > 0 ? 'Existing tenants pay more than new move-ins' : 'New move-ins pay more than existing tenants'}</div>
-              </div>
-              <div className="cma-kpi">
-                <div className="cma-kpi-label">Occupancy Trend</div>
-                <div className="cma-kpi-value" style={{ fontSize: 18 }}>{d.cards.occupiedThen == null ? count(d.cards.occupiedNow) : `${count(d.cards.occupiedThen)} → ${count(d.cards.occupiedNow)}`}</div>
-                <div className="cma-kpi-sub">Occupied of {count(d.cards.total)}{d.cards.occupiedFrom ? ` · ${formatDate(d.cards.occupiedFrom)} → ${formatDate(d.cards.occupiedTo || d.cards.asOf)}` : ' today'}</div>
-              </div>
-            </div>
+            <dl className="cma-facts">
+              <div><dt>Gap to Market (Web Rate vs Avg)</dt>
+                <dd className={d.cards.gap < 0 ? 'cma-below' : undefined}>{d.cards.gap == null ? dash : `${signedUsd(d.cards.gap)} · ${pctText(d.cards.gapPct)}`}</dd>
+                <dd className="cma-sub">{formatDate(d.cards.asOf)} · {d.cards.comps} {d.cards.comps === 1 ? 'comp' : 'comps'}</dd></div>
+              <div><dt>Avg In-Place Rent vs Web Rate</dt>
+                <dd>{signedUsd(d.cards.rentVsSell)}</dd>
+                <dd className="cma-sub">{d.cards.rentVsSell == null ? 'No tenants in this unit type' : d.cards.rentVsSell > 0 ? 'Existing tenants pay more than new move-ins' : 'New move-ins pay more than existing tenants'}</dd></div>
+              <div><dt>Occupancy Trend</dt>
+                <dd>{d.cards.occupiedThen == null ? count(d.cards.occupiedNow) : `${count(d.cards.occupiedThen)} → ${count(d.cards.occupiedNow)}`}</dd>
+                <dd className="cma-sub">Occupied of {count(d.cards.total)}{d.cards.occupiedFrom ? ` · ${formatDate(d.cards.occupiedFrom)} → ${formatDate(d.cards.occupiedTo || d.cards.asOf)}` : ' today'}</dd></div>
+            </dl>
           </div>
 
           <section className="cma-panel" aria-label="Change log">

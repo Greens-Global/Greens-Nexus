@@ -1,25 +1,8 @@
 // Operations > Portfolio: the small pure pieces - which properties a group
-// picks, what the viewer last chose, and how a figure the data cannot support
+// picks and how a figure the data cannot support
 // reads. The figures themselves are added up on the server (ops_portfolio.py).
 
 import { fixed } from '../lib/numberText';
-const KEY = 'nexus:ops-portfolio:';
-
-// The viewer's last selection: [] = every connected property. Browser storage
-// can be missing or blocked; the board then simply starts at All.
-export function loadSelection(email) {
-  try {
-    const v = JSON.parse(localStorage.getItem(KEY + (email || '')) || '[]');
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveSelection(email, ids) {
-  try { localStorage.setItem(KEY + (email || ''), JSON.stringify(ids || [])); } catch { /* per-viewer convenience only */ }
-}
-
 // Quick picks: by state, by market, by who manages the property. A group with
 // one value only (every property in California) is not worth a chip.
 export function groupsOf(properties) {

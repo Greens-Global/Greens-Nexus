@@ -83,7 +83,7 @@ REPORT_KINDS = ("report_draft", "report_published")
 def bell(db, *, kind: str, recipient: str, title: str, body: str,
          ref_id: str = "", requested_by: str = "", label: str = "Open Jobsite",
          sub: str = "construction-dashboard", family: tuple = (), done: bool = False,
-         company: str = "") -> None:
+         company: str = "", quiet: bool = False) -> None:
     """One in-app notification per person per workflow. Server-side only, like
     every other module's - employees get a 403 on the notifications POST API,
     so a client-side write for a workflow event silently does nothing
@@ -94,7 +94,12 @@ def bell(db, *, kind: str, recipient: str, title: str, body: str,
     (items.py's _notify_team), or marked actioned when `done` (the decision
     was made - nothing left to do). An empty recipient would broadcast to
     every manager in the company; this module never wants that, so a blank
-    one is dropped instead."""
+    one is dropped instead.
+
+    A rewrite is news like a new row (12/27/2026): it comes back out of the
+    person's Closed list and rings their phone (push.py's hook sees inserts
+    only). `quiet` = the recipient did this themselves: the row takes its
+    new words where they left it."""
     recipient = (recipient or "").strip().lower()
     if not recipient:
         return
@@ -116,7 +121,16 @@ def bell(db, *, kind: str, recipient: str, title: str, body: str,
         row.type, row.title, row.body = f"construction_{kind}", title, body[:500]
         row.action = _open_action(label, sub)
         row.requested_by = requested_by or row.requested_by
-        row.read_by, row.actioned, row.created_at = "", bool(done), _now()
+        row.actioned = bool(done)
+        if quiet:
+            return
+        row.read_by, row.closed_by, row.created_at = "", "", _now()
+        try:
+            import push
+            push.queue_push(db, [recipient], title, body[:500], push._url_for(row), push._tag_for(row),
+                            ntype=row.type or "", ref_id=ref_id)
+        except Exception as e:   # noqa: BLE001 - never let push break the bell
+            print(f"[construction-notify] push skipped: {e}")
         return
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type=f"construction_{kind}", recipient=recipient,
@@ -151,7 +165,9 @@ def close_bells(db, *, ref_id: str, family: tuple, kind: str, title: str, body: 
                 except_recipient: str = "") -> int:
     """Rewrite every existing bell of one workflow (but `except_recipient`'s)
     to its outcome and mark it actioned, leaving it where its reader left it
-    (read stays read, no move to the top). Never adds a bell."""
+    (read stays read, no move to the top) - settled, so into their Closed
+    list (bell_settle.close). Never adds a bell."""
+    import bell_settle
     kinds = [f"construction_{k}" for k in family]
     rows = (db.query(models.NexusNotification)
             .filter(models.NexusNotification.ref_id == ref_id,
@@ -161,7 +177,8 @@ def close_bells(db, *, ref_id: str, family: tuple, kind: str, title: str, body: 
     for row in rows:
         if (row.recipient or "") == skip:
             continue
-        row.type, row.title, row.body, row.actioned = f"construction_{kind}", title, body[:500], True
+        row.type, row.title, row.body = f"construction_{kind}", title, body[:500]
+        bell_settle.close(row)
         n += 1
     return n
 
@@ -320,6 +337,14 @@ def cost_readers(db, project, emails) -> set:
         if u and _may_see_cost(db, u, project):
             out.add(em)
     return out
+
+
+def settle(db, ref_id: str, *kinds, recipients=None) -> int:
+    """Settle the open bells of these kinds about `ref_id` (12/27/2026): the
+    thing they asked about moved on. bell_settle's one meaning of settled."""
+    import bell_settle
+    db.flush()   # autoflush is off: a bell rung in this request counts too
+    return bell_settle.settle(db, ref_id=ref_id, recipients=recipients, types=[f"construction_{k}" for k in kinds])
 
 
 def report_published(db, project, report, pdf: bytes = b"", pdf_cost: bytes = b"", cost_to=()) -> str:

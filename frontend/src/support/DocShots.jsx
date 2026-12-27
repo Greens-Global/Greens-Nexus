@@ -1854,15 +1854,14 @@ const SHOTS = {
         </K.Col>
       );
       return (
-        <K.Screen module="Construction" tabs={['Project Dashboard', <K.Tab key="s" active>Site Activity</K.Tab>]}
-          actions={<K.Mark n={2}><K.Btn primary icon={Plus}>Start Today&apos;s Log</K.Btn></K.Mark>}>
+        <K.Screen module="Construction" tabs={['Jobs', <K.Tab key="s" active>Daily Logs</K.Tab>]}>
           <K.Col gap={14}>
             <K.Row gap={10}>
-              <K.Words strong>Jobsite</K.Words>
               <K.Mark n={1}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 10px', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', fontSize: 13, color: 'var(--ink)', whiteSpace: 'nowrap' }}>Vista Self Storage Expansion <ChevronDown size={14} style={{ color: 'var(--muted)' }} /></span>
               </K.Mark>
-              <K.Words>Framing · 42% complete</K.Words>
+              <K.Words style={{ flex: 1 }}>14 daily logs.</K.Words>
+              <K.Mark n={2}><K.Btn primary icon={Plus}>Start Today&apos;s Log</K.Btn></K.Mark>
             </K.Row>
             <K.Sheet title="Daily Log" foot={<><K.Words style={{ marginRight: 'auto' }}>2 attached</K.Words><K.Btn>Save &amp; Close</K.Btn><K.Mark n={5}><K.Btn primary icon={Send}>Submit</K.Btn></K.Mark></>}>
               <K.Words style={{ marginTop: -8 }}>Vista Self Storage Expansion · 12/22/2026</K.Words>
@@ -1891,50 +1890,45 @@ const SHOTS = {
   },
   construction: {
     legend: [
-      'Project Dashboard - every job you are on; Site Activity holds the daily logs',
-      'Cards or Table - the table adds inspections and, for money viewers, cost',
+      'Jobs - every job you are on; Daily Logs holds the logs and the weekly report',
+      'List or Table - the table adds inspections and, for money viewers, cost',
       '+ New - start a job (managers)',
-      'A job - click it for its schedule, punch list, field, changes and money',
-      'Health - On Track, At Risk, Late or Complete, and why',
+      'A job - click it for its schedule, permits, punch list, field and money',
+      'What it needs, in words - the jobs that need the most come first',
     ],
     render: () => {
-      const job = (name, kind, where, pct, health, tone, facts, marks) => (
-        <K.Col gap={5} style={{ padding: '12px 0', borderTop: '1px solid var(--line)' }}>
-          <K.Row gap={10}>
-            <Folder size={16} style={{ color: 'var(--muted)', flexShrink: 0 }} />
-            <K.Words tone="ink" size={13} strong>{name}</K.Words>
-            <K.Words>{kind}</K.Words>
-            <K.Words tone="ink" size={13} strong style={{ marginLeft: 'auto' }}>{pct}%</K.Words>
-            {marks ? <K.Mark n={4}><ChevronRight size={15} style={{ color: 'var(--muted)' }} /></K.Mark> : <ChevronRight size={15} style={{ color: 'var(--muted)' }} />}
-          </K.Row>
-          <K.Words style={{ paddingLeft: 26 }}>{where}</K.Words>
-          <div style={{ marginLeft: 26, height: 5, borderRadius: 3, background: 'var(--mist)', overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: K.solid('orange') }} /></div>
-          <div style={{ paddingLeft: 26, fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-            {marks ? <K.Mark n={5} at="l"><K.Words tone={tone} strong>{health}</K.Words></K.Mark> : <K.Words tone={tone} strong>{health}</K.Words>} {facts}
-          </div>
-        </K.Col>
+      const job = (name, state, tone, where, needs, pct, expects, target, when, marks) => (
+        <K.Row gap={18} style={{ padding: '13px 0', borderTop: '1px solid var(--line)', alignItems: 'flex-start' }}>
+          <K.Col gap={2} style={{ flex: 1.3 }}>
+            <K.Row gap={8}>{marks ? <K.Mark n={4}><K.Words tone="ink" size={15} strong>{name}</K.Words></K.Mark> : <K.Words tone="ink" size={15} strong>{name}</K.Words>}{state && <K.Words tone={tone} strong>{state}</K.Words>}</K.Row>
+            {where.map((w) => <K.Words key={w}>{w}</K.Words>)}
+          </K.Col>
+          <K.Col gap={2} style={{ flex: 1.2 }}>
+            {marks ? <K.Mark n={5} block>{needs.map((x, i) => <div key={x}><K.Words tone={i ? 'ink' : 'red'} size={13}>{x}</K.Words></div>)}</K.Mark> : needs.map((x) => <K.Words key={x} size={13}>{x}</K.Words>)}
+          </K.Col>
+          <K.Col gap={5} style={{ width: 130 }}>
+            <K.Words tone="ink" size={13} strong>{pct}% done</K.Words>
+            <div style={{ height: 4, borderRadius: 3, background: 'var(--line)', overflow: 'hidden' }}><div style={{ width: `${pct}%`, height: '100%', background: K.solid('orange') }} /></div>
+            <K.Words>schedule expects {expects}%</K.Words>
+          </K.Col>
+          <K.Col gap={2} style={{ width: 96 }}><K.Words tone="ink" size={13} strong>{target}</K.Words><K.Words>{when}</K.Words></K.Col>
+        </K.Row>
       );
       return (
-        <K.Screen module="Construction" tabs={[<K.Mark key="p" n={1}><K.Tab active>Project Dashboard</K.Tab></K.Mark>, 'Site Activity']}>
-          <K.Card>
-            <K.Row gap={10} style={{ alignItems: 'flex-start', marginBottom: 10 }}>
-              <K.Col gap={2} style={{ flex: 1 }}>
-                <K.Title>Jobs</K.Title>
-                <span style={{ fontSize: 12, color: 'var(--muted)' }}>Late and at-risk jobs first. Open one for its schedule, punch list, crew and weather.</span>
-              </K.Col>
-              <K.Mark n={2}>
-                <K.Row gap={2} style={{ padding: 3, borderRadius: 9, background: 'var(--mist)' }}>
-                  <span style={{ padding: '4px 10px', borderRadius: 7, fontSize: 13, fontWeight: 600, background: 'var(--card)', color: K.BRAND_INK }}>Cards</span>
-                  <span style={{ padding: '4px 10px', fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>Table</span>
-                </K.Row>
-              </K.Mark>
-              <K.Mark n={3}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>
-            </K.Row>
-            {job('Vista Self Storage Expansion', 'Framing', '1450 Poinsettia Ave, Vista · 6 crew · Target 03/15/2027', 42, 'At Risk', 'gold',
-              '· Target moved 1 time (Rain delays) · Roof Dry-In in 5 days (12/27/2026) · Last log today', true)}
-            {job('Escondido Gate Repair', 'Work Order · Repair', '2210 Mission Rd, Escondido · 2 crew · Target 01/08/2027', 80, 'On Track', 'green',
-              '· Final Walkthrough in 9 days (12/31/2026) · Last log yesterday')}
-          </K.Card>
+        <K.Screen module="Construction" tabs={[<K.Mark key="p" n={1}><K.Tab active>Jobs</K.Tab></K.Mark>, 'Daily Logs']}>
+          <K.Row gap={10} style={{ marginBottom: 10 }}>
+            <K.Words style={{ flex: 1 }}>2 open jobs, 1 late or at risk. 8 people on site in the last 7 days.</K.Words>
+            <K.Mark n={2}>
+              <K.Row gap={2} style={{ padding: 3, borderRadius: 9, background: 'var(--mist)' }}>
+                <span style={{ padding: '4px 10px', borderRadius: 7, fontSize: 13, fontWeight: 600, background: 'var(--card)', color: K.BRAND_INK }}>List</span>
+                <span style={{ padding: '4px 10px', fontSize: 13, fontWeight: 600, color: 'var(--muted)' }}>Table</span>
+              </K.Row>
+            </K.Mark>
+            <K.Mark n={3}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>
+          </K.Row>
+          {job('Vista Self Storage Expansion', 'At Risk', 'gold', ['Vista, CA · Framing', 'Jordan Lee runs the site · 64° Sunny'],
+            ['1 milestone missed', '2 permits expire 01/21/2027, in 30 days', '4 tasks overdue'], 42, 55, '03/15/2027', 'in 83 days', true)}
+          {job('Escondido Gate Repair', '', 'green', ['Escondido, CA · Work order'], ['Nothing needs a look. Last log yesterday.'], 80, 78, '01/08/2027', 'in 17 days')}
         </K.Screen>
       );
     },
@@ -2019,7 +2013,7 @@ const SHOTS = {
           <K.Col gap={12}>
             <K.Card>
               <K.Title>Past Due by Age</K.Title>
-              <K.Words style={{ display: 'block' }}>Select a bar to list the tenants in it. Older balances are darker.</K.Words>
+              <K.Words style={{ display: 'block' }}>Days past due. Select a bar to list its tenants.</K.Words>
               <K.Row gap={14} style={{ alignItems: 'flex-end', height: 120, marginTop: 14 }}>
                 {bars.map(([label, h, amt], i) => {
                   const bar = (
@@ -2075,21 +2069,22 @@ const SHOTS = {
       return (
         <K.Screen module="Operations" tabs={[<K.Mark key="d" n={1}>{menu('Dashboard', 'Overview')}</K.Mark>, <span key="f">{menu('Facilities')}</span>, <span key="r">{menu('Revenue Management')}</span>, <span key="p">{menu('Reports')}</span>]}>
           <K.Col gap={12}>
-            <K.Row gap={8}>
-              <K.Words style={{ flex: 1 }}>Greens Storage - 9 facilities from Cubby, updates automatically. Synced 2:15 PM</K.Words>
-              <K.Btn icon={RefreshCw}>Refresh</K.Btn>
-            </K.Row>
             <K.Row gap={10} style={{ flexWrap: 'wrap', rowGap: 12 }}>
               <K.Mark n={2}>{box('All Properties (9)')}</K.Mark>
               <K.Mark n={3}>{box('This Month')}</K.Mark>
               <K.Mark n={4} style={{ flex: 1, minWidth: 150 }}><K.SearchBox>Find a unit or tenant</K.SearchBox></K.Mark>
-              <K.Btn>Customize</K.Btn>
+              <K.Words>Synced 2:15 PM</K.Words>
+              <RefreshCw size={14} style={{ color: 'var(--muted)' }} />
             </K.Row>
+            <div>
+              <K.Words tone="ink" size={15} strong style={{ display: 'block' }}>91.4% full, $412K a month in rent, $18.2K past due.</K.Words>
+              <K.Words style={{ display: 'block', marginTop: 4 }}>212 vacant - 64 off market - 41 tenants owe - 68% on autopay - 52 moved in and 38 out this month</K.Words>
+            </div>
             <K.Card>
               <K.Title>Needs Attention</K.Title>
-              <K.Words style={{ display: 'block', marginBottom: 4 }}>Worth a look today. Select one to open it.</K.Words>
-              {attn('Vista', '$4,820 past due - 12% of a month\'s rent', true)}
-              {attn('Escondido', '3 units need an overlock')}
+              <K.Words style={{ display: 'block', marginBottom: 4 }}>Most pressing facility first</K.Words>
+              {attn('Vista', '$4,820 past due - 12% of a month\'s rent - 6 overdue tasks', true)}
+              {attn('Escondido', '3 units need an overlock - 2 overdue tasks')}
               <K.Row gap={10} style={{ padding: '8px 0' }}>
                 <K.Words tone="ink" size={13} strong style={{ display: 'inline-block', width: 84 }}>San Marcos</K.Words>
                 <K.Words tone="ink" size={13}>2 new leads have waited 2+ days</K.Words>

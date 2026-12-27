@@ -109,14 +109,14 @@ describe('Who sees Money', () => {
     api.getJobMoney.mockResolvedValue({ allowed: false, reason: 'Money needs Accounting access.' });
     const { container, unmount } = render(<JobPage project={job} tab="overview" onTab={() => {}} onBack={() => {}} />);
     await waitFor(() => expect(api.getJobMoney).toHaveBeenCalledWith('j1'));
-    await screen.findByText(/Nothing on this job is waiting on you/);
+    await screen.findByText(/Nothing needs a look today/);
     expect(screen.queryByRole('tab', { name: 'Money' })).toBeNull();
     expect(container.querySelector('[data-money-line]')).toBeNull();
     unmount();
     api.getJobMoney.mockClear();
     role = {};
     render(<JobPage project={job} tab="money" onTab={() => {}} onBack={() => {}} />);
-    await screen.findByText(/Nothing on this job is waiting on you/);
+    await screen.findByText(/Nothing needs a look today/);
     expect(api.getJobMoney).not.toHaveBeenCalled();
     expect(screen.queryByRole('tab', { name: 'Money' })).toBeNull();
   });
@@ -193,7 +193,7 @@ describe('The Money tab', () => {
     for (const k of ['forecast', 'variance', 'budget', 'committed', 'pending', 'approved']) expect(within(fig(k)).queryByRole('button')).toBeNull();
     expect(fig('forecast').textContent).toContain('Worked out');
     expect(fig('budget').textContent).toContain("contract value");
-    expect(screen.getAllByText('Requested, Not Yet Billed', { selector: '.nx-label-text' })).toHaveLength(2);
+    expect(screen.getAllByText('Requested, Not Yet Billed', { selector: '[data-state]' })).toHaveLength(2);
     expect(container.textContent).toContain('Not counted as cost');
   });
 

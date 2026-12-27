@@ -139,6 +139,32 @@ def test_batches_resume_and_a_service_error_stops_the_pass(db):
     assert not res["more"] and db.query(models.OpsCustomerPoint).count() == 4
 
 
+def test_an_outage_is_asked_about_less_and_less(db):
+    """12/27/2026: a failed read set `more`, so every facility was read again
+    every 15 seconds for as long as Cubby was down."""
+    def down(fid):
+        raise RuntimeError("cubby 503")
+    res = geo.geocode_pass(db, read_customers=down, fetch=_fetch([], {}))
+    assert res["failed"] and res["looked"] == 0
+    waits, n = [], 0
+    for _ in range(6):
+        wait, n = geo.next_wait(res, n)
+        waits.append(wait)
+    assert waits == [300, 600, 1200, 2400, 3600, 3600]
+    # A real backlog still goes on soon, and one good pass forgets the outage.
+    assert geo.next_wait({"more": True, "failed": False}, n) == (geo.MORE_SEC, 0)
+    assert geo.next_wait({"more": False, "failed": False}, n) == (geo.EVERY_SEC, 0)
+
+
+def test_an_empty_customer_list_blanks_nobody(db):
+    contacts = {"c1": ADDR, "c2": ADDR, "c3": ADDR}
+    table = {"41000 Main St, Temecula, CA 92590, US": (33.51, -117.14)}
+    geo.geocode_pass(db, read_customers=_customers(contacts), fetch=_fetch([], table))
+    res = geo.geocode_pass(db, read_customers=lambda fid: [], fetch=_fetch([], table))
+    assert res["failed"]
+    assert db.query(models.OpsCustomerPoint).filter(models.OpsCustomerPoint.precision == geo.MISSING).count() == 0
+
+
 def test_customers_no_longer_current_lose_their_row(db):
     contacts = {"c1": ADDR, "c2": ADDR, "c3": ADDR}
     fetch = _fetch([], {"41000 Main St, Temecula, CA 92590, US": (33.51, -117.14)})

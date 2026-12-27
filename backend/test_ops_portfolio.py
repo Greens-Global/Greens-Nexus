@@ -85,12 +85,31 @@ def test_aggregates_only_the_selected_properties():
     assert {p["facility"] for p in only_b["total"]["lists"]["units"]} == {"Fairfield"}
 
 
+def test_occupancy_is_rented_out_of_rentable_and_follows_the_unit_rules():
+    out = op.build([A], None, None)["total"]
+    assert out["rentable"] == {"units": 4, "sqft": 625, "unitPct": 50.0, "sqftPct": 48.0}      # 2 rented of 4: two are off the market
+    raw = _raw([_rr("s1", "RENTED"), _rr("s2", "VACANT"), _rr("d1", "UNAVAILABLE", group="0' x 0' Deactivated"),
+                _rr("p1", "RENTED", group="PO Slot")], leases=[_lease("d1", "2026-10-02"), _lease("p1", "2026-10-02")])
+    rules = {"mailbox": ["po slot"], "excluded": ["deactivated"], "nonstandard": []}         # the words set in Operations > Units
+    p = op.cubby_property(_fac("fx", "Escondido"), raw, rules)
+    assert {u["id"] for u in p["units"]} == {"s1", "s2"} and p["mailboxesExcluded"] == 1 and not p["leases"]
+    assert any("rentable" in n for n in op.build([p], None, None)["notes"])
+
+
+def test_a_unit_rented_then_counts_as_rentable_then():
+    raw = _raw([_rr("s1", "RENTED"), _rr("s2", "UNAVAILABLE")],
+               leases=[_lease("s1", "2024-01-05"), _lease("s2", "2024-01-05", "2026-10-02"), _lease("s9", "2023-01-01", "2024-02-02")])
+    p = op.cubby_property(_fac("fx", "Escondido"), raw)
+    by = {r["month"]: r for r in op.build([p], None, "2026-10")["total"]["trend"]}
+    assert by["2026-09"]["cy"]["sqftPct"] == 100.0 and by["2026-10"]["cy"]["sqftPct"] == 100.0
+
+
 def test_square_foot_trend_from_unit_sizes():
     out = op.build([A], None, "2026-10")
     by = {r["month"]: r for r in out["total"]["trend"]}
-    assert by["2026-10"]["cy"]["sqftPct"] == round(300 / 825 * 100, 2)          # today, from the rent roll
+    assert by["2026-10"]["cy"]["sqftPct"] == round(300 / 625 * 100, 2)          # today, of the space that can be rented
     # End of Sep 2026: a1 (100) and a3 (300) occupied; a2 moved in Oct 2.
-    assert by["2026-09"]["cy"]["sqftPct"] == round(400 / 825 * 100, 2)
+    assert by["2026-09"]["cy"]["sqftPct"] == round(400 / 625 * 100, 2)
 
 
 def test_prior_year_blank_where_history_is_missing():

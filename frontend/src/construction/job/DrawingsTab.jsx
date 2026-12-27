@@ -6,15 +6,17 @@
 // construction-media bucket) and the Egnyte sweep files it under the job's
 // Drawings folder; once there, a PDF opens in PDF Tools.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileStack, Plus, Upload } from 'lucide-react';
+import { Plus, Upload } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
+import NewButton from '../../components/NewButton';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { DateField, Modal } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
 import { isPdfName, openEgnyteInPdfTools } from '../../lib/pdfToolsHandoff';
 import { CARD, TONE } from '../ui';
+import '../construction.css';
 import { useLoad } from '../lib/job';
 import { filesFromPaste, uploadConstructionMedia, validate } from '../lib/upload';
 
@@ -106,19 +108,14 @@ export default function DrawingsTab({ project }) {
     .sort((a, b) => a.sheetNumber.localeCompare(b.sheetNumber, undefined, { numeric: true }) || (a.status === 'current' ? -1 : 1));
   const old = all.length - current.length;
   return (
-    <section style={{ ...CARD, marginBottom: 14 }} aria-label="Drawings">
-      <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><FileStack size={16} />Drawings</h3>
-      <p style={{ ...quiet, margin: '0 0 12px' }}>
-        {current.length === 0 ? 'No sheets yet. ' : `${current.length} current sheet${current.length === 1 ? '' : 's'}${old ? `, ${old} superseded` : ''}. `}
-        Build from the current sheet only. A new revision supersedes the one before and tells the crew and the managers.
-      </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-        {data.canEdit && <button type="button" className="primary-btn" onClick={() => setSheet({})}><Plus size={14} />Add Sheet</button>}
-        {old > 0 && (
-          <button type="button" className="secondary-btn" aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}>
-            {showOld ? 'Hide Superseded' : 'Show Superseded'}
-          </button>
-        )}
+    <section style={CARD} aria-label="Drawings">
+      <div className="cj-line">
+        <div className="cj-say">
+          {current.length === 0 ? <b>No sheets yet. </b> : <><b>{current.length} current sheet{current.length === 1 ? '' : 's'}</b>{old ? `, ${old} superseded` : ''}. </>}
+          Build from the current sheet only - a new revision supersedes the one before and tells the crew and the managers.
+        </div>
+        {old > 0 && <button type="button" className="secondary-btn" aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}>{showOld ? 'Hide Superseded' : 'Show Superseded'}</button>}
+        {data.canEdit && <NewButton items={[{ key: 'sheet', label: 'Sheet' }]} onPick={() => setSheet({})} />}
       </div>
       {shown.map((d) => {
         const live = d.status === 'current';
