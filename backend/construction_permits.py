@@ -133,8 +133,40 @@ def values(r, cols: dict) -> dict:
             cols["expiration"]: _us(r.end_on) if (r.end_on or "").strip() else ""}
 
 
+NOTES = re.compile(r"^notes?$", re.I)
+
+
+def own_twin(rows: list, r) -> Optional[int]:
+    """Where the property's OWN row for this permit is, by permit number
+    (12/27/2026: GS Temecula's eight permits were typed in again and stood on
+    the list twice). None when there is none, or more than one - never a guess."""
+    n = number_key(r.number)
+    if not n:
+        return None
+    hits = [i for i, x in enumerate(rows) if not str(x.get("id") or "").startswith("cx-")
+            and number_key(x.get(columns([x])["number"])) == n]
+    return hits[0] if len(hits) == 1 else None
+
+
+def merged(own: dict, r, prop_id: str) -> dict:
+    """The property's own row carrying the job's permit: every column of its
+    own stays, what the job knows wins, a blank on the job erases nothing,
+    and a note only the job has is added to the one that was there."""
+    vals = {k: v for k, v in values(r, columns([own])).items() if v}
+    out = {**own, **vals, "id": row_id(r), "propertyId": prop_id}
+    note = " ".join((r.notes or "").split())
+    key = next((k for k in own if NOTES.search(k)), "Notes")
+    had = str(own.get(key) or "").strip()
+    plain = lambda v: re.sub(r"[^a-z0-9]", "", v.lower())   # noqa: E731
+    if note and plain(note) not in plain(had):
+        out[key] = f"{had}; {note}" if had else note
+    return out
+
+
 def next_list(rows: list, r, prop_id: str, remove: bool = False) -> tuple[list, Optional[dict], Optional[dict]]:
-    """(the list after this permit's change, the row before, the row after)."""
+    """(the list after this permit's change, the row before, the row after).
+    A permit the property already lists by number is that row, never a second
+    one; taken off the job, that row goes back to being the property's own."""
     rows = [dict(x) for x in (rows or []) if isinstance(x, dict)]
     rid = row_id(r)
     at = next((i for i, x in enumerate(rows) if x.get("id") == rid), None)
@@ -142,9 +174,22 @@ def next_list(rows: list, r, prop_id: str, remove: bool = False) -> tuple[list, 
     if remove:
         if at is None:
             return rows, None, None
+        mark = (r.written or {}).get("permitList") or {}
+        if "ownId" in mark:
+            back = {**was, "id": mark["ownId"]} if mark["ownId"] else {k: v for k, v in was.items() if k != "id"}
+            rows[at] = back
+            return rows, was, back
         return rows[:at] + rows[at + 1:], was, None
-    cols = columns(rows)
+    if at is None:
+        twin = own_twin(rows, r)
+        if twin is not None:
+            was, now = rows[twin], merged(rows[twin], r, prop_id)
+            rows[twin] = now
+            return rows, was, now
+    cols = columns(rows if was is None else [was, *rows])
     now = {**(was or {}), **values(r, cols), "id": rid, "propertyId": prop_id}
+    if was is not None and "ownId" in ((r.written or {}).get("permitList") or {}) and not now[cols["expiration"]]:
+        now[cols["expiration"]] = was.get(cols["expiration"], "")
     if at is None:
         rows.append(now)
     else:
@@ -217,10 +262,16 @@ def sync(db, user: dict, job, r, remove: bool = False) -> dict:
     payload = dict(prop.payload or {})
     name = payload.get("name") or prop.name or ""
     target = prop.id
+    swap, keeps = None, {k: v for k, v in ((r.written or {}).get("permitList") or {}).items() if k == "ownId"}
     if kind == "permit":
         rows, was, now = next_list(payload.get("permits") or [], r, prop.id, remove=remove)
         changes = _changes(was, now)
         action = "removed" if now is None else ("added" if was is None else "edited")
+        if was is not None and now is not None and was.get("id") != now.get("id"):
+            # The property's own row taken onto the job, or handed back.
+            swap = {"was": was, "now": now}
+            keeps = {} if remove else {"ownId": str(was.get("id") or "")}
+            changes = changes or [{"field": "Job", "from": (job.name or "") if remove else "", "to": "" if remove else (job.name or "")}]
         ch = pa.Changes(properties=pa.RowOps(upsert=[{**payload, "id": prop.id, "permits": rows,
                                                       "_rev": prop.updated_at or None}])) if changes else None
         section = "Permit"
@@ -230,7 +281,7 @@ def sync(db, user: dict, job, r, remove: bool = False) -> dict:
         ch, action, changes = _inspection_ops(db, pa, job, r, remove)
         section, item, target = "Inspections", (r.title or "Inspection"), row_id(r)
     if ch is None:
-        mark = {"id": row_id(r), "at": _now(), "by": email}
+        mark = {"id": row_id(r), "at": _now(), "by": email, **keeps}
         keep(mark)
         return mark
     ch.logs = pa.LogOps(append=[{"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": _now(),
@@ -244,16 +295,74 @@ def sync(db, user: dict, job, r, remove: bool = False) -> dict:
         # job, through Asset Management's own save, its own rows only.
         job_rows = {row_id(x) for x in db.query(models.ConstructionCloseoutRecord).filter(
             models.ConstructionCloseoutRecord.project_id == job.id).all()} | {row_id(r)}
-        out = pa.post_job_records(ch, db, user, prop.id, job_rows)
+        out = pa.post_job_records(ch, db, user, prop.id, job_rows, swaps=[swap] if swap else [])
     except HTTPException as e:   # refused before anything changed
-        mark = {"error": str(e.detail)}
+        mark = {"error": str(e.detail), **{k: v for k, v in keeps.items() if swap is None}}
         keep(mark)
         return mark
     if target in (out.get("conflicts") or []):
-        mark = {"error": "Someone changed it in Asset Management at the same time - save it again."}
+        mark = {"error": "Someone changed it in Asset Management at the same time - save it again.",
+                **{k: v for k, v in keeps.items() if swap is None}}
     else:
         refused = [x for x in out.get("refused") or [] if x.get("id") == target]
         mark = ({"error": refused[0].get("message") or "Asset Management did not take the change."} if refused
-                else {"id": row_id(r), "at": _now(), "by": email})
+                else {"id": row_id(r), "at": _now(), "by": email, **keeps})
     keep(mark)
     return mark
+
+
+MERGED_MARK = "construction.doubled_permits_merged_2026_12_27"
+
+
+def merge_doubled_once(db) -> Optional[int]:
+    """The permits that stand on a property twice - the property's own row
+    and the one a job added - become one row (Neil, 12/27/2026: "Yes", keeping
+    every note and date). Through Asset Management's own save, one Activity Log
+    line per permit with each value before and after; a permit whose number
+    matches more than one row is left alone. Runs once; None after that."""
+    if db.query(models.NexusSetting).filter(models.NexusSetting.key == MERGED_MARK).first() is not None:
+        return None
+    from routers import property_assets as pa
+    C, P = models.ConstructionCloseoutRecord, models.ConstructionProject
+    by_prop: dict = {}
+    for r, pid, job in (db.query(C, P.property_id, P.name).join(P, P.id == C.project_id)
+                        .filter(C.kind == "permit", C.deleted_at == "", P.property_id != "").order_by(C.created_at).all()):
+        by_prop.setdefault(pid, []).append((r, job or ""))
+    done = 0
+    for pid, recs in by_prop.items():
+        prop = db.get(models.PropertyAsset, pid)
+        payload = dict(prop.payload or {}) if prop is not None else {}
+        if prop is None or payload.get("deleted"):
+            continue
+        rows = [dict(x) for x in payload.get("permits") or [] if isinstance(x, dict)]
+        swaps, logs, marks = [], [], []
+        for r, job in recs:
+            at = next((i for i, x in enumerate(rows) if x.get("id") == row_id(r)), None)
+            twin = own_twin(rows, r)
+            if at is None or twin is None:
+                continue
+            own, now = rows[twin], merged(rows[twin], r, pid)
+            rows[twin] = now
+            del rows[at]
+            swaps.append({"was": own, "now": now})
+            marks.append((r.id, str(own.get("id") or "")))
+            logs.append({"id": f"cxmerge-{r.id}", "ts": _now(), "user": "Nexus", "section": "Permit",
+                         "property": payload.get("name") or prop.name or "", "propertyId": pid, "action": "edited",
+                         "item": f"Permit {r.number}", "changes": _changes(own, now),
+                         "reason": f"Two rows for one permit made one, from the job {job}".strip()})
+        if not swaps:
+            continue
+        by = (recs[0][0].created_by or "").lower()
+        ch = pa.Changes(properties=pa.RowOps(upsert=[{**payload, "id": pid, "permits": rows, "_rev": prop.updated_at or None}]),
+                        logs=pa.LogOps(append=logs))
+        out = pa.post_job_records(ch, db, {"email": by}, pid, {row_id(r) for r, _j in recs}, swaps=swaps)
+        if pid in (out.get("conflicts") or []) or any(x.get("id") == pid for x in out.get("refused") or []):
+            print(f"[construction-permits] {pid}: not merged, tried again at the next start")
+            return done
+        for rid, own_id in marks:
+            r = db.get(C, rid)
+            _mark(r, {"id": row_id(r), "at": _now(), "by": by, "ownId": own_id})
+        done += len(marks)
+    db.add(models.NexusSetting(key=MERGED_MARK, value=str(done)))
+    db.commit()
+    return done

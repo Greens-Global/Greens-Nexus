@@ -44,7 +44,7 @@ export function permitSummary(records, today) {
 const plain = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const says = (r, word) => !!plain(r.notes) && ![plain(word), plain(r.title)].includes(plain(r.notes));
 
-const order = (today) => (a, b) => {
+const order = (a, b) => {
   const k = (r) => (r.result === 'passed' ? '9999-99' : r.endOn || r.dueOn || '9998');
   return k(a).localeCompare(k(b)) || String(a.title).localeCompare(String(b.title));
 };
@@ -65,7 +65,7 @@ export default function PermitsTab({ project }) {
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
   if (!data) return <SkeletonBlocks count={3} height={56} borderRadius={8} />;
   const today = project.today || '';
-  const rows = (data.records || []).filter((r) => KINDS.includes(r.kind)).sort(order(today));
+  const rows = (data.records || []).filter((r) => KINDS.includes(r.kind)).sort(order);
   const s = permitSummary(rows, today);
   const others = data.propertyPermits || [];
   const bring = async (list) => {

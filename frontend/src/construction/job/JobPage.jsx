@@ -122,6 +122,7 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
         </AnchoredMenu>
       </div>
 
+      <div className="cj-tab">
       <ViewErrorBoundary resetKey={`${project.id}:${active}`}>
         {active === 'overview' && <OverviewTab project={project} onTab={onTab} money={money} onStartLog={startToday} onEdit={project.canEdit ? () => setEditing(true) : undefined} />}
         {active === 'schedule' && (
@@ -146,6 +147,7 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
         )}
         {active === 'closeout' && <Suspense fallback={tabWait}><CloseoutTab project={project} onChanged={onChanged} /></Suspense>}
       </ViewErrorBoundary>
+      </div>
 
       {log && <DailyLogCapture log={log} project={project} onClose={() => { setLog(null); onChanged?.(); }} onSubmitted={() => { setLog(null); onChanged?.(); }} />}
       {posting && (

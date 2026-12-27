@@ -15,9 +15,9 @@ import { openTaskAnywhere } from '../../tasks/openTask';
 import { formatDate } from '../../lib/datetime';
 import { formatHoursWords } from '../../lib/hoursText';
 import { LOG_STATUS, personName } from '../ui';
-import { trackStateFor } from '../lib/health';
+import { healthFacts, trackStateFor } from '../lib/health';
 import { useLoad } from '../lib/job';
-import { SiteWeatherCard } from '../SiteWeather';
+import { SiteWeatherRow } from '../SiteWeather';
 import MoneyLine from './MoneyLine';
 import StageOffer from './StageOffer';
 import FactsOffer from './FactsOffer';
@@ -64,7 +64,10 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
   if (!data) return <SkeletonBlocks count={4} height={64} borderRadius={8} />;
   const { onSite = { people: [] }, ahead = [], safety, property } = data;
-  const tickets = [...(data.tickets || []), ...(data.siteTickets?.tickets || [])];
+  const site = data.siteTickets || { tickets: [], total: 0 };
+  const more = (site.total || 0) - (site.tickets || []).length;
+  const scheduled = data.crew?.people || [];
+  const facts = healthFacts(h, { targetMoves: project.targetMoves }).filter((f) => ['moved', 'next'].includes(f.key));
   const punch = data.punch || {};
   const team = [['Superintendent', project.superintendentEmail ? [project.superintendentEmail] : []], ['Managers', project.managerEmails || []], ['Crew', project.workerEmails || []], ['Executives', project.executiveEmails || []]];
   return (
@@ -75,6 +78,7 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
             start={project.startOn ? `Started ${formatDate(project.startOn, project.startOn)}` : undefined}
             end={project.targetFinishOn ? `Target ${formatDate(project.targetFinishOn, project.targetFinishOn)}` : undefined}
             note={<><b>{pct}% done</b>{h.expectedPercent != null && h.state !== 'complete' ? ` - the schedule expects ${h.expectedPercent}%` : ''}</>} />
+          {facts.map((f) => <div key={f.key} className="cj-quiet" title={f.title} data-job-fact={f.key}>{f.key === 'next' ? `Next milestone: ${f.text}` : f.text}</div>)}
           <MoneyLine money={money} onOpen={() => onTab('money')} />
           {isProject && project.propertyId && <StageOffer jobId={project.id} closedOut={!!project.closeout?.closedOutAt} />}
           {isProject && project.propertyId && <FactsOffer jobId={project.id} closedOut={!!project.closeout?.closedOutAt} />}
@@ -99,8 +103,9 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
             {onSite.people.length ? `${plural(onSite.people.length, 'person').replace('persons', 'people')} clocked in here in the last 7 days${onSite.hours ? `, ${formatHoursWords(onSite.hours, { compact: true })}` : ''}.` : 'No one has clocked in here in the last 7 days.'}
             {data.lastLog ? ` Last daily log ${formatDate(data.lastLog.logDate, data.lastLog.logDate)}${data.lastLog.authorName ? ` by ${data.lastLog.authorName}` : ''}, ${(LOG_STATUS[data.lastLog.status] || LOG_STATUS.submitted).label.toLowerCase()}.` : ' No daily log has been filed yet.'}
           </div>
+          {scheduled.length > 0 && <div className="cj-quiet" style={{ marginBottom: 8 }} data-job-scheduled="">Scheduled this week: {scheduled.slice(0, 8).map((c) => `${c.name || personName(c.email, names)} (${plural(c.days.length, 'day')})`).join(', ')}{scheduled.length > 8 ? ` and ${scheduled.length - 8} more` : ''}.</div>}
           {onSite.people.slice(0, 8).map((x) => <Row key={x.email} main={x.name || personName(x.email, names)} end={x.hours ? formatHoursWords(x.hours, { compact: true }) : ''} />)}
-          <SiteWeatherCard project={project} plain />
+          <SiteWeatherRow project={project} />
         </Part>
         <MentionedIn refKey={`job:${project.id}`} nameOf={(e) => personName(e, names)} frame={(title, body) => <Part title="Mentioned In" data-job-mentions="">{body}</Part>} />
       </div>
@@ -113,16 +118,32 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
             </div>
           ))}
         </Part>
-        {property && (
-          <Part title="Property">
-            <Row main={<b>{property.name}</b>} end="Open" onClick={() => go('property-asset', `a:${encodeURIComponent(property.id)}:property`)} />
-            {tickets.map((t) => <Row key={t.id} main={<>{t.code ? `${t.code} · ` : ''}{t.subject}</>} end="Ticket" onClick={() => { go(data.siteTickets?.desk ? 'tickets' : 'support'); openNotificationTarget({ ticketId: t.id }); }} />)}
+        {(data.tickets || []).length > 0 && (
+          <Part title={data.tickets.length > 1 ? 'Source Tickets' : 'Source Ticket'} data-job-part="source">
+            {data.tickets.map((t) => (
+              <Row key={t.id} onClick={() => { go('tickets'); openNotificationTarget({ ticketId: t.id }); }} end="Open"
+                main={<>{t.code ? `${t.code} · ` : ''}{t.subject}{t.requesterEmail && <span className="cj-quiet"> · Requested by {personName(t.requesterEmail, names)}</span>}</>} />
+            ))}
           </Part>
         )}
-        <Part title="So Far">
+        {(property || project.propertyId) && (
+          <Part title="Property" data-job-part="property">
+            {property ? <Row main={<b>{property.name}</b>} end="Open" onClick={() => go('property-asset', `a:${encodeURIComponent(property.id)}:property`)} />
+              : <Row main={<span className="cj-quiet">A property you cannot open</span>} />}
+            {(site.tickets || []).map((t) => (
+              <Row key={t.id} onClick={() => { go(site.desk ? 'tickets' : 'support'); openNotificationTarget({ ticketId: t.id }); }}
+                main={<>{t.code ? `${t.code} · ` : ''}{t.subject}</>}
+                end={<>{['urgent', 'high'].includes(t.priority) ? <span className="cj-bad">{t.priority === 'urgent' ? 'Urgent' : 'High'}</span> : null}{['urgent', 'high'].includes(t.priority) ? ' · ' : ''}{t.assigneeEmail ? personName(t.assigneeEmail, names) : 'Unassigned'}</>} />
+            ))}
+            {more > 0 && <Row main={<span className="cj-quiet">and {more} more open {more === 1 ? 'ticket' : 'tickets'}</span>} />}
+          </Part>
+        )}
+        <Part title="So Far" data-job-part="sofar">
           {punch.total > 0 && <Row main="Punch list" end={`${punch.open || 0} open, ${(punch.done || 0) + (punch.verified || 0)} done`} onClick={() => onTab('punch')} />}
           {data.inspections?.next && <Row main="Next inspection" end={formatDate(data.inspections.next.dueOn, '')} onClick={() => onTab('permits')} />}
           {safety && <Row main="Last toolbox talk" end={safety.lastToolboxTalk ? formatDate(safety.lastToolboxTalk, '') : 'None yet'} />}
+          {safety?.daysSinceIncident != null && <Row main="Days since a near miss or incident" end={String(safety.daysSinceIncident)} />}
+          {safety?.openSafetyTags > 0 && <Row main="Open safety tags on logs" end={String(safety.openSafetyTags)} />}
           {(data.meetings || []).map((m) => <Row key={m.id} main={m.title} end="Meeting" onClick={() => go('dashboard', `notes:${m.id}`)} />)}
           <div className="cj-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
             <button type="button" className="cj-link" onClick={newMeeting}>Start a Meeting</button>

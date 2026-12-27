@@ -77,7 +77,8 @@ export const PUNCH_STATE = {
 };
 
 export function punchState(task, verifiedStatusId) {
-  if (verifiedStatusId && task.status === verifiedStatusId) return 'verified';
+  // An item reopened from Tasks keeps the Verified status word: only a done one is verified.
+  if (task.completed && verifiedStatusId && task.status === verifiedStatusId) return 'verified';
   return task.completed ? 'done' : 'open';
 }
 

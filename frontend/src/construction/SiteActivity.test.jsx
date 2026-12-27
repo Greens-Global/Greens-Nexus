@@ -70,7 +70,7 @@ describe('SiteActivity', () => {
   it('points at the dashboard when there are no projects at all', async () => {
     api.getConstructionOverview.mockResolvedValue({ projects: [] });
     render(<SiteActivity />);
-    expect(await screen.findByText('No construction projects yet')).toBeTruthy();
+    expect(await screen.findByText('No jobs yet')).toBeTruthy();
     // Nothing to file against, so no misleading action button.
     expect(screen.queryByText("Start Today's Log")).toBeNull();
   });
@@ -108,6 +108,13 @@ describe('SiteActivity', () => {
     expect(screen.getByText('Harbor View')).toBeTruthy();
     // Filtered: only the trigger's own label is left.
     expect(screen.getAllByText('Valley Center Phase 2')).toHaveLength(1);
+  });
+
+  it('says how many worked days have no log, and hides an empty review queue (12/27/2026)', async () => {
+    api.getConstructionOverview.mockResolvedValue({ projects: [{ ...project, attention: [{ key: 'log', tone: 'warn', tab: 'log', text: '3 work days with no daily log in the last 7 days' }] }] });
+    render(<SiteActivity />);
+    expect(await screen.findByText(/3 work days with no daily log/)).toBeTruthy();
+    expect(screen.queryByText('Review Queue')).toBeNull();
   });
 
   it('survives the logs failing without losing the screen', async () => {

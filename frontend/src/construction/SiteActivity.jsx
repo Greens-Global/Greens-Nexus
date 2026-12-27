@@ -24,7 +24,7 @@ import { ClipboardList, Folder, MapPin, Plus, RotateCcw } from 'lucide-react';
 import { useRole } from '../contexts/RoleContext';
 import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { dialog } from '../ui/dialog';
 import { CARD, LOG_STATUS, TAG_COLOR, editable, personName, tagLabel } from './ui';
 import Empty from './Empty';
@@ -151,13 +151,14 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
         <div style={CARD}>
           <Empty
             icon={Folder}
-            title="No construction projects yet"
-            hint="Create a jobsite on the Project Dashboard, then its daily logs and weekly reports show up here."
+            title="No jobs yet"
+            hint="Create a job on Jobs, then its daily logs and weekly reports show up here."
           />
         </div>
       ) : (
         <>
           <div className="cj-line" data-logs-line="">
+            {projects.length > 1 && <label htmlFor="site-activity-project" className="dk-sr-only">Jobsite</label>}
             {projects.length > 1 ? (
               <SearchPicker id="site-activity-project" value={projectId} onChange={pick} placeholder="Pick a jobsite" searchPlaceholder="Search jobsites…"
                 options={projects.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))

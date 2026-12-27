@@ -325,14 +325,14 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
   return (
     <>
       {error && <ErrorBanner message={error} onRetry={load} />}
-      {data !== null && projects.length > 0 && (
+      {(data === null || projects.length > 0) && (
         <div className="cj-line" data-jobs-line="">
           <div className="cj-say">
-            <b>{projects.length} open job{projects.length === 1 ? '' : 's'}</b>{shaky ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{shaky} late or at risk</span></> : ', all on track'}. {crew ? `${crew} ${crew === 1 ? 'person' : 'people'} on site in the last 7 days.` : ''}
-            {flagged ? ` The crew flagged ${flagged} this week.` : ''}
+            {data !== null && <><b>{projects.length} open job{projects.length === 1 ? '' : 's'}</b>{shaky ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{shaky} late or at risk</span></> : ', all on track'}. {crew ? `${crew} ${crew === 1 ? 'person' : 'people'} on site in the last 7 days.` : ''}
+            {flagged ? ` The crew flagged ${flagged} this week.` : ''}</>}
           </div>
           {!isMobile && asTable && <ViewSizeButtons module="construction" trail="Construction · Jobs" />}
-          {!isMobile && <ChoicePills label="Jobs view" options={['List', 'Table']} value={asTable ? 'Table' : 'List'} onChange={(v) => setJobsView(v === 'Table' ? 'Table' : 'Cards')} />}
+          {!isMobile && data !== null && <ChoicePills label="Jobs view" options={['List', 'Table']} value={asTable ? 'Table' : 'List'} onChange={(v) => setJobsView(v === 'Table' ? 'Table' : 'Cards')} />}
           <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={start} />
         </div>
       )}

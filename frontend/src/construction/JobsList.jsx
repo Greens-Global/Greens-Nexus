@@ -45,6 +45,7 @@ export default function JobsList({ projects, flags = {}, weather = {}, onOpen })
               {needs.slice(0, SHOWN).map((n) => <span key={n.key} className={`cj-need${n.tone === 'bad' ? ' cj-bad' : ''}`}>{n.text}</span>)}
               {needs.length > SHOWN && <span className="cj-need cj-quiet">and {needs.length - SHOWN} more</span>}
               {!needs.length && <span className="cj-need cj-quiet">Nothing needs a look. {lastLogWords(h)}.</span>}
+              {!needs.length && h.nextMilestone && <span className="cj-need cj-quiet">Next: {h.nextMilestone.name || 'milestone'} {daysWords(h.nextMilestone.days)}.</span>}
             </span>
             <span>
               <span className="cj-num">{pct}% done</span>
@@ -54,6 +55,7 @@ export default function JobsList({ projects, flags = {}, weather = {}, onOpen })
             <span>
               <span className="cj-num">{p.targetFinishOn ? formatDate(p.targetFinishOn, p.targetFinishOn) : 'No target date'}</span>
               <span className="cj-quiet" style={{ display: 'block' }}>{left == null ? '' : left < 0 ? `${-left} days ago` : daysWords(left)}</span>
+              {(p.targetMoves || []).length > 0 && <span className="cj-quiet" style={{ display: 'block' }} title={p.targetMoves.map((m) => m.reason).join('; ')}>moved {p.targetMoves.length} time{p.targetMoves.length === 1 ? '' : 's'}</span>}
               <span className="cj-quiet" style={{ display: 'block' }}>{crew ? `${crew} on site this week` : 'No one on site this week'}</span>
             </span>
           </button>

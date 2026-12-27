@@ -15,15 +15,10 @@
 // in Empty.jsx for exactly that reason.
 import { emailToName } from '../lib/utils';
 
-export const CARD = {
-  backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)',
-  borderRadius: 12, padding: 24, marginBottom: 24, boxShadow: 'var(--shadow-sm)',
-};
-
-export const ROW = {
-  backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)',
-  borderRadius: 8, padding: 20, display: 'flex', flexDirection: 'column', gap: 12,
-};
+// A section stands on the page by its title and the space around it - no box
+// (Neil, 11/17/2026); the rows inside are parted by hairlines (LINE).
+export const CARD = { marginBottom: 36, minWidth: 0 };
+export const LINE = { borderTop: '1px solid var(--border-color)' };
 
 export const TONE = {
   slate: '#64748b',

@@ -42,3 +42,12 @@ button.cj-row:hover .cj-row-main { text-decoration: underline; text-underline-of
   .cj-permit > :nth-child(4) { position: absolute; top: 13px; right: 0; }
   .cj-edit { opacity: 1; }
 }
+
+/* A row's press and hold (Remove, Void, Take Off) is a quiet word until the
+   pointer or the keyboard is on it: the row is read far more than it is removed. */
+.cj-tab .nx-hold-sm:not(.nx-hold-send):not(:hover, :focus-visible, [data-holding], [data-working], [data-nudge], [data-done]) {
+  border-color: transparent; background: transparent; color: var(--text-secondary); font-weight: 500;
+}
+
+.cj-tab .form-label, .cj-edit .form-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); }
+.cj-tab .form-label > .form-input, .cj-edit .form-label > .form-input { font-weight: 400; }

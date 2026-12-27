@@ -37,7 +37,7 @@ is per jobsite - nothing more to enforce here.
 import math
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -182,8 +182,36 @@ def _nz(v):
     return v if v not in ("", None) else None
 
 
+def job_facts(db: Session, projects: list) -> dict:
+    """{job id: {timeZone, today, weekStart, targetMoves, nextInspection}} for
+    these jobs in two statements however many there are (12/27/2026 - a list
+    asked two per job). The same answers as construction_health.target_moves
+    and construction_closeout.inspection_summary."""
+    ids = [p.id for p in projects]
+    if not ids:
+        return {}
+    A, C = models.ConstructionActivity, models.ConstructionCloseoutRecord
+    out = {p.id: {"timeZone": construction_company.zone_of(db, p),
+                  "today": construction_company.local_today(db, p).isoformat(),
+                  "weekStart": construction_company.current_week_start(db, p).isoformat(),
+                  "targetMoves": [], "nextInspection": None} for p in projects}
+    for a in (db.query(A).filter(A.project_id.in_(ids), A.entity_kind == "project", A.type == "target_moved")
+              .order_by(A.at).all()):
+        out[a.project_id]["targetMoves"].append({
+            "from": (a.before or {}).get("target_finish_on", ""), "to": (a.after or {}).get("target_finish_on", ""),
+            "reason": (a.after or {}).get("reason", ""), "at": a.at or "", "by": a.actor_email or ""})
+    for c in (db.query(C).filter(C.project_id.in_(ids), C.deleted_at == "", C.kind == "inspection", C.due_on != "")
+              .order_by(C.due_on).all()):
+        d = out[c.project_id]
+        if d["nextInspection"] is None and (c.result or "") in ("", "pending") and c.due_on >= d["today"]:
+            d["nextInspection"] = {"id": c.id, "title": c.title or "Inspection", "ahj": c.ahj or "", "dueOn": c.due_on}
+    return out
+
+
 def project_to_dict(p: models.ConstructionProject, *, with_cost: bool, db: Session = None,
-                    health: dict = None, names: dict = None, can_edit: bool = False) -> dict:
+                    health: dict = None, names: dict = None, can_edit: bool = False, facts: dict = None) -> dict:
+    """One job for the screens. A list passes each job's `facts` from one
+    job_facts call; a single job works its own out."""
     d = {
         "id": p.id, "name": p.name, "code": _nz(p.code), "description": p.description or "",
         "propertyId": _nz(p.property_id),
@@ -197,6 +225,8 @@ def project_to_dict(p: models.ConstructionProject, *, with_cost: bool, db: Sessi
         "latitude": p.latitude or 0.0, "longitude": p.longitude or 0.0,
         "geofenceRadiusM": p.geofence_radius_m or 0,
         "archived": bool(p.archived), "createdAt": p.created_at or "",
+        # What Edit Job sends back as expected_modified_at (12/27/2026).
+        "modifiedAt": p.modified_at or "",
         "companyId": _nz(getattr(p, "company_id", "")),
         # The Job, connected (11/03/2026): its type (work_order | project -
         # size decides which sections the Job page shows) and its task project.
@@ -219,18 +249,12 @@ def project_to_dict(p: models.ConstructionProject, *, with_cost: bool, db: Sessi
         # Round Three item 3: the cost codes the crew picks from at punch-in.
         "laborCodes": construction_labor.labor_codes_of(p),
     }
-    if db is not None:
-        import construction_closeout
-        import construction_health
+    if facts is None and db is not None:
+        facts = job_facts(db, [p])[p.id]
+    if facts:
         # The jobsite's own clock (construction_company): its zone, its today
         # (a new log's date) and the week the weekly report would cover now.
-        d["timeZone"] = construction_company.zone_of(db, p)
-        d["today"] = construction_company.local_today(db, p).isoformat()
-        d["weekStart"] = construction_company.current_week_start(db, p).isoformat()
-        # shortcut: two small reads per job on every list; a handful of jobs
-        # today - batch them when the Program table lists dozens.
-        d["targetMoves"] = construction_health.target_moves(db, p)
-        d["nextInspection"] = construction_closeout.inspection_summary(db, p, d["today"])["next"]
+        d.update(facts)
     if health is not None:
         d["health"] = health
     if names is not None:
@@ -320,7 +344,8 @@ def _log_activity(db: Session, *, project_id: str, entity_kind: str, entity_id: 
 @router.get("/projects")
 def list_projects(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     rows = sorted(_visible_projects(db, user), key=lambda p: (p.archived, p.name))
-    return [project_to_dict(p, with_cost=_may_see_cost(db, user, p), db=db,
+    facts = job_facts(db, rows)
+    return [project_to_dict(p, with_cost=_may_see_cost(db, user, p), facts=facts[p.id],
                             can_edit=_may_review(db, user, p)) for p in rows]
 
 
@@ -368,11 +393,26 @@ class ProjectBody(BaseModel):
     units: Optional[int] = None
     square_feet: Optional[int] = None
     change_reason: Optional[str] = None
+    # The modifiedAt Edit Job opened with (12/27/2026): a job somebody else
+    # saved meanwhile is a 409, never a silent overwrite of their crew.
+    expected_modified_at: Optional[str] = None
 
 
 PROJECT_STATUSES = ("active", "on_hold", "complete", "archived")
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+JOB_CHANGED = "Someone else changed this job while you had it open. Open Edit Job again to see it, then make your change."
+
+
+def _real_day(v) -> bool:
+    """A full date that exists: 2026-12-27, never 2026-13-45."""
+    if not _DAY.match(str(v or "")):
+        return False
+    try:
+        date.fromisoformat(str(v))
+        return True
+    except ValueError:
+        return False
 
 
 def _clean_emails(value, field: str) -> list:
@@ -407,6 +447,7 @@ def _validate(db: Session, user: dict, p, data: dict) -> dict:
             raise HTTPException(422, "Project name is required")
     out.pop("id", None)
     out.pop("task_template_id", None)
+    out.pop("expected_modified_at", None)
     if out.get("job_type") is not None and out["job_type"] not in construction_tasks.JOB_TYPES:
         raise HTTPException(422, "A job is a Work Order or a Project")
     if out.get("status") is not None:
@@ -419,10 +460,14 @@ def _validate(db: Session, user: dict, p, data: dict) -> dict:
             raise HTTPException(422, "Percent complete must be between 0 and 100")
         out["percent_complete"] = round(pc, 1)
     for k in ("start_on", "target_finish_on"):
-        if k in out and out[k] and not _DAY.match(str(out[k])):
+        if k in out and out[k] and not _real_day(out[k]):
             raise HTTPException(422, "Dates must be full dates")
-    if out.get("start_on") and out.get("target_finish_on") and out["target_finish_on"] < out["start_on"]:
-        raise HTTPException(422, "The target finish cannot be before the start")
+    if out.get("start_on") or out.get("target_finish_on"):
+        # A date sent alone is held against the one already saved.
+        start, finish = (out[k] if out.get(k) is not None else (getattr(p, k, "") if p is not None else "")
+                         for k in ("start_on", "target_finish_on"))
+        if start and finish and finish < start:
+            raise HTTPException(422, "The target finish cannot be before the start")
     for k in ("manager_emails", "worker_emails", "executive_emails"):
         if out.get(k) is not None:
             out[k] = _clean_emails(out[k], k)
@@ -435,6 +480,21 @@ def _validate(db: Session, user: dict, p, data: dict) -> dict:
                 _check_people(db, user, [sup])
         out["superintendent_email"] = sup
     had = set() if p is None else (_emails(p.manager_emails) | _emails(p.worker_emails))
+    # Whoever runs the site is on the job (12/27/2026): someone just named has
+    # to be on its crew or managers, and someone taken off the job is no
+    # longer its superintendent - the missing-log bell asked a person who
+    # could not open the job.
+    if p is not None and any(out.get(k) is not None for k in ("manager_emails", "worker_emails", "superintendent_email")):
+        on_job = {e for k in ("manager_emails", "worker_emails")
+                  for e in _emails(out[k] if out.get(k) is not None else getattr(p, k))}
+        named, was = out.get("superintendent_email"), (getattr(p, "superintendent_email", "") or "").lower()
+        if named and named != was and named not in on_job:
+            raise HTTPException(422, "Add the superintendent to the job's crew or managers first.")
+        # Only when THIS edit takes them off: an older job's superintendent
+        # who was never on either list keeps the site.
+        runs = was if named is None else named
+        if runs and runs in had and runs not in on_job:
+            out["superintendent_email"] = ""
     _check_people(db, user, [e for k in ("manager_emails", "worker_emails")
                              for e in (out.get(k) or []) if e not in had])
     # Outside parties (Round Three item 4, 11/11/2026): a guest or external
@@ -482,11 +542,12 @@ def create_project(body: ProjectBody, user: dict = Depends(get_current_user),
     return create_job(body, user, db)
 
 
-def create_job(body: ProjectBody, user: dict, db: Session, company_id: str = None):
+def create_job(body: ProjectBody, user: dict, db: Session, company_id: str = None, before_commit=None):
     """New Job (the route) and Start Job (routers/construction_jobs.py).
     `company_id` - the company the job belongs to when the caller is not the
     one to say (Start Job: the ticket's company, else its property's);
-    None = the creator's, else the property's."""
+    None = the creator's, else the property's. `before_commit(job)` writes
+    beside it in the same transaction."""
     if _level(user) < 3:
         raise HTTPException(403, "Only a manager can create a construction project.")
     if not (body.name or "").strip():
@@ -539,6 +600,8 @@ def create_job(body: ProjectBody, user: dict, db: Session, company_id: str = Non
     if p.property_id:
         construction_property.log_linked(db, p, user["email"])
     _emit(db, "job.created", p, user)
+    if before_commit is not None:
+        before_commit(p)
     db.commit()
     db.refresh(p)
     stamp_task_project(db, p, user, body.task_template_id or "")
@@ -591,6 +654,12 @@ def update_project(project_id: str, body: ProjectBody,
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a project manager can change this project.")
     data = body.model_dump(exclude_unset=True)
+    # Locked and read again, so the check below and the save are one step.
+    p = (db.query(models.ConstructionProject).filter(models.ConstructionProject.id == p.id)
+         .with_for_update().populate_existing().first())
+    expected = data.pop("expected_modified_at", None)
+    if expected is not None and expected != (p.modified_at or ""):
+        raise HTTPException(409, JOB_CHANGED)
     may_cost = _may_see_cost(db, user, p)
     if not may_cost:
         data.pop("contract_value", None)
@@ -607,6 +676,7 @@ def update_project(project_id: str, body: ProjectBody,
     address_was = p.address or ""
     property_was = p.property_id or ""
     status_was, phase_was = p.status or "active", p.phase or ""
+    team_was = _emails(p.manager_emails) | _emails(p.worker_emails)
     for k, v in data.items():
         if v is not None:
             setattr(p, k, v)
@@ -641,7 +711,8 @@ def update_project(project_id: str, body: ProjectBody,
         _emit(db, "job.phase_changed", p, user, changes={"phase": (phase_was, p.phase)})
     tp = construction_tasks.task_project(db, p)
     if tp is not None and ("manager_emails" in data or "worker_emails" in data):
-        construction_tasks.sync_members(p, tp)
+        construction_tasks.sync_members(
+            p, tp, removed=team_was - _emails(p.manager_emails) - _emails(p.worker_emails))
     db.commit()
     db.refresh(p)
     return project_to_dict(p, with_cost=may_cost, db=db, can_edit=True,
@@ -740,7 +811,7 @@ def create_log(project_id: str, body: LogBody, user: dict = Depends(get_current_
     if not _may_log(db, user, p):
         raise HTTPException(403, "You are not assigned to this project.")
     log_date = (body.log_date or "").strip() or construction_company.local_today(db, p).isoformat()
-    if not _DAY.match(log_date):
+    if not _real_day(log_date):
         raise HTTPException(422, "log_date must be a full date (YYYY-MM-DD, jobsite-local)")
     cid = (body.id or "").strip()
     if cid:
@@ -853,7 +924,7 @@ def update_log(log_id: str, body: LogBody, user: dict = Depends(get_current_user
         import construction_field
         base = data.get("tags") if "tags" in data else list(l.tags or [])
         data["tags"] = _tags(construction_field.tags_with_delays(base, data["delays"]))
-    if "log_date" in data and data["log_date"] is not None and not _DAY.match(str(data["log_date"])):
+    if "log_date" in data and data["log_date"] is not None and not _real_day(data["log_date"]):
         raise HTTPException(422, "log_date must be a full date (YYYY-MM-DD, jobsite-local)")
     for k, v in data.items():
         if v is not None:
@@ -970,6 +1041,8 @@ def submit_log(log_id: str, body: Optional[SubmitBody] = None, user: dict = Depe
     # Bells go in the same transaction as the status change: a log that says
     # "submitted" while nobody was told is the state this workflow cannot have.
     construction_notify.log_submitted(db, p, l)
+    # Filed again: the author's own "Daily Log Sent Back" is answered (12/27/2026).
+    construction_notify.settle(db, l.id, "log_needs_info")
     _emit(db, "daily_log.submitted", l, user)
     # The morning "log missing" bell for this day is answered (construction_field).
     import construction_field
@@ -1374,17 +1447,57 @@ RESPONDER_FIELDS = {"answer", "answered_on", "status"}
 APPROVER_FIELDS = {"status", "returned_on"}
 
 
+OUT_SUBMITTAL = ("pending", "submitted")     # still waiting on the approver
+_REGISTER_ASKS = {"rfis": ("rfi_assigned", ("open",)),
+                  "submittals": ("submittal_assigned", OUT_SUBMITTAL)}
+# The day an RFI was answered / a submittal came back, by the status that says so.
+_REGISTER_BACK = {"rfis": ("answered_on", ("answered",), ("open",)),
+                  "submittals": ("returned_on", SUBMITTAL_DECISIONS, OUT_SUBMITTAL)}
+
+
+def _settle_register_asks(db: Session, kind: str, row, before: dict) -> None:
+    if kind not in _REGISTER_ASKS:
+        return
+    ask, waiting = _REGISTER_ASKS[kind]
+    if (row.deleted_at or "") or (row.status or waiting[0]) not in waiting:
+        construction_notify.settle(db, row.id, ask)
+        return
+    now_owed = (getattr(row, "responder_email" if kind == "rfis" else "approver_email", "") or "").lower()
+    was = (before.get("person") or "").lower()
+    if was and was != now_owed:
+        construction_notify.settle(db, row.id, ask, recipients=[was])
+
+
+def _stamp_back(db: Session, kind: str, row, p, data: dict, status_was: str) -> None:
+    """Answered / decided with no day given is dated today on site - left
+    blank, the row went on aging forever (12/27/2026). Put back to open, the
+    old day goes."""
+    if kind not in _REGISTER_BACK or (row.status or "") == status_was:
+        return
+    col, back, out = _REGISTER_BACK[kind]
+    if data.get(col):
+        return
+    if (row.status or "") in back and not getattr(row, col):
+        setattr(row, col, construction_company.local_today(db, p).isoformat())
+    elif (row.status or "") in out and status_was not in out:
+        setattr(row, col, "")
+
+
 def _register_events(db: Session, kind: str, row, user: dict, p, *, created: bool, before: dict) -> None:
     """The RFI / submittal events and the one bell to the person who owes the
     answer or the decision (Neil, 11/03/2026). `before` = the row's
-    status / named person before this write ({} on create)."""
+    status / named person before this write ({} on create). That bell is
+    settled when the row is answered, decided, closed or given to somebody
+    else (12/27/2026), and rung again when it is reopened."""
+    if not created:
+        _settle_register_asks(db, kind, row, before)
     if kind == "rfis":
         if created:
             _emit(db, "rfi.opened", row, user)
         elif (row.status or "") == "answered" and before.get("status") != "answered":
             _emit(db, "rfi.answered", row, user, changes={"status": (before.get("status") or "", "answered")})
         who = (getattr(row, "responder_email", "") or "").lower()
-        if who and who != _me(user) and (created or who != before.get("person")) and (row.status or "open") == "open":
+        if who and who != _me(user) and (created or who != before.get("person") or before.get("status") != "open") and (row.status or "open") == "open":
             construction_notify.bell(
                 db, kind="rfi_assigned", recipient=who, ref_id=row.id, family=("rfi_assigned",),
                 title=f"RFI to Answer - {p.name}",
@@ -1395,7 +1508,7 @@ def _register_events(db: Session, kind: str, row, user: dict, p, *, created: boo
         if (row.status or "") in SUBMITTAL_DECISIONS and before.get("status") != row.status:
             _emit(db, "submittal.decided", row, user, changes={"status": (before.get("status") or "", row.status)})
         who = (getattr(row, "approver_email", "") or "").lower()
-        if who and who != _me(user) and (created or who != before.get("person")) and (row.status or "") in ("pending", "submitted"):
+        if who and who != _me(user) and (created or who != before.get("person") or before.get("status") not in OUT_SUBMITTAL) and (row.status or "") in OUT_SUBMITTAL:
             construction_notify.bell(
                 db, kind="submittal_assigned", recipient=who, ref_id=row.id, family=("submittal_assigned",),
                 title=f"Submittal to Decide - {p.name}",
@@ -1431,7 +1544,7 @@ def _register_data(kind: str, body: dict, p) -> dict:
     if "status" in data and data["status"] not in _REGISTER_STATUSES[kind]:
         raise HTTPException(422, "Pick a status from the list")
     for k in _REGISTER_DATES & set(data):
-        if data[k] and not _DAY.match(str(data[k])):
+        if data[k] and not _real_day(data[k]):
             raise HTTPException(422, "Dates must be full dates")
     if "document_urls" in data:
         bad = storage.check_document_urls(data["document_urls"], p.id)
@@ -1535,6 +1648,7 @@ def create_register(project_id: str, kind: str, body: dict,
     if kind in _REGISTER_PREFIX and not str(data.get("number") or "").strip():
         data["number"] = _next_register_number(db, model, p.id, _REGISTER_PREFIX[kind])
     row = model(id=rid or gen_id(), project_id=p.id, created_at=now, modified_at=now, **data)
+    _stamp_back(db, kind, row, p, data, "")
     db.add(row)
     _log_activity(db, project_id=p.id, entity_kind=entity, entity_id=row.id,
                   type="created", actor_email=user["email"],
@@ -1572,6 +1686,7 @@ def update_register(kind: str, row_id: str, body: dict,
                          else getattr(row, "approver_email", "") if kind == "submittals" else "") or ""}
     for k, v in data.items():
         setattr(row, k, v)
+    _stamp_back(db, kind, row, p, data, before["status"])
     # An answer given or the RFI reopened inside Nexus is no longer the
     # outside party's (review, 11/11/2026): the outside credit goes.
     if kind == "rfis" and ("answer" in data or data.get("status") == "open"):
@@ -1602,6 +1717,7 @@ def delete_register(kind: str, row_id: str, user: dict = Depends(get_current_use
     if not _may_review(db, user, p):
         raise HTTPException(403, f"Only a project manager can remove {kind}.")
     row.deleted_at = now_iso()
+    _settle_register_asks(db, kind, row, {})
     _log_activity(db, project_id=p.id, entity_kind=entity, entity_id=row.id,
                   type="deleted", actor_email=user["email"])
     db.commit()
@@ -1715,6 +1831,9 @@ def _report(db, report_id):
     return r
 
 
+REPORT_REPLACED = "A newer version of this report was published - this one is kept as the record."
+
+
 @router.patch("/reports/{report_id}")
 def update_report(report_id: str, body: dict, user: dict = Depends(get_current_user),
                   db: Session = Depends(get_db)):
@@ -1726,6 +1845,8 @@ def update_report(report_id: str, body: dict, user: dict = Depends(get_current_u
         raise HTTPException(403, "Only a project manager can edit a report.")
     if r.status == "published":
         raise HTTPException(409, "A published report is immutable. Regenerate to create a new version.")
+    if r.status == "superseded":
+        raise HTTPException(409, REPORT_REPLACED)
     now = now_iso()
     edits = (body or {}).get("sections") or {}
     if edits:
@@ -1782,9 +1903,22 @@ def publish_report(report_id: str, background_tasks: BackgroundTasks,
         raise HTTPException(403, "Only a project manager can publish a report.")
     if r.status == "published":
         return report_to_dict(r, with_cost=_may_see_cost(db, user, p))
+    if r.status == "superseded":
+        raise HTTPException(409, REPORT_REPLACED)
     now = now_iso()
-    r.status, r.approved_by, r.approved_at, r.published_at = "published", user["email"], now, now
-    r.modified_at = now
+    # One conditional UPDATE decides who published it (12/27/2026): a second
+    # press at the same moment gets the published report, never a second email.
+    W = models.ConstructionWeeklyReport
+    n = (db.query(W).filter(W.id == r.id, W.status.notin_(("published", "superseded")), W.deleted_at == "")
+         .update({"status": "published", "approved_by": user["email"], "approved_at": now,
+                  "published_at": now, "modified_at": now}, synchronize_session=False))
+    if n != 1:
+        db.rollback()
+        r = _report(db, report_id)
+        if r.status != "published":
+            raise HTTPException(409, REPORT_REPLACED)
+        return report_to_dict(r, with_cost=_may_see_cost(db, user, _project(db, r.project_id, user)))
+    db.refresh(r)
     # The week's earlier published version stays readable until this one is
     # out (construction_report.generate); only now does it step aside.
     for old in (db.query(models.ConstructionWeeklyReport)
@@ -1797,6 +1931,9 @@ def publish_report(report_id: str, background_tasks: BackgroundTasks,
     _log_activity(db, project_id=p.id, entity_kind="report", entity_id=r.id,
                   type="published", actor_email=user["email"],
                   detail=f"v{r.version} week of {r.week_start}")
+    # The week's "Weekly Report Drafted" bells are answered (12/27/2026) -
+    # with no executive to send to, delivery never rewrote them.
+    construction_notify.settle(db, construction_notify._report_ref(p, r), "report_draft")
     _emit(db, "report.published", r, user, extra={"job_id": p.id, "week_start": r.week_start, "version": r.version})
     db.commit()
     db.refresh(r)
@@ -1867,9 +2004,11 @@ def health_for(db: Session, projects: list) -> dict:
         T = models.Task
         for pid in by_tp.values():
             ms[pid] = []
-        today = datetime.now(timezone.utc).date().isoformat()
+        # Judged on each jobsite's own day (12/27/2026), never the server's.
+        today_of = {p.id: construction_company.local_today(db, p).isoformat() for p in projects}
         for t in db.query(T).filter(T.project_id.in_(sorted(by_tp)), T.is_milestone.is_(True)).all():
             due = (t.due_on or "")[:10]
+            today = today_of[by_tp[t.project_id]]
             ms[by_tp[t.project_id]].append(SimpleNamespace(
                 id=t.id, name=t.title or "", target_date=due,
                 status="hit" if t.completed else ("missed" if due and due < today else "upcoming")))
@@ -1908,18 +2047,23 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
     ids = [p.id for p in projects]
     open_ = [p for p in projects if (p.status or "active") in ("active", "on_hold") and not p.archived]
     active = [p for p in open_ if (p.status or "active") == "active"]
-    logs = (db.query(models.ConstructionDailyLog)
-            .filter(models.ConstructionDailyLog.project_id.in_(ids or [""]),
-                    models.ConstructionDailyLog.deleted_at == "").all()) if ids else []
     by_id = {p.id: p for p in projects}
     workforce = len({e for p in open_ for e in _emails(p.worker_emails)})
     me = _me(user)
     reviewable = {p.id for p in projects if _may_review(db, user, p)}
-    pending = len([l for l in logs if l.status in ("submitted", "processed")
-                   and l.project_id in reviewable and (l.author_email or "").lower() != me])
+    # Counted in the database, and only the last week's rows read (12/27/2026).
+    from sqlalchemy import func
+    L = models.ConstructionDailyLog
+    pending = (db.query(func.count(L.id)).filter(L.project_id.in_(sorted(reviewable)), L.deleted_at == "",
+                                                 L.status.in_(("submitted", "processed")),
+                                                 func.lower(func.coalesce(L.author_email, "")) != me).scalar()
+               or 0) if reviewable else 0
     since = {pid: (construction_company.local_today(db, p) - timedelta(days=6)).isoformat()
              for pid, p in by_id.items()}
-    recent = [l for l in logs if l.status != "draft" and (l.log_date or "") >= since.get(l.project_id, "9999")]
+    recent = [l for l in (db.query(L.project_id, L.log_date, L.tags, L.ai_safety_flags)
+                          .filter(L.project_id.in_(ids), L.deleted_at == "", L.status != "draft",
+                                  L.log_date >= min(since.values())).all() if ids else [])
+              if (l.log_date or "") >= since.get(l.project_id, "9999")]
     tags = {t: 0 for t in LOG_TAGS}
     for l in recent:
         for t in _tags(getattr(l, "tags", None)):
@@ -1927,7 +2071,8 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
     health = health_for(db, open_)
     names = construction_company.people_names(
         db, {e for p in open_ for e in _emails(p.manager_emails) | _emails(p.worker_emails)})
-    rows = [project_to_dict(p, with_cost=_may_see_cost(db, user, p), db=db, health=health.get(p.id),
+    facts = job_facts(db, open_)
+    rows = [project_to_dict(p, with_cost=_may_see_cost(db, user, p), facts=facts[p.id], health=health.get(p.id),
                             names=names, can_edit=_may_review(db, user, p)) for p in open_]
     # What each job needs, in words (the 12/27/2026 pass, construction_attention).
     import construction_attention
@@ -1943,7 +2088,7 @@ def overview(user: dict = Depends(get_current_user), db: Session = Depends(get_d
         "activeSites": len(active),
         "safetyFlags": sum(len(l.ai_safety_flags or []) for l in recent) if ai_on else tags["safety"],
         "tagCounts": tags,
-        "pendingReview": pending,
+        "pendingReview": int(pending),
         "logsThisWeek": len(recent),
         "projects": rows,
     }

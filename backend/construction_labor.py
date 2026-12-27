@@ -26,7 +26,8 @@ pay and timesheet review (guard_edit) are untouched.
   none (or only the team's own site '')        '' - not on any job
 
 Hours per day and person = each in -> out pair whose IN punch carries the
-job's key, less the breaks inside it; voided punches, pending edits (only
+job's key, less the breaks inside it, on the day it was clocked IN - a night
+shift that ends the next morning is one pair, as for pay (12/27/2026); voided punches, pending edits (only
 `at` counts, as for pay) and leave pairs (Sick / Vacation categories) are
 left out. HOURS ONLY - nothing here reads a rate, so a manager sees hours
 and never pay. A crew member sees only their own row.
@@ -198,7 +199,10 @@ def _dt(s):
 
 
 def _pairs(punches: list) -> list:
-    """[(in_punch, worked_minutes)] for one person-day's punches, in order."""
+    """[(in_punch, worked_minutes)] for one person's punches, in order across
+    midnight. An in that only meets an out a full longest shift later is a
+    missed punch, not hours (timeclock's own rule)."""
+    from routers.timeclock import _MAX_SHIFT_MIN
     out, cur, brk_start, brk = [], None, None, 0
     for p in sorted(punches, key=lambda x: x.at or ""):
         k = p.kind or ""
@@ -213,7 +217,7 @@ def _pairs(punches: list) -> list:
             brk_start = None
         elif k == "out" and cur is not None:
             a, b = _dt(cur.at), _dt(p.at)
-            if a and b and b > a:
+            if a and b and b > a and (b - a) <= timedelta(minutes=_MAX_SHIFT_MIN):
                 out.append((cur, max(0, int((b - a).total_seconds() // 60) - brk)))
             cur, brk_start, brk = None, None, 0
     return out
@@ -221,7 +225,9 @@ def _pairs(punches: list) -> list:
 
 def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_email: str = "") -> dict:
     """{rows: [{date, email, hours}], byPerson: {email: h}, byDay: {date: h},
-    byCode: [{code, name, hours}] ('' = Not Coded), total}"""
+    byCode: [{code, name, hours}] ('' = Not Coded), total} - in two
+    statements whatever the job's length (12/27/2026; it asked once per
+    person and day)."""
     import models
     from routers.timeclock import _leave_class
     T = models.TimePunch
@@ -233,13 +239,26 @@ def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_emai
         q = q.filter(T.local_date <= date_to)
     if only_email:
         q = q.filter(T.employee_email == only_email.lower())
-    days = {((em or "").lower(), d) for em, d in q.distinct().all() if em and d}
+    found = [(em, d) for em, d in q.distinct().all() if em and d]
+    days = {(em.lower(), d) for em, d in found}
+    # Everything those people punched in the range, and the morning after it:
+    # a pair can only be read with the punches around it.
+    by_person_punches: dict = {}
+    if found:
+        after = (date.fromisoformat(max(d for _em, d in found)) + timedelta(days=1)).isoformat()
+        for p in (db.query(T.employee_email, T.local_date, T.at, T.kind, T.jobsite, T.category, T.cost_code)
+                  .filter(T.employee_email.in_(sorted({em for em, _d in found})),
+                          T.local_date >= min(d for _em, d in found), T.local_date <= after,
+                          (T.voided == 0) | (T.voided.is_(None))).all()):
+            by_person_punches.setdefault((p.employee_email or "").lower(), []).append(p)
+    by_pair: dict = {}
+    for em, punches in by_person_punches.items():
+        for p, m in _pairs(punches):
+            if (p.jobsite or "") == key_for(job.id) and (em, p.local_date) in days and not _leave_class(p.category or ""):
+                by_pair.setdefault((em, p.local_date), []).append((p, m))
     rows, by_person, by_day, by_code_min = [], {}, {}, {}
     for em, d in sorted(days, key=lambda x: (x[1], x[0])):
-        punches = (db.query(T).filter(T.employee_email == em, T.local_date == d,
-                                      (T.voided == 0) | (T.voided.is_(None))).all())
-        pairs = [(p, m) for p, m in _pairs(punches)
-                 if (getattr(p, "jobsite", "") or "") == key_for(job.id) and not _leave_class(p.category or "")]
+        pairs = by_pair.get((em, d), [])
         mins = sum(m for _p, m in pairs)
         if mins <= 0:
             continue

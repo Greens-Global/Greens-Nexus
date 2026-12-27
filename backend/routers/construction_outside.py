@@ -122,7 +122,7 @@ def _target(db: Session, p, kind: str, ref_id: str) -> str:
     return (row.vendor_name if row is not None else "") or ref_id
 
 
-def _mail(link, p, token: str, what: str, sender_name: str) -> None:
+def _mail(link, p, token: str, what: str, sender_name: str, until: str) -> None:
     """The link by email (best effort - the link is also shown to the sender)."""
     url = link_url(token)
     ask = ("answer this RFI" if link.kind == "rfi" else "mark your punch items done, with a photo of each")
@@ -132,7 +132,7 @@ def _mail(link, p, token: str, what: str, sender_name: str) -> None:
         <p style="font-size:14px;line-height:1.5">{escape(sender_name)} asked you to {escape(ask)}: <b>{escape(what)}</b>.</p>
         <p><a href="{escape(url, quote=True)}" style="font-size:14px">Open It</a> - no sign-in needed.</p>
         <p style="color:#666;font-size:12px">The link is for you only and works until
-          {escape(construction_notify._us(link.expires_at[:10]))}.</p>
+          {escape(until)}.</p>
       </div>"""
     subject = (f"RFI to Answer - {p.name}" if link.kind == "rfi" else f"Your Punch List - {p.name}")
     why = construction_notify._send(to=[link.email], subject=subject, html=html)
@@ -180,7 +180,9 @@ def send_link(job_id: str, body: LinkIn, background_tasks: BackgroundTasks,
     db.commit()
     if body.send_email:
         sender = construction_company.people_names(db, {_me(user)}).get(_me(user)) or _me(user)
-        background_tasks.add_task(_mail, link, p, token, what, sender)
+        # The day it stops working where the job is (12/27/2026: UTC's day said one too many).
+        from construction_changes import local_us
+        background_tasks.add_task(_mail, link, p, token, what, sender, local_us(db, p, link.expires_at))
     return {**link_to_dict(link), "url": link_url(token), "what": what}
 
 

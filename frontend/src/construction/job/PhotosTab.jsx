@@ -13,7 +13,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, Columns2, FileDown, PenLine, X, Search, Tag, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import SyncState from '../../components/offline/SyncState';
 import { formatDate, formatDateTime, formatTimeIn } from '../../lib/datetime';
 import { useIsMobile } from '../../lib/useIsMobile';
@@ -121,6 +121,7 @@ export default function PhotosTab({ project }) {
   const [addTag, setAddTag] = useState('');
   const [addWhere, setAddWhere] = useState('');
   const camRef = useRef(null);
+  const libRef = useRef(null);
   const isMobile = useIsMobile();
 
   const photos = useMemo(() => {
@@ -140,7 +141,12 @@ export default function PhotosTab({ project }) {
     return out;
   }, [photos]);
   const pairs = (data?.pairs || []).filter((pr) => byId[pr.beforeId] && byId[pr.afterId]);
-  const roleOf = (id) => (picked[0] === id ? 'Before' : picked[1] === id ? 'After' : '');
+  // Before is the earlier photo, whatever order they were ticked in.
+  const roleOf = (id) => {
+    if (picked.length !== 2 || !picked.includes(id)) return '';
+    const [a, b] = picked.map((x) => String(byId[x]?.takenAt || ''));
+    return (id === picked[0]) === (a <= b) ? 'Before' : 'After';
+  };
   const togglePick = (id) => setPicked((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
 
   const makePair = async () => {
@@ -206,14 +212,17 @@ export default function PhotosTab({ project }) {
     <div>
       {savedAt && <div style={{ ...quiet, marginBottom: 10 }}>Opened from this phone (saved {formatDateTime(savedAt, '')}).</div>}
       {data.canAdd && (
-        <section style={{ ...CARD, marginBottom: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }} aria-label="Add Photos">
+        <section style={{ ...CARD, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }} aria-label="Add Photos">
           <label className="form-label" style={{ flex: '1 1 160px', margin: 0 }}>Tags
             <input className="form-input" value={addTag} onChange={(e) => setAddTag(e.target.value)} placeholder="before, after, slab" />
           </label>
           <label className="form-label" style={{ flex: '1 1 160px', margin: 0 }}>Where
             <input className="form-input" value={addWhere} onChange={(e) => setAddWhere(e.target.value)} placeholder="e.g. North wall" />
           </label>
-          <button className="primary-btn" onClick={() => camRef.current?.click()} style={{ minHeight: 40 }}><Camera size={16} />Add Photos</button>
+          <button className="primary-btn" onClick={() => camRef.current?.click()} style={{ minHeight: 40 }}><Camera size={16} />{isMobile ? 'Take Photos' : 'Add Photos'}</button>
+          {isMobile && <button type="button" className="secondary-btn" onClick={() => libRef.current?.click()} style={{ minHeight: 40 }}>Pick From This Phone</button>}
+          <input ref={libRef} type="file" accept="image/*" multiple hidden data-photo-library=""
+            onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <input ref={camRef} type="file" accept="image/*" capture={isMobile ? 'environment' : undefined} multiple hidden
             onChange={(e) => { const fs = e.target.files; addFiles(fs); e.target.value = ''; }} />
           {!isMobile && <div style={{ ...quiet, width: '100%' }}>Or press Ctrl+V to paste a picture.</div>}
@@ -230,7 +239,7 @@ export default function PhotosTab({ project }) {
         </section>
       )}
 
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
+      {(data.photos || []).length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
         <span style={{ position: 'relative', flex: '1 1 200px' }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-secondary)' }} aria-hidden="true" />
           <input className="form-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Where or caption" aria-label="Search the photos"
@@ -244,10 +253,10 @@ export default function PhotosTab({ project }) {
           <option value="">Every Daily Log</option>
           {(data.logs || []).map((l) => <option key={l.id} value={l.id}>{formatDate(l.logDate, l.logDate)}</option>)}
         </select>
-      </div>
+      </div>}
 
       {anyPicked && (
-        <div role="toolbar" aria-label="Picked photos" style={{ ...CARD, marginBottom: 12, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
+        <div role="toolbar" aria-label="Picked photos" style={{ background: 'var(--bg-card)', borderRadius: 10, boxShadow: 'var(--shadow-md)', marginBottom: 12, padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap',
           position: 'sticky', top: 8, zIndex: 3 }}>
           <span style={{ fontWeight: 600, fontSize: 14 }}>
             {picked.length} photo{picked.length === 1 ? '' : 's'}{pickedPairs.length ? `, ${pickedPairs.length} pair${pickedPairs.length === 1 ? '' : 's'}` : ''} picked
@@ -262,7 +271,7 @@ export default function PhotosTab({ project }) {
       {msg && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginBottom: 10 }}>{msg}</div>}
 
       {pairs.length > 0 && (
-        <section style={{ ...CARD, marginBottom: 14 }} aria-label="Before and After">
+        <section style={CARD} aria-label="Before and After">
           <h3 style={{ fontSize: 15, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}><Columns2 size={16} />Before and After</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
             {pairs.map((pr) => {
@@ -296,7 +305,7 @@ export default function PhotosTab({ project }) {
       {days.length === 0 ? (
         <div style={CARD}><Empty icon={Camera} title="No photos yet" hint="Photos arrive with the daily logs, punch items marked Done, and Add Photos above." /></div>
       ) : days.map((d) => (
-        <section key={d.day} style={{ ...CARD, marginBottom: 14 }} aria-label={formatDate(d.day, d.day)}>
+        <section key={d.day} style={CARD} aria-label={formatDate(d.day, d.day)}>
           <h3 style={{ fontSize: 15, marginBottom: 10 }}>{formatDate(d.day, d.day)} <span style={quiet}>· {d.photos.length} photo{d.photos.length === 1 ? '' : 's'}</span></h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8 }}>
             {d.photos.map((p) => (

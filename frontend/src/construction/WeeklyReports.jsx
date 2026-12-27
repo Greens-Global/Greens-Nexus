@@ -34,7 +34,7 @@ import { formatHoursWords } from '../lib/hoursText';
 // sectionOrder) and this map only supplies display labels.
 const LABELS = {
   summary_of_progress: 'Summary of Progress',
-  rfis_and_submittals: "RFI's and Submittals",
+  rfis_and_submittals: 'RFIs and Submittals',
   cost_exposures: 'Cost Exposures',
   critical_milestones: 'Critical Milestones',
   // Real health (11/03/2026, phase 3) - all assembled from rows.
