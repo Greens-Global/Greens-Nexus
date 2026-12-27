@@ -332,6 +332,9 @@ def start_manual(requested_by: str) -> tuple[str | None, str]:
 
 # ── Pull ──────────────────────────────────────────────────────────────────────
 
+KEEP = object()        # a list Cubby left out of its answer: what is saved stays
+
+
 def _pull_all(facilities: list[dict], since: dict[str, date]) -> dict[str, dict]:
     """{facility_id: {"today", call name -> rows..., "payments", "payments_from"} | {"error": str}}.
     Every Cubby call for every facility, WORKERS at a time; a failing call
@@ -359,6 +362,10 @@ def _pull_all(facilities: list[dict], since: dict[str, date]) -> dict[str, dict]
         fid, name, path, where, key = job
         try:
             return job, cubby.rows_of(cubby._post(path, where), key, path), None
+        except cubby.NoList as e:
+            if name in cubby.MAY_BE_EMPTY:
+                return job, KEEP, f"{name}: {e.message}, so the last copy was kept"[:300]
+            return job, None, f"{name}: {e.message}"[:300]
         except cubby.CubbyError as e:
             return job, None, f"{name}: {e.message}"[:300]
         except Exception as e:  # noqa: BLE001 - one bad call fails its facility, not the run
@@ -367,7 +374,10 @@ def _pull_all(facilities: list[dict], since: dict[str, date]) -> dict[str, dict]
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         for (fid, name, *_), rows, err in pool.map(call, jobs):
             slot = out[fid]
-            if err:
+            if rows is KEEP:
+                slot.setdefault("kept", set()).add(name)
+                slot.setdefault("warnings", []).append(err)
+            elif err:
                 slot.setdefault("warnings" if name in OPTIONAL_CALLS else "errors", []).append(err)
             elif name == "payments":
                 slot["payments"] += rows or []
@@ -524,7 +534,11 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
     fid = fac["facilityId"]
     today: date = pulled["today"]
 
+    kept = pulled.get("kept") or set()
+    keeps = {m.CubbyLead: "leads", m.CubbyReceivable: "receivables", m.CubbyTask: "tasks"}
     for model in (m.CubbyUnit, m.CubbyRental, m.CubbyCustomer, m.CubbyLead, m.CubbyReceivable, m.CubbyTask):
+        if keeps.get(model) in kept:
+            continue
         db.query(model).filter(model.facility_id == fid).delete(synchronize_session=False)
 
     def insert(model, rows):
@@ -598,6 +612,10 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
     wanted = ({row["customer_id"] for row in units + leases + leads + recs if row["customer_id"]}
               | {str(p.get("customerId")) for p in pulled.get("payments", []) if p.get("customerId")}
               | {str(t["data"].get("customerId")) for t in tasks if t["data"].get("customerId")})
+    for model, name in keeps.items():            # the people on a kept list keep their names
+        if name in kept:
+            wanted |= {str(d["customerId"]) for (d,) in db.query(model.data).filter(model.facility_id == fid).all()
+                       if (d or {}).get("customerId")}
     custs, seen = [], set()
     for c in pulled.get("customers", []):
         cid = str(c.get("customerId") or "")
@@ -616,8 +634,9 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
         pays[pid] = {"id": f"{fid}:{pid}", "facility_id": fid, "payment_id": pid, "customer_id": p.get("customerId") or "",
                      "payment_date": payment_day(p), "status": p.get("status") or "",
                      "amount_cents": int(p.get("amount") or 0), "data": p}
-    db.query(m.CubbyPayment).filter(m.CubbyPayment.facility_id == fid,
-                                    m.CubbyPayment.payment_date >= since).delete(synchronize_session=False)
+    if "payments" not in kept:
+        db.query(m.CubbyPayment).filter(m.CubbyPayment.facility_id == fid,
+                                        m.CubbyPayment.payment_date >= since).delete(synchronize_session=False)
     ids = [r["id"] for r in pays.values()]
     for i in range(0, len(ids), 500):
         db.query(m.CubbyPayment).filter(m.CubbyPayment.id.in_(ids[i:i + 500])).delete(synchronize_session=False)
@@ -633,7 +652,8 @@ def _write_facility(db, org: str, fac: dict, pulled: dict, stamp: str) -> dict:
     row.enabled = True
     row.data = {k: fac.get(k) for k in _FACILITY_KEYS if k in fac}
     row.synced_at = stamp
-    row.payments_synced_through = today.isoformat()
+    if "payments" not in kept:
+        row.payments_synced_through = today.isoformat()
     counts = {"units": len(units), "rentals": len(leases), "leads": len(leads), "receivables": len(recs),
               "tasks": len(tasks), "customers": len(custs), "payments": len(pays)}
 

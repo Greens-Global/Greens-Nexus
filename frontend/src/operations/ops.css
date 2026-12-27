@@ -777,3 +777,7 @@ th.num .ops-hf-pop { left: auto; right: 0; }
 .ops-nowrap { white-space: nowrap; }
 .ops-first-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 4px 0 6px; }
 .ops-first-line .form-input { height: 34px; padding: 0 10px; }
+/* A batch of rent changes, in its sheet: the sheet scrolls, never the table in it. */
+.ops-batch .req-table-wrapper { max-height: none; overflow: visible; }
+.ops-root.ops-batch .req-table:not(.ob-keys):not(.pf-table) > thead > tr > th { position: static; background: none; }
+.ops-batch .req-table td:first-child, .ops-batch .req-table td:first-child button { text-align: left; }

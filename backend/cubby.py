@@ -59,6 +59,17 @@ class CubbyError(Exception):
         self.message = message
 
 
+class NoList(CubbyError):
+    """Cubby answered 200 without the list that was asked for."""
+
+
+# Lists a facility can really have none of (two of ours have had no open task).
+# Cubby may leave such a list out when it is empty, so an answer without one
+# never fails the facility - the last copy stays (cubby_sync). The rent roll,
+# the units, the leases and the customers are never empty.
+MAY_BE_EMPTY = ("receivables", "leads", "tasks", "payments")
+
+
 def _key() -> str:
     return os.environ.get("CUBBY_API_KEY", "").strip()
 
@@ -71,7 +82,7 @@ def rows_of(data: dict, key: str, path: str) -> list:
     """The rows of a Cubby answer. An answer WITHOUT the list is a broken one,
     never "none": read as empty it would wipe a facility (12/27/2026)."""
     if not isinstance(data, dict) or key not in data:
-        raise CubbyError(200, f"{path}: Cubby answered without {key}")
+        raise NoList(200, f"{path}: Cubby answered without {key}")
     rows = data[key]
     if rows is not None and not isinstance(rows, list):
         raise CubbyError(200, f"{path}: Cubby answered with something that is not a list of {key}")
@@ -152,7 +163,7 @@ def pull() -> dict:
             for name, call in _facility_calls(f, raws[i]["today"]).items()]
     with ThreadPoolExecutor(max_workers=10) as pool:
         for (i, name, call), data in zip(jobs, pool.map(lambda j: _post(j[2][0], j[2][1]), jobs)):
-            raws[i][name] = rows_of(data, call[2], call[0])
+            raws[i][name] = data.get(call[2]) or [] if name in MAY_BE_EMPTY else rows_of(data, call[2], call[0])
     return {"organization": (orgs[0].get("name") if orgs else ""), "facilities": facilities, "raw": raws}
 
 

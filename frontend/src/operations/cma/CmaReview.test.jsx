@@ -135,7 +135,7 @@ describe('Review & Push states', () => {
 
   it('Approve & Push asks with a hold, sends the rates on screen, and keeps one id for a second try', async () => {
     const ask = vi.spyOn(dialog, 'confirm').mockResolvedValueOnce(false).mockResolvedValue(true);
-    api.getOpsCmaReview.mockResolvedValue(view({ rates: [rate()], decided: [] }));
+    api.getOpsCmaReview.mockResolvedValue(view({ rates: [rate(), rate({ unitType: '5x5', inCubby: true })], decided: [] }));
     api.applyOpsCmaReview.mockRejectedValueOnce(new Error("Can't reach Nexus")).mockResolvedValue({ results: [], review: view({ decided: [] }) });
     render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);
     const go = await screen.findByRole('button', { name: /Approve & Push 1 Change/ });

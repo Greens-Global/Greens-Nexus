@@ -183,6 +183,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
     if (s.has(x.key)) s.delete(x.key); else s.add(x.key);
     setPicked(s);
   };
+  const pushable = chosen.filter((x) => !x.inCubby);       // a rate staff already typed in Cubby is only recorded
   const needsOwner = chosen.some((x) => x.needsOwner);
   // Pushing is a Manager and above by tier (Neil, 12/09/2026) - the server says so in mayPush.
   const pushReady = d.pushOn && d.pushReady && d.mayPush !== false;
@@ -191,9 +192,10 @@ export default function CmaReview({ facility, onSection, onChanged }) {
   const setView = (data) => { setState({ status: 'ready', data }); onChanged?.(); };
 
   const apply = async (mode) => {
-    const rates = chosen.filter((x) => x.type === 'rate');
+    const going = mode === 'push' ? pushable : chosen;
+    const rates = going.filter((x) => x.type === 'rate');
     if (mode === 'push') {
-      const n = chosen.length;
+      const n = going.length;
       const ok = await dialog.confirm(
         send === 'immediate' && rates.length
           ? `${rates.map((x) => `${x.unitType} to ${usd(x.newWeb)}`).join(', ')}. New renters see ${rates.length === 1 ? 'this rate' : 'these rates'} as soon as Cubby takes ${rates.length === 1 ? 'it' : 'them'}.`
@@ -206,7 +208,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
       approver_role: role, send, effective_date: effective, note, mode,
       rates: rates.map((x) => x.unitType),
       seen: Object.fromEntries(rates.map((x) => [x.unitType, { nowWeb: x.nowWeb, newWeb: x.newWeb, nowStandard: x.nowStandard, newStandard: x.newStandard }])),
-      promos: chosen.filter((x) => x.type === 'promo').map((x) => x.id),
+      promos: going.filter((x) => x.type === 'promo').map((x) => x.id),
     };
     const of = JSON.stringify(plan);
     if (attempt.current.of !== of) attempt.current = { of, id: requestId() };
@@ -344,7 +346,7 @@ export default function CmaReview({ facility, onSection, onChanged }) {
                           <td data-th="Change"><MoveWords now={x.nowStandard} next={x.newStandard} /><div className="cma-type-sub">Set (standard) rate</div></td>
                           <td className="num" data-th="Now in Cubby">{usd(x.nowStandard)}</td>
                           <td className="num" data-th="New"><strong>{usd(x.newStandard)}</strong></td>
-                          <td data-th="Why"><div className="cma-why">Keep the standard rate in step with the web rate</div></td>
+                          <td />
                           <td data-th="Effective" style={{ whiteSpace: 'nowrap' }}>{usDay(effective || x.effective)}</td>
                           <td data-th="Who It Affects">Walk-in quotes</td>
                         </tr>
@@ -394,8 +396,8 @@ export default function CmaReview({ facility, onSection, onChanged }) {
               <button type="button" className="secondary-btn cma-btn" onClick={reject} disabled={!chosen.length || !!busy || !d.roles.ops_manager}><X size={14} aria-hidden="true" /> Reject</button>
               <button type="button" className="secondary-btn cma-btn" onClick={() => setModal('preview')} disabled={!chosen.length}><Eye size={14} aria-hidden="true" /> Preview What Cubby Will Show</button>
               {pushReady ? (
-                <button type="button" className="primary-btn cma-btn" onClick={() => apply('push')} disabled={!chosen.length || !!busy || !d.roles[role]}>
-                  <Send size={14} aria-hidden="true" /> {busy === 'push' ? 'Pushing' : `Approve & Push ${chosen.length} ${chosen.length === 1 ? 'Change' : 'Changes'}`}
+                <button type="button" className="primary-btn cma-btn" onClick={() => apply('push')} disabled={!pushable.length || !!busy || !d.roles[role]}>
+                  <Send size={14} aria-hidden="true" /> {busy === 'push' ? 'Pushing' : `Approve & Push ${pushable.length} ${pushable.length === 1 ? 'Change' : 'Changes'}`}
                 </button>
               ) : null}
               <button type="button" className={pushReady ? 'secondary-btn cma-btn' : 'primary-btn cma-btn'} onClick={() => apply('entered')} disabled={!chosen.length || !!busy || !d.roles[role]}

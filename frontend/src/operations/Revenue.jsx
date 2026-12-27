@@ -33,7 +33,7 @@ import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { FS } from '../lib/typeScale';
 import ChangeState from './revenue/ChangeState';
-import { CHECKABLE, ENTERABLE, LEAVABLE, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
+import { CHECKABLE, ENTERABLE, LEAVABLE, OUT_OF_BATCH, PUSHABLE, batchSentence, stateOf, cancelBlocked, inGroups, lettersLeftOut, mayMarkNotSent, mayPushHere } from './revenue/cubbyPush';
 import OpsGrid from './OpsGrid';
 import TenantHistory from './TenantHistory';
 import { signOf, signedFixed } from '../lib/numberText';
@@ -308,7 +308,7 @@ function ApplyModal({ facilityId, data, strategies, selected, onClose, onSaved, 
         <button type="button" className="secondary-btn" onClick={() => run(false)} disabled={busy}>{busy && !result ? 'Working…' : 'Preview'}</button>
         <button type="button" className="primary-btn" onClick={() => run(true)} disabled={busy || !result || !result.totals.eligible}>Save as Draft</button>
       </>}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div className="ops-root" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {err && <ErrorBanner message={err} />}
         <div style={grid}>
           <Field label="Strategy">
@@ -547,7 +547,10 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
   const canPush = open && mayPushHere(b);
   const mayManage = b.mayPush !== false;   // Managers and above: Check Again, Leave Out and the import file
   const fileHere = mayManage && b.pushHere !== false;   // the server makes the import file on production only
-  const lettersOut = b.status === 'notified' || !!b.lettersPrintedAt;   // tenants may already hold a letter
+  // Who may already hold a letter: whoever was in a print, else - no print kept
+  // its list - everyone once letters are printed or the batch is Notified.
+  const prints = (b.audit || []).filter((a) => a.action === 'letters' && a.detail?.changeIds);
+  const hasLetter = (c) => (prints.length ? prints.some((a) => a.detail.changeIds.includes(c.id)) : b.status === 'notified' || !!b.lettersPrintedAt);
   const pushIds = (b.changes || []).filter((c) => PUSHABLE.includes(c.status) && c.leaseId);
   const noCancel = cancelBlocked(b);
   const leftOut = lettersLeftOut(b);
@@ -567,7 +570,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
         )}
         {b.status === 'notified' && <button type="button" className="primary-btn" disabled={!!busy || (b.done ?? b.inCubby) < b.count} onClick={() => status('applied')}>Mark Applied</button>}
       </>}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="ops-root ops-batch" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         {err && <ErrorBanner message={err} />}
         {leaveNote && <p role="status" data-testid="ecri-leave-note" style={{ margin: 0, fontSize: FS.body }}>{leaveNote}</p>}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
@@ -624,6 +627,9 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
             <p style={quiet}>In Cubby: Tenant rates &gt; Import, choose this file. Nexus marks each tenant Confirmed when Cubby shows the change.</p>
           </div>
         )}
+        {open && mayManage && (b.changes || []).some((c) => LEAVABLE.includes(c.status) && hasLetter(c)) && (
+          <p style={quiet}>Leaving out a tenant who was sent a letter? Tell them the increase is off.</p>
+        )}
         <div className="req-table-wrapper">
           <table className="req-table stack-table">
             <thead><tr>
@@ -640,7 +646,7 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                   <td data-th="Current Rate" className="num">{cash(c.rent)}</td>
                   <td data-th="New Rate" className="num">{cash(c.newRent)}</td>
                   <td data-th="Change" className="num">{signed(c.increase)}</td>
-                  <td data-th="Cubby"><ChangeState change={c} /></td>
+                  <td data-th="Cubby"><ChangeState change={c} />{hasLetter(c) && !OUT_OF_BATCH.includes(c.status) && <div style={{ fontSize: FS.label, color: 'var(--muted)' }}>Letter sent</div>}</td>
                   <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                     {b.status === 'draft' && c.status !== 'removed' && (
                       <button type="button" className="icon-btn" title="Remove from batch" aria-label={`Remove ${c.tenant}`} disabled={!!busy}
@@ -673,9 +679,6 @@ function BatchModal({ batchId, onClose, onChanged, onTenant }) {
                             : `Leave ${c.tenant} out of this batch? Their rent is not changed in Cubby.`} />
                         {c.status === 'in_file' && (
                           <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>Throw away the import file or delete this tenant&apos;s row from it - Nexus keeps watching this tenant for 60 days.</span>
-                        )}
-                        {lettersOut && (c.status === 'pending' || c.status === 'held') && (
-                          <span style={{ fontSize: FS.label, color: 'var(--muted)', maxWidth: 260, textAlign: 'right' }}>This tenant was sent a letter - tell them the increase is off.</span>
                         )}
                       </div>
                     )}

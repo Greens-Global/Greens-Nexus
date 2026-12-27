@@ -437,7 +437,7 @@ describe('ECRI push rules', () => {
     // Only the In Import File row carries the warning about the file already out.
     expect(within(dialog).getAllByText("Throw away the import file or delete this tenant's row from it - Nexus keeps watching this tenant for 60 days.")).toHaveLength(1);
     // An approved batch with no letters printed: nobody holds a letter yet.
-    expect(within(dialog).queryByText('This tenant was sent a letter - tell them the increase is off.')).toBeNull();
+    expect(within(dialog).queryByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeNull();
   });
 
   it('leaves a row out through the server and draws what it answered', async () => {
@@ -486,12 +486,20 @@ describe('ECRI push rules', () => {
   it('reminds that a tenant holding a letter must hear the increase is off', async () => {
     const rows = [change('p0', 'pending'), change('h1', 'held'), change('x1', 'failed'), change('f1', 'in_file')];
     const dialog = await openBatch(batch(rows, { status: 'notified' }));
-    expect(within(dialog).getAllByText('This tenant was sent a letter - tell them the increase is off.')).toHaveLength(2);
+    expect(within(dialog).getByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeTruthy();
+    expect(within(dialog).getAllByText('Letter sent')).toHaveLength(4);
+  });
+
+  it('says Letter Sent only for the tenants who were in a print', async () => {
+    const audit = [{ action: 'letters', actor: 'x', at: '2026-12-09T15:00:00Z', detail: { letters: 1, leftOut: 1, changeIds: ['p0'] } }];
+    const dialog = await openBatch(batch([change('p0', 'pending'), change('h1', 'held')], { lettersPrintedAt: '2026-12-09T15:00:00', audit }));
+    expect(within(dialog).getAllByText('Letter sent')).toHaveLength(1);
+    expect(within(dialog).getByText(/^1 tenant left out of the letters/)).toBeTruthy();
   });
 
   it('reminds about the letter once letters are printed, before Notified', async () => {
     const dialog = await openBatch(batch([change('p0', 'pending')], { lettersPrintedAt: '2026-12-09T15:00:00' }));
-    expect(within(dialog).getByText('This tenant was sent a letter - tell them the increase is off.')).toBeTruthy();
+    expect(within(dialog).getByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeTruthy();
   });
 
   it.each([

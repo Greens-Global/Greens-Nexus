@@ -131,7 +131,10 @@
 /* B18: the CMA Overview's table is compact too - one line per row, the
    explanations in the tooltips and the side panel. */
 .ops-root .cma-table th, .ops-root .cma-table td { padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
-.cma-table .cma-why { display: none; }
+.cma-table[data-testid="rate-table"] .cma-why { display: none; }   /* the overview only: Review & Push must say why (12/27/2026) */
 .cma-table[data-testid="rate-table"] .cma-type-sub { display: none; }
 .cma-table th { text-transform: none; letter-spacing: 0; }
 .cma-cards { display: flex; flex-direction: column; gap: 4px; }
+/* Review & Push: room for the reason, and the standard rate's line under the web rate's. */
+.cma-table[data-testid="review-table"] .cma-why { min-width: 130px; }
+.ops-root .cma-table[data-testid="review-table"] td[data-th]:first-child { padding-left: 10px; }

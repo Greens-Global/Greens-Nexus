@@ -479,8 +479,6 @@ def test_every_lease_keeps_its_own_receivable(fake, monkeypatch):
     ("units/search", {"units": []}, "empty unit list"),
     ("customers/search", {"customers": []}, "empty customers"),
     ("leases/search", {"leases": []}, "empty leases"),
-    ("payments/search", {}, "without payments"),
-    ("tasks/search", {}, "without tasks"),
 ])
 def test_an_empty_answer_never_wipes_a_facility(fake, monkeypatch, path, answer, words):
     cubby_sync.sync_all("schedule")
@@ -496,6 +494,27 @@ def test_an_empty_answer_never_wipes_a_facility(fake, monkeypatch, path, answer,
     assert _snap("fac_a") == before and before[0][1] == 2          # the day's history is the last good copy
     run = sorted(_q(models.CubbySyncRun), key=lambda r: r.started_at)[-1]
     assert run.status == "partial" and "Temecula" in run.error and words in run.error
+
+
+@pytest.mark.parametrize("path,key,model", [
+    ("reports/aged-receivables", "entries", models.CubbyReceivable), ("leads/search", "leads", models.CubbyLead),
+    ("tasks/search", "tasks", models.CubbyTask), ("payments/search", "payments", models.CubbyPayment)])
+def test_a_list_that_can_be_empty_never_stops_its_facility(fake, monkeypatch, path, key, model):
+    """Two of our facilities have had no open task: should Cubby leave an empty
+    list out of its answer, the facility still syncs and that list is kept."""
+    cubby_sync.sync_all("schedule")
+    if model is models.CubbyPayment:                       # one inside the window that is read again
+        db = SessionLocal()
+        db.add(models.CubbyPayment(id="fac_a:kept", facility_id="fac_a", payment_id="kept", payment_date=date.today().isoformat(), data={}))
+        db.commit()
+        db.close()
+    before = sorted(r.id for r in _q(model, facility_id="fac_a"))
+    names = sorted(c.customer_id for c in _q(models.CubbyCustomer, facility_id="fac_a"))
+    _patch(fake, monkeypatch, lambda p, where, out: {} if p == path else out)
+    out = cubby_sync.sync_all("schedule")
+    assert out["status"] == "ok" and any(f"without {key}" in w for w in out["facilities"]["fac_a"]["warnings"])
+    assert before and sorted(r.id for r in _q(model, facility_id="fac_a")) == before
+    assert sorted(c.customer_id for c in _q(models.CubbyCustomer, facility_id="fac_a")) == names
 
 
 def test_money_owed_and_tasks_may_really_reach_zero(fake, monkeypatch):
