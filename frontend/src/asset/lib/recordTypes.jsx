@@ -1,5 +1,5 @@
 // Registry of every "collection" record type in the app (maintenance logs, service records,
-// warranties, inspections, documents, AHJ contacts, utilities, vendors, etc). Each entry drives:
+// warranties, inspections, documents, agency contacts, utilities, vendors, etc). Each entry drives:
 //   - the Add/Edit modal's form fields
 //   - the list-view table's columns
 //   - default sort order
@@ -234,7 +234,7 @@ export const RECORD_TYPES = {
     fields: [
       { k: 'type', label: 'Inspection Type', req: true, full: true },
       { k: 'frequency', label: 'Frequency', type: 'select', options: ['Monthly', 'Quarterly', 'Semi-annual', 'Annual', 'Every 3 years', 'Every 5 years', 'One-time'] },
-      { k: 'ahjRequired', label: 'AHJ Required', type: 'select', options: ['Yes', 'No'] },
+      { k: 'ahjRequired', label: 'Agency Required', type: 'select', options: ['Yes', 'No'] },
       { k: 'vendor', label: 'Vendor' },
       { k: 'vendorPhone', label: 'Vendor Phone' },
       { k: 'lastCompleted', label: 'Last Completed', type: 'date' },
@@ -243,7 +243,7 @@ export const RECORD_TYPES = {
       { k: 'notes', label: 'Notes', type: 'textarea', full: true },
     ],
     cols: [
-      { label: 'Inspection', main: (r) => r.type, sub: (r) => [r.frequency, r.ahjRequired === 'Yes' && 'AHJ required'].filter(Boolean).join(' · ') },
+      { label: 'Inspection', main: (r) => r.type, sub: (r) => [r.frequency, r.ahjRequired === 'Yes' && 'Agency required'].filter(Boolean).join(' · ') },
       { label: 'Vendor', main: (r) => r.vendor || '-', sub: (r) => r.vendorPhone || '' },
       { label: 'Last Done', mono: (r) => formatDate(r.lastCompleted) },
       { label: 'Next Due', mono: (r) => formatDate(r.nextDue) },

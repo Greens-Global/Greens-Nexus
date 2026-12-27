@@ -27,7 +27,7 @@ import { nextService } from './nextService.js';
  *   parcels   - same as assets today (kept distinct in case parcel grouping diverges later)
  *   warr      - warranties still active (expiration is today or in the future; expired excluded)
  *   insp      - inspections due within 60 days (includes overdue, since there's no lower bound)
- *   exp       - items expiring soon across warranties/vendors/AHJ (0–90 days out, inclusive)
+ *   exp       - items expiring soon across warranties/vendors/agencies (0–90 days out, inclusive)
  *   nrsf      - portfolio total building SF (sum of properties[].nrsf)
  *   units     - portfolio total unit count (sum of properties[].unitsTotal)
  *   acreage   - portfolio total acreage (sum of properties[].acreage)

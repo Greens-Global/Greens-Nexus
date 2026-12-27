@@ -3,7 +3,7 @@
 //   * the closeout checklist - the "Closeout" section of the job's task
 //     project (the job type's template puts it there);
 //   * what is handed over - warranties (item or equipment, vendor, start,
-//     end, document), permits and inspections (AHJ, number, result, date),
+//     end, document), permits and inspections (agency, number, result, date),
 //     as-built and O&M documents (HandoverRecords.jsx - the permits and
 //     inspections also show live on their own tab, Round Two);
 //   * Close Out (held - it hands the records over and marks the job

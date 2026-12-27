@@ -444,6 +444,44 @@ class Permits(Base):
         self.assertNotIn("id", back)
         self.assertEqual(back["Agency Contact"], "TLMA- (951) 955-3200")
 
+    def test_a_permit_already_there_says_so_instead_of_going_on_twice(self):
+        """Neil, 12/27/2026: "if it's the same it should say this already exists"."""
+        self.as_(MGR_A)
+        add = lambda **kw: self.client.post("/construction/projects/pa/closeout/records", json={"kind": "permit", **kw})   # noqa: E731
+        first = add(number="B-77 01", title="South Patio", end_on="2027-02-02")
+        self.assertEqual(first.status_code, 201, first.text)
+        again = add(number="b7701", title="Patio")
+        self.assertEqual(again.status_code, 409)
+        self.assertIn("already on this job: South Patio", again.json()["detail"])
+        self.assertIn("02/02/2027", again.json()["detail"])
+        # The property's own permit is used, never doubled; words are not a number.
+        self.assertEqual(add(number="Z-1", title="Rezoning").status_code, 201)
+        self.assertEqual([add(number="N/A", title=t).status_code for t in ("One", "Two")], [201, 201])
+        rows = self.fresh(models.PropertyAsset, "austin").payload["permits"]
+        self.assertEqual(sum(1 for r in rows if "Z-1" in r.values()), 1)
+        # Renumbered onto one that exists: refused; its own number again: fine.
+        third = add(number="C-3", title="Fence").json()["id"]
+        patch = lambda n: self.client.patch(f"/construction/closeout/records/{third}", json={"number": n}).status_code   # noqa: E731
+        self.assertEqual((patch("B7701"), patch("c3"), patch("C-4")), (409, 200, 200))
+
+    def test_asset_management_refuses_a_second_row_for_one_permit(self):
+        from routers import property_assets as pa
+        prop = self.db.get(models.PropertyAsset, "austin")
+        user = {"email": MGR_A, "role": "owner", "level": 5}
+
+        def save(permits):
+            p = self.fresh(models.PropertyAsset, "austin")
+            return pa._apply_changes(pa.Changes(properties=pa.RowOps(
+                upsert=[{**p.payload, "id": "austin", "permits": permits, "_rev": p.updated_at or None}])), self.db, user)
+        own = list(prop.payload["permits"])
+        out = save([*own, {"Permit #": "z 1", "Permit / Approval": "Again"}])
+        self.assertEqual([(r["id"], r["status"]) for r in out["refused"]], [("austin", 422)])
+        self.assertIn("already on this property", out["refused"][0]["message"])
+        self.assertEqual(len(self.fresh(models.PropertyAsset, "austin").payload["permits"]), len(own))
+        self.assertFalse(save([*own, {"Permit #": "Z-2"}])["refused"])
+        # A list that already holds a double can still be saved and mended.
+        self.assertEqual(__import__("construction_permits").newly_doubled([{"Permit No": "A1"}] * 2, [{"Permit No": "A1", "Notes": "x"}] * 2), "")
+
     def test_adding_a_permit_the_property_already_lists_never_makes_a_second_row(self):
         self.as_(CREW)
         got = self.client.get("/construction/projects/pa/closeout").json()["propertyPermits"]

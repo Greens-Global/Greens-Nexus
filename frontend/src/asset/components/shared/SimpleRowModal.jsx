@@ -25,11 +25,13 @@ function isLongTextField(key) {
  * @param title     e.g. "Permit row" or "Timeline row" - used for the "Add "/"Edit " modal heading
  * @param fields    [key, label, options?][] - the row's editable columns
  * @param row       existing row object when editing, null/undefined when adding
+ * @param check     optional (values) => null | { field, text, action, onAction }: why this row may not
+ *                  be saved as typed - said under `field` as it is typed, and Save waits for it
  * @param onSave    (values) => void
  * @param onDelete  () => void, or falsy/omitted to hide the Delete action (e.g. when adding)
  * @param onClose   () => void
  */
-export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }) {
+export function SimpleRowModal({ title, fields, row, check, onSave, onDelete, onClose }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const cols = fields || [];
   const [values, setValues] = useState(() => {
@@ -40,15 +42,18 @@ export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }
   const [initialValues] = useState(values);
   const dirty = JSON.stringify(values) !== JSON.stringify(initialValues);
 
+  const stop = check ? check(values) : null;
+  const save = () => { if (!stop) onSave(values); };
+
   const setField = (key, val) => setValues((prev) => ({ ...prev, [key]: val }));
 
   return (
     <Modal
-      title={(row ? 'Edit ' : 'Add ') + title}
+      title={(row ? 'Edit ' : 'New ') + title}
       wide
       onClose={onClose}
       isDirty={dirty}
-      onSave={() => onSave(values)}
+      onSave={stop ? undefined : save}
       footer={
         <>
           {row && onDelete && confirmDelete && (
@@ -68,7 +73,7 @@ export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }
             </button>
           )}
           <button className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button className="primary-btn" onClick={() => onSave(values)}>Save</button>
+          <button className="primary-btn" onClick={save} disabled={!!stop}>Save</button>
         </>
       }
     >
@@ -92,6 +97,12 @@ export function SimpleRowModal({ title, fields, row, onSave, onDelete, onClose }
               <textarea className="form-input" rows={3} value={values[key]} onChange={(e) => setField(key, e.target.value)} />
             ) : (
               <input type="text" className="form-input" value={values[key]} onChange={(e) => setField(key, e.target.value)} />
+            )}
+            {stop?.field === key && (
+              <div role="alert" className="am-field-stop">
+                {stop.text}{' '}
+                {stop.onAction && <button type="button" className="pt-link" onClick={stop.onAction}>{stop.action}</button>}
+              </div>
             )}
           </div>
         ))}

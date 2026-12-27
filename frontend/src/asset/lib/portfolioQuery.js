@@ -751,7 +751,7 @@ export function searchSuggestions(text, ctx, options, store = {}, filters = EMPT
   return out;
 }
 
-// Inside Records: utilities, AHJ, permits, vendors, a vehicle's VIN or plate.
+// Inside Records: utilities, agencies, permits, vendors, a vehicle's VIN or plate.
 const RECORD_SEARCH = [
   ['utilities', 'Utilities', (r) => [r.provider, r.accountNumber, r.service], (r) => r.provider || r.accountNumber, (r) => `${r.service || 'Utility'}`],
   ['ahj', 'Agency', (r) => [r.jurisdiction, r.authority, r.accountOrPermit], (r) => r.jurisdiction || r.authority, (r) => r.authority || 'Authority'],

@@ -23,7 +23,7 @@ export const DATE_KINDS = {
   inspection: { label: 'Inspection due' },
   contract: { label: 'Contract end' },
   coi: { label: 'Vendor insurance certificate' },
-  ahj: { label: 'Permit renewal' },
+  ahj: { label: 'Agency renewal' },
   permit: { label: 'Permit expiration' },
   maintenance: { label: 'Maintenance follow-up' },
 };

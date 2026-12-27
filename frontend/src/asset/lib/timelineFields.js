@@ -38,9 +38,12 @@ export function permitColumns(permits) {
   });
   if (keys.length) return inPermitOrder(keys).map((k) => [k, k]);
   return [
-    ['Permit / Approval', 'Permit / Approval'],
+    ['Permit / Approval Type', 'Permit / Approval Type'],
+    ['Permit No', 'Permit No'],
+    ['Permit Status', 'Permit Status'],
     ['Jurisdiction / Agency', 'Jurisdiction / Agency'],
-    ['Status', 'Status'],
+    ['Permit Issuance Date', 'Permit Issuance Date'],
+    ['Permit Expiration Date', 'Permit Expiration Date'],
     ['Notes', 'Notes'],
   ];
 }

@@ -8,6 +8,7 @@
 // leaves blank comes from the other. Reading only - both rows stay on file, and `index` /
 // `entries` say which ones they are.
 import { permitValue, PERMIT_KEYS } from './permitKeys.js';
+import { formatDate } from './format.js';
 
 const text = (v) => String(v ?? '').trim();
 const blank = (v) => !text(v) || /^n\/?a$/i.test(text(v));
@@ -15,8 +16,27 @@ const fromJob = (row) => /^cx-/.test(text(row?.id));
 
 /** "bpt 1900678" and "BPT1900678" are one permit; no number = never matched. */
 export function permitNumberKey(row) {
-  const k = permitValue(row, PERMIT_KEYS.number).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  return k.length >= 4 && /\d/.test(k) ? k : '';
+  return numberKey(permitValue(row, PERMIT_KEYS.number));
+}
+/** The number itself as it is compared - the server's rule too (construction_permits.number_key). */
+export function numberKey(v) {
+  const k = String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return /\d/.test(k) ? k : '';
+}
+
+/** One permit in words: "South Patio, Issued, expires 02/02/2027". */
+export function permitWords(row) {
+  const end = permitDay(permitValue(row, PERMIT_KEYS.expiration));
+  return [permitValue(row, PERMIT_KEYS.type) || 'Permit', permitValue(row, PERMIT_KEYS.status), end && `expires ${formatDate(end)}`].filter(Boolean).join(', ');
+}
+
+/** The permit already on file under `number`, or null: { row, index }. `editing` is the row being
+ *  changed - it, and any second entry of the same permit, is not "another" one. */
+export function permitOnFile(permits, number, editing = null) {
+  const key = numberKey(number);
+  if (!key) return null;
+  if (editing != null && permitNumberKey((permits || [])[editing]) === key) return null;
+  return mergedPermits(permits).find(({ row }) => permitNumberKey(row) === key) || null;
 }
 
 /** [{ row, index, entries: [index], fromJob }] in the order the permits first appear. */

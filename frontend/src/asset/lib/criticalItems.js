@@ -1,5 +1,5 @@
 // Critical-dates scanner: walks every asset (property/vehicle/equipment) and every related
-// collection record (warranties, inspections, vendors, AHJ/permits, maintenance, service) and
+// collection record (warranties, inspections, vendors, agencies/permits, maintenance, service) and
 // flattens every date-bearing field found into one list, each entry annotated with `days` - the
 // signed day-count from today (negative = overdue, 0 = due today, positive = due in N days). This
 // powers the "Critical Items" alert widget (Tier-3 critical-date alert engine) and the
@@ -24,7 +24,7 @@ import { mergedPermits } from './permits.js';
  *     id    - the owning asset's id (property/vehicle/equipment)
  *     name  - the owning asset's display name (siteName, falling back to name)
  *     cat   - category, e.g. "Insurance" | "Property Tax" | "Loan" | "Registration" | "Service" |
- *             "Warranty" | "Inspection" | "Contract" | "COI" | "Permit / AHJ" | "Maintenance"
+ *             "Warranty" | "Inspection" | "Contract" | "COI" | "Agency" | "Maintenance"
  *     label - human label for the specific date, e.g. "Policy Expiration" (Title Case: it is a status word)
  *     detail- extra context (vendor/company/scope/type name), may be ''
  *     date  - the raw date value this entry was computed from
@@ -53,7 +53,7 @@ export const CRITICAL_ITEM_TAB = {
   Inspection: 'inspections',
   Contract: 'vendors',
   COI: 'vendors',
-  'Permit / AHJ': 'ahj',
+  'Agency': 'ahj',
   Permit: 'permit',
   Maintenance: 'maintenance',
 };
@@ -194,7 +194,7 @@ export function collectCriticalDates(store) {
     push(x.propertyId, 'COI', 'Insurance Cert Expiration', x.coiExpiration, x.company || x.category, rec('coi', x));
   });
   (store.ahj || []).forEach((x) =>
-    push(x.propertyId, 'Permit / AHJ', 'Renewal Due', x.renewalDate, x.authority || x.jurisdiction, rec('ahj', x))
+    push(x.propertyId, 'Agency', 'Agency Renewal Due', x.renewalDate, x.authority || x.jurisdiction, rec('ahj', x))
   );
   (store.maintenance || []).forEach((x) =>
     push(x.propertyId, 'Maintenance', 'Follow-up Due', x.nextDue, x.system || x.description, rec('maintenance', x))

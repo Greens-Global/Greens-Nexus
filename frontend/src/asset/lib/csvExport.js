@@ -2,7 +2,7 @@
 // the type scale (lib/typeScale.js) is for screens.
 // Asset export - CSV (flat "Section / Group / Field / Value" dump of everything related to an
 // asset) and a print-ready PDF/HTML report (property-oriented one-pager: status & alerts, key
-// spec sheets, and tables for warranties/inspections/documents/AHJ/utilities/vendors).
+// spec sheets, and tables for warranties/inspections/documents/agencies/utilities/vendors).
 //
 // Also home to the general-purpose CSV escape/parse helpers used by both export and CSV bulk
 // import (see AddAssetModal.jsx's "Import CSV" step).
@@ -61,7 +61,7 @@ const EXPORT_COLLECTIONS = [
 
 /**
  * Build and download a flat CSV of everything tied to an asset: its Overview snapshot fields,
- * every related collection record (maintenance, warranties, inspections, documents, AHJ,
+ * every related collection record (maintenance, warranties, inspections, documents, agencies,
  * utilities, vendors, service, odometer, docs), plus permits and timeline. Every row carries a
  * Section column so the whole asset can be reconstructed/audited from one file.
  */
@@ -234,7 +234,7 @@ function devStageClass(devStage) {
 /**
  * Open a new tab with a print-ready one-page HTML report for a property asset (status/alerts,
  * key spec sheets, related-property rollup for assemblages, and tables for warranties,
- * inspections, documents, AHJ, utilities, vendors) and trigger the browser print dialog.
+ * inspections, documents, agencies, utilities, vendors) and trigger the browser print dialog.
  *
  * Note: this report is real-estate-oriented (NRSF, unit mix, zoning, CO, property tax) - it does
  * not currently branch for vehicle/equipment assets. The CSV export (exportAssetCsv) is the
@@ -364,7 +364,7 @@ ${groupMembers.map((p) => `<tr><td>${escHtml(p.name)}${p.id === asset.id ? ' (th
 ${(() => { const t = dataTable('warranties', [['scope', 'Scope'], ['party', 'Party / contractor'], ['kind', 'Type'], ['expiration', 'Expires', 'date']], 'expiration', 'w'); return t ? `<h2>Warranties</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('inspections', [['type', 'Inspection'], ['frequency', 'Frequency'], ['vendor', 'Vendor'], ['nextDue', 'Next due', 'date']], 'nextDue', 'i'); return t ? `<h2>Inspections</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('documents', [['title', 'Document'], ['category', 'Category'], ['version', 'Version'], ['location', 'Egnyte location']]); return t ? `<h2>Plans &amp; Documents</h2>${t}` : ''; })()}
-${(() => { const t = dataTable('ahj', [['authority', 'Authority'], ['jurisdiction', 'Jurisdiction'], ['accountOrPermit', 'Account / permit'], ['renewalDate', 'Renewal', 'date']], 'renewalDate', 'r'); return t ? `<h2>Authorities Having Jurisdiction</h2>${t}` : ''; })()}
+${(() => { const t = dataTable('ahj', [['authority', 'Agency'], ['jurisdiction', 'Jurisdiction'], ['accountOrPermit', 'Account / permit'], ['renewalDate', 'Renewal', 'date']], 'renewalDate', 'r'); return t ? `<h2>Agencies</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('utilities', [['service', 'Service'], ['provider', 'Provider'], ['accountNumber', 'Account #'], ['meterNumber', 'Meter'], ['avgMonthly', 'Avg / mo']]); return t ? `<h2>Utilities</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('vendors', [['company', 'Vendor'], ['category', 'Category'], ['contractEnd', 'Contract end', 'date'], ['coiExpiration', 'COI', 'date']], 'coiExpiration', 'r'); return t ? `<h2>Vendors</h2>${t}` : ''; })()}
 

@@ -3702,6 +3702,30 @@ utilities, AHJ, vendors, maintenance, permits, timeline) and an activity log.
   by the needs line under the summary, bulk Set Company and the Company
   filter's No Company. Data Gaps opens from the Missing Key Details view,
   Flagged from "Review N flagged fields"; never bring the band back.
+- **One permit, one row (Neil, 12/27/2026: "if it's the same it should say
+  this already exists").** A permit is its NUMBER on a property (letters and
+  digits only; "N/A" is not a number): `construction_permits.number_key` on
+  the server, `asset/lib/permits.js numberKey` in the browser - change both.
+  Asset Management's New Permit says "This permit already exists" with Open
+  It and will not save; a job's form says the same for one on the job, and
+  for one on the property's own list says adding it USES that row
+  (`own_twin`), never a second. The server refuses a new double by any path
+  (`already`, `newly_doubled`); a list that already holds one still saves.
+  Every screen, date and count reads `mergedPermits` - never `asset.permits`.
+  The property's authorities are "Agencies" everywhere people read, never
+  "AHJ" (Neil, the same day); the stored key stays `ahj`.
+- **The 12/27/2026 pass (Neil: "a full ui and UX pass").** A size is read
+  from the words on file by its FIRST number (`format.toNumber`), one that
+  cannot be right is left out of totals and named to fix (`lib/sizes.js`), and
+  the edit form shows the words, never the number kept beside them. A
+  property and its parcels sharing a date count once (`criticalItems.dateOnceKey`,
+  `datesModel.countOnce`). A blank timeline phase is the phase above it
+  (`timelineFields.phasedRows`). Nothing on file is one faint dash
+  (`tabParts.Faint`), a missing photo the asset's icon (`shared/AssetPhoto.jsx`).
+  Every tab of an open asset but Overview has the one-line title band
+  (`AssetTitleBand compact`). Maintenance lists the tickets themselves, Fleet
+  keeps vehicles and equipment apart, Activity is one line a change, Mark All
+  asks first, and a table on a phone reads as rows (`.am-table`).
 - **Preventive maintenance (Neil, 11/03/2026, Construction plan phase 5).**
   Tickets ARE the work orders - no second queue. A preventive schedule is a
   `property_maintenance_services` row with `kind` calendar / floating /

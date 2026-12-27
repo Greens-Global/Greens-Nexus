@@ -4,8 +4,9 @@
 // person asks about it - what it is, where it stands, who has it, when it runs out - and the
 // rest of the row (contact, owner, submittals) is one click away on its form.
 //
-// A permit entered twice (the old list and a Construction job) is one row, the job's entry
-// leading (lib/permits.js); the sentence says how many and shows both on request.
+// A permit already on file cannot be entered again (the form says so, and the server refuses it).
+// One still on the list twice from before is one row (lib/permits.js); the line says how many and
+// shows both on request, so the extra one can be opened and deleted.
 import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { EmptyState } from '../shared/EmptyState.jsx';
@@ -73,7 +74,7 @@ export function PermitsTable({ rows, query = '', onQueryChange, highlightItem = 
       </div>
       {twice > 0 && (
         <p className="am-note">
-          {twice === 1 ? 'One permit is' : `${twice} permits are`} entered twice, here and on a construction job. {both ? 'Both entries are shown.' : 'Each is one row, with the job\'s dates.'}{' '}
+          {twice === 1 ? 'One permit is' : `${twice} permits are`} on the list twice from before. {both ? 'Both entries are shown - open the extra one to delete it.' : 'Each shows as one row.'}{' '}
           <button type="button" className="pt-link" onClick={() => setBoth((v) => !v)}>{both ? 'Show One Row Each' : 'Show Both Entries'}</button>
         </p>
       )}

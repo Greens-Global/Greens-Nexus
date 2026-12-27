@@ -45,7 +45,8 @@ import { AddAssetModal } from './components/asset/AddAssetModal.jsx';
 import { TimelineTracker } from './components/asset/TimelineTracker.jsx';
 import { PermitsTable } from './components/asset/PermitsTable.jsx';
 import { TimelineTable } from './components/asset/TimelineTable.jsx';
-import { mergedPermits } from './lib/permits.js';
+import { mergedPermits, permitOnFile, permitWords } from './lib/permits.js';
+import { PERMIT_KEYS } from './lib/permitKeys.js';
 import { AssetEgnyteDocs, ConnectEgnyteEmpty } from './components/asset/AssetEgnyteDocs.jsx';
 import { SimpleRowModal } from './components/shared/SimpleRowModal.jsx';
 import { TimelineStatusModal } from './components/asset/TimelineStatusModal.jsx';
@@ -1342,6 +1343,14 @@ export default function App({ activeSub = null, onSubChange = null } = {}) {
       )}
       {modal?.type === 'plist' && (
         <SimpleRowModal
+          key={`${modal.field}~${modal.index ?? 'new'}`}
+          check={modal.field !== 'permits' ? undefined : (values) => {
+            // One permit, one row (Neil, 12/27/2026: "it should say this already exists").
+            const field = (modal.fields.find(([k]) => PERMIT_KEYS.number.test(k)) || [])[0];
+            const had = field ? permitOnFile(active?.permits, values[field], modal.index) : null;
+            return had ? { field, text: `This permit already exists: ${permitWords(had.row)}.`, action: 'Open It',
+              onAction: () => setModal({ type: 'plist', field: 'permits', index: had.index, fields: permitColumns(active.permits) }) } : null;
+          }}
           title={modal.field === 'timeline' ? 'Approval' : 'Permit'}
           fields={modal.fields}
           row={modal.index != null && active ? active[modal.field][modal.index] : null}

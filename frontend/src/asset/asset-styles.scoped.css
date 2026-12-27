@@ -462,6 +462,7 @@
 .nexus-asset-root .am-ticket-due{text-align:right;font-variant-numeric:tabular-nums}
 
 /* A form's labels are words, not capitals (its dialogs are drawn outside .nexus-asset-root). */
+.am-field-stop{margin-top:6px;font-size:13px;line-height:1.45;color:hsl(var(--color-red))}
 .am-form .form-group label{text-transform:none;letter-spacing:0;color:var(--text-secondary)}
 
 /* Activity: one line an entry. */
