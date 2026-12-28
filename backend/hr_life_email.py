@@ -541,8 +541,9 @@ def _hours(d: dict) -> str:
 def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, location: str, inputs: dict,
             pay: dict, manager: str, note: str, docs: list, link: str, sender: dict, party, req,
             subject_name: str = "", signed_by: Optional[list] = None, after_me: Optional[list] = None,
-            contacts: Optional[list] = None) -> tuple:
+            contacts: Optional[list] = None, pay_words: str = "") -> tuple:
     """(subject, html). stage: 'invite' (sign now) or 'completed' (all signed).
+    pay_words: the pay as the letter words it, when it does ("Pay As Written").
     signed_by: [(name, signed_at)] who signed before this person; after_me:
     names still to sign after them."""
     import email_theme
@@ -568,7 +569,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
             ("Reports to", escape(manager)),
             (("Engagement", "Independent Contractor") if contractor else
              ("Employment", escape(EMPLOYMENT.get(d.get("employment_type") or "", "")))),
-            ("Fee" if contractor else "Base pay", escape(_pay_line(pay) or d.get("salary_text") or "")),
+            ("Fee" if contractor else "Base pay", escape(pay_words or _pay_line(pay) or d.get("salary_text") or "")),
             ("Location", escape(d.get("work_location") or location)),
             ("Working hours", escape(_hours(d))),
         ], green)
@@ -921,6 +922,7 @@ def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str
                 after_me.append(p.name)
     return compose(ev.kind, stage=stage, role=role, first_name=(getattr(party, "name", "") or "").split(" ")[0],
                    company=company, location=location, inputs=ev.inputs or {}, pay=ev.pay or {}, manager=manager,
+                   pay_words=str((ev.pay_values or {}).get("salary") or "").strip(),
                    note=(req.message or "") if is_subject else "", docs=_docs_of(req), link=link, sender=sender,
                    party=party, req=req, subject_name=ev.subject_name, signed_by=signed_by, after_me=after_me,
                    contacts=welcome_contacts(db, ev) if (ev.kind == "hire" and stage == "completed") else None)

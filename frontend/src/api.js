@@ -1546,6 +1546,8 @@ export const api = {
   addCandidateNote:    (id, note) => req(`/hr/candidates/${id}/notes`, { method: 'POST', body: JSON.stringify({ note }) }),
   createCandidate:     (data)     => req('/hr/candidates', { method: 'POST', body: JSON.stringify(data) }),
   updateCandidate:     (id, data) => req(`/hr/candidates/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // The candidate is already in People: close their card as Hired onto that record.
+  candidateHiredAs:    (id, employeeId) => req(`/hr/candidates/${id}/hired-as`, { method: 'POST', body: JSON.stringify({ employee_id: employeeId }) }),
   candidateResumeUpload: (id, form) => req(`/hr/candidates/${id}/resume`, { method: 'POST', body: form }),
   candidateResumeUrl:  (id)       => req(`/hr/candidates/${id}/resume-url`),
   candidateDecision:   (id)       => req(`/hr/candidates/${id}/decision`),   // Decision step votes (Oct 19)
@@ -2812,7 +2814,7 @@ export const api = {
   // A hiring packet filled in and signed on paper before it was sent - the scan completes it (11/05/2026).
   uploadSignedOnPaper:  (eid, file) => { const fd = new FormData(); fd.append('file', file); return req(`/hr/life-events/${eid}/signed-on-paper`, { method: 'POST', body: fd, timeoutMs: 120_000 }); },
   offerJdFilePdf:      (eid)      => reqBlob(`/hr/life-events/${eid}/jd-file`),
-  verifyAndSendPacket: (eid, data) => req(`/hr/life-events/${eid}/verify-and-send`, { method: 'POST', body: JSON.stringify(data) }),
+  verifyAndSendPacket: (eid, data) => req(`/hr/life-events/${eid}/verify-and-send`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 120_000 }),   // builds, stores and emails every document
   // Ask the candidate for their details again - a fresh link, the old one dead.
   reopenPacketIntake:  (eid) => req(`/hr/life-events/${eid}/reopen-intake`, { method: 'POST' }),
   // A promotion letter built from Documents: generated, then verified and sent.
