@@ -3462,9 +3462,8 @@ def pull_entra_photo(emp, token: str) -> str:
     """Copy one linked person's Entra photo into the avatars bucket and point
     their record at it. Returns "updated" | "no_photo" | "failed"; the caller
     commits. Shared by the HR Sync Photos button above and the 15-minute M365
-    contact sync (m365_profile_sync.py), which fills in anyone still without a
-    picture so the Contact Directory shows faces without an admin pressing
-    anything (Oct 2026)."""
+    contact sync (m365_profile_sync.sync_photos), which brings in new and
+    changed pictures without an admin pressing anything."""
     headers = {"Authorization": f"Bearer {token}"}
     try:
         r = httpx.get(f"{_GRAPH}/users/{emp.m365_id}/photo/$value", headers=headers, timeout=30)

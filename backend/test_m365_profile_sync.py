@@ -93,6 +93,108 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(e.m365_sync["base"]["country"], "IN")
 
 
+class _Db:
+    """The few session calls the photo and link passes make."""
+    def __init__(self, removed=()):
+        self.removed, self.added = list(removed), []
+
+    def query(self, model):
+        rows = self.removed if model.__name__ == "HrRemovedIdentity" else []
+        return SimpleNamespace(all=lambda: rows)
+
+    def add(self, row):
+        self.added.append(row)
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+
+class PhotoTests(unittest.TestCase):
+    """A changed Microsoft photo replaces the Nexus one (12/28/2026)."""
+
+    def _run(self, emp, tag, result="updated"):
+        def pull(e, _token):
+            if result == "updated":
+                e.photo_url = "new"
+            return result
+        with mock.patch.object(sync, "_photo_tags", return_value={"g1": tag} if tag else {}), \
+                mock.patch("routers.hr.pull_entra_photo", side_effect=pull) as p, \
+                mock.patch("avatar_files.forget") as forget:
+            sync.sync_photos(_Db(), "tok", [emp])
+        return p.called, forget.called
+
+    def test_no_photo_is_filled_and_a_changed_one_replaces_it(self):
+        e = _emp(photo_url="")
+        self.assertEqual(self._run(e, "t1"), (True, False))
+        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("new", "t1"))
+        e.photo_url = "old"
+        self.assertEqual(self._run(e, "t1"), (False, False))   # nothing changed in Microsoft
+        self.assertEqual(self._run(e, "t2"), (True, True))     # changed: new one in, old file gone
+        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("new", "t2"))
+
+    def test_a_picture_from_before_tags_is_kept_until_microsoft_changes(self):
+        e = _emp(photo_url="mine")
+        self.assertEqual(self._run(e, "t1"), (False, False))
+        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("mine", "t1"))
+        self.assertTrue(self._run(e, "t2")[0])
+
+    def test_a_failed_copy_is_tried_again_and_no_photo_keeps_ours(self):
+        e = _emp(photo_url="mine", m365_sync={"photo": "t1"})
+        self._run(e, "t2", result="failed")
+        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("mine", "t1"))
+        self.assertEqual(self._run(e, ""), (False, False))
+        self.assertEqual(e.photo_url, "mine")
+
+    def test_a_contact_save_keeps_the_photo_tag(self):
+        e = _emp(m365_sync={"photo": "t1"})
+        sync.merge(e, _graph(city="Pune"))
+        self.assertEqual(e.m365_sync["photo"], "t1")
+
+    def test_tags_are_read_twenty_at_a_time(self):
+        def post(url, headers=None, json=None, timeout=None):
+            self.assertLessEqual(len(json["requests"]), 20)
+            return SimpleNamespace(is_success=True, json=lambda: {"responses": [
+                {"id": q["id"], "status": 404} if "/g3/" in q["url"] else
+                {"id": q["id"], "status": 200, "body": {"@odata.mediaEtag": q["url"]}} for q in json["requests"]]})
+        with mock.patch.object(sync.httpx, "post", side_effect=post):
+            tags = sync._photo_tags("tok", [_emp(m365_id=f"g{i}") for i in range(45)])
+        self.assertEqual((len(tags), tags["g44"], "g3" in tags), (44, "/users/g44/photo", False))
+
+
+class LinkTests(unittest.TestCase):
+    """People added after the last two-way sync get linked by themselves."""
+
+    def _link(self, people, removed=(), **g):
+        acct = {"id": "G9", "mail": "Denise@greensstorage.com", "givenName": "Denise", "surname": "G",
+                "displayName": "Denise G", **g}
+        return sync.link_new(_Db(removed), people, {"g9": acct})
+
+    def _denise(self, **kw):
+        return _emp(**{"id": "d", "m365_id": "", "work_email": "denise@greensstorage.com", **kw})
+
+    def test_links_on_the_work_email(self):
+        d = self._denise()
+        self.assertEqual(self._link([d]), 1)
+        self.assertEqual(d.m365_id, "G9")
+
+    def test_never_links_when_unsure(self):
+        gone = SimpleNamespace(m365_id="", work_email="denise@greensstorage.com")
+        cases = {
+            "two people share the email": ([self._denise(), self._denise(id="d2")], (), {}),
+            "another person holds the account": ([self._denise(), _emp(m365_id="g9")], (), {}),
+            "removed from Nexus": ([self._denise()], (gone,), {}),
+            "offboarded": ([self._denise(status="offboarded")], (), {}),
+            "shared mailbox": ([self._denise()], (), {"givenName": "", "surname": ""}),
+            "outside domain": ([self._denise(work_email="d@gmail.com")], (), {"mail": "d@gmail.com"}),
+        }
+        for why, (people, removed, g) in cases.items():
+            with self.subTest(why):
+                self.assertEqual(self._link(people, removed, **g), 0)
+
+
 class _Denied:
     is_success = False
     status_code = 403
