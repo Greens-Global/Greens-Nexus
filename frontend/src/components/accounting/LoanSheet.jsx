@@ -197,7 +197,8 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
           <section aria-label="Terms" style={{ display: 'grid' }}>
             <h4 style={sectionTitle}>Terms</h4>
             <LineOfCredit loan={loan} />
-            {(!loan.lineOfCredit || loan.originalPrincipal != null) && <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
+            {/* A line's first credit is its first draw, not an original principal: said only when typed. */}
+            {(!loan.lineOfCredit || loan.originalPrincipalEdited) && <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
               {loan.originalPrincipalDate && !loan.originalPrincipalEdited && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{`on ${formatDate(loan.originalPrincipalDate)}`}</span>}
             </Line>}
             <Line label="Loan Type">{loanTypeLabel(loan.loanType) || dash}</Line>

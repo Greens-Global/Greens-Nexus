@@ -5013,6 +5013,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] record links backfill skipped: {e}")
         try:
+            import loan_terms_seed   # prepayment terms out of the Burn-Off boxes, and the one line of credit (12/28/2026)
+            res = loan_terms_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] loan terms moved - penalties: {len(res['penalties'])}; lines of credit: {len(res['lines'])}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] loan terms pass skipped: {e}")
+        try:
             import construction_safety   # Toolbox Talk + Near Miss / Incident forms, seeded once (11/06/2026)
             res = construction_safety.apply_once(db)
             if res is not None:

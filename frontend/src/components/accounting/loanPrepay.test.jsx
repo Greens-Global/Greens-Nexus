@@ -160,7 +160,7 @@ describe('the screens', () => {
   });
 
   it('a line of credit shows its limit and what is left, and asks for no payment', () => {
-    const line = { ...LOAN, loanType: 'line_of_credit', lineOfCredit: true, creditLimit: 1800000, balance: 222997.53, originalPrincipal: null, monthlyPayment: null };
+    const line = { ...LOAN, loanType: 'line_of_credit', lineOfCredit: true, creditLimit: 1800000, balance: 222997.53, originalPrincipal: 50000, originalPrincipalEdited: false, monthlyPayment: null };
     const { unmount } = sheet(line);
     expect(terms()).toContain('Credit Limit1,800,000.00');
     expect(terms()).toContain('Left to Draw1,577,002.47');
