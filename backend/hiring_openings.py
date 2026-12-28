@@ -106,7 +106,10 @@ def is_listed(op: models.HrJobOpening, today: Optional[str] = None) -> bool:
     if (op.status or "") != "open":
         return False
     vt = (op.valid_through or "")[:10]
-    return not vt or vt >= (today or date.today().isoformat())
+    if today is None:
+        from hiring_screening import today_here
+        today = today_here().isoformat()        # open through the whole last day, not until 4 PM Pacific
+    return not vt or vt >= today
 
 
 def location_line(op: models.HrJobOpening) -> str:
