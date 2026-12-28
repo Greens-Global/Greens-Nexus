@@ -4,7 +4,9 @@ import { Check, FolderUp, Funnel, Loader2, Mail, Maximize2, Minimize2, Pencil, R
 import { api } from '../../api';
 import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
+import { identityKey } from '../../lib/offline/identity';
 import { useNameResolver } from '../../lib/useNameResolver';
+import { keepReport, keptReport } from './reportKeep';
 import { useIsMobile } from '../../lib/useIsMobile';
 import LedgerSearch from './LedgerSearch';
 import EntryDetail from './EntryDetail';
@@ -397,13 +399,20 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     setError('');
     setSyncLoad(ts.tick !== lastTick.current);
     lastTick.current = ts.tick;
+    // Opened a moment ago: shown at once, while it is read again (reportKeep.js).
+    const keepKey = `${key}|${entityDep}`;
+    const who = identityKey();
+    const kept = keptReport(keepKey);
+    const fold = (r) => { if (r?.startFolded) setCollapsed(new Set(r.rows.filter((x) => x.kind === 'group').map((x) => `g:${x.group}`))); };
+    if (kept && ts.tick === 0) { setResult(kept); fold(kept); }
     const run = () => ts.read(() => runReport(api, config, entities))
       .then((r) => {
+        keepReport(keepKey, r, who);
         if (mine !== seq.current) return;
         setResult(r);
         // Spend by Vendor and Schedule C open one line per vendor / form line
         // (items 17, 18): their groups start folded, Expand All opens them.
-        if (r?.startFolded) setCollapsed(new Set(r.rows.filter((x) => x.kind === 'group').map((x) => `g:${x.group}`)));
+        if (!kept) fold(r);
       })
       .catch((e) => { if (mine === seq.current) { setResult(null); setError(e?.message || 'Could not load the report.'); } })
       .finally(() => { if (mine === seq.current) setLoading(false); });

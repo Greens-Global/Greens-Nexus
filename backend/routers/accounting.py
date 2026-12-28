@@ -28,6 +28,7 @@ from datetime import date
 
 import httpx
 
+import acct_store
 import closed_books
 
 _ACCT_BASE = os.environ.get("ACCOUNTING_BASE_URL", "").rstrip("/")
@@ -192,10 +193,16 @@ def fresh_ttl(ttl: float) -> float:
     return _FRESH_MIN_AGE if _ACCT_FRESH.get() else ttl
 
 
+def _key(path: str, params: dict) -> str:
+    return path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()) if v is not None)
+
+
 async def _acct_get(path: str, params: dict) -> dict:
     if not _ACCT_BASE or not _ACCT_KEY:
         raise HTTPException(status_code=503, detail="Accounting service is not configured (ACCOUNTING_BASE_URL / ACCOUNTING_INTERNAL_KEY)")
-    key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()) if v is not None)
+    key = _key(path, params)
+    _drop_old_version()
+    acct_store.note(path, params)
     hit = _ACCT_CACHE.get(key)
     now = time.monotonic()
     if hit and now - hit[0] < fresh_ttl(_ACCT_TTL):
@@ -205,13 +212,44 @@ async def _acct_get(path: str, params: dict) -> dict:
     # (closed_books.py); a table's Refresh still reads it again.
     closed = closed_books.is_closed(path, params, now)
     data = await closed_books.get(key, now) if closed and not _ACCT_FRESH.get() else None
+    if data is None and not _ACCT_FRESH.get():
+        # The same ledger as when it was read (acct_store.py): answered at
+        # once, and read again behind the answer when it is not new.
+        kept = await acct_store.get(path, params)
+        if kept:
+            age, data = kept
+            if age >= acct_store.SOFT_SECONDS:
+                acct_store.behind(key, lambda: read_live(path, params))
     if data is None:
-        data = await asyncio.to_thread(_acct_get_sync, path, {k: v for k, v in params.items() if v is not None})
-        # Asked again: a period reopened while the read ran is not kept.
-        if closed and closed_books.is_closed(path, params, time.monotonic()):
-            await closed_books.put(key, data, now)
-    else:
-        acct_timing("kept", path, (time.monotonic() - now) * 1000, 200)
+        return await read_live(path, params)
+    acct_timing("kept", path, (time.monotonic() - now) * 1000, 200)
+    cache_put(_ACCT_CACHE, key, data, now, _ACCT_TTL, _ACCT_CACHE_MAX)
+    return data
+
+
+_ACCT_SEEN_VERSION = ""
+
+
+def _drop_old_version() -> None:
+    """A sync finished: what this worker holds in memory is the ledger before it."""
+    global _ACCT_SEEN_VERSION
+    ver = acct_store.version()
+    if ver and ver != _ACCT_SEEN_VERSION:
+        if _ACCT_SEEN_VERSION:
+            _ACCT_CACHE.clear()
+        _ACCT_SEEN_VERSION = ver
+
+
+async def read_live(path: str, params: dict) -> dict:
+    """Ask the accounting app, and keep the answer for every worker."""
+    key = _key(path, params)
+    ver, now = acct_store.version(), time.monotonic()
+    closed = closed_books.is_closed(path, params, now)
+    data = await asyncio.to_thread(_acct_get_sync, path, {k: v for k, v in params.items() if v is not None})
+    # Asked again: a period reopened while the read ran is not kept.
+    if closed and closed_books.is_closed(path, params, time.monotonic()):
+        await closed_books.put(key, data, now)
+    await acct_store.put(path, params, ver, data)
     cache_put(_ACCT_CACHE, key, data, now, _ACCT_TTL, _ACCT_CACHE_MAX)
     return data
 

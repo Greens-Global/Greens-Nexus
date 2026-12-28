@@ -6188,6 +6188,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[startup] workflow packs not loaded: {e}")
     try:
+        # Accounting reads kept until the next Intacct sync and prepared after
+        # it (12/28/2026, acct_store.py): per server, one worker by its lock.
+        import asyncio as _asyncio
+        import acct_store as _acct_store
+        app.state.acct_store_task = _asyncio.create_task(_acct_store.loop())
+    except Exception as e:
+        print(f"[startup] accounting reads not prepared: {e}")
+    try:
         yield
     finally:
         # Hand the leader lease back so another worker takes over on its next

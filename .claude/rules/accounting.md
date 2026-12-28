@@ -114,3 +114,15 @@ paths:
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **Accounting reads are ready before they are asked for (Visesh, 12/28/2026,
+  `backend/acct_store.py`, `components/accounting/reportKeep.js`).** The
+  ledger's VERSION is when the accounting app's last Intacct sync finished. A
+  report answer is kept until the version changes, in files in the server's
+  temporary folder that every worker reads (never the Nexus database), and
+  the reads people used are done again after each sync. A new report read goes
+  through `accounting._acct_get`; its path joins `acct_store.PATHS` only when
+  the ledger alone decides its answer - never a search, an entry, or a table
+  people edit. Entity limits are applied BEFORE the read, so they are part of
+  the question. A write from Nexus that changes a kept answer calls
+  `acct_store.forget`. Refresh always reads live. The browser keeps a person's
+  last reports in memory only, per account and Act As session.
