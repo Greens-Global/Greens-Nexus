@@ -35,7 +35,8 @@ import vendor_compliance as vc
 from auth import get_current_user
 from database import get_db
 from routers import accounting_partners
-from routers.construction import _DAY, _log_activity, _may_read, _may_review, _me, _project, now_iso
+from construction_field import is_day
+from routers.construction import _log_activity, _may_read, _may_review, _me, _project, now_iso
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -69,14 +70,18 @@ def _may_keep(db: Session, user: dict, vendor_id: str) -> bool:
 
 # ── Vendors, for the picker ──────────────────────────────────────────────────
 
-@router.get("/vendors")
-async def search_vendors(q: str = "", job_id: str = "", user: dict = Depends(get_current_user),
-                         db: Session = Depends(get_db)):
-    """Intacct's vendors matching `q`, for the Add Sub picker on `job_id`:
-    id, name and whether Intacct has them active. Nothing else."""
+def _picker_ctx(job_id: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    """The database side of the search, in the threadpool (12/27/2026: these
+    routes await the accounting app, so nothing here may query on the loop)."""
     p = _project(db, job_id, user)
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a job manager picks the subs.")
+
+
+@router.get("/vendors", dependencies=[Depends(_picker_ctx)])
+async def search_vendors(q: str = ""):
+    """Intacct's vendors matching `q`, for the Add Sub picker on `job_id`:
+    id, name and whether Intacct has them active. Nothing else."""
     text = (q or "").strip()[:120]
     if not text:
         return {"vendors": []}
@@ -210,20 +215,28 @@ class SubIn(BaseModel):
     trade: Optional[str] = ""
 
 
-@router.post("/projects/{job_id}/subs", status_code=201)
-async def add_sub(job_id: str, body: SubIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Put one of Intacct's vendors on the job. The same vendor twice is the
-    one link; a vendor Intacct does not know is refused."""
+def _sub_ctx(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     p = _project(db, job_id, user)
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a job manager adds a sub.")
+    return {"p": p, "db": db, "user": user}
+
+
+@router.post("/projects/{job_id}/subs", status_code=201)
+async def add_sub(body: SubIn, ctx: dict = Depends(_sub_ctx)):
+    """Put one of Intacct's vendors on the job. The same vendor twice is the
+    one link; a vendor Intacct does not know is refused."""
     vid = (body.vendor_id or "").strip()[:60]
     if not vid:
         raise HTTPException(422, "Pick a vendor.")
-    trade = (body.trade or "").strip()[:_TRADE_MAX]
     v = await _vendor(vid)
     if v is None:
         raise HTTPException(422, f"Vendor {vid} is not on the Intacct vendor list.")
+    return await asyncio.to_thread(_add_sub, ctx, vid, v, (body.trade or "").strip()[:_TRADE_MAX])
+
+
+def _add_sub(ctx: dict, vid: str, v: dict, trade: str) -> dict:
+    db, p, user = ctx["db"], ctx["p"], ctx["user"]
     row = db.get(models.VendorCompliance, vid)
     if row is None:
         row = models.VendorCompliance(vendor_id=vid, updated_at=now_iso(), updated_by=_me(user))
@@ -280,26 +293,41 @@ def get_compliance(vendor_id: str, user: dict = Depends(get_current_user), db: S
     return {"compliance": vc.to_dict(row, today, vid), "canEdit": True, "today": today.isoformat()}
 
 
-@router.put("/vendors/{vendor_id}/compliance")
-async def save_compliance(vendor_id: str, body: ComplianceIn, user: dict = Depends(get_current_user),
-                          db: Session = Depends(get_db)):
+def _papers_ctx(vendor_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     vid = (vendor_id or "").strip()[:60]
     if not _may_keep(db, user, vid):
         raise HTTPException(403, "You do not keep this vendor's papers.")
+    return {"vid": vid, "known": db.get(models.VendorCompliance, vid) is not None, "db": db, "user": user}
+
+
+@router.put("/vendors/{vendor_id}/compliance")
+async def save_compliance(body: ComplianceIn, ctx: dict = Depends(_papers_ctx)):
+    vid = ctx["vid"]
     for f in vc.FIELDS:
         v = getattr(body, f)
-        if v is not None and v != "" and not _DAY.match(v):
+        if v is not None and v != "" and not is_day(v):
             raise HTTPException(422, f"{vc.LABEL[f]} needs a date.")
-    row = db.get(models.VendorCompliance, vid)
-    if row is None:
+    name = ""
+    if not ctx["known"]:
         v = await _vendor(vid)
         if v is None:
             raise HTTPException(422, f"Vendor {vid} is not on the Intacct vendor list.")
-        row = models.VendorCompliance(vendor_id=vid, vendor_name=v["displayName"] or v["name"] or vid)
+        name = v["displayName"] or v["name"] or vid
+    return await asyncio.to_thread(_save_papers, ctx, body, name)
+
+
+def _save_papers(ctx: dict, body: ComplianceIn, name: str) -> dict:
+    db, user, vid = ctx["db"], ctx["user"], ctx["vid"]
+    row = db.get(models.VendorCompliance, vid)
+    if row is None:
+        row = models.VendorCompliance(vendor_id=vid, vendor_name=name)
         db.add(row)
-    for f in ("coi_expires_on", "wc_expires_on", "license_expires_on"):
-        if getattr(body, f) is not None:
-            setattr(row, f, getattr(body, f).strip())
+    renewed = []
+    for f in vc.FIELDS:
+        if getattr(body, f) is not None and getattr(body, f) != (getattr(row, f) or ""):
+            setattr(row, f, getattr(body, f))
+            renewed.append(f)
+    vc.settle_bells(db, vid, renewed)
     if body.license_number is not None:
         row.license_number = body.license_number.strip()[:60]
     if body.w9_on_file is not None:

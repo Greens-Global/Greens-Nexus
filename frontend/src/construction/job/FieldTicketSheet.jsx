@@ -34,6 +34,10 @@ function dataUrlFile(dataUrl, name) {
   } catch { return null; }
 }
 
+// One preview address per picture, not one per keystroke.
+const previews = new WeakMap();
+const previewOf = (f) => { if (!previews.has(f)) previews.set(f, URL.createObjectURL(f)); return previews.get(f); };
+
 const row = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 };
 
 export default function FieldTicketSheet({ project, today, onClose, onSent }) {
@@ -54,6 +58,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
   const [queued, setQueued] = useState('');
   const descRef = useRef(null);
   const camRef = useRef(null);
+  const libRef = useRef(null);
 
   const usePunches = async () => {
     setError('');
@@ -188,12 +193,14 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {photos.map((f, i) => (
                   <span key={i} style={{ position: 'relative' }}>
-                    <img src={URL.createObjectURL(f)} alt={`Photo ${i + 1}`} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6 }} />
+                    <img src={previewOf(f)} alt={`Photo ${i + 1}`} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6 }} />
                     <button type="button" aria-label="Remove this photo" onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}
                       style={{ position: 'absolute', top: 2, right: 2, background: 'rgba(0,0,0,.55)', color: '#fff', border: 'none', borderRadius: 4, padding: 2 }}><X size={11} /></button>
                   </span>
                 ))}
-                <button type="button" className="secondary-btn" onClick={() => camRef.current?.click()}><Camera size={14} />Add Photo</button>
+                <button type="button" className="secondary-btn" onClick={() => camRef.current?.click()}><Camera size={14} />{isMobile ? 'Take a Photo' : 'Add Photo'}</button>
+                {isMobile && <button type="button" className="secondary-btn" onClick={() => libRef.current?.click()}>Pick From This Phone</button>}
+                <input ref={libRef} type="file" accept="image/*" multiple hidden data-photo-library="" onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
                 <input ref={camRef} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { addPhotos(e.target.files); e.target.value = ''; }} />
               </div>
               {!isMobile && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Or press Ctrl+V to paste a picture.</div>}

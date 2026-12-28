@@ -47,7 +47,6 @@ function renderOverview(fs) {
     focus={null} go={vi.fn()} onPick={vi.fn()} onJump={vi.fn()} />);
 }
 
-const kpi = (label) => screen.getByRole('button', { name: new RegExp(`^${label}, `) });
 
 describe('occupancy rule', () => {
   it('storage reads of rentable units; mailboxes of all mailboxes', () => {
@@ -65,7 +64,7 @@ describe('occupancy rule', () => {
     const all = combine([facility('vc', 'Valley Center'), facility('es', 'Escondido', {
       units: { total: 802, rented: 773, vacant: 24, unavailable: 5 }, mailboxes: { total: 77, rented: 29, vacant: 0, unavailable: 48 },
     })]);
-    expect(all.units).toEqual({ total: 1370, rented: 1238, vacant: 104, unavailable: 28 });
+    expect(all.units).toEqual({ total: 1370, rented: 1238, vacant: 104, movingIn: 0, unavailable: 28 });
     expect(all.mailboxes).toEqual({ total: 356, rented: 72, vacant: 0, unavailable: 284 });
     expect(all.unitTypes.find((t) => t.kind === 'mailbox').total).toBe(558);
   });
@@ -78,20 +77,20 @@ describe('occupancy rule', () => {
 describe('Overview occupancy KPIs', () => {
   it('shows storage occupancy of rentable units and a separate mailbox figure', () => {
     renderOverview([facility('vc', 'Valley Center')]);
-    expect(kpi('Storage Occupancy').textContent).toContain('85.3%');
-    expect(kpi('Storage Occupancy').textContent).toContain('465 of 545 rentable units - 23 off market not counted');
-    expect(kpi('Mailbox Occupancy').textContent).toContain('15.4%');
-    expect(kpi('Mailbox Occupancy').textContent).toContain('43 of 279 mailboxes rented');
+    const said = document.querySelector('.ops-say').textContent;
+    expect(said).toContain('85.3% full');
+    expect(said).toContain('465 of 545 rentable units rented');
+    expect(said).toContain('23 off market');
+    expect(said).toContain('43 of 279 mailboxes');
     // Autopay covers every renter, mailboxes too: 323 of 508.
-    expect(kpi('On Autopay').textContent).toContain('323 of 508 rented units');
-    expect(screen.getByText(/Mailboxes are counted apart/)).toBeTruthy();
+    expect(said).toContain('64% on autopay');
     expect(screen.queryByText('59.9%')).toBeNull();
   });
 
   it('shows no mailbox figure where there are no mailboxes', () => {
     renderOverview([facility('fa', 'Fairfield', { mailboxes: { total: 0, rented: 0, vacant: 0, unavailable: 0 } })]);
-    expect(screen.queryByRole('button', { name: /^Mailbox Occupancy, / })).toBeNull();
-    expect(screen.queryByText(/Mailboxes are counted apart/)).toBeNull();
+    expect(document.querySelector('.ops-say').textContent).toContain('% full');
+    expect(document.querySelector('.ops-say').textContent).not.toContain('mailboxes');
   });
 });
 

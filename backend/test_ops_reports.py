@@ -233,7 +233,7 @@ def test_accounts_receivable_buckets(client):
 def test_occupancy_and_vacant_units(client):
     occ = client.get("/ops-reports/run/occupancy-statistics", params={"facility_id": "fac_a"}).json()
     std = next(r for r in occ["rows"] if r["type"] == "10x10 Standard")
-    assert (std["units"], std["rented"], std["vacant"], std["off"], std["occ"]) == (3, 1, 1, 1, 33.3)
+    assert (std["units"], std["rented"], std["vacant"], std["off"], std["occ"]) == (3, 1, 1, 1, 50.0)      # of the two that can be rented
     assert std["potential"] == 60000 and std["rent"] == 15000 and std["econ"] == 25.0
     vac = client.get("/ops-reports/run/vacant-units", params={"facility_id": "fac_a"}).json()
     by = {r["unit"]: r for r in vac["rows"]}
@@ -258,7 +258,7 @@ def test_moves_payments_receipts_and_leads(client):
     out = next(r for r in moves if r["kind"] == "Move-Out")
     assert out["tenant"] == "Gone Tenant" and out["stay"] == 273
     pays = client.get("/ops-reports/run/payment-detail", params=p).json()
-    assert len(pays["rows"]) == 3 and pays["totals"]["amount"] == 50000
+    assert len(pays["rows"]) == 3 and pays["totals"]["received"] == 35000 and "amount" not in pays["totals"]   # the declined one adds nothing
     assert next(r for r in pays["rows"] if r["paymentId"] == "p1")["units"] == "A1"
     rs = client.get("/ops-reports/run/receipts-summary", params=p).json()["rows"]
     cc = next(r for r in rs if r["method"] == "Credit Card")
@@ -549,3 +549,52 @@ def test_csv_escapes_formula_text():
            "rows": [{"facility": "=HYPERLINK(1)", "m": -500}]}
     line = builder.to_csv(res).splitlines()[1]
     assert line.startswith("'=HYPERLINK") and line.endswith("-5.00")
+
+
+# ── A saved report's schedule (12/27/2026, D2 and D7) ────────────────────────
+
+def _mailbox(monkeypatch):
+    sent = []
+    monkeypatch.setattr(graph_mail, "graph_configured", lambda: True)
+    monkeypatch.setattr(graph_mail, "DEFAULT_FROM_EMAIL", "nexus@greensglobal.com")
+    monkeypatch.setattr(graph_mail, "send_mail", lambda **kw: sent.append(kw) or {})
+    return sent
+
+
+def test_a_new_monthly_schedule_waits_for_its_day(client, monkeypatch):
+    sent = _mailbox(monkeypatch)
+    now = datetime(2026, 10, 20, 9, 0, tzinfo=builder.ZoneInfo(builder.TZ))
+    monkeypatch.setattr(builder, "_local_now", lambda: now)
+    body = {"name": "Monthly", "spec": _spec(), "schedule": "monthly", "scheduleDay": 1, "recipients": ["ops.manager@greensglobal.com"]}
+    rid = client.post("/ops-reports/saved", json=body).json()["report"]["id"]
+    assert builder.scan_once(now) == 0 and not sent
+    client.patch(f"/ops-reports/saved/{rid}", json={**body, "scheduleDay": 2})
+    assert builder.scan_once(now) == 0
+    assert builder.scan_once(datetime(2026, 11, 2, 9, 0, tzinfo=builder.ZoneInfo(builder.TZ))) == 1
+
+
+def test_a_saved_report_drops_people_who_left_and_pauses_with_a_reason(client, monkeypatch):
+    sent = _mailbox(monkeypatch)
+    tz = builder.ZoneInfo(builder.TZ)
+    both = ["ops.manager@greensglobal.com", "other.manager@greensglobal.com"]
+    monkeypatch.setattr(builder, "_local_now", lambda: datetime(2026, 10, 18, 9, 0, tzinfo=tz))
+    rid = client.post("/ops-reports/saved", json={"name": "Weekly", "spec": _spec(), "schedule": "weekly", "scheduleDay": 0,
+                                                  "recipients": both}).json()["report"]["id"]
+
+    def left(email):
+        db = SessionLocal()
+        try:
+            db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).update({"status": "offboarded"})
+            db.commit()
+        finally:
+            db.close()
+    left(both[1])
+    assert builder.scan_once(datetime(2026, 10, 19, 8, 0, tzinfo=tz)) == 1 and sent[0]["to"] == both[:1]
+    left(both[0])       # its owner
+    assert builder.scan_once(datetime(2026, 10, 26, 8, 0, tzinfo=tz)) == 0 and len(sent) == 1
+    db = SessionLocal()
+    try:
+        row = db.get(models.OpsSavedReport, rid)
+        assert row.schedule == "" and row.last_error.startswith("Paused: ") and "has left" in row.last_error
+    finally:
+        db.close()

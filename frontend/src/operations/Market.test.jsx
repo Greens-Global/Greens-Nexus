@@ -6,7 +6,9 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 // once connected it shows when StorTrack last synced, a Sync Now button for
 // managers, and a StorTrack / Website / Manual chip on each rate.
 
-const apiMock = vi.hoisted(() => ({ getOpsMarket: vi.fn(), getOpsNearby: vi.fn(), syncOpsStorTrack: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ getOpsMarket: vi.fn(), getOpsNearby: vi.fn(), syncOpsStorTrack: vi.fn(), removeOpsCompetitor: vi.fn() }));
+const dialogMock = vi.hoisted(() => ({ confirm: vi.fn() }));
+vi.mock('../ui/dialog', () => ({ dialog: dialogMock }));
 vi.mock('../api', () => ({ api: apiMock }));
 const roleMock = vi.hoisted(() => ({ level: 3 }));
 vi.mock('../contexts/RoleContext', () => ({
@@ -37,6 +39,33 @@ beforeEach(() => {
   apiMock.getOpsNearby.mockReset().mockResolvedValue({ facilities: [], radiusMiles: 5, attribution: 'OSM' });
   apiMock.syncOpsStorTrack.mockReset();
   apiMock.getOpsMarket.mockReset();
+});
+
+describe('Market Rates - the comp set', () => {
+  it('asks before a competitor is dropped, and says so when it could not be', async () => {
+    apiMock.getOpsMarket.mockResolvedValue(market({ connected: false }));
+    apiMock.removeOpsCompetitor.mockReset().mockRejectedValueOnce(new Error('no'));
+    dialogMock.confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValue(true);
+    render(<Market facility={FACILITY} />);
+    const drop = await screen.findByRole('button', { name: 'Stop tracking Corner Storage' });
+    fireEvent.click(drop);
+    await waitFor(() => expect(dialogMock.confirm).toHaveBeenCalledTimes(1));
+    expect(apiMock.removeOpsCompetitor).not.toHaveBeenCalled();
+    fireEvent.click(drop);
+    expect(await screen.findByText('Corner Storage could not be removed. Try again.')).toBeInTheDocument();
+    const left = market({ connected: false });
+    apiMock.removeOpsCompetitor.mockResolvedValue({ ...left, competitors: left.competitors.slice(0, 1) });
+    fireEvent.click(screen.getByRole('button', { name: 'Stop tracking Corner Storage' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop tracking Corner Storage' })).toBeNull());
+  });
+
+  it('gives someone who may only look no way to change it', async () => {
+    apiMock.getOpsMarket.mockResolvedValue({ ...market({ connected: false }), canEdit: false });
+    render(<Market facility={FACILITY} />);
+    expect((await screen.findAllByText('Corner Storage')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Stop tracking/ })).toBeNull();
+    expect(screen.queryByText('Record a Rate')).toBeNull();
+  });
 });
 
 describe('Market Rates - StorTrack', () => {

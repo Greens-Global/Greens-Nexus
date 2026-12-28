@@ -20,6 +20,10 @@ construction_models.ConstructionDraw. A draw needs budget lines
             line. Drawn to Date = previous + this draw. Left to Draw = the line's
             budget less Drawn to Date. Over = drawn past the line. All worked
             out, never typed.
+  VOIDED    a budget line voided and entered again keeps its history by its cost
+            code (12/27/2026): what earlier draws drew on the old line counts on
+            the new one, so the next draw never asks for it twice. One drawn on
+            and not entered again still shows, marked gone.
   FUNDED    what the lender actually paid and when - typed, because it is the
             lender's answer and may be less than was asked.
 
@@ -47,10 +51,18 @@ def amount_of(draw) -> float:
     return round(sum(float(x.get("amount") or 0) for x in (draw.lines or []) if isinstance(x, dict)), 2)
 
 
-def previously_drawn(draws, before_number: int | None = None) -> dict:
+def _heir(lines) -> tuple:
+    """(live budget line ids, {cost code: live line id})."""
+    return ({b.id for b in lines or []}, {(b.cost_code or "").strip(): b.id for b in lines or [] if (b.cost_code or "").strip()})
+
+
+def previously_drawn(draws, before_number: int | None = None, lines=None) -> dict:
     """{budget line id: drawn} over the counted draws - those numbered below
-    `before_number` when given (a draw's own Previous), else all of them."""
+    `before_number` when given (a draw's own Previous), else all of them. With
+    the job's live `lines`, what was drawn on a line voided since counts on
+    the live line of the same cost code."""
     out: dict[str, float] = {}
+    live, by_code = _heir(lines)
     for d in draws or []:
         if (d.status or "") not in COUNTED:
             continue
@@ -58,7 +70,10 @@ def previously_drawn(draws, before_number: int | None = None) -> dict:
             continue
         for x in d.lines or []:
             if isinstance(x, dict) and x.get("lineId"):
-                out[x["lineId"]] = round(out.get(x["lineId"], 0.0) + float(x.get("amount") or 0), 2)
+                lid = x["lineId"]
+                if lines is not None and lid not in live:
+                    lid = by_code.get(str(x.get("code") or "").strip()) or lid
+                out[lid] = round(out.get(lid, 0.0) + float(x.get("amount") or 0), 2)
     return out
 
 
@@ -113,9 +128,10 @@ def merge_lines(stored, sent, budget_lines) -> list:
 def view(draw, budget_lines, draws, actual: dict | None = None) -> dict:
     """The draw on the screen: {rows, totals}. One row per live budget line
     (a line added to the budget after the draw shows at zero), then the
-    draw's lines whose budget line was voided since. `actual` (through the
+    draw's lines whose budget line was voided since, and the lines earlier
+    draws drew on that are gone. `actual` (through the
     draw's day) is beside each line for reference; None = not read."""
-    previous = previously_drawn(draws, int(draw.number or 0))
+    previous = previously_drawn(draws, int(draw.number or 0), lines=budget_lines or [])
     asked = {x["lineId"]: x for x in draw.lines or [] if isinstance(x, dict) and x.get("lineId")}
     posted = actual_by_code(actual)
     rows = []
@@ -135,6 +151,11 @@ def view(draw, budget_lines, draws, actual: dict | None = None) -> dict:
         rows.append(row(b.id, (b.cost_code or "").strip(), b.label or b.cost_code or "", round(float(b.amount or 0), 2)))
     for lid, x in asked.items():
         if lid not in live:
+            rows.append({**row(lid, x.get("code") or "", x.get("label") or "", None), "gone": True})
+    named = {x["lineId"]: x for d in draws or [] for x in d.lines or [] if isinstance(x, dict) and x.get("lineId")}
+    for lid, amount in previous.items():
+        if amount and lid not in live and lid not in asked:
+            x = named.get(lid) or {}
             rows.append({**row(lid, x.get("code") or "", x.get("label") or "", None), "gone": True})
     budget = round(sum(r["budget"] or 0 for r in rows), 2)
     to_date = round(sum(r["toDate"] for r in rows), 2)

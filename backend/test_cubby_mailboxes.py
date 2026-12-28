@@ -78,14 +78,14 @@ def _all_storage():
 
 def test_before_mailboxes_and_switched_off_records_sank_the_occupancy():
     f = cubby.summarize_facility(FAC, _raw(), _all_storage())
-    assert f["units"] == {"total": 23, "rented": 13, "vacant": 2, "unavailable": 8}
+    assert f["units"] == {"total": 23, "rented": 13, "vacant": 2, "movingIn": 0, "unavailable": 8}
     assert round(100 * f["units"]["rented"] / f["units"]["total"], 1) == 56.5
     assert len(f["offMarket"]) == 8
 
 
 def test_storage_occupancy_counts_storage_only():
     f = cubby.summarize_facility(FAC, _raw())
-    assert f["units"] == {"total": 13, "rented": 10, "vacant": 2, "unavailable": 1}
+    assert f["units"] == {"total": 13, "rented": 10, "vacant": 2, "movingIn": 0, "unavailable": 1}
     rentable = f["units"]["rented"] + f["units"]["vacant"]
     assert round(100 * f["units"]["rented"] / rentable, 1) == 83.3          # "of rentable"
     assert f["excludedUnits"] == 1
@@ -97,7 +97,7 @@ def test_storage_occupancy_counts_storage_only():
 
 def test_mailboxes_get_their_own_counts():
     f = cubby.summarize_facility(FAC, _raw())
-    assert f["mailboxes"] == {"total": 9, "rented": 3, "vacant": 0, "unavailable": 6}
+    assert f["mailboxes"] == {"total": 9, "rented": 3, "vacant": 0, "movingIn": 0, "unavailable": 6}
     assert f["rent"]["mailboxRentRoll"] == 2 * 2500 + 4000
 
 

@@ -14,13 +14,15 @@ import { useMemo, useRef, useState } from 'react';
 import { Plus, CheckSquare, ExternalLink, Camera, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import { useRole } from '../../contexts/RoleContext';
+import { useIsMobile } from '../../lib/useIsMobile';
+import '../construction.css';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import SyncState from '../../components/offline/SyncState';
 import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import { formatDate, formatDateTime } from '../../lib/datetime';
-import { CARD, personName } from '../ui';
+import { CARD, LINE, personName } from '../ui';
 import Empty from '../Empty';
 import { PUNCH_STATE, assigneesOf, clientId, punchState, splitSchedule, useLoad } from '../lib/job';
 import { addPunch, loadSchedule, markPunchDone, markPunchVerified } from '../constructionOffline';
@@ -73,6 +75,8 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
     if (!isPunch || photo) { done(null); return; }
     camRef.current?.click();
   };
+  const libRef = useRef(null);
+  const isMobile = useIsMobile();
   const verify = async () => {
     const out = await run('verify', () => markPunchVerified(project.id, t.id, true), { state: 'verified' });
     if (out) dialog.undo(`Verified: ${t.title}`, () => run('verify', () => markPunchVerified(project.id, t.id, false), { state: 'done' }));
@@ -89,8 +93,7 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
   };
   return (
     <div data-punch-row={t.id} style={{
-      display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px',
-      border: '1px solid var(--border-color)', borderRadius: 8, background: 'var(--bg-primary)',
+      display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 0', ...LINE,
     }}>
       {photo && (
         <a href={photo} target="_blank" rel="noreferrer" title="The finished work" style={{ flexShrink: 0 }}>
@@ -116,7 +119,7 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
       <div style={{ display: 'flex', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
         {isPunch && canVerify && subs.length > 0 && state === 'open' && (
           <select className="form-input" aria-label={`Sub for ${t.title}`} value={subId} disabled={!!busy}
-            onChange={(e) => giveTo(e.target.value)} style={{ ...small, width: 'auto', maxWidth: 200 }}>
+            onChange={(e) => giveTo(e.target.value)} style={{ ...small, width: 'auto', minWidth: 118, maxWidth: 200, paddingRight: 28 }}>
             <option value="">Our Crew</option>
             {subs.map((x) => <option key={x.vendorId} value={x.vendorId}>{x.name}</option>)}
           </select>
@@ -125,6 +128,9 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
           <button className="secondary-btn" disabled={!!busy} style={small} onClick={askDone}>
             {isPunch && !photo ? <><Camera size={14} />Mark Done</> : 'Mark Done'}
           </button>
+        )}
+        {canLog && state === 'open' && isPunch && !photo && isMobile && (
+          <button type="button" className="cj-link" disabled={!!busy} style={{ fontSize: 13 }} onClick={() => libRef.current?.click()}>Pick a Photo</button>
         )}
         {canLog && state === 'done' && (
           <button className="secondary-btn" disabled={!!busy} style={small}
@@ -139,6 +145,8 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
         )}
       </div>
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden data-done-photo={t.id}
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) done(f); }} />
+      <input ref={libRef} type="file" accept="image/*" hidden data-done-library={t.id}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) done(f); }} />
     </div>
   );
@@ -232,12 +240,9 @@ export default function PunchTab({ project }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <SavedNote at={savedAt} />
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {['open', 'done', 'verified'].map((k) => (
-            <StatusLabel key={k} label={`${c[k] || 0} ${PUNCH_STATE[k].label}`} color={PUNCH_STATE[k].color} />
-          ))}
+        <div data-punch-counts="" className="cj-say">
+          {c.open || c.done || c.verified ? <><b style={{ color: 'var(--text-primary)' }}>{c.open || 0} open</b>, {c.done || 0} done, {c.verified || 0} verified. </> : ''}The crew marks an item Done with a photo; a job manager verifies it.
         </div>
-        <span style={{ flex: 1 }} />
         {me && (
           <div role="group" aria-label="Show" style={{ display: 'flex', gap: 6 }}>
             <button type="button" aria-pressed={!who} style={chip(!who)} onClick={() => setWho('')}>Everyone</button>
@@ -258,10 +263,10 @@ export default function PunchTab({ project }) {
 
       {isWorkOrder && (
         <div style={CARD}>
-          <h3 style={{ fontSize: 18, marginBottom: 4 }}>Work Steps</h3>
+          <h3 className="cj-h">Work Steps</h3>
           <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 14px' }}>The steps from the Work Order template - tick each one off as it is done.</p>
           {steps.length === 0 ? <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No steps{who ? ' for this person' : ''}.</div> : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div>
               {steps.map((t) => <Row key={t.id} t={t} {...rowProps} canLog={canLog} canVerify={false} showState={false} isPunch={false} />)}
             </div>
           )}
@@ -269,18 +274,15 @@ export default function PunchTab({ project }) {
       )}
 
       <div style={CARD}>
-        <h3 style={{ fontSize: 18, marginBottom: 4 }}>Punch List</h3>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 14px' }}>
-          Each item is a task on the job's schedule. The crew marks it Done with a photo of the finished work; a job manager checks it and marks it Verified.
-        </p>
+        {isWorkOrder && <h3 className="cj-h" style={{ marginBottom: 10 }}>Punch List</h3>}
         {canLog && <AddItem project={project} people={jobPeople} onAdded={(p) => { if (p) setPending((x) => [...x, p]); else reload(); }} />}
         {sorted.length === 0 ? (
           <Empty icon={CheckSquare} title={who ? 'Nothing for this person' : 'No punch items yet'}
             hint={canLog ? 'Add each item found on the walk-through - what needs fixing and where.' : 'Items appear here as the walk-through finds them.'} />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div>
             {sorted.map((t) => (t.entryId ? (
-              <div key={t.id} data-punch-row={t.id} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 14px', border: '1px dashed var(--border-color)', borderRadius: 8 }}>
+              <div key={t.id} data-punch-row={t.id} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderTop: '1px dashed var(--border-color)' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 600, fontSize: 15 }}>{t.title}</div>
                   {t.location && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{t.location}</div>}

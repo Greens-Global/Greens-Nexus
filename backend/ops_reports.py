@@ -60,7 +60,7 @@ COMPLIANCE_TTL = 6 * 3600
 LEDGER_TTL = 10 * 60             # a tenant's ledger, in this worker's memory
 FETCH_WORKERS = 5
 MAX_LIVE_MONTHS = 12             # a ledger report spans at most a year of months
-MAX_ROWS = 20000                 # a ledger detail report stops here and says so
+MAX_ROWS = 20000                 # the lines a ledger detail report lists; its totals count every line (run)
 COMPLIANCE_BATCH = 100
 
 NOT_CONNECTED = cubby_sync.NOT_CONFIGURED
@@ -148,7 +148,7 @@ OPTION_DEFS = {
     "includePrivate": {"label": "Include Private Policies", "type": "bool", "default": False,
                        "help": "Also lists leases covered by the tenant's own insurance policy instead of the facility plan."},
     "excludeMailboxes": {"label": "Exclude Mailboxes", "type": "bool", "default": False,
-                         "help": "Leaves out units whose unit type is a mailbox (Settings > Operations > Unit Classes)."},
+                         "help": "Leaves mailboxes out of the lines and the money as well. Unit Occupancy never counts them."},
     "excludeNonStandard": {"label": "Exclude Non-Standard Units", "type": "bool", "default": False,
                            "help": "Leaves out units that are not storage anyone shops for: $0 Business Class, the dump station, "
                                    "residential and commercial units, utility rooms, and any unit at $1 or less."},
@@ -289,6 +289,7 @@ def _facilities(db, ids: list[str] | None) -> list[dict]:
             continue
         fac = {**(f.data or {}), "facilityId": f.facility_id, "name": f.name or "", "timeZone": f.time_zone or cubby.DEFAULT_TZ}
         out.append({"id": f.facility_id, "name": f.name or "", "short": cubby._short(fac), "today": cubby._facility_today(fac),
+                    "tz": fac["timeZone"],
                     "syncedAt": f.synced_at or ""})
     out.sort(key=lambda f: f["short"])
     if ids and not out:
@@ -338,6 +339,11 @@ class Data:
                 self._rules = uc.DEFAULTS
         return self._rules
 
+    def kind(self, unit_type: str) -> str:
+        """storage, mailbox or excluded (ops_unit_classes)."""
+        import ops_unit_classes as uc
+        return uc.unit_class(unit_type, self.rules)
+
     def skip_type(self, unit_type: str, street=None) -> bool:
         """Is a unit of this type (and street rate) left out by the report's
         switches - Ignore Parking, Exclude Mailboxes, Exclude Non-Standard?"""
@@ -358,10 +364,13 @@ class Data:
 
     @property
     def units(self) -> dict:
-        """all_units without the units the report's switches leave out."""
+        """all_units without the units the report's switches leave out, and
+        without the records switched off in Cubby: those are not units
+        anyone can rent, so they count nowhere (ops_unit_classes)."""
         if self._units is None:
             skip = self.skipped
-            self._units = {k: u for k, u in self.all_units.items() if k not in skip}
+            self._units = {k: u for k, u in self.all_units.items()
+                           if k not in skip and self.kind(u["type"]) != "excluded"}
         return self._units
 
     @property
@@ -383,7 +392,8 @@ class Data:
                     "fid": u.facility_id, "id": u.unit_id, "name": (u.unit_name or "").strip(),
                     "type": (rr.get("pricingGroupName") or "").strip() or "Other",
                     "w": w, "d": dp, "area": round(w * dp), "size": f"{w:g}x{dp:g}" if w and dp else "",
-                    "status": status, "statusLabel": "Rented" if status == "RENTED" else "Vacant" if status == "VACANT" else "Off Market",
+                    "status": status, "statusLabel": "Rented" if status == "RENTED" else "Vacant" if status == "VACANT"
+                    else "Moving In" if status == cubby.MOVING_IN else "Off Market",
                     "street": int(rr.get("standardRate") or 0),
                     "rent": int(rr.get("monthlyRentalAmount") or 0) if status == "RENTED" else 0,
                     "customerId": (u.customer_id or rr.get("customerId") or "") if status == "RENTED" else "",
@@ -483,9 +493,65 @@ class Data:
         for ld in self.rows(self.m.CubbyLead):
             d = ld.data or {}
             out.append({"fid": ld.facility_id, "customerId": ld.customer_id, "status": (ld.status or "").upper(),
-                        "created": _iso_day(ld.created_at), "source": (d.get("customSource") or d.get("source") or "").strip(),
+                        "created": _iso_day(cubby.local_day(ld.created_at, self.fac[ld.facility_id]["tz"])), "source": (d.get("customSource") or d.get("source") or "").strip(),
                         "targetMoveIn": _iso_day(d.get("targetMoveInDate"))})
         return out
+
+
+def _owed(d: Data) -> tuple[dict, list[dict]]:
+    """Cubby keeps one receivable per lease, so a unit can carry the balance
+    of the tenant there now AND of one who left. Returns ({(fid, unit_id):
+    what the CURRENT tenant owes on it}, [the lines anyone else owes])."""
+    now, former = defaultdict(int), []
+    for r in d.receivables():
+        u = d.all_units.get((r["fid"], r["unitId"])) or {}
+        if u.get("customerId") and u["customerId"] == r["customerId"]:
+            now[(r["fid"], r["unitId"])] += r["total"]
+        else:
+            former.append(r)
+    return now, former
+
+
+OCC_NOTE = ("Unit Occupancy is rented storage units out of the rentable ones (rented plus vacant), as on the Overview: "
+            "off-market units, mailboxes and records switched off in Cubby are left out.")
+
+
+def _count_unit(d: Data, x: dict, u: dict) -> None:
+    """Add one unit to a facility's figures. Units, area and occupancy are
+    storage only; the rent, the potential and the tenants (the base for
+    autopay and coverage) take mailboxes in, as the Overview does."""
+    rented = u["status"] == "RENTED"
+    x["potential"] += u["street"]
+    if rented:
+        x["tenanted"] += 1
+        x["rentRoll"] += u["rent"]
+        x["autoPay"] += 1 if u["autoPay"] else 0
+    if d.kind(u["type"]) == "mailbox":
+        x["mailboxes"] += 1
+        x["mailboxesRented"] += 1 if rented else 0
+        return
+    x["units"] += 1
+    if rented:
+        x["rented"] += 1
+        x["rentedArea"] += u["area"]
+    if rented or u["status"] == "VACANT":
+        x["rentable"] += 1
+        x["rentableArea"] += u["area"]
+    else:
+        x["off"] += 1
+
+
+UNIT_COLS = [("units", "Storage Units"), ("rented", "Rented"), ("off", "Off Market")]
+
+
+def _unit_cols() -> list[dict]:
+    return [_col(k, label, "int", True) for k, label in UNIT_COLS] + [
+        _col("occ", "Unit Occupancy", "pct"), _col("areaOcc", "Area Occupancy", "pct")]
+
+
+def _unit_figures(x: dict) -> dict:
+    return {"units": x["units"], "rented": x["rented"], "off": x["off"], "occ": _pct(x["rented"], x["rentable"]),
+            "areaOcc": _pct(x["rentedArea"], x["rentableArea"])}
 
 
 def _is_parking(unit_type: str) -> bool:
@@ -505,7 +571,7 @@ REFUNDED = {"REFUNDED", "REFUND_INITIATED"}
 # ── Reports built from the synced rows ────────────────────────────────────────
 
 def _rent_roll(d: Data, start, end):
-    owed = {(r["fid"], r["unitId"]): r["total"] for r in d.receivables()}
+    owed, former = _owed(d)
     cols = [_col("facility", "Facility"), _col("unit", "Unit", "unit"), _col("type", "Unit Type"), _col("size", "Size"),
             _col("status", "Status"), _col("tenant", "Tenant", "tenant"), _col("company", "Company"),
             _col("moveIn", "Move-In Date", "date"), _col("street", "Street Rate", "money", True),
@@ -523,7 +589,21 @@ def _rent_roll(d: Data, start, end):
                      "variance": (u["rent"] - u["street"]) if rented else None, "paidThrough": u["paidThrough"],
                      "autoPay": ("Yes" if u["autoPay"] else "No") if rented else "", "overlocked": "Yes" if u["overlocked"] else "No",
                      "balance": owed.get((u["fid"], u["id"]), 0) if rented else None})
-    return cols, rows, []
+    notes = [OCC_NOTE]
+    gone = sum(r["total"] for r in former)
+    if former and d.opts.get("occupiedOnly"):
+        notes.append(f"Former tenants owe another ${gone / 100:,.2f}: turn off Show Only Occupied Units to list them.")
+    elif former:
+        for r in former:
+            u = d.all_units.get((r["fid"], r["unitId"])) or {}
+            rows.append({**_link(r["fid"], r["customerId"], r["unitId"]), "_former": True, "facility": d.fac[r["fid"]]["short"],
+                         "unit": u.get("name") or r["unit"], "type": u.get("type") or r["type"], "size": u.get("size", ""),
+                         "status": "Former Tenant", "tenant": r["tenant"], "company": "", "moveIn": "", "street": None, "rent": None,
+                         "variance": None, "paidThrough": "", "autoPay": "", "overlocked": "", "balance": r["total"]})
+        rows.sort(key=lambda r: (r["facility"], r["unit"], 1 if r.get("_former") else 0))
+        notes.append("A line that reads Former Tenant is what someone who left still owes on that unit. With those lines, "
+                     "Balance Due adds up to Aged Receivables.")
+    return cols, rows, notes
 
 
 AGING_COLS = [("RANGE_0_30", "0-30 Days"), ("RANGE_30_60", "31-60 Days"), ("RANGE_60_90", "61-90 Days"),
@@ -547,11 +627,13 @@ def _occupancy(d: Data, start, end):
     groups: dict = {}
     for u in d.units.values():
         g = groups.setdefault((u["fid"], u["type"]), {"units": 0, "rented": 0, "vacant": 0, "off": 0, "area": 0, "rentedArea": 0,
-                                                      "streets": [], "rent": 0, "potential": 0, "days": []})
+                                                      "rentableArea": 0, "streets": [], "rent": 0, "potential": 0, "days": []})
         g["units"] += 1
         g["area"] += u["area"]
         g["potential"] += u["street"]
         g["streets"].append(u["street"])
+        if u["status"] in ("RENTED", "VACANT"):
+            g["rentableArea"] += u["area"]
         if u["status"] == "RENTED":
             g["rented"] += 1
             g["rentedArea"] += u["area"]
@@ -573,15 +655,20 @@ def _occupancy(d: Data, start, end):
             _col("maxDaysVacant", "Longest Vacant (Days)", "int")]
     rows = []
     for (fid, t), g in sorted(groups.items(), key=lambda kv: (d.fac[kv[0][0]]["short"], kv[0][1])):
-        rows.append({**_link(fid), "facility": d.fac[fid]["short"], "type": t, "units": g["units"], "rented": g["rented"],
-                     "vacant": g["vacant"], "off": g["off"], "occ": _pct(g["rented"], g["units"]), "area": g["area"],
-                     "rentedArea": g["rentedArea"], "areaOcc": _pct(g["rentedArea"], g["area"]),
+        box = d.kind(t) == "mailbox"
+        base = g["units"] if box else g["rented"] + g["vacant"]
+        base_area = g["area"] if box else g["rentableArea"]
+        rows.append({**_link(fid), "_box": box, "_rentable": base, "_rentableArea": base_area,
+                     "facility": d.fac[fid]["short"], "type": t, "units": g["units"], "rented": g["rented"],
+                     "vacant": g["vacant"], "off": g["off"], "occ": _pct(g["rented"], base), "area": g["area"],
+                     "rentedArea": g["rentedArea"], "areaOcc": _pct(g["rentedArea"], base_area),
                      "street": max(set(g["streets"]), key=g["streets"].count) if g["streets"] else 0,
                      "avgRent": round(g["rent"] / g["rented"]) if g["rented"] else None,
                      "potential": g["potential"], "rent": g["rent"], "econ": _pct(g["rent"], g["potential"]),
                      "avgDaysVacant": round(sum(g["days"]) / len(g["days"])) if g["days"] else None,
                      "maxDaysVacant": max(g["days"]) if g["days"] else None})
-    return cols, rows, ["Days vacant count from each vacant unit's last move-out in Cubby; a unit never rented in Cubby "
+    return cols, rows, [OCC_NOTE + " A mailbox line is rented out of all of its mailboxes.",
+                        "Days vacant count from each vacant unit's last move-out in Cubby; a unit never rented in Cubby "
                         "is left out of both. The Vacant Units report lists every unit with its own count."]
 
 
@@ -633,15 +720,7 @@ def _management(d: Data, start, end):
     leads = d.leads()
     per = {fid: defaultdict(int) for fid in d.ids}
     for u in d.units.values():
-        x = per[u["fid"]]
-        x["units"] += 1
-        x["area"] += u["area"]
-        x["potential"] += u["street"]
-        if u["status"] == "RENTED":
-            x["rented"] += 1
-            x["rentedArea"] += u["area"]
-            x["rentRoll"] += u["rent"]
-            x["autoPay"] += 1 if u["autoPay"] else 0
+        _count_unit(d, per[u["fid"]], u)
     for r in rentals:
         x = per[r["fid"]]
         x["moveIns"] += 1 if start <= r["moveIn"] <= end else 0
@@ -662,8 +741,7 @@ def _management(d: Data, start, end):
         if start <= ld["created"] <= end and ld["status"] != "DUPLICATE":
             per[ld["fid"]]["leads"] += 1
             per[ld["fid"]]["converted"] += 1 if ld["status"] == "CONVERTED" else 0
-    cols = [_col("facility", "Facility"), _col("units", "Units", "int", True), _col("rented", "Rented", "int", True),
-            _col("occ", "Unit Occupancy", "pct"), _col("areaOcc", "Area Occupancy", "pct"),
+    cols = [_col("facility", "Facility"), *_unit_cols(),
             _col("rentRoll", "Rent Roll", "money", True), _col("potential", "Gross Potential Rent", "money", True),
             _col("econ", "Economic Occupancy", "pct"), _col("moveIns", "Move-Ins", "int", True),
             _col("moveOuts", "Move-Outs", "int", True), _col("net", "Net Move-Ins", "int", True),
@@ -673,18 +751,17 @@ def _management(d: Data, start, end):
             _col("converted", "Leads Converted", "int", True), _col("autoPay", "On Autopay", "pct")]
 
     def line(x, label, fid=""):
-        return {**_link(fid), "facility": label, "units": x["units"], "rented": x["rented"], "occ": _pct(x["rented"], x["units"]),
-                "areaOcc": _pct(x["rentedArea"], x["area"]), "rentRoll": x["rentRoll"], "potential": x["potential"],
+        return {**_link(fid), "facility": label, **_unit_figures(x), "rentRoll": x["rentRoll"], "potential": x["potential"],
                 "econ": _pct(x["rentRoll"], x["potential"]), "moveIns": x["moveIns"], "moveOuts": x["moveOuts"],
                 "net": x["moveIns"] - x["moveOuts"], "receipts": x["receipts"], "receiptsYtd": x["receiptsYtd"],
                 "failed": x["failed"], "pastDue": x["pastDue"], "pastDueTenants": x["pastDueTenants"], "leads": x["leads"],
-                "converted": x["converted"], "autoPay": _pct(x["autoPay"], x["rented"])}
+                "converted": x["converted"], "autoPay": _pct(x["autoPay"], x["tenanted"])}
     rows = [line(per[fid], d.fac[fid]["short"], fid) for fid in d.ids]
     total = defaultdict(int)
     for x in per.values():
         for k, v in x.items():
             total[k] += v
-    return cols, rows, [], line(total, "All Facilities")
+    return cols, rows, [OCC_NOTE], line(total, "All Facilities")
 
 
 def _moves(d: Data, start, end):
@@ -708,14 +785,16 @@ def _payment_detail(d: Data, start, end):
     units_of = d.unit_names_of()
     cols = [_col("facility", "Facility"), _col("date", "Date", "date"), _col("tenant", "Tenant", "tenant"),
             _col("units", "Units Rented"), _col("method", "Method"), _col("status", "Status"),
-            _col("amount", "Amount", "money", True), _col("reason", "Reason"), _col("paymentId", "Cubby Payment ID")]
+            _col("amount", "Amount", "money"), _col("received", "Received", "money", True), _col("reason", "Reason"), _col("paymentId", "Cubby Payment ID")]
     rows = [{**_link(p["fid"], p["customerId"]), "facility": d.fac[p["fid"]]["short"], "date": p["date"],
              "tenant": d.name(p["fid"], p["customerId"]) or ("Former Tenant" if p["customerId"] else ""),
              "units": units_of.get((p["fid"], p["customerId"]), ""), "method": _tidy(p["method"]), "status": _tidy(p["status"]),
-             "amount": p["amount"], "reason": p["reason"], "paymentId": p["id"]}
+             "amount": p["amount"], "received": p["amount"] if p["status"] == "SUCCEEDED" else None,
+             "reason": p["reason"], "paymentId": p["id"]}
             for p in d.payments(start, end)]
     rows.sort(key=lambda r: (r["date"], r["facility"]), reverse=True)
-    return cols, rows, ["Cubby has payments from 09/15/2026 on (the cutover). A payment names the tenant, not the unit."]
+    return cols, rows, ["Cubby has payments from 09/15/2026 on (the cutover). A payment names the tenant, not the unit.",
+                        "Received is the money that came in: a declined, failed or refunded payment shows its amount and adds nothing."]
 
 
 def _receipts_summary(d: Data, start, end):
@@ -899,7 +978,7 @@ def _gl_lines(d: Data, start, end, basis: str):
 
 def _unit_id(d: Data, fid: str, name: str) -> str:
     if not hasattr(d, "_by_name"):
-        d._by_name = {(u["fid"], u["name"]): u["id"] for u in d.units.values()}
+        d._by_name = {(u["fid"], u["name"]): u["id"] for units in (d.all_units, d.units) for u in units.values()}
     return d._by_name.get((fid, (name or "").strip().upper()), "") or d._by_name.get((fid, (name or "").strip()), "")
 
 
@@ -912,9 +991,6 @@ def _gl_detail(d: Data, start, end, basis: str):
              _col("debit", "Debit", "money", True), _col("credit", "Credit", "money", True)]
     lines.sort(key=lambda x: (x["date"], x["facility"], x["journal"]))
     notes = list(warnings)
-    if len(lines) > MAX_ROWS:
-        notes.append(f"Showing the first {MAX_ROWS:,} of {len(lines):,} lines. Pick one facility or a shorter period for the rest.")
-        lines = lines[:MAX_ROWS]
     rows = [{**_link(x["fid"], x["customerId"], x["unitId"] or _unit_id(d, x["fid"], x["unit"])), "facility": x["facility"],
              "date": x["date"], "account": _account(x["account"]),
              "glAccount": " ".join(v for v in (x["glNumber"], x["glAccount"]) if v), "taxCategory": _tidy(x["taxCategory"]),
@@ -985,6 +1061,7 @@ def _receipts_by_tax(d: Data, start, end):
     for x in lines:
         by_journal[(x["fid"], x["journal"])].append(x)
     agg = defaultdict(lambda: {"tax": 0, "taxable": 0, "payments": set()})
+    taxed = 0
     for (fid, j), group in by_journal.items():
         revenue = sum(x["credit"] - x["debit"] for x in group
                       if x["account"] in ("RENT", "FEES", "INSURANCE", "RETAIL_SALES", "DAMAGE", "DISCOUNTS"))
@@ -995,18 +1072,22 @@ def _receipts_by_tax(d: Data, start, end):
                 g["taxable"] += revenue
                 g["payments"].add(j)
             continue
+        taxed += revenue
         for t in taxes:
             g = agg[(fid, _account(t["account"]), t["description"])]
             g["tax"] += t["credit"] - t["debit"]
-            g["taxable"] += revenue
-            g["payments"].add(j)
+            if j not in g["payments"]:      # one payment, however many lines of this tax it carries
+                g["taxable"] += revenue
+                g["payments"].add(j)
     cols = [_col("facility", "Facility"), _col("tax", "Tax"), _col("rate", "Rate"), _col("taxable", "Receipts Taxed", "money"),
             _col("collected", "Tax Collected", "money", True), _col("payments", "Payments", "int", True)]
     rows = [{**_link(fid), "facility": d.fac[fid]["short"], "tax": tax, "rate": rate, "taxable": g["taxable"],
              "collected": g["tax"], "payments": len(g["payments"])}
             for (fid, tax, rate), g in sorted(agg.items(), key=lambda kv: (d.fac[kv[0][0]]["short"], kv[0][1], kv[0][2]))]
+    total = {"collected": sum(r["collected"] for r in rows), "payments": len(by_journal), "_taxed": taxed}
     return cols, rows, warnings + ["Cash basis, from Cubby's general ledger. Receipts Taxed is the rent, fees and insurance "
-                                   "paid in the same payments the tax was collected on."], None, stamp
+                                   "paid in the same payments the tax was collected on. A payment with two taxes is on both "
+                                   "lines and counted once in the headline and the total."], total, stamp
 
 
 def _disbursements(d: Data, start, end):
@@ -1340,13 +1421,8 @@ def _per_facility(d: Data, start, end) -> dict:
             active[(r["fid"], r["unitId"])] = r
     for u in d.units.values():
         x = per[u["fid"]]
-        x["units"] += 1
-        x["area"] += u["area"]
+        _count_unit(d, x, u)
         if u["status"] == "RENTED":
-            x["rented"] += 1
-            x["rentedArea"] += u["area"]
-            x["rentRoll"] += u["rent"]
-            x["autoPay"] += 1 if u["autoPay"] else 0
             r = active.get((u["fid"], u["id"])) or {}
             x["covered"] += 1 if r.get("covType") in ("ORGANISATION", "ORGANIZATION") else 0
             x["insured"] += 1 if r.get("covType") in ("ORGANISATION", "ORGANIZATION", "PRIVATE_POLICY") else 0
@@ -1365,8 +1441,7 @@ def _per_facility(d: Data, start, end) -> dict:
 
 def _portfolio(d: Data, start, end):
     per = _per_facility(d, start, end)
-    cols = [_col("facility", "Facility"), _col("units", "Units", "int", True), _col("rented", "Occupied", "int", True),
-            _col("occ", "Unit Occupancy", "pct"), _col("areaOcc", "Area Occupancy", "pct"),
+    cols = [_col("facility", "Facility"), *_unit_cols(),
             _col("rentRoll", "Rent Roll", "money", True), _col("pastDue", "Past Due", "money", True),
             _col("delinquency", "Delinquency", "pct"), _col("pastDueUnits", "Units Past Due", "int", True),
             _col("autoPay", "On Autopay", "pct"), _col("covered", "Facility Coverage", "pct"),
@@ -1376,11 +1451,10 @@ def _portfolio(d: Data, start, end):
             _col("converted", "Leads Converted", "int", True), _col("conversion", "Lead Conversion", "pct")]
 
     def line(x, label, fid=""):
-        return {**_link(fid), "facility": label, "units": x["units"], "rented": x["rented"], "occ": _pct(x["rented"], x["units"]),
-                "areaOcc": _pct(x["rentedArea"], x["area"]), "rentRoll": x["rentRoll"], "pastDue": x["pastDue"],
+        return {**_link(fid), "facility": label, **_unit_figures(x), "rentRoll": x["rentRoll"], "pastDue": x["pastDue"],
                 "delinquency": _pct(x["pastDue"], x["rentRoll"]), "pastDueUnits": x["pastDueUnits"],
-                "autoPay": _pct(x["autoPay"], x["rented"]), "covered": _pct(x["covered"], x["rented"]),
-                "insured": _pct(x["insured"], x["rented"]), "receipts": x["receipts"], "moveIns": x["moveIns"],
+                "autoPay": _pct(x["autoPay"], x["tenanted"]), "covered": _pct(x["covered"], x["tenanted"]),
+                "insured": _pct(x["insured"], x["tenanted"]), "receipts": x["receipts"], "moveIns": x["moveIns"],
                 "moveOuts": x["moveOuts"], "net": x["moveIns"] - x["moveOuts"], "leads": x["leads"],
                 "converted": x["converted"], "conversion": _pct(x["converted"], x["leads"])}
     rows = [line(per[fid], d.fac[fid]["short"], fid) for fid in d.ids]
@@ -1389,7 +1463,7 @@ def _portfolio(d: Data, start, end):
         for k, v in x.items():
             total[k] += v
     return cols, rows, ["Occupancy, rent roll, past due, autopay and coverage are as of the last Cubby sync; receipts, "
-                        "moves and leads are the period's. Delinquency is past due as a share of the monthly rent roll."], \
+                        "moves and leads are the period's. Delinquency is past due as a share of the monthly rent roll.", OCC_NOTE], \
         line(total, "All Facilities")
 
 
@@ -1420,7 +1494,8 @@ def _gross_potential(d: Data, start, end):
              "variance": (u["rent"] - u["street"]) if u["status"] == "RENTED" else None, "moveIn": u["moveIn"]}
             for u in sorted(g["list"], key=lambda u: u["name"])]}
         rows.append({**_link(fid), "_sub": sub, "facility": d.fac[fid]["short"], "type": t, "units": g["units"],
-                     "rented": g["rented"], "vacant": g["vacant"], "off": g["off"], "occ": _pct(g["rented"], g["units"]),
+                     "rented": g["rented"], "vacant": g["vacant"], "off": g["off"],
+                     "occ": _pct(g["rented"], g["units"] if d.kind(t) == "mailbox" else g["rented"] + g["vacant"]),
                      "potential": g["potential"], "actual": g["actual"], "loss": g["loss"], "variance": g["variance"],
                      "econ": _pct(g["actual"], g["potential"])})
     cols = [_col("facility", "Facility"), _col("type", "Unit Type"), _col("units", "Units", "int", True),
@@ -1429,7 +1504,8 @@ def _gross_potential(d: Data, start, end):
             _col("actual", "Actual Rent", "money", True), _col("loss", "Vacancy Loss", "money", True),
             _col("variance", "Rate Variance", "money", True), _col("econ", "Economic Occupancy", "pct")]
     return cols, rows, ["Gross potential is the street (standard) rate on every unit; Cubby's API has no target rate. "
-                        "Gross Potential = Actual Rent + Vacancy Loss - Rate Variance. Click a line for its units."], \
+                        "Gross Potential = Actual Rent + Vacancy Loss - Rate Variance. Click a line for its units.",
+                        OCC_NOTE + " A mailbox line is rented out of all of its mailboxes."], \
         None, "", subs
 
 
@@ -1474,21 +1550,25 @@ def _historical(d: Data, start, end):
     rentals = d.rentals()
     pays = d.payments(start, end)
     leads = d.leads()
-    units = defaultdict(int)
+    rentable = defaultdict(set)      # storage that can be rented today
     for u in d.units.values():
-        units[u["fid"]] += 1
+        if d.kind(u["type"]) == "storage" and u["status"] in ("RENTED", "VACANT"):
+            rentable[u["fid"]].add(u["id"])
+    kind_of = {k: d.kind(u["type"]) for k, u in d.all_units.items()}
     today = d.today.isoformat()
     rows = []
     for label, a, b in cuts:
         at = min(b, today)
         per = {fid: defaultdict(int) for fid in d.ids}
+        occupied = defaultdict(set)
         for r in rentals:
             x = per[r["fid"]]
             x["moveIns"] += 1 if r["moveIn"] and a <= r["moveIn"] <= b else 0
             x["moveOuts"] += 1 if r["moveOut"] and a <= r["moveOut"] <= b else 0
             if r["moveIn"] and r["moveIn"] <= at and (not r["moveOut"] or r["moveOut"] > at):
-                x["occupied"] += 1
                 x["rentRoll"] += r["rent"]
+                if kind_of.get((r["fid"], r["unitId"]), "storage") == "storage":
+                    occupied[r["fid"]].add(r["unitId"])
         for p in pays:
             if a <= p["date"] <= b:
                 if p["status"] == "SUCCEEDED":
@@ -1501,19 +1581,23 @@ def _historical(d: Data, start, end):
                 per[ld["fid"]]["converted"] += 1 if ld["status"] == "CONVERTED" else 0
         for fid in d.ids:
             x = per[fid]
+            # A unit rented then was rentable then, whatever it is today.
+            base = len(rentable[fid] | occupied[fid])
             rows.append({**_link(fid), "period": label, "from": a, "to": b, "facility": d.fac[fid]["short"],
-                         "units": units[fid], "occupied": x["occupied"], "occ": _pct(x["occupied"], units[fid]),
+                         "units": base, "occupied": len(occupied[fid]), "occ": _pct(len(occupied[fid]), base),
                          "rentRoll": x["rentRoll"], "moveIns": x["moveIns"], "moveOuts": x["moveOuts"],
                          "net": x["moveIns"] - x["moveOuts"], "receipts": x["receipts"], "failed": x["failed"],
                          "leads": x["leads"], "converted": x["converted"]})
     cols = [_col("period", "Period"), _col("from", "From", "date"), _col("to", "To", "date"), _col("facility", "Facility"),
-            _col("units", "Units", "int"), _col("occupied", "Occupied at Period End", "int"), _col("occ", "Unit Occupancy", "pct"),
+            _col("units", "Rentable Units", "int"), _col("occupied", "Occupied at Period End", "int"), _col("occ", "Unit Occupancy", "pct"),
             _col("rentRoll", "Rent Roll at Period End", "money"), _col("moveIns", "Move-Ins", "int", True),
             _col("moveOuts", "Move-Outs", "int", True), _col("net", "Net Move-Ins", "int", True),
             _col("receipts", "Receipts", "money", True), _col("failed", "Failed Payments", "int", True),
             _col("leads", "New Leads", "int", True), _col("converted", "Leads Converted", "int", True)]
     return cols, rows, ["Occupied units and rent roll at each period end are rebuilt from Cubby's lease history at each "
-                        "lease's current rent; Units is today's count. Receipts start at the cutover (09/15/2026)."]
+                        "lease's current rent. Receipts start at the cutover (09/15/2026).",
+                        "Unit Occupancy is occupied storage units out of the ones that could be rented: those rentable today, plus any "
+                        "rented at that period end. Mailboxes and records switched off in Cubby are left out."]
 
 
 # ── Credits Issued (Oct 28 2026 call, B13) ───────────────────────────────────
@@ -1611,11 +1695,17 @@ def _sum(rows, key, pred=None) -> int:
 
 
 def _sum_rent_roll(rows, t, d):
-    units = len(d.units)          # every unit, also when the rows show only occupied ones
-    rented = _n(rows, lambda r: r["status"] == "Rented")
-    return [_s("Units", units, "int"), _s("Occupied", rented, "int"), _s("Unit Occupancy", _pct(rented, units), "pct"),
-            _s("Rent Roll", t.get("rent") or 0), _s("Past Due", t.get("balance") or 0),
-            _s("On Autopay", _pct(_n(rows, lambda r: r["autoPay"] == "Yes"), rented), "pct")]
+    x = defaultdict(int)
+    for u in d.units.values():    # every unit, also when the rows show only occupied ones
+        _count_unit(d, x, u)
+    former = _sum(rows, "balance", lambda r: r.get("_former"))
+    out = [_s("Storage Units", x["units"], "int"), _s("Rented", x["rented"], "int"),
+           _s("Unit Occupancy", _pct(x["rented"], x["rentable"]), "pct"),
+           _s("Rent Roll", t.get("rent") or 0), _s("Past Due", t.get("balance") or 0),
+           _s("On Autopay", _pct(x["autoPay"], x["tenanted"]), "pct")]
+    if former:     # six figures at most: the unit count gives way
+        out = out[1:5] + [_s("Of That, Former Tenants", former)] + out[5:]
+    return out
 
 
 def _sum_management(rows, t):
@@ -1634,9 +1724,11 @@ def _sum_ar(rows, t):
 
 def _sum_occupancy(rows, t):
     longest = [r["maxDaysVacant"] for r in rows if r.get("maxDaysVacant") is not None]
-    return [_s("Units", t.get("units") or 0, "int"), _s("Occupied", t.get("rented") or 0, "int"),
-            _s("Unit Occupancy", _pct(t.get("rented") or 0, t.get("units") or 0), "pct"),
-            _s("Area Occupancy", _pct(t.get("rentedArea") or 0, t.get("area") or 0), "pct"),
+    own = [r for r in rows if not r["_box"]]
+    rented = _sum(own, "rented")
+    return [_s("Storage Units", _sum(own, "units"), "int"), _s("Rented", rented, "int"),
+            _s("Unit Occupancy", _pct(rented, _sum(own, "_rentable")), "pct"),
+            _s("Area Occupancy", _pct(_sum(own, "rentedArea"), _sum(own, "_rentableArea")), "pct"),
             _s("Economic Occupancy", _pct(t.get("rent") or 0, t.get("potential") or 0), "pct"),
             _s("Longest Vacant (Days)", max(longest) if longest else None, "int")]
 
@@ -1687,7 +1779,7 @@ SUMMARIES = {
         _s("Received", t.get("amount") or 0)] + [
         _s(lbl, _sum(rows, "amount", lambda r, lbl=lbl: r["charge"] == lbl)) for lbl in ("Rent", "Fees", "Insurance")],
     "receipts-by-tax-category": lambda rows, t: [
-        _s("Tax Collected", t.get("collected") or 0), _s("Receipts Taxed", _sum(rows, "taxable", lambda r: r["tax"] != "Not Taxed")),
+        _s("Tax Collected", t.get("collected") or 0), _s("Receipts Taxed", t.get("_taxed") or 0),
         _s("Receipts Not Taxed", _sum(rows, "taxable", lambda r: r["tax"] == "Not Taxed"))],
     "general-ledger-cash": lambda rows, t: [
         _s("Lines", len(rows), "int"), _s("Debits", t.get("debit") or 0), _s("Credits", t.get("credit") or 0)],
@@ -1754,12 +1846,16 @@ class _PresetCtx:
         self.d = d
         self._owed = self._lease = self._tenant = None
 
+    def owed_by(self, fid, uid, cid) -> int:
+        """What this tenant owes on this unit."""
+        return self.owed.get((fid, uid, cid), 0)
+
     @property
     def owed(self) -> dict:
         if self._owed is None:
             self._owed = defaultdict(int)
             for r in self.d.receivables():
-                self._owed[(r["fid"], r["unitId"])] += r["total"]
+                self._owed[(r["fid"], r["unitId"], r["customerId"])] += r["total"]
         return self._owed
 
     @property
@@ -1790,9 +1886,6 @@ class _PresetCtx:
         return self._tenant
 
 
-_COVERAGE = {"ORGANISATION": "Facility Plan", "ORGANIZATION": "Facility Plan", "PRIVATE": "Own Policy"}
-
-
 def _lease_of(c, u) -> dict:
     return c.lease.get((u["fid"], u["id"])) or {}
 
@@ -1816,7 +1909,7 @@ PRESETS = {
     "autopay": ("Autopay", "text", "unit", lambda c, u: ("Yes" if u["autoPay"] else "No") if u["status"] == "RENTED" else ""),
     "overlocked": ("Overlocked", "text", "unit", lambda c, u: "Yes" if u["overlocked"] else "No"),
     "balanceDue": ("Balance Due", "money", "unit",
-                   lambda c, u: c.owed.get((u["fid"], u["id"]), 0) if u["status"] == "RENTED" else None),
+                   lambda c, u: c.owed_by(u["fid"], u["id"], u["customerId"]) if u["status"] == "RENTED" else None),
     "prepaid": ("Prepaid", "money", "unit", lambda c, u: u["prepaid"] or None),
     "depositHeld": ("Deposit Held", "money", "unit", lambda c, u: u["deposit"] or None),
     "creditOnAccount": ("Credit on Account", "money", "unit", lambda c, u: u["credit"] or None),
@@ -1825,7 +1918,7 @@ PRESETS = {
                           lambda c, u: _months_since(c.d, u, u["lastChange"] or u["moveIn"]) if u["status"] == "RENTED" else None),
     "nextRentDate": ("Next Rent Change", "date", "unit", lambda c, u: _lease_of(c, u).get("nextRentDate", "")),
     "nextRent": ("Next Rent", "money", "unit", lambda c, u: _lease_of(c, u).get("nextRent")),
-    "coverage": ("Coverage", "text", "unit", lambda c, u: _COVERAGE.get(_lease_of(c, u).get("covType", ""), "")),
+    "coverage": ("Coverage", "text", "unit", lambda c, u: COVERAGE_LABEL.get(_lease_of(c, u).get("covType", ""), "")),
     "premium": ("Monthly Premium", "money", "unit", lambda c, u: _lease_of(c, u).get("premium") or None),
     "vacantSince": ("Vacant Since", "date", "unit", lambda c, u: _days_vacant(c.d, u)[0]),
     "daysVacant": ("Days Vacant", "int", "unit", lambda c, u: _days_vacant(c.d, u)[1]),
@@ -1834,6 +1927,11 @@ PRESETS = {
     "tenantRent": ("Tenant Monthly Rent", "money", "tenant", lambda c, t: t["rent"] or None),
     "tenantBalance": ("Tenant Balance Due", "money", "tenant", lambda c, t: t["balance"]),
 }
+# Facts about whoever rents the unit now: blank on a line about somebody else
+# (a former tenant's balance, a past move-out), who only has a balance.
+TENANT_FACTS = {"tenantName", "monthlyRent", "rentVsStreet", "moveInDate", "monthsRented", "paidThrough", "autopay", "overlocked",
+                "balanceDue", "prepaid", "depositHeld", "creditOnAccount", "lastRentChange", "monthsSinceChange", "nextRentDate",
+                "nextRent", "coverage", "premium"}
 PRESET_TOTALS = {"money"}
 PRESET_PREFIX = "p_"
 
@@ -1879,7 +1977,13 @@ def _add_presets(d: Data, cols: list, rows: list, keys: list[str]) -> list:
             v = None
             if level == "unit" and r.get("_u"):
                 u = d.all_units.get((r.get("_f"), r["_u"]))
-                v = fn(ctx, u) if u else None
+                other = bool(u and r.get("_c") and r["_c"] != u["customerId"])
+                if other and k == "balanceDue":
+                    v = ctx.owed_by(r["_f"], r["_u"], r["_c"])
+                elif other and k in TENANT_FACTS or r.get("_former") and k == "streetRate":
+                    v = None     # the street rate is already on the unit's own line
+                else:
+                    v = fn(ctx, u) if u else None
             elif level == "tenant" and r.get("_c"):
                 t = ctx.tenant.get((r.get("_f"), r["_c"]))
                 v = fn(ctx, t) if t else None
@@ -1970,6 +2074,9 @@ def show_columns(cols: list, raw, hide=None) -> list:
     return [c for c in ordered if c["key"] not in hidden] or ordered[:1]
 
 
+LEDGER_LISTS = {"general-ledger-cash", "general-ledger-accrual"}
+
+
 def _facility_label(db, d: Data, picked: bool) -> str:
     if not picked or not d.facs:
         return "All Facilities"
@@ -2033,6 +2140,12 @@ def run(kind: str, facility_id: str = "", start: str = "", end: str = "",
     for c in cols:
         if c["total"] and c["key"].startswith(PRESET_PREFIX) and c["key"] not in totals:
             totals[c["key"]] = sum(r.get(c["key"]) or 0 for r in rows)
+    # A ledger is cut only here, so the headline, the totals, the filters and
+    # the sort all covered every line.
+    if kind in LEDGER_LISTS and len(rows) > MAX_ROWS:
+        notes = [*notes, f"Listing the first {MAX_ROWS:,} of {len(rows):,} lines; the totals count all of them. "
+                         "Pick one facility or a shorter period to list the rest."]
+        rows = rows[:MAX_ROWS]
     return {**base, "available": True, "columns": show_columns(cols, shape.get("showColumns"), shape.get("hideColumns")), "allColumns": cols,
             "rows": rows, "totals": totals, "summary": summary, "notes": notes, "groups": groups,
             "fetchedAt": fetched or base["syncedAt"], "rowsBeforeFilters": every,
@@ -2049,7 +2162,7 @@ def tenant(facility_id: str, customer_id: str) -> dict:
     try:
         d = Data(db, [facility_id])
         name = d.name(facility_id, customer_id)
-        units = [u for u in d.units.values() if u["customerId"] == customer_id]
+        units = [u for u in d.all_units.values() if u["customerId"] == customer_id]
         rentals = [r for r in d.rentals() if r["customerId"] == customer_id]
         rec = [r for r in d.receivables() if r["customerId"] == customer_id]
         P = d.m.CubbyPayment
@@ -2127,11 +2240,12 @@ def unit(facility_id: str, unit_id: str) -> dict:
     db = SessionLocal()
     try:
         d = Data(db, [facility_id])
-        u = d.units.get((facility_id, unit_id))
+        u = d.all_units.get((facility_id, unit_id))
         if not u:
             raise ReportError(404, "Unit not found")
         rentals = sorted((r for r in d.rentals() if r["unitId"] == unit_id), key=lambda r: r["moveIn"], reverse=True)
-        owed = next((r for r in d.receivables() if r["unitId"] == unit_id), None)
+        now, former = _owed(d)
+        former = [r for r in former if r["unitId"] == unit_id]
         T = d.m.CubbyTask
         tasks = db.query(T).filter(T.facility_id == facility_id, T.unit_id == unit_id).all()
         today = d.fac[facility_id]["today"]
@@ -2140,7 +2254,8 @@ def unit(facility_id: str, unit_id: str) -> dict:
             "type": u["type"], "size": u["size"], "area": u["area"], "status": u["statusLabel"], "street": u["street"],
             "rent": u["rent"], "reason": _tidy(u["reason"]), "note": u["note"], "overlocked": u["overlocked"],
             "tenant": {"customerId": u["customerId"], "name": u["tenant"]} if u["customerId"] else None,
-            "paidThrough": u["paidThrough"], "autoPay": u["autoPay"], "balance": owed["total"] if owed else 0,
+            "paidThrough": u["paidThrough"], "autoPay": u["autoPay"], "balance": now.get((facility_id, unit_id), 0),
+            "formerBalances": [{"customerId": r["customerId"], "tenant": r["tenant"] or "Former Tenant", "total": r["total"]} for r in former],
             "history": [{"customerId": r["customerId"], "tenant": d.name(facility_id, r["customerId"]) or "Former Tenant",
                          "moveIn": r["moveIn"], "moveOut": r["moveOut"], "rent": r["rent"],
                          "stayDays": ((date.fromisoformat(r["moveOut"]) if r["moveOut"] else today) - date.fromisoformat(r["moveIn"])).days

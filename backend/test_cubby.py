@@ -56,7 +56,7 @@ def _raw(**over):
 def test_units_rent_and_pricing():
     f = cubby.summarize_facility(FAC, _raw())
     assert f["shortName"] == "Temecula"
-    assert f["units"] == {"total": 5, "rented": 3, "vacant": 1, "unavailable": 1}
+    assert f["units"] == {"total": 5, "rented": 3, "vacant": 1, "movingIn": 0, "unavailable": 1}
     assert f["area"] == {"total": 1000, "rented": 600}
     assert f["rent"]["rentRoll"] == 59000
     assert f["rent"]["vacantPotential"] == 20000
@@ -155,3 +155,65 @@ def test_a_facility_carries_its_state_for_the_state_filter():
     assert cubby.summarize_facility({**FAC, "latitude": 33.5, "longitude": -117.15}, _raw())["state"] == "CA"
     assert cubby.summarize_facility({**FAC, "latitude": 30.27, "longitude": -97.74}, _raw())["state"] == "TX"
     assert cubby.summarize_facility(FAC, _raw())["state"] == ""
+
+
+# ── What a former tenant owes, and a unit leased from a later day (12/27/2026) ─
+
+def test_a_former_tenants_debt_is_never_the_new_tenants(monkeypatch):
+    raw = _raw(receivables=[
+        {"leaseId": "l_new", "unitId": "a1", "unitName": "A1", "customerId": "cust_a1", "customerName": "Tenant a1", "totalAmount": 1000,
+         "ranges": [{"range": "RANGE_0_30", "amount": 1000}]},
+        {"leaseId": "l_old", "unitId": "a1", "unitName": "A1", "customerId": "cust_old", "customerName": "Otto Oldman", "totalAmount": 45000,
+         "ranges": [{"range": "RANGE_120_PLUS", "amount": 45000}]},
+        {"leaseId": "l_gone", "unitId": "a4", "unitName": "A4", "customerId": "cust_gone", "customerName": "Gail Gone", "totalAmount": 30000,
+         "ranges": [{"range": "RANGE_120_PLUS", "amount": 30000}]}])
+    f = cubby.summarize_facility(FAC, raw)
+    rows = {r["tenant"]: r for r in f["pastDue"]["rows"]}
+    assert f["pastDue"]["total"] == 76000
+    assert (rows["Tenant a1"]["autoPay"], rows["Tenant a1"]["paidThrough"], rows["Tenant a1"]["movedOut"]) == (True, "2026-10-31", False)
+    # Not the new tenant's autopay or paid-through date.
+    assert (rows["Otto Oldman"]["autoPay"], rows["Otto Oldman"]["paidThrough"], rows["Otto Oldman"]["movedOut"]) == (False, "", True)
+
+    monkeypatch.setattr(cubby, "_rows", lambda: [(FAC, raw)])
+    a1 = cubby.lookup("a1")
+    assert [(r["tenant"], r["status"], r["balance"]) for r in a1] == [("Tenant a1", "rented", 1000), ("Otto Oldman", "moved-out", 45000)]
+    assert [(r["unit"], r["status"], r["balance"]) for r in cubby.lookup("gail")] == [("A4", "moved-out", 30000)]
+
+    roll = cubby.report("rent-roll")
+    at = {c: i for i, c in enumerate(roll["columns"])}
+    assert all(len(r) == len(roll["columns"]) for r in roll["rows"])
+    due = {(r[at["Unit"]], r[at["Tenant"]]): (r[at["Status"]], r[at["Balance Due"]]) for r in roll["rows"]}
+    assert due[("A1", "Tenant a1")] == ("Rented", "10.00")
+    assert due[("A1", "Otto Oldman")] == ("Moved Out", "450.00") and due[("A4", "Gail Gone")] == ("Moved Out", "300.00")
+    assert due[("A4", "")] == ("Vacant", "")
+    # The export adds up to Aged Receivables.
+    assert sum(float(r[at["Balance Due"]] or 0) for r in roll["rows"]) == sum(float(r[4]) for r in cubby.report("aged-receivables")["rows"])
+
+
+def test_two_leases_of_one_person_on_one_unit_add_up(monkeypatch):
+    raw = _raw(receivables=[{"leaseId": x, "unitId": "a1", "unitName": "A1", "customerId": "cust_a1", "customerName": "Tenant a1",
+                             "totalAmount": n, "ranges": []} for x, n in (("l1", 10000), ("l2", 30000))])
+    monkeypatch.setattr(cubby, "_rows", lambda: [(FAC, raw)])
+    assert cubby.lookup("a1")[0]["balance"] == 40000
+
+
+def test_a_unit_leased_from_a_later_day_is_moving_in_not_off_market(monkeypatch):
+    raw = _raw()
+    raw["rent_roll"].append(_unit("a6", cubby.MOVING_IN, 20000, customerId="cust_new", customerName="Nia New",
+                                  monthlyRentalAmount=19000, moveInDate="2026-11-01"))
+    raw["leases"].append({"customerId": "cust_new", "unitId": "a6", "moveInDate": "2026-11-01", "moveOutDate": None})
+    f = cubby.summarize_facility(FAC, raw)
+    assert f["units"] == {"total": 6, "rented": 3, "vacant": 1, "movingIn": 1, "unavailable": 1}
+    assert [r["unit"] for r in f["offMarket"]] == ["A5"]
+    assert f["unitTypes"][0]["movingIn"] == 1 and f["unitTypes"][0]["unavailable"] == 1
+    assert [(r["unit"], r["tenant"], r["date"]) for r in f["moves"]["movingIn"]] == [("A6", "Nia New", "2026-11-01")]
+    assert f["rent"]["rentRoll"] == 59000                     # nothing is paid on it yet
+    monkeypatch.setattr(cubby, "_rows", lambda: [(FAC, raw)])
+    hit = cubby.lookup("nia")[0]
+    assert (hit["status"], hit["tenant"], hit["moveIn"], hit["rent"]) == ("moving-in", "Nia New", "2026-11-01", 19000)
+
+
+def test_every_tenant_under_the_street_rate_is_listed():
+    raw = _raw(rent_roll=[_unit(f"b{i}", "RENTED", 20000, 10000 + i) for i in range(95)])
+    f = cubby.summarize_facility(FAC, raw)
+    assert len(f["belowStreet"]) == f["rent"]["belowStreetCount"] == 95   # it stopped at 40 and did not say so

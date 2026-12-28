@@ -1,13 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { groupsOf, toggle, selectionLabel, loadSelection, saveSelection } from './portfolioModel';
+import { groupsOf, toggle, selectionLabel } from './portfolioModel';
 
 // Operations > Portfolio (Oct 20): render smoke, the property multi-select and
 // a drill-down, on a fixed payload shaped like GET /facility-ops/portfolio.
 
 const getOpsPortfolio = vi.fn();
 vi.mock('../api', () => ({ api: { getOpsPortfolio: (...a) => getOpsPortfolio(...a) } }));
-vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ realEmail: 'pat@example.com', can: () => true }) }));
 vi.mock('../tasks/components', () => ({
   Modal: ({ title, children, onClose }) => <div role="dialog" aria-label={title}><button type="button" onClick={onClose}>Close</button>{children}</div>,
 }));
@@ -80,24 +79,45 @@ describe('Portfolio', () => {
     expect(getOpsPortfolio).toHaveBeenCalledWith([], '');
   });
 
-  it('picks properties, remembers them, and shows Not Connected Yet', async () => {
+  // The choice is the one every Operations tab follows, so the page hands it in and is told of a change.
+  it('reads occupancy out of the units that can be rented', async () => {
+    getOpsPortfolio.mockResolvedValue({ ...PAYLOAD, total: { ...PAYLOAD.total, totalUnits: 10, rentable: { units: 6, sqft: 600, unitPct: 50, sqftPct: 50 } } });
     render(<Portfolio />);
+    expect(await screen.findByText(/50\.00% of rentable units rented/)).toBeTruthy();
+    expect(screen.getByText(/3 of 6 rentable units/)).toBeTruthy();
+    expect(screen.getByText(/4 off market/)).toBeTruthy();
+  });
+
+  it('picks properties for every tab, and shows Not Connected Yet', async () => {
+    const onIds = vi.fn();
+    const { rerender } = render(<Portfolio ids={[]} onIds={onIds} />);
+    const pickedIs = (ids) => { expect(onIds).toHaveBeenLastCalledWith(ids); rerender(<Portfolio ids={ids} onIds={onIds} />); };
     fireEvent.click(await screen.findByRole('button', { name: /All Properties \(2\)/ }));
     const panel = screen.getByRole('group', { name: 'Choose properties' });
     expect(within(panel).getByText('Not Connected Yet')).toBeTruthy();
     expect(within(panel).getAllByRole('checkbox')[2].disabled).toBe(true);
     fireEvent.click(within(panel).getAllByRole('checkbox')[1]);           // untick Fairfield
+    pickedIs(['fa']);
     await waitFor(() => expect(getOpsPortfolio).toHaveBeenLastCalledWith(['fa'], ''));
-    expect(loadSelection('pat@example.com')).toEqual(['fa']);
     fireEvent.change(within(panel).getByLabelText('Quick Pick'), { target: { value: 'Market: Northern California' } });
+    pickedIs(['fb']);
     await waitFor(() => expect(getOpsPortfolio).toHaveBeenLastCalledWith(['fb'], ''));
   });
 
-  it('starts from the remembered selection', async () => {
-    saveSelection('pat@example.com', ['fb']);
-    render(<Portfolio />);
+  it('keeps the newest answer when an older one arrives late, and says so when a reload fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    let late;
+    getOpsPortfolio.mockReturnValueOnce(new Promise((ok) => { late = ok; }));
+    const { rerender } = render(<Portfolio ids={['fa']} />);
+    rerender(<Portfolio ids={['fb']} />);
     await screen.findByText('Occupancy by Status');
-    expect(getOpsPortfolio).toHaveBeenCalledWith(['fb'], '');
+    late({ ...PAYLOAD, notes: ['the older answer'] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/the older answer/)).toBeNull();
+    getOpsPortfolio.mockRejectedValueOnce(new Error('down'));
+    rerender(<Portfolio ids={[]} />);
+    expect(await screen.findByText(/Couldn't load these figures/)).toBeTruthy();
+    expect(screen.getByText('Occupancy by Status')).toBeTruthy();          // the last figures stay
   });
 
   it('opens the list behind a figure and expands a measure by property', async () => {

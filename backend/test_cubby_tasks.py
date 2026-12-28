@@ -1757,3 +1757,42 @@ def test_the_team_queries_shape_rows(monkeypatch):
     assert cubby_warehouse.team_steps() == [{"workflow_name": "Overdue", "title": CALL, "team_ids": ["7"]}]
     assert cubby_warehouse.team_member_rows()[0]["team_id"] == "7"
     assert "QUALIFY" in seen[1]
+
+
+# ── Cubby task rows get their real id (12/27/2026) ───────────────────────────
+
+def test_the_change_of_row_ids_makes_no_copy_and_closes_nothing(world):
+    """cubby_sync kept a task under a hash of its title, day and unit; it now
+    keeps Cubby's own id. The link was always Cubby's id (read from the row
+    itself), so the same tasks stay the same tasks - and the ones that shared a
+    title, day and unit, which never arrived, come in."""
+    one, two, done = (_api_task(t, "10th - Call Past Due Tenants") for t in ("task_1", "task_2", "task_3"))
+    db = SessionLocal()
+    db.add(models.CubbyTask(id=f"{FAC}:h0123456789abcdef0123", facility_id=FAC, task_id="h0123456789abcdef0123",
+                            unit_id="u1", due_date=one["dueDate"], data=one))       # as the old sync saved all three
+    db.commit()
+    db.close()
+    world.api_status = {"task_1": "OPEN", "task_2": "OPEN"}
+    s = cubby_tasks.after_sync([FAC])
+    assert s["created"] == 1 and _link("task_1") and _link("h0123456789abcdef0123") is None
+    first = _tasks()["task_1"].id
+
+    world.api_open = {"task_1": one, "task_2": two, "task_3": done}                 # as the sync saves them now
+    s = world.sync()
+    assert (s["created"], s["completedFromCubby"], s["reopenedFromCubby"], s["errors"]) == (2, 0, 0, [])
+    tasks = _tasks()
+    assert sorted(tasks) == ["task_1", "task_2", "task_3"] and tasks["task_1"].id == first
+    assert not any(t.completed for t in tasks.values())
+    s = world.sync()
+    assert s["created"] == 0 and len(_tasks()) == 3
+
+
+def test_a_finished_task_stays_finished_through_the_change(world):
+    row = _api_task("task_1", "Lock check")
+    world.api_open = {"task_1": row}
+    world.sync()
+    world.api_open, world.api_status = {}, {"task_1": "COMPLETED"}
+    assert world.sync()["completedFromCubby"] == 1
+    s = world.sync()
+    assert (s["created"], s["reopenedFromCubby"], s["completedFromCubby"]) == (0, 0, 0)
+    assert _tasks()["task_1"].completed

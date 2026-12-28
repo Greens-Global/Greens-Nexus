@@ -7,15 +7,17 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 // color on the row's own line (never a pill), with what to do next - Check
 // Again on a sent, unconfirmed change; never Mark Entered or Withdraw on one
 // that may have landed.
-const api = { getOpsCmaReview: vi.fn(), opsCmaCheck: vi.fn(), opsCmaWithdraw: vi.fn(), retryOpsCmaChange: vi.fn(), markOpsCmaEntered: vi.fn() };
+const api = { getOpsCmaReview: vi.fn(), opsCmaCheck: vi.fn(), opsCmaWithdraw: vi.fn(), retryOpsCmaChange: vi.fn(), markOpsCmaEntered: vi.fn(), applyOpsCmaReview: vi.fn() };
 vi.mock('../../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 vi.mock('../../tasks/components', () => ({
   Modal: ({ children }) => <div>{children}</div>,
+  DateField: ({ value, onChange, title }) => <input aria-label={title} value={value} onChange={(e) => onChange(e.target.value)} />,
   AvatarName: ({ name }) => <span>{name}</span>,
   usePeople: () => [],
 }));
 
 const { default: CmaReview } = await import('./CmaReview');
+const { dialog } = await import('../../ui/dialog');
 
 const change = (id, status, detail, extra = {}) => ({
   id, requestId: `r-${id}`, kind: 'rate', unitType: `Group ${id}`, groupId: `pg_${id}`, oldWeb: 11450, newWeb: 11950,
@@ -126,5 +128,39 @@ describe('Review & Push states', () => {
       .toBe('This copy of Nexus does not push to Cubby - push from nexus.greensglobal.com.');
     expect(screen.queryByText(/no Cubby key/)).toBeNull();
     expect(screen.queryByRole('button', { name: /Push Again|Push Now/ })).toBeNull();
+  });
+
+  const rate = (extra = {}) => ({ type: 'rate', unitType: '10x10', nowWeb: 11450, newWeb: 11950, nowStandard: 11400, newStandard: 11900, why: 'x', effective: '2027-01-01',
+    affects: '', revDelta: 0, notes: [], blocks: [], needsOwner: false, inCubby: false, change: 'Rate Increase', proposedBy: 'a@greensglobal.com', ...extra });
+
+  it('Approve & Push asks with a hold, sends the rates on screen, and keeps one id for a second try', async () => {
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValueOnce(false).mockResolvedValue(true);
+    api.getOpsCmaReview.mockResolvedValue(view({ rates: [rate(), rate({ unitType: '5x5', inCubby: true })], decided: [] }));
+    api.applyOpsCmaReview.mockRejectedValueOnce(new Error("Can't reach Nexus")).mockResolvedValue({ results: [], review: view({ decided: [] }) });
+    render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);
+    const go = await screen.findByRole('button', { name: /Approve & Push 1 Change/ });
+    fireEvent.click(go);
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    expect(ask.mock.calls[0][1]).toMatchObject({ hold: true, holdMs: 1800 });
+    expect(api.applyOpsCmaReview).not.toHaveBeenCalled();
+    fireEvent.click(go);
+    expect(await screen.findByText("Can't reach Nexus")).toBeTruthy();
+    const first = api.applyOpsCmaReview.mock.calls[0][0];
+    expect(first.seen).toEqual({ '10x10': { nowWeb: 11450, newWeb: 11950, nowStandard: 11400, newStandard: 11900 } });
+    await waitFor(() => expect(api.getOpsCmaReview).toHaveBeenCalledTimes(2));     // read again: it may have gone through
+    fireEvent.click(await screen.findByRole('button', { name: /Approve & Push 1 Change/ }));
+    await waitFor(() => expect(api.applyOpsCmaReview).toHaveBeenCalledTimes(2));
+    expect(api.applyOpsCmaReview.mock.calls[1][0].request_id).toBe(first.request_id);
+    ask.mockRestore();
+  });
+
+  it('says a rate is already in Cubby, that a revert is waiting, and that Cubby could not be read', async () => {
+    api.getOpsCmaReview.mockResolvedValue(view({ rates: [rate({ inCubby: true })], waiting: ['8x10'], groupsError: 'Cubby is down',
+      decided: [change('one', 'entered', '', { revertWaiting: true })] }));
+    render(<CmaReview facility={{ id: 'fac_f' }} onSection={() => {}} />);
+    expect(await screen.findByText('Already in Cubby - Mark Entered to record it')).toBeTruthy();
+    expect(screen.getByText('Revert waiting for approval above')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Revert Group one' })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be read \(Cubby is down\), so 8x10/);
   });
 });

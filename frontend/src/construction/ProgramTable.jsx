@@ -13,7 +13,7 @@
 // dollars (the cents on hover). A resized column still keeps its size per
 // person - it takes the room from the other columns.
 import { useEffect, useRef, useState } from 'react';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { ColumnResizer } from '../components/accounting/reportControls';
 import { useTableValue } from '../tasks/tableCols';
 import { formatDate } from '../lib/datetime';

@@ -59,7 +59,7 @@ function prepare(columns) {
 export default function OpsGrid({
   tableKey, title = 'List', columns, rows, rowKey, empty = 'Nothing to show.', limit = 0, label = 'rows',
   search = true, exportable = true, tools = null, where = '', asOf = '', className = '', stack = true,
-  onRowClick, rowClass, footer = null, maxHeight, searchText = null,
+  onRowClick, rowClass, footer = null, maxHeight, searchText = null, head = null,
 }) {
   const [shape, setShape] = useOpsColumns(tableKey || `grid:${title}`);
   const [query, setQuery] = useState('');
@@ -94,15 +94,16 @@ export default function OpsGrid({
   }).catch((err) => console.error('Operations list export failed', err));
 
   return (
-    <div className={`ops-grid ${className}`}>
-      <div className="ops-table-tools">
+    <div className={`ops-grid ${limit > 0 ? 'is-paged ' : ''}${className}`}>
+      <div className={`ops-table-tools${head ? ' has-head' : ''}`}>
+        {head}
         {search && rows.length > (limit || 8) ? (
           <label className="ops-search" style={{ marginBottom: 0, flex: '1 1 200px' }}>
             <Search size={14} aria-hidden="true" />
             <input type="search" value={query} placeholder={`Search ${rows.length.toLocaleString('en-US')} ${label}`} aria-label={`Search ${label}`}
               onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
           </label>
-        ) : <span />}
+        ) : !head && <span />}
         <div className="ops-table-tools-r">
           {tools}
           <ColumnsButton columns={movable} shape={shape} onShape={setShape} />

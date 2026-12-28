@@ -109,7 +109,8 @@ def pick_comps(unit_type: dict, observations: list[dict], competitors: dict[str,
     """Competitor by competitor for one of our unit types, and the market
     figures from that ONE set.
 
-    unit_type     {"name", "width", "depth", "parking"}
+    unit_type     {"name", "width", "depth", "parking"} and "climate" when
+                  Cubby's features say
     observations  dicts with ops_market's keys (competitor_id, width, depth,
                   parking, rate_cents, observed_on, created_at, climate,
                   source) plus online_cents, promo, matched_unit_type,
@@ -156,22 +157,21 @@ def pick_comps(unit_type: dict, observations: list[dict], competitors: dict[str,
                 out["nearest"] = size_label(mine[0]["width"], mine[0]["depth"])
     if not mine:
         return out
-    climate = ops_market.unit_climate(name)
-
-    def rank(o):
-        fits = climate is None or o.get("climate") is None or bool(o["climate"]) == climate
-        return (_lock_active(o, today), fits, o.get("observed_on") or "", o.get("created_at") or "", -o["rate_cents"])
-    held: dict[str, dict] = {}
+    climate = ops_market.climate_of_type(unit_type)
+    by_comp: dict[str, list] = {}
     for o in mine:
-        cur = held.get(o["competitor_id"])
-        if cur is None or rank(o) > rank(cur):
-            held[o["competitor_id"]] = o
+        by_comp.setdefault(o["competitor_id"], []).append(o)
+    held: dict[str, dict] = {}
+    for cid, rows in by_comp.items():
+        locked = [o for o in rows if _lock_active(o, today)]     # a staff override in force beats every other row
+        held[cid] = max(locked, key=lambda o: (o.get("observed_on") or "", o.get("created_at") or "")) if locked \
+            else ops_market.current(rows, climate)
     comps = []
     for cid, o in held.items():
         c = competitors[cid]
         comps.append({
-            "competitorId": cid, "competitor": c.get("name") or "", "distanceMiles": c.get("distanceMiles"),
-            "rate": o["rate_cents"], "online": o.get("online_cents"),
+            "competitorId": cid, "rateId": o.get("id") or "", "competitor": c.get("name") or "",
+            "distanceMiles": c.get("distanceMiles"), "rate": o["rate_cents"], "online": o.get("online_cents"),
             "promo": o.get("promo") or c.get("special") or "",
             "adminFee": c.get("adminFee"), "insurance": c.get("insurance") or "",
             "observedOn": o.get("observed_on") or "", "source": o.get("source") or "manual",
@@ -266,11 +266,15 @@ def guard(old_web: int | None, new_web: int, old_standard: int | None, new_stand
     why the Owner must approve; `blocks` stop the change outright."""
     notes, blocks = [], []
     needs_owner = False
-    if old_web:
-        step = abs(new_web - old_web) / old_web
+    # The standard rate too (12/27/2026): it is the cap on what existing
+    # tenants pay, so a typo there is worse than one on the web rate.
+    for label, old, new in (("web", old_web, new_web), ("standard", old_standard, new_standard)):
+        if not old or new is None:
+            continue
+        step = abs(new - old) / old
         if step > OWNER_STEP:
             needs_owner = True
-            notes.append(f"Changes the web rate {round(step * 100, 1)}% (over 10%) - needs the Owner's approval")
+            notes.append(f"Changes the {label} rate {round(step * 100, 1)}% (over 10%) - needs the Owner's approval")
     if market_low and new_web < market_low:
         needs_owner = True
         notes.append(f"Below the market low ({_usd(market_low)}) - needs the Owner's approval")
@@ -404,17 +408,20 @@ def read_import(rows: list[dict], competitors: dict[str, str], unit_types: list[
         if fee is not None and fee < 0:
             errs.append("Admin Fee must be a dollar amount")
         match = str(g.get("compares to") or "").strip()
-        matched = ""
+        matched = note = ""
         if match:
             matched = types.get(match.lower(), "")
             if not matched:
                 errs.append(f"Compares To: {match} is not one of our unit types")
         elif size:
-            matched = nearest_type(size[0], size[1], parking, unit_types)["name"]
+            # An exact size stays unmatched, as in a survey: it counts for EVERY
+            # unit type of ours that size, not only the first one in the list.
+            near = nearest_type(size[0], size[1], parking, unit_types)
+            matched, note = ("", "") if near["exact"] else (near["name"], near["note"])
         out.append({"row": i, "ok": not errs, "errors": errs, "competitor": name, "competitorId": cid or "",
                     "width": size[0] if size else None, "depth": size[1] if size else None, "parking": parking,
                     "access": str(g.get("surface / access") or "").strip()[:60],
                     "street": street if street and street > 0 else None, "online": online if online and online > 0 else None,
                     "observedOn": day or "", "special": str(g.get("special") or "").strip()[:200],
-                    "adminFee": fee if fee and fee > 0 else None, "matchedUnitType": matched})
+                    "adminFee": fee if fee and fee > 0 else None, "matchedUnitType": matched, "note": note})
     return out

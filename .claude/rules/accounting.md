@@ -1,0 +1,116 @@
+---
+paths:
+  - "frontend/src/accounting/**"
+  - "frontend/src/components/accounting/**"
+  - "frontend/src/views/Accounting*.jsx"
+  - "backend/routers/accounting*.py"
+  - "backend/accounting_*.py"
+  - "backend/intacct_*.py"
+---
+
+# Accounting: reports and entity access
+
+- **Every amount on every Accounting report drills down to its ledger lines
+  and on to the source transaction; columns resizable** (Charmi, call of
+  10/27/2026, item 17 - asked before and it did not stick, so it is a house
+  rule now; no one should have to ask for it on a new report). A figure that
+  is posted opens the lines behind it: on Reports through `drill.js`
+  (`requestReportDrill` - the General Ledger lines, `LedgerSearch.jsx`), on
+  any other screen in the side panel (`LinesPanel.jsx` with `lineQuery` from
+  `reportModel.js`; Open in Reports for the full grid). The lines read like
+  Intacct's General Ledger (Doc, Memo/Description, Entity, Vendor, Customer,
+  Item, Employee, Department, Debit / Credit, running Balance on a
+  drill-down, totals) and every line opens its transaction (`EntryDetail`
+  `panel`: right-side panel with Open Full). Every report column takes a
+  `ColumnResizer` with `useColumnWidths('<table key>')` so each person's
+  widths are kept.
+  The edge works like Excel, one way everywhere (Neil, 12/16/2026,
+  `columnFit.js` the ONE set of rules): double-click fits the contents
+  (figures in full; words up to about 50 characters, the longer few end in
+  "..."), a second double-click shows every line in full, Shift +
+  double-click fits every column, a drag stops before a figure is cut, and
+  a width saves by itself - it never makes a view "Unsaved". A table that
+  draws its own plain headings gets the same edge from `<EdgeTable>`
+  (`columnEdges.jsx`) - never a second resizer. Only a figure that is worked out rather than posted
+  (a variance, a percent, a budget, a projection, a computed cash-flow line)
+  may stay plain - say which and why in the PR.
+- **Accounting reports read one way (Neil, 12/09/2026, the readability pass,
+  plan https://claude.ai/artifact/5mGedf6waD69zV1bdma289;
+  `components/accounting/ReportsTab.jsx`, `LedgerSearch.jsx`, the "readability
+  pass" block at the foot of style.css).** Looks and layout only - never a
+  figure. Column headings are Title Case words (never 11px capitals), the sort
+  arrow shows on hover or when sorted. The OPEN section row stays under the
+  headings and the bottom line (Net Income, a Total) stays at the foot of the
+  box; Gross Profit and Operating Income sit in statement order
+  (`reportModel.inStatementOrder`), in exports too. A zero is a pale dash that
+  still opens its lines. What a report has to say is a NOTE object
+  (`reportModel.reportNote`: `text`, an optional `why` opened from a link,
+  `warn` for a real warning in the warning color with its icon) drawn as a
+  quiet line - never a boxed strip - and a new consumer reads `note.text`, never
+  the note as a string. A comparison column is NAMED (`compareNames`: "Nov
+  2026, Full Month", "2025 Same Days", "Prior 8 Days"); the dates stay in the
+  line under the title. The toolbar is the shared `ControlBar keepWords` with
+  Export `trailing`: a button keeps its word and the least used controls move
+  into More. Refresh is the one exception (Neil, 12/15/2026: "remove the word
+  Refresh and just show the icon"): on a row it is its icon alone, still
+  named Refresh for the tooltip and a screen reader, and the More menu, which
+  lists words, still says it (`SyncButton`, `.acct-refresh-word`). Sync Now on
+  Monthly Recurring Income reads the same way (Neil, 12/15/2026: "Make Sync
+  Now icon-only too"); both tooltips lead with the button's name. Flux has no wash and no pill: the review state is a colored word
+  and Review / Explanation are pinned right while the box has room for the
+  figures beside them (Review alone when it is tight - measured, `data-flux-pin`). The ledger lines
+  fold the columns with nothing in the loaded lines (and Account on one
+  account's lines) behind ONE line with Show All Columns
+  (`foldLineColumns`; never a column being filtered or sorted, never Date,
+  Entry or an amount; the export keeps every column) and pin the amounts right
+  when the lines are still wider than the box. Kept on purpose: the filter box
+  under every heading (10/22), the banding (12/02), Book where each screen has
+  it (12/06). Two calls Neil made after it (12/09/2026): "vs
+  Prior Period" is the last EQUIVALENT period - ONE rule,
+  `reportModel.priorRange`, read by the Income Statement, Flux Analysis and
+  Report Builder: the month, quarter or run of days just before, and for a
+  year to date (the Year-to-Date period, or typed dates from January 1) the
+  same days of the year before, never "the 342 days before". And the 811xx
+  accounts (interest, dividends, other income) are Other Income, never
+  Operating Expenses: an account's section is the accounting app's
+  (`intacct_accounts.section` / `chart_of_accounts.report_section`) and is
+  corrected THERE - never re-sectioned in a Nexus screen.
+- **Accounting reports can be read as a Flow (Neil, 12/10/2026,
+  `components/accounting/flowModel.js`, `FlowView.jsx`):** the Income
+  Statement, the Statement of Cash Flows and Spend by Vendor carry a Table /
+  Flow switch in the report's title line (kept in the config as `chart`, so a
+  memorized report opens the way it was saved; it never re-reads the ledger).
+  The Flow is a Sankey drawn from the report's OWN rows, one amount column at
+  a time (the Total unless another is picked) - never a second read or a
+  second calculation of a statement. Every node and band carries its row and
+  opens the same lines its figure opens in the table; the picture carries names and
+  short amounts only, and the account number, the exact figure and its share
+  show on hover or focus (Neil, 12/10/2026); a grouped node ("12
+  More Accounts") opens nothing and says to read the table. Amounts on the
+  other side of an account are Offsets so every band reads one way; an income
+  statement whose steps go below zero is drawn as what came in and what it
+  paid for, and says so. A report that is a list of balances (Balance Sheet,
+  Trial Balance, ledgers) stays a table - a new Flow is one
+  builder in `flowModel.js` and one `FLOW_REPORTS` entry. Exports stay the
+  table. Colors are the `.acct-flow` tokens (the underwriting kit's checked
+  steps); no box, no tiles.
+- Accounting dashboard (Sep 22): the Accounting view's Overview / Cash /
+  Performance / Close / Data tabs are the Nexus face of the finance dashboard
+  in Nexus Accounting. Figures come ONLY through `backend/routers/
+  accounting_dashboard.py` -> the accounting app's `/api/internal/dashboard`
+  (internal key), never the accounting database. The calculation modules in
+  `frontend/src/accounting/dashboard/model/` are compiled from the accounting
+  repo's `src/lib/finance/dashboard/*.ts` - change them THERE, then re-emit
+  with tsc (see the accounting repo's CLAUDE.md), never edit the .js by hand.
+  Writes carry the caller's name; each tab shows one section at a time.
+
+- Accounting entity access (Neil, Sep 25): the Accounting grant opens the
+  screen; WHICH entities a person reads is `nexus_access_scopes` rows with
+  module `accounting` (Accounting > Access tab, Full level). No rows = every
+  entity; an entity brings its sub-entities. Every new accounting read MUST
+  take `Depends(entity_scope)` and pass its entities through `_limit` (or
+  check them against `_with_children`) - `routers/accounting.py` is the
+  reference. One entity always travels as `location`: the accounting app reads
+  `locations` only when there are several. Anything that only exists
+  consolidated (the dashboard tabs, the accounting app) takes
+  `require_unlimited`.

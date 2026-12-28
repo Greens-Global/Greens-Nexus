@@ -242,12 +242,24 @@ def task_project(db: Session, job):
     return db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
 
 
-def sync_members(job, project) -> None:
+def sync_members(job, project, removed=()) -> None:
     """The job's managers and crew are editors on its task project (the crew
-    marks punch items Done; reviewers verify). Only adds - a person someone
-    added on Tasks stays."""
-    roles = dict(project.member_roles or {})
-    members = list(project.member_emails or [])
+    marks punch items Done; reviewers verify). `removed` - whoever this save
+    took off the job - leaves the task project too (12/27/2026: a sub's guest
+    kept editing the schedule); a person someone added on Tasks stays. When
+    the one removed owned it, the job's first manager owns it now."""
+    gone = set(_emails(removed)) - set(_emails(job.manager_emails)) - set(_emails(job.worker_emails))
+    owner = (project.owner_email or "").strip().lower()
+    if owner in gone:
+        heirs = _emails(job.manager_emails)
+        if heirs:
+            project.owner_email = heirs[0]
+        else:
+            gone.discard(owner)     # nobody to hand it to - never a project with no owner
+    roles = {e: r for e, r in (project.member_roles or {}).items() if (e or "").strip().lower() not in gone}
+    members = [e for e in (project.member_emails or []) if (e or "").strip().lower() not in gone]
+    if (project.owner_email or "").strip().lower() != owner:
+        roles[project.owner_email] = "owner"
     for em in _emails(job.manager_emails) + _emails(job.worker_emails):
         if em not in members:
             members.append(em)
@@ -311,15 +323,20 @@ def ensure_task_project(db: Session, job, user: dict | None = None, template_id:
         tpl, payload = template_for(db, jt, job.company_id or "", job)
     owner = (_emails(job.manager_emails) or [(actor.get("email") or "").lower()])[0]
     members = _emails(job.manager_emails) + _emails(job.worker_emails)
+    # "Today" is the jobsite's (12/27/2026): on the server's day a job made on a
+    # California evening was dated tomorrow, or read as already started and
+    # given no tasks at all.
+    import construction_company
+    today = construction_company.local_today(db, job).isoformat()
     settings = task_projects.ProjectSettings(
         name=job.name, description=(job.description or "")[:2000],
         owner_email=owner, member_emails=members,
         member_roles={em: "editor" for em in members if em != owner},
         access_level="restricted",
-        start_on=(job.start_on or date.today().isoformat()),
+        start_on=(job.start_on or today),
     )
     if include_tasks is None:
-        started = bool(job.start_on) and str(job.start_on)[:10] < date.today().isoformat()
+        started = bool(job.start_on) and str(job.start_on)[:10] < today
         include_tasks = not has_old_milestones(db, job) and not started
     p = task_projects._build_from_payload(db, payload, actor, settings=settings, include_tasks=bool(include_tasks),
                                           reset_status=True, force_blueprint=True)
@@ -390,7 +407,8 @@ def task_milestones(db: Session, job) -> list:
     p = task_project(db, job)
     if p is None:
         return None
-    today = date.today().isoformat()
+    import construction_company
+    today = construction_company.local_today(db, job).isoformat()
     out = []
     for t in project_tasks(db, p):
         if not t.is_milestone:
@@ -536,7 +554,7 @@ def look_ahead(tasks: list, today: date, days: int = 14) -> list:
 
 def punch_counts(tasks: list, section_id: str, verified_id: str) -> dict:
     items = [t for t in tasks if section_id and t.section_id == section_id]
-    verified = [t for t in items if verified_id and t.status == verified_id]
+    verified = [t for t in items if verified_id and t.completed and t.status == verified_id]
     done = [t for t in items if t.completed and t not in verified]
     return {"open": len([t for t in items if not t.completed]), "done": len(done),
             "verified": len(verified), "total": len(items)}

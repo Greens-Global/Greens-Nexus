@@ -612,7 +612,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'Connect Each Property Once', where: 'Settings > Companies > Property Connections', view: 'admin-console', sub: 'companies', items: [
         'Confirm each property\'s company, ledger entity, Cubby facility and work sites. Nexus suggests them by rules; nothing connects until a person confirms, and every module then reads the same answer.',
-        'Settings > Operations > Tenants And Facility Access: which roles or people see tenant details for which facilities (Administrators always do; names are open to everyone in Operations).',
+        'Settings > Operations > Tenants And Facility Access: which roles or people see which facilities in Operations, and who sees tenant details (Administrators see everything; with no rule a person sees every facility and tenant names only).',
         'Settings > Operations > Cubby Tasks: map each facility to its Tasks project, and decide whether Done goes back to Cubby.',
         'Marketing: connect Google under Settings > Connections, and set Location Groups under Settings > Marketing if departments should see only their own locations.',
       ]},

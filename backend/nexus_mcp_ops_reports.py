@@ -208,7 +208,7 @@ _RR_MONEY = {"streetRate", "averageRent", "averageStreetRate", "grossPotentialRe
 
 def _rr_line(t: dict) -> dict:
     """A rent roll line in cents -> with its rates, in dollars."""
-    t = {**t, "occupancyPct": _pct(t["rented"], t["units"]),
+    t = {**t, "occupancyPct": _pct(t["rented"], t["rented"] + t["vacant"]),      # of the rentable ones, as the screen reads
          "averageRent": round(t["actualRent"] / t["rented"]) if t["rented"] else None,
          "averageStreetRate": round(t["grossPotentialRent"] / t["units"]) if t["units"] else None,
          "economicOccupancyPct": _pct(t["actualRent"], t["grossPotentialRent"])}
@@ -281,7 +281,7 @@ def ops_revenue(args: dict, user: dict, db: Session) -> dict:
     for r in got["rows"]:
         cents[r["_f"]] += r["receipts"]
         by[r["_f"]].append({"month": r["from"][:7], "from": r["from"], "to": r["to"], "collected": _usd(r["receipts"]),
-                            "failedPayments": r["failed"], "units": r["units"], "occupiedAtMonthEnd": r["occupied"],
+                            "failedPayments": r["failed"], "rentableUnits": r["units"], "occupiedAtMonthEnd": r["occupied"],
                             "occupancyPct": r["occ"], "rentRollAtMonthEnd": _usd(r["rentRoll"])})
     out = {"from": start, "to": end,
            "facilities": [{"facility": name, "collected": _usd(cents[fid]), "months": by[fid]} for fid, name in sc["names"].items()],

@@ -138,6 +138,13 @@ def build_rows(unit_types: list[dict], market_rows: list[dict], idx: dict, draft
         d = drafts.get(t["name"])
         proposed = d["proposed"] if d else None
         p = plan(g.get("standardRate") if g else None, sell, proposed, d.get("proposedSet")) if d else None
+        base = (d.get("baseSell"), d.get("baseSet")) if d and d.get("baseSell") is not None else None
+        if p and base and proposed == sell and base[0] != sell:
+            # The web rate was typed into Cubby since: the standard rate meant is still the one worked out from before.
+            p = plan(base[1], base[0], proposed, d.get("proposedSet"))
+        # Both rates proposed are already in Cubby (staff typed them, as the screen says to): to be recorded, not sent.
+        in_cubby = bool(p and base and (g or {}).get("pricingGroupId") and (sell, g.get("standardRate")) == (p["newSell"], p["newSet"])
+                        and base != (sell, g.get("standardRate")))
         variance = sell - avg if (avg is not None and sell) else None
         offline_only = bool(total) and (t.get("unavailable") or 0) == total
         occupancy = round(rented / total, 4) if total else 0
@@ -183,6 +190,7 @@ def build_rows(unit_types: list[dict], market_rows: list[dict], idx: dict, draft
             "proposedSet": p["newSet"] if p else None,
             "revDelta": (proposed - sell) * rented if proposed is not None else 0,
             "ready": bool(d and (g or {}).get("pricingGroupId") and (proposed != sell or p["newSet"] != (g or {}).get("standardRate"))),
+            "inCubby": in_cubby, "fromSell": base[0] if in_cubby else None, "fromSet": base[1] if in_cubby else None,
         }
         row["algorithmWebRate"] = ops_cma.algorithm_web_rate(row)
         rows.append(row)
@@ -243,7 +251,7 @@ def size_comps(unit_type: dict, observations: list[dict], competitors: dict[str,
     promo / space_type when the source gave them."""
     if not unit_type.get("width") or not unit_type.get("depth"):
         return []
-    market = ops_market.latest_rates(observations, today, ops_market.unit_climate(unit_type.get("name")))
+    market = ops_market.latest_rates(observations, today, ops_market.climate_of_type(unit_type))
     key = ops_market.size_key(unit_type["width"], unit_type["depth"], bool(unit_type.get("parking")))
     out = []
     for cid, o in (market.get(key) or {}).items():

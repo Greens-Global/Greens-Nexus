@@ -17,6 +17,10 @@ a leaver's allocator (routers/items.force_return_person):
     backup (the HR step is HR's, whoever holds it);
   - a workflow approval naming them: the backup takes their place in the
     list (an answer they already gave stays theirs);
+  - a construction change order waiting on them as its internal approver:
+    the backup approves it when they may (they run the job and may see its
+    money), else it goes back to Draft for its writer to name someone who can
+    (construction_changes.hand_approvals, 12/27/2026);
   - a Time Sheet waiting on them as its reviewer: the reviewer becomes the
     employee's reviewer now (manager_of - the new manager), else the backup;
   - an envelope they still had to sign for someone else: never re-signed by
@@ -126,6 +130,12 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
                 if to in [c.lower() for c in current_approvers(ap)]:
                     done_refs.add(f"wf-approval:{ap.id}")
 
+        # Construction change orders they were to approve inside the company.
+        import construction_changes
+        handed = construction_changes.hand_approvals(db, leaver, to, why)
+        out["changeOrders"] = len(handed)
+        done_refs |= handed
+
         # Time Sheets waiting on them as reviewer: the employee's reviewer now.
         import timesheet_review as tr
         T = models.TimesheetReview
@@ -145,7 +155,7 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
             if row.type == "reimbursement" and ref in done_refs:
                 _send_on(db, row, to, why)
                 out["notices"] += 1
-            elif ref.startswith("wf-approval:") and ref in done_refs:
+            elif (ref.startswith("wf-approval:") or ref.startswith("co:")) and ref in done_refs:
                 _send_on(db, row, to, why)
                 out["notices"] += 1
             elif a.get("view") == "hr" and a.get("sub") == "hr-time":

@@ -192,6 +192,25 @@ def test_ytd_sums_flows_and_budget_shows_only_inside_the_budget_year():
     assert _metric(rep2, "move_ins")["budget"] is None and rep2["budgetAvailable"] is False
 
 
+def test_a_month_still_running_is_not_judged_against_a_whole_one():
+    now = {"move_ins": 10, "move_outs": 4, "total_units": 100, "occupied_units": 92, "rental_income": 3000, "gpr": 10000}
+    whole = {"move_ins": 30, "move_outs": 12, "total_units": 100, "occupied_units": 90, "rental_income": 9000, "gpr": 10000}
+    rows = _rows(**{"2026_10": {"actual/cubby_api": now, "budget/workbook": whole}, "2025_10": {"actual/workbook": whole}})
+
+    def rep(today):
+        return ob.build_report(ob.table(rows), facility=FAC, segment="self_storage", month="2026-10", period="month", today=today)
+    r = rep(date(2026, 10, 10))
+    for key in ("move_ins", "net_rentals", "rental_income", "economic_occupancy"):
+        m = _metric(r, key)
+        assert m["budget"] is not None and m["vsBudget"] is None and m["vsLastYear"] is None, key
+    assert _metric(r, "unit_occupancy")["vsLastYear"]["status"] == "better"      # a figure as of today still compares
+    assert r["summary"]["needsAttention"] == [] and "less rent" not in r["summary"]["headline"]
+    assert r["periodLabel"] == "October 2026, through 10/10/2026" and "still running" in r["runningNote"]
+    done = rep(date(2026, 11, 3))
+    assert _metric(done, "move_ins")["vsBudget"]["status"] == "worse" and done["runningNote"] == "" and done["periodLabel"] == "October 2026"
+    assert done["summary"]["attentionCount"] > 0
+
+
 # ── Precedence ────────────────────────────────────────────────────────────────
 
 def test_cubby_wins_from_sep_2026_the_workbook_before_and_tows_are_workbook_only():

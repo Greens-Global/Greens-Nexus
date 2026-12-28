@@ -198,7 +198,7 @@ function outcome(h) {
   return <>Canceled by {by}{h.note ? ` - ${h.note}` : ''}</>;
 }
 
-export function RoleHistory({ employeeId = '', email = '', refreshKey, bare = false }) {
+export function RoleHistory({ employeeId = '', email = '', refreshKey, bare = false, hideEmpty = false }) {
   const [rows, setRows] = useState(null);
   useEffect(() => {
     if (!employeeId && !email) return;
@@ -207,6 +207,8 @@ export function RoleHistory({ employeeId = '', email = '', refreshKey, bare = fa
   // The 11/17 look (12/16/2026): no card and no pill - a title over a
   // hairline, then one hairline-parted entry a change: from and to, the
   // state as a colored word with its day, the reason, who raised it.
+  // On the person's own page a history with nothing in it is not drawn.
+  if (hideEmpty && (rows === null || rows.length === 0)) return null;
   return (
     <div style={{ marginTop: bare ? 0 : 18 }}>
       <div className="pr-ov-head" style={{ marginBottom: 4 }}><h3>Role History</h3></div>

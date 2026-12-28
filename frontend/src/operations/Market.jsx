@@ -16,21 +16,16 @@ import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { useRole } from '../contexts/RoleContext';
 import { formatDate, formatDateTime, formatTime } from '../lib/datetime';
+import { DateField } from '../tasks/components';
+import { Headline } from './Headline';
+import { dialog } from '../ui/dialog';
 import { count, money, pct } from './model';
 import { showsZero } from '../lib/numberText';
 
 const signed = (cents) => { const t = money(Math.abs(cents)); return `${showsZero(t) ? '' : cents > 0 ? '+' : '-'}${t}`; };
 const sizeLabel = (r) => `${r.width} x ${r.depth}${r.parking ? ' Parking' : ''}`;
-
-function Kpi({ label, value, sub }) {
-  return (
-    <div className="kpi-card">
-      <div className="kpi-label">{label}</div>
-      <div className="kpi-value">{value}</div>
-      {sub && <div className="kpi-delta">{sub}</div>}
-    </div>
-  );
-}
+// Which of a store's listings of one size moved: "Climate, Drive Up/Access".
+const listingLabel = (r) => [!r.parking && r.climate === true ? 'Climate' : '', r.spaceType || ''].filter(Boolean).join(', ');
 
 // Where we sit against the market median, as words a manager would use.
 function position(r) {
@@ -109,7 +104,7 @@ const CHECK_STATUS = {
 
 function RateMoves({ moves }) {
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head"><div>
         <div className="dash-card-title">Rate Moves</div>
         <div className="dash-card-sub">Competitor rates that changed by 10% or more in the last 30 days, biggest first.</div>
@@ -122,9 +117,9 @@ function RateMoves({ moves }) {
           </tr></thead>
           <tbody>
             {moves.map((v) => (
-              <tr key={`${v.competitorId}:${v.parking}:${v.width}x${v.depth}`}>
+              <tr key={`${v.competitorId}:${v.parking}:${v.width}x${v.depth}:${listingLabel(v)}:${v.oldRate}-${v.newRate}`}>
                 <td style={{ fontWeight: 600 }}>{v.competitor}</td>
-                <td data-th="Unit Size">{sizeLabel(v)}</td>
+                <td data-th="Unit Size">{sizeLabel(v)}{listingLabel(v) ? <span className="ops-delta"> - {listingLabel(v)}</span> : null}</td>
                 <td data-th="Old Rate" className="num">{money(v.oldRate)}</td>
                 <td data-th="New Rate" className="num"><strong>{money(v.newRate)}</strong></td>
                 <td data-th="Change" className="num">
@@ -145,7 +140,7 @@ const NEARBY_SHOWN = 8;
 
 // Storage facilities around this one, from OpenStreetMap. Its own read, so a
 // failure here leaves the rest of the tab standing.
-function Nearby({ facilityId, onSaved }) {
+function Nearby({ facilityId, onSaved, canEdit }) {
   const [state, setState] = useState({ status: 'loading', data: null });
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState('');
@@ -178,7 +173,7 @@ function Nearby({ facilityId, onSaved }) {
   const d = state.data;
   const list = d?.facilities || [];
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head"><div>
         <div className="dash-card-title">Nearby Storage Facilities</div>
         <div className="dash-card-sub">
@@ -205,10 +200,10 @@ function Nearby({ facilityId, onSaved }) {
                   {n.distanceMiles} miles away{n.address ? ` - ${n.address}` : ''}{n.website ? '' : ' - no website listed'}
                 </div>
               </div>
-              <button type="button" className="secondary-btn" onClick={() => add(n)} disabled={adding === n.osmId} aria-label={`Add ${n.name}`}
+              {canEdit && <button type="button" className="secondary-btn" onClick={() => add(n)} disabled={adding === n.osmId} aria-label={`Add ${n.name}`}
                 style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 <Plus size={14} aria-hidden="true" /> Add
-              </button>
+              </button>}
             </li>
           ))}
         </ul>
@@ -224,7 +219,7 @@ function Nearby({ facilityId, onSaved }) {
 
 // One tracked competitor: what is on file, the page its rates are read from,
 // how the last read went, and the controls for the daily reader.
-function Competitor({ c, engine, onSaved, onRemove }) {
+function Competitor({ c, engine, onSaved, onRemove, canEdit }) {
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState(c.ratesUrl || '');
   const [busy, setBusy] = useState('');
@@ -253,6 +248,11 @@ function Competitor({ c, engine, onSaved, onRemove }) {
   const check = () => run('check', () => api.checkOpsCompetitor(c.id),
     (err) => (err?.status === 409 ? 'This competitor was checked in the last 10 minutes. Try again a little later.' : 'The rates page could not be checked just now. Try again in a minute.'));
   const watch = (e) => run('watch', () => api.updateOpsCompetitor(c.id, { watch: e.target.checked }), () => 'The change could not be saved. Try again.');
+  const remove = async () => {
+    const sure = await dialog.confirm(`${c.name} will be marked closed and left out of the market average. Its recorded rates are kept, and it can be reopened under Comp Set & Manual Entry.`,
+      { title: `Stop Tracking ${c.name}?`, confirmText: 'Stop Tracking', danger: true });
+    if (sure) await run('remove', () => onRemove(c), () => `${c.name} could not be removed. Try again.`);
+  };
   const checkHint = !c.ratesUrl ? 'Set a rates page first' : !engine?.connected ? 'Reading rates is not connected on this server yet' : undefined;
 
   return (
@@ -280,7 +280,7 @@ function Competitor({ c, engine, onSaved, onRemove }) {
             {c.ratesUrl
               ? <>Rates page: <a className="ops-link" href={c.ratesUrl} target="_blank" rel="noreferrer noopener" style={{ whiteSpace: 'normal' }}>{c.ratesUrl.replace(/^https?:\/\//i, '')}</a></>
               : 'No rates page set, so this competitor is not read automatically.'}{' '}
-            <button type="button" className="ops-cell" onClick={() => { setUrl(c.ratesUrl || ''); setEditing(true); }}>{c.ratesUrl ? 'Change' : 'Set Rates Page'}</button>
+            {canEdit && <button type="button" className="ops-cell" onClick={() => { setUrl(c.ratesUrl || ''); setEditing(true); }}>{c.ratesUrl ? 'Change' : 'Set Rates Page'}</button>}
           </div>
         )}
         <div className="ops-comp-line">
@@ -291,15 +291,15 @@ function Competitor({ c, engine, onSaved, onRemove }) {
       </div>
       <div className="ops-comp-actions">
         <label className="ops-watch" title="Read this competitor's rates page in the daily run">
-          <input type="checkbox" checked={!!c.watch} disabled={busy === 'watch'} onChange={watch} /> Watch
+          <input type="checkbox" checked={!!c.watch} disabled={!canEdit || busy === 'watch'} onChange={watch} /> Watch
         </label>
         <button type="button" className="secondary-btn" onClick={check} disabled={!!checkHint || busy === 'check'} title={checkHint}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <RefreshCw size={14} aria-hidden="true" /> {busy === 'check' ? 'Checking' : 'Check Now'}
         </button>
-        <button type="button" className="secondary-btn" onClick={() => onRemove(c)} aria-label={`Stop tracking ${c.name}`} title="Stop tracking. Recorded rates are kept.">
+        {canEdit && <button type="button" className="secondary-btn" onClick={remove} disabled={busy === 'remove'} aria-label={`Stop tracking ${c.name}`} title="Stop tracking. Recorded rates are kept.">
           <Trash2 size={14} aria-hidden="true" />
-        </button>
+        </button>}
       </div>
     </li>
   );
@@ -369,7 +369,7 @@ function RecordRate({ competitors, sizes, today, onSaved }) {
         </select>
       </label>
       <label>Monthly Rate ($)<input className="form-input" type="number" min="1" step="1" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })} placeholder="189" /></label>
-      <label>Date Seen<input className="form-input" type="date" max={today} value={f.on} onChange={(e) => setF({ ...f, on: e.target.value })} /></label>
+      <label>Date Seen<DateField title="Date Seen" max={today} value={f.on} onChange={(v) => setF({ ...f, on: v || '' })} /></label>
       <label>Promotion<input className="form-input" value={f.promo} maxLength={200} onChange={(e) => setF({ ...f, promo: e.target.value })} placeholder="First month free (optional)" /></label>
       <button type="submit" className="primary-btn" disabled={busy}>Record Rate</button>
       {error && <p className="ops-form-error" role="alert">{error}</p>}
@@ -392,7 +392,7 @@ function Analysis({ facilityId, ready }) {
   };
   const d = state.data;
   return (
-    <div className="dash-card">
+    <div className="ops-sec">
       <div className="dash-card-head">
         <div>
           <div className="dash-card-title">Written Analysis</div>
@@ -442,7 +442,7 @@ export default function Market({ facility }) {
 
   if (!facility) {
     return (
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-title">Pick a Facility</div>
         <div className="dash-card-sub">Pick a facility above to compare its rates. Rates are compared against the competitors around one facility at a time.</div>
       </div>
@@ -452,7 +452,9 @@ export default function Market({ facility }) {
   if (state.status === 'error') return <ErrorBanner message="Couldn't load the market rates." onRetry={load} />;
 
   const m = state.data;
-  const setData = (data) => setState({ status: 'ready', data });
+  // Only the first read says whether this person may edit; later answers keep it.
+  const setData = (data) => setState((s) => ({ status: 'ready', data: { canEdit: s.data?.canEdit, ...data } }));
+  const canEdit = m.canEdit !== false;
   const compared = m.rows.filter((r) => r.suggested != null);
   const above = compared.filter((r) => r.street > r.marketMedian * 1.03).length;
   const below = compared.filter((r) => r.street < r.marketMedian * 0.97).length;
@@ -461,23 +463,17 @@ export default function Market({ facility }) {
     .sort((a, b) => Number(a.parking) - Number(b.parking) || a.width * a.depth - b.width * b.depth);
   const hours = m.engine?.everyHours || 24;
   const every = hours === 24 ? 'once a day' : `every ${hours} hours`;
-  const remove = async (c) => {
-    try { setData(await api.removeOpsCompetitor(c.id)); } catch (err) { console.error('Operations: could not remove competitor', err); }
-  };
+  const remove = (c) => api.removeOpsCompetitor(c.id);
 
   return (
     <>
-      <div className="kpi-grid">
-        <Kpi label="Competitors Tracked" value={count(m.competitors.length)} sub={`Around ${m.facility}`} />
-        <Kpi label="Sizes Compared" value={`${count(compared.length)} of ${count(m.rows.length)}`} sub={`Needs ${m.minCompetitors} competitor rates per size`} />
-        <Kpi label="Priced Above Market" value={count(above)} sub="More than 3% over the median" />
-        <Kpi label="Priced Below Market" value={count(below)} sub="More than 3% under the median" />
-        <Kpi label="If Suggestions Are Adopted" value={signed(impact)} sub="Per month, on vacant units at the new rate" />
-      </div>
+      <Headline
+        lead={[`${count(compared.length)} of ${count(m.rows.length)} sizes compared with ${count(m.competitors.length)} competitors around ${m.facility}.`]}
+        rest={[`${count(above)} priced more than 3% over the median`, `${count(below)} more than 3% under`,
+          `${signed(impact)} a month if the suggestions are adopted, on vacant units`, `needs ${m.minCompetitors} competitor rates per size`]} />
 
       <p className="ops-note">
-        Rates come from the StorTrack feed through Cubby, from each competitor&apos;s own public pricing page, read {every} by an
-        identified reader that follows the site&apos;s robots rules, and from anything staff record by hand; a site that blocks
+        Rates come from the StorTrack feed through Cubby, from each competitor&apos;s own public pricing page{m.engine?.connected ? `, read ${every} by an identified reader that follows the site's robots rules,` : ''} and from anything staff record by hand; a site that blocks
         automated readers or loads prices with scripts has to be entered by hand. Every source counts the standard (regular)
         rate.{m.engine && !m.engine.connected ? ' The automatic reader is not connected on this server yet.' : ''}
       </p>
@@ -488,7 +484,7 @@ export default function Market({ facility }) {
 
       <Analysis key={facilityId} facilityId={facilityId} ready={m.rows.some((r) => r.competitors > 0)} />
 
-      <div className="dash-card">
+      <div className="ops-sec">
         <div className="dash-card-head">
           <div>
             <div className="dash-card-title">Our Rates Against the Market</div>
@@ -530,23 +526,23 @@ export default function Market({ facility }) {
         </div>
       </div>
 
-      <Nearby key={facilityId} facilityId={facilityId} onSaved={setData} />
+      <Nearby key={facilityId} facilityId={facilityId} onSaved={setData} canEdit={canEdit} />
 
       <div className="ops-grid-2">
-        <div className="dash-card">
+        <div className="ops-sec">
           <div className="dash-card-head"><div>
             <div className="dash-card-title">Competitors</div>
             <div className="dash-card-sub">Facilities a customer would price against {m.facility}</div>
           </div></div>
           {m.competitors.length ? (
             <ul className="ops-reports">
-              {m.competitors.map((c) => <Competitor key={c.id} c={c} engine={m.engine} onSaved={setData} onRemove={remove} />)}
+              {m.competitors.map((c) => <Competitor key={c.id} c={c} engine={m.engine} onSaved={setData} onRemove={remove} canEdit={canEdit} />)}
             </ul>
           ) : <div className="ops-empty">No competitors yet. Add the two or three facilities nearest {m.facility}, from the nearby list or by hand.</div>}
-          <AddCompetitor facilityId={facilityId} onSaved={setData} />
+          {canEdit && <AddCompetitor facilityId={facilityId} onSaved={setData} />}
         </div>
 
-        <div className="dash-card">
+        {canEdit && <div className="ops-sec">
           <div className="dash-card-head"><div>
             <div className="dash-card-title">Record a Rate</div>
             <div className="dash-card-sub">What a competitor charges for one of our sizes, and the day you saw it. Every entry is kept as history.</div>
@@ -554,7 +550,7 @@ export default function Market({ facility }) {
           {m.competitors.length
             ? <RecordRate competitors={m.competitors} sizes={sizes} today={m.asOf} onSaved={setData} />
             : <div className="ops-empty">Add a competitor first.</div>}
-        </div>
+        </div>}
       </div>
     </>
   );
