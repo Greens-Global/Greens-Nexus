@@ -94,16 +94,9 @@ class MergeTests(unittest.TestCase):
 
 
 class _Db:
-    """The few session calls the photo and link passes make."""
-    def __init__(self, removed=()):
-        self.removed, self.added = list(removed), []
-
-    def query(self, model):
-        rows = self.removed if model.__name__ == "HrRemovedIdentity" else []
-        return SimpleNamespace(all=lambda: rows)
-
-    def add(self, row):
-        self.added.append(row)
+    """The few session calls the photo pass makes."""
+    def query(self, _model):
+        return SimpleNamespace(all=lambda: [])
 
     def commit(self):
         pass
@@ -116,14 +109,14 @@ class PhotoTests(unittest.TestCase):
     """A changed Microsoft photo replaces the Nexus one (12/28/2026)."""
 
     def _run(self, emp, tag, result="updated"):
-        def pull(e, _token):
+        def pull(e, _token, _gid):
             if result == "updated":
                 e.photo_url = "new"
             return result
         with mock.patch.object(sync, "_photo_tags", return_value={"g1": tag} if tag else {}), \
                 mock.patch("routers.hr.pull_entra_photo", side_effect=pull) as p, \
                 mock.patch("avatar_files.forget") as forget:
-            sync.sync_photos(_Db(), "tok", [emp])
+            sync.sync_photos(_Db(), "tok", [(emp, "g1")])
         return p.called, forget.called
 
     def test_no_photo_is_filled_and_a_changed_one_replaces_it(self):
@@ -159,39 +152,39 @@ class PhotoTests(unittest.TestCase):
                 {"id": q["id"], "status": 404} if "/g3/" in q["url"] else
                 {"id": q["id"], "status": 200, "body": {"@odata.mediaEtag": q["url"]}} for q in json["requests"]]})
         with mock.patch.object(sync.httpx, "post", side_effect=post):
-            tags = sync._photo_tags("tok", [_emp(m365_id=f"g{i}") for i in range(45)])
+            tags = sync._photo_tags("tok", [(_emp(), f"g{i}") for i in range(45)])
         self.assertEqual((len(tags), tags["g44"], "g3" in tags), (44, "/users/g44/photo", False))
 
 
-class LinkTests(unittest.TestCase):
-    """People added after the last two-way sync get linked by themselves."""
+class PhotoAccountTests(unittest.TestCase):
+    """Someone not linked still gets their photo - and only the photo."""
 
-    def _link(self, people, removed=(), **g):
+    def _find(self, people, **g):
         acct = {"id": "G9", "mail": "Denise@greensstorage.com", "givenName": "Denise", "surname": "G",
-                "displayName": "Denise G", **g}
-        return sync.link_new(_Db(removed), people, {"g9": acct})
+                "displayName": "Denise G", "department": "Sales", **g}
+        return [gid for _, gid in sync.photo_accounts(_Db(), people, {"g9": acct})]
 
     def _denise(self, **kw):
         return _emp(**{"id": "d", "m365_id": "", "work_email": "denise@greensstorage.com", **kw})
 
-    def test_links_on_the_work_email(self):
+    def test_matched_by_work_email_without_linking(self):
         d = self._denise()
-        self.assertEqual(self._link([d]), 1)
-        self.assertEqual(d.m365_id, "G9")
+        self.assertEqual(self._find([d]), ["G9"])
+        self.assertEqual((d.m365_id, d.department, d.m365_sync), ("", "", {}))   # nothing but the photo
 
-    def test_never_links_when_unsure(self):
-        gone = SimpleNamespace(m365_id="", work_email="denise@greensstorage.com")
+    def test_a_linked_person_keeps_their_own_account(self):
+        self.assertEqual(self._find([_emp(m365_id="g1")]), ["g1"])
+
+    def test_skipped_when_unsure(self):
         cases = {
-            "two people share the email": ([self._denise(), self._denise(id="d2")], (), {}),
-            "another person holds the account": ([self._denise(), _emp(m365_id="g9")], (), {}),
-            "removed from Nexus": ([self._denise()], (gone,), {}),
-            "offboarded": ([self._denise(status="offboarded")], (), {}),
-            "shared mailbox": ([self._denise()], (), {"givenName": "", "surname": ""}),
-            "outside domain": ([self._denise(work_email="d@gmail.com")], (), {"mail": "d@gmail.com"}),
+            "two people share the email": ([self._denise(), self._denise(id="d2")], {}),
+            "offboarded": ([self._denise(status="offboarded")], {}),
+            "shared mailbox": ([self._denise()], {"givenName": "", "surname": ""}),
+            "outside domain": ([self._denise(work_email="d@gmail.com")], {"mail": "d@gmail.com"}),
         }
-        for why, (people, removed, g) in cases.items():
+        for why, (people, g) in cases.items():
             with self.subTest(why):
-                self.assertEqual(self._link(people, removed, **g), 0)
+                self.assertEqual(self._find(people, **g), [])
 
 
 class _Denied:
