@@ -1,0 +1,108 @@
+---
+paths:
+  - "backend/nexus_mcp_*.py"
+  - "backend/mcp_pictures.py"
+  - "backend/routers/nexus_mcp*.py"
+  - "frontend/src/components/NexusMcpTokens.jsx"
+  - "frontend/src/views/ConnectAi.jsx"
+  - "frontend/src/lib/assistantReach.js"
+  - "backend/data_dictionary.py"
+  - "backend/test_nexus_mcp_*.py"
+---
+
+# Nexus from a person's own Claude or ChatGPT (the Nexus MCP)
+
+- **Google reviews from a person's own Claude or ChatGPT (Neil, 12/22/2026,
+  `backend/nexus_mcp_marketing.py`, `docs/Nexus-MCP.md` "Google Reviews", plan
+  https://claude.ai/artifact/X6kgu7zb5dTixzUfJWzDBh).** An assistant has
+  EXACTLY its person's Nexus access (Neil: "only same access that they would
+  have in nexus"): the Marketing grant and `marketing_reach`, asked at every
+  call - never an assistant-only setting or a second rule. A reply is previewed,
+  confirmed with a one-use code, and stopped when the review changed on Google
+  meanwhile; several at once are 10 at most, 3 stars and up. No AI mark on
+  Google; Nexus says "using Claude" (`replied_via`). ChatGPT has the same
+  access as Claude (Visesh, 12/23/2026; Marketing only before) - never a list of its own. Leads, posts, photos, the listing
+  and ad changes are not on the MCP.
+
+- **The schedule, approvals and Operations from a person's own Claude or
+  ChatGPT (Neil, 12/24/2026: "control shifts and other aspects through Claude
+  or ChatGPT"; "harness it so people don't abuse it even accidentally";
+  `docs/Nexus-MCP.md` "The Harness", `test_nexus_mcp_areas.py`).** The person's
+  own access, by the module's own route functions, asked at every call - never
+  a second rule. Every limit is in ONE file, `backend/nexus_mcp_areas.py`,
+  counted apart from the 100 a day for everything else; an area is turned off
+  for everyone with `NEXUS_MCP_AREAS_OFF`. SCHEDULE (`nexus_mcp_schedule.py`):
+  a change is a DRAFT nobody is told about; only `schedule_share`, a day note
+  and a confirm reminder reach people, each after a preview and a one-use code
+  that stops when the schedule changed meanwhile. Never a day that has passed,
+  Save Without Sharing, Clear Week, shift types, teams, settings, weather
+  calls, swaps, labor cost, pay or punches. APPROVALS
+  (`nexus_mcp_approvals.py`): `approvals_waiting` reads
+  `approvals_inbox.collect` and names time off, shift, task, ticket and
+  equipment asks - every other kind is a count. `decide_time_off` is the ONE
+  decision, one request at a time; a confidential request, protected leave,
+  HR's second approval and every other approval are decided in Nexus.
+  OPERATIONS (`nexus_mcp_operations.py`): `facility_numbers`, read only, counts
+  and percents - never a tenant, a dollar figure or a write to Cubby. Why
+  somebody else is off, and an employee's time off note, never leave Nexus.
+  Another tool, decision or limit is Neil's call.
+
+- **More of Nexus from a person's own Claude or ChatGPT (Neil, 12/25-26/2026:
+  "Everything except draft a knowledge base seems good to do now - build it all
+  together and do properties as well"; `docs/Nexus-MCP.md` "What Real Use
+  Showed" and the sections after The Harness).** The person's own access by the
+  module's own rule, asked at every call - never a second rule. PROPERTIES
+  (`nexus_mcp_assets.py`), CONSTRUCTION jobs (`nexus_mcp_construction.py`) and
+  the FILES on a task or ticket (`nexus_mcp_files.py`) are read only, each
+  behind an allow-list of fields: never a dollar figure, a file link, a code or
+  account number, a vendor's contact details, and never a file from a ticket's
+  internal note. EVERYDAY reads (`nexus_mcp_everyday.py`): My Day, who is in
+  (never why somebody is away), Nexus Status, the person's notes. A person may
+  ask for THEIR OWN time off (`nexus_mcp_timeoff.py`, the form's own route, a
+  preview and a code; protected and confidential leave stay in Nexus). Tasks
+  take subtasks, a description and a start date; a ticket is filed with its
+  team, topic and property from the form's own choices; pictures go on a task
+  comment or a ticket. A confirm code lives 30 minutes; `my_work` is the whole
+  of My Work as titles and due dates, a document to sign only a count;
+  connecting Claude or ChatGPT again ends that person's older connection;
+  `assistant_usage` is for Super Administrators. Ready-made commands
+  (`nexus_mcp_prompts.py`) are words, no access. Not built on purpose:
+  drafting a Knowledge Base page, announcements, status posts, kudos, reading
+  Teams. Another tool, decision or limit is Neil's call.
+
+- **Asking the data from a person's own Claude or ChatGPT (Neil, 12/26/2026:
+  "ready to start adding accounting and ops reports where we can start asking
+  the data"; "Any information that comes out should provide the sources to the
+  mcp so we can back validate any mess ups"; `docs/Nexus-MCP.md` from
+  "Accounting Reports" to "Deeper Task and Ticket Edits").** EVERY ANSWER
+  CARRIES ITS SOURCE (`backend/nexus_mcp_source.py`): the place in Nexus that
+  shows the same thing, when it was read, and for a figure the companies,
+  period, book and system behind it; a row carries its record's code and
+  address. A new tool returns one - never a figure with nothing behind it.
+  ACCOUNTING REPORTS (`nexus_mcp_accounting.py`) are read only, for people with
+  the Accounting grant, through `routers/accounting.py`'s own route functions
+  and entity access, with their own off switch (`NEXUS_MCP_AREAS_OFF=accounting`):
+  the statements, cash, spend by vendor, an account's ledger lines and one
+  entry. Pay stays out at line level (the payroll journal, and a line booked
+  to a person on ANY journal; the ledger's own sums for a result are never
+  given, since a hidden line would be the difference); an entity that is a
+  PERSON is left out of every read; a member's capital account (300xx / 310xx
+  / 320xx) leaves as one line a kind; nothing writes to the books; never
+  Employee Compensation, loans, tax returns, PFS, leasing tenants or investor
+  books. Opening any of these wider is Neil's call.
+  OPERATIONS REPORTS (`nexus_mcp_ops_reports.py`) give dollars at the facility
+  and unit-type level (rent roll, revenue, past due by bucket, rates,
+  rent increases, move-ins and move-outs) behind `ops_access.reach` - never a
+  tenant, never a write to Cubby. ONE SEARCH (`nexus_mcp_records.py`,
+  `search_nexus` over `record_kinds`, each kind by its own module's search)
+  and VENDORS (`vendor_book.may_pick`; contact details only with the Accounting
+  grant; never bank, tax id or a dollar figure). NEXUS SIGN status, What's New
+  and announcements (`nexus_mcp_company.py`): HR documents (by kind, or ABOUT
+  an employee or candidate, whatever door sent them), Time Sheets and reviews
+  are counted, never named; nothing is sent or signed, and a read never runs
+  the screen's expiry or records a view. A person's own
+  ITEMS, purchase requests and reimbursements (`nexus_mcp_requests.py`);
+  `request_purchase` is the Workday form's own route behind a preview and a
+  code. Tasks take a move, a section and a checklist; a ticket its priority,
+  status and resolution by the ticket screen's own rules. Another tool,
+  decision or limit is Neil's call.
