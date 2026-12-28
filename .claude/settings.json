@@ -11,6 +11,16 @@
             "statusMessage": "Checking the query only reads"
           }
         ]
+      },
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/commit-rules.mjs\"",
+            "timeout": 10
+          }
+        ]
       }
     ]
   }
