@@ -452,11 +452,19 @@ def _when_words(db: Session, at_iso: str, organizer: str) -> str:
     return f"{t:%A, %m/%d/%Y} at {t:%I:%M %p}".replace(" 0", " ") + f" {t.tzname() or 'UTC'}"
 
 
+# Neil, 12/28/2026: the invite says the call is recorded (_graph_enable_recording
+# turns recording and the transcript on for every Teams interview; California
+# asks for everyone's consent). Counsel reviews this wording.
+RECORDING_NOTICE = ("This interview will be recorded and transcribed on Microsoft Teams, so the hiring team can review "
+                    "it afterwards. If you would rather not be recorded, reply to this invite before the interview.")
+
+
 def _invite_text(first: str, role: str, when: str, mode: str, location: str, with_whom: str) -> str:
     what = f"Your interview{f' for {role}' if role else ''} is scheduled for {when}."
     where = (f"It is an in-person interview at:\n{location}\n\nPlease arrive a few minutes early."
              if mode == "in_person" else
-             "It is a virtual interview on Microsoft Teams - join with the Teams link in this invite.")
+             "It is a virtual interview on Microsoft Teams - join with the Teams link in this invite.\n\n"
+             + RECORDING_NOTICE)
     return f"Hi {first},\n\n{what}\n\n{where}\n\nInterviewing: {with_whom}"
 
 
