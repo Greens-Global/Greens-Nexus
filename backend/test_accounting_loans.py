@@ -867,6 +867,20 @@ class EndpointTests(unittest.TestCase):
         _as(VIEWER)
         self.assertEqual(self.client.put("/accounting/loans/FL1", json={"prepayment": None}).status_code, 403)
 
+    def test_the_loan_officer_is_kept_beside_the_loan(self):
+        _as(EDITOR)
+        self.assertIsNone(self._review()["loans"][0]["loanOfficer"])
+        sent = {"name": " Dana  Reyes ", "phone": "+1 (916) 555-0142", "email": "dana@bank.example"}
+        r = self.client.put("/accounting/loans/FL1", json={"loanOfficer": sent})
+        self.assertEqual((r.status_code, self.saves), (200, []), r.text)
+        kept = {**sent, "name": "Dana Reyes"}
+        self.assertEqual(self._review()["loans"][0]["loanOfficer"], kept)
+        r = self.client.put("/accounting/loans/FL1", json={"loanOfficer": {"email": "dana at bank"}})
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "The loan officer's email is not an email address."))
+        self.assertEqual(self._review()["loans"][0]["loanOfficer"], kept)
+        self.client.put("/accounting/loans/FL1", json={"loanOfficer": {"name": " "}})      # all blank = nobody
+        self.assertIsNone(self._review()["loans"][0]["loanOfficer"])
+
     def test_a_line_of_credit_added_by_hand(self):
         _as(EDITOR)
         body = {"lender": "City National Bank", "entityCode": "12000", "loanType": "line_of_credit", "creditLimit": 1800000}

@@ -230,6 +230,7 @@ export function loansTable(rows, { from, to, entityLabel }) {
 }
 
 const limitOf = (r) => (r.lineOfCredit && r.creditLimit != null ? Number(r.creditLimit) : null);
+const officerText = (r) => [r.loanOfficer?.name, r.loanOfficer?.phone, r.loanOfficer?.email].filter(Boolean).join(', ');
 const prepayText = (r) => prepayWords(r.prepayment, iso(new Date()));
 
 // The loans table's columns for the standard table view (10/23 meeting, item
@@ -275,6 +276,7 @@ function loanColumns(canEdit) {
     { key: 'creditLimit', label: 'Credit Limit', ...later, type: 'amount', total: true, value: limitOf, text: (r) => (limitOf(r) == null ? '' : formatAmount(limitOf(r))),
       exportAs: [{ label: 'Credit Limit', num: true, width: 110, total: true, get: (r) => n(limitOf(r)) }] },
     { key: 'prepayment', label: 'Prepayment Penalty', ...later, text: prepayText, exportAs: [{ label: 'Prepayment Penalty', width: 220, get: prepayText }] },
+    { key: 'officer', label: 'Loan Officer', ...later, text: officerText, exportAs: [{ label: 'Loan Officer', width: 220, get: officerText }] },
     { key: 'docs', label: 'Documents Folder', ...later, text: (r) => r.docsPath || '', exportAs: [{ label: 'Documents Folder', width: 160, get: (r) => r.docsPath || '' }] },
     { key: 'statements', label: 'Statements Folder', ...later, text: (r) => r.statementsPath || '', exportAs: [{ label: 'Statements Folder', width: 160, get: (r) => r.statementsPath || '' }] },
     ...(canEdit ? [{ key: 'actions', label: 'Actions', fixed: true, noFilter: true, noSort: true, exportAs: [], text: () => '' }] : []),
@@ -813,6 +815,7 @@ export default function LoansTab({ canEdit = false }) {
           draws: <td style={cell('draws', true)}>{r.lineOfCredit && r.draws != null ? totalCell(r.lender || r.loanNo, [r], 'draws', r.draws) : dash}</td>,
           creditLimit: <td style={cell('creditLimit', true)}>{limitOf(r) == null ? dash : <Amount value={limitOf(r)} />}</td>,
           prepayment: <td style={cell('prepayment', false)}>{prepayText(r) || dash}</td>,
+          officer: <td style={cell('officer', false)}>{officerText(r) || dash}</td>,
           docs: <td style={cell('docs', false)}>{r.docsPath || dash}</td>,
           statements: <td style={cell('statements', false)}>{r.statementsPath || dash}</td>,
           actions: <td onClick={stop} style={{ whiteSpace: 'nowrap' }}><RowMenu loan={r} onEdit={() => setDialog({ edit: r })} onPlan={(kind) => setDialog({ plan: kind, loan: r })} onRemove={removeLoan} /></td>,

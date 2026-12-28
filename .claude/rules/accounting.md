@@ -121,7 +121,8 @@ paths:
   the percent of each loan YEAR from the loan date, as the documents say it.
   The dollars if paid off today are worked out for a flat percent and a
   step-down; yield maintenance, defeasance and swap breakage are the lender's
-  to quote, never estimated. "Not recorded" is never shown as no penalty. A
+  to quote, never estimated. The Loan Officer (name, phone, email; `loan_officer.py`)
+  works for the lender: typed under Change Loan, never a people picker. "Not recorded" is never shown as no penalty. A
   line of credit has its own row under + New; it carries a credit limit and
   Left to Draw, needs no monthly payment, and stays open at a zero balance once
   its limit is typed.

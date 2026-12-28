@@ -112,8 +112,8 @@ beforeEach(() => {
 });
 
 // The export: the columns on screen in their order, then the always-exported details (round 3, Charmi 10/06).
-const EXPORT_HEAD_VENDOR = 'Lender,Entity,Balance,Rate,Paid in Period,Maturity,DSCR,Vendor,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Credit Limit,Prepayment Penalty,Documents Folder,Statements Folder';
-const EXPORT_HEAD_NO_RATE = 'Lender,Entity,Balance,Paid in Period,Maturity,DSCR,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Credit Limit,Prepayment Penalty,Documents Folder,Statements Folder';
+const EXPORT_HEAD_VENDOR = 'Lender,Entity,Balance,Rate,Paid in Period,Maturity,DSCR,Vendor,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Credit Limit,Prepayment Penalty,Loan Officer,Documents Folder,Statements Folder';
+const EXPORT_HEAD_NO_RATE = 'Lender,Entity,Balance,Paid in Period,Maturity,DSCR,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Credit Limit,Prepayment Penalty,Loan Officer,Documents Folder,Statements Folder';
 const rowOf = async (text) => (await screen.findAllByText(text))[0].closest('tr');
 // 12/02/2026 (Neil): a row's actions are under its "..." - Change Loan, Amortization, Stress Test, Remove.
 const openActions = (name) => fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));

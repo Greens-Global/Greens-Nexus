@@ -10,6 +10,7 @@ import { findEgnyteFolder, readEgnytePaste } from '../../egnyte/lib';
 import GlAccountPick from './GlAccountPick';
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
+import PhoneField from '../PhoneField';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
@@ -34,6 +35,8 @@ import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenal
 //   Prepayment Penalty       what paying it off early costs (12/28/2026, Neil):
 //                            the kind, when it ends (a step-down: the loan date and
 //                            the percent of each year), and the terms
+//   Loan Officer             who to call at the lender: name, phone, email
+//                            (12/28/2026) - typed, not a Nexus person
 //   Credit Limit             a line of credit only (12/28/2026)
 //   Guarantee                recourse and the guarantors (11/21/2026, Neil):
 //                            each a name, Full / Limited (with its amount) /
@@ -68,6 +71,8 @@ const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(19
 const gridFill = { ...grid, gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' };
 const hint = { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 };
 const full = { ...control, width: '100%' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...control, background: undefined, backgroundColor: 'var(--bg-card)', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
 // Title Case at the title size, no uppercase eyebrow (11/19/2026 Loans clean-up).
 const section = { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginTop: 4 };
 
@@ -261,7 +266,15 @@ export function editStart(loan) {
     vendorId: loan.vendorId || '', vendorName: loan.vendorName || '',
     recourse: loan.recourse || '', guarantors: guarantorsStart(loan),
     prepayment: prepayStart(loan), creditLimit: loan.creditLimit ?? null,
+    officer: { name: '', phone: '', email: '', ...(loan.loanOfficer || {}) },
   };
+}
+
+/** The loan officer as sent: { name, phone, email }, or null when all three are blank. */
+export function cleanOfficer(o) {
+  const t = (v) => String(v || '').split(/\s+/).filter(Boolean).join(' ');
+  const out = { name: t(o?.name), phone: t(o?.phone), email: t(o?.email) };
+  return out.name || out.phone || out.email ? out : null;
 }
 
 const numOr = (v, empty) => (v === '' || v == null ? empty : Number(v));
@@ -306,6 +319,8 @@ export function editBody(loan, start, d) {
   }
   const prepayment = cleanPrepay(d.prepayment);
   if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment.kind ? prepayment : null;
+  const officer = cleanOfficer(d.officer);
+  if (JSON.stringify(officer) !== JSON.stringify(cleanOfficer(start.officer))) body.loanOfficer = officer;
   if (changed('creditLimit')) body.creditLimit = numOr(d.creditLimit, null);
   if (changed('recourse')) body.recourse = d.recourse;
   // The whole list each time, and only when what would be kept is different.
@@ -375,12 +390,15 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const autoType = loan.loanTypeGuessed === false ? 'Automatic (from the GL title)' : `Automatic (now ${loanTypeLabel(loan.loanType)})`;
 
   const [fieldErr, setFieldErr] = useState({});
+  const setOfficer = (patch) => { setD((x) => ({ ...x, officer: { ...x.officer, ...patch } })); setFieldErr({}); };
   const setPrepay = (patch) => { setD((x) => ({ ...x, prepayment: { ...x.prepayment, ...patch } })); setFieldErr({}); };
   const prepay = d.prepayment;
   const isLine = d.loanType ? d.loanType === 'line_of_credit' : !!loan.lineOfCredit && loan.loanTypeGuessed !== false;
   const save = (e) => {
     e.preventDefault();
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
+    const mail = cleanOfficer(d.officer)?.email;
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { setFieldErr({ officer: 'The loan officer\'s email is not an email address.' }); document.getElementById('loan-officer-email')?.focus(); return; }
     const penalty = prepayError(d.prepayment);
     if (penalty) { setFieldErr({ prepayment: penalty.text }); document.getElementById(penalty.field)?.focus(); return; }
     const guarantee = guarantorsError(d.guarantors);
@@ -417,6 +435,14 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
           </select>
           <div style={hint}>A Line of Credit has a credit limit and draws.</div>
         </div>
+      </div>
+
+      <div style={section}>Loan Officer</div>
+      {/* Wider than the other rows' columns: the phone carries its country code. */}
+      <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))' }}>
+        <div><label style={label} htmlFor="loan-officer-name">Name</label><input id="loan-officer-name" type="text" value={d.officer.name} maxLength={120} placeholder="Who to call at the lender" onChange={(e) => setOfficer({ name: e.target.value })} style={full} /></div>
+        <div><label style={label} htmlFor="loan-officer-phone">Phone</label><PhoneField id="loan-officer-phone" value={d.officer.phone} onChange={(v) => setOfficer({ phone: v })} fieldStyle={phoneField} /></div>
+        <div><label style={label} htmlFor="loan-officer-email">Email</label><input id="loan-officer-email" type="text" inputMode="email" value={d.officer.email} maxLength={200} onChange={(e) => setOfficer({ email: e.target.value })} style={full} /><FieldError id="loan-officer-err" text={fieldErr.officer} /></div>
       </div>
 
       <div style={section}>Ledger Wiring</div>

@@ -104,6 +104,7 @@ from sqlalchemy.orm import Session
 
 import database
 import loan_guarantees
+import loan_officer
 import loan_prepayment
 import models
 from auth import require_module_grant
@@ -746,7 +747,7 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
 
 # ── What Nexus keeps per loan (accounting_loan_settings) ────────────────────
 _SETTING_FIELDS = ("interest_account", "original_principal", "internal", "docs_path", "statements_path", "loan_type", "stress_excluded",
-                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero", "prepayment", "credit_limit")
+                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero", "prepayment", "credit_limit", "loan_officer")
 # An Intacct vendor id ("V-00123", "FM BANK"): wired by hand under Change Loan.
 _VENDOR = re.compile(r"^[\w.\-/& ]{1,60}$")
 LOAN_TYPES = ("term", "line_of_credit")
@@ -1317,7 +1318,7 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
                 # 11/21/2026 (Neil): who stands behind the loan - typed under Change Loan.
                 **loan_guarantees.view(s),
                 # 12/28/2026 (Neil): what paying it off early costs, and a line's limit.
-                **loan_prepayment.view(s), "creditLimit": s.get("credit_limit"),
+                **loan_prepayment.view(s), "creditLimit": s.get("credit_limit"), **loan_officer.view(s),
             })
     out.sort(key=lambda r: ((r["lender"] or "").lower(), (r["entityName"] or "").lower(), r["loanNo"]))
     return out
@@ -1692,6 +1693,7 @@ class LoanEdit(BaseModel):
     # null = not recorded) and a line of credit's limit.
     prepayment: Optional[dict] = None
     creditLimit: Optional[float] = None
+    loanOfficer: Optional[dict] = None           # {name, phone, email} at the lender (loan_officer.py); null = nobody
 
 
 # Typed terms a person may clear: an explicit null stores what reads back as
@@ -1768,7 +1770,9 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
             setting_patch["guarantors"] = loan_guarantees.clean_guarantors(body.guarantors)
         if "prepayment" in sent:
             setting_patch["prepayment"] = loan_prepayment.clean(body.prepayment)
-    except (loan_guarantees.GuaranteeError, loan_prepayment.PrepaymentError) as e:
+        if "loanOfficer" in sent:
+            setting_patch["loan_officer"] = loan_officer.clean(body.loanOfficer)
+    except (loan_guarantees.GuaranteeError, loan_prepayment.PrepaymentError, loan_officer.OfficerError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Another principal account can turn a debt into a loan given out, or back.

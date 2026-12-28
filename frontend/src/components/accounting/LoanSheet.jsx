@@ -7,6 +7,7 @@ import { loanTypeLabel, useBackdropClose } from './LoanDialogs';
 import LoanDetail, { LoanFolders } from './LoanDetail';
 import { maturityWords } from './loansView';
 import { WarnMark } from './warnMark';
+import { mailto, telHref } from '../../directory/lib';
 import { guaranteeWords, recourseLabel } from './loanGuarantee';
 import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay';
 
@@ -107,6 +108,19 @@ function PrepayLine({ loan, to, today, canEdit }) {
   );
 }
 
+/** Who to call at the lender (Neil, 12/28/2026): the name, then the phone and email as links. */
+function LoanOfficer({ officer, canEdit }) {
+  const o = officer || {};
+  return (
+    <div aria-label="Loan Officer" role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
+      <span><span style={{ color: 'var(--text-secondary)' }}>Loan Officer</span>{' '}
+        {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Change Loan' : 'not recorded'}</span>}</span>
+      {o.phone && <a href={telHref(o.phone)}>{o.phone}</a>}
+      {o.email && <a href={mailto(o.email)} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{o.email}</a>}
+    </div>
+  );
+}
+
 /** What is left to draw on a line of credit: its limit less what is owed. */
 function LineOfCredit({ loan }) {
   if (!loan.lineOfCredit) return null;
@@ -177,6 +191,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
               <strong style={{ fontWeight: 600 }}>{balance}</strong> owed as of {formatDate(to)}
               {clauses.map((c, i) => <span key={i}>, {c}</span>)}.
             </p>
+            <LoanOfficer officer={loan.loanOfficer} canEdit={canEdit} />
             <LoanFolders loan={loan} canEdit={canEdit} onSaved={onSaved} />
           </section>
           <section aria-label="Terms" style={{ display: 'grid' }}>

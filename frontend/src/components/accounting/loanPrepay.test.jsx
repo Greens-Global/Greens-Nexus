@@ -95,6 +95,24 @@ describe('the screens', () => {
     expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { prepayment: STEP });
   });
 
+  it('keeps the loan officer: name, phone and email, sent only when changed', async () => {
+    const onSaved = vi.fn();
+    render(<EditLoanDialog loan={LOAN} to="2026-11-30" onClose={() => {}} onSaved={onSaved} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: ' Dana  Reyes ' } });
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '9165550142' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dana at bank' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert').textContent).toBe('The loan officer\'s email is not an email address.');
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'dana@bank.example' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { loanOfficer: { name: 'Dana Reyes', phone: '+1 (916) 555-0142', email: 'dana@bank.example' } });
+    const kept = { ...LOAN, loanOfficer: { name: 'Dana Reyes', phone: '', email: '' } };
+    const start = editStart(kept);
+    expect(editBody(kept, start, start)).toEqual({});
+    expect(editBody(kept, start, { ...start, officer: { name: ' ', phone: '', email: '' } })).toEqual({ loanOfficer: null });
+  });
+
   it('asks a credit limit only of a line of credit', async () => {
     const onSaved = vi.fn();
     render(<EditLoanDialog loan={LOAN} to="2026-11-30" onClose={() => {}} onSaved={onSaved} />);
@@ -118,6 +136,17 @@ describe('the screens', () => {
     expect(terms()).toContain('280,000.00 if paid off today');
     expect(terms()).toContain('2% of the balance as of 11/30/2026; 1% from 08/26/2027');
     expect(terms()).toContain('Per the note, section 4');
+  });
+
+  it('the sheet says who to call at the lender', () => {
+    const { unmount } = sheet({ ...LOAN, loanOfficer: { name: 'Dana Reyes', phone: '+1 (916) 555-0142', email: 'dana@bank.example' } });
+    const who = screen.getByRole('group', { name: 'Loan Officer' });
+    expect(who.textContent).toContain('Dana Reyes');
+    expect(screen.getByRole('link', { name: '+1 (916) 555-0142' }).getAttribute('href')).toBe('tel:+19165550142');
+    expect(screen.getByRole('link', { name: 'dana@bank.example' }).getAttribute('href')).toContain('dana%40bank.example');
+    unmount();
+    sheet(LOAN);
+    expect(screen.getByRole('group', { name: 'Loan Officer' }).textContent).toContain('not recorded - add it under Change Loan');
   });
 
   it('the sheet says not recorded, and leaves a swap to the lender', () => {
