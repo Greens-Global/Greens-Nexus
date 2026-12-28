@@ -37,7 +37,7 @@ export const namedDocs = (rows) => rows.filter(r => r.label.trim()).map(({ id, l
 const STATE = { received: 'Received', missing: 'Missing', another: 'Will Show Another' };
 
 // On the offer's and the hire's card: what came in, each file one click away.
-export default function WantedDocsCard({ ev, onChanged, toastOk, toastErr }) {
+export default function WantedDocsCard({ ev, onChanged, toastOk, toastErr, readOnly = false }) {
   const docs = ev.documentsWanted || [];
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState('');
@@ -64,7 +64,7 @@ export default function WantedDocsCard({ ev, onChanged, toastOk, toastErr }) {
     <div data-testid="wanted-docs" style={{ marginTop: 10, fontSize: 13 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <b style={{ flex: 1 }}>Documents We Need From Them</b>
-        {open && !edit && <button type="button" className="secondary-btn" style={small} onClick={() => setEdit(docs)}>{docs.length ? 'Change List' : 'Ask For Documents'}</button>}
+        {open && !readOnly && !edit && <button type="button" className="secondary-btn" style={small} onClick={() => setEdit(docs)}>{docs.length ? 'Change List' : 'Ask For Documents'}</button>}
       </div>
       {edit ? (
         <>
@@ -87,7 +87,7 @@ export default function WantedDocsCard({ ev, onChanged, toastOk, toastErr }) {
       {failed && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, color: 'hsl(var(--color-red))' }}>
           <span style={{ flex: 1 }}>Not filed in Egnyte: {failed.filingError}</span>
-          <button type="button" className="secondary-btn" style={small} disabled={!!busy} onClick={() => run('retry', () => api.retryHireFiles(ev.id), 'Filing again.')}>Retry Filing</button>
+          {!readOnly && <button type="button" className="secondary-btn" style={small} disabled={!!busy} onClick={() => run('retry', () => api.retryHireFiles(ev.id), 'Filing again.')}>Retry Filing</button>}
         </div>
       )}
     </div>

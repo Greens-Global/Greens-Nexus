@@ -61,4 +61,23 @@ describe('JobOpenings', () => {
     expect(open).toHaveBeenCalledWith('https://www.linkedin.com/talent/post-a-job', '_blank', 'noopener,noreferrer');
     open.mockRestore();
   });
+
+  it('a draft started by mistake can be closed', async () => {
+    render(<JobOpenings toastOk={vi.fn()} toastErr={vi.fn()} />);
+    fireEvent.click(await screen.findByText('Staff Accountant'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }).catch(() => screen.getAllByText('Close').pop()));
+    await waitFor(() => expect(update).toHaveBeenCalledWith('op1', expect.objectContaining({ status: 'closed' })));
+  });
+
+  it('someone who may only read it sees no Save or status buttons (12/28/2026)', async () => {
+    op.canEdit = false;
+    try {
+      render(<JobOpenings toastOk={vi.fn()} toastErr={vi.fn()} />);
+      fireEvent.click(await screen.findByText('Staff Accountant'));
+      expect(await screen.findByText('Changing an opening takes People edit access.')).toBeTruthy();
+      expect(screen.queryByText('Save Changes')).toBeNull();
+      expect(screen.queryByText('Open On Careers Page')).toBeNull();
+      expect(screen.getByLabelText('Title *').closest('fieldset').disabled).toBe(true);
+    } finally { delete op.canEdit; }
+  });
 });

@@ -39,8 +39,8 @@ const OPENING_STATUS = {
 };
 // The moves HR makes by hand (routers/hiring._MOVES).
 const MOVES = {
-  draft: [['open', 'Open On Careers Page']], open: [['paused', 'Pause'], ['closed', 'Close']],
-  paused: [['open', 'Reopen'], ['closed', 'Close']], filled: [['open', 'Reopen']], closed: [['open', 'Reopen']],
+  draft: [['closed', 'Close'], ['open', 'Open On Careers Page']], open: [['paused', 'Pause'], ['closed', 'Close']],
+  paused: [['open', 'Reopen'], ['closed', 'Close']], filled: [['closed', 'Close'], ['open', 'Reopen']], closed: [['open', 'Reopen']],
 };
 const FL = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', marginBottom: 5, letterSpacing: '.04em', textTransform: 'uppercase' };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4 };
@@ -199,7 +199,8 @@ export function OpeningEditor({ o, canSeePay, onClose, onSaved, toastOk, toastEr
     } catch (e) { toastErr?.(e?.message || 'Could not prepare the posting.'); }
   }
 
-  const footer = (
+  const viewOnly = o.canEdit === false;          // a People viewer reads it; the server refuses a change
+  const footer = viewOnly ? <span style={{ fontSize: 13, color: 'var(--muted)' }}>Changing an opening takes People edit access.</span> : (
     <>
       {(MOVES[o.status] || []).map(([to, label]) => (
         <button key={to} className={to === 'open' ? 'primary-btn' : 'secondary-btn'} disabled={busy} onClick={() => move(to, label)}>{label}</button>
@@ -228,6 +229,7 @@ export function OpeningEditor({ o, canSeePay, onClose, onSaved, toastOk, toastEr
           {o.careersUrl && o.listed && <a className="secondary-btn" href={o.careersUrl} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, display: 'inline-flex', gap: 5, alignItems: 'center', textDecoration: 'none' }}><ExternalLink size={13} /> View On Careers Page</a>}
         </div>
       </div>
+      <fieldset disabled={viewOnly} style={{ display: 'contents' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
         {field('Title *', 'title')}
         {field('Department', 'department')}
@@ -296,6 +298,7 @@ export function OpeningEditor({ o, canSeePay, onClose, onSaved, toastOk, toastEr
             placeholder={'What the job is, what they will do, what they bring.\n\nA blank line starts a new paragraph.\n- Lines starting with a dash\n- become a bulleted list'}
             style={{ width: '100%', fontFamily: 'Inter,sans-serif', fontSize: 13, lineHeight: 1.55 }} />}
       </div>
+      </fieldset>
     </Modal>
   );
 }

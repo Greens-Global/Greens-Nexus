@@ -51,4 +51,15 @@ describe('CandidateNotes', () => {
     expect(screen.getByText('Details changed')).toBeTruthy();
     expect(screen.getByText(/Role changed from A to B\./)).toBeTruthy();
   });
+
+  // 12/28/2026: grouped by the UTC day, a note at 5:30 PM in California sat under tomorrow.
+  it('a note stands under the reader\'s own day', async () => {
+    const at = new Date(2026, 11, 28, 23, 30);
+    history = [{ kind: 'note', note: 'Late one', byName: 'Hana Hr', createdAt: at.toISOString() },
+      { kind: 'note', note: 'Early one', byName: 'Hana Hr', createdAt: new Date(2026, 11, 28, 0, 30).toISOString() }];
+    render(<CandidateNotes candidateId="c4" />);
+    await waitFor(() => expect(screen.getByText('Late one')).toBeTruthy());
+    expect(screen.getAllByText('12/28/2026')).toHaveLength(1);
+    expect(screen.queryByText(/12\/2[79]\/2026/)).toBeNull();
+  });
 });
