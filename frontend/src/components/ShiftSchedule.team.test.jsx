@@ -171,7 +171,7 @@ describe('Date block and week keys', () => {
     await screen.findByText('Amy Adams');
     const block = document.querySelector('.date-block');
     expect(block.querySelector('[data-range-title]').textContent).toBe(formatRangeShort(monday, plusDays(monday, 6)));
-    expect(block.querySelector('[data-range-caption]').textContent).toMatch(/^\d{4} · Week \d+ · This Week$/);
+    expect(block.querySelector('[data-range-caption]').textContent).toMatch(/^\d{4}(?: - \d{4})? · Week \d+ · This Week$/);
     expect(block.getAttribute('title')).toBe(`${us(monday)} - ${us(plusDays(monday, 6))}`);
     expect(screen.queryByRole('button', { name: 'Today' })).toBeNull();
     fireEvent.click(block);

@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import acct_store
 import models
 from auth import get_current_user, require_module_grant
 from database import get_db
@@ -109,8 +110,25 @@ async def _get(op: str, params: dict, fresh_by: str | None = None) -> dict:
     now = time.monotonic()
     if hit and now - hit[0] < _TTL.get(op, 60.0) and not (fresh_by and _take_fresh(fresh_by, key, now)):
         return hit[1]
+    acct_store.note(_PATH, clean)
+    if not fresh_by:
+        # The same ledger as when it was read, for every worker (acct_store.py).
+        kept = await acct_store.get(_PATH, clean)
+        if kept:
+            age, data = kept
+            if age >= acct_store.SOFT_SECONDS:
+                acct_store.behind(key, lambda: read_live(clean))
+            _CACHE[key] = (now, data)
+            return data
+    return await read_live(clean)
+
+
+async def read_live(clean: dict) -> dict:
+    """Ask the accounting app, and keep the answer for every worker."""
+    ver, now = acct_store.version(), time.monotonic()
     data = await asyncio.to_thread(_get_sync, clean)
-    _CACHE[key] = (now, data)
+    await acct_store.put(_PATH, clean, ver, data)
+    _CACHE["&".join(f"{k}={v}" for k, v in sorted(clean.items()))] = (now, data)
     return data
 
 
@@ -195,4 +213,5 @@ async def action(body: Action, user: dict = Depends(get_current_user), db: Sessi
     # The next read must see this write.
     for k in [k for k in _CACHE if k.startswith("op=tables") or k.startswith("op=entities")]:
         _CACHE.pop(k, None)
+    await asyncio.to_thread(acct_store.forget, "entities")
     return data

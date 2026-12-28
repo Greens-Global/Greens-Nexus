@@ -59,11 +59,13 @@ vi.mock('../api', () => {
 beforeEach(() => { role.team = false; pay.pan = 'ABCDE1234F'; pay.country = ''; });
 afterEach(() => { cleanup(); updateEmployee.mockClear(); setOnSchedule.mockClear(); confirm.mockClear(); confirm.mockImplementation(() => Promise.resolve(true)); });
 
+const rowOf = (name) => screen.getAllByText(name).find(el => el.closest('.ppl-reg-name'));
 async function openLeo() {
   const { default: HR } = await import('../views/HR');
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
   render(<QueryClientProvider client={new QueryClient()}><HR activeSub="hr-people" onSubChange={() => {}} /></QueryClientProvider>);
-  fireEvent.click((await screen.findAllByText('Leo Low'))[0]);
+  await screen.findAllByText('Leo Low');
+  fireEvent.click(rowOf('Leo Low'));
   await screen.findByRole('button', { name: 'Time & Scheduling' });
 }
 const tabNames = () => [...screen.getByRole('button', { name: 'Time & Scheduling' }).parentElement.querySelectorAll(':scope > button')].map(b => b.textContent.trim());
@@ -77,8 +79,11 @@ describe('Person record - HR', () => {
     // Neil, 12/10/2026: Pay before Time, Performance its own tab, Documents last.
     // Neil, 12/16/2026: Job is part of Overview; Work Logs and Checklists are tabs of their own.
     expect(tabNames()).toEqual(['Overview', 'Pay', 'Time & Scheduling', 'Work Logs', 'Access', 'Performance', 'Assets', 'Checklists', 'Documents']);
-    // One page: Job, Contact, Personal Details and More Details.
-    for (const t of ['Job', 'Contact', 'Personal Details', 'More Details']) expect(screen.getByRole('heading', { name: t })).toBeTruthy();
+    // One page: Job, Contact and Personal Details. More Details is drawn only when the
+    // company has extra fields (Neil, 12/27/2026: an empty section is not drawn).
+    for (const t of ['Job', 'Contact', 'Personal Details']) expect(screen.getByRole('heading', { name: t })).toBeTruthy();
+    // The heading stands while the fields load, then goes: wait for it.
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'More Details' })).toBeNull());
     expect(screen.queryByText('Office & Contact')).toBeNull();
   }, 30000);
 
@@ -206,24 +211,27 @@ describe('People list and direct reports (Neil, 12/23/2026)', () => {
 
   it('leaves people who left out of Direct Reports, on the Overview and in the summary line', async () => {
     await openLeo();
-    fireEvent.click(screen.getAllByText('Mia Mid')[0]);
+    fireEvent.click(screen.getByRole('button', { name: /^Next Person/ }));   // Leo Low, then Mia Mid, by name
     const value = (await screen.findByText('Direct Reports')).nextElementSibling;
     expect(value.textContent).toBe('Leo Low');
     expect(screen.getByText('1 direct report')).toBeTruthy();
   }, 60000);
 
-  it('keeps the search and the open record when nobody matches, and folds to pictures', async () => {
-    await openLeo();
+  // The list is a page of its own since 12/27/2026 (Neil: "build round 1"): the
+  // strip beside the record and its fold to pictures are gone.
+  it('a search nobody matches says so and keeps the words; a person opens on a page of their own', async () => {
+    const { default: HR } = await import('../views/HR');
+    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+    render(<QueryClientProvider client={new QueryClient()}><HR activeSub="hr-people" onSubChange={() => {}} /></QueryClientProvider>);
+    await screen.findAllByText('Leo Low');
     const box = () => screen.queryByPlaceholderText('Search people…');
     fireEvent.change(box(), { target: { value: 'zzz' } });
-    expect(await screen.findByText('No matches.')).toBeTruthy();
+    expect(await screen.findByText(/^Nobody matches\./)).toBeTruthy();
     expect(box().value).toBe('zzz');
-    expect(screen.getByRole('button', { name: 'Time & Scheduling' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Pictures Only' }));
-    expect(box()).toBeNull();
-    fireEvent.click(within(screen.getByTestId('rail-folded')).getByRole('button', { name: /^Mia Mid/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
+    fireEvent.click(rowOf('Mia Mid'));
     expect(await screen.findByText('1 direct report')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show Names' }));
-    expect(box().value).toBe('');
+    expect(box()).toBeNull();                                        // the list is not on a person's page
+    expect(screen.queryByRole('table', { name: 'People' })).toBeNull();
   }, 60000);
 });

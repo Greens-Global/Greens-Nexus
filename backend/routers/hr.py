@@ -531,7 +531,15 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         db.query(HrRemovedIdentity).filter(HrRemovedIdentity.work_email == _wemail).delete()
     db.commit()
     db.refresh(row)
-    return _pay_view(_with_backup(db, _serialize(row, db=db)), user, db)
+    out = _pay_view(_with_backup(db, _serialize(row, db=db)), user, db)
+    # Were they a candidate? The screen offers to mark them hired (hiring_in_people).
+    import hiring_in_people
+    cand = hiring_in_people.candidate_for(db, row, scope)
+    if cand is not None and _may_skip(db, user, cand.company):
+        out["openCandidate"] = {"id": cand.id, "name": f"{cand.first_name} {cand.last_name or ''}".strip(),
+                                "roleTitle": cand.role_title or "", "stage": cand.stage,
+                                "stageLabel": _STAGE_WORDS.get(cand.stage, cand.stage.title())}
+    return out
 
 
 def _check_identity_fields(db: Session, row: NexusEmployee, fields: dict, scope) -> None:
@@ -1320,8 +1328,11 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
                     offers[cid] = st
     out = []
     skip_by_company: dict = {}
+    import hiring_in_people
+    in_people = hiring_in_people.people_for(db, rows, scope)
     for c in rows:
         d = _ser_candidate(c)
+        d["inPeople"] = hiring_in_people.ser_person(in_people[c.id]) if c.id in in_people else None
         if c.company not in skip_by_company:
             skip_by_company[c.company] = _may_skip(db, user, c.company)
         d["canSkip"] = skip_by_company[c.company]
@@ -1864,6 +1875,40 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
     if created_employee:
         db.refresh(created_employee)
         out["createdEmployee"] = _pay_view(_serialize(created_employee, db=db), user, db)
+    return out
+
+
+class HiredAsIn(BaseModel):
+    employee_id: str
+
+
+@router.post("/candidates/{cid}/hired-as")
+def candidate_hired_as(cid: str, body: HiredAsIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """The candidate is already in People: close their card as Hired onto that
+    record (hiring_in_people). HR for the company only, like Mark Hired By
+    Hand, and only for the person who has the candidate's email."""
+    import hiring_in_people
+    import hr_life_events as hle
+    row = db.query(HrCandidate).filter(HrCandidate.id == cid).with_for_update().first()
+    if row is None:
+        raise HTTPException(404, "Candidate not found")
+    scope = hr_scope(user, db)
+    _cand_in_scope(row, scope)
+    if not _may_skip(db, user, row.company):
+        raise HTTPException(403, "Only HR can mark someone hired.")
+    if row.stage not in hiring_in_people.OPEN_STAGES:
+        raise HTTPException(409, f"They are already {_STAGE_WORDS.get(row.stage, row.stage)}.")
+    emp = hiring_in_people.people_for(db, [row], scope).get(row.id)
+    if emp is None or emp.id != body.employee_id:
+        raise HTTPException(409, "That person's email no longer matches this candidate - reload and check.")
+    if hle.active_hire_event(db, row.id):
+        raise HTTPException(409, "Their offer letter or hiring packet is still open - void it first "
+                                 "(on its card), then mark them hired.")
+    hiring_in_people.mark_hired(db, row, emp, user["email"])
+    db.commit()
+    db.refresh(row)
+    out = _ser_candidate(row)
+    out["canSkip"], out["inPeople"] = _may_skip(db, user, row.company), None
     return out
 
 
@@ -3458,16 +3503,15 @@ def sync_photos(user: dict = Depends(require_hr_write), db: Session = Depends(ge
     return {"updated": updated, "noPhoto": no_photo, "failed": failed, "checked": len(emps)}
 
 
-def pull_entra_photo(emp, token: str) -> str:
-    """Copy one linked person's Entra photo into the avatars bucket and point
+def pull_entra_photo(emp, token: str, m365_id: str = "") -> str:
+    """Copy one person's Entra photo (`m365_id`, else their linked account) into the avatars bucket and point
     their record at it. Returns "updated" | "no_photo" | "failed"; the caller
     commits. Shared by the HR Sync Photos button above and the 15-minute M365
-    contact sync (m365_profile_sync.py), which fills in anyone still without a
-    picture so the Contact Directory shows faces without an admin pressing
-    anything (Oct 2026)."""
+    contact sync (m365_profile_sync.sync_photos), which brings in new and
+    changed pictures without an admin pressing anything."""
     headers = {"Authorization": f"Bearer {token}"}
     try:
-        r = httpx.get(f"{_GRAPH}/users/{emp.m365_id}/photo/$value", headers=headers, timeout=30)
+        r = httpx.get(f"{_GRAPH}/users/{m365_id or emp.m365_id}/photo/$value", headers=headers, timeout=30)
     except Exception:   # noqa: BLE001
         return "failed"
     if r.status_code == 404:        # ImageNotFound - person has no Entra photo

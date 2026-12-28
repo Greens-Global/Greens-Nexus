@@ -52,7 +52,7 @@ export function FieldInput({ field, value, onChange, error, id }) {
 
 // The shared body: rows to read, an Edit that turns the editable ones into
 // boxes. `load` / `save` are the two calls (People or My HR).
-function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false, emptyText, onEmpty, toastOk, toastErr, reloadKey, facts = false }) {
+function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false, emptyText, onEmpty, toastOk, toastErr, reloadKey, facts = false, hideEmpty = false }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState(false);
@@ -107,6 +107,8 @@ function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false,
   // sections above them: a title over a hairline with a quiet Edit, then
   // label-over-value cells, the inputs in the same places.
   if (facts) {
+    // On the person's own page a company with no extra fields draws no section.
+    if (hideEmpty && data && !err && !fields.length) return null;
     const label = (f, live) => (
       <label htmlFor={live ? `cf-${f.fieldKey}` : undefined} className="pr-fact-label" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
         {f.label}{f.required && <span aria-hidden="true" style={{ color: 'hsl(var(--color-red))' }}>*</span>}
@@ -206,14 +208,14 @@ function MoreDetailsBody({ load, save, readOnly = false, showVisibility = false,
 }
 
 // People profile tab. `readOnly` for the manager tier and removed people.
-export function EmployeeMoreDetails({ employee, readOnly = false, toastOk, toastErr, facts = false }) {
+export function EmployeeMoreDetails({ employee, readOnly = false, toastOk, toastErr, facts = false, hideEmpty = false }) {
   const eid = employee?.id;
   const load = useCallback(() => api.hrEmployeeCustomFields(eid), [eid]);
   const save = useCallback((changes) => api.hrEmployeeCustomFieldsSave(eid, changes), [eid]);
   return (
     <div>
       {/* One quiet line when the company has no extra fields (11/08/2026). */}
-      <MoreDetailsBody load={load} save={save} readOnly={readOnly} showVisibility facts={facts}
+      <MoreDetailsBody load={load} save={save} readOnly={readOnly} showVisibility facts={facts} hideEmpty={hideEmpty}
         emptyText={`No extra fields for ${employee?.firstName || 'this person'}'s company. HR sets them up in Settings > People & Access.`}
         toastOk={toastOk} toastErr={toastErr} />
     </div>

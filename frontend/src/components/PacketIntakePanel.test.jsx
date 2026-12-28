@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 
 // What The New Hire Will Be Asked: the hire's whole form for a packet, from
 // the server's own list - always-asked details, the documents' questions with
@@ -91,6 +92,30 @@ describe('PacketIntakePanel', () => {
     expect(onOrder).toHaveBeenLastCalledWith([]);
   });
 
+  it('the preview sets how a question is answered, with the choices typed one per line', async () => {
+    const onOwnField = vi.fn();
+    function Editor() {
+      const [src, setSrc] = useState({});
+      return (<><PacketIntakePanel docIds={['t1']} extraDocs={[]} detailsForm={[{ label: 'Nationality', type: 'text' }]} onOrder={() => {}}
+        fieldSources={src} onFieldSources={setSrc} onOwnField={onOwnField} /><output data-testid="src">{JSON.stringify(src)}</output></>);
+    }
+    render(<Editor />);
+    await waitFor(() => expect(screen.getByTestId('field-pan_number')).toBeTruthy());
+    fireEvent.click(screen.getByText('Preview Intake Form'));
+    const dialog = within(screen.getByRole('dialog', { name: 'Intake form preview' }));
+    expect(dialog.getByLabelText('PAN Number: Answer Type').selectedOptions[0].textContent).toBe('Text And Number');
+    expect(dialog.queryByLabelText('Phone: Answer Type')).toBeNull();                    // always asked: fixed
+    fireEvent.change(dialog.getByLabelText('PAN Number: Answer Type'), { target: { value: 'radio' } });
+    const choices = dialog.getByLabelText('PAN Number: Choices');
+    fireEvent.change(choices, { target: { value: 'Savings\n' } });
+    expect(choices.value).toBe('Savings\n');                                             // the new line stays while typing
+    fireEvent.change(choices, { target: { value: 'Savings\nCurrent' } });
+    expect(JSON.parse(screen.getByTestId('src').textContent)).toEqual({ pan_number: { source: 'person', required: true, sensitive: true, type: 'radio', options: ['Savings', 'Current'] } });
+    expect(dialog.getAllByRole('radio', { hidden: true }).map(r => r.value)).toEqual(['Savings', 'Current']);
+    fireEvent.change(dialog.getByLabelText('Nationality: Answer Type'), { target: { value: 'letters' } });
+    expect(onOwnField).toHaveBeenLastCalledWith('nationality', { type: 'letters', options: [] });
+  });
+
   it('lists what each role’s own documents add, and says so when no role has any', async () => {
     preview.mockResolvedValue({ ...RESULT, roles: [{ id: 'r1', name: 'Construction Associate', documents: ['Construction NDA'], replaces: ['NDA'], asks: ['Safety Card Number'] }] });
     const { unmount } = render(<PacketIntakePanel docIds={['t1']} extraDocs={[]} detailsForm={[]} companyId="co-ca" roleIds={[]} companyName="Oversite" />);
@@ -110,7 +135,7 @@ describe('PacketIntakePanel', () => {
     const onFieldSources = vi.fn();
     const { rerender } = render(<PacketIntakePanel docIds={['t1']} extraDocs={[]} detailsForm={[]} fieldSources={{}} onFieldSources={onFieldSources} />);
     await waitFor(() => expect(screen.getByTestId('field-client_name')).toBeTruthy());
-    expect(screen.queryByRole('combobox')).toBeNull();                                   // no "who fills" dropdown any more
+    expect(screen.getAllByRole('combobox').map(x => x.getAttribute('aria-label'))).toEqual(['PAN Number: Answer Type']);   // no "who fills" dropdown any more
     fireEvent.click(screen.getByLabelText('PAN Number: Intake Form'));                   // untick: they type it while signing
     expect(onFieldSources).toHaveBeenLastCalledWith({ pan_number: { source: 'signing', value: undefined, required: true, sensitive: true } });
     fireEvent.click(screen.getByLabelText('Client Name: Intake Form'));                  // tick: on the intake form

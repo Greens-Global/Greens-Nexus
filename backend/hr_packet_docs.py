@@ -1373,6 +1373,9 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              if not str((s.defs.get(t) or {}).get("default") or "").strip()]
     warnings = ([f"Prints blank: {', '.join(blank)} - {first} left {them(len(blank))} empty. "
                  f"Click Edit to fill {them(len(blank))} in, or send as is."] if blank else [])
+    if can_see_pay and ev.kind in hle.CANDIDATE_KINDS and hle.letter_pay_differs(ev):
+        warnings.append(f"The letter says {ev.pay_values['salary']}, but the pay entered is {hle.pay_text(ev.pay)}. "
+                        f"Click Edit to make them match - as it is, their pay will not be recorded in People.")
     me = (user["email"] or "").lower()
     sends = may_send(ev, setting, p["verifier"]["email"], me)
     can_verify = ev.status == "review" and sends and not problems and not any(stale.values())
@@ -1515,15 +1518,20 @@ def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bo
                               "them, so send it electronically.", 409)
     hle.refresh_due(ev)                    # paperwork after a signed offer never goes out already expired
     status = status_at_send(parties, ev.subject_email)
-    out = build_envelope(db, ev, setting, user, p, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent,
-                         in_person=in_person, any_left=any_left)
     now = datetime.now(timezone.utc).isoformat()
-    ev.sign_request_id = out["id"]
-    ev.status = status
-    ev.verified_by, ev.verified_at, ev.updated_at = me, now, now
+
+    def link(request_id):
+        # In the envelope's own commit, which also lets this packet's lock go: a
+        # second Verify And Send that waited for it finds the packet sent, never
+        # still in review - it used to send a second envelope.
+        ev.sign_request_id, ev.status = request_id, status
+        ev.verified_by, ev.verified_at, ev.updated_at = me, now, now
+        if in_person:
+            # Print And Send (11/04/2026): signed face to face; HR uploads the signed copy.
+            ev.inputs = {**(ev.inputs or {}), "in_person": True}      # reassigned, never mutated (JSON column)
+    build_envelope(db, ev, setting, user, p, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent,
+                   in_person=in_person, any_left=any_left, link=link)
     if in_person:
-        # Print And Send (11/04/2026): signed face to face; HR uploads the signed copy.
-        ev.inputs = {**(ev.inputs or {}), "in_person": True}      # reassigned, never mutated (JSON column)
         hle._stage_note(db, ev, f"Verified by {name_of(db, me)} - to be signed in person on paper", by=me)
     else:
         hle._stage_note(db, ev, f"Verified and sent by {name_of(db, me)}", by=me)
@@ -1561,17 +1569,19 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
         return False
     offer = db.query(hle.HrLifeEvent).filter(hle.HrLifeEvent.id == (ev.inputs or {}).get("offer_event_id")).first()
     checker = ((offer.verified_by if offer is not None else "") or ev.created_by or "").lower()
+    now = datetime.now(timezone.utc).isoformat()
+
+    def link(request_id):               # with the envelope, as in verify_and_send
+        ev.sign_request_id = request_id
+        ev.status = status_at_send(p["parties"], ev.subject_email)
+        ev.verified_by, ev.verified_at, ev.updated_at = "", now, now
     try:
         hle.refresh_due(ev)
-        out = build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True, any_left=True)
+        build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True, any_left=True, link=link)
     except Exception as e:   # noqa: BLE001 - HR's review takes it from here, as before
         db.rollback()
         print(f"[life-events] packet {ev.id} not opened after the details form: {type(e).__name__}: {e}")
         return False
-    now = datetime.now(timezone.utc).isoformat()
-    ev.sign_request_id = out["id"]
-    ev.status = status_at_send(p["parties"], ev.subject_email)
-    ev.verified_by, ev.verified_at, ev.updated_at = "", now, now
     hle._stage_note(db, ev, f"Details received - the hiring packet opened for {ev.subject_name} to sign straight away, "
                             f"with no separate check (the offer was checked by {name_of(db, checker) or 'HR'})",
                     by="candidate")
@@ -1881,11 +1891,12 @@ def promotion_with_jd(ev, rendered: list) -> list:
 
 def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dict, *,
                    excluded_ack: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
-                   in_flow: bool = False, any_left: bool = False) -> dict:
+                   in_flow: bool = False, any_left: bool = False, link=None) -> dict:
     """Render every document with pay, refuse anything still showing a
     {{variable}}, upload the PDFs, place every signer's fields on the lines
     the templates drew, and hand Nexus Sign one envelope. `any_left`: HR
-    ticked to send what is unfilled for the new hire to type (left_for_them)."""
+    ticked to send what is unfilled for the new hire to type (left_for_them).
+    `link(request id)` marks the packet sent, in the envelope's own commit."""
     import io
     import uuid
     import hr_life_events as hle
@@ -2014,7 +2025,7 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
                         if ev.kind in CANDIDATE_KINDS else ""),
             ip=ip, user_agent=user_agent, excluded_ack=excluded_ack, document_class="employment",
             link_kind="life_event", link_id=ev.id, sender_signs_first=sender_first,
-            prints_pay=p["printsPay"] or private_blank, saved=saved, in_person=in_person, in_flow=in_flow)
+            prints_pay=p["printsPay"] or private_blank, saved=saved, in_person=in_person, in_flow=in_flow, link=link)
     except HTTPException as ex:
         federal_discard(docs)
         raise hle.PacketError(str(ex.detail), ex.status_code)
@@ -2191,7 +2202,10 @@ def federal_discard(documents: list) -> None:
 # fields" (Pranshu). HR builds the form per packet; the person fills it from
 # their details link (or HR does); each answer is a {{variable}}.
 
-FORM_TYPES = ("text", "longtext", "number", "date", "email", "phone", "yesno", "choice", "heading")
+# "text" takes letters and numbers (the default), "letters" no numbers; a
+# "choice" is a dropdown, a "radio" the same choices as buttons (12/27/2026).
+FORM_TYPES = ("text", "letters", "longtext", "number", "date", "email", "phone", "yesno", "choice", "radio", "heading")
+PICK_TYPES = ("choice", "radio")
 STANDARD_DETAILS = ("first_name", "last_name", "preferred_name", "phone", "address", "permanent_address",
                     "emergency_name", "emergency_relationship", "emergency_phone")
 _MAX_FORM_FIELDS = 80
@@ -2208,6 +2222,14 @@ def form_key(text: str) -> str:
     """"PAN Number" -> pan_number: the {{variable}} a field fills."""
     k = re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")[:60].strip("_")
     return k if not k or k[0].isalpha() else f"f_{k}"
+
+
+def _clean_options(raw) -> list:
+    return list(dict.fromkeys(o for o in (_CTRL.sub("", str(x or "")).strip()[:80] for x in raw or []) if o))[:30]
+
+
+def _few_choices(label: str, ftype: str) -> str:
+    return f'"{label}" is a {"dropdown" if ftype == "choice" else "set of radio buttons"} - give it at least two choices.'
 
 
 def clean_form(fields) -> list:
@@ -2239,11 +2261,10 @@ def clean_form(fields) -> list:
                                 f'never on the Details Form - rename it if it is not pay.')
         seen.add(key)
         options = []
-        if ftype == "choice":
-            options = list(dict.fromkeys(o for o in (_CTRL.sub("", str(x or "")).strip()[:80]
-                                                     for x in (f.get("options") or [])) if o))[:30]
+        if ftype in PICK_TYPES:
+            options = _clean_options(f.get("options"))
             if len(options) < 2:
-                raise PacketProblem(f'"{label}" is a dropdown - give it at least two choices.')
+                raise PacketProblem(_few_choices(label, ftype))
         last4 = bool(f.get("last4")) and ftype in ("text", "number")
         out.append({"key": key, "label": label, "type": ftype, "required": bool(f.get("required")),
                     "options": options, "sensitive": bool(f.get("sensitive")), "last4": last4,
@@ -2324,6 +2345,9 @@ def _with_source(fd: dict, choice: dict) -> dict:
         g["source"] = choice.get("source")
         if choice.get("source") in ("person", "signing"):
             g["sensitive"] = bool(choice.get("sensitive"))
+        if choice.get("source") == "person" and choice.get("type"):
+            # How this packet's intake form asks it, over the template's own type.
+            g.update({"ask": choice["type"], "options": list(choice.get("options") or [])})
     return g
 
 
@@ -2392,11 +2416,20 @@ def clean_field_sources(raw, snaps: list, event: str, own_keys=(), strict: bool 
             f'"{label}" is pay - HR enters it when the offer is made, with Pay & Benefits access.'
             if (src != "hr" or event == "hire") and is_pay_token(token, defs) else
             f'Type the value every hire gets for "{label}".' if src == "same" and not value else "")
+        # The Answer Type HR picked for the intake form; '' = the template's own.
+        ask = str(c.get("type") or "") if src == "person" else ""
+        options = _clean_options(c.get("options")) if ask in PICK_TYPES else []
+        if ask and (ask not in FORM_TYPES or ask == "heading"):
+            problem = problem or f'Unknown field type "{ask[:40]}".'
+        elif ask in PICK_TYPES and len(options) < 2:
+            if strict:
+                problem = problem or _few_choices(label, ask)
+            ask = ""                     # still typing the choices: asked as before meanwhile
         if problem:
             if strict:
                 raise PacketProblem(problem)
             continue
-        out[token] = {"source": src, "required": bool(c.get("required")) and src != "same",
+        out[token] = {"source": src, **({"type": ask} if ask else {}), **({"options": options} if ask in PICK_TYPES else {}), "required": bool(c.get("required")) and src != "same",
                       "sensitive": bool(c.get("sensitive")) and src in ("person", "signing"),
                       **({"value": value} if src == "same" else {})}
     return out
@@ -2466,9 +2499,9 @@ def template_form(snaps: list) -> list:
             if token not in snap.tokens:
                 continue                                  # defined but no longer printed
             seen.add(token)
-            ftype = _FORM_TYPE.get(fd.get("type") or "text", "text")
-            options = [str(o) for o in (fd.get("options") or []) if str(o).strip()] if ftype == "choice" else []
-            if ftype == "choice" and len(options) < 2:
+            ftype = fd.get("ask") or _FORM_TYPE.get(fd.get("type") or "text", "text")
+            options = [str(o) for o in (fd.get("options") or []) if str(o).strip()] if ftype in PICK_TYPES else []
+            if ftype in PICK_TYPES and len(options) < 2:
                 ftype, options = "text", []
             out.append({"key": token, "label": str(fd.get("label") or token.replace("_", " ").title())[:120],
                         "type": ftype, "required": bool(fd.get("required")), "options": options,
@@ -2741,6 +2774,8 @@ def clean_answers(setting: Optional[HrPacketSetting], values: Optional[dict], ex
         v = v[:2000] if t == "longtext" else v[:200]
         if t == "number" and not re.fullmatch(r"[0-9][0-9 ,.\-]*", v):
             raise PacketProblem(f"{label} must be a number.")
+        if t == "letters" and re.search(r"\d", v):
+            raise PacketProblem(f"{label} takes letters only, no numbers.")
         if t == "date":
             from datetime import datetime
             try:
@@ -2755,7 +2790,7 @@ def clean_answers(setting: Optional[HrPacketSetting], values: Optional[dict], ex
             v = {"yes": "Yes", "y": "Yes", "true": "Yes", "no": "No", "n": "No", "false": "No"}.get(v.lower(), "")
             if not v:
                 raise PacketProblem(f"{label} must be Yes or No.")
-        if t == "choice" and v not in (f.get("options") or []):
+        if t in PICK_TYPES and v not in (f.get("options") or []):
             raise PacketProblem(f"{label} must be one of: " + ", ".join(f.get("options") or []) + ".")
         if f.get("last4"):
             v = mask_last4(v)

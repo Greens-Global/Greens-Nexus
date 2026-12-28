@@ -7,7 +7,9 @@ import { loanTypeLabel, useBackdropClose } from './LoanDialogs';
 import LoanDetail, { LoanFolders } from './LoanDetail';
 import { maturityWords } from './loansView';
 import { WarnMark } from './warnMark';
+import { mailto, telHref } from '../../directory/lib';
 import { guaranteeWords, recourseLabel } from './loanGuarantee';
+import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay';
 
 // Accounting -> Loans & Financing, one loan opened (Charmi, Teams 11/19/2026:
 // "Can you clean the UI for loans and finance ... it is very hard to work
@@ -82,11 +84,66 @@ export function Flags({ loan, style = null }) {
   );
 }
 
+const localDay = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/** Prepayment Penalty (Neil, 12/28/2026): what is recorded, and what paying the loan off
+ *  TODAY would cost over the balance the sheet shows - worked out here, never posted. */
+function PrepayLine({ loan, to, today, canEdit }) {
+  const words = prepayWords(loan.prepayment, today);
+  const cost = prepayCost(loan, today);
+  const small = { ...muted, display: 'block', fontSize: 12 };
+  return (
+    <Line label="Prepayment Penalty" title="Typed, not read from Intacct">
+      {words || (canEdit ? <span style={muted}>Not recorded - add it under Change Loan</span> : dash)}
+      {cost?.amount != null && (
+        <span style={{ display: 'block' }}>
+          <Amount value={cost.amount} /> if paid off today
+          <span style={small}>{prepayPercent(cost.percent)} of the balance as of {formatDate(to)}{cost.next ? `; ${prepayNext(cost.next)}` : ''}</span>
+        </span>
+      )}
+      {cost?.quote && <span style={small}>The lender quotes the amount</span>}
+      {cost?.needsDate && <span style={small}>{canEdit ? 'Add the loan date under Change Loan to see the amount' : 'No loan date typed, so the amount is not worked out'}</span>}
+      {loan.prepayment?.terms && <span style={small}>{loan.prepayment.terms}</span>}
+    </Line>
+  );
+}
+
+/** Who to call at the lender (Neil, 12/28/2026): the name, then the phone and email as links. */
+function LoanOfficer({ officer, canEdit }) {
+  const o = officer || {};
+  return (
+    <div aria-label="Loan Officer" role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
+      <span><span style={{ color: 'var(--text-secondary)' }}>Loan Officer</span>{' '}
+        {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Change Loan' : 'not recorded'}</span>}</span>
+      {o.phone && <a href={telHref(o.phone)}>{o.phone}</a>}
+      {o.email && <a href={mailto(o.email)} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{o.email}</a>}
+    </div>
+  );
+}
+
+/** What is left to draw on a line of credit: its limit less what is owed. */
+function LineOfCredit({ loan }) {
+  if (!loan.lineOfCredit) return null;
+  const limit = Number(loan.creditLimit) || 0;
+  const read = loan.wiring !== 'missing' && loan.wiring !== 'unread';
+  const left = limit - (loan.debitBalance ? 0 : Number(loan.balance) || 0);
+  return (
+    <>
+      <Line label="Credit Limit" title="Typed, not read from Intacct">{limit > 0 ? <Amount value={limit} /> : <span style={muted}>Not recorded</span>}</Line>
+      {limit > 0 && read && (
+        <Line label="Left to Draw" title="The credit limit less the balance">
+          {left >= 0 ? <Amount value={left} /> : <span style={{ color: 'var(--bad-fg, #dc2626)' }}><Amount value={-left} /> over the limit</span>}
+        </Line>
+      )}
+    </>
+  );
+}
+
 /**
  * `term(field, shown)` draws a typed term (Rate, Maturity, Monthly Payment, Covenant Minimum)
  * the way the table does - a button that changes it in place for an editor.
  */
-export default function LoanSheet({ loan, from, to, canEdit, term, figure = null, dscrText, rateText, onEdit, onPlan, onClose, blocked = false, onOpenEntry, onDrill, onSaved }) {
+export default function LoanSheet({ loan, from, to, canEdit, term, figure = null, today = localDay(), dscrText, rateText, onEdit, onPlan, onClose, blocked = false, onOpenEntry, onDrill, onSaved }) {
   const name = loan.lender || loan.loanNo || 'Loan';
   const backdrop = useBackdropClose(onClose);
   useEffect(() => {
@@ -102,7 +159,8 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
   const clause = (field, has, shown, add, none) => (has ? shown : canEdit ? term(field, null, add) : <span style={muted}>{none}</span>);
   const clauses = [
     clause('ratePct', loan.ratePct != null, <>at {term('ratePct', rateText(loan))}</>, 'Add Rate', 'no rate typed'),
-    clause('monthlyPayment', loan.monthlyPayment != null, <>{term('monthlyPayment', <Amount value={loan.monthlyPayment} />)} a month</>, 'Add Monthly Payment', 'no monthly payment typed'),
+    // A line of credit has no set payment: said only when one is typed.
+    ...(loan.lineOfCredit && loan.monthlyPayment == null ? [] : [clause('monthlyPayment', loan.monthlyPayment != null, <>{term('monthlyPayment', <Amount value={loan.monthlyPayment} />)} a month</>, 'Add Monthly Payment', 'no monthly payment typed')]),
     clause('maturity', !!loan.maturity, <>matures {term('maturity', formatDate(loan.maturity))}{when && <span className={`acct-loan-when ${when.tone}`}>{` - ${when.text}`}</span>}</>, 'Add Maturity', 'no maturity typed'),
   ];
   const balance = figure ? figure('balance') : loan.wiring === 'missing' || loan.wiring === 'unread' ? dash : money(loan.balance);
@@ -133,13 +191,16 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
               <strong style={{ fontWeight: 600 }}>{balance}</strong> owed as of {formatDate(to)}
               {clauses.map((c, i) => <span key={i}>, {c}</span>)}.
             </p>
+            <LoanOfficer officer={loan.loanOfficer} canEdit={canEdit} />
             <LoanFolders loan={loan} canEdit={canEdit} onSaved={onSaved} />
           </section>
           <section aria-label="Terms" style={{ display: 'grid' }}>
             <h4 style={sectionTitle}>Terms</h4>
-            <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
+            <LineOfCredit loan={loan} />
+            {/* A line's first credit is its first draw, not an original principal: said only when typed. */}
+            {(!loan.lineOfCredit || loan.originalPrincipalEdited) && <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
               {loan.originalPrincipalDate && !loan.originalPrincipalEdited && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{`on ${formatDate(loan.originalPrincipalDate)}`}</span>}
-            </Line>
+            </Line>}
             <Line label="Loan Type">{loanTypeLabel(loan.loanType) || dash}</Line>
             <Line label="DSCR" title={loan.dscr == null ? 'Nothing was serviced in the trailing twelve months' : undefined}>
               {loan.dscr == null ? dash : <span style={{ color: loan.belowCovenant ? 'var(--bad-fg, #dc2626)' : undefined, fontWeight: loan.belowCovenant ? 600 : undefined }}>{dscrText(loan)}</span>}
@@ -158,6 +219,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
                   : <>{canEdit ? term('covenantMin', dash) : null}<span style={{ ...muted, fontSize: 12, marginLeft: canEdit ? 8 : 0 }}>{`None typed - the default ${Number(loan.covenantMin).toFixed(2)}x applies`}</span></>}
               </Line>
             )}
+            <PrepayLine loan={loan} to={to} today={today} canEdit={canEdit} />
           </section>
           <section aria-label="In the Period" style={{ display: 'grid' }}>
             <h4 style={sectionTitle}>{from ? `${formatDate(from)} - ${formatDate(to)}` : `To ${formatDate(to)}`}</h4>

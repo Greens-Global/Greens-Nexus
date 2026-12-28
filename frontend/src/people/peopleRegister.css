@@ -1,0 +1,69 @@
+/* The People register and a person's own page (Neil, 12/27/2026;
+   people/PeopleRegister.jsx, views/HR.jsx). Rows across the page with
+   hairlines between them; hierarchy from type and whitespace - no card, no
+   pill, no dot (the 11/17 rule). Computers only: a phone keeps its own list. */
+.ppl-reg-wrap { container-type: inline-size; min-width: 0; }
+.ppl-reg { font-size: var(--fs-body); color: var(--ink); min-width: 0; }
+/* A row is a line of cells, each as wide as its COLUMN says (never as its
+   words), so every row lines up under the headings. */
+.ppl-reg-head, .ppl-reg-row { display: flex; column-gap: 20px; align-items: center; width: 100%; box-sizing: border-box; padding: 0 6px; }
+.ppl-reg-head > span, .ppl-reg-row > span { min-width: 0; }
+.ppl-reg .c-name { flex: 1.5 1 220px; }
+.ppl-reg .c-department { flex: .8 1 96px; }
+.ppl-reg .c-company { flex: 1.5 1 160px; }
+.ppl-reg .c-manager { flex: 1 1 110px; }
+.ppl-reg .c-location { flex: .8 1 96px; }
+.ppl-reg .c-started { flex: 0 0 92px; }
+.ppl-reg .c-extra { flex: .9 1 96px; }
+.ppl-reg .c-state { flex: 1.2 1 150px; }
+/* A narrow page drops the columns it has no room for, the least asked for
+   first; the person's page still holds every one of them. */
+@container (max-width: 1040px) { .ppl-reg .c-location { display: none; } }
+@container (max-width: 920px) { .ppl-reg .c-started { display: none; } }
+@container (max-width: 810px) { .ppl-reg .c-manager { display: none; } }
+@container (max-width: 680px) { .ppl-reg .c-company { display: none; } }
+.ppl-reg-head { border-bottom: 1px solid var(--border-hover, var(--line)); padding-bottom: 8px; }
+.ppl-reg-th { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: none; background: none; font: inherit; font-size: var(--fs-label); font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.ppl-reg-th:hover, .ppl-reg-th.is-on { color: var(--ink); }
+.ppl-reg-ghost { opacity: 0; }
+.ppl-reg-th:hover .ppl-reg-ghost, .ppl-reg-th:focus-visible .ppl-reg-ghost { opacity: .45; }
+.ppl-reg-th:focus-visible, .ppl-reg-row:focus-visible, .ppl-reg-say:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: 6px; }
+.ppl-reg-row { min-height: 56px; padding-top: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.ppl-reg-row:focus-visible { outline-offset: -2px; }
+@media (hover: hover) { .ppl-reg-row:hover { background: var(--wk-hover, var(--mist)); } }
+.ppl-reg-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ppl-reg-who { display: flex; align-items: center; gap: 12px; }
+.ppl-reg-names { display: flex; flex-direction: column; min-width: 0; }
+.ppl-reg-name { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: var(--fs-read); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ppl-reg-sub { font-size: var(--fs-label); color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ppl-reg-num { font-variant-numeric: tabular-nums; }
+.ppl-reg-none { color: var(--wk-faint, var(--muted)); }
+.ppl-reg-state { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; font-size: var(--fs-label); color: var(--muted); white-space: normal !important; line-height: 1.4; }
+.ppl-reg-say { padding: 0; border: none; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: underline; text-decoration-color: var(--border-hover, var(--line)); text-underline-offset: 3px; }
+.ppl-reg-say:hover { text-decoration-color: currentColor; }
+.ppl-reg-state .tone-bad { color: hsl(var(--color-red)); font-weight: 600; }
+.ppl-reg-state .tone-warn { color: var(--dk-amber-ink, #b45309); font-weight: 600; }
+.ppl-reg-state .tone-live { color: var(--wk-live-ink); font-weight: 600; }
+.ppl-reg-empty { padding: 48px 6px; color: var(--muted); }
+
+/* The first line under the tabs: search and the pickers, then "..." and + New. */
+.ppl-bar { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; order: 0; }
+.ppl-bar .search-bar { flex: 0 1 320px !important; min-width: 180px; }
+.ppl-bar-pick { width: 178px; flex: none; }
+.ppl-bar .form-input { height: 38px; padding: 7px 10px; font-size: var(--fs-body); width: 170px; flex: none; }
+.ppl-more { height: 36px; width: 36px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--muted); cursor: pointer; }
+.ppl-more:hover, .ppl-more[aria-expanded="true"] { color: var(--ink); }
+.ppl-sentence { margin: 2px 0 18px; padding: 0 6px; }
+
+/* A person's own page: the record takes the page, no box around it. */
+.pr-record.is-page { border: none !important; background: none !important; padding: 0 !important; }
+.pr-record.is-page .pr-page-name { font-size: var(--fs-page); font-weight: 700; letter-spacing: -.01em; }
+.ppl-walk { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: var(--fs-body); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ppl-walk button { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; border-radius: 6px; color: var(--muted); cursor: pointer; }
+.ppl-walk button:hover:not(:disabled) { background: var(--mist); color: var(--ink); }
+.ppl-walk button:disabled { opacity: .35; cursor: default; }
+/* What is not on file, one line a section. */
+.pr-missing { grid-column: 1 / -1; font-size: var(--fs-body); color: var(--muted); line-height: 1.5; }
+/* A side column with nothing to say gives its width back to the facts. */
+.pr-record.is-page .pr-ov.has-rail:has(> .pr-ov-rail:empty) { grid-template-columns: minmax(0, 1fr); }
+.pr-record.is-page .pr-ov-rail:empty { display: none; }

@@ -1837,6 +1837,10 @@ def _run_migrations():
             "ALTER TABLE ops_rate_drafts ADD COLUMN base_sell_cents INTEGER",
             "ALTER TABLE ops_rate_drafts ADD COLUMN base_set_cents INTEGER",
             "ALTER TABLE ops_rate_drafts ADD COLUMN revert_of VARCHAR DEFAULT ''",
+            # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+            "ALTER TABLE accounting_loan_settings ADD COLUMN prepayment JSON",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN credit_limit FLOAT",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4428,6 +4432,10 @@ def _run_migrations():
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_sell_cents INTEGER",
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_set_cents INTEGER",
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS revert_of VARCHAR DEFAULT ''",
+        # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS prepayment JSON",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5004,6 +5012,14 @@ def _tier_seeds():
         except Exception as e:
             db.rollback()
             print(f"[startup] record links backfill skipped: {e}")
+        try:
+            import loan_terms_seed   # prepayment terms out of the Burn-Off boxes, and the one line of credit (12/28/2026)
+            res = loan_terms_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] loan terms moved - penalties: {len(res['penalties'])}; lines of credit: {len(res['lines'])}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] loan terms pass skipped: {e}")
         try:
             import construction_safety   # Toolbox Talk + Near Miss / Incident forms, seeded once (11/06/2026)
             res = construction_safety.apply_once(db)
@@ -6187,6 +6203,14 @@ async def lifespan(app: FastAPI):
         _workflows.load_packs()
     except Exception as e:
         print(f"[startup] workflow packs not loaded: {e}")
+    try:
+        # Accounting reads kept until the next Intacct sync and prepared after
+        # it (12/28/2026, acct_store.py): per server, one worker by its lock.
+        import asyncio as _asyncio
+        import acct_store as _acct_store
+        app.state.acct_store_task = _asyncio.create_task(_acct_store.loop())
+    except Exception as e:
+        print(f"[startup] accounting reads not prepared: {e}")
     try:
         yield
     finally:

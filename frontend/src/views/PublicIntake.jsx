@@ -23,6 +23,7 @@ import HireUploads from './HireUploads';
 // - nothing is fetched or sent - so HR sees exactly what the hire sees. With
 // `onArrange` (12/24/2026) HR drags the questions into the order they want
 // there, or moves them with the up and down buttons; the packet keeps it.
+// `answerType(key)` is the control under a question for how it is answered.
 //
 // `edit` (12/22/2026): Edit My Details, opened from the signing page with the
 // signing token - the same form, and saving it makes their documents again.
@@ -68,7 +69,7 @@ const input = { width: '100%', boxSizing: 'border-box', border: '1px solid var(-
 const head = { fontSize: 15, fontWeight: 800, color: ink, margin: '22px 0 2px', paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)' };
 const moveBtn = { background: 'none', border: 0, padding: 6, cursor: 'pointer', color: muted, display: 'flex' };
 
-export default function PublicIntake({ token, preview, edit, inPacket = false, onChanged, onArrange }) {
+export default function PublicIntake({ token, preview, edit, inPacket = false, onChanged, onArrange, answerType }) {
   const [loaded, setPage] = useState(null);
   const page = preview || loaded;
   const [error, setError] = useState('');
@@ -240,7 +241,11 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
         style={{ ...cell, display: 'flex', alignItems: 'flex-end', gap: 4, cursor: 'grab', opacity: dragging === key ? 0.45 : 1,
           outline: over === key && dragging !== key ? '2px solid var(--dk-green-ink, #15803d)' : 'none', outlineOffset: 2, borderRadius: 6 }}>
         <GripVertical size={16} aria-hidden="true" style={{ color: muted, flexShrink: 0, marginBottom: 14 }} />
-        <div inert style={{ flex: 1, minWidth: 0, pointerEvents: 'none' }}>{body}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div inert style={{ pointerEvents: 'none' }}>{body}</div>
+          {/* Selecting text in the choices is not dragging the question. */}
+          {own.has(key) && answerType && <div draggable onDragStart={e => { e.preventDefault(); e.stopPropagation(); }} style={{ marginTop: 4, cursor: 'auto' }}>{answerType(key, { width: '100%' })}</div>}
+        </div>
         <div style={{ display: 'flex', flexShrink: 0, marginBottom: 7 }}>
           <button type="button" style={moveBtn} aria-label={`Move ${name} up`} title="Move Up" onClick={() => onArrange(stepQuestion(layout, key, -1))}><ArrowUp size={14} /></button>
           <button type="button" style={moveBtn} aria-label={`Move ${name} down`} title="Move Down" onClick={() => onArrange(stepQuestion(layout, key, 1))}><ArrowDown size={14} /></button>

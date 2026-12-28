@@ -1,0 +1,134 @@
+---
+paths:
+  - "frontend/src/people/**"
+  - "frontend/src/directory/**"
+  - "frontend/src/components/orgchart/**"
+  - "frontend/src/components/Person*.jsx"
+  - "frontend/src/components/AwayHint.jsx"
+  - "frontend/src/components/LocalTimeHint.jsx"
+  - "frontend/src/components/Offboard*.jsx"
+  - "frontend/src/components/PeopleReports.jsx"
+  - "frontend/src/views/HR.jsx"
+  - "frontend/src/views/Directory.jsx"
+  - "backend/person_*.py"
+  - "backend/leaver_*.py"
+  - "backend/routers/person_holds.py"
+  - "backend/routers/hr.py"
+  - "backend/routers/hr_handover.py"
+  - "backend/routers/myhr.py"
+  - "backend/routers/directory.py"
+  - "frontend/src/lib/appearancePrefs.js"
+  - "frontend/src/asset/lib/managerPeople.js"
+  - "frontend/src/components/MyProfileModal.jsx"
+---
+
+# People, the org chart and One Person
+
+- **Contact Directory** (`routers/directory.py`, Oct 2026): contact fields
+  only, never `hr._serialize`; availability (off / leave / holiday / punch /
+  shift) is computed per call in `_availability`, the roster is cached per
+  company-wall key. Teams presence dots need the `Presence.Read.All`
+  APPLICATION permission with admin consent on the Entra app
+  (`docs/Teams-Presence-Setup.md`); until then `/directory/presence` answers
+  `enabled: false` and the UI shows no dots - never treat that as an error.
+- **One Person (Neil, 12/05/2026, `backend/person_holds.py`,
+  `components/PersonHolds.jsx`, plan
+  https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** What Nexus has handed
+  a person is ONE list, each row from its own module: direct reports, the
+  settings that name them (the 11/14 `roles_held`), open tasks, tickets
+  ASSIGNED to them (never an Ask HR ticket, never the ones they raised),
+  assigned training, items, the assets that name them Asset Manager
+  (`equipment_reminders.asset_manager_email`, the row's own answer), live
+  construction jobs, workflows that run as them, Knowledge Base pages they
+  own and access groups. A new kind of thing a person can hold registers a
+  `@holds` there - never a second "what does this person have" query. A row
+  is a count in words and a way in; a thing is NAMED only where the reader
+  could open it in its own module (a job behind the wall is counted, not
+  named; a private asset is not there). Never in it: logins, pay. Read by the
+  person, HR for them and their manager line (`may_read`; anyone else gets
+  "not found"), on the person record's Job tab and in Offboard's review -
+  the same component, so the two never disagree; a source that fails is
+  named ("Couldn't load Tickets"). Nothing changes by itself: Offboard's
+  Remove From Access Groups is an Administrator's press and hold, one group
+  at a time through Roles & Access's own route and checks, never a job role
+  (Change Role), never under Act As. The away line
+  (`components/AwayHint.jsx`, `GET /person-holds/away`) sits under a task's
+  and a ticket's assignee beside the local-time line: approved whole-day time
+  off or leave over the due date (today when there is none), the DATES only -
+  never the type or the note - muted, never a block. An asset's PM / Asset
+  Manager stays a typed name; the contact beside it carries the person's
+  email once someone presses Confirm It Is Them or picks from People
+  (`asset/lib/managerPeople.js`, `ContactCell`, the bulk Set Asset Manager) -
+  the match is offered, never applied by itself. A name that opens a person's
+  card is `components/PersonLink.jsx` (plain words unless People knows the
+  email). A ticket's property shows "Also open here" from the tickets already
+  in hand (`alsoOpenHere`) - never a new read.
+- **Offboarding handover backstop is a setting** (12/05/2026,
+  `routers/hr_handover.py`, Settings > Hiring & Onboarding > Offboarding
+  Handover): a leaver's open work goes to the person named on the Offboard
+  form, else their supervisor, else the person picked there
+  (`task_projects.handover_fallback`, nexus_settings
+  `offboarding.handover_fallback`); the address in the code
+  (`HANDOVER_FALLBACK_EMAIL`) is only the default and the last resort when
+  the picked person has left. Only someone on the People list who works here
+  can be picked. Never write another person's address into a rule - make it
+  a setting.
+- **A person's time zone and working hours** (11/13/2026, `person_zone.py`):
+  `nexus_employees.time_zone` / `work_start` / `work_end`, set by the person
+  under My Profile > Date & Time (`PUT /myhr/profile`); every "what is this
+  person's zone" reader prefers the stored zone and infers as before when it
+  is blank. `components/LocalTimeHint.jsx` says "It is 9:40 PM for Priya"
+  under an assignee outside their hours - a quiet line, never a warning.
+  Dark Mode and Theme follow the account (`lib/appearancePrefs.js`, profile
+  prefs `appearance`; localStorage still paints first).
+- **People is a register, and a person is a page (Neil, 12/27/2026: "Still
+  seems messy ... get this really really right", then "Yes build round 1, go
+  with all your recommendations"; `people/PeopleRegister.jsx`,
+  `people/registerModel.js` the ONE set of rules, `views/HR.jsx`).** On a
+  computer the People tab is one row a person across the whole page, everyone
+  on one scroll - never the 330px strip of twelve names beside the record
+  again: name and job title, department, company, reports to, location,
+  started, and Status in WORDS only when something is going on
+  (`stateWords`: "Probation ends 01/09/2027", "Leaving 01/15/2027",
+  "Paperwork not done", a checklist's "3 of 12, 2 late" - red, amber or the
+  live accent only when it needs someone; nothing is said about someone with
+  nothing going on). No dot, no pill, no capital "EXTERNAL" tag (it is said in
+  the row's own line: "Family, external"). A heading sorts its column (kept in
+  this browser) and a narrow page drops columns by name. The first line is
+  search, Company (only with more than one), Department, then "..." (Export as
+  CSV, Records Audit, Removed People) and + New. THE SENTENCE IS THE FILTER
+  (`sentenceCounts`): each phrase narrows the list, counted over what the
+  search and the pickers leave, pressed again it lets go, and a phrase at zero
+  is not said - it replaced the Worker Type and Status boxes, the Current /
+  Inactive tabs and the nine-count summary; never add a filter box back. The
+  probation lenses (Neil, Oct 29 2026) are said after "on probation" once it
+  is pressed. A PERSON OPENS ON A PAGE OF THEIR OWN with an address
+  (`/hr/hr-p:<id>`, `personSub`): the header's Back line returns to the list
+  where it was left, and the arrows beside the name (J / K) walk the list in
+  the order it was sorted, keeping the tab. Everything in People opens a
+  person through `openPerson(id, tab)` - never `setSelectedId` followed by a
+  sub change. On that page: no Active pill (a state is said only when it is
+  not the ordinary one), Actions is a quiet menu so the one solid button is
+  the real next step, what is not on file is ONE line a section (`ReadFacts`
+  in `OverviewTab.jsx`), and More Details, Probation and Role History are
+  drawn only when they hold something. The nine tabs are unchanged (round 2:
+  every tab in Overview's language, and Work Logs, Assets and Checklists only
+  when they hold something). Phones keep their list and record (round 4).
+  `registerModel.test.js` and `HR.register.test.jsx` pin it.
+- **Other numbers (Neil, 12/24/2026, `person_phones.py`,
+  `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
+  there, never to another) and Work Phone (`office_phone`, the one Outlook
+  shows), a person may have up to ten (`nexus_employees.other_phones`), each
+  with a kind and Everyone / HR Only (Home and Personal Mobile start as
+  HR Only). HR edits them on the record, the person in Workday. `shared()` is
+  the one rule for everybody else - an HR Only number never reaches the
+  Contact Directory, an export or a manager's team view.
+- **Organizational Chart: who is on it (Neil, 12/24/2026, `OrgChartTab` in
+  `views/HR.jsx`, `components/orgchart/tree.js`).** A principal with no manager
+  (`isTop`, the server's `performance.PRINCIPAL_TITLES`) stands at the top, team
+  or not; No Manager lists only people who are NOT on the chart. External users
+  never clutter it: a card says "4 external" and opens just theirs, and the
+  External Users button opens the one list where any of them is placed (pick or
+  drag); "Show everyone on the chart" there is the old all-at-once view. Their
+  number never re-sorts the chart. The Contact Directory's chart stays staff
+  only.

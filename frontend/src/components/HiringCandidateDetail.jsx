@@ -312,6 +312,7 @@ export default function CandidateDetailModal({
   const [notesKey, setNotesKey] = useState(0);
   const [resumeBusy, setResumeBusy] = useState(false);
   const resumeRef = useRef(null);
+  const hiredRow = useRef(null);       // the row Mark Hired answered with, shown once its check has been seen
   // The tab that matters for the stage opens first.
   const [tab, setTab] = useState(() => (c.stage === 'interview' ? 'interviews' : ['offer', 'hired'].includes(c.stage) ? 'documents' : 'overview'));
   const [decisionKey, setDecisionKey] = useState(0);
@@ -471,6 +472,18 @@ export default function CandidateDetailModal({
     onStage(c, 'rejected', why.trim());
     setNote(''); setNotesKey(k => k + 1);
   }
+  // Already in People, added there by hand or by Microsoft 365 (Neil,
+  // 12/28/2026): the one thing left is to close the card onto that record.
+  const here = !closed && c.inPeople ? c.inPeople : null;
+  async function hiredAs() {
+    try { hiredRow.current = await api.candidateHiredAs(c.id, here.id); }
+    catch (e) { throw new Error(e?.message || 'Could not mark them hired.', { cause: e }); }
+  }
+  const hiredAsBtn = here && c.canSkip && !voidFirst && (
+    <HoldButton key="hired-as" size="sm" label="Mark Hired" doneLabel="Hired" icon={UserCheck} holdMs={HOLD_RECORD_MS} onConfirm={hiredAs}
+      onDone={() => { onUpdated?.(hiredRow.current); onUpdated?.(null); toastOk?.(`${candName(c)} marked hired.`); }}
+      fallbackMessage={`Mark ${candName(c)} hired? Their card is joined to ${here.name} in People. Hired is final.`} />
+  );
   const reject = !closed && (
     <button type="button" onClick={rejectWithReason} disabled={busy || !!voidFirst} title={voidFirst || undefined}
       style={{ ...rejectBtn, ...(voidFirst ? { opacity: 0.5, cursor: 'not-allowed' } : null) }}>Reject</button>
@@ -656,14 +669,17 @@ export default function CandidateDetailModal({
       </div>
       <StageBar stage={c.stage} interviewSkipped={!!c.interviewSkippedBy} />
       <div data-next-box="" style={{ background: `hsla(${sm.hue},0.08)`, borderRadius: 12, padding: '11px 14px', fontSize: 13, display: 'flex', gap: 12, alignItems: 'center', marginTop: 10, lineHeight: 1.5, flexWrap: 'wrap' }}>
-        <span style={{ flex: '1 1 240px', minWidth: 0 }}>{nowStep
+        <span style={{ flex: '1 1 240px', minWidth: 0 }}>{here
+          ? <><b>{here.name} is already in People</b>{` (${[here.employeeCode, here.startDate && `start date ${usDay(here.startDate)}`].filter(Boolean).join(', ')}). `}
+            {voidFirst ? `${voidFirst}, then mark them hired.` : c.canSkip ? 'Mark them hired to close this card.' : 'HR can mark them hired to close this card.'}</>
+          : nowStep
           // Said on every tab, not only under Offer & Documents (Neil, 12/18/2026: "it needs to be more obvious").
           ? <span data-now-line=""><b>Now:</b> {nowStep.label}</span>
           : <><b>Next:</b> {c.stage === 'offer' && noOfferLetter && !packetOut
           // The real blocker, said where the eye goes first (11/14/2026).
           ? `Set up the offer letter for ${companyName || 'this company'}, then Make Offer. ${c.firstName || 'They'} signs it - nobody signs for the company - and the hiring packet goes out by itself.`
           : NEXT_STEP[c.stage]}</>}</span>
-        {nextAction}
+        {here ? hiredAsBtn : nextAction}
       </div>
       <div role="tablist" aria-label="Candidate sections" className="scroll-tabs" style={{ display: 'flex', gap: 2, marginTop: 14, borderBottom: '1px solid var(--line)', overflowX: 'auto' }}>
         {TABS.map(([k, label]) => (

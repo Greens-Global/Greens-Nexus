@@ -1,0 +1,174 @@
+---
+paths:
+  - "backend/timesheet_*.py"
+  - "backend/routers/timesheet_reviews.py"
+  - "backend/routers/timeclock.py"
+  - "backend/routers/time_*.py"
+  - "backend/timeclock_watch.py"
+  - "backend/early_punch.py"
+  - "backend/ca_*.py"
+  - "backend/routers/ca_*.py"
+  - "backend/break_watch.py"
+  - "backend/meal_watch.py"
+  - "backend/pay*.py"
+  - "backend/routers/payroll_readiness.py"
+  - "backend/routers/retro_pay.py"
+  - "backend/holiday_policies.py"
+  - "backend/timeoff_recommend.py"
+  - "backend/routers/shift_breaks.py"
+  - "frontend/src/components/timesheet/**"
+  - "frontend/src/components/Time*.jsx"
+  - "frontend/src/components/Payroll*.jsx"
+  - "frontend/src/components/AddTime*.jsx"
+  - "frontend/src/components/Break*.jsx"
+  - "frontend/src/components/CaReview.jsx"
+  - "frontend/src/views/TimeClock.jsx"
+  - "frontend/src/lib/hoursText.js"
+  - "frontend/src/lib/approveDue.js"
+  - "frontend/src/lib/shiftBreaks.js"
+  - "frontend/src/lib/punch*.js"
+  - "frontend/src/lib/timeclockStore.js"
+  - "backend/routers/announcements.py"
+  - "frontend/src/people/**"
+  - "backend/test_shift_breaks.py"
+  - "backend/test_timesheet_*.py"
+---
+
+# Time Clock and Time Sheets
+
+- Time Clock paid leave: a punch pair whose job category says Sick / Vacation
+  (matched by `_leave_class` in `timeclock.py`: "Sick Day", "PTO", "Annual
+  Leave"...) is its own pay class - separate "Total Sick hours" / "Total
+  Vacation hours" line at the base rate, excluded from the overtime split,
+  still counted in `workedMin` (the attested total) - SwipeClock parity
+  (Charmi, Sep 21). No separate leave-hours table; approved time-off
+  requests are NOT auto-punched.
+- Salaried (fixed monthly pay) day bands (Neil / Charmi via Sagar, Oct 31
+  2026, `timeclock._attendance_bands`): a past weekday is a full day from
+  4 h worked, a half day (half the daily rate docked) from 2.5 h, absent
+  (the day docked) below - whatever the person's full-day hours. The Time
+  Sheet no longer prints a "Bands:" line; the day statuses say the result.
+  India contractors never use these (8 h / 4 h credits, `india_contractor_pay`).
+  The bands are an INDIA rule only (Neil, 11/18/2026: "Only applies to
+  India"): a salaried person who does not work in India
+  (`india_contractor_pay.works_in_india`) has any worked day as a full day -
+  only a past weekday with no work at all is docked, and a Sick / Vacation /
+  Personal day is paid leave, never docked (Charmi, 11/18/2026).
+
+- **Hourly company holidays are unpaid** (Neil, 11/04/2026: "Holidays are
+  days off for hourly employees"): `_compute_timecard` lists a holiday the
+  person did not work (office closed, no pay) and credits nothing - no
+  holidayPay / holidayMin, no IIF Holiday Pay line. Worked hours on a holiday
+  pay as usual. Salaried holidays (`_fixed_card`) are a separate rule.
+- **The Time Sheet grid lines up** (Neil, 11/04/2026, plan
+  https://claude.ai/artifact/V1YPriqxVi3graoHsG3iMN): every time is drawn by
+  `components/timesheet/TimeText.jsx` (hours:minutes and AM / PM in boxes of
+  their own), a break is its own row, the week total a centered line, row
+  actions at the row's end, NO decimal hours anywhere a person reads hours
+  (`lib/hoursText.js`; exports stay numeric). No timeline bars, no late /
+  variance chips. The signed PDF (`timesheet_pdf.py`) follows the same layout.
+- **A shift's breaks are changed as one (Neil, 12/23/2026: "Adjusting breaks in
+  the time card was not working properly ... bulletproof";
+  `routers/shift_breaks.py`, `components/timesheet/BreakEditor.jsx`,
+  `test_shift_breaks.py`).** Edit Breaks shows every break of a shift with its
+  times; one save sends the breaks the shift SHOULD have, and the server moves,
+  adds and takes off punches in one transaction - never a lone break punch
+  added beside another (the card pairs one break at a time and hides the
+  other). `seen` = the punches the sheet showed: one pressed on the clock
+  meanwhile is a 409, never taken off. An employee's change is ONE request
+  (`fix_id` on its rows): any part decided or cancelled decides it all, asking
+  again replaces it, and a manager's save settles it. Delete Shift takes the
+  breaks with it. A punch pressed on the clock is always recorded; only typed
+  fixes are refused. No break is ever filled in unasked. A manager's reason is
+  optional, an employee's is required.
+
+- **Homebase lifts (Neil, 11/02/2026):** an early punch is NEVER blocked -
+  it is recorded and the manager gets one grouped bell per team and day
+  (`early_punch.py`, setting `earlyPunchAlertMin`, 0 = off); the weekly
+  labor budget (`laborBudgetHours` / `laborBudgetAmount`) is visible on
+  the planner to HR++ only (`hr_access.is_hr_for_company`) - managers get
+  neither the figure nor the flag; a time-off request carries a
+  RECOMMENDATION (`timeoff_recommend.py`: "Recommended: Approve" / "Check
+  First" with reasons) and nothing ever approves or rejects by code; an
+  announcement may target a work site (`work_site_id`; a person with an
+  empty `work_site_ids` is NOT a site member) and its reads route lists
+  who has not acknowledged; the planner's live strip (In / On Break /
+  Late / Off) reads Late from `shift_expect` like everything else.
+- Timesheets are approved through review + Nexus Sign (`timesheet_review.py`;
+  ONLY THE EMPLOYEE SIGNS - Neil, Oct 16 2026). After the period's last day
+  the manager (else the company's HR contact; nobody at all = the Global
+  Admins) clicks Review & Approve - no signature, no submission needed - or
+  Send Back with a note (back and forth, one side edits at a time -
+  `guard_edit` is called from every timeclock route that changes hours; add
+  it to any new one). Approval sends an envelope to the employee, its only
+  signer; their signature finalizes the period, and the PDF carries the
+  timestamped `approval_log`. Any change after approval (punch-fix request,
+  manager edit, Nexus Sign decline) voids the envelope and reopens it to the
+  manager; HR (`is_hr`) edits at any point without approval and the employee
+  signs the updated card ("approved" state, `employee_approve`). HR's Unlock
+  starts a new round ("unlocked"). An employee who left, or has not signed an
+  approved card in `UNSIGNED_WAIT_DAYS`, is finalized by HR with a reason
+  (`finalize_unsigned`) - never by hiding the signature step. The signed copy
+  files to the employee's Egnyte folder (`egnyte_folder`). The old one-click
+  `/my-timecard/sign` returns 410; never add a signing path around this.
+  `test_timesheet_review_matrix` drives every state x actor x action - keep it
+  passing so nobody gets stuck.
+- **"Submit Your Time Sheet" reminders (Neil, 11/12/2026,
+  `timesheet_due.py`):** ONE rule for a person's own Time Sheets waiting on
+  them, read by the Daily Briefing (Action Required; "With <manager> for
+  Review" under Updates), the Weekly Digest, My Briefing, My Work and the
+  bell. Every pay type (hourly, salaried bi-weekly or monthly, contractors
+  incl. India), the person's own local date, a period with a punch in it,
+  from the period's last day until it is finalized or the next period
+  closes - only the period that just closed, never an older one (Neil,
+  11/12/2026); never the exempt or people who left. Each row
+  carries a `cta` - one solid button (Review and Submit / Fix and Submit /
+  Review and Resubmit / Sign Time Sheet) to `/timeclock/timesheet?start=
+  &type=&do=submit`, which focuses Send to Manager and never submits by
+  itself. The Time Sheet table leads Action Required. The bell fires on
+  the last day and the day after close; Submit / Approve settle it
+  (`settle_bells`). Never add a second reminder rule.
+- **Approve by a deadline (Neil, 12/02/2026, `timesheet_approve_due.py`):**
+  ONE rule for when a Time Sheet must be approved: the period's last day +
+  N days at a time of day (default 2 days, 5:00 PM; Settings > Time & Pay >
+  Time Sheet Approval Due, layered per company) on the EMPLOYEE's company
+  clock, a weekend moved to Monday. It rides `approveDue` on the approver's
+  payloads only (state_for's manager side, queue_row, not_reviewed, the
+  Approvals row's `due`) - managers only, never the employee (Neil). The
+  panel draws it directly under the approval buttons
+  (`components/timesheet/ApproveDue.jsx`, words over `lib/approveDue.js`);
+  it never blocks a late approval. Bells: one per approver per period on the
+  last daily scan before the deadline, one once overdue (it replaces the due
+  bell), rewritten in place and settled on approve / send back - never a
+  daily nag, never a second deadline rule.
+- **Approved, not signed yet (Pranshu, 12/01/2026; the manager's line is
+  Neil's ask):** an approved Time Sheet is not final, and its signed copy is
+  not filed to Egnyte, until the employee signs. ONE list,
+  `timesheet_due.unsigned`, read by: the employee's "Sign Your Time Sheet"
+  bell, one a day from the day after the approval (`sign_bell_for`; any
+  review round ends it - `_round`); the question right AFTER a clock-in
+  lands (`signWaiting` on `/timeclock/status`, Sign Now / Later - never
+  before the punch, never a blocked punch); the manager's Daily Briefing
+  line per person; and, from `UNSIGNED_WAIT_DAYS` on, the HR contact's, with
+  the button to that Time Sheet. Nothing signs or finalizes by code: HR's
+  Finalize Without Employee Signature stays the one way out. A card HR
+  corrected is not on the list (it is accepted by itself after the wait).
+- **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
+  plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
+  Time Sheet FINAL ON TIME - final by the approval deadline
+  (`timesheet_approve_due`) plus the signature wait (`UNSIGNED_WAIT_DAYS`),
+  worked out from the review rounds when read, never a table of its own.
+  `GET /timesheet-review/outcome` (the caller's People > Time reach) and the
+  approver's / HR contact's Daily Briefing say it as ONE sentence a period
+  ("15 of 22 final. 7 waiting - 6 on a signature, 1 with HR") - never
+  tiles. Review All Clean's list reads Looks Normal / Needs a Look:
+  `review_flag` adds the rules in `needs_a_look` (worked over an hour past
+  the schedule from `shift_expect`; punches someone other than the reader
+  entered) - they never block Approve, and each sheet is still ticked by
+  hand (Neil, Oct 21). A pending punch fix carries `scheduleNote` (read
+  against the shift that day). Waiting on a Signature lists the reader's
+  people's approved, unsigned sheets and says when their time is entered
+  for them (the clock-in sign question never reaches them) with Print to
+  Sign. Once the deadline passes the backup manager gets the overdue bell
+  too, never the due one. Nothing here approves, signs or finalizes - a new
+  measure of the outcome reads these rules, never a second deadline.
