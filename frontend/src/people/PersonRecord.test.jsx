@@ -82,7 +82,8 @@ describe('Person record - HR', () => {
     // One page: Job, Contact and Personal Details. More Details is drawn only when the
     // company has extra fields (Neil, 12/27/2026: an empty section is not drawn).
     for (const t of ['Job', 'Contact', 'Personal Details']) expect(screen.getByRole('heading', { name: t })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'More Details' })).toBeNull();
+    // The heading stands while the fields load, then goes: wait for it.
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'More Details' })).toBeNull());
     expect(screen.queryByText('Office & Contact')).toBeNull();
   }, 30000);
 
