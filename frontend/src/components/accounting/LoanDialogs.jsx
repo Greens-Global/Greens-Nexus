@@ -13,6 +13,7 @@ import { DateField } from '../../tasks/components';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
+import { PREPAY_KINDS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
 
 // Accounting -> Loans & Financing: Change Loan and + Add > Manual (Charmi and
 // Neil, 10/03-10/04).
@@ -30,6 +31,8 @@ import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarant
 //                            Automatic matches it by title
 //   Original Principal       blank = the ledger's first credit on the account
 //   Rate, Maturity, Monthly Payment   typed (the ledger cannot say them)
+//   Prepayment Penalty       what paying it off early costs (12/28/2026, Neil):
+//                            the kind, when it ends, and the terms
 //   Guarantee                recourse and the guarantors (11/21/2026, Neil):
 //                            each a name, Full / Limited (with its amount) /
 //                            Carve-Outs Only, and the burn-off terms
@@ -253,6 +256,7 @@ export function editStart(loan) {
     docsPath: loan.docsPath || '', statementsPath: loan.statementsPath || '', notes: loan.notes || '', isActive: loan.isActive !== false,
     vendorId: loan.vendorId || '', vendorName: loan.vendorName || '',
     recourse: loan.recourse || '', guarantors: guarantorsStart(loan),
+    prepayment: prepayStart(loan),
   };
 }
 
@@ -296,6 +300,8 @@ export function editBody(loan, start, d) {
     body.vendorId = d.vendorId.trim();
     body.vendorName = body.vendorId ? d.vendorName : '';
   }
+  const prepayment = cleanPrepay(d.prepayment);
+  if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment;
   if (changed('recourse')) body.recourse = d.recourse;
   // The whole list each time, and only when what would be kept is different.
   const guarantors = cleanGuarantors(d.guarantors);
@@ -364,9 +370,12 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const autoType = loan.loanTypeGuessed === false ? 'Automatic (from the GL title)' : `Automatic (now ${loanTypeLabel(loan.loanType)})`;
 
   const [fieldErr, setFieldErr] = useState({});
+  const setPrepay = (patch) => { setD((x) => ({ ...x, prepayment: { ...x.prepayment, ...patch } })); setFieldErr({}); };
   const save = (e) => {
     e.preventDefault();
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
+    const penalty = prepayError(d.prepayment);
+    if (penalty) { setFieldErr({ prepayment: penalty }); document.getElementById(d.prepayment.kind === 'flat' ? 'loan-prepay-pct' : 'loan-prepay-terms')?.focus(); return; }
     const guarantee = guarantorsError(d.guarantors);
     if (guarantee) { setFieldErr({ guarantors: guarantee }); return; }
     setFieldErr({});
@@ -451,6 +460,31 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
       </div>
+
+      <div style={section}>Prepayment Penalty</div>
+      <div style={gridFill}>
+        <div>
+          <label style={label} htmlFor="loan-prepay">Penalty</label>
+          <select id="loan-prepay" value={d.prepayment.kind} onChange={(e) => setPrepay({ kind: e.target.value })} style={full}>
+            <option value="">Not Recorded</option>
+            {PREPAY_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </div>
+        {d.prepayment.kind === 'flat' && (
+          <div><label style={label} htmlFor="loan-prepay-pct">% of the Balance</label><input id="loan-prepay-pct" type="number" step="0.001" min="0" max="100" value={d.prepayment.percent} onChange={(e) => setPrepay({ percent: e.target.value })} style={full} /></div>
+        )}
+        {hasPenalty(d.prepayment.kind) && (
+          <div><label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label><span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.prepayment.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span></div>
+        )}
+      </div>
+      {hasPenalty(d.prepayment.kind) ? (
+        <div>
+          <label style={label} htmlFor="loan-prepay-terms">Terms</label>
+          <input id="loan-prepay-terms" type="text" value={d.prepayment.terms} maxLength={PREPAY_TERMS_MAX} onChange={(e) => setPrepay({ terms: e.target.value })} style={full}
+            placeholder={d.prepayment.kind === 'step_down' ? '5% in year one, 4% in year two, 3% in year three...' : 'As the loan documents state it'} />
+        </div>
+      ) : !d.prepayment.kind && <div style={{ ...hint, marginTop: -6 }}>What it costs to pay the loan off early, and when that ends.</div>}
+      <FieldError id="loan-prepay-err" text={fieldErr.prepayment} />
 
       <div style={section}>Guarantee</div>
       <div style={gridFill}>

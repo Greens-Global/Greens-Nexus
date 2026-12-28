@@ -8,6 +8,7 @@ import LoanDetail, { LoanFolders } from './LoanDetail';
 import { maturityWords } from './loansView';
 import { WarnMark } from './warnMark';
 import { guaranteeWords, recourseLabel } from './loanGuarantee';
+import { prepayWords } from './loanPrepay';
 
 // Accounting -> Loans & Financing, one loan opened (Charmi, Teams 11/19/2026:
 // "Can you clean the UI for loans and finance ... it is very hard to work
@@ -158,6 +159,11 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
                   : <>{canEdit ? term('covenantMin', dash) : null}<span style={{ ...muted, fontSize: 12, marginLeft: canEdit ? 8 : 0 }}>{`None typed - the default ${Number(loan.covenantMin).toFixed(2)}x applies`}</span></>}
               </Line>
             )}
+            {/* 12/28/2026 (Neil): what paying it off early costs, as typed under Change Loan. */}
+            <Line label="Prepayment Penalty" title="Typed, not read from Intacct">
+              {prepayWords(loan.prepayment, to) || (canEdit ? <span style={muted}>Not recorded - add it under Change Loan</span> : dash)}
+              {loan.prepayment?.terms && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{loan.prepayment.terms}</span>}
+            </Line>
           </section>
           <section aria-label="In the Period" style={{ display: 'grid' }}>
             <h4 style={sectionTitle}>{from ? `${formatDate(from)} - ${formatDate(to)}` : `To ${formatDate(to)}`}</h4>
