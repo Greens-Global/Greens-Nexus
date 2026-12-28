@@ -13,7 +13,7 @@ import { DateField } from '../../tasks/components';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
-import { PREPAY_KINDS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
+import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
 
 // Accounting -> Loans & Financing: Change Loan and + Add > Manual (Charmi and
 // Neil, 10/03-10/04).
@@ -32,7 +32,9 @@ import { PREPAY_KINDS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, p
 //   Original Principal       blank = the ledger's first credit on the account
 //   Rate, Maturity, Monthly Payment   typed (the ledger cannot say them)
 //   Prepayment Penalty       what paying it off early costs (12/28/2026, Neil):
-//                            the kind, when it ends, and the terms
+//                            the kind, when it ends (a step-down: the loan date and
+//                            the percent of each year), and the terms
+//   Credit Limit             a line of credit only (12/28/2026)
 //   Guarantee                recourse and the guarantors (11/21/2026, Neil):
 //                            each a name, Full / Limited (with its amount) /
 //                            Carve-Outs Only, and the burn-off terms
@@ -43,7 +45,9 @@ import { PREPAY_KINDS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, p
 //
 // + Add > Manual: a loan that is not in Intacct - lender, entity, loan #,
 // original principal, balance, rate, maturity, monthly payment, type,
-// Internal / External and the two folders.
+// Internal / External and the two folders. + New > Line of Credit is the same
+// form opened as one (12/28/2026, Neil: "make sure we can add a line of credit -
+// this isn't an option"): its Credit Limit in place of the original principal.
 //
 // Oct 7 (Charmi, 23:21 - "the pencil opens Change Loan and it closes by
 // itself", a BLOCKER): the window closed on ANY click whose target was its
@@ -256,7 +260,7 @@ export function editStart(loan) {
     docsPath: loan.docsPath || '', statementsPath: loan.statementsPath || '', notes: loan.notes || '', isActive: loan.isActive !== false,
     vendorId: loan.vendorId || '', vendorName: loan.vendorName || '',
     recourse: loan.recourse || '', guarantors: guarantorsStart(loan),
-    prepayment: prepayStart(loan),
+    prepayment: prepayStart(loan), creditLimit: loan.creditLimit ?? null,
   };
 }
 
@@ -301,7 +305,8 @@ export function editBody(loan, start, d) {
     body.vendorName = body.vendorId ? d.vendorName : '';
   }
   const prepayment = cleanPrepay(d.prepayment);
-  if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment;
+  if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment.kind ? prepayment : null;
+  if (changed('creditLimit')) body.creditLimit = numOr(d.creditLimit, null);
   if (changed('recourse')) body.recourse = d.recourse;
   // The whole list each time, and only when what would be kept is different.
   const guarantors = cleanGuarantors(d.guarantors);
@@ -371,11 +376,13 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
 
   const [fieldErr, setFieldErr] = useState({});
   const setPrepay = (patch) => { setD((x) => ({ ...x, prepayment: { ...x.prepayment, ...patch } })); setFieldErr({}); };
+  const prepay = d.prepayment;
+  const isLine = d.loanType ? d.loanType === 'line_of_credit' : !!loan.lineOfCredit && loan.loanTypeGuessed !== false;
   const save = (e) => {
     e.preventDefault();
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
     const penalty = prepayError(d.prepayment);
-    if (penalty) { setFieldErr({ prepayment: penalty }); document.getElementById(d.prepayment.kind === 'flat' ? 'loan-prepay-pct' : 'loan-prepay-terms')?.focus(); return; }
+    if (penalty) { setFieldErr({ prepayment: penalty.text }); document.getElementById(penalty.field)?.focus(); return; }
     const guarantee = guarantorsError(d.guarantors);
     if (guarantee) { setFieldErr({ guarantors: guarantee }); return; }
     setFieldErr({});
@@ -408,7 +415,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
             <option value="">{autoType}</option>
             {LOAN_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-          <div style={hint}>Draws show only for a Line of Credit.</div>
+          <div style={hint}>A Line of Credit has a credit limit and draws.</div>
         </div>
       </div>
 
@@ -459,31 +466,54 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
+        {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
       </div>
 
       <div style={section}>Prepayment Penalty</div>
       <div style={gridFill}>
         <div>
           <label style={label} htmlFor="loan-prepay">Penalty</label>
-          <select id="loan-prepay" value={d.prepayment.kind} onChange={(e) => setPrepay({ kind: e.target.value })} style={full}>
+          <select id="loan-prepay" value={prepay.kind} onChange={(e) => setPrepay({ kind: e.target.value })} style={full}>
             <option value="">Not Recorded</option>
             {PREPAY_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
+          {!prepay.kind && <div style={hint}>What it costs to pay the loan off early, and when that ends.</div>}
         </div>
-        {d.prepayment.kind === 'flat' && (
-          <div><label style={label} htmlFor="loan-prepay-pct">% of the Balance</label><input id="loan-prepay-pct" type="number" step="0.001" min="0" max="100" value={d.prepayment.percent} onChange={(e) => setPrepay({ percent: e.target.value })} style={full} /></div>
+        {prepay.kind === 'flat' && (
+          <div><label style={label} htmlFor="loan-prepay-pct">% of the Balance</label><input id="loan-prepay-pct" type="number" step="0.001" min="0" max="100" value={prepay.percent} onChange={(e) => setPrepay({ percent: e.target.value })} style={full} /></div>
         )}
-        {hasPenalty(d.prepayment.kind) && (
-          <div><label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label><span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.prepayment.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span></div>
+        {prepay.kind === 'step_down' && (
+          <div>
+            <label style={label} htmlFor="loan-prepay-starts">Loan Date</label>
+            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
+            <div style={hint}>The first day of year 1.</div>
+          </div>
+        )}
+        {hasPenalty(prepay.kind) && prepay.kind !== 'step_down' && (
+          <div>
+            <label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label>
+            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
+            <div style={hint}>The first day with no penalty.</div>
+          </div>
         )}
       </div>
-      {hasPenalty(d.prepayment.kind) ? (
+      {prepay.kind === 'step_down' && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 10 }}>
+          {prepay.steps.map((v, i) => (
+            <div key={i} style={{ width: 84 }}>
+              <label style={label} htmlFor={`loan-prepay-y${i + 1}`}>{`Year ${i + 1} %`}</label>
+              <input id={`loan-prepay-y${i + 1}`} type="number" step="0.001" min="0" max="100" value={v ?? ''} onChange={(e) => setPrepay({ steps: prepay.steps.map((x, k) => (k === i ? e.target.value : x)) })} style={full} />
+            </div>
+          ))}
+          {prepay.steps.length < PREPAY_MAX_YEARS && <button type="button" className="secondary-btn" onClick={() => setPrepay({ steps: [...prepay.steps, ''] })}>Add Year</button>}
+        </div>
+      )}
+      {hasPenalty(prepay.kind) && (
         <div>
           <label style={label} htmlFor="loan-prepay-terms">Terms</label>
-          <input id="loan-prepay-terms" type="text" value={d.prepayment.terms} maxLength={PREPAY_TERMS_MAX} onChange={(e) => setPrepay({ terms: e.target.value })} style={full}
-            placeholder={d.prepayment.kind === 'step_down' ? '5% in year one, 4% in year two, 3% in year three...' : 'As the loan documents state it'} />
+          <input id="loan-prepay-terms" type="text" value={prepay.terms} maxLength={PREPAY_TERMS_MAX} onChange={(e) => setPrepay({ terms: e.target.value })} placeholder="As the loan documents state it" style={full} />
         </div>
-      ) : !d.prepayment.kind && <div style={{ ...hint, marginTop: -6 }}>What it costs to pay the loan off early, and when that ends.</div>}
+      )}
       <FieldError id="loan-prepay-err" text={fieldErr.prepayment} />
 
       <div style={section}>Guarantee</div>
@@ -551,8 +581,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   );
 }
 
-const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '', glAccount: '', interestAccount: '' };
-const MANUAL_START = JSON.stringify(MANUAL_BLANK);
+const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '', glAccount: '', interestAccount: '', creditLimit: null };
 
 // The error a check names for one field, right under it.
 function FieldError({ id, text }) {
@@ -564,8 +593,10 @@ function RateHint({ value }) {
   return t ? <div role="status" style={{ ...hint, color: 'var(--warn-fg)' }}><WarnMark />{t}</div> : null;
 }
 
-export function ManualLoanDialog({ entities, showHistorical = false, onClose, onSaved }) {
-  const [d, setD] = useState(MANUAL_BLANK);
+export function ManualLoanDialog({ entities, showHistorical = false, loanType = 'term', onClose, onSaved }) {
+  const [start] = useState(() => ({ ...MANUAL_BLANK, loanType }));
+  const [d, setD] = useState(start);
+  const isLine = d.loanType === 'line_of_credit';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
@@ -593,14 +624,14 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
     setBusy(true);
     setError('');
     api.createManualLoan({
-      lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: d.originalPrincipal, balance: d.balance ?? 0,
+      lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: isLine ? null : d.originalPrincipal, creditLimit: isLine ? d.creditLimit : null, balance: d.balance ?? 0,
       ratePct: d.ratePct === '' ? null : Number(d.ratePct), rateType: d.rateType, maturity: d.maturity || null, monthlyPayment: d.monthlyPayment, internal: d.type === 'internal',
       loanType: d.loanType, docsPath: d.docsPath.trim() || null, statementsPath: d.statementsPath.trim() || null,
       glAccount: d.glAccount || null, interestAccount: d.interestAccount || null,
     }).then(onSaved).catch((err) => { setError(err?.message || 'Could not add the loan.'); setBusy(false); });
   };
   return (
-    <Dialog title="Add a Loan by Hand" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Add Loan" error={error} width={680} dirty={JSON.stringify(d) !== MANUAL_START}
+    <Dialog title={loanType === 'line_of_credit' ? 'Add a Line of Credit' : 'Add a Loan by Hand'} onClose={onClose} onSubmit={save} busy={busy} submitLabel={isLine ? 'Add Line of Credit' : 'Add Loan'} error={error} width={680} dirty={JSON.stringify(d) !== JSON.stringify(start)}
       sub="Pick its principal account to read the balance from the ledger, or leave it at None and keep the balance by hand here.">
       <div style={grid}>
         <div>
@@ -615,12 +646,15 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
           <FieldError text={fieldErr.entity} />
         </div>
         <div><label style={label} htmlFor="manual-no">Loan #</label><input id="manual-no" type="text" value={d.loanNo} maxLength={40} onChange={(e) => set({ loanNo: e.target.value })} style={full} /></div>
-        <div><label style={label} htmlFor="manual-original">Original Principal</label><AmountInput id="manual-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} style={full} /></div>
+        {isLine
+          ? <div><label style={label} htmlFor="manual-limit">Credit Limit</label><AmountInput id="manual-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>
+          : <div><label style={label} htmlFor="manual-original">Original Principal</label><AmountInput id="manual-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} style={full} /></div>}
         <div>
           <label style={label} htmlFor="manual-balance">Balance</label>
           {d.glAccount
             ? <div style={{ ...hint, marginTop: 8 }}>Read from GL {d.glAccount}.</div>
             : <AmountInput id="manual-balance" value={d.balance} onChange={(v) => set({ balance: v })} style={full} />}
+          {isLine && !d.glAccount && <div style={hint}>What is drawn now - leave it blank if nothing is.</div>}
         </div>
         <div><label style={label} htmlFor="manual-rate">Rate %</label><input id="manual-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="manual-rate-type">Fixed or Variable</label><select id="manual-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>

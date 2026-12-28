@@ -104,6 +104,7 @@ from sqlalchemy.orm import Session
 
 import database
 import loan_guarantees
+import loan_prepayment
 import models
 from auth import require_module_grant
 from database import get_db
@@ -745,7 +746,7 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
 
 # ── What Nexus keeps per loan (accounting_loan_settings) ────────────────────
 _SETTING_FIELDS = ("interest_account", "original_principal", "internal", "docs_path", "statements_path", "loan_type", "stress_excluded",
-                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero")
+                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero", "prepayment", "credit_limit")
 # An Intacct vendor id ("V-00123", "FM BANK"): wired by hand under Change Loan.
 _VENDOR = re.compile(r"^[\w.\-/& ]{1,60}$")
 LOAN_TYPES = ("term", "line_of_credit")
@@ -1061,6 +1062,7 @@ class ManualBody(BaseModel):
     # account makes the balance the ledger's.
     glAccount: Optional[str] = None
     interestAccount: Optional[str] = None
+    creditLimit: Optional[float] = None          # a line of credit's limit (12/28/2026)
 
 
 @router.post("/manual", status_code=201)
@@ -1088,7 +1090,7 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
         raise HTTPException(status_code=400, detail="The principal account is a GL number.")
     if ia and not _GL.match(ia):
         raise HTTPException(status_code=400, detail="The interest account is a GL number.")
-    for v, what in ((body.balance, "balance"), (body.originalPrincipal, "original principal"), (body.ratePct, "rate"), (body.monthlyPayment, "monthly payment")):
+    for v, what in ((body.balance, "balance"), (body.originalPrincipal, "original principal"), (body.ratePct, "rate"), (body.monthlyPayment, "monthly payment"), (body.creditLimit, "credit limit")):
         if v is not None and v < 0:
             raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
     accounting_dashboard._require_configured()
@@ -1100,6 +1102,7 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
     await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
     await asyncio.to_thread(_save_settings_sync, row["id"], entity, {"original_principal": body.originalPrincipal, "internal": bool(body.internal),
                                                                      "docs_path": docs, "statements_path": statements, "loan_type": body.loanType or "",
+                                                                     "credit_limit": body.creditLimit if body.loanType == "line_of_credit" else None,
                                                                      **({"interest_account": ia} if ia else {}),
                                                                      "rate_zero": body.ratePct == 0, "payment_zero": body.monthlyPayment == 0}, user["email"])
     _clear_tables_cache()
@@ -1214,7 +1217,9 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             # 0 (12/15/2026: "Test 1234", just added, showed Closed). It closes
             # only when Active is unticked under Change Loan, never by a zero.
             at_zero = wiring == "ok" and abs(owed_) < 0.005
-            closed = (not active) or (at_zero and not (ltype == "line_of_credit" and moved12))
+            # ... and so is a line with its credit limit typed (12/28/2026): it is
+            # there to draw on whether or not anyone has.
+            closed = (not active) or (at_zero and not (ltype == "line_of_credit" and (moved12 or _num(s.get("credit_limit")) > 0)))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
                          "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
         # Interest: wired, then matched, then the entity's leftover interest accounts shared.
@@ -1311,6 +1316,8 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
                 "docsUrl": _egnyte_web(s.get("docs_path") or ""), "statementsUrl": _egnyte_web(s.get("statements_path") or ""),
                 # 11/21/2026 (Neil): who stands behind the loan - typed under Change Loan.
                 **loan_guarantees.view(s),
+                # 12/28/2026 (Neil): what paying it off early costs, and a line's limit.
+                **loan_prepayment.view(s), "creditLimit": s.get("credit_limit"),
             })
     out.sort(key=lambda r: ((r["lender"] or "").lower(), (r["entityName"] or "").lower(), r["loanNo"]))
     return out
@@ -1681,6 +1688,10 @@ class LoanEdit(BaseModel):
     # guarantors, the whole list each time (loan_guarantees.py).
     recourse: Optional[str] = None
     guarantors: Optional[list] = None
+    # 12/28/2026 (Neil), kept by Nexus: the prepayment penalty (loan_prepayment.py;
+    # null = not recorded) and a line of credit's limit.
+    prepayment: Optional[dict] = None
+    creditLimit: Optional[float] = None
 
 
 # Typed terms a person may clear: an explicit null stores what reads back as
@@ -1708,7 +1719,8 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         _day(body.maturity, "maturity")
     if body.covenantMin is not None and body.covenantMin < 0:
         raise HTTPException(status_code=400, detail="The covenant minimum cannot be negative.")
-    for v, what in ((body.ratePct, "rate"), (body.monthlyPi, "monthly payment"), (body.monthlyPayment, "monthly payment"), (body.originalPrincipal, "original principal"), (body.balance, "balance")):
+    for v, what in ((body.ratePct, "rate"), (body.monthlyPi, "monthly payment"), (body.monthlyPayment, "monthly payment"), (body.originalPrincipal, "original principal"), (body.balance, "balance"),
+                    (body.creditLimit, "credit limit")):
         if v is not None and v < 0:
             raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
     if "lender" in sent and not (body.lender or "").strip():
@@ -1734,6 +1746,8 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         if body.loanType and body.loanType not in LOAN_TYPES:
             raise HTTPException(status_code=400, detail="Loan type is Term Loan or Line of Credit.")
         setting_patch["loan_type"] = body.loanType or ""
+    if "creditLimit" in sent:
+        setting_patch["credit_limit"] = body.creditLimit
     if "ratePct" in sent:
         setting_patch["rate_zero"] = body.ratePct == 0          # None (cleared) is not 0
     if "monthlyPayment" in sent or "monthlyPi" in sent:
@@ -1752,7 +1766,9 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
             setting_patch["recourse"] = loan_guarantees.clean_recourse(body.recourse)
         if "guarantors" in sent:
             setting_patch["guarantors"] = loan_guarantees.clean_guarantors(body.guarantors)
-    except loan_guarantees.GuaranteeError as e:
+        if "prepayment" in sent:
+            setting_patch["prepayment"] = loan_prepayment.clean(body.prepayment)
+    except (loan_guarantees.GuaranteeError, loan_prepayment.PrepaymentError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Another principal account can turn a debt into a loan given out, or back.

@@ -1837,6 +1837,9 @@ def _run_migrations():
             "ALTER TABLE ops_rate_drafts ADD COLUMN base_sell_cents INTEGER",
             "ALTER TABLE ops_rate_drafts ADD COLUMN base_set_cents INTEGER",
             "ALTER TABLE ops_rate_drafts ADD COLUMN revert_of VARCHAR DEFAULT ''",
+            # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+            "ALTER TABLE accounting_loan_settings ADD COLUMN prepayment JSON",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN credit_limit FLOAT",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4428,6 +4431,9 @@ def _run_migrations():
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_sell_cents INTEGER",
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_set_cents INTEGER",
         "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS revert_of VARCHAR DEFAULT ''",
+        # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS prepayment JSON",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

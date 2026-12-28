@@ -112,8 +112,8 @@ beforeEach(() => {
 });
 
 // The export: the columns on screen in their order, then the always-exported details (round 3, Charmi 10/06).
-const EXPORT_HEAD_VENDOR = 'Lender,Entity,Balance,Rate,Paid in Period,Maturity,DSCR,Vendor,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Documents Folder,Statements Folder';
-const EXPORT_HEAD_NO_RATE = 'Lender,Entity,Balance,Paid in Period,Maturity,DSCR,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Documents Folder,Statements Folder';
+const EXPORT_HEAD_VENDOR = 'Lender,Entity,Balance,Rate,Paid in Period,Maturity,DSCR,Vendor,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Credit Limit,Prepayment Penalty,Documents Folder,Statements Folder';
+const EXPORT_HEAD_NO_RATE = 'Lender,Entity,Balance,Paid in Period,Maturity,DSCR,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Credit Limit,Prepayment Penalty,Documents Folder,Statements Folder';
 const rowOf = async (text) => (await screen.findAllByText(text))[0].closest('tr');
 // 12/02/2026 (Neil): a row's actions are under its "..." - Change Loan, Amortization, Stress Test, Remove.
 const openActions = (name) => fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
@@ -603,6 +603,29 @@ describe('LoansTab', () => {
     await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
   });
 
+  it('adds a line of credit from + New: its limit, never an original principal (Neil, 12/28/2026)', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    await newLoan(/^Line of Credit/);
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add a Line of Credit' }));
+    expect(dialog.getByLabelText('Loan Type').value).toBe('line_of_credit');
+    expect(dialog.queryByLabelText('Original Principal')).toBeNull();
+    const limit = dialog.getByLabelText('Credit Limit');
+    fireEvent.change(limit, { target: { value: '1,800,000' } });
+    fireEvent.blur(limit);
+    // The same form is a term loan again when the type says so.
+    fireEvent.change(dialog.getByLabelText('Loan Type'), { target: { value: 'term' } });
+    expect(dialog.getByLabelText('Original Principal')).toBeTruthy();
+    expect(dialog.queryByLabelText('Credit Limit')).toBeNull();
+    fireEvent.change(dialog.getByLabelText('Loan Type'), { target: { value: 'line_of_credit' } });
+    fireEvent.change(dialog.getByLabelText('Lender'), { target: { value: 'City National Bank' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Entity' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Greens Global, Inc\./ }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Add Line of Credit' }));
+    await waitFor(() => expect(api.createManualLoan).toHaveBeenCalled());
+    expect(api.createManualLoan.mock.calls[0][0]).toMatchObject({ lender: 'City National Bank', loanType: 'line_of_credit', creditLimit: 1800000, originalPrincipal: null, balance: 0 });
+  });
+
   it('shows Draws only for a Line of Credit', async () => {
     api.getLoansReview.mockImplementation(async () => ({ ...review, loans: [loan({ lineOfCredit: true, loanType: 'line_of_credit', draws: 25000 })] }));
     render(<LoansTab canEdit />);
@@ -759,7 +782,7 @@ describe('LoansTab shared controls', () => {
     fireEvent.click(add);
     const menu = await screen.findByRole('menu', { name: 'New Loan' });
     expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual([
-      expect.stringContaining('From the Ledger'), expect.stringContaining('Manual'),
+      expect.stringContaining('From the Ledger'), expect.stringContaining('Manual'), expect.stringContaining('Line of Credit'),
     ]);
   });
 
