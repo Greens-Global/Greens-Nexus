@@ -20,6 +20,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import acct_store
 from auth import require_module_grant
 from routers import accounting as acct
 from routers.accounting import _limit, entity_scope
@@ -81,6 +82,7 @@ async def _put(payload: dict) -> dict:
     _configured()
     data = await asyncio.to_thread(_put_sync, payload)
     _CACHE.clear()
+    await asyncio.to_thread(acct_store.forget, "budget")
     return data
 
 
