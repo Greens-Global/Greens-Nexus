@@ -28,6 +28,8 @@ from datetime import date
 
 import httpx
 
+import closed_books
+
 _ACCT_BASE = os.environ.get("ACCOUNTING_BASE_URL", "").rstrip("/")
 _ACCT_KEY = os.environ.get("ACCOUNTING_INTERNAL_KEY", "")
 _ACCT_CACHE: dict[str, tuple[float, dict]] = {}
@@ -61,6 +63,7 @@ def _acct_http() -> httpx.Client:
 def acct_timing(what: str, path: str, ms: float | None = None, status: int | None = None, size: int | None = None) -> None:
     """One line per read that reaches the accounting app (cache hits are not
     logged - they would bury everything else): which call, how long, how big.
+    "kept" is a closed period answered from closed_books instead.
     Never a figure, a parameter or a name.
     shortcut: stdout timing lines for a day of measuring; remove once the
     server-side speed decisions are made (11/11/2026)."""
@@ -198,7 +201,17 @@ async def _acct_get(path: str, params: dict) -> dict:
     if hit and now - hit[0] < fresh_ttl(_ACCT_TTL):
         _ACCT_CACHE[key] = _ACCT_CACHE.pop(key, hit)      # most recently used goes to the back
         return hit[1]
-    data = await asyncio.to_thread(_acct_get_sync, path, {k: v for k, v in params.items() if v is not None})
+    # A statement of a period Intacct has closed is kept for a day
+    # (closed_books.py); a table's Refresh still reads it again.
+    closed = closed_books.is_closed(path, params, now)
+    data = await closed_books.get(key, now) if closed and not _ACCT_FRESH.get() else None
+    if data is None:
+        data = await asyncio.to_thread(_acct_get_sync, path, {k: v for k, v in params.items() if v is not None})
+        # Asked again: a period reopened while the read ran is not kept.
+        if closed and closed_books.is_closed(path, params, time.monotonic()):
+            await closed_books.put(key, data, now)
+    else:
+        acct_timing("kept", path, (time.monotonic() - now) * 1000, 200)
     cache_put(_ACCT_CACHE, key, data, now, _ACCT_TTL, _ACCT_CACHE_MAX)
     return data
 
