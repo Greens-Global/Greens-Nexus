@@ -135,11 +135,10 @@ class PhotoTests(unittest.TestCase):
         self.assertEqual(self._run(e, "t2"), (True, True))     # changed: new one in, old file gone
         self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("new", "t2"))
 
-    def test_a_picture_from_before_tags_is_kept_until_microsoft_changes(self):
-        e = _emp(photo_url="mine")
-        self.assertEqual(self._run(e, "t1"), (False, False))
-        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("mine", "t1"))
-        self.assertTrue(self._run(e, "t2")[0])
+    def test_the_teams_photo_replaces_an_older_one_already_in_nexus(self):
+        e = _emp(photo_url="old")
+        self.assertEqual(self._run(e, "t1"), (True, True))
+        self.assertEqual((e.photo_url, e.m365_sync["photo"]), ("new", "t1"))
 
     def test_a_failed_copy_is_tried_again_and_no_photo_keeps_ours(self):
         e = _emp(photo_url="mine", m365_sync={"photo": "t1"})

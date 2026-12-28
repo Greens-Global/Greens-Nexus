@@ -324,10 +324,10 @@ def link_new(db, people, remote: dict) -> int:
     return linked
 
 
-# Photos: a new picture in Microsoft 365 replaces the one in Nexus within a pass
-# (12/28/2026; before, only a person with no picture was ever filled in).
-# m365_sync["photo"] is the tag of the Microsoft photo last seen, so a photo
-# uploaded in Nexus stays until the Microsoft one actually changes.
+# Photos: the Teams / Microsoft 365 picture is the one Nexus shows (Pranshu,
+# 12/28/2026; before, only a person with no picture was ever filled in).
+# m365_sync["photo"] is the tag of the Microsoft photo last copied, so each one
+# is copied once; a photo uploaded in Nexus after that stays until it changes.
 PHOTOS_PER_PASS = 25
 
 
@@ -366,16 +366,13 @@ def sync_photos(db, token: str, emps) -> int:
         if not tag or (old and seen == tag):
             continue
         try:
-            # A picture from before tags were kept may be the person's own Nexus
-            # upload: note the Microsoft one, replace it only when that changes.
-            if not (old and not seen):
-                if done >= PHOTOS_PER_PASS:
-                    break
-                if pull_entra_photo(emp, token) != "updated":
-                    print(f"[m365-contact] photo {emp.work_email}: could not be copied, trying again next pass")
-                    db.rollback()
-                    continue
-                done += 1
+            if done >= PHOTOS_PER_PASS:
+                break
+            if pull_entra_photo(emp, token) != "updated":
+                print(f"[m365-contact] photo {emp.work_email}: could not be copied, trying again next pass")
+                db.rollback()
+                continue
+            done += 1
             emp.m365_sync = {**_state(emp), "photo": tag}
             db.commit()
             if old and emp.photo_url != old:
