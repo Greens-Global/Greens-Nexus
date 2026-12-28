@@ -262,14 +262,13 @@ function AssetsSection({ employee }) {
   );
 
   return (
-    <div style={{ marginTop: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', color: 'var(--muted)', textTransform: 'uppercase', flex: 1 }}>
-          <Briefcase size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} />Assets held {data && `· ${total}`}
-        </span>
-        <button className="secondary-btn" onClick={goToItems} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px' }}>
-          Open in Item Management <ChevronRight size={12} />
-        </button>
+    <div>
+      {/* The page's own heading (round 2, 12/27/2026): a title over a hairline,
+          the count in words, the way into Item Management quiet at its end. */}
+      <div className="pr-ov-head pr-tab-head">
+        <h3>Assets</h3>
+        {data && total > 0 && <span className="pr-ov-meta">{total} in hand</span>}
+        <button type="button" className="pr-quiet" onClick={goToItems}>Open in Item Management <ChevronRight size={13} aria-hidden="true" /></button>
       </div>
       {loadError ? (
         <ErrorBanner message={loadError} onRetry={load} />
@@ -1295,7 +1294,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               {/* Every reimbursement this person filed, with receipts and history (Oct 18 2026). */}
               {e.workEmail && (
                 <>
-                  <h3 className="pr-h3">Reimbursements</h3>
+                  <div className="pr-ov-head pr-tab-head" style={{ marginTop: 32 }}><h3>Reimbursements</h3></div>
                   <PersonReimbursements email={e.workEmail.toLowerCase()} toastErr={toastErr} />
                 </>
               )}

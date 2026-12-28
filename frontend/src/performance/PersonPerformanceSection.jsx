@@ -8,7 +8,6 @@ import { api } from '../api';
 import PersonPerformance from './PersonPerformance';
 import { FeedbackCard } from './Feedback';
 import { PlanCard } from './Plans';
-import { HD } from './lib';
 import { LoadingState } from '../components/AsyncState';
 
 export default function PersonPerformanceSection({ email, name, toastOk, toastErr }) {
@@ -38,7 +37,6 @@ export default function PersonPerformanceSection({ email, name, toastOk, toastEr
   const lead = [...(ctx.reports || []), ...people].some(r => r.email === who);
   return (
     <div className="pr-perf" style={{ display: 'grid', gap: 10 }} data-testid="profile-performance">
-      <span style={{ ...HD, fontSize: 15 }}>Performance</span>
       <PersonPerformance ctx={ctx} email={email} name={name} reviews={reviews} canAdd={lead || ctx.isHr} people={people}
         toastOk={toastOk} toastErr={toastErr} extra={(ctx.email || '') === (email || '').toLowerCase() ? null : (
           <>

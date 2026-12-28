@@ -67,3 +67,22 @@
 /* A side column with nothing to say gives its width back to the facts. */
 .pr-record.is-page .pr-ov.has-rail:has(> .pr-ov-rail:empty) { grid-template-columns: minmax(0, 1fr); }
 .pr-record.is-page .pr-ov-rail:empty { display: none; }
+
+/* Round 2 (Neil, 12/27/2026): Pay and Time & Scheduling in Overview's language. */
+.pr-line { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); line-height: 1.45; min-width: 0; }
+.pr-line-sub { font-size: var(--fs-label); color: var(--muted); }
+/* A row's own action is quiet until the row is touched. */
+@media (hover: hover) { .pr-line .pr-line-act { opacity: 0; } .pr-line:hover .pr-line-act, .pr-line:focus-within .pr-line-act { opacity: 1; } }
+.pr-ov-rail .pr-facts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pr-ov-rail .pr-fact.is-2 { grid-column: auto; }
+.pr-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.pr-table th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--muted); padding: 0 16px 8px 0; border-bottom: 1px solid var(--border-hover, var(--line)); }
+.pr-table td { padding: 9px 16px 9px 0; border-bottom: 1px solid var(--line); }
+.pr-tab-col { display: block; }
+.pr-tab-col > .pr-tab-head:first-child { margin-top: 0 !important; }
+.pr-ov-rail .pr-tab-head h3 { font-size: var(--fs-read); }
+.pr-how { font-size: var(--fs-label); color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.pr-how > summary { cursor: pointer; color: var(--muted); text-decoration: underline; text-decoration-color: var(--border-hover, var(--line)); text-underline-offset: 3px; list-style: none; display: inline-block; margin-bottom: 4px; }
+.pr-how > summary::-webkit-details-marker { display: none; }
+.pr-record.is-page .nx-set-row { padding-left: 0; padding-right: 0; }
+.pr-tab-head .secondary-btn { font-size: var(--fs-body); padding: 4px 10px; }

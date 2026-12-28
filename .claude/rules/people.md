@@ -111,10 +111,29 @@ paths:
   not the ordinary one), Actions is a quiet menu so the one solid button is
   the real next step, what is not on file is ONE line a section (`ReadFacts`
   in `OverviewTab.jsx`), and More Details, Probation and Role History are
-  drawn only when they hold something. The nine tabs are unchanged (round 2:
-  every tab in Overview's language, and Work Logs, Assets and Checklists only
-  when they hold something). Phones keep their list and record (round 4).
+  drawn only when they hold something. Phones keep their list and record (round 4).
   `registerModel.test.js` and `HR.register.test.jsx` pin it.
+- **A person's tabs, round 2 (Neil, 12/27/2026).** ALL NINE TABS ALWAYS SHOW
+  ("tab shouldn't show only when it holds something. It should always
+  show") - never hide Work Logs, Assets or Checklists when empty. A tab moves
+  into Overview's language one at a time, as Neil approves each: a title over
+  a hairline (`people/shared.jsx TabHead`), facts as a label over its value
+  with what is missing in ONE line (`ReadFacts`), no capital labels, pills or
+  boxes. PAY ("Pay changes are good go ahead", `PayTab.jsx`) says the pay as
+  a person would ("$24.50 an hour", cents when there are any); Pay History
+  is three columns (Pay, From, Changed By); the rules behind the pay stand
+  beside it (overtime rule, work state, full day hours, time tracking, the
+  meal waiver as a fact; Workers' Comp one line with How This Works a click
+  away); the paystub upload row opens from Upload. TIME & SCHEDULING
+  (`TimeTab.jsx`) leads with Where They Work - ONE three-way switch
+  (`Choice`: On-Site, Remote, Hybrid) and one sentence for the mode picked,
+  their locations as plain rows - then Schedule (the switch, usual hours and
+  shift teams together, one way into Shifts) and Time Clock, with Time Off
+  beside them; Mark Out is a plain button. Assets carries the same heading,
+  and the person's Performance tab does not repeat its own name. Documents,
+  Access and Work Logs keep `SectionHead` until Neil has decided each.
+  Looks only: nothing stored and nobody's reach changed.
+  `tabsRoundTwo.test.jsx` pins it.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook

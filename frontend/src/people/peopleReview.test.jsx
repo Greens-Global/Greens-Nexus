@@ -97,10 +97,9 @@ describe('People review fixes', () => {
     answers.getGeofence = { geofence: { mode: 'remote' }, lastPunchLocation: null, workSites: [] };
     answers.timeSchedule = { employees: [{ email: 'someone@x.com' }], offSchedule: [], usual: {}, shifts: [], groups: [] };
     render(<TimeTab e={ANA} toastOk={vi.fn()} toastErr={vi.fn()} />);
-    expect(await screen.findByText('Open Shifts to see the usual hours.')).toBeTruthy();
-    expect(screen.getByText('Open Shifts to see the teams.')).toBeTruthy();
-    expect(screen.queryByText('No usual hours')).toBeNull();
-    expect(screen.queryByText('Not on a shift team')).toBeNull();
+    // One line for both since round 2 (12/27/2026): the schedule is one section.
+    expect(await screen.findByText('Open Shifts to see their usual hours and teams.')).toBeTruthy();
+    expect(screen.queryByText(/No usual hours/)).toBeNull();
   });
 
   it('3. Time: a person the viewer can see still reads No usual hours', async () => {
@@ -108,7 +107,7 @@ describe('People review fixes', () => {
     answers.getGeofence = { geofence: { mode: 'remote' }, lastPunchLocation: null, workSites: [] };
     answers.timeSchedule = { employees: [{ email: 'ana@x.com' }], offSchedule: [], usual: {}, shifts: [], groups: [] };
     render(<TimeTab e={ANA} toastOk={vi.fn()} toastErr={vi.fn()} />);
-    expect(await screen.findByText('No usual hours')).toBeTruthy();
+    expect(await screen.findByText('No usual hours, and not on a shift team.')).toBeTruthy();
   });
 
   it('4. Pay: pay saved but the workers\' comp rate failed - says so and re-reads', async () => {

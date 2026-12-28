@@ -9,7 +9,7 @@ import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
 import OtherPhones from './OtherPhones';
 import { useTabDraft } from './useTabDraft';
-import { OvSection, Fact, QuietButton, TabSaveRow } from './shared';
+import { OvSection, Fact, QuietButton, TabSaveRow, ReadFacts } from './shared';
 import { BOX, DATE_BOX, PICK_BOX, maskId, changedKeys, fullName, pickRows } from './lib';
 import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 
@@ -408,21 +408,6 @@ export default function OverviewTab({
         </div>
         {rail && <aside className="pr-ov-rail" aria-label="Probation, holdings and role history">{rail}</aside>}
       </div>
-    </div>
-  );
-}
-
-// A section's facts as read. `compact`: the ones on file are cells, the ones
-// that are not are named together in one quiet line.
-function ReadFacts({ compact, items }) {
-  const list = items.filter(Boolean);
-  const blank = (it) => !it.node && !String(it.value ?? '').trim();
-  if (!compact) return <div className="pr-facts">{list.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}</div>;
-  const have = list.filter(it => !blank(it) || it.keep), missing = list.filter(it => blank(it) && !it.keep);
-  return (
-    <div className="pr-facts">
-      {have.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}
-      {missing.length > 0 && <div className="pr-missing">{have.length ? 'Not on file: ' : 'Nothing on file yet: '}{missing.map(it => it.label.toLowerCase().replace(/\b(id|ssn|sow)\b/g, m => m.toUpperCase())).join(', ')}.</div>}
     </div>
   );
 }

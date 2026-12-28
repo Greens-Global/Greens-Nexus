@@ -43,6 +43,19 @@ export function SectionHead({ title, children, first = false }) {
   );
 }
 
+// The same, in Overview's language (round 2, Neil 12/27/2026: Pay and Time &
+// Scheduling): the title over one hairline, what it carries quiet at the
+// line's end. A tab moves to it when its own review is done - Documents and
+// Access still read SectionHead.
+export function TabHead({ title, children, first = false }) {
+  return (
+    <div className="pr-ov-head pr-tab-head" style={{ marginTop: first ? 0 : 32 }}>
+      <h3>{title}</h3>
+      {children}
+    </div>
+  );
+}
+
 // A labelled field; `wide` spans the whole grid row.
 export function Field({ label, htmlFor, hint, wide = false, children }) {
   return (
@@ -72,6 +85,11 @@ export function EditButton({ onClick, label = 'Edit' }) {
       <Pencil size={13} /> {label}
     </button>
   );
+}
+
+// Edit as quiet words at the end of a TabHead's line, as on Overview.
+export function EditWords({ onClick, label = 'Edit' }) {
+  return <button type="button" className="pr-quiet" onClick={onClick}><Pencil size={13} aria-hidden="true" />{label}</button>;
 }
 
 // Overview's look (Neil, 12/16/2026: "still disjointed"): every section is
@@ -108,5 +126,31 @@ export function QuietButton({ onClick, children, disabled, title, icon: Icon }) 
     <button type="button" className="pr-quiet" onClick={onClick} disabled={disabled} title={title}>
       {Icon && <Icon size={13} aria-hidden="true" />}{children}
     </button>
+  );
+}
+
+// A section's facts as read. `compact`: the ones on file are cells, the ones
+// that are not are named together in one quiet line.
+export function ReadFacts({ compact = true, items }) {
+  const list = items.filter(Boolean);
+  const blank = (it) => !it.node && !String(it.value ?? '').trim();
+  if (!compact) return <div className="pr-facts">{list.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}</div>;
+  const have = list.filter(it => !blank(it) || it.keep), missing = list.filter(it => blank(it) && !it.keep);
+  return (
+    <div className="pr-facts">
+      {have.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}
+      {missing.length > 0 && <div className="pr-missing">{have.length ? 'Not on file: ' : 'Nothing on file yet: '}{missing.map(it => it.label.toLowerCase().replace(/\b(id|ssn|sow|pan)\b/g, m => m.toUpperCase())).join(', ')}.</div>}
+    </div>
+  );
+}
+
+// One choice of a few, as one joined control (the Incidents switch's look).
+export function Choice({ value, onChange, name, options, disabled = false }) {
+  return (
+    <div role="radiogroup" aria-label={name} className="nx-inc-seg">
+      {options.map(([v, text]) => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} disabled={disabled} onClick={() => onChange(v)}>{text}</button>
+      ))}
+    </div>
   );
 }
