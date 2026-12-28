@@ -6234,6 +6234,12 @@ class AccountingLoanSetting(Base):
     # 0% or a monthly payment typed as $0 is marked here and reads back as 0.
     rate_zero          = Column(Boolean, default=False)
     payment_zero       = Column(Boolean, default=False)
+    # 12/28/2026 (Neil): what paying the loan off early costs (loan_prepayment.py
+    # is the one shape; None = not recorded), and a line of credit's limit.
+    prepayment         = Column(JSON, nullable=True)
+    credit_limit       = Column(Float, nullable=True)
+    # The lender's loan officer {name, phone, email} (loan_officer.py; None = nobody recorded).
+    loan_officer       = Column(JSON, nullable=True)
 # ── Marketing: Google Business Profile (Oct 2026) ────────────────────────────
 # Neil, call of 10/01: manage the Google listings and reviews from Nexus so he
 # is not the single point of failure (docs/Marketing-Module-Plan.md, Phase 2).

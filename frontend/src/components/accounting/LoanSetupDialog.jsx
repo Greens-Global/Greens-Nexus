@@ -7,7 +7,7 @@ import { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
 import { EntityPicker, control } from './reportControls';
 import { POLL_MS, ScanProgress, entitiesScannedText, useLedgerScan } from './LedgerScan';
-import { EgnyteField, folderName, useBackdropClose } from './LoanDialogs';
+import { EgnyteField, LOAN_TYPES, folderName, loanTypeLabel, useBackdropClose } from './LoanDialogs';
 import { WarnMark } from './warnMark';
 import { EdgeTable } from './columnEdges';
 
@@ -144,6 +144,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
   const [text, setText] = useState('');
   const [showRemoved, setShowRemoved] = useState(false);
   const [folders, setFolders] = useState({});        // key -> { docsPath, statementsPath }
+  const [types, setTypes] = useState({});            // key -> the loan type picked over the guess
   const [editing, setEditing] = useState(null);      // the row whose folders are being picked
   const scanError = scan.error ? (scan.error.message || 'Could not read the ledger.') : '';
   const rows = useMemo(() => data?.proposals || [], [data]);
@@ -168,7 +169,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
   const chosen = rows.filter((p) => selectable(p) && picked.has(keyOf(p)) && (showRemoved || p.status !== 'dismissed'));
   const count = chosen.length;
   const create = () => {
-    const items = chosen.map((p) => ({ entityCode: p.entityCode, glAccount: p.glAccount, ...(folders[keyOf(p)] || {}) }));
+    const items = chosen.map((p) => ({ entityCode: p.entityCode, glAccount: p.glAccount, ...(types[keyOf(p)] ? { loanType: types[keyOf(p)] } : {}), ...(folders[keyOf(p)] || {}) }));
     if (!items.length) return;
     setBusy(true);
     setError('');
@@ -264,7 +265,14 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
                           <td style={{ ...num, minWidth: 120 }} title={p.debitBalance ? DEBIT_NOTE : undefined}>{p.debitBalance ? <span style={{ marginRight: 6, fontSize: 11, fontWeight: 700, color: 'var(--warn-fg)' }}><WarnMark size={11} />Check Sign</span> : null}<Amount value={Math.abs(p.balance)} /></td>
                           <td>{p.lender || <span style={{ color: 'var(--text-muted)' }}>unknown - type it after</span>}</td>
                           <td><Chip tone={p.kind === 'intercompany' ? 'muted' : 'brand'}>{KIND[p.kind] || p.kind}</Chip></td>
-                          <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{p.loanType === 'line_of_credit' ? 'Line of Credit' : 'Term Loan'}</td>
+                          <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
+                            {/* Guessed from the title; picked here when the title does not say (12/28/2026). */}
+                            {selectable(p) ? (
+                              <select value={types[k] || p.loanType || 'term'} onChange={(e) => setTypes((m) => ({ ...m, [k]: e.target.value }))} aria-label={`Type of ${p.title} on ${p.entityName}`} style={{ ...control, height: 26, fontSize: 12 }}>
+                                {LOAN_TYPES.map(([key, l]) => <option key={key} value={key}>{l}</option>)}
+                              </select>
+                            ) : loanTypeLabel(p.loanType)}
+                          </td>
                           <td>{p.status === 'set_up' ? <Chip tone="ok">Set Up</Chip> : p.status === 'dismissed' ? <Chip tone="muted" title={p.removedBy ? `Removed by ${p.removedBy}${p.removedAt ? ` on ${formatDate(p.removedAt)}` : ''} - tick it to set it up again` : 'Tick it to set it up again'}>Removed</Chip> : <Chip tone="wait">New</Chip>}</td>
                           <td>
                             {selectable(p) && (
