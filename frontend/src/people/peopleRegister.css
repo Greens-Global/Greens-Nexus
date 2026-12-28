@@ -68,7 +68,7 @@
 .pr-record.is-page .pr-ov.has-rail:has(> .pr-ov-rail:empty) { grid-template-columns: minmax(0, 1fr); }
 .pr-record.is-page .pr-ov-rail:empty { display: none; }
 
-/* Round 2 (Neil, 12/27/2026): Pay and Time & Scheduling in Overview's language. */
+/* Round 2 (Neil, 12/27-28/2026): a person's tabs in Overview's language. */
 .pr-line { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); line-height: 1.45; min-width: 0; }
 .pr-line-sub { font-size: var(--fs-label); color: var(--muted); }
 /* A row's own action is quiet until the row is touched. */
@@ -86,3 +86,11 @@
 .pr-how > summary::-webkit-details-marker { display: none; }
 .pr-record.is-page .nx-set-row { padding-left: 0; padding-right: 0; }
 .pr-tab-head .secondary-btn { font-size: var(--fs-body); padding: 4px 10px; }
+.pr-doc-name { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.pr-doc-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Work Logs: what was closed that day, under the day's two posts. */
+.pr-closed { margin-top: 14px; }
+.pr-closed-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: var(--fs-body); min-width: 0; }
+.pr-closed-row > svg { color: hsl(var(--color-green)); flex-shrink: 0; }
+.pr-closed-row .pr-doc-name { flex: 0 1 auto; min-width: 0; font-weight: 400; }
+.pr-closed-kind { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }

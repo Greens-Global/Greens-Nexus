@@ -33,20 +33,9 @@ export function Row({ label, value, children, htmlFor }) {
   );
 }
 
-// A section heading with anything on its right (an Edit button, a status line).
-export function SectionHead({ title, children, first = false }) {
-  return (
-    <div className="pr-section-head" style={{ marginTop: first ? 0 : 26 }}>
-      <h3>{title}</h3>
-      {children}
-    </div>
-  );
-}
-
-// The same, in Overview's language (round 2, Neil 12/27/2026: Pay and Time &
-// Scheduling): the title over one hairline, what it carries quiet at the
-// line's end. A tab moves to it when its own review is done - Documents and
-// Access still read SectionHead.
+// A section heading in Overview's language (round 2, Neil 12/27-28/2026): the
+// title over one hairline, what it carries (an Edit, a count in words) quiet
+// at the line's end. Every tab on a person's page uses it.
 export function TabHead({ title, children, first = false }) {
   return (
     <div className="pr-ov-head pr-tab-head" style={{ marginTop: first ? 0 : 32 }}>
@@ -74,16 +63,6 @@ export function TabSaveRow({ t, note, saveDisabled = false }) {
     <SaveRow dirty={t.dirty} busy={t.busy} onSave={t.save} onDiscard={t.discard} saveDisabled={saveDisabled} note={note}>
       {!t.dirty && <button type="button" className="secondary-btn" onClick={t.discard} disabled={t.busy} style={{ fontSize: 13 }}>Cancel</button>}
     </SaveRow>
-  );
-}
-
-// The tab's Edit button - shown while the tab is read and may be edited.
-export function EditButton({ onClick, label = 'Edit' }) {
-  return (
-    <button type="button" className="secondary-btn" onClick={onClick}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, padding: '5px 11px' }}>
-      <Pencil size={13} /> {label}
-    </button>
   );
 }
 

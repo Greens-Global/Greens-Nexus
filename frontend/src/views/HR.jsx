@@ -71,6 +71,7 @@ import AddPersonSheet from '../people/AddPersonSheet';
 import FromHiringSheet from '../people/FromHiringSheet';
 import NewButton from '../components/NewButton';
 import AccessTab from '../people/AccessTab';
+import { openTaskAnywhere } from '../tasks/openTask';
 import Certifications from '../people/Certifications';
 import { US_STATE_NAMES } from '../lib/usStates';
 import { ChecklistSection, ChecklistSettings, ChecklistBoard, ChecklistChip } from '../components/HrChecklists';
@@ -311,11 +312,16 @@ function lastWeekRange() {
 // trailing week; the date filter pages back through older history. BOD and
 // EOD render together on the same card for each day.
 export function WorkLogsSection({ employee }) {
+  const { can, myGrantedModules } = useRole() || {};
+  const onDesk = (typeof can === 'function' && can('administrator')) || !!myGrantedModules?.has?.('tickets');
   const [[start, end], setRange] = useState(lastWeekRange);
   const [logs, setLogs] = useState(null);
+  const [closed, setClosed] = useState({});   // day -> what they closed that day (Neil, 12/27/2026)
+  const [closedFailed, setClosedFailed] = useState(false);
+  const [allOf, setAllOf] = useState({});     // day -> the whole list is open
   const load = useCallback((quiet = false) => {
     if (!quiet) setLogs(null);
-    api.getEmployeeBod(employee.id, start, end).then(r => setLogs(r.logs || []))
+    api.getEmployeeBod(employee.id, start, end).then(r => { setLogs(r.logs || []); setClosed(r.closed || {}); setClosedFailed(r.closed === null); })
       .catch(() => { if (!quiet) setLogs([]); });   // a failed background poll keeps the last good data on screen
   }, [employee.id, start, end]);
   useEffect(() => { load(); }, [load]);
@@ -341,16 +347,29 @@ export function WorkLogsSection({ employee }) {
     if (!group) { group = { date: l.date, bod: [], eod: [] }; byDate.push(group); }
     group[l.kind].unshift(l);
   }
+  // A day with work closed and no post is still a day (Neil, 12/27/2026).
+  for (const date of Object.keys(closed)) if (!byDate.some(g => g.date === date)) byDate.push({ date, bod: [], eod: [] });
+  byDate.sort((a, b) => b.date.localeCompare(a.date));
+  const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const closedWords = (c) => [c.taskCount && many(c.taskCount, 'task'), c.ticketCount && many(c.ticketCount, 'ticket')].filter(Boolean).join(' and ');
+  // A ticket opens the way the bell and search open one: the note for a module
+  // still loading, the desk for someone who has it (Support otherwise), then the event.
+  const openTicket = (id) => {
+    setPendingOpen('ticket', id);
+    window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: onDesk ? 'tickets' : 'support' } }));
+    setTimeout(() => window.dispatchEvent(new CustomEvent('nexus:open-ticket', { detail: { ticketId: id } })), 0);
+  };
 
   // Its own tab again (Neil, 12/16/2026): the first line says what this is
   // and for which days, the range ends it; each day is a title over a
   // hairline with its two posts side by side - no boxes (the 11/17 rule).
-  const posted = byDate.length;
+  const posted = byDate.filter(g => g.bod.length || g.eod.length).length;
+  const sums = Object.values(closed).reduce((a, c) => ({ taskCount: a.taskCount + c.taskCount, ticketCount: a.ticketCount + c.ticketCount }), { taskCount: 0, ticketCount: 0 });
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 13, color: 'var(--muted)', flex: '1 1 260px', minWidth: 0 }}>
-          Beginning and end of day posts{logs === null ? '' : ` - ${posted} ${posted === 1 ? 'day' : 'days'} from ${formatDate(`${start}T12:00:00`)} to ${formatDate(`${end}T12:00:00`)}`}
+          {logs === null ? 'Work logs' : `${formatDate(`${start}T12:00:00`)} to ${formatDate(`${end}T12:00:00`)} - posted on ${many(posted, 'day')}${closedWords(sums) ? `, closed ${closedWords(sums)}` : ''}`}{closedFailed ? ' - couldn\u2019t load what they closed' : ''}
         </span>
         <button className="secondary-btn" onClick={() => setRange(lastWeekRange())} style={{ fontSize: 12, padding: '4px 10px' }}>This Week</button>
         <DateField value={start} onChange={v => v && setRange([v, end])} title="From" style={{ fontSize: 12, width: 140, height: 32, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 8 }} />
@@ -361,14 +380,18 @@ export function WorkLogsSection({ employee }) {
         <SkeletonBlocks count={3} height={54} />
       ) : byDate.length === 0 ? (
         <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>
-          {!employee.workEmail ? 'No work email yet - work logs key off it.' : 'No work logs posted in this date range.'}
+          {!employee.workEmail ? 'No work email yet - work logs key off it.' : 'Nothing posted and nothing closed in this date range.'}
         </div>
       ) : (
         <div>
           {byDate.map(g => (
             <div key={g.date} style={{ borderTop: '1px solid var(--line)', padding: '14px 0 16px' }}>
               {/* The WORKDAY - the day the shift began (shift_day.py, Oct 2). */}
-              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)', marginBottom: 8 }}>{formatWeekday(`${g.date}T12:00:00`, 'short')}, {formatDate(`${g.date}T12:00:00`)}</div>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
+                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{formatWeekday(`${g.date}T12:00:00`, 'short')}, {formatDate(`${g.date}T12:00:00`)}</span>
+                {closed[g.date] && <span data-testid="day-closed" style={{ fontSize: 13, color: 'var(--muted)' }}>Closed {closedWords(closed[g.date])}</span>}
+              </div>
+              {!g.bod.length && !g.eod.length ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>No message posted that day.</div> : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px 40px' }}>
                 {[['Beginning of Day', g.bod, 'bod', 'Punched in'], ['End of Day', g.eod, 'eod', 'Punched out']].map(([label, posts, kind, punchLabel]) => {
                   const slot = posts.find(x => x.punchAt) || posts[0];
@@ -399,6 +422,29 @@ export function WorkLogsSection({ employee }) {
                   );
                 })}
               </div>
+              )}
+              {closed[g.date] && (() => {
+                // What they closed that day: names where the reader may open them, the rest counted.
+                const c = closed[g.date];
+                const rows = [...c.tickets.map(t => ({ ...t, kind: 'Ticket', name: t.subject, open: () => openTicket(t.id) })),
+                  ...c.tasks.map(t => ({ ...t, kind: 'Task', name: t.title, open: () => openTaskAnywhere(t.id) }))];
+                const shown = allOf[g.date] ? rows : rows.slice(0, 5);
+                const unnamed = c.taskCount + c.ticketCount - rows.length;
+                return (
+                  <div className="pr-closed" data-testid="closed-list">
+                    <div className="pr-fact-label">Closed That Day</div>
+                    {shown.map(r => (
+                      <div key={`${r.kind}-${r.id}`} className="pr-closed-row">
+                        <CheckCircle size={13} aria-hidden="true" />
+                        <button type="button" className="pr-doc-name" style={{ fontWeight: 400 }} onClick={r.open}>{r.name}</button>
+                        <span className="pr-closed-kind">{r.kind}{r.code ? ` ${r.code}` : ''}</span>
+                      </div>
+                    ))}
+                    {rows.length > 5 && <button type="button" className="pr-quiet" style={{ marginTop: 4 }} onClick={() => setAllOf(o => ({ ...o, [g.date]: !o[g.date] }))}>{allOf[g.date] ? 'Show Fewer' : `Show All ${rows.length}`}</button>}
+                    {unnamed > 0 && <div className="pr-line-sub" style={{ marginTop: 4 }}>{rows.length ? `And ${unnamed} more` : many(unnamed, 'item')} you cannot open from here.</div>}
+                  </div>
+                );
+              })()}
             </div>
           ))}
         </div>
@@ -407,8 +453,9 @@ export function WorkLogsSection({ employee }) {
   );
 }
 
-function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
+function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr, head = null }) {
   const [docs, setDocs] = useState(null);
+  const [adding, setAdding] = useState(false);   // the upload row, opened from the title's line
   const [kind, setKind] = useState('other');
   // Expires (11/11/2026): the server always took one - the daily check reminds
   // HR before it and the Records Audit flags it after - but the upload never asked.
@@ -433,7 +480,7 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
       if (expiresOn) form.append('expires_on', expiresOn);
       const doc = await api.uploadEmployeeDoc(employeeId, form);
       setDocs(prev => [doc, ...(prev || [])]);
-      setExpiresOn('');
+      setExpiresOn(''); setAdding(false);
       toastOk(`${file.name} uploaded.`);
     } catch (err) { toastErr(err?.message || 'Upload failed.'); }
     setUploading(false);
@@ -453,39 +500,51 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr }) {
   const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const fmtSize = b => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 
+  const KIND_WORDS = Object.fromEntries(DOC_KINDS);
+  // One title, what it carries quiet at its end; the upload row opens from
+  // Upload and names its two boxes (round 2, 12/27/2026). A file's kind,
+  // size and day are words under its name; Delete waits until the row is touched.
   return (
-    <div style={{ marginTop: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', color: 'var(--muted)', textTransform: 'uppercase', flex: 1 }}>
-          <FileText size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} />Documents
-        </span>
+    <div>
+      <div className="pr-ov-head pr-tab-head">
+        <h3>Documents</h3>
+        {head}
         {/* Federal forms (Neil, 11/02/2026): HR++ sends a W-4, I-9 or direct deposit form to this person. */}
         {employee && <SendFederalFormMenu employee={employee} toastOk={toastOk} toastErr={toastErr} onSent={onSent} />}
-        <select className="form-input" value={kind} onChange={e => setKind(e.target.value)} style={{ padding: '3px 8px', fontSize: 12, height: 28 }}>
-          {DOC_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <DateField value={expiresOn} onChange={v => setExpiresOn(v || '')} title="Expires (optional)" placeholder="Expires (optional)"
-          style={{ fontSize: 12, width: 150, height: 28, padding: '0 8px', border: '1px solid var(--line)', borderRadius: 8 }} />
-        <label className="secondary-btn" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', padding: '5px 12px' }}>
-          {uploading ? <Spinner size={12} /> : <Plus size={12} />} Upload
-          <input type="file" hidden onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
-        </label>
+        {!adding && <button type="button" className="pr-quiet" onClick={() => setAdding(true)}><Plus size={13} aria-hidden="true" />Upload</button>}
       </div>
+      {adding && (
+        <div className="pr-line" style={{ flexWrap: 'wrap', gap: 12 }}>
+          <label style={{ display: 'grid', gap: 3, fontSize: 12, color: 'var(--muted)' }}>What It Is
+            <select className="form-input" value={kind} onChange={e => setKind(e.target.value)} style={{ padding: '0 10px', fontSize: 13, height: 34, width: 150 }}>
+              {DOC_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label style={{ display: 'grid', gap: 3, fontSize: 12, color: 'var(--muted)' }}>Expires (Optional)
+            <DateField value={expiresOn} onChange={v => setExpiresOn(v || '')} title="Expires (optional)" placeholder="No expiry"
+              style={{ fontSize: 13, width: 160, height: 34, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 8 }} />
+          </label>
+          <label className="secondary-btn" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer', alignSelf: 'end' }}>
+            {uploading ? <Spinner size={12} /> : <Plus size={12} />} Choose a File
+            <input type="file" hidden onChange={e => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+          </label>
+          <button type="button" className="pr-quiet" style={{ alignSelf: 'end', paddingBottom: 8 }} onClick={() => setAdding(false)}>Cancel</button>
+        </div>
+      )}
       {loadError ? <ErrorBanner message={loadError} onRetry={load} />
-        : docs === null ? <Spinner size={15} />
-        : docs.length === 0 ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>No documents yet.</div>
+        : docs === null ? <SkeletonBlocks count={2} height={40} />
+        : docs.length === 0 ? (!adding && <div className="pr-missing" style={{ padding: '6px 0' }}>No files yet.</div>)
         : docs.map(d => (
-          <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 9, padding: '7px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
-            <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '.05em', background: 'var(--mist)', border: '1px solid var(--line)', borderRadius: 6, padding: '2px 7px', color: 'var(--muted)', textTransform: 'uppercase', flexShrink: 0 }}>
-              {d.kind}
-            </span>
-            <button onClick={() => view(d)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--color-blue))', fontWeight: 600, fontSize: 13, fontFamily: 'Inter,sans-serif', padding: 0, flex: 1, minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {d.fileName}
-            </button>
-            {d.expiresOn && <span style={{ color: d.expiresOn.slice(0, 10) < todayLocal ? 'hsl(var(--color-red))' : 'var(--muted)', fontSize: 11, flexShrink: 0 }}>Expires {formatDate(d.expiresOn)}</span>}
-            <span style={{ color: 'var(--muted)', fontSize: 11, flexShrink: 0 }}>{fmtSize(d.sizeBytes)}</span>
-            <HoldButton label="Delete" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS}
-              ariaLabel={`Delete ${d.fileName}`} onConfirm={() => remove(d)} />
+          <div key={d.id} className="pr-line">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <button onClick={() => view(d)} className="pr-doc-name">{d.fileName}</button>
+              <div className="pr-line-sub">
+                {[KIND_WORDS[d.kind] || d.kind, fmtSize(d.sizeBytes), d.createdAt && `added ${formatDate(d.createdAt)}`].filter(Boolean).join(' - ')}
+                {d.expiresOn && <span style={{ color: d.expiresOn.slice(0, 10) < todayLocal ? 'hsl(var(--color-red))' : undefined }}> - {d.expiresOn.slice(0, 10) < todayLocal ? 'expired' : 'expires'} {formatDate(d.expiresOn)}</span>}
+              </div>
+            </div>
+            <span className="pr-line-act"><HoldButton label="Delete" doneLabel="Deleted" size="sm" holdMs={HOLD_RECORD_MS}
+              ariaLabel={`Delete ${d.fileName}`} onConfirm={() => remove(d)} /></span>
           </div>
         ))}
     </div>
@@ -1301,29 +1360,37 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             </>
           )}
 
+          {/* Documents (round 2, 12/27/2026): the papers lead - they are what is
+              on file - with certifications under them; right to work and the
+              consents stand beside them, said in a line when nothing is on file. */}
           {shownTab === 'documents' && !teamView && (
-            <>
-              <ComplianceTab e={e} canEdit={canEdit} paperworkKey={eventsKey} onSaved={onEmployeeUpdated} toastErr={toastErr} />
-              {/* Certifications (Neil, 12/10/2026): named, dated, the person and their manager reminded. */}
-              <Certifications employeeId={e.id} canEdit={canEdit} toastOk={toastOk} toastErr={toastErr} />
-              <h3 className="pr-h3">Documents</h3>
-              {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
-              {!isRemoved && <div style={{ fontSize: 13, margin: '-4px 0 8px' }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></div>}
-              {/* Signed offer / packet / letters, one line each with their filing (off the header - Neil, Oct 22). */}
-              <PersonLifeEvents signed employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />
-              <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} toastOk={toastOk} toastErr={toastErr} />
-              {/* The person's wired Egnyte folder (Neil, Aug 6): hiring package,
-                  invoices, payment proofs live in Egnyte, not as Nexus uploads.
-                  Resolution + re-pointing happen in Egnyte - Wiring. */}
-              {e.workEmail && (
-                <div style={{ marginTop: 18 }}>
-                  <h3 className="pr-h3">Egnyte Folder</h3>
-                  <EgnytePersonFolder email={e.workEmail} personName={fullName(e)} />
+            <div className="pr-ov-wrap">
+              <div className="pr-ov has-rail">
+                <div className="pr-ov-main pr-tab-col">
+                  {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
+                  <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} toastOk={toastOk} toastErr={toastErr}
+                    head={!isRemoved && <span style={{ fontSize: 13 }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></span>} />
+                  {/* Signed offer / packet / letters, one line each with their filing (off the header - Neil, Oct 22). */}
+                  <PersonLifeEvents signed employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />
+                  {/* Certifications (Neil, 12/10/2026): named, dated, the person and their manager reminded. */}
+                  <Certifications employeeId={e.id} canEdit={canEdit} toastOk={toastOk} toastErr={toastErr} />
+                  {/* The person's wired Egnyte folder (Neil, Aug 6): hiring package,
+                      invoices, payment proofs live in Egnyte, not as Nexus uploads.
+                      Resolution + re-pointing happen in Egnyte - Wiring. */}
+                  {e.workEmail && (
+                    <div>
+                      <div className="pr-ov-head pr-tab-head" style={{ marginTop: 32 }}><h3>Egnyte Folder</h3></div>
+                      <EgnytePersonFolder email={e.workEmail} personName={fullName(e)} />
+                    </div>
+                  )}
+                  {/* Started only from Offboard / Change Status; here is just the result. */}
+                  <MailboxExportResult employeeId={e.id} toastErr={toastErr} />
                 </div>
-              )}
-              {/* Started only from Offboard / Change Status; here is just the result. */}
-              <MailboxExportResult employeeId={e.id} toastErr={toastErr} />
-            </>
+                <aside className="pr-ov-rail pr-tab-col" aria-label="Right to work and consents">
+                  <ComplianceTab e={e} canEdit={canEdit} paperworkKey={eventsKey} onSaved={onEmployeeUpdated} toastErr={toastErr} />
+                </aside>
+              </div>
+            </div>
           )}
 
           {shownTab === 'performance' && (
