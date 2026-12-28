@@ -2191,7 +2191,10 @@ def federal_discard(documents: list) -> None:
 # fields" (Pranshu). HR builds the form per packet; the person fills it from
 # their details link (or HR does); each answer is a {{variable}}.
 
-FORM_TYPES = ("text", "longtext", "number", "date", "email", "phone", "yesno", "choice", "heading")
+# "text" takes letters and numbers (the default), "letters" no numbers; a
+# "choice" is a dropdown, a "radio" the same choices as buttons (12/27/2026).
+FORM_TYPES = ("text", "letters", "longtext", "number", "date", "email", "phone", "yesno", "choice", "radio", "heading")
+PICK_TYPES = ("choice", "radio")
 STANDARD_DETAILS = ("first_name", "last_name", "preferred_name", "phone", "address", "permanent_address",
                     "emergency_name", "emergency_relationship", "emergency_phone")
 _MAX_FORM_FIELDS = 80
@@ -2208,6 +2211,14 @@ def form_key(text: str) -> str:
     """"PAN Number" -> pan_number: the {{variable}} a field fills."""
     k = re.sub(r"[^a-z0-9]+", "_", str(text or "").lower()).strip("_")[:60].strip("_")
     return k if not k or k[0].isalpha() else f"f_{k}"
+
+
+def _clean_options(raw) -> list:
+    return list(dict.fromkeys(o for o in (_CTRL.sub("", str(x or "")).strip()[:80] for x in raw or []) if o))[:30]
+
+
+def _few_choices(label: str, ftype: str) -> str:
+    return f'"{label}" is a {"dropdown" if ftype == "choice" else "set of radio buttons"} - give it at least two choices.'
 
 
 def clean_form(fields) -> list:
@@ -2239,11 +2250,10 @@ def clean_form(fields) -> list:
                                 f'never on the Details Form - rename it if it is not pay.')
         seen.add(key)
         options = []
-        if ftype == "choice":
-            options = list(dict.fromkeys(o for o in (_CTRL.sub("", str(x or "")).strip()[:80]
-                                                     for x in (f.get("options") or [])) if o))[:30]
+        if ftype in PICK_TYPES:
+            options = _clean_options(f.get("options"))
             if len(options) < 2:
-                raise PacketProblem(f'"{label}" is a dropdown - give it at least two choices.')
+                raise PacketProblem(_few_choices(label, ftype))
         last4 = bool(f.get("last4")) and ftype in ("text", "number")
         out.append({"key": key, "label": label, "type": ftype, "required": bool(f.get("required")),
                     "options": options, "sensitive": bool(f.get("sensitive")), "last4": last4,
@@ -2324,6 +2334,9 @@ def _with_source(fd: dict, choice: dict) -> dict:
         g["source"] = choice.get("source")
         if choice.get("source") in ("person", "signing"):
             g["sensitive"] = bool(choice.get("sensitive"))
+        if choice.get("source") == "person" and choice.get("type"):
+            # How this packet's intake form asks it, over the template's own type.
+            g.update({"ask": choice["type"], "options": list(choice.get("options") or [])})
     return g
 
 
@@ -2392,11 +2405,20 @@ def clean_field_sources(raw, snaps: list, event: str, own_keys=(), strict: bool 
             f'"{label}" is pay - HR enters it when the offer is made, with Pay & Benefits access.'
             if (src != "hr" or event == "hire") and is_pay_token(token, defs) else
             f'Type the value every hire gets for "{label}".' if src == "same" and not value else "")
+        # The Answer Type HR picked for the intake form; '' = the template's own.
+        ask = str(c.get("type") or "") if src == "person" else ""
+        options = _clean_options(c.get("options")) if ask in PICK_TYPES else []
+        if ask and (ask not in FORM_TYPES or ask == "heading"):
+            problem = problem or f'Unknown field type "{ask[:40]}".'
+        elif ask in PICK_TYPES and len(options) < 2:
+            if strict:
+                problem = problem or _few_choices(label, ask)
+            ask = ""                     # still typing the choices: asked as before meanwhile
         if problem:
             if strict:
                 raise PacketProblem(problem)
             continue
-        out[token] = {"source": src, "required": bool(c.get("required")) and src != "same",
+        out[token] = {"source": src, **({"type": ask} if ask else {}), **({"options": options} if ask in PICK_TYPES else {}), "required": bool(c.get("required")) and src != "same",
                       "sensitive": bool(c.get("sensitive")) and src in ("person", "signing"),
                       **({"value": value} if src == "same" else {})}
     return out
@@ -2466,9 +2488,9 @@ def template_form(snaps: list) -> list:
             if token not in snap.tokens:
                 continue                                  # defined but no longer printed
             seen.add(token)
-            ftype = _FORM_TYPE.get(fd.get("type") or "text", "text")
-            options = [str(o) for o in (fd.get("options") or []) if str(o).strip()] if ftype == "choice" else []
-            if ftype == "choice" and len(options) < 2:
+            ftype = fd.get("ask") or _FORM_TYPE.get(fd.get("type") or "text", "text")
+            options = [str(o) for o in (fd.get("options") or []) if str(o).strip()] if ftype in PICK_TYPES else []
+            if ftype in PICK_TYPES and len(options) < 2:
                 ftype, options = "text", []
             out.append({"key": token, "label": str(fd.get("label") or token.replace("_", " ").title())[:120],
                         "type": ftype, "required": bool(fd.get("required")), "options": options,
@@ -2741,6 +2763,8 @@ def clean_answers(setting: Optional[HrPacketSetting], values: Optional[dict], ex
         v = v[:2000] if t == "longtext" else v[:200]
         if t == "number" and not re.fullmatch(r"[0-9][0-9 ,.\-]*", v):
             raise PacketProblem(f"{label} must be a number.")
+        if t == "letters" and re.search(r"\d", v):
+            raise PacketProblem(f"{label} takes letters only, no numbers.")
         if t == "date":
             from datetime import datetime
             try:
@@ -2755,7 +2779,7 @@ def clean_answers(setting: Optional[HrPacketSetting], values: Optional[dict], ex
             v = {"yes": "Yes", "y": "Yes", "true": "Yes", "no": "No", "n": "No", "false": "No"}.get(v.lower(), "")
             if not v:
                 raise PacketProblem(f"{label} must be Yes or No.")
-        if t == "choice" and v not in (f.get("options") or []):
+        if t in PICK_TYPES and v not in (f.get("options") or []):
             raise PacketProblem(f"{label} must be one of: " + ", ".join(f.get("options") or []) + ".")
         if f.get("last4"):
             v = mask_last4(v)
