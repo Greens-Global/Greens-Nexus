@@ -25,6 +25,10 @@ describe('nextStep', () => {
     expect(nextStep({ stage: 'offer', offerState: 'out' }, NOW).text).toBe('Offer Letter Out');
     expect(nextStep({ stage: 'offer', offerState: 'signed' }, NOW).text).toBe('Offer Signed');
     expect(nextStep({ stage: 'hired' }, NOW)).toBeNull();
+    // Added in People some other way: that is the one thing to say (12/28/2026).
+    const inPeople = { id: 'e1', name: 'Jane Doe' };
+    expect(nextStep({ stage: 'decision', decisionWaiting: 2, inPeople, canSkip: true }, NOW)).toMatchObject({ text: 'Already In People', needsYou: true });
+    expect(nextStep({ stage: 'hired', inPeople }, NOW)).toBeNull();
   });
 });
 

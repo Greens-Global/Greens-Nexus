@@ -4,6 +4,7 @@ paths:
   - "backend/routers/hr*.py"
   - "backend/hire_*.py"
   - "backend/hiring_*.py"
+  - "backend/test_hiring_*.py"
   - "backend/routers/hire_documents.py"
   - "backend/routers/hiring.py"
   - "backend/offer_letter.py"
@@ -62,6 +63,23 @@ paths:
   HR letters (`hr_letters.py`) are signed by the company signatory only and
   the employee never signs (Neil, Oct 27 2026) - a letter is the company's
   statement, not a pre-signed document sent for the employee's signature.
+- **From the offer to signed paperwork (hiring review, Neil, 12/28/2026).** The
+  pay a person signs is the pay People records. The review's Edit corrects the
+  AMOUNT (`pay`); Pay As Written is only the letter's words, and words that say
+  another figure (`hr_life_events.pay_differs`) warn on the review, are what the
+  email says, and are never recorded: a flag and an "Enter Pay" bell, neither
+  with an amount in it. Someone coming back gets the pay on the offer they
+  signed (`_rehire_pay`), last time's kept in the history. A hiring packet the
+  person has signed has no end date (`hold_for_company`): I-9 Section 2 is
+  signed up to 3 business days after the start date. An envelope and its
+  packet's "sent" are ONE commit (`link=` on `build_envelope`) - never mark a
+  packet sent afterward. An email corrected in Nexus Sign is corrected on the
+  candidate too (`reroute_from_sign`).
+- **A candidate already in People (Neil, 12/28/2026, `hiring_in_people.py`):**
+  matched by email, the card, the board and Add Person OFFER to mark them hired
+  onto the record that exists; HR for the company confirms, nothing moves by
+  itself, never a second person. A Teams interview's invite says it is recorded
+  and transcribed (`hr_interviews.RECORDING_NOTICE`) - counsel reviews the words.
 - **Checklists reach everyone and have one owner (Neil, 12/21/2026,
   `hr_checklists.py`, `components/HrChecklists.jsx`).** Onboarding starts from
   Hiring AND when someone is added in People (`start_when_added`: ours, with a
