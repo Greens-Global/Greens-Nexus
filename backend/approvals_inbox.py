@@ -524,7 +524,7 @@ def _protected_fact(t: dict) -> str:
     if not t.get("leaveKind"):
         return ""
     if t["leaveKind"] == "family_medical":
-        return "Only HR can decline it - the employee says it is for a serious health condition, theirs or a family member's"
+        return "May be protected by law, ask HR before declining - the employee says it is for a serious health condition, theirs or a family member's"
     if t.get("protected"):
         return "Yes - California law protects it; it can't be declined"
     why = " ".join(t.get("protectedWhy") or [])
@@ -594,6 +594,7 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     # Bereavement / Reproductive Loss: Decline goes through HR's own route
     # (lib/approvalActions.js), the one door HR holds whatever its tier.
     out["leaveKind"] = t.get("leaveKind") or ""
+    out["viewerIsHr"] = bool(t.get("viewerIsHr"))
     out["context"] = {"email": (t.get("email") or "").lower(), "from": t["startDate"][:10],
                       "to": (t.get("endDate") or t["startDate"])[:10]}
     # Time-off recommendation (Neil, 11/02/2026): the serializer's hint for

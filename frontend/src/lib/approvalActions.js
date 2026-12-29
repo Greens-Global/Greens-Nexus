@@ -28,7 +28,7 @@ export const APPROVAL_ACTIONS = {
     approve_remove: (r) => api.timeOffDecide(r.id, { status: 'approved', note: '', remove_shifts: true }),
     // Bereavement / Reproductive Loss (bereavement.py, 12/03/2026): only HR
     // declines one, through HR's own route.
-    reject: (r, note) => (r.leaveKind
+    reject: (r, note) => (r.leaveKind && (r.leaveKind !== 'family_medical' || r.viewerIsHr)
       ? api.timeOffHrDecide(r.id, { status: 'rejected', note })
       : api.timeOffDecide(r.id, { status: 'rejected', note })),
   },

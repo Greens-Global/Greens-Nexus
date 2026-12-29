@@ -41,7 +41,7 @@ function ProtectedLine({ r }) {
     return (
       <div style={{ fontSize: 12, color: 'var(--tob-dim)', marginTop: 2 }}>
         {r.payLine}{r.payLine && r.leaveKind ? ' · ' : ''}
-        {r.leaveKind && <span style={{ color: 'var(--tob-amber)', fontWeight: 600 }}>May be protected family or medical leave - only HR can decline it</span>}
+        {r.leaveKind && <span style={{ color: 'var(--tob-amber)', fontWeight: 600 }}>May be protected family or medical leave - ask HR before declining it</span>}
       </div>
     );
   }

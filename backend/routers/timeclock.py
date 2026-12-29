@@ -2245,6 +2245,31 @@ def _guard_not_finalized(db: Session, email: str, d_start: str, d_end: str = "")
         raise HTTPException(403, "This pay period is finalized and locked. Ask HR to unlock it before changing time records.")
 
 
+def _guard_sick_left(db: Session, email: str, day: str, before: float, extra=(), own: bool = False) -> None:
+    """Sick and Personal time never goes past the sick hours the person has
+    left (Neil, 12/29/2026: Miranda's one 8 h day took a 4.5 h balance below
+    zero). Called with the change flushed; `before` is open_sick_hours before
+    it, so a change that adds none is never refused."""
+    import india_contractor_pay
+    import leave_balances
+    after = leave_balances.open_sick_hours(db, email, day, extra)
+    if after <= before:
+        return
+    have = leave_balances.available(db, email, "sick", day)
+    if have is None or after <= have + 0.01 or india_contractor_pay.works_in_india(db, email):
+        return
+    left = max(0, round((have - before) * 60))
+    who = "You have" if own else f"{_display_name(db, email)} has"
+    db.rollback()       # nothing of the refused change stays behind
+    raise HTTPException(400, f"{who} {left // 60}h {left % 60:02d}m of sick time left for {day[:4]}, and Personal time uses it too. "
+                             "Enter only that much as Sick or Personal, and the rest as Vacation or leave it unpaid.")
+
+
+def _open_sick(db: Session, email: str, day: str) -> float:
+    import leave_balances
+    return leave_balances.open_sick_hours(db, email, day)
+
+
 def _inverted_days(punches: list, days: set) -> set:
     """Days (local_date) in `days` holding a clock-out that comes BEFORE a
     clock-in of the same day with nothing open ahead of it - the out-before-in
@@ -3258,6 +3283,7 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     _refuse_own_time(user, row.employee_email, _OWN_EDIT)
     _guard_not_finalized(db, row.employee_email, row.local_date)
     _guard_review(db, row.employee_email, row.local_date, user["email"])
+    _sick = _open_sick(db, row.employee_email, row.local_date)
     _was_at = row.at or ""
     if body.at is not None:
         t = _parse_iso(body.at)
@@ -3302,6 +3328,8 @@ def adjust_punch(punch_id: str, body: PunchAdjust,
     row.adjusted_at = _now_iso()
     if body.adjust_note:
         row.adjust_note = body.adjust_note.strip()[:300]
+    db.flush()
+    _guard_sick_left(db, row.employee_email, row.local_date, _sick)
     if body.void or row.at[:16] != _was_at[:16]:
         from routers import shift_breaks
         shift_breaks.overtaken(db, row, user["email"], row.adjusted_at)
@@ -3378,6 +3406,7 @@ def split_leave(punch_id: str, body: SplitLeaveIn,
     cut = t0 + timedelta(minutes=body.first_min)
     _guard_not_finalized(db, row.employee_email, row.local_date)
     _guard_review(db, row.employee_email, row.local_date, user["email"])
+    _sick = _open_sick(db, row.employee_email, row.local_date)
     now, was = _now_iso(), row.category
     cut_at = cut.strftime("%Y-%m-%dT%H:%M:%S")
     said = f"Split by {_display_name(db, user['email'])}: {was} into {first} and {second}."
@@ -3389,6 +3418,8 @@ def split_leave(punch_id: str, body: SplitLeaveIn,
                          local_date=_local_date(at, row.tz_offset_min or 0), tz_offset_min=row.tz_offset_min or 0,
                          geo_status="no_location", source="manual", category=cat, adjust_note=said,
                          created_by=user["email"], created_at=now))
+    db.flush()
+    _guard_sick_left(db, row.employee_email, row.local_date, _sick)
     _tell_employee_timecard(db, row.employee_email, row.local_date,
                             f"Your {was} time on {_us_day(row.local_date)} was split into {first} and {second}.")
     _notify_timecard_change(
@@ -3444,7 +3475,10 @@ def manager_add_punch(body: ManagerPunchIn, user: dict = Depends(require_team_wr
                     note=(body.note or "").strip()[:300], source="manual",
                     category=(body.category or "").strip()[:80] if body.kind == "in" else "",
                     created_by=user["email"], created_at=now)
+    _sick = _open_sick(db, row.employee_email, row.local_date)
     db.add(row)
+    db.flush()
+    _guard_sick_left(db, row.employee_email, row.local_date, _sick)
     # Same transparency pair as adjust_punch (Visesh, Aug 11): the employee
     # learns a punch appeared on their card, and the approver/HR/global admins
     # learn who put it there.
@@ -4704,11 +4738,11 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
     name = f"{emp.first_name} {emp.last_name}".strip() if emp else email.split("@")[0].replace(".", " ").title()
     category = ((body.category or "").strip()[:80]
                 if action == "add" and (body.punch_kind or "in") == "in" else "")
+    import leave_balances
     if category:
         # Paid leave needs paid leave left (Neil, Oct 19: before 90 days
         # "they can mark that they're sick, but they don't get the ability to
         # credit sick pay"). Only once balances are set up (leave_balances.py).
-        import leave_balances
         _bucket = leave_balances.bucket_of(category)
         _have = leave_balances.available(db, email, _bucket, local_date) if _bucket else None
         if _have is not None and _have <= 0:
@@ -4722,6 +4756,13 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
                        local_date=local_date, tz_offset_min=body.tz_offset_min or 0,
                        target_punch_id=target_id, reason=reason, status="pending", created_at=now,
                        category=category)
+    if action == "add" and body.punch_kind in ("in", "out"):
+        # With what they already asked for: a day arrives as an in, then its out.
+        _asked = [SimpleNamespace(kind=q.punch_kind, at=q.at, local_date=q.local_date, category=q.category)
+                  for q in db.query(PunchRequest).filter(PunchRequest.employee_email == email, PunchRequest.status == "pending",
+                                                         PunchRequest.action == "add").all()]
+        _guard_sick_left(db, email, local_date, leave_balances.open_sick_hours(db, email, local_date, _asked),
+                         _asked + [SimpleNamespace(kind=req.punch_kind, at=at_utc, local_date=local_date, category=category)], own=True)
     db.add(req)
     # Notify the approver - the employee's manager, or ALL managers if none is set,
     # so a no-manager employee's request still reaches someone.
@@ -5322,6 +5363,7 @@ def decide_punch_request(req_id: str, body: PunchRequestDecision,
             r.decided_by, r.decided_at, r.decision_note = user["email"], now, _DUPE_ON_CARD
             db.commit()
             return _pr_dict(r)
+    _sick = _open_sick(db, r.employee_email, r.local_date) if decision == "approved" else 0.0
     partners = []
     if decision == "approved" and r.action == "add" and r.punch_kind == "in" and body.category is not None:
         _cat = body.category.strip()[:80]
@@ -5366,6 +5408,7 @@ def decide_punch_request(req_id: str, body: PunchRequestDecision,
                                 raise
             if voided_strays is None:
                 voided_strays = _apply_add_chain(db, [r], user, now)
+            _guard_sick_left(db, r.employee_email, r.local_date, _sick)
             if partners:
                 for p in partners:
                     p.status = "approved"
@@ -5574,8 +5617,11 @@ def decide_punch_edit(punch_id: str, body: PunchEditDecision,
                            local_date=_new_day)
         if not row.original_at:            # freeze the pre-edit value once
             row.original_at = row.at
+        _sick = _open_sick(db, row.employee_email, _new_day)
         row.at = row.pending_at[:19]
         row.local_date = _new_day
+        db.flush()
+        _guard_sick_left(db, row.employee_email, _new_day, _sick)
         # Stamp the change time so any day/period approval or employee signature on
         # this day goes STALE - team_timesheet keys staleness on
         # max(created_at, adjusted_at); without this, an approved edit silently
@@ -15081,6 +15127,16 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
                ref_id=row.id, action={"view": "timeclock", "sub": ""})
     if body.status == "approved":
         _tell_reports_manager_off(db, row, "Your Manager Is Off", "is off")
+    elif row.leave_kind == bereavement.FAMILY_MEDICAL and not hr_access.is_hr_for(db, user["email"], row.employee_email):
+        # Neil, 12/29/2026: a manager may decline it, and HR must see that
+        # plainly - it stays across the top of HR's screen until they open it.
+        who = _display_name(db, row.employee_email)
+        for rcp in _hr_level_recipients(db, row.employee_email, user["email"]):
+            _hr_notify(db, rcp, "HR Review Needed: Manager Declined Medical Leave",
+                       f"{_display_name(db, user['email'])} declined {who}'s time off {_when_of(row)}. {who} marked it as being "
+                       "for a serious health condition, theirs or a family member's, so the law may protect it. "
+                       f"Reason given: {row.decide_note}. If the time should be allowed, use Mark Out to record it.",
+                       ref_id=row.id, requested_by=user["email"], action={"view": "hr", "sub": "hr-time-off"}, priority=1)
     db.commit()
     out = _ser_timeoff(row, priv=priv)
     out["conflicts"] = [_sched_dict(r, presets, effective=True, team_tz=team_tz) for r in conflicts]
@@ -15456,6 +15512,12 @@ def hr_decide_timeoff(req_id: str, body: TimeOffDecision, user: dict = Depends(g
     # may decide it at any stage - the only one who may decline it.
     if not _awaiting_hr(row) and not (row.status == "pending" and (row.leave_kind or "")):
         raise HTTPException(409, "This request is not waiting for HR approval.")
+    import bereavement
+    import hr_access
+    if (not _awaiting_hr(row) and row.leave_kind == bereavement.FAMILY_MEDICAL
+            and not hr_access.is_hr_for(db, user["email"], row.employee_email)):
+        # A manager's decision goes through their own route, which tells HR.
+        raise HTTPException(403, "Only HR for this person decides here.")
     return _decide_hr_level(db, user, row, body)
 
 
@@ -15928,12 +15990,16 @@ def add_time(body: AddTimeIn, user: dict = Depends(require_team_write), db: Sess
     batch_id = str(uuid.uuid4())
     now = _now_iso()
     cat = (body.category or "").strip()[:80]
+    _sick = {r["date"][:4]: (r["date"], _open_sick(db, em, r["date"])) for r in doing}
     for r in doing:
         for kind, at, ld in r["writes"]:
             db.add(TimePunch(id=str(uuid.uuid4()), employee_email=em, kind=kind, at=at,
                              local_date=ld, tz_offset_min=r.get("tz", int(body.tz_offset_min or 0)), geo_status="no_location",
                              note=reason[:300], source="manual", category=cat if kind == "in" else "",
                              created_by=user["email"], created_at=now, batch_id=batch_id))
+    db.flush()
+    for _d, _was in _sick.values():
+        _guard_sick_left(db, em, _d, _was)
     dates = ", ".join(_us_day(r["date"]) for r in doing)
     hrs = f"{total // 60}h {total % 60:02d}m"
     n = len(doing)
@@ -16664,6 +16730,7 @@ def duplicate_day(body: DuplicateDayIn, user: dict = Depends(require_team_write)
     for ds in days:
         _guard_not_finalized(db, em, ds)
         timesheet_review.guard_edit(db, em, ds, user["email"], what=what)
+    _sick = {ds[:4]: (ds, _open_sick(db, em, ds)) for ds in days}
     for r in doing:
         for p in r["_replaced"]:
             p.voided = 1
@@ -16677,6 +16744,9 @@ def duplicate_day(body: DuplicateDayIn, user: dict = Depends(require_team_write)
                              note=reason[:300], source="manual", category=cat[:80] if kind == "in" else "",
                              created_by=user["email"], created_at=now, batch_id=batch_id,
                              entry_source=_RECORD_SOURCE))
+    db.flush()
+    for _d, _was in _sick.values():
+        _guard_sick_left(db, em, _d, _was)
     d0 = (body.start or first)[:10] if body.rows else min(days)
     d1 = (body.end or last)[:10] if body.rows else max(days)
     db.add(TimeEntryBatch(id=batch_id, employee_email=em, kind=_RECORD_SOURCE, reason=reason[:2000],

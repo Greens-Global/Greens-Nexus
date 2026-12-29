@@ -360,30 +360,39 @@ class BereavementTests(unittest.TestCase):
         self.assertEqual(bv.draw_type(row), "Bereavement")      # unpaid: no US bucket by that name
 
     # ── the arithmetic ──
-    def test_a_serious_health_condition_is_approved_by_either_and_declined_by_hr_only(self):
-        """Neil, 12/29/2026: the manager and HR both handle it; CFRA may apply,
-        so a manager cannot turn it down. It is the employee's own mark."""
+    def test_a_serious_health_condition_is_decided_by_either_and_hr_hears_a_decline(self):
+        """Neil, 12/29/2026: the manager and HR may both decline it, and HR gets
+        a very clear notice when a manager did. It is the employee's own mark."""
         t = self._file(type_="personal", family_medical=True)
         self.assertEqual((t["leaveKind"], t["confidential"], t["type"]), ("family_medical", True, "personal"))
         import approvals_inbox
         from routers.timeclock import _TimeoffPrivacy, _ser_timeoff
         db = database.SessionLocal()
-        for who, may in ((MGR, False), (HRC, True)):
+        for who, may in ((MGR, True), (HRC, True)):
             ser = _ser_timeoff(db.get(models.TimeOffRequest, t["id"]), priv=_TimeoffPrivacy(db, who, {"email": who, "level": 3}))
             keys = [a["key"] for a in approvals_inbox._time_off_row("time_off", ser)["actions"]]
             self.assertEqual(("approve" in keys, "reject" in keys), (True, may), who)
         db.close()
         r = self._decide(MGR, t["id"], "rejected", "too busy")
-        self.assertEqual(r.status_code, 403)
-        self.assertIn("only HR can decline", r.json()["detail"])
-        self.assertEqual(self._decide(MGR, t["id"]).status_code, 200)
+        self.assertEqual(r.status_code, 200, r.text)
+        db = database.SessionLocal()
+        told = [(n.recipient, n.priority) for n in db.query(models.NexusNotification).all() if "Manager Declined" in n.title]
+        db.close()
+        self.assertEqual(told, [(HRC, 1)])
+        ok = self._file(type_="personal", d0="2026-11-12", d1="2026-11-12", family_medical=True)
+        self.assertEqual(self._decide(MGR, ok["id"], "rejected").status_code, 400)      # says why, always
+        self.assertEqual(self.client.post(f"/timeclock/timeoff/{ok['id']}/hr-decision",
+                                          json={"status": "rejected", "note": "x"}).status_code, 403)   # never around the notice
+        self.assertEqual(self._decide(MGR, ok["id"]).status_code, 200)
         again = self._file(type_="personal", d0="2026-11-10", d1="2026-11-10", family_medical=True)
         self._as(HRC)
         r = self.client.post(f"/timeclock/timeoff/{again['id']}/hr-decision", json={"status": "rejected", "note": "Not covered"})
         self.assertEqual(r.status_code, 200, r.text)
         # The bell never says it is medical, and a teammate sees nothing of it.
         db = database.SessionLocal()
-        bells = [n.body or "" for n in db.query(models.NexusNotification).all()]
+        rows = db.query(models.NexusNotification).all()
+        bells = [n.body or "" for n in rows if n.recipient != HRC]
+        self.assertEqual(sum("Manager Declined" in n.title for n in rows), 1)      # HR's own decline rings nothing more
         db.close()
         self.assertFalse([b for b in bells if "health" in b.lower() or "medical" in b.lower()])
         self._as(OTHER)

@@ -373,6 +373,48 @@ class LeaveBalanceTests(unittest.TestCase):
             lb._today = real
             os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
 
+    def test_the_time_sheet_never_goes_past_the_sick_hours_left(self):
+        """Miranda, 12/2026: 8 h of sick time, 3.5 h used, then a whole 8 h day
+        went in because only the clock-in was checked, against a balance that
+        did not count the open period."""
+        now = datetime.now()
+        d1, d2 = ((now - timedelta(days=n)).strftime("%Y-%m-%d") for n in (3, 2))
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 8, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        def put(day, kind, hhmm, cat=""):
+            return self.client.post("/timeclock/punches", json={"employee_email": A, "kind": kind, "at": _utc(f"{day}T{hhmm}"),
+                                                                "tz_offset_min": PDT, "category": cat})
+        def ask(day, kind, hhmm, cat=""):
+            os.environ["NEXUS_DEV_EMAIL"] = A
+            try:
+                return self.client.post("/timeclock/punch-requests", json={
+                    "action": "add", "punch_kind": kind, "at": _utc(f"{day}T{hhmm}"), "reason": "Out", "tz_offset_min": PDT, "category": cat})
+            finally:
+                os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+        self.assertEqual(put(d1, "in", "09:00", "Personal").status_code, 200)
+        self.assertEqual(put(d1, "out", "12:30").status_code, 200)
+        self.assertEqual(lb.open_sick_hours(self.db, A, d1), 3.5)
+        # The employee's own request, then a manager entering the same day.
+        self.assertEqual(ask(d2, "in", "09:00", "Sick").status_code, 200)
+        r = ask(d2, "out", "17:00")
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("You have 4h 30m of sick time left", r.json()["detail"])
+        self.db.query(models.PunchRequest).delete(); self.db.commit()
+        i = put(d2, "in", "09:00", "Sick")
+        self.assertEqual(i.status_code, 200, i.text)
+        r = put(d2, "out", "17:00")
+        self.assertEqual(r.status_code, 400, r.text)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.TimePunch).filter_by(employee_email=A, kind="out", voided=0).count(), 1)
+        out = put(d2, "out", "13:30")            # exactly what is left
+        self.assertEqual(out.status_code, 200, out.text)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{out.json()['id']}", json={"at": _utc(f"{d2}T14:00")}).status_code, 400)
+        # Vacation is not sick time, and Sick never comes back past the hours.
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{i.json()['id']}", json={"category": "Vacation"}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{out.json()['id']}", json={"at": _utc(f"{d2}T17:00")}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{i.json()['id']}", json={"category": "Sick"}).status_code, 400)
+
     def test_an_older_request_still_draws_by_its_type(self):
         self._cutover()
         self.db.add(models.TimeOffRequest(id="old", employee_email=A, type="personal", start_date="2026-10-26",

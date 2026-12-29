@@ -904,6 +904,30 @@ def available(db: Session, email: str, bucket: str, day: str = "") -> float | No
     return None
 
 
+def open_sick_hours(db: Session, email: str, day: str, extra=()) -> float:
+    """Sick and Personal hours on the Time Sheet in `day`'s year that no
+    finalized period has taken off the balance yet. `extra`: punches asked
+    for but not on the card (kind, at, local_date, category)."""
+    from routers import timeclock
+    cut, y = cutover_for(db, email), day[:4]
+    finals = (db.query(models.TimeApproval.period_start, models.TimeApproval.period_end)
+              .filter(models.TimeApproval.employee_email == email, models.TimeApproval.kind == "final",
+                      models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= f"{y}-01-01").all())
+    rows = [(p.at, p.kind != "out", p.kind, p.local_date, p.category)
+            for p in timeclock._live_punches(db, email, f"{y}-01-01", f"{int(y) + 1}-01-01")]
+    rows += [(p.at, p.kind != "out", p.kind, p.local_date, p.category) for p in extra]
+    total, start = 0.0, None
+    for at, _, kind, ld, cat in sorted(rows, key=lambda r: (r[0] or "", r[1])):
+        if kind == "in":
+            counted = (timeclock._leave_class(cat) in ("sick", "personal") and ld[:4] == y and ld > (cut or "")
+                       and not any(a <= ld <= b for a, b in finals))
+            start = timeclock._parse_iso(at[:19]) if counted else None
+        elif kind == "out" and start:
+            total += max(0.0, (timeclock._parse_iso(at[:19]) - start).total_seconds() / 3600)
+            start = None
+    return round(total, 2)
+
+
 # ── Writing ─────────────────────────────────────────────────────────────────
 
 def add_entry(db: Session, email: str, bucket: str, hours: float, kind: str, day: str,

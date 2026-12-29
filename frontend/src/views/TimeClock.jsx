@@ -1793,7 +1793,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 <span>
                   <span style={{ fontWeight: 700 }}>This is for a serious health condition, mine or a family member&apos;s (optional)</span>
                   <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
-                    The law may protect this time. Your manager and HR both see the request, only HR can decline it, and it stays confidential. Please leave out any diagnosis.
+                    The law may protect this time. Your manager and HR can both decide the request, HR is told if a manager declines it, and it stays confidential. Please leave out any diagnosis.
                   </span>
                 </span>
               </label>

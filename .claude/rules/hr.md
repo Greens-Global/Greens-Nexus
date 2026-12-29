@@ -223,7 +223,10 @@ paths:
   `bereavement.FAMILY_MEDICAL`).** An OPTIONAL box for California employees,
   theirs or a family member's condition; never a question - 2 CCR
   11092(b)(4)(A) bars asking whether paid time off is for a CFRA reason. The
-  manager and HR both see it and either may approve; only HR may decline it.
+  manager and HR both see it and either may approve or decline it, always
+  saying why ("let manager and HR also decline it but make sure HR gets a very
+  clear notification"): a manager's decline puts a priority notice across the
+  top of HR's screen (`decide_timeoff`; none when HR declined it themselves).
   Always confidential, and no bell or calendar says it is medical. HR decides
   whether CFRA applies, outside Nexus - Nexus never says a request is
   protected or counts CFRA weeks.

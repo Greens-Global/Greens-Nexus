@@ -3137,6 +3137,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
       return;
     }
     setBusy(true);
+    let newIn = null;     // taken back when its clock-out is refused
     try {
       // Edit existing in-punch, or add one
       const saveIn = async () => {
@@ -3149,7 +3150,7 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
         } else {
           // A new in-punch carries the category - so "Sick" / "Vacation" /
           // "Personal" entered for someone lands as paid leave in one save.
-          await api.timeAddPunch({ employee_email: email, kind: 'in', at: inputToUtc(inAt), tz_offset_min: tzFor(inAt), note: 'payroll edit', category: cat });
+          newIn = await api.timeAddPunch({ employee_email: email, kind: 'in', at: inputToUtc(inAt), tz_offset_min: tzFor(inAt), note: 'payroll edit', category: cat });
         }
       };
       // Edit existing out-punch, or add one
@@ -3165,7 +3166,10 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
       const doIn = hasIn ? saveIn : async () => {}, doOut = hasOut ? saveOut : async () => {};
       if (outFirst) { await doOut(); await doIn(); } else { await doIn(); await doOut(); }
       toastOk?.('Time sheet updated - original times stay on record.'); onDone();
-    } catch (e) { fail(e?.message || 'Could not save.'); }
+    } catch (e) {
+      if (newIn?.id) await api.timeAdjustPunch(newIn.id, { void: true }).catch(() => {});
+      fail(e?.message || 'Could not save.');
+    }
     setBusy(false);
   }
   // One leave block into two kinds (Charmi, 12/01/2026): "2 hrs of sick and

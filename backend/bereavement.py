@@ -57,7 +57,8 @@ REPRODUCTIVE_LOSS = "reproductive_loss"
 # Not a type of its own: a mark the employee MAY put on a personal, sick or
 # vacation request - it is for a serious health condition, theirs or a family
 # member's (Neil, 12/29/2026). CFRA leave (Gov. Code 12945.2) may apply, so
-# only HR may decline it, and HR decides whether the law protects it. Nexus
+# HR decides whether the law protects it, and is told at once when a manager
+# declines one. Nexus
 # never asks: 2 CCR 11092(b)(4)(A) bars asking whether paid time off is for a
 # CFRA reason, so the box is optional and the form says so.
 FAMILY_MEDICAL = "family_medical"
@@ -279,8 +280,8 @@ def may_refuse(db: Session, row, viewer_email: str) -> bool:
     """Whether this viewer may DECLINE the request. Any ordinary request: yes
     (the route's other checks still apply). A Bereavement or Reproductive
     Loss request: only HR for the person."""
-    if not (getattr(row, "leave_kind", "") or ""):
-        return True
+    if (getattr(row, "leave_kind", "") or "") in ("", FAMILY_MEDICAL):
+        return True      # a manager may decline a medical one; HR is told (Neil, 12/29/2026)
     import hr_access
     me = (viewer_email or "").strip().lower()
     return bool(me) and hr_access.is_hr_for(db, me, (row.employee_email or "").strip().lower())
@@ -290,8 +291,6 @@ def refuse_message(row) -> str:
     if is_protected(row):
         return ("California protects this leave, so it can't be declined - acknowledge it. "
                 "If something about it looks wrong, ask HR.")
-    if (getattr(row, "leave_kind", "") or "") == FAMILY_MEDICAL:
-        return "This may be protected family or medical leave, so only HR can decline it. You can approve it."
     return "Only HR can decline Bereavement or Reproductive Loss leave."
 
 
@@ -300,7 +299,7 @@ def bell_line(row) -> str:
     if not (getattr(row, "leave_kind", "") or ""):
         return ""
     if row.leave_kind == FAMILY_MEDICAL:
-        return " HR needs to review this request, and only HR can decline it."
+        return " This request may be protected by law - ask HR before declining it."
     if is_protected(row):
         return " California protects this leave - please acknowledge it; it can't be declined."
     return " Not protected by California law - see the request for why."
@@ -319,7 +318,7 @@ def serialize(row, visible: bool, viewer_is_hr: bool) -> dict:
     if not kind or (kind == FAMILY_MEDICAL and not visible):
         return {}      # that it is medical is as private as the note
     if kind == FAMILY_MEDICAL:
-        return {"leaveKind": kind, "protected": False}
+        return {"leaveKind": kind, "protected": False, "viewerIsHr": viewer_is_hr}
     out = {"leaveKind": kind, "protected": is_protected(row),
            "payWith": getattr(row, "pay_with", "") or "",
            "relationship": "", "relationshipLabel": "", "lossDate": "", "protectedWhy": []}
