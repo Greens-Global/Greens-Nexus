@@ -2202,13 +2202,20 @@ def _overflow_html(module: str, shown: list, hidden: list) -> str:
             f"font-size:13px;color:{_BODY}'>{escape(more)}{view}</td></tr>")
 
 
+def _own_sheet(row: dict) -> bool:
+    """The reader's own Time Sheet, to submit or to sign. A team member's
+    opens People > Time (_timecard_url); one's own never does."""
+    return row.get("module") == "timecard" and bool(row.get("cta")) and "/hr/hr-time" not in (row["cta"][1] or "")
+
+
 def _group_by_module(rows: list) -> list:
     """[(module_key, label, rows), ...] in _MODULE_ORDER, any untagged module
     appended after in first-seen order so it still renders rather than vanish."""
     buckets: dict = {}
-    # Inside a module: the one-button rows (your own Time Sheet) first, then
-    # the longest waiting, so the oldest decision is never at the bottom.
-    for r in sorted(rows, key=lambda r: (not r.get("cta"), -(r.get("waiting_days") or 0))):
+    # Inside a module: your own Time Sheet first (Neil, 11/12/2026) - never
+    # under somebody else's - then the one-button rows, then the longest
+    # waiting, so the oldest decision is never at the bottom.
+    for r in sorted(rows, key=lambda r: (not _own_sheet(r), not r.get("cta"), -(r.get("waiting_days") or 0))):
         buckets.setdefault(r.get("module") or "other", []).append(r)
     order = [m for m in _MODULE_ORDER if m in buckets] + [m for m in buckets if m not in _MODULE_ORDER]
     return [(m, _MODULE_META.get(m, m.replace("_", " ").title()), buckets[m]) for m in order]

@@ -372,6 +372,19 @@ class UnsignedTests(_Case):
         import briefing_card
         self.assertIn("**Pat Due**", str(briefing_card._row({}, rows[0], True)))
 
+    def test_your_own_time_sheet_stays_above_the_people_who_have_not_signed(self):
+        self._approved()
+        with self._waited(30):
+            team = daily_briefing._unsigned_rows(self.db, BOSS)
+        own = {"title": "Submit Your Time Sheet", "module": "timecard", "since": "2026-11-15T00:00:00",
+               "cta": ("Review and Submit", daily_briefing._own_sheet_url("2026-11-01", "hourly", submit=True))}
+        sign = {"title": "Sign Your Time Sheet", "module": "timecard", "since": "2026-11-16T00:00:00",
+                "cta": ("Sign Time Sheet", "https://x/workday/sign:p1")}
+        rows = team + [{"title": "Review Lee's Time Sheet", "module": "timecard", "cta": ("Review Time Sheet", "https://x/hr/hr-time")}, own, sign]
+        daily_briefing.stamp_waiting(rows, "2026-12-29")
+        [(_, _, got)] = daily_briefing._group_by_module(rows)
+        self.assertEqual([r["title"] for r in got], ["Submit Your Time Sheet", "Sign Your Time Sheet", "Pat Due Has Not Signed Their Time Sheet", "Review Lee's Time Sheet"])
+
     def test_signed_it_is_off_every_list(self):
         r = self._approved()
         r.status = "completed"
