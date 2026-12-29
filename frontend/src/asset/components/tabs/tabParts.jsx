@@ -6,6 +6,7 @@
 import { useRef, useState, Fragment } from 'react';
 import { Search, SlidersHorizontal, Check } from 'lucide-react';
 import AnchoredMenu from '../../../components/AnchoredMenu';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 
 export const C = {
   ink: 'var(--text-primary)',
@@ -43,8 +44,8 @@ export function Sentence({ parts, size = 15, style }) {
 export function FirstLine({ actions, children }) {
   if (!actions) return children || null;
   return (
-    <div className="pt-first-row" data-first-line style={{ flexWrap: 'wrap', rowGap: 8 }}>
-      <div style={{ flex: '1 1 auto', minWidth: 0 }}>{children}</div>
+    <div className="pt-first-row" data-first-line>
+      <div style={{ flex: '1 1 0', minWidth: 0 }}>{children}</div>
       <div className="pt-first-actions">{actions}</div>
     </div>
   );
@@ -165,8 +166,8 @@ export const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
 
 export function Table({ head, children, label, minWidth = 720 }) {
   return (
-    <div style={{ overflowX: 'auto', margin: '6px 0 0' }}>
-      <table aria-label={label} style={{ width: '100%', minWidth, borderCollapse: 'collapse' }}>
+    <div className="am-table-wrap" style={{ overflowX: 'auto', margin: '6px 0 0' }}>
+      <table className="am-table" aria-label={label} style={{ width: '100%', minWidth, borderCollapse: 'collapse' }}>
         <thead>
           <tr>{head.map((h) => <th key={h.key || h.label} scope="col" style={{ ...th, ...(h.num ? num : {}), ...(h.style || {}) }}>{h.label}</th>)}</tr>
         </thead>
@@ -191,7 +192,7 @@ export function RowButton({ onOpen, children, label, style }) {
 /** A group label inside a table ("Entitlement 5"), on its own row. */
 export function GroupRow({ cols, label, count, tone }) {
   return (
-    <tr>
+    <tr className="am-group">
       <td colSpan={cols} style={{ padding: '18px 12px 8px', borderBottom: `1px solid ${C.line}`, fontSize: 13 }}>
         <span style={{ fontWeight: 600, color: tone ? toneColor(tone) : C.ink }}>{label}</span>
         {count != null && <span style={{ color: C.muted, marginLeft: 6 }}>{count}</span>}
@@ -200,22 +201,11 @@ export function GroupRow({ cols, label, count, tone }) {
   );
 }
 
-/** A 48x34 photo (cover for a property, contain on white for a vehicle). */
-export function Thumb({ src, contain = false }) {
-  return (
-    <span aria-hidden="true" style={{
-      width: 48, height: 34, borderRadius: 6, flexShrink: 0, display: 'inline-block',
-      background: src ? `${contain ? '#fff' : 'var(--bg-secondary)'} url("${String(src).replace(/"/g, '%22')}") center / ${contain ? 'contain' : 'cover'} no-repeat` : 'var(--bg-secondary)',
-      border: contain ? `1px solid ${C.line}` : 'none',
-    }} />
-  );
-}
-
 /** The two-line name cell: photo, name, a quiet line under it. */
-export function NameCell({ src, contain, name, sub }) {
+export function NameCell({ asset, contain, name, sub }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-      <Thumb src={src} contain={contain} />
+      <AssetPhoto asset={asset} contain={contain} className="pt-thumb" />
       <div style={{ minWidth: 0 }}>
         <div style={{ fontWeight: 600, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</div>
         {sub && <div style={{ fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>}
@@ -224,19 +214,15 @@ export function NameCell({ src, contain, name, sub }) {
   );
 }
 
-export const Faint = ({ children = 'Not set' }) => <span style={{ color: C.faint }}>{children}</span>;
+/** Nothing on file: one mark everywhere, a faint dash. A phone row leaves the cell out. */
+export const Faint = ({ children = '-' }) => <span className="am-none" style={{ color: C.faint }}>{children}</span>;
 
 /** A quiet line under a list (empty states, notes). */
 export function Quiet({ children, style }) {
   return <div style={{ fontSize: 13, color: C.muted, lineHeight: 1.5, padding: '14px 0', ...style }}>{children}</div>;
 }
 
-/** The asset's photo: its first image. */
-export const photoOf = (a) => {
-  const first = a && Array.isArray(a.images) ? a.images[0] : '';
-  const src = (first && (typeof first === 'string' ? first : first.url)) || (a && a.image) || '';
-  return typeof src === 'string' ? src : '';
-};
+export { photoOf } from '../shared/AssetPhoto.jsx';
 
 /** "Not Set"-safe names: "  neil  kadakia " -> "Neil Kadakia" key "neil kadakia". */
 export const personKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();

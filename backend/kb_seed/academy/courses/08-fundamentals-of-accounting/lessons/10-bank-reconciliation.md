@@ -2,6 +2,7 @@
 title: Bank Reconciliation
 summary: What a bank reconciliation is, the three kinds of difference it finds, why every bank and card account is reconciled every month, and where Nexus shows which accounts are done.
 teaches: Accounting
+part: Revenue, Assets and Cash
 ---
 
 ## $185 That Does Not Agree
@@ -65,6 +66,14 @@ The same Fairfield reconciliation also shows a card charge at a gas station none
 - **Treating a returned payment as Accounting's problem.** The tenant's balance is the site's to work.
 - **Skipping the reconciliation in a busy month.** That is the month it mattered.
 - **Letting the person who handles the cash reconcile it.**
+
+## Try It Now
+
+Know what to do before it happens.
+
+- [ ] Say the three reasons the books and the bank differ: timing, bank items the books missed, and errors.
+- [ ] Ask Accounting to show you one reconciled account.
+- [ ] Say what you do the same day you see an unknown charge.
 
 ## Key Points
 

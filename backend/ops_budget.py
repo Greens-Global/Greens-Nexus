@@ -394,6 +394,20 @@ VS_PLAN = [("net_rentals", "Net rentals"), ("move_outs", "Move-outs"), ("reserva
 LIST_MAX = 4
 
 
+# What a month still running cannot be judged on: figures that add up over the
+# month (12/27/2026: ten days of rentals read as far behind a whole month's
+# plan). Gross potential is not one: Cubby's is every unit's rate, whatever
+# the day. Month-end figures (occupancy, past due, autopay) are today's and
+# compare as they are, and so do shares of what came in so far.
+ADDS_UP = {m["key"] for m in METRICS if m["kind"] == "flow" and m["key"] != "gpr"} | {
+    "net_rentals", "net_sqft", "economic_occupancy"}
+
+
+def running_through(month: str, today: date) -> str:
+    """The day the figures reach when `month` is not over yet, else ''."""
+    return today.isoformat() if month == ym(today) else ""
+
+
 def summary(segment: str, period: str, month: str, actual: dict, budget: dict, prior: dict) -> dict:
     """The headline and the two lists. Each metric once, in order; even or
     missing comparisons are left out. Lists show at most LIST_MAX each;
@@ -510,8 +524,13 @@ def _months_needed(month: str, period: str, fsm: int) -> list[str]:
     return [add_months(m, -12) for m in months] + months
 
 
-def build_report(tbl: dict, *, facility: dict, segment: str, month: str, period: str) -> dict:
+def build_report(tbl: dict, *, facility: dict, segment: str, month: str, period: str, today: date | None = None) -> dict:
     """GET /ops-budget's body from the metric table of one facility + segment."""
+    through = running_through(month, today or today_local())
+    through_us = f"{through[5:7]}/{through[8:10]}/{through[:4]}" if through else ""
+
+    def judged(values: dict) -> dict:
+        return {k: v for k, v in values.items() if k not in ADDS_UP} if through else values
     fsm = facility.get("fiscalStartMonth") or 1
     months = period_months(month, period, fsm)
     prior_months = [add_months(m, -12) for m in months]
@@ -554,8 +573,8 @@ def build_report(tbl: dict, *, facility: dict, segment: str, month: str, period:
             "key": k, "label": m["label"], "section": m["section"], "unit": m["unit"], "kind": m["kind"],
             "better": m["better"], "isRate": m["kind"] == "rate", "pending": pending,
             "budget": budget.get(k), "actual": actual.get(k), "lastYear": prior.get(k),
-            "vsBudget": variance(k, actual.get(k), budget.get(k)),
-            "vsLastYear": variance(k, actual.get(k), prior.get(k)),
+            "vsBudget": variance(k, actual.get(k), judged(budget).get(k)),
+            "vsLastYear": variance(k, actual.get(k), judged(prior).get(k)),
             "source": source_of(k), "otherSource": alt,
         })
     return {
@@ -563,9 +582,13 @@ def build_report(tbl: dict, *, facility: dict, segment: str, month: str, period:
         "month": month, "monthLabel": month_label(month), "monthLong": month_label(month, long=True),
         "period": period, "periodMonths": months, "priorMonths": prior_months,
         "periodLabel": (month_label(month, long=True) if period == "month"
-                        else f"{month_label(months[0])} - {month_label(month)}"),
+                        else f"{month_label(months[0])} - {month_label(month)}") + (f", through {through_us}" if through else ""),
+        "through": through,
+        "runningNote": (f"{month_label(month, long=True)} is still running. Move-ins, move-outs, rent and other figures that add up "
+                        f"over the month are through {through_us}, and are compared with the plan and last year once the month ends."
+                        if through else ""),
         "budgetAvailable": budget_ok and any(budget.get(k) is not None for k in INPUTS),
-        "summary": summary(segment, period, month, actual, budget, prior),
+        "summary": summary(segment, period, month, actual, judged(budget), judged(prior)),
         "funnelTakeaway": funnel_takeaway(actual),
         "sections": [{"key": k, "label": label} for k, label in SECTIONS],
         "metrics": rows,

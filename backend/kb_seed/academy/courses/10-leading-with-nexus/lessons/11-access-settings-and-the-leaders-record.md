@@ -2,6 +2,8 @@
 title: Access, Settings and the Leader's Record
 summary: The five tiers and the company walls, tiers versus grants, how to request access for a team member, what Settings holds and who changes it, the record every leader leaves in Nexus, and leading on a system that remembers.
 teaches: Settings, People
+part: Money, Access and Your Record
+docs: settings
 ---
 
 A new assistant manager at Murrieta cannot see the ticket desk. Her manager could hand her his sign-in and she would be working in a minute. Every reply she sent would then carry his name. The right fix takes an afternoon and leaves a record that is true.
@@ -55,6 +57,14 @@ The Murrieta manager raises a ticket from Help Center asking the administrator t
 - **A shared sign-in** to get someone working faster.
 - **Asking an Administrator to look across a wall.**
 - **Changing a setting without reading its scope.** A company override is not the default.
+
+## Try It Now
+
+Check your own access.
+
+- [ ] Find your tier and your grants.
+- [ ] Find where access is requested, so nobody needs to share a sign-in.
+- [ ] Ask an administrator which settings apply to your site.
 
 ## Key Points
 

@@ -1,6 +1,8 @@
 ---
 title: Vendor Relationships, Performance and Ethics
 summary: Getting good work from vendors year after year - response times and service contracts, a four-part scorecard from the tickets, sharing vendors across sites, the written trail, replacing a vendor - and the ethics: no gifts, no side work, no paying from the site.
+part: Risk and Relationships
+docs: tickets
 ---
 
 A holiday gift box from the gate vendor arrives at your home address, with a card thanking you for "a great year together." It is a nice gesture from a vendor who does good work. It is also the start of a quote you can no longer question, and this lesson ends with why it goes back.
@@ -71,6 +73,14 @@ The gift box goes back with a polite note, recorded on the vendor's record. At y
 - **A relationship that lives in your phone.**
 - **A contract renewed without reading what it delivered.**
 - **The holiday gift** accepted because "everyone does."
+
+## Try It Now
+
+Pick one vendor.
+
+- [ ] Score response, quality, price and papers from its tickets.
+- [ ] Check that the vendor has one contact at your site.
+- [ ] Ask your manager which systems have a service contract.
 
 ## Key Points
 

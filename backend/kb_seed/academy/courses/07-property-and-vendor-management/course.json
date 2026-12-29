@@ -39,6 +39,7 @@
     },
     {
       "checkpoint": "Checkpoint: The Property",
+      "part": "The Property",
       "questions": [
         {
           "type": "single",
@@ -179,6 +180,7 @@
     },
     {
       "checkpoint": "Checkpoint: Vendors and Work",
+      "part": "Vendors and Work",
       "questions": [
         {
           "type": "single",
@@ -313,6 +315,7 @@
     },
     {
       "checkpoint": "Checkpoint: Money and Capital",
+      "part": "Money and Capital",
       "questions": [
         {
           "type": "single",
@@ -414,6 +417,7 @@
     },
     {
       "page": "academy-glossary",
+      "part": "Risk and Relationships",
       "title": "Words to Know",
       "summary": "The property, vendor, money and insurance words of this course, in the Academy Glossary."
     },

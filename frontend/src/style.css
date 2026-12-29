@@ -1545,6 +1545,15 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   box-shadow: var(--shadow-md);
 }
 
+/* One white sheet on the gray page (Neil, 12/28/2026: "the text popped better
+   and the gray was reserved for the background kind of to create
+   dimensionality"). A page of rows, facts or sections stands on ONE sheet -
+   never a card per section: inside it sections stay titles over hairlines
+   (the 11/17 rule). The same surface as .dash-card, with a page's padding. */
+.nx-sheet { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-md); padding: 28px 32px 32px; min-width: 0; }
+.nx-sheet.is-list { padding: 10px 18px 14px; }
+@media (max-width: 640px) { .nx-sheet { padding: 16px; border-radius: 14px; } .nx-sheet.is-list { padding: 6px 12px 10px; } }
+
 /* â”€â”€ Status badges â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .status-badge {
   display: inline-block;
@@ -5207,6 +5216,44 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   letter-spacing: -.015em; line-height: 1.15;
   margin: 0 0 10px; color: inherit;
 }
+/* The headline (Neil, 12/28/2026: "Working late, Neil."): the sky mark, the
+   words, then the name a beat behind. Held, not hidden, while the time clock
+   answers, so nothing under it moves. */
+.dk-sky { width: 1.3em; height: 1.3em; margin: -.2em .3em -.2em 0; vertical-align: -.23em; overflow: visible; flex-shrink: 0; }
+/* Greeting marks (GreetingMark.jsx): three colors and one motion each, played once. */
+.dk-sky { --gm-green: var(--wk-brand-ink); --gm-gold: #e8b53a; --gm-night: #16305c; --gm-cream: #f7ecd0; --gm-dim: rgba(22, 48, 92, .13); }
+[data-theme="dark"] .dk-sky { --gm-night: #1b2233; --gm-cream: #f3e4bd; --gm-dim: rgba(255, 255, 255, .13); }
+.dk-sky .gm-green { fill: var(--gm-green); } .dk-sky .gm-gold { fill: var(--gm-gold); } .dk-sky .gm-night { fill: var(--gm-night); }
+.dk-sky .gm-crater { fill: #b9862b; opacity: .38; }
+.dk-sky .gm-cream { fill: var(--gm-cream); } .dk-sky .gm-dim { fill: var(--gm-dim); }
+.dk-sky [class*="-line"], .dk-sky .gm-ground, .dk-sky .gm-bark { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.dk-sky .gm-green-line { stroke: var(--gm-green); } .dk-sky .gm-gold-line { stroke: var(--gm-gold); }
+.dk-sky .gm-white-line { stroke: #fff; } .dk-sky .gm-night-line { stroke: var(--gm-night); }
+.dk-sky .gm-ground { stroke: var(--gm-green); } .dk-sky .gm-bark { stroke: #b98a3a; stroke-width: 2.6; }
+.dk-sky .gm-number { fill: currentColor; font-weight: 800; letter-spacing: -.04em; }
+.dk-sky .gm-rise { animation: gmRise .9s cubic-bezier(.16,1,.3,1) both .1s; }
+.dk-sky .gm-twinkle { transform-box: fill-box; transform-origin: center; animation: gmTwinkle .7s cubic-bezier(.34,1.56,.64,1) both; animation-delay: var(--d, 0ms); }
+.dk-sky .gm-flicker { transform-box: fill-box; transform-origin: 50% 100%; animation: gmFlicker 1.6s ease-in-out both .15s; }
+.dk-sky .gm-burst { stroke-dasharray: 1; animation: gmDraw .6s cubic-bezier(.16,1,.3,1) both .1s; }
+.dk-sky .gm-draw { stroke-dasharray: 1; animation: gmDraw .55s ease-out both; animation-delay: var(--d, 0ms); }
+.dk-sky .gm-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: gmSway 1.5s ease-in-out both; }
+.dk-sky .gm-fly { animation: gmFly .9s cubic-bezier(.16,1,.3,1) both; }
+.dk-sky .gm-hand { transform-origin: 16px 16px; animation: gmHand 1s cubic-bezier(.65,0,.35,1) both .2s; }
+.dk-say.is-waiting .dk-sky * { animation: none; }
+@keyframes gmRise { from { transform: translateY(9px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gmTwinkle { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes gmFlicker { 0% { transform: scale(.1); } 25% { transform: scale(1.12, 1.18) skewX(4deg); } 45% { transform: scale(.94, .9) skewX(-4deg); } 65% { transform: scale(1.04, 1.1) skewX(3deg); } 82% { transform: scale(.98, .96); } 100% { transform: none; } }
+@keyframes gmDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes gmSway { 0% { transform: rotate(-9deg); } 35% { transform: rotate(6deg); } 65% { transform: rotate(-3deg); } 100% { transform: none; } }
+@keyframes gmFly { from { transform: translate(-16px, 12px) scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gmHand { from { transform: rotate(-30deg); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dk-sky * { animation: none !important; } }
+.dk-say.is-waiting { opacity: 0; }
+.dk-say .dk-hi, .dk-say .dk-hi-name { animation: dkSay .5s cubic-bezier(.16,1,.3,1) both; }
+.dk-say .dk-hi-name { animation-delay: .14s; }
+.dk-say.is-waiting .dk-hi, .dk-say.is-waiting .dk-hi-name { animation: none; }
+@keyframes dkSay { from { opacity: 0; filter: blur(4px); } to { opacity: 1; filter: blur(0); } }
+@media (prefers-reduced-motion: reduce) { .dk-say .dk-hi, .dk-say .dk-hi-name { animation: none; } }
 .dk-head-date { font-size: 15px; font-weight: 500; color: var(--wk-dim); line-height: 1.4; margin: 0 0 4px; }
 [data-theme="dark"] .dk-head-date { color: var(--muted); }
 .dk-head-sub { font-size: 15px; color: var(--wk-dim); line-height: 1.5; }   /* a touch larger, level with the controls across from it (Neil, Oct 30 2026) */
@@ -5669,7 +5716,7 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   }
   .dk-head h1 {
     grid-column: 1 / -1; grid-row: 2 / span 2; align-self: start; min-width: 0;
-    font-size: var(--dk-big); line-height: var(--dk-line2); margin: 0;
+    font-size: calc(var(--dk-big) * var(--dk-fit, 1)); line-height: var(--dk-line2); margin: 0;   /* type-ok: a long holiday line steps down so it clears the clock */
   }
   .dk-hi, .dk-hi-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dk-hi { max-width: calc(100% - var(--dk-clock-w, 5.2em) - 12px); line-height: var(--dk-line1); }
@@ -8976,8 +9023,8 @@ body:has(.nx-set-shell) { overflow-x: clip; }
 .hra-legend-btn b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .hra-person { width: 100%; border: none; background: none; cursor: pointer; font-family: inherit; align-items: center; }
 .hra-person:hover { background: var(--wk-hover); }
-.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;
-  color: var(--muted); background: var(--card); border: 1px dashed var(--line); }
+/* A quiet line, never a boxed strip (round 3, the 11/17 rule). */
+.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 13px; line-height: 1.5; color: var(--muted); margin-bottom: 14px; }
 .hra-note > svg { flex-shrink: 0; margin-top: 2px; }
 @media (max-width: 640px) {
   .hra-bars { gap: 2px; }
@@ -9224,18 +9271,24 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
 /* Performance, flat (Oct 29 2026): goals are rows in one hairline list, not a
    box each; the progress has its own column so the bars line up; a team row
    bands and lights on hover; figures are counts with a dot, hairlines between. */
-.nx-perf-list { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
-.nx-perf-list > .nx-perf-row + .nx-perf-row { border-top: 1px solid var(--line); }
+/* Rows over hairlines, no box round the list (round 3, 12/28/2026). */
+.nx-perf-list { border-top: 1px solid var(--line); }
+.nx-perf-list > .nx-perf-row { border-bottom: 1px solid var(--line); }
+.nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 82%, var(--ink)); font-weight: 600; white-space: nowrap; }
+[data-theme="dark"] .nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 60%, #fff); }
 .nx-perf-row { transition: background .12s; }
 .nx-perf-row:hover { background: color-mix(in srgb, var(--card), var(--ink) 3%); }
-.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 240px) minmax(96px, auto); gap: 8px 18px; align-items: center;
-  width: 100%; min-height: 56px; padding: 11px 14px; border: none; background: transparent; text-align: left; cursor: pointer;
+/* The title takes the larger share, so a goal's name still reads in a narrow
+   column (a person's page); the bar is capped and right-aligned so the bars
+   line up down a wide list. */
+.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(110px, 1fr) minmax(96px, auto); gap: 8px 18px; align-items: center;
+  width: 100%; min-height: 56px; padding: 11px 6px; border: none; background: transparent; text-align: left; cursor: pointer;
   font-family: inherit; color: var(--ink); }
 .nx-perf-goal:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
-.nx-perf-prog { display: block; min-width: 0; }
+.nx-perf-prog { display: block; min-width: 0; width: 100%; max-width: 240px; justify-self: end; }
 @media (max-width: 640px) {
   .nx-perf-goal { grid-template-columns: minmax(0, 1fr) auto; }
-  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; }
+  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; max-width: none; }
 }
 .nx-perf-trow { background: transparent; transition: background .12s; }
 .nx-perf-trow:nth-of-type(even) { background: color-mix(in srgb, var(--card), var(--ink) 2%); }
@@ -10518,11 +10571,18 @@ body:has(.apv-phone) { overflow-x: clip; }
 /* ONE scroll bar - the page's (Visesh, 11/25/2026: "don't need dual scrolls on
    anything"). The grid grows to its full height; it scrolls sideways only, on
    a window too narrow for its columns. */
-.ts-grid-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--card); }
-.ts-grid { width: 100%; min-width: 1120px; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ts-grid-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--card); container-type: inline-size; }
+.ts-grid { width: 100%; min-width: 976px; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .ts-grid th { position: sticky; top: 0; z-index: 3; background: linear-gradient(var(--wk-hover), var(--wk-hover)), var(--card); color: var(--wk-dim); font-size: 12px; font-weight: 700; text-align: left; padding: 8px 10px; white-space: nowrap; border-bottom: 1px solid var(--wk-line2); }
 .ts-grid th.r, .ts-grid td.r { text-align: right; }
 .ts-grid td { padding: 7px 10px; white-space: nowrap; vertical-align: baseline; color: var(--ink); background: var(--card); }
+/* The grid fits a 1440px window with the menu pinned (round 4, Neil 12/28/2026):
+   there its last column (Wage) sat under the Edit / Add buttons and a fix's
+   Approve was cut off, 52px short. Where the space is tight the cells give up
+   a few pixels a side (3px, then 6px on a 1366px laptop) - nothing else about
+   the grid changes. Narrower than that it scrolls sideways as before. */
+@container (max-width: 1109px) { .ts-grid th, .ts-grid td { padding-left: 7px; padding-right: 7px; } }
+@container (max-width: 1037px) { .ts-grid th, .ts-grid td { padding-left: 4px; padding-right: 4px; } }
 .ts-grid tbody tr.ts-first > td { border-top: 1px solid var(--wk-line2); }
 .ts-grid tbody tr:first-child > td { border-top: none; }
 .ts-grid td.ts-date, .ts-grid th.ts-date { position: sticky; left: 0; z-index: 2; }
@@ -11059,10 +11119,21 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .pr-tab { padding: 8px 12px; font-size: 13px; font-weight: 500; font-family: inherit; color: var(--muted); background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
 .pr-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--wk-brand, var(--pine)); }
-/* Larger on a computer (Neil, 12/24/2026). The sides give up what the words
-   take, so all nine still fit wherever they did at 13px. A phone keeps its
-   size: larger, the third tab ends at the edge and hides that there are more. */
-@media (min-width: 901px) { .pr-tab { font-size: var(--fs-title); padding: 8px 7px; } }
+/* Larger on a computer (Neil, 12/24/2026), and spaced out (Neil, 12/28/2026:
+   "I don't like how tightly the tab titles are ... space this out
+   reasonably"). The space beside each word follows the room the row has: 14px
+   a side where all nine fit with it, closing to the old 7px on a narrow
+   window so the nine still fit wherever they did. The first tab starts at the
+   page's edge, in line with the name and the sections below. A phone keeps
+   its size: larger, the third tab ends at the edge and hides that there are more. */
+@media (min-width: 901px) {
+  .pr-tabs { container-type: inline-size; }
+  .pr-tab { font-size: var(--fs-title); padding: 8px 7px; }
+  @supports (width: 1cqw) {
+    .pr-tab { padding-inline: clamp(7px, calc((100cqw - 690px) / 18), 14px); }
+  }
+  .pr-tab:first-child { padding-left: 0; }
+}
 .pr-h3 { margin: 26px 0 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .pr-status-btn { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; }
 /* Overview, one page (Neil, 12/16/2026: "still disjointed"). The facts on
@@ -11856,15 +11927,6 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 @media (max-width: 640px) {
   .hc-stagebar-wide { display: none !important; }
   .hc-stagebar-narrow { display: block; }
-}
-
-/* The exit sheet's footer (People > Exits, 11/14/2026): a row on a computer;
-   on a phone an even two-column grid, so four buttons never wrap ragged. */
-.nx-exit-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
-@media (max-width: 640px) {
-  .nx-exit-foot { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
-  .nx-exit-foot > * { width: 100%; justify-content: center; }
-  .nx-exit-foot > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 
 /* ── Accounting > Entities (Neil, 11/17/2026) ──────────────────────────────
@@ -13079,3 +13141,21 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
 .nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }
+
+/* People > Time (round 4, Neil 12/28/2026): the pages that are rows stand on
+   one white sheet, the Action Log is a name over its requests with hairlines
+   between people, and a tab's count is a plain number - red while it waits. */
+.ta-count { font-size: var(--fs-body); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.ta-count[data-waiting] { color: var(--wk-red, hsl(var(--color-red))); }
+.ta-lead { margin: 0 0 14px; font-size: var(--fs-read); color: var(--ink); }
+.ta-person { padding: 12px 0 10px; border-bottom: 1px solid var(--line); }
+.ta-person:first-of-type { border-top: 1px solid var(--line); }
+.ta-who { gap: 12px !important; }
+.ta-who .pr-quiet { font-size: var(--fs-label); }
+.ta-say { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+.ta-say.is-bad { color: hsl(var(--color-red)); font-weight: 600; }
+.ta-say.is-warn { color: var(--dk-amber-ink, #b45309); font-weight: 600; }
+@media (max-width: 640px) {
+  .nx-sheet.ta-sheet { padding: 14px 14px 16px; border-radius: 14px; }
+  .nx-sheet.ta-sheet.has-cards { background: none; box-shadow: none; padding: 0; border-radius: 0; }
+}

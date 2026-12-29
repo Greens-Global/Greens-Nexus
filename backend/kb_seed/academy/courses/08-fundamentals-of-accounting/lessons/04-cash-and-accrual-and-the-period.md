@@ -2,6 +2,8 @@
 title: Cash and Accrual, and the Period
 summary: The two ways of deciding when something counts, why accrual books tell the truth about a month, matching, the adjusting entries that make a period right, and how to tell a timing surprise from a real one.
 teaches: Accounting
+part: The Books
+docs: accounting
 ---
 
 ## Double the Utilities
@@ -74,6 +76,14 @@ Back at Murrieta, the manager clicks the utilities figure: two bills, October's 
 - **Judging a month before the close.** The adjusting entries land during it.
 - **Chasing a timing variance** as if it were real.
 - **Counting next month's early rent as this month's income.**
+
+## Try It Now
+
+Use last month's numbers.
+
+- [ ] Take one bill that arrived late and say which month it belongs to.
+- [ ] Explain to a teammate why Greens' statements are accrual.
+- [ ] On your next surprise number, ask first: timing or real?
 
 ## Key Points
 

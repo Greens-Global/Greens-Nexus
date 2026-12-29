@@ -1,6 +1,7 @@
 ---
 title: "Existing Tenants: Payments and Move-Outs"
 summary: Serving the people who already rent from Greens - account calls and payments, "why is this on my bill," the move-out call within 24 hours and when a save fits, a happy move-out, and pointing a tenant with a loss to the claim path.
+part: Tenants You Already Have
 ---
 
 A Valley Center tenant emails that she is moving out at the end of the month. You could process it and move on. Instead you call her the next morning, live. Her mother moved into assisted living and the furniture was sold: there is nothing to save, and you thank her, confirm the steps and ask for a review. Selling gets the attention in training, but most of your calls are tenants, and keeping a good tenant is worth as much as finding a new one.
@@ -70,6 +71,14 @@ A leak, a break-in, pests. Difficult Situations covers the incident itself. For 
 **Murrieta.** A motorhome owner gives notice because "the gate is always acting up." You apologize, report it, and call back the next day: it is fixed. He cancels the move-out.
 
 **Escondido.** A tenant calls about a charge she does not recognize. You open the ledger together: it is the protection plan she chose at move-in. You show her where it is on her agreement.
+
+## Try It Now
+
+Use your next tenant calls.
+
+- [ ] Confirm who you are talking to before any account detail.
+- [ ] Offer autopay after your next manual payment.
+- [ ] Call within 24 hours of the next move-out notice and ask why.
 
 ## Key Points
 

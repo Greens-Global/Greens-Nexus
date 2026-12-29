@@ -1,6 +1,7 @@
 ---
 title: Lot Rules and Risks
 summary: Explain each lot rule by its reason, spot the risks on a vehicle lot, and know what you never do to a tenant's vehicle.
+part: Rules of the Lot
 ---
 
 Saturday morning at Temecula, a tenant is lying under his motorhome with a drain pan, changing the oil. He is friendly and nearly done. You have one sentence to get him to stop without a fight, and it works far better if it starts with the reason than with the rule. This lesson gives you the reason behind every lot rule and the risks you watch for on the lot.
@@ -143,6 +144,14 @@ An expired sticker alone is not abandonment. Check for a PNO note and the accoun
 > Never tow, move, lock or tag a vehicle on your own. Towing from private property and enforcing a lien both have legal rules. When in doubt, stop and ask your manager.
 
 You do not search tenants' vehicles either. If you see or smell something hazardous in a toy hauler or cargo trailer from the outside, photograph what is visible and tell your manager.
+
+## Try It Now
+
+Walk one row.
+
+- [ ] Give the reason behind each lot rule without reading it.
+- [ ] Check the trailers for blocks, chocks and hitch locks.
+- [ ] Ask your manager how a tenant gets permission for a generator.
 
 ## Key Points
 

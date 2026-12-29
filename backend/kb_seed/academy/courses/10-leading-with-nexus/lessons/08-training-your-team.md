@@ -2,6 +2,8 @@
 title: Training Your Team
 summary: How a course reaches a person, due dates and the escalation that reaches you, your team's Compliance view, a course's report and its hardest questions, unlocking a quiz, in-person sign-offs, Read and Sign, the Refresher, and keeping a course current when Nexus changes.
 teaches: Training
+part: The Desk, People and Training
+docs: knowledge-base
 ---
 
 An escalation lands in Dana's bell: Sam is six days overdue on a course. Marco is locked out of a quiz after three tries. Both look like problems with the person. Usually neither is.
@@ -53,6 +55,14 @@ Dana asks Sam on Teams why he is behind. He has had no office time on the schedu
 - **Reading an escalation as a mark on the person.**
 - **Unlocking without the conversation.**
 - **Signing someone off** for work you did not see.
+
+## Try It Now
+
+Open the Knowledge Base as a manager.
+
+- [ ] Read your team's training status.
+- [ ] Act on anything Overdue or Locked.
+- [ ] Open one course's report and read its Hardest Questions.
 
 ## Key Points
 

@@ -1,6 +1,7 @@
 ---
 title: "Our Spaces: Open, Covered and Enclosed"
 summary: Match a vehicle to open, covered or enclosed space, and name the limit in each one that can damage it.
+part: Know the Spaces
 ---
 
 A customer at Temecula wants "the covered one" for a fifth wheel with three roof air conditioners. A canopy protects that roof from sun and hail, and its lowest beam can tear the air conditioners off. Knowing what each kind of space protects against, and where its limit is, is how you sell it safely.
@@ -99,6 +100,14 @@ Covered and enclosed spaces are scarce and usually have a waitlist, so know wher
 Some sites also have large storage units that are not set up for vehicles. Never offer one for a vehicle unless the Site Profile says it takes one.
 
 The Shape of a Space comes next and covers drive-in, pull-through and angled spaces. The five Site Profiles follow it.
+
+## Try It Now
+
+Stand in each kind of space.
+
+- [ ] Say what open, covered and enclosed space each protects against, and its limit.
+- [ ] Ask your manager for the measured clear height of your covered spaces.
+- [ ] With your manager, measure one enclosed door's actual opening and compare it with its label.
 
 ## Key Points
 

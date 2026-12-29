@@ -2,6 +2,7 @@
 title: Safety and Emergencies
 summary: Stay safe when you work alone, know when to call 911, handle fire, earthquake, heat and injuries, and write up any incident the same day.
 teaches: Forms
+part: Run the Site
 ---
 
 It is 7:00 AM at Temecula and you see a man inside the fence cutting a lock. Every instinct says go stop him. Do not: no unit, vehicle or payment is worth getting hurt, and you are not a guard, a police officer or a firefighter. This lesson teaches how to stay safe, when to call 911, and how to write an incident up so Greens and the tenant have what they need.
@@ -125,6 +126,14 @@ Every incident is written up the same day: a break-in, an injury, damage, a pers
 | Follow-up | "Manager asked to save camera footage from 2:00 AM to 4:00 AM." |
 
 Write facts, not guesses or blame: "Tenant said the roof leaked" is a fact; "the roof is bad" is a guess. A form saved with no signal is kept on your phone and sent when you are back online.
+
+## Try It Now
+
+Do these before you need them.
+
+- [ ] Find the fire extinguishers, the first aid kit and the emergency numbers in your office.
+- [ ] Say who you call first when someone may be in danger, and who you call second.
+- [ ] Ask your manager what the rule is for working alone at your site.
 
 ## Key Points
 

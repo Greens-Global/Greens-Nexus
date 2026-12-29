@@ -3,6 +3,7 @@ title: Your Day on the IT Desk
 summary: Start with what is on fire, clear your queue, and see the parts of Nexus the IT team owns.
 teaches: Tickets, IT
 docs: tickets, it, whats-new
+part: People and Access
 ---
 
 The IT team keeps everyone else working, and Nexus is where most of that work arrives. This course is for people on the desk. It assumes you have taken Nexus Tickets, and shows what belongs to IT in particular.

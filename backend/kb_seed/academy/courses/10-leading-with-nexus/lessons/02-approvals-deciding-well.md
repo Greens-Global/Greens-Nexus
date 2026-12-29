@@ -2,6 +2,8 @@
 title: "Approvals: Deciding Well"
 summary: Every kind of decision that comes to a leader and what it really asks, the recommendation on a time off request, deciding a punch fix on evidence, Approvals on a phone, delegating while you are away, and the standards for a decision that will stand.
 teaches: Approvals, Time Off
+part: Decisions and Time
+docs: approvals
 ---
 
 Two punch fixes arrive on Wednesday. Marco asks for a 5:00 PM clock-out: "Forgot to punch out, locked the gate at 5." Sam asks for 6:30 PM: "Stayed late." One is a quick yes. The other needs one question first. Telling them apart is the skill of this lesson.
@@ -62,6 +64,14 @@ Marco's End of Day message posted at 5:02 PM and his shift ended at 5:00 PM: Dan
 - **Treating Check First as a no**, or Recommended: Approve as already decided.
 - **Editing a punch yourself** instead of deciding the request.
 - **A no with no reason**, or leaving with no delegate.
+
+## Try It Now
+
+Open Approvals.
+
+- [ ] Review one waiting item before you decide it.
+- [ ] Decide everything older than a day.
+- [ ] On your next no, say why.
 
 ## Key Points
 

@@ -3,6 +3,7 @@ title: Keep the Network Safe
 summary: Separate what should not mix, close what does not need to be open, and look after the devices everyone forgets.
 teaches: IT
 docs: it
+part: Keep It Working
 ---
 
 A network where everything can reach everything is one bad click away from a very bad day. Safety here is mostly tidiness: separate things, close doors and keep software current. This lesson is how.

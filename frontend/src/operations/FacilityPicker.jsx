@@ -16,13 +16,12 @@
 // Stores another operator runs sit under their TPM heading ("TPM · CubeSmart");
 // picking one shows that tag and how old its data is.
 //
-// StatePicker (Neil, Oct 21: CA vs TX) narrows the list - and what "All
-// Facilities" means on every tab - to one state. The page hides it when the
-// facilities are all in one state.
+// Since 12/27/2026 only the tabs that work on one facility at a time have it;
+// every other tab shares the property picker (DashFilterBar.jsx), where a
+// whole state is one pick.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Building2, ChevronDown, MapPin } from 'lucide-react';
+import { Building2, ChevronDown } from 'lucide-react';
 import { dataAsOf, isThirdParty, managedLabel, TPM } from './thirdParty';
-import { SectionPicker } from './SectionPicker';
 
 // `allowAll` false on the tabs that work on one facility at a time.
 // `allLabel` is what "everything" reads as ("All CA Facilities" once a state is picked).
@@ -144,13 +143,5 @@ export default function FacilityPicker({ facilities, value, onChange, allowAll =
         </>
       )}
     </div>
-  );
-}
-
-// '' = All States.
-export function StatePicker({ states, value, onChange }) {
-  return (
-    <SectionPicker label="State" value={value} onChange={onChange} icon={MapPin} className="ops-state"
-      options={[{ value: '', label: 'All States' }, ...states.map((s) => ({ value: s, label: s }))]} />
   );
 }

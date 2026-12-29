@@ -3,6 +3,7 @@ title: Egnyte on One Page
 summary: The pattern, the places and the rules, on one page to keep beside you.
 teaches: Files
 docs: files
+part: Share It and File It
 ---
 
 Print this page or pin it. After two weeks you will not need it.

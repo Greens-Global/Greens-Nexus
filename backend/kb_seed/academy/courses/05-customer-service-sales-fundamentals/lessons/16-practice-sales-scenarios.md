@@ -1,6 +1,7 @@
 ---
 title: "Practice: Twenty Scenarios, Part 1"
 summary: How to practice with a coworker using the call score sheet, and the first ten role-play scenarios - sales calls, walk-ins, web leads and tenant calls - each with what "great" looks like.
+part: Reputation and Practice
 ---
 
 Reading about a sales call does not make you good at one. Saying the words out loud, with someone pushing back, does.
@@ -72,6 +73,14 @@ Reading about a sales call does not make you good at one. Saying the words out l
 **Murrieta, RV space.** *Customer:* behind on rent, lost your job last month, wants to keep the space.
 
 **Great:** confirms identity before the balance; "That sounds really hard"; states the amount and next date factually; offers a partial payment or a split across cards and says honestly it does not stop the ladder; asks the manager about a plan; gets a commitment with a date and logs it; no threats, no "the system won't let me."
+
+## Try It Now
+
+Book ten minutes this week with a coworker.
+
+- [ ] Run two scenarios out loud, one as staff and one as the customer.
+- [ ] Score the sales call with the 22-item sheet.
+- [ ] Give two things to work on, never ten.
 
 ## Key Points
 

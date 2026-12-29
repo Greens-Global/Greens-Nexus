@@ -1304,7 +1304,7 @@ export function ProjectAccessButton({ project, teams, people }) {
 // there is no room below, and caps its height to the space actually there.
 // It also owns dismissal - a click inside a portal is NOT inside the field's
 // own ref, so each field cannot judge "outside" for itself any more.
-export function SelectMenu({ anchorRef, onClose, children, minWidth = 0 }) {
+export function SelectMenu({ anchorRef, onClose, children, minWidth = 0, tallest = 280 }) {
   const ref = useRef(null);
   const [pos, setPos] = useState(null);
   // Phones place the menu inside the VISUAL viewport (the part above the
@@ -1319,13 +1319,13 @@ export function SelectMenu({ anchorRef, onClose, children, minWidth = 0 }) {
       // anchor rect / innerHeight are in the OUTER space, CSS lengths in the
       // INNER one - see rootZoom (same dance as CalendarPopover).
       const z = rootZoom();
-      const GAP = 4, EDGE = 8, MAX = 280;
+      const GAP = 4, EDGE = 8, MAX = tallest;
       const v = isMobile ? readVisualViewport() : null;
       if (v) {
         const vBottom = v.top + v.height - (v.clear || 0);   // above iOS's keyboard strip
         const below = vBottom - a.bottom - GAP - EDGE;
         const above = a.top - v.top - GAP - EDGE;
-        const up = below < above && below < MAX * z;
+        const up = below < above && below < Math.min(MAX, 280) * z;   // a tall menu still opens down where an ordinary one would
         const room = v.width / z - EDGE * 2;
         const width = Math.min(Math.max(a.width / z, minWidth), room);
         const left = Math.max((v.left + EDGE) / z, Math.min(a.left / z, (v.left + v.width - EDGE) / z - width));
@@ -1342,7 +1342,7 @@ export function SelectMenu({ anchorRef, onClose, children, minWidth = 0 }) {
       }
       const below = window.innerHeight - a.bottom - GAP - EDGE;
       const above = a.top - GAP - EDGE;
-      const up = below < above && below < MAX * z;
+      const up = below < above && below < Math.min(MAX, 280) * z;   // a tall menu still opens down where an ordinary one would
       // A menu is at least as wide as its trigger, and at least `minWidth` -
       // a narrow trigger (the bulk bar's "Assign...") would otherwise hand its
       // own width to the menu and truncate every name to "Ash Ben...".
@@ -1370,7 +1370,7 @@ export function SelectMenu({ anchorRef, onClose, children, minWidth = 0 }) {
       window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true);
       vv?.removeEventListener('resize', place); vv?.removeEventListener('scroll', place);
     };
-  }, [anchorRef, minWidth, isMobile]);
+  }, [anchorRef, minWidth, tallest, isMobile]);
   // Phones, for every menu built on this one (including callers that pass
   // their own search box): a field under 16px makes iOS zoom the page when it
   // takes focus, and a search box focused on open throws the keyboard up over

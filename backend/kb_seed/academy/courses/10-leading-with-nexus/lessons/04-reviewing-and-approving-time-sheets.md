@@ -2,6 +2,8 @@
 title: Reviewing and Approving Time Sheets
 summary: What happens after a pay period ends, reviewing in People > Time, Review & Approve and Send Back, why only the employee signs, missed-break reports and premium pay, what reopens an approved period, and the deadline that keeps payroll on time.
 teaches: Time Sheet, People
+part: Decisions and Time
+docs: people
 ---
 
 The pay period ended Sunday. Monday morning Marco's Time Sheet is flagged: a Thursday with no clock-out, an Out of Location punch, and a missed meal break report. Every day it waits on Dana is a day Marco cannot sign and payroll cannot pay him.
@@ -60,6 +62,14 @@ Dana opens Marco's flagged card. The Thursday clock-out request is already in, w
 - **Approving without reading the flags.**
 - **Asking someone to sign a break statement that is not true.**
 - **Reviewing late.** Payroll waits with you.
+
+## Try It Now
+
+After the period ends.
+
+- [ ] Find the Time Sheets waiting on your review.
+- [ ] Decide change requests first.
+- [ ] Approve one clean Time Sheet and read what is recorded on its PDF.
 
 ## Key Points
 

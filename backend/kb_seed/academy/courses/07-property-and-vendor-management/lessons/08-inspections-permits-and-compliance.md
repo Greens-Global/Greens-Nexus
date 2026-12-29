@@ -1,14 +1,16 @@
 ---
 title: Inspections, Permits and Compliance
-summary: The authorities that inspect a storage site, the fire protection cycle, when a repair needs a permit, and how inspections, permits and AHJ contacts are kept in Asset Management so nothing lapses.
+summary: The agencies that inspect a storage site, the fire protection cycle, when a repair needs a permit, and how inspections, permits and agency contacts are kept in Asset Management so nothing lapses.
 teaches: Asset Management
+part: Vendors and Work
+docs: asset-management
 ---
 
 County Fire's inspector is at Escondido's gate at 9:00 AM with last year's list. If every tag, test report and permit is in Records with its date, the next hour is a walk. If they are in an email thread, it is a scramble, and an inspector who sees a scramble starts looking harder.
 
 ## Who Inspects a Storage Site
 
-An **AHJ** (authority having jurisdiction) is any agency with the right to inspect the property and require things of it. A storage site answers to several:
+An **agency** here is any office with the right to inspect the property and require things of it. Inspectors and contractors call it the AHJ, the authority having jurisdiction. A storage site answers to several:
 
 | Authority | Looks for |
 |---|---|
@@ -17,7 +19,7 @@ An **AHJ** (authority having jurisdiction) is any agency with the right to inspe
 | **State and county programs** | Elevator certificate, backflow test, stormwater |
 | **The insurer** | Roofs, electrical, fire protection, housekeeping; recommendations with deadlines |
 
-Each one is a record in Records > **AHJ**: who they are, their contact, the last visit and the next.
+Each one is a record in Records > **Agencies**: who they are, their contact, the last visit and the next.
 
 ## The Fire Cycle
 
@@ -70,7 +72,7 @@ Three rules:
   "tabs": ["Overview", "Maintenance", "Records", "Timeline"],
   "tab": "Records",
   "parts": [
-    { "kind": "text", "text": "Warranties · Inspections · Plans & Docs · Utilities · AHJ · Vendors · Permits", "n": 1 },
+    { "kind": "text", "text": "Warranties · Inspections · Plans & Docs · Utilities · Agencies · Vendors · Permits", "n": 1 },
     { "kind": "table", "title": "Inspections", "columns": ["Inspection", "Last", "Next", "Result"], "rows": [
       ["Extinguisher service", "11/20/2025", "11/30/2026", "Pass"],
       ["Sprinkler and alarm test", "09/14/2026", "09/14/2027", "Pass"],
@@ -84,7 +86,7 @@ Three rules:
 }
 ```
 
-Records holds seven collections: **Warranties**, **Inspections**, **Plans & Docs**, **Utilities**, **AHJ**, **Vendors** and **Permits**. A record with a next date warns the property's Needs Attention card 90 days ahead, so nothing lapses because nobody remembered. Warranties have a lesson of their own (Warranty Claims).
+Records holds seven collections: **Warranties**, **Inspections**, **Plans & Docs**, **Utilities**, **Agencies**, **Vendors** and **Permits**. A record with a next date warns the property's Needs Attention card 90 days ahead, so nothing lapses because nobody remembered. Warranties have a lesson of their own (Warranty Claims).
 
 ## Preparing for an Inspection
 
@@ -109,9 +111,17 @@ Escondido's notice lists an extinguisher past its tag, a tenant's trailer in the
 - **An open permit never finaled.**
 - **Inspection reports in an email thread** instead of Records.
 
+## Try It Now
+
+Know your site's record.
+
+- [ ] Find the date of your site's last fire inspection.
+- [ ] List the monthly, quarterly and yearly fire checks for your site.
+- [ ] Ask your manager who pulls the permit when work needs one.
+
 ## Key Points
 
-- Fire, building and planning, state and county programs, and the insurer inspect a storage site; each is an AHJ record.
+- Fire, building and planning, state and county programs, and the insurer inspect a storage site; each is an Agencies record.
 - The fire cycle is monthly, quarterly and yearly; never fake a record.
 - Structural, electrical, plumbing, mechanical, sign and drainage work usually needs a permit; the licensed vendor pulls it; the final goes in Records.
 - A dated record warns Needs Attention 90 days ahead; prepare the week before and ticket every item the day of.

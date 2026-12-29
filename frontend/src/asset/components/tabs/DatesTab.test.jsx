@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react';
 import { ASSETS, STORE, TODAY } from './fixture.test-data.js';
 import { DatesTab } from './DatesTab.jsx';
+import { dialog } from '../../../ui/dialog.jsx';
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(TODAY); });
 afterAll(() => { vi.useRealTimers(); });
@@ -12,9 +13,9 @@ const rowOf = (text) => screen.getByText(text).closest('tr');
 describe('DatesTab', () => {
   it('sums up, groups by month with Passed first and Check These Dates', () => {
     render(<DatesTab store={STORE} assets={ASSETS} canEdit />);
-    expect(screen.getByText('3 dates passed without being marked done')).toBeTruthy();
+    expect(screen.getByText('3 dates passed')).toBeTruthy();
     expect(screen.getByText('4 due in the next 90 days')).toBeTruthy();
-    expect(screen.getByText('only 2 of 5 assets have an insurance expiration on file')).toBeTruthy();
+    expect(screen.getByText('3 assets have no insurance date')).toBeTruthy();
     expect(screen.getByText('1 date looks mistyped')).toBeTruthy();
     const groups = screen.getAllByRole('row').map((r) => r.textContent);
     const order = ['Passed', 'Check These Dates', 'December 2026', 'January 2027'].map((g) => groups.indexOf(g));
@@ -27,11 +28,17 @@ describe('DatesTab', () => {
     expect(screen.getByText('Check this date')).toBeTruthy();
   });
 
-  it('Mark All Paid rolls each property one year on, one patch per asset', () => {
+  it('Mark All Paid asks first, then rolls each property one year on, one patch per asset', async () => {
     const onPatchAsset = vi.fn();
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     render(<DatesTab store={STORE} assets={ASSETS} onPatchAsset={onPatchAsset} canEdit />);
     fireEvent.click(within(rowOf('2 properties')).getByText('Mark All Paid'));
-    expect(onPatchAsset).toHaveBeenCalledTimes(2);
+    await Promise.resolve();
+    expect(ask.mock.calls[0][0]).toContain('2 dates at 2 properties');
+    expect(onPatchAsset).not.toHaveBeenCalled();
+    fireEvent.click(within(rowOf('2 properties')).getByText('Mark All Paid'));
+    await waitFor(() => expect(onPatchAsset).toHaveBeenCalledTimes(2));
+    ask.mockRestore();
     expect(onPatchAsset).toHaveBeenCalledWith('mur', { taxDue: '12/10/2027' }, [{ field: 'Due Dates', from: '12/10/2026', to: '12/10/2027' }]);
     expect(onPatchAsset).toHaveBeenCalledWith('tem', { taxDue: '12/10/2027, 11/01/2026' }, expect.any(Array));
   });

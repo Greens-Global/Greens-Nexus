@@ -1,6 +1,7 @@
 ---
 title: Reviews and Reputation
 summary: Why reviews matter, asking every customer the same honest way with no incentives, replying within 48 hours, four reply templates, the "they sold my stuff" review, and what never goes in a public reply.
+part: Reputation and Practice
 ---
 
 A one-star review appears for Murrieta: "They auctioned my RV." You know the account went through every step the law requires. You want to say so, in public, with dates. You will not, because every future shopper reads that reply, and a balance or a lien date in a public reply is a privacy problem. For many shoppers your reviews are the first conversation they have with Greens, before you ever get a chance to help.
@@ -81,6 +82,14 @@ A review about a break-in, an injury or a police matter is the same: no details 
 **Escondido.** A tenant who stored her late mother's furniture posts five stars and names you. Same day: "Thank you, Linda! We're so glad we could help with your mom's things. - Daniel, Greens Storage Escondido."
 
 **Temecula.** A one-star review: "Gate was broken and nobody answered the phone." You reply with Template 2, find the keypad was faulty that weekend, and report it. Your manager gets it fixed. That is the Fix step.
+
+## Try It Now
+
+Read your own site's reviews.
+
+- [ ] Read the last five reviews and their replies.
+- [ ] Draft a reply of about 70 words to one negative review and show your manager before it is posted.
+- [ ] Practice the neutral way you ask every customer for a review.
 
 ## Key Points
 

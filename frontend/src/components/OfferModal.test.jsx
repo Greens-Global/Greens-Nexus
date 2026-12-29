@@ -86,9 +86,12 @@ describe('OfferModal', () => {
     // locations - one or several. With more than one, nothing is ticked for you.
     expect([...screen.getByLabelText('Work Location(s)').options].map(o => o.textContent)).toEqual(['On-Site', 'Remote', 'Hybrid']);
     next();
-    expect(screen.getByText(/Tick where they will work - one location or several/)).toBeTruthy();
-    fireEvent.click(screen.getByLabelText(/Irvine Office/));
-    fireEvent.click(screen.getByLabelText(/Poway Yard/));
+    expect(screen.getByText(/Pick where they will work - one location or several/)).toBeTruthy();
+    // One list that stays open (Neil, 12/28/2026): both ticked in one go.
+    fireEvent.click(screen.getByRole('button', { name: /^Locations:/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Irvine Office/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Poway Yard/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByText('Printed in the letter and shown in their emails as: Irvine Office, Poway Yard')).toBeTruthy();
     await pickBackup();
     fireEvent.change(screen.getByLabelText('Pay'), { target: { value: '85000' } });

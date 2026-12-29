@@ -1,6 +1,7 @@
 ---
 title: Move-In Done Right
 summary: The confirmation call the day before, the conversation that goes with the Cubby move-in, the terms that cause most complaints and how to explain them, offering protection honestly, the orientation, and the follow-up after.
+part: From Lead to Move-In
 ---
 
 A year from now, a Valley Center tenant gets a rate-change notice. One version of her calls you furious: "Nobody told me." The other version shrugs, because on move-in day you pointed to that line and said it in one plain sentence. Most storage complaints start at a move-in where something was not explained. Cubby Fundamentals taught you the clicks; this lesson is the conversation that goes with them.
@@ -72,6 +73,14 @@ Before they leave the counter:
 ## At Greens
 
 **Escondido.** On the confirmation call, Karen says her closing moved to Monday. You move the reservation and thank her. On Monday, the unit is swept and ready.
+
+## Try It Now
+
+Do these at the desk.
+
+- [ ] Confirm tomorrow's move-ins today.
+- [ ] Check your last move-in for photo ID, an alternate contact and military status.
+- [ ] Practice explaining the due date and the late fee in two sentences.
 
 ## Key Points
 

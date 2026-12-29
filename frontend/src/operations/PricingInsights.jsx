@@ -13,10 +13,11 @@
 // Pricing, Trends, Standard Rates, ECRI, Revenue at Risk, Discounts. The
 // facility is the page's one Facility dropdown.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Lightbulb } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
+import { Head, Headline } from './Headline';
 import { count, money } from './model';
 import { fixed, signedFixed } from '../lib/numberText';
 
@@ -25,7 +26,7 @@ const $ = (c) => (c == null ? dash : money(c, { exact: c % 100 !== 0 }));
 const pct = (x, digits = 0) => (x == null ? dash : `${fixed(x * 100, digits)}%`);
 const signedPct = (x, digits = 1) => (x == null ? dash : `${signedFixed(x * 100, digits)}%`);
 const num = { textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
-const stickyCell = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--card, #fff)', minWidth: 170, maxWidth: 240 };
+const stickyCell = { position: 'sticky', left: 0, zIndex: 1, background: 'var(--paper, #fff)', minWidth: 170, maxWidth: 240 };
 
 const SECTIONS = [
   ['overview', 'Overview'],
@@ -45,7 +46,7 @@ const RATE_FILTERS = [
   ['low-occupancy', 'Occupancy Under 60%'],
   ['no-move-ins', 'No Move-Ins in 30 Days'],
 ];
-const SEVERITY = { high: ['status-rejected', 'High'], medium: ['status-pending', 'Medium'], low: ['pill-muted', 'Low'] };
+const SEVERITY = { high: ['bad', 'High'], medium: ['warn', 'Medium'], low: ['quiet', 'Low'] };
 // Our cell against the competitor median: within 5% reads as at market.
 const tone = (vs) => {
   if (vs == null) return undefined;
@@ -69,14 +70,8 @@ function Select({ label, value, onChange, options, id }) {
 
 function Card({ title, sub, right, children }) {
   return (
-    <div className="dash-card">
-      <div className="dash-card-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <div>
-          <div className="dash-card-title">{title}</div>
-          {sub && <div className="dash-card-sub">{sub}</div>}
-        </div>
-        {right}
-      </div>
+    <div className="ops-sec">
+      <div className="ops-table-tools has-head"><Head title={title} sub={sub} />{right}</div>
       {children}
     </div>
   );
@@ -102,7 +97,7 @@ function InsightList({ items, kinds, many, onOpen }) {
   const high = items.filter((i) => i.severity === 'high').length;
   return (
     <Card
-      title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Lightbulb size={16} aria-hidden="true" /> Insights</span>}
+      title="What Needs a Look"
       sub={items.length ? `${items.length} ${items.length === 1 ? 'insight' : 'insights'}, ${high} high. Ranked by severity, then by the money at stake.` : 'Nothing needs attention right now.'}
       right={(
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -118,7 +113,7 @@ function InsightList({ items, kinds, many, onOpen }) {
           <li className="ops-report" key={i.id} style={{ alignItems: 'flex-start' }}>
             <div style={{ minWidth: 0 }}>
               <div className="ops-report-title" style={{ flexWrap: 'wrap' }}>
-                <span className={`status-badge ${(SEVERITY[i.severity] || SEVERITY.low)[0]}`}>{(SEVERITY[i.severity] || SEVERITY.low)[1]}</span>
+                <span className={`ops-tone is-${(SEVERITY[i.severity] || SEVERITY.low)[0]}`}>{(SEVERITY[i.severity] || SEVERITY.low)[1]}</span>
                 {i.title}
               </div>
               <div className="ops-report-about" style={{ color: 'var(--ink)', marginTop: 4 }}>{i.detail}</div>
@@ -350,12 +345,9 @@ function Ecri({ b }) {
     <Card title="ECRI" sub="Existing customer rate increases. Enter rent changes in Cubby; build them in ECRI Management."
       right={<Select id="pi-ecri-view" label="Show" value={view} onChange={setView}
         options={[['candidates', `Candidates (${e.candidateCount})`], ['scheduled', `Scheduled (${e.scheduled.length})`], ['survival', 'Monthly Survival'], ['size', 'By Size of Increase']]} />}>
-      <div className="kpi-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 12 }}>
-        <div className="kpi-card"><div className="kpi-label">Below Street 12+ Months</div><div className="kpi-value">{count(e.candidateCount)}</div></div>
-        <div className="kpi-card"><div className="kpi-label">Upside / Month</div><div className="kpi-value">{$(e.upside)}</div></div>
-        <div className="kpi-card"><div className="kpi-label">Scheduled</div><div className="kpi-value">{count(e.scheduled.length)}</div><div className="kpi-delta">{$(e.scheduledLift)} / month</div></div>
-        <div className="kpi-card"><div className="kpi-label">In First 12 Months</div><div className="kpi-value">{count(e.early)}</div></div>
-      </div>
+      <Headline
+        lead={[`${count(e.candidateCount)} ${e.candidateCount === 1 ? 'tenant has' : 'tenants have'} paid under street for 12+ months, worth ${$(e.upside)} a month.`]}
+        rest={[`${count(e.scheduled.length)} increases scheduled${e.scheduled.length ? `, ${$(e.scheduledLift)} a month` : ''}`, `${count(e.early)} tenants in their first 12 months`]} />
       {view === 'candidates' && (e.candidates.length ? (
         <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
           <table className="req-table" data-testid="pi-ecri">
@@ -461,6 +453,7 @@ function Discounts({ discounts, b }) {
 // `section` / `onSection`; without them the in-page Section dropdown does.
 export default function PricingInsights({ facility, onPick, onGo, section: sectionProp, onSection }) {
   const facilityId = facility?.id || '';
+  const asked = useRef(0);
   const [state, setState] = useState({ status: 'loading', data: null });
   const [ownSection, setOwnSection] = useState('overview');
   const section = sectionProp || ownSection;
@@ -474,11 +467,13 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
   const load = useCallback(async () => {
     // Another facility shows a skeleton, not the last one's sections.
     setState((s) => (s.data && (s.data.facilityId || '') === facilityId ? s : { status: 'loading', data: null }));
+    const mine = ++asked.current;   // an answer for the facility before this one is dropped
     try {
-      setState({ status: 'ready', data: await api.getOpsInsights(facilityId) });
+      const data = await api.getOpsInsights(facilityId);
+      if (mine === asked.current) setState({ status: 'ready', data });
     } catch (err) {
       console.error('Operations: could not load pricing insights', err);
-      setState((s) => (s.data ? s : { status: 'error', data: null }));
+      if (mine === asked.current) setState((s) => (s.data ? s : { status: 'error', data: null }));
     }
   }, [facilityId]);
   useEffect(() => { load(); }, [load]);
@@ -508,18 +503,7 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
 
   return (
     <>
-      <div className="dash-card">
-        <div className="dash-card-title">Pricing Insights</div>
-        <div className="dash-card-sub">
-          From Cubby&apos;s pricing groups, rent roll and leases (read every 15 minutes; rate changes are kept as history) and
-          competitor rates from StorTrack, websites and manual entry.
-          {d.syncedAt ? ` Cubby synced ${formatDateTime(d.syncedAt)}.` : ''}
-          {d.pricingSyncedAt ? ` Pricing groups synced ${formatDateTime(d.pricingSyncedAt)}.` : ''}
-        </div>
-        {(d.notices || []).map((n) => <p key={n} className="ops-note" role="status" style={{ margin: '8px 0 0' }}>{n === 'Connect StorTrack to compare with the market' ? `${n}: StorTrack not connected yet, so market position and competitor moves are not shown.` : n}</p>)}
-      </div>
-
-      <InsightList items={d.insights || []} kinds={d.kinds || []} many={!facilityId} onOpen={open} />
+      {(d.notices || []).map((n) => <p key={n} className="ops-note" role="status" style={{ margin: 0 }}>{n === 'Connect StorTrack to compare with the market' ? `${n}: StorTrack not connected yet, so market position and competitor moves are not shown.` : n}</p>)}
 
       {!onSection && (
         <div className="ops-bar-top">
@@ -528,8 +512,10 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       )}
 
       {needsOne && (
-        <div className="dash-card"><Empty>Pick a facility above to see {SECTIONS.find(([k]) => k === section)?.[1]}.</Empty></div>
+        <div className="ops-sec"><Empty>Pick a facility above to see {SECTIONS.find(([k]) => k === section)?.[1]}.</Empty></div>
       )}
+      {/* The list belongs to its own page; every other page opens on its own subject (12/27/2026). */}
+      {section === 'overview' && <InsightList items={d.insights || []} kinds={d.kinds || []} many={!facilityId} onOpen={open} />}
       {section === 'overview' && <Overview overview={d.overview} onPick={(id) => onPick?.(id)} />}
       {section === 'competitive' && b && <Competitive b={b} connectNote={connectNote} focusColumn={focus.column} />}
       {section === 'trends' && b && <Trends b={b} connectNote={connectNote} />}
@@ -537,6 +523,11 @@ export default function PricingInsights({ facility, onPick, onGo, section: secti
       {section === 'ecri' && b && <Ecri b={b} />}
       {section === 'risk' && b && <Risk b={b} />}
       {section === 'discounts' && <Discounts discounts={d.discounts || []} b={b} />}
+      <p className="ops-note" style={{ margin: 0 }}>
+        From Cubby&apos;s pricing groups, rent roll and leases (read every 15 minutes; rate changes are kept as history) and
+        competitor rates from StorTrack, websites and manual entry.
+        {d.pricingSyncedAt ? ` Pricing groups synced ${formatDateTime(d.pricingSyncedAt)}.` : ''}
+      </p>
     </>
   );
 }

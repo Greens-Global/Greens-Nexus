@@ -1,6 +1,7 @@
 ---
 title: Paid-Through Date and Days Past Due
 summary: How Cubby applies a payment oldest charge first, how the paid-through date moves, how to count days past due, where the late fee shows up in Cubby, and how aging buckets work.
+part: Read the Ledger
 ---
 
 A Temecula tenant pays $100 toward a $134 bill on the 3rd and asks, "So I'm good now, right?" She is not, and on the 11th a late fee will tell her so. Knowing which charge her $100 paid, and what her paid-through date says, lets you warn her today instead of apologizing next week.
@@ -75,6 +76,14 @@ A made-up Valley Center lease, rent $129, protection $14:
 2. **Telling a prepaid tenant they are behind** because the paid-through date has not moved yet.
 3. **Counting days past due from the 1st without the grace day.**
 4. **Typing a late fee by hand.** Cubby posts it.
+
+## Try It Now
+
+Use one past due ledger.
+
+- [ ] Find the paid-through date.
+- [ ] Work out days past due by hand: today minus the paid-through date, minus 1.
+- [ ] Compare your number with what Cubby shows.
 
 ## Key Points
 

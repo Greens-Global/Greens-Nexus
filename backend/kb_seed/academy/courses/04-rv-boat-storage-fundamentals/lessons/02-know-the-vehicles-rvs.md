@@ -1,6 +1,7 @@
 ---
 title: "Know the Vehicles: RVs"
 summary: Name any RV from a short description and ask the questions that give you its real length and height.
+part: Know the Vehicles
 ---
 
 A caller at Murrieta says, "I have a 36-foot fifth wheel." If you know what a fifth wheel is, you already know three things: its pin box may not be in that 36 feet, it is the tallest kind of trailer, and it cannot move without a pickup. If you do not, you will put it in the wrong space. This lesson gives you the words and the numbers.
@@ -93,6 +94,14 @@ The type a caller names tells you which question to ask next.
 | "A truck camper." | "Will it stay on the truck? How long is the truck with it on?" |
 
 Do not forget what comes with the RV. A towed car is a second vehicle and usually a second space. At Temecula a Class C arrives with a car on a tow dolly. The car and dolly need their own space or leave with the owner, and if both stay, both go in Cubby.
+
+## Try It Now
+
+Walk your lot.
+
+- [ ] Name the type of five RVs you pass.
+- [ ] On one of them, find where the stated length stops and where hitch to bumper ends.
+- [ ] Find the highest point on one RV. It is usually the air conditioner.
 
 ## Key Points
 

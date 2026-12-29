@@ -24,6 +24,7 @@ import OwnWordingBuilder from './hiring/OwnWordingBuilder';
 import AddDocumentsSheet from './hiring/AddDocumentsSheet';
 import { REPORTS_TO } from './OfferModal';
 import { DateField } from '../tasks/components';
+import { payFrequencyOptions } from '../lib/payFrequency';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 
 // What is printed shows the date as the document prints it - MM/DD/YYYY -
@@ -146,17 +147,23 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     setEditing(true);
     setForm({ ...d, answers: Object.fromEntries((data.answers || []).filter(a => a.key).map(a => [a.key, a.value])),
       start_date: o.startDate || '', offer_expires: o.offerExpires || '', work_start: o.workStart || '', work_end: o.workEnd || '',
-      work_days: o.workDays || [], timings_text: o.timingsText || '', pay_text: data.payValues?.salary || '' });
+      work_days: o.workDays || [], timings_text: o.timingsText || '', pay_text: data.payValues?.salary || '',
+      pay_base: data.pay?.base ?? '', pay_basis: data.pay?.payBasis || 'salary', pay_frequency: data.pay?.frequency || 'biweekly' });
   };
   async function saveEdit() {
     setBusy('save');
     try {
-      const { start_date, offer_expires, work_start, work_end, work_days, timings_text, pay_text, ...details } = form;
+      const { start_date, offer_expires, work_start, work_end, work_days, timings_text, pay_text, pay_base, pay_basis, pay_frequency, ...details } = form;
+      // The amount is what People records; the words are only what the letter prints.
+      const was = data.pay || {};
+      const payChanged = isHire && data.pay !== undefined && (String(pay_base).trim() !== String(was.base ?? '')
+        || (String(pay_base).trim() && (pay_basis !== (was.payBasis || 'salary') || (pay_basis === 'salary' && pay_frequency !== (was.frequency || 'biweekly')))));
       const body = {
         details,
         inputs: { start_date, offer_expires, work_start, work_end, work_days, timings_text },
         ...(data.pay !== undefined && pay_text !== (data.payValues?.salary || '')
           ? { pay_values: { ...(data.payValues || {}), salary: pay_text } } : {}),
+        ...(payChanged ? { pay: String(pay_base).trim() ? { base: Number(pay_base), payBasis: pay_basis, frequency: pay_basis === 'salary' ? pay_frequency : '' } : null } : {}),
       };
       setData(await api.patchPacketValues(eventId, body));
       setEditing(false); setChecked(false);
@@ -192,6 +199,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     try {
       setData(await api.patchPacketValues(eventId, { inputs: { extra_docs: ids } }));
       setAdding(false);
+      setChecked(false);          // what goes out changed: it is checked again
       toastOk?.(ok);
     } catch (e) { toastErr?.(e?.message || 'Could not save the documents.'); }
     setBusy('');
@@ -422,7 +430,21 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                   })}
                 </div></div>
               <div style={{ gridColumn: '1 / -1' }}>{field('Or Describe The Timings', 'timings_text', { placeholder: 'e.g. Rotating shifts, 40 hours a week' })}</div>
-              {data.pay !== undefined && <div style={{ gridColumn: '1 / -1' }}>{field('Pay As Written (Optional)', 'pay_text', { placeholder: 'Leave blank to print the pay entered on the offer' })}</div>}
+              {/* The amount too, not only its words (12/28/2026): a pay corrected in words alone printed the new pay and recorded the old one. */}
+              {isHire && data.pay !== undefined && field('Pay', 'pay_base', { type: 'number', min: '0', step: '0.01', placeholder: '0.00' })}
+              {isHire && data.pay !== undefined && (
+                <div><label style={lbl} htmlFor="rv-pay_basis">Paid</label>
+                  <select id="rv-pay_basis" className="form-input" style={{ width: '100%' }} value={form.pay_basis} onChange={e => set('pay_basis', e.target.value)}>
+                    <option value="salary">{o.employmentType === 'contractor' ? 'Fixed Fee' : 'Salary'}</option><option value="hourly">Hourly</option>
+                  </select></div>
+              )}
+              {isHire && data.pay !== undefined && form.pay_basis === 'salary' && (
+                <div><label style={lbl} htmlFor="rv-pay_frequency">Every</label>
+                  <select id="rv-pay_frequency" className="form-input" style={{ width: '100%' }} value={form.pay_frequency} onChange={e => set('pay_frequency', e.target.value)}>
+                    {payFrequencyOptions(form.pay_frequency).map(([v2, l]) => <option key={v2} value={v2}>{l}</option>)}
+                  </select></div>
+              )}
+              {data.pay !== undefined && <div style={{ gridColumn: '1 / -1' }}>{field('Pay As Written (Optional)', 'pay_text', { placeholder: isHire ? 'Leave blank to print the pay above' : 'Leave blank to print the pay entered on the offer' })}</div>}
               {(data.answers || []).length > 0 && (
                 <div style={{ gridColumn: '1 / -1' }}>
                   <DetailsFormFields form={data.answers} values={form.answers} onChange={answers => set('answers', answers)}

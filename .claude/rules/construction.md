@@ -8,6 +8,7 @@ paths:
   - "backend/vendor_compliance.py"
   - "frontend/src/components/PropertyJobs.jsx"
   - "frontend/src/components/PropertySubs.jsx"
+  - "backend/bell_checks/construction.py"
 ---
 
 # Construction
@@ -35,8 +36,8 @@ paths:
   Asset Management only through its per-row save (`post_changes`) as the
   person closing out, under their edit permission, with fixed `cx-<record
   id>` ids that are only ever created, never overwritten, never PUT
-  /workspace. "Done needs a photo" is enforced on the construction punch
-  route only - completing a punch task from Tasks does not ask (known gap).
+  /workspace. "Done needs a photo" holds from Tasks too
+  (`construction_tasks.punch_needs_photo`).
   AI stays off: nothing in the module waits on it.
   **Round Two (Neil, 11/05/2026, plan
   https://claude.ai/artifact/EpG2gQr8KVi1ZZRaM6zVBE):** a Target Finish
@@ -47,7 +48,7 @@ paths:
   square foot on Money and the dashboard's Program table, which reads the
   same `/construction/money/flags` figures as the tab); permits and
   inspections are the closeout records live from day one (`due_on` on an
-  inspection = its scheduled day; the Permits And Inspections tab on a
+  inspection = its scheduled day; the Permits tab on a
   Project; `construction_field.inspection_tick` bells the superintendent the
   day before, a Failed result bells the managers); a daily log's `subs`
   lines are the subcontractors on site (`construction_field.clean_subs`);
@@ -72,6 +73,31 @@ paths:
   the one rule; `expiry_tick` (in `field_loop`) bells the managers at 30 /
   7 / 0 days once per paper and date. Never a second compliance store, no
   contact or payment details here, nothing written to Intacct.
+- **Construction, the full pass (Neil, 12/27/2026, review
+  https://claude.ai/artifact/C2i5FMyuz7RFxgpC2bSYyY).** The tabs are JOBS and
+  DAILY LOGS ("Project Dashboard" and "Site Activity" before; the ids and old
+  addresses did not change). JOBS is a register that opens on what each job
+  NEEDS, in words, worst first (`JobsList.jsx`; the 11/17 look - no tiles, no
+  weather strip, no boxes): ONE rule, `construction_attention.for_jobs`, read
+  by the list, the job's Overview and Daily Logs - never a second "needs a
+  look" count. AT RISK (his call) is a missed milestone, an overdue RFI or 10
+  points behind the schedule (`construction_health.BEHIND_POINTS`); Late is
+  past the target finish. A job's tabs are the weekly ones with the rest under
+  More (`lib/job.splitTabs`; the open tab always stands in the bar), and a
+  state is a colored word (`StateWord.jsx`), a row's Remove quiet until it is
+  touched. THE WEEKLY REPORT drafts itself Friday at 5:00 PM on the jobsite's
+  clock and is SKIPPED when nothing happened that week
+  (`construction_worker.week_has_anything`). A PERMIT IS ONE LINE on the
+  property: the job's record adopts the property's own row by permit number
+  (`construction_permits.next_list`, `number_key`), keeps every note and date,
+  and hands the row back if it leaves the job; `merge_doubled_once` joined the
+  ones already doubled. Managers get a bell 30 and 7 days before a permit runs
+  out and the day it does (`construction_field.permit_tick`, one per job and
+  day, settled when it is renewed, finaled or removed). Every ask is settled
+  by its record through `bell_checks/construction.py`. A declined change order
+  goes back to Draft (`/redraft`) or is voided, never a dead end. Edit Job
+  sends the `modifiedAt` it opened with: a job somebody else saved is a 409,
+  never overwritten. Every "today" is the jobsite's own, never UTC.
 - **Drawings (Round Two item 9, 11/06/2026, `routers/construction_drawings.py`):**
   a register only, no pins. A sheet's file is a `construction_media` row of kind
   `drawing` (the one upload, `make_media`, the one Egnyte sweep, filed to

@@ -40,6 +40,7 @@
     },
     {
       "checkpoint": "Checkpoint: The Books",
+      "part": "The Books",
       "questions": [
         {
           "type": "single",
@@ -185,6 +186,7 @@
     },
     {
       "checkpoint": "Checkpoint: Revenue, Assets and Cash",
+      "part": "Revenue, Assets and Cash",
       "questions": [
         {
           "type": "single",
@@ -332,6 +334,7 @@
     },
     {
       "page": "academy-glossary",
+      "part": "The Close and Your Part",
       "title": "Words to Know",
       "summary": "The accounting words of this course, with the rest of the Academy's, in one glossary."
     },

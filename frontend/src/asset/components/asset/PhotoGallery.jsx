@@ -25,7 +25,8 @@ const THUMB_STYLE = {
  */
 export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no-unused-vars
   const currentImages = p.images && p.images.length ? p.images : p.image ? [p.image] : [];
-  const [expanded, setExpanded] = useState(true);
+  // One photo is the title's own photo again, so it starts folded (12/27/2026).
+  const [expanded, setExpanded] = useState(currentImages.length !== 1);
   const [editing, setEditing] = useState(false);
   const [draftImages, setDraftImages] = useState([]);
   const [lightbox, setLightbox] = useState(null);

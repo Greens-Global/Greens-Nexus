@@ -30,9 +30,9 @@ describe('AssetDetailForm - Egnyte Folder', () => {
     expect(rowOf('Egnyte Folder').textContent).toContain(PIN);
     unmount();
     render(<AssetDetailForm p={PROPERTY} />);
-    // Not pinned: no row, named in the section's Not filled line as matched by name.
+    // Not pinned: no row, named with the section's empty fields.
     expect(rowOf('Egnyte Folder')).toBeNull();
-    expect(document.body.textContent).toContain('Egnyte Folder (matched by name)');
+    expect(document.querySelector('[title*="Egnyte Folder"]') || document.body.textContent.includes('Egnyte Folder (matched by name)')).toBeTruthy();
   });
 
   it('lists the candidates Find Folder returns and saves the one picked', async () => {

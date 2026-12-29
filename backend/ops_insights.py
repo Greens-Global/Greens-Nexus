@@ -249,6 +249,7 @@ def attach_market(rows: list[dict], observations: list[dict], competitors: dict[
     median, low, high, competitor count, suggested rate (10% step) and the
     uncapped market target behind Cubby's Large Increase / Decrease chips."""
     types = [{"name": r["name"], "width": r["width"], "depth": r["depth"], "parking": r["parking"],
+              "climate": None if r["parking"] else r.get("climate"),
               "total": r["total"], "rented": r["rented"], "vacant": r["vacant"], "street": r["standard"] or 0,
               "rentSum": (r["averageRent"] or 0) * r["rented"]} for r in rows]
     market = {m["name"]: m for m in ops_market.compare(types, observations, competitors, today)}
@@ -316,14 +317,14 @@ def overview_totals(rows: list[dict]) -> dict:
 # ── Competitive pricing and trends ───────────────────────────────────────────
 
 def latest_by_column(observations: list[dict], today: date, our_columns: set[str]) -> dict[str, dict[str, dict]]:
-    """{column: {competitor_id: newest fresh observation}}. A competitor rate
+    """{column: {competitor_id: its price now (ops_market.current)}}. A competitor rate
     that does not say climate or not goes to our only variant of that size
     when we have exactly one, else to its own column."""
     cutoff = (today - timedelta(days=ops_market.FRESH_DAYS)).isoformat()
     variants: dict[str, list[str]] = defaultdict(list)
     for c in our_columns:
         variants[c.rsplit(":", 1)[0]].append(c)
-    out: dict[str, dict[str, dict]] = {}
+    seen: dict[str, dict[str, list]] = {}
     for o in observations:
         day = o.get("observed_on") or ""
         if day < cutoff or day > today.isoformat() or not o.get("rate_cents"):
@@ -333,10 +334,8 @@ def latest_by_column(observations: list[dict], today: date, our_columns: set[str
             mine = variants.get(col.rsplit(":", 1)[0], [])
             if len(mine) == 1:
                 col = mine[0]
-        held = out.setdefault(col, {}).get(o["competitor_id"])
-        if held is None or (day, o.get("created_at") or "", -o["rate_cents"]) > (held["observed_on"], held.get("created_at") or "", -held["rate_cents"]):
-            out[col][o["competitor_id"]] = o
-    return out
+        seen.setdefault(col, {}).setdefault(o["competitor_id"], []).append(o)
+    return {col: {cid: ops_market.current(rows) for cid, rows in by.items()} for col, by in seen.items()}
 
 
 def _col_label(col: str) -> str:
@@ -394,7 +393,9 @@ def trends(ours: list[dict], history: dict[tuple, list[dict]], observations: lis
            competitors: dict, columns: list[dict], today: date, now_iso: str) -> dict:
     """Cubby's Trends grid: per column, My Locations average and Competitors
     average now, and each one's change vs 1 / 7 / 30 days ago. Ours from
-    cubby_rate_history (rate_at), theirs from the competitor rate history."""
+    cubby_rate_history (rate_at), theirs from the competitor rate history -
+    over the competitors known on BOTH days only (12/27/2026: a competitor
+    added this week read as the market moving 50%)."""
     comp_obs = [o for o in observations if o["competitor_id"] in competitors]
     now = datetime.fromisoformat(now_iso.replace("Z", "+00:00"))
     out = {"columns": [c["key"] for c in columns], "my": {}, "competitors": {}, "myChange": {}, "competitorChange": {}}
@@ -415,25 +416,28 @@ def trends(ours: list[dict], history: dict[tuple, list[dict]], observations: lis
             known = [r for r in mine_rows if (r.get("trackedSince") or "") <= when]
             now_known = _avg(r["standard"] for r in known)
             then_mine = _avg(rate_at(r["standard"], history.get((r["groupId"], "standardRate"), []), when) for r in known)
-            then_comp = _avg(o["rate_cents"] for o in snaps[days].get(key, {}).values())
+            here, there = snaps[0].get(key, {}), snaps[days].get(key, {})
+            both = here.keys() & there.keys()
+            now_comp, then_comp = _avg(here[c]["rate_cents"] for c in both), _avg(there[c]["rate_cents"] for c in both)
             out["myChange"].setdefault(str(days), {})[key] = (
                 round(now_known / then_mine - 1, 4) if now_known and then_mine else None)
             out["competitorChange"].setdefault(str(days), {})[key] = (
-                round(comp_now / then_comp - 1, 4) if comp_now and then_comp else None)
+                round(now_comp / then_comp - 1, 4) if now_comp and then_comp else None)
     return out
 
 
 def competitor_moves(observations: list[dict], competitors: dict, today: date,
                      days: int = MOVE_DAYS, threshold: float = MOVE_PCT) -> list[dict]:
     """A competitor that changed a size by `threshold` or more within `days`
-    (the same reading as ops_market_engine.rate_moves, on plain rows)."""
+    (the same reading as ops_market_engine.rate_moves, variant by variant, on
+    plain rows)."""
     series: dict[tuple, list] = defaultdict(list)
     for o in observations:
         if o["competitor_id"] in competitors and o.get("rate_cents") and (o.get("observed_on") or "") <= today.isoformat():
-            series[(o["competitor_id"], column_key(o.get("width"), o.get("depth"), bool(o.get("parking")), o.get("climate")))].append(o)
+            series[(o["competitor_id"], ops_market.variant(o))].append(o)
     since = (today - timedelta(days=days)).isoformat()
-    out = []
-    for (cid, col), rows in series.items():
+    best: dict[tuple, dict] = {}      # one line per competitor and column: its biggest move
+    for (cid, _), rows in series.items():
         rows.sort(key=lambda o: (o["observed_on"], o.get("created_at") or ""), reverse=True)
         newest = first = rows[0]
         before = None
@@ -447,12 +451,14 @@ def competitor_moves(observations: list[dict], competitors: dict, today: date,
         change = (newest["rate_cents"] - before["rate_cents"]) / before["rate_cents"]
         if abs(change) + 1e-9 < threshold:
             continue
-        out.append({"competitorId": cid, "competitor": competitors[cid].get("name", ""), "column": col,
-                    "label": _col_label(col), "oldRate": before["rate_cents"], "newRate": newest["rate_cents"],
-                    "change": round(change, 4), "date": first["observed_on"],
-                    "withinDay": first["observed_on"] >= (today - timedelta(days=1)).isoformat()})
-    out.sort(key=lambda m: (-abs(m["change"]), m["competitor"]))
-    return out
+        col = column_key(newest.get("width"), newest.get("depth"), bool(newest.get("parking")), newest.get("climate"))
+        move = {"competitorId": cid, "competitor": competitors[cid].get("name", ""), "column": col,
+                "label": _col_label(col), "oldRate": before["rate_cents"], "newRate": newest["rate_cents"],
+                "change": round(change, 4), "date": first["observed_on"],
+                "withinDay": first["observed_on"] >= (today - timedelta(days=1)).isoformat()}
+        if (cid, col) not in best or abs(change) > abs(best[(cid, col)]["change"]):
+            best[(cid, col)] = move
+    return sorted(best.values(), key=lambda m: (-abs(m["change"]), m["competitor"]))
 
 
 # ── ECRI ─────────────────────────────────────────────────────────────────────
@@ -871,7 +877,9 @@ def compute() -> dict:
         for r in db.query(m.OpsCompetitorRate).filter(m.OpsCompetitorRate.observed_on >= cutoff).all():
             obs[r.facility_id].append({"competitor_id": r.competitor_id, "width": r.width, "depth": r.depth,
                                        "parking": bool(r.parking), "rate_cents": r.rate_cents, "observed_on": r.observed_on,
-                                       "created_at": r.created_at, "climate": r.climate, "source": r.source or "manual"})
+                                       "created_at": r.created_at, "climate": r.climate, "source": r.source or "manual",
+                                       "drive_up": r.drive_up, "elevator": r.elevator, "space_type": r.space_type or "",
+                                       "survey_id": r.survey_id or ""})
         tracked: dict[str, list] = defaultdict(list)
         for r in db.query(m.CubbyRentChange).filter(m.CubbyRentChange.status != "canceled").all():
             tracked[r.facility_id].append({"leaseId": r.lease_id, "effective": r.effective_date, "old": r.old_cents, "new": r.new_cents})
@@ -981,12 +989,26 @@ def all_data() -> dict:
         return data
 
 
-def payload(facility_id: str = "") -> dict:
+def payload(facility_id: str = "", only: set | None = None) -> dict:
     """GET /facility-ops/insights: the overview and insights for every
-    facility (or one), and one facility's sections. Blocking."""
+    facility (or one), and one facility's sections. `only`: the facility ids
+    the person sees (ops_access.reach), None = all. Blocking."""
     data = all_data()
     bundles = data["bundles"]
     pick = facility_id if facility_id in bundles else ""
     insights = [i for i in data["insights"] if not pick or i["facilityId"] in (pick, "")]
-    return {k: v for k, v in data.items() if k not in ("bundles", "insights")} | {
+    out = {k: v for k, v in data.items() if k not in ("bundles", "insights")} | {
         "facilityId": pick, "insights": insights, "facility": bundles.get(pick)}
+    if only is None:
+        return out
+    # Every reader shares the computed copy: a limited person gets a new one.
+    rows = [r for r in data["overview"]["rows"] if r["facilityId"] in only]
+    out["overview"] = {"rows": rows, "totals": overview_totals(rows)}
+    out["insights"] = [i for i in insights if not i["facilityId"] or i["facilityId"] in only]
+    out["facilities"] = [f for f in data["facilities"] if f["id"] in only]
+    out["discounts"] = [d for d in data["discounts"] if not d.get("facilityIds") or only & set(d["facilityIds"])]
+    mine = out["facility"]
+    if mine and mine.get("competitive"):         # the grid also lists our own stores nearby
+        out["facility"] = {**mine, "competitive": {**mine["competitive"], "rows": [
+            r for r in mine["competitive"]["rows"] if r.get("kind") != "ours" or r.get("facilityId") in only]}}
+    return out

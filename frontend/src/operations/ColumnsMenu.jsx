@@ -34,12 +34,12 @@ export const EXPORT_FORMATS = [
   ['pdf', 'PDF', 'A page to print or send.', FileText],
 ];
 
-/** The green Export button (B8: "Download" became "Export"); asks the format. */
+/** Export (B8: "Download" became "Export"); asks the format. A quiet word: a page has one per table (12/27/2026). */
 export function ExportMenu({ onPick, busy = false, disabled = false, small = true, label = 'Export', ariaLabel }) {
   const { open, setOpen, box } = usePopover();
   return (
     <div className="ops-menu" ref={box}>
-      <button type="button" className={`primary-btn${small ? ' ops-btn-sm' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={ariaLabel}
+      <button type="button" className={`secondary-btn ops-quiet${small ? ' ops-btn-sm' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={ariaLabel}
         disabled={disabled || busy} onClick={() => setOpen((o) => !o)}>
         {busy ? 'Preparing...' : label} <ChevronDown size={13} aria-hidden="true" />
       </button>
@@ -100,7 +100,7 @@ export function ColumnsButton({ columns, shape, onShape, presets = null, canAdd 
 
   return (
     <div className="ops-menu" ref={box}>
-      <button type="button" className="secondary-btn ops-btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="secondary-btn ops-btn-sm ops-quiet" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Columns3 size={14} aria-hidden="true" /> Columns
       </button>
       {open && (

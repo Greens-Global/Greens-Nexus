@@ -1,6 +1,7 @@
 ---
 title: Welcome to Self-Storage
 summary: Explain how self-storage works, who runs storage sites, and what Greens rents at each of its own sites.
+part: Know the Product
 ---
 
 Your first morning at Escondido, a caller asks, "Are you guys part of Public Storage?" Ten minutes later a boat owner asks whether Temecula has a covered space, and by lunch you have answered a mailbox question too. This lesson gives you the map for all three: what the business is, who runs it, and what Greens rents.
@@ -66,6 +67,14 @@ Two things never change. Vehicle parking is a large share of Greens' business, w
 The sites also sit in pairs. **Escondido and Valley Center** are a short drive apart in north San Diego County, and **Temecula and Murrieta** are next to each other in Riverside County. When your site does not have what a caller needs, offer the other site of your pair. **Fairfield**, in Solano County, has no Greens site within driving distance: never send a Fairfield caller to Southern California.
 
 Knowing the mix lets you give an honest answer. A Valley Center caller wants a 10x10 and every one is leased: you check Escondido in Cubby and offer the one that is open. A Fairfield caller wants a 10x10. Fairfield has almost no enclosed units, so you say so, offer a parking space if what they have is a trailer, and save the lead with what they need.
+
+## Try It Now
+
+Do these at your site this week.
+
+- [ ] Say in one sentence why the tenant keeps the only key.
+- [ ] Name the five California sites that run on Cubby.
+- [ ] Open your own site's profile in the Knowledge Base and read it from start to finish.
 
 ## Key Points
 

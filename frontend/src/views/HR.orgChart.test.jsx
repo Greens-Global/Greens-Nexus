@@ -89,7 +89,7 @@ describe('Org chart externals and four-line cards', () => {
     expect(screen.queryByRole('button', { name: /Save changes/i })).toBeNull();
     expect(screen.queryByDisplayValue('Acme Construction')).toBeNull();   // nothing to type into
     fireEvent.click(screen.getByRole('button', { name: /Open Record/ }));
-    expect(onSubChange).toHaveBeenCalledWith('hr-people');
+    expect(onSubChange).toHaveBeenCalledWith(expect.stringMatching(/^hr-p:/));   // the person's own page (12/27/2026)
     expect(calls.some(([k]) => k === 'updateEmployee')).toBe(false);
   }, 20000);
 

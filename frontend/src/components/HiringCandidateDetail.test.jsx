@@ -17,8 +17,10 @@ vi.mock('../api', () => ({
     offerOptions: () => (ctl.optionsFail ? Promise.reject(new Error('API error 500')) : Promise.resolve({ choices: ctl.choices })),
     candidateDecision: () => Promise.resolve(ctl.decision),
     voidLifeEvent: (...a) => voidMock(...a),
+    candidateHiredAs: (...a) => hiredAsMock(...a),
   },
 }));
+const hiredAsMock = vi.fn(() => Promise.resolve({ id: 'c1', stage: 'hired', employeeId: 'e1', inPeople: null }));
 const voidMock = vi.fn(() => Promise.resolve({}));
 const confirmMock = vi.fn();
 const promptMock = vi.fn();
@@ -26,7 +28,7 @@ vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirmMock(...a),
 vi.mock('./ESign', () => ({ SignModal: () => null, AttachmentPlacer: () => null, MERGE_FIELDS: [['salary', 'Salary']] }));
 vi.mock('../lib/queries', () => ({ useEntities: () => ({ data: [] }) }));
 
-const { default: CandidateDetailModal } = await import('./HiringCandidateDetail');
+const { default: CandidateDetailModal, offerSteps } = await import('./HiringCandidateDetail');
 // canSkip: the caller is HR for the company (Skip To, Mark Hired By Hand - 12/16/2026).
 const base = { id: 'c1', firstName: 'Jane', lastName: 'Doe', email: 'jane@gmail.com', roleTitle: 'Analyst', canSkip: true };
 const noop = () => {};
@@ -436,5 +438,60 @@ describe('The card as a sheet (11/14/2026)', () => {
   it('opens as a dialog named for the candidate', () => {
     render(<CandidateDetailModal {...props} candidate={{ ...base, stage: 'applied' }} />);
     expect(screen.getByRole('dialog', { name: 'Jane Doe' })).toBeTruthy();
+  });
+});
+
+// Already in People, added there some other way (Neil, 12/28/2026).
+describe('a candidate who is already in People', () => {
+  const here = { ...base, stage: 'decision', inPeople: { id: 'e1', name: 'Jane Doe', employeeCode: 'GG-050', startDate: '2026-12-14' } };
+
+  it('says so, and HR marks them hired onto that record', async () => {
+    const onUpdated = vi.fn();
+    render(<CandidateDetailModal {...props} onUpdated={onUpdated} candidate={here} />);
+    expect(screen.getByText('Jane Doe is already in People')).toBeTruthy();
+    expect(screen.getByText(/GG-050, start date 12\/14\/2026/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Make Offer/ })).toBeNull();
+    confirmMock.mockResolvedValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: /Mark Hired/ }));      // no press behind it: the ordinary confirm
+    await waitFor(() => expect(hiredAsMock).toHaveBeenCalledWith('c1', 'e1'));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledWith(expect.objectContaining({ stage: 'hired' })));
+  });
+
+  it('someone who is not HR for the company reads it, with no button', () => {
+    render(<CandidateDetailModal {...props} candidate={{ ...here, canSkip: false }} />);
+    expect(screen.getByText(/HR can mark them hired to close this card/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Mark Hired/ })).toBeNull();
+  });
+});
+
+// The second list of the 12/28/2026 hiring review.
+describe('the card says and keeps what is true', () => {
+  const type = (text) => fireEvent.change(screen.getByLabelText('Add a note'), { target: { value: text } });
+
+  it('a note stays in the box when the move is refused, and goes when it is not', async () => {
+    const onStage = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    render(<CandidateDetailModal {...props} onStage={onStage} candidate={{ ...base, stage: 'applied' }} />);
+    type('Strong on ops');
+    fireEvent.click(screen.getByRole('button', { name: /Move To Screening/ }));
+    await waitFor(() => expect(onStage).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText('Add a note').value).toBe('Strong on ops');
+    fireEvent.click(screen.getByRole('button', { name: /Move To Screening/ }));
+    await waitFor(() => expect(screen.getByLabelText('Add a note').value).toBe(''));
+    expect(onStage.mock.calls[1].slice(1)).toEqual(['screening', 'Strong on ops']);
+  });
+
+  it('a People viewer reads it and adds notes, with nothing the server would refuse', () => {
+    render(<CandidateDetailModal {...props} candidate={{ ...base, canSkip: false, canEdit: false, stage: 'decision' }} onMakeOffer={noop} />);
+    for (const name of [/Reject/, /Make Offer/, /Another Round/, /^Edit/, /More/, /Skip To/, /Upload/]) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByLabelText('Add a note')).toBeTruthy();
+  });
+
+  it('a hiring packet that ended is said, with the way to start it again', () => {
+    const offer = { kind: 'offer', status: 'completed', parties: [{ isSubject: true, signedAt: '2026-12-17T20:10:00Z' }] };
+    const now = (status) => offerSteps([{ kind: 'hire', status, parties: [] }, offer], 'Ann').current.label;
+    expect(now('expired')).toBe('The hiring packet expired - click Start Hiring Packet Again');
+    expect(now('declined')).toBe('The hiring packet was declined - click Start Hiring Packet Again');
+    expect(now('voided')).toBe('The hiring packet was voided - click Start Hiring Packet Again');
+    expect(now('sent')).toBe('Waiting for Ann to complete the hiring packet');
   });
 });

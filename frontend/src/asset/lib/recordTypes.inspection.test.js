@@ -7,7 +7,7 @@ describe('inspection sub-line', () => {
   it('never prints undefined', () => {
     expect(sub({ type: 'Fire Sprinkler Annual' })).toBe('');
     expect(sub({ type: 'Fire Sprinkler Annual', frequency: 'Annual' })).toBe('Annual');
-    expect(sub({ type: 'Fire Sprinkler Annual', frequency: 'Annual', ahjRequired: 'Yes' })).toBe('Annual · AHJ required');
-    expect(sub({ type: 'Fire Sprinkler Annual', ahjRequired: 'Yes' })).toBe('AHJ required');
+    expect(sub({ type: 'Fire Sprinkler Annual', frequency: 'Annual', ahjRequired: 'Yes' })).toBe('Annual · Agency required');
+    expect(sub({ type: 'Fire Sprinkler Annual', ahjRequired: 'Yes' })).toBe('Agency required');
   });
 });

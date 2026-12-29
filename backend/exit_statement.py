@@ -1,9 +1,16 @@
-"""Exits In Progress and the final settlement statement (Neil, Oct 27 2026).
-The routes are routers/exit_statements.py.
+"""People > Offboarding (the tab was Exits until 12/28/2026) and the final
+settlement statement (Neil, Oct 27 2026). The routes are
+routers/exit_statements.py.
 
 Who is leaving: a separation life event that is scheduled (last day ahead)
 or applied in the last EXIT_WINDOW_DAYS (hr_life_events.py), or a person
-marked Left on People without one (status_log) - until HR closes the exit.
+marked Left on People without one (status_log).
+
+AN OFFBOARDING FINISHES BY ITSELF (Neil, 12/28/2026: "Close exit is confusing
+... it doesn't work"): the offboarding checklist is the ONE list of what is
+left, and `standing()` is the one rule for whether anything is still owed. It
+is worked out on every read and stored nowhere; Finish Now (`status` closed)
+is only for the odd case that will never get there.
 
 The statement gathers, live, what payroll needs for the final pay:
   - the last working day and the final Time Sheet (finalized or not, and a
@@ -24,11 +31,12 @@ The statement gathers, live, what payroll needs for the final pay:
 Money (rates, amounts) only for the hr_comp grant / owners (routers/hr
 _has_comp); everyone else with People access sees the rest.
 
-HR marks it Reviewed - the figures are frozen with their fingerprint - then
-generates the PDF on the company letterhead: kept in the person's HR
-documents (kind 'settlement', comp-gated like paystubs) and filed to their
-Egnyte folder best-effort on a thread. Information for payroll: Nexus does
-not run the final pay.
+Save As PDF is OPTIONAL (Neil, 12/28/2026) and one press: the figures are
+frozen with their fingerprint and printed on the company letterhead, kept in
+the person's HR documents (kind 'settlement', comp-gated like paystubs) and
+filed to their Egnyte folder best-effort. Nothing waits on it - the checklist's
+Final Pay Issued step is the one that counts. Information for payroll: Nexus
+does not run the final pay.
 """
 from __future__ import annotations
 
@@ -47,7 +55,10 @@ from models import (ExpenseReimbursement, ExitStatement, HrChecklist, HrChecklis
 # state here (and how a person is placed in it - _state_of) to extend it.
 PAYOUT_REQUIRED_STATES = {"CA": "Required By California Law"}
 NOT_PAID = "Not Paid Out (Company Policy)"
-EXIT_WINDOW_DAYS = 180          # an applied exit stays on the list this long unless closed
+EXIT_WINDOW_DAYS = 180          # how far back the Finished list goes
+FOLLOW_UP_DAYS = 30             # a step set up for later than this after the last day is a follow-up: it never holds an offboarding open
+NO_LIST_DAYS = 30               # someone who left with no checklist stays on the list this long, with Start Checklist
+MAILBOX_STEP, LICENSE_STEP = "OFF-15", "OFF-20"      # the checklist steps that ARE the mailbox handover and the license
 STATUS_LABEL = {"open": "Open", "reviewed": "Reviewed", "filed": "Filed", "closed": "Closed"}
 TS_LABEL = {"finalized": "Finalized", "with_manager": "With Manager", "with_employee": "With Employee",
             "approved": "Approved - Waiting for Signature", "signing": "Out for Signature",
@@ -160,16 +171,21 @@ def flag_for_email(db: Session, email: str, code: str, message: str) -> None:
         flag(db, emp, code, message)
 
 
-def mailbox_handover(ev: HrLifeEvent | None) -> dict | None:
+def mailbox_handover(ev: HrLifeEvent | None, steps: list = ()) -> dict | None:
     """Kept as a shared mailbox (Neil, 11/14/2026): the Exchange steps are
-    done by hand, so the exit carries "Mailbox Handover Pending" until HR
-    ticks it done. None = their mailbox is not being shared."""
+    done by hand. None = their mailbox is not being shared. It is ONE job with
+    the checklist's MAILBOX_STEP (12/28/2026: IT had ticked the step and this
+    still said Pending), so `steps` ticked there count as done here -
+    `confirmed` is the stricter word, HR's own, and the only one that may let a
+    license go when Microsoft cannot say (hr.finish_shared_mailbox): a step
+    ticked in Tasks never does."""
     d = (ev.inputs or {}) if ev is not None else {}
     off = d.get("offboarding") or {}
     if off.get("mailboxAction") != "share":
         return None
-    done = bool(d.get("mailbox_handover_done"))
-    return {"pending": not done, "done": done, "by": d.get("mailbox_handover_by", ""),
+    confirmed = bool(d.get("mailbox_handover_done"))
+    done = confirmed or any(i.key == MAILBOX_STEP and i.status == "done" for i in steps)
+    return {"pending": not done, "done": done, "confirmed": confirmed, "by": d.get("mailbox_handover_by", ""),
             "at": d.get("mailbox_handover_at", ""), "delegateTo": list(off.get("delegateTo") or []),
             # The license and the "Z #Inactive" name (hr.finish_shared_mailbox).
             "releases": bool(off.get("releaseWhenShared")), "releasedAt": d.get("mailbox_released_at", ""),
@@ -224,17 +240,16 @@ def _statement_row(db: Session, emp: NexusEmployee, last_day: str) -> ExitStatem
 
 def exits_in_progress(db: Session, scope, include_closed: bool = False, *, money: bool = True,
                       only_emails: set | None = None) -> list[dict]:
-    """Everyone leaving inside `scope` (routers/hr.hr_scope), soonest last
-    day first: scheduled exits, and applied ones from the last
-    EXIT_WINDOW_DAYS that HR has not closed - each with ONE "Where It Stands"
-    line (the tracker, Neil 11/14/2026): the package, the checklist, the
-    items, access, direct reports still to move, the mailbox handover and -
-    `money` (Pay & Benefits) only - the settlement. One query per kind for
-    every leaver at once, never a query per person.
+    """Everyone leaving inside `scope` (routers/hr.hr_scope): whoever still
+    works here first, then the newest leavers - each with what is left, who
+    has it and whether anything is still owed (`standing`). One query per kind
+    for every leaver at once, never a query per person. `include_closed`: the
+    finished ones of the last EXIT_WINDOW_DAYS too.
 
     `only_emails`: a manager's own view - just these people (their direct
     reports and the people they back up), whatever `scope` is."""
     from routers.hr import _in_scope
+    import hr_checklists
     import hr_life_events
     today = _today()
     floor = (date.fromisoformat(today) - timedelta(days=EXIT_WINDOW_DAYS)).isoformat()
@@ -259,6 +274,8 @@ def exits_in_progress(db: Session, scope, include_closed: bool = False, *, money
             continue
         ev = exit_ev.get(emp.id)
         if ev is not None:
+            if ev.apply_status == "applied" and emp.status != "offboarded":
+                continue                       # they came back: that exit is over
             d = ev.inputs or {}
             ex = {"lastDay": ev.effective_date or d.get("last_day", ""), "exitType": d.get("exit_type", ""),
                   "source": "separation", "applied": ev.apply_status == "applied", "event": ev}
@@ -296,29 +313,21 @@ def exits_in_progress(db: Session, scope, include_closed: bool = False, *, money
         from models import HrSignParty
         for p in db.query(HrSignParty).filter(HrSignParty.request_id.in_(req_ids)).all():
             parties.setdefault(p.request_id, []).append(p)
-    # 5. The offboarding checklists and their step counts - two queries.
-    cls = {}
-    for cl in (db.query(HrChecklist).filter(HrChecklist.employee_id.in_(ids), HrChecklist.kind == "offboarding",
-                                            HrChecklist.status != "cancelled")
+    # 5. The offboarding checklists and their steps - two queries, and one for the owners' names.
+    cls, canceled = {}, set()
+    for cl in (db.query(HrChecklist).filter(HrChecklist.employee_id.in_(ids), HrChecklist.kind == "offboarding")
                .order_by(HrChecklist.created_at.desc()).all()):
-        cls.setdefault(cl.employee_id, cl)
-    counts = {}
+        if cl.status == "cancelled":
+            canceled.add(cl.employee_id)
+        else:
+            cls.setdefault(cl.employee_id, cl)
+    steps = {}
     if cls:
-        from sqlalchemy import and_, case, func
-        late = case((and_(HrChecklistItem.due_date != "", HrChecklistItem.due_date < today), 1), else_=0)
-        for cid, status, n, overdue in (
-                db.query(HrChecklistItem.checklist_id, HrChecklistItem.status, func.count(HrChecklistItem.id),
-                         func.sum(late))
-                .filter(HrChecklistItem.checklist_id.in_([c.id for c in cls.values()]))
-                .group_by(HrChecklistItem.checklist_id, HrChecklistItem.status).all()):
-            c = counts.setdefault(cid, {"done": 0, "total": 0, "overdue": 0})
-            if status == "na":
-                continue
-            c["total"] += n
-            if status == "done":
-                c["done"] += n
-            else:
-                c["overdue"] += int(overdue or 0)
+        for i in (db.query(HrChecklistItem).filter(HrChecklistItem.checklist_id.in_([c.id for c in cls.values()]))
+                  .order_by(HrChecklistItem.sort_order).all()):
+            steps.setdefault(i.checklist_id, []).append(i)
+    names = hr_checklists.name_map(db, {o for got in steps.values() for i in got if i.status == "open"
+                                        for o in hr_checklists.owners_of(i)})
     # 6. What each still holds (routers/items.return_pending_rows - three queries).
     from routers.items import return_pending_rows
     held = return_pending_rows(db, emails)
@@ -335,48 +344,120 @@ def exits_in_progress(db: Session, scope, include_closed: bool = False, *, money
     for emp, ex in rows:
         em = (emp.work_email or "").strip().lower()
         st = st_rows.get((emp.id, ex["lastDay"]))
-        status = st.status if st else "open"
-        if status == "closed" and not include_closed:
-            continue
         ent = ents.get(emp.company or "")
-        ev = ex["event"]
-        track = _track(emp, ex, ev, pk_ev.get(emp.id), parties, cls.get(emp.id), counts, held.get(em, []),
-                       reports.get(em, 0), st, money, today)
-        row = {"employeeId": emp.id, "email": em, "name": full_name(emp), "firstName": emp.first_name or "",
-               "lastName": emp.last_name or "", "jobTitle": emp.job_title or "", "company": emp.company or "",
-               "companyName": (ent.name if ent else "") or "", "lastDay": ex["lastDay"],
-               "exitType": ex["exitType"],
-               "exitTypeLabel": hr_life_events.SEPARATION_TYPES.get(ex["exitType"], "Left"),
-               "stage": "Left" if ex["applied"] else "Leaving", "source": ex["source"],
-               "eventId": ev.id if ev is not None else "", "scheduled": bool(ev is not None and not ex["applied"]),
-               "closed": status == "closed", **track}
-        if money:
-            row.update({"statementStatus": status, "statementStatusLabel": STATUS_LABEL.get(status, status.title())})
-        out.append(row)
-    out.sort(key=lambda x: (x["lastDay"], x["name"].lower()))
-    return out
+        ev, cl, pk = ex["event"], cls.get(emp.id), pk_ev.get(emp.id)
+        pstate, plabel = _package_state(emp, pk, parties)
+        n_items, n_reports = len(held.get(em, [])), reports.get(em, 0)
+        flags = [(f or {}) for f in ((ev.flags if ev is not None else None) or [])]
+        issues = [f.get("message", "") for f in flags if f.get("code") in ISSUE_CODES]
+        got = steps.get(cl.id, []) if cl is not None else []
+        stand = standing(ex, st, cl, got, emp.id in canceled, names=names, package=pstate, items=n_items,
+                         reports=n_reports, issues=issues, first=(emp.first_name or "").strip(), today=today)
+        if stand["finished"] and not include_closed:
+            continue
+        mbx = mailbox_handover(ev, got)
+        out.append({"employeeId": emp.id, "email": em, "name": full_name(emp), "firstName": emp.first_name or "",
+                    "lastName": emp.last_name or "", "photoUrl": emp.photo_url or "", "jobTitle": emp.job_title or "",
+                    "company": emp.company or "", "companyName": (ent.name if ent else "") or "",
+                    "lastDay": ex["lastDay"], "exitType": ex["exitType"],
+                    "exitTypeLabel": hr_life_events.SEPARATION_TYPES.get(ex["exitType"], ""),
+                    "stage": "Left" if ex["applied"] else "Leaving", "source": ex["source"],
+                    "eventId": ev.id if ev is not None else "", "scheduled": bool(ev is not None and not ex["applied"]),
+                    "package": {"state": pstate, "label": plabel, "eventId": pk.id if pk is not None else "",
+                                "status": pk.status if pk is not None else ""},
+                    "itemsToReturn": n_items, "reportsToMove": n_reports,
+                    "mailboxPending": bool(mbx and mbx["pending"]), "issues": issues, **stand})
+    # Still working here, soonest last day first; then who left, newest first.
+    out.sort(key=lambda x: x["name"].lower())
+    ahead = sorted((x for x in out if x["scheduled"]), key=lambda x: x["lastDay"])
+    return ahead + sorted((x for x in out if not x["scheduled"]), key=lambda x: x["lastDay"], reverse=True)
 
 
-def _chip(key: str, label: str, tone: str) -> dict:
-    """One status chip on the tracker: tone warn (waiting on someone -
-    yellow), done (green) or neutral (gray)."""
-    return {"key": key, "label": label, "tone": tone}
+def is_follow_up(i: HrChecklistItem) -> bool:
+    """A step MEANT for later (Shared Mailbox Access Reviewed, 90 days after
+    the last day). Read from how the step is set up, never from its due date: a
+    list started late is all due today, and HR may move a date - neither makes
+    a step any less owed."""
+    return (i.anchor or "") == "X" and int(i.offset or 0) > FOLLOW_UP_DAYS
+
+
+def split_steps(steps: list, today: str) -> dict:
+    """The checklist's steps by what they ask for now: `now` still holds the
+    offboarding open, `later` is a follow-up, `late` the part of `now` past
+    its date."""
+    live = [i for i in steps if i.status != "na"]
+    open_ = sorted((i for i in live if i.status != "done"), key=lambda i: (i.due_date or "9", i.sort_order or 0))
+    now = [i for i in open_ if not is_follow_up(i)]
+    return {"live": live, "done": [i for i in live if i.status == "done"], "now": now,
+            "later": [i for i in open_ if is_follow_up(i)],
+            "late": [i for i in now if i.due_date and i.due_date < today]}
+
+
+def standing(ex: dict, st: ExitStatement | None, cl, steps: list, canceled: bool, *, names: dict, package: str,
+             items: int, reports: int, issues: list, first: str, today: str) -> dict:
+    """THE rule for whether an offboarding is finished (Neil, 12/28/2026).
+    Open while a step is left, or while something Nexus can see is still owed:
+    an item out, people with no manager, a package waiting for a signature.
+    With no checklist it stays NO_LIST_DAYS (HR canceling the list is HR
+    saying there is nothing to do). Nobody has finished who still works here."""
+    from hr_checklists import owners_of
+    p = split_steps(steps, today)
+    facts = []
+    if items:
+        facts.append({"key": "items", "label": f"{items} item{'s' if items != 1 else ''} to return"})
+    if reports and ex["applied"]:
+        facts.append({"key": "reports", "label": f"{reports} {'people need' if reports != 1 else 'person needs'} a manager"})
+    waits = {"review": "Package waiting for HR to check it", "waiting_company": "Package waiting for the company to sign",
+             "waiting_person": f"Waiting for {first or 'them'} to sign the package"}
+    if package in waits:
+        facts.append({"key": "package", "label": waits[package]})
+    owed = bool(facts)
+    long_gone = ex["applied"] and ex["lastDay"] < (date.fromisoformat(today) - timedelta(days=NO_LIST_DAYS)).isoformat()
+    if not ex["applied"]:
+        auto, how = False, ""
+    elif cl is not None:
+        n = len(p["done"])
+        auto, how = not p["now"] and not owed, f"All {n} step{'s' if n != 1 else ''} done"
+    elif canceled:
+        auto, how = not owed, "Its checklist was canceled"
+    else:
+        auto, how = long_gone and not owed, "No checklist was run"
+    # A Microsoft 365 problem is shown until IT's steps are done; it never clears itself.
+    if issues and not auto:
+        facts.append({"key": "access", "label": "Microsoft 365 needs a look"})
+    by_hand = st is not None and st.status == "closed"
+    last = next((h for h in reversed((st.history if st else None) or []) if h.get("action") == "closed"), {}) if by_hand else {}
+    waiting = {}
+    for i in p["now"]:
+        who = owners_of(i) or [""]
+        for em in who:
+            w = waiting.setdefault(em, {"email": em, "name": names.get(em, "") or em or "Nobody yet", "steps": 0})
+            w["steps"] += 1
+    return {"finished": by_hand or auto, "finishedByHand": by_hand,
+            "how": "Finished by hand" if by_hand else how if auto else "",
+            # Reopen only where it brings the row back to In Progress.
+            "canReopen": by_hand and (bool(last.get("checklistId")) or not auto),
+            "hasChecklist": cl is not None, "checklistId": cl.id if cl is not None else "",
+            "steps": {"total": len(p["live"]) - len(p["later"]), "done": len(p["done"]), "left": len(p["now"]),
+                      "late": len(p["late"]), "later": len(p["later"])},
+            "next": p["now"][0].title or "" if p["now"] else "", "facts": facts,
+            "waitingOn": sorted(waiting.values(), key=lambda w: (-w["steps"], w["name"].lower()))}
 
 
 def _package_state(emp: NexusEmployee, ev: HrLifeEvent | None, parties: dict) -> tuple:
-    """(state, chip label): none | review | waiting_person | waiting_company | signed | declined."""
+    """(state, label): none | review | waiting_person | waiting_company | signed | declined."""
     first = (emp.first_name or "").strip() or "Them"
     if ev is None:
-        return "none", "Package Not Sent"
+        return "none", "Not Sent"
     if ev.status == "declined":
-        return "declined", "Package Declined"
+        return "declined", "Declined"
     if ev.status in ("intake", "review"):
-        return "review", "Package In Review"          # generated, waiting for HR to check it
+        return "review", "In Review"                  # generated, waiting for HR to check it
     if ev.status in ("voided", "expired") \
             or (ev.status == "completed" and not (ev.sign_request_id or (ev.inputs or {}).get("paper_path"))):
-        return "none", "Package Not Sent"
+        return "none", "Not Sent"
     if ev.status == "completed":
-        return "signed", "Package Signed"
+        return "signed", "Signed"
     subject = (ev.subject_email or "").strip().lower()
     mine = [p for p in parties.get(ev.sign_request_id, []) if (p.email or "").strip().lower() == subject]
     if mine and all(p.status in ("signed", "approved", "acknowledged") for p in mine):
@@ -386,56 +467,36 @@ def _package_state(emp: NexusEmployee, ev: HrLifeEvent | None, parties: dict) ->
     return "waiting_person", f"Waiting On {first}"
 
 
-def _track(emp, ex, ev, pk, parties, cl, counts, held, n_reports, st, money, today) -> dict:
-    chips = []
-    pstate, plabel = _package_state(emp, pk, parties)
-    chips.append(_chip("package", plabel, {"signed": "done", "none": "neutral"}.get(pstate, "warn")))
-    if cl is not None:
-        c = counts.get(cl.id, {"done": 0, "total": 0, "overdue": 0})
-        tone = "done" if c["total"] and c["done"] >= c["total"] else "warn" if c["overdue"] else "neutral"
-        chips.append(_chip("checklist", f"Checklist {c['done']}/{c['total']}", tone))
-        checklist = {"id": cl.id, **c}
-    else:
-        chips.append(_chip("checklist", "No Checklist", "neutral"))
-        checklist = {"id": "", "done": 0, "total": 0, "overdue": 0}
-    to_return = len(held)
-    settled = any(h.get("action") in ("item_received", "item_lost") for h in ((st.history if st else None) or []))
-    back = not to_return and (settled or int((_left_entry(emp) or {}).get("itemsReturnPending") or 0) > 0)
-    chips.append(_chip("items", f"{to_return} To Return" if to_return else "Items Back" if back else "No Items",
-                       "warn" if to_return else "done" if back else "neutral"))
-    flags = [(f or {}) for f in ((ev.flags if ev is not None else None) or [])]
-    issues = [f for f in flags if f.get("code") in ISSUE_CODES]
-    if issues:
-        chips.append(_chip("access", "M365 Issue", "warn"))
-    elif ex["applied"]:
-        chips.append(_chip("access", "Access Ended", "done"))
-    else:
-        morning = (date.fromisoformat(ex["lastDay"]) + timedelta(days=1)).isoformat()
-        chips.append(_chip("access", f"Access Ends {morning[5:7]}/{morning[8:10]}", "neutral"))
-    if n_reports:
-        chips.append(_chip("reports", f"{n_reports} Need{'s' if n_reports == 1 else ''} A Manager", "warn"))
-    mbx = mailbox_handover(ev)
-    if mbx and mbx["pending"]:
-        chips.append(_chip("mailbox", "Mailbox Handover Pending", "warn"))
-    if money:
-        status = st.status if st else "open"
-        since = [h for h in ((st.history if st else None) or []) if h.get("action") in ("reviewed", "egnyte_filed", "egnyte_failed")]
-        eg_failed = bool(st) and status == "reviewed" and bool(st.generated_at) and bool(since) \
-            and since[-1].get("action") == "egnyte_failed"
-        if status == "filed":
-            chips.append(_chip("settlement", "Settlement Filed", "done"))
-        elif eg_failed:
-            chips.append(_chip("settlement", "Egnyte Copy Failed", "warn"))
-        elif status == "reviewed":
-            chips.append(_chip("settlement", "Settlement Reviewed", "neutral"))
-        elif status == "closed":
-            chips.append(_chip("settlement", "Exit Closed", "neutral"))
-        else:
-            chips.append(_chip("settlement", "Settlement Open", "neutral"))
-    return {"chips": chips, "package": {"state": pstate, "label": plabel, "eventId": pk.id if pk is not None else "",
-                                        "status": pk.status if pk is not None else ""},
-            "checklist": checklist, "itemsToReturn": to_return, "reportsToMove": n_reports,
-            "mailboxPending": bool(mbx and mbx["pending"]), "issues": [i.get("message", "") for i in issues]}
+# ── The checklist's own steps, moved by what happens here ────────────────────
+
+def offboarding_list(db: Session, emp: NexusEmployee) -> HrChecklist | None:
+    """Their newest offboarding checklist that was not canceled."""
+    return (db.query(HrChecklist).filter(HrChecklist.employee_id == emp.id, HrChecklist.kind == "offboarding",
+                                         HrChecklist.status != "cancelled")
+            .order_by(HrChecklist.created_at.desc()).first())
+
+
+def steps_of(db: Session, cl: HrChecklist | None) -> list:
+    return (db.query(HrChecklistItem).filter(HrChecklistItem.checklist_id == cl.id)
+            .order_by(HrChecklistItem.sort_order).all()) if cl is not None else []
+
+
+def tick_step(db: Session, emp: NexusEmployee, key: str, done: bool, by: str, reason: str = "") -> bool:
+    """Tick (or untick) the step that IS a job done here - the mailbox, the
+    license - and its task with it, so one job is never kept twice. A step
+    marked N/A is left alone. Flushes; the caller commits."""
+    import hr_checklists as hc
+    cl = offboarding_list(db, emp)
+    rows = steps_of(db, cl)
+    it = next((i for i in rows if i.key == key), None)
+    if it is None or it.status == "na" or (it.status == "done") == done:
+        return False
+    it.status = "done" if done else "open"
+    it.done_by, it.done_at, it.done_reason = (by, _now(), reason) if done else ("", "", "")
+    hc._close_if_done(cl, rows)
+    db.flush()
+    hc.sync_tasks(db, cl, emp, by=by)
+    return True
 
 
 # ── The statement ────────────────────────────────────────────────────────────
@@ -523,7 +584,7 @@ def _leave(db: Session, emp: NexusEmployee, email: str, last_day: str, show_mone
     state = _state_of(db, emp, pol.get("id") or "")
     law = PAYOUT_REQUIRED_STATES.get(state, "")
     out = {"live": bool(lb.get("live")), "policyName": pol.get("name") or "", "state": state,
-           "hoursPerDay": hpd, "buckets": [], "payouts": []}
+           "hoursPerDay": hpd, "buckets": [], "payouts": [], "payoutLaw": law}
     if not lb.get("live"):
         return out
     for key, label in (("vacation", "Vacation"), ("sick", "Sick")):
@@ -608,21 +669,28 @@ def _items(db: Session, user: dict, emp: NexusEmployee) -> dict:
             "returnPendingAtLeft": int(entry.get("itemsReturnPending") or 0)}
 
 
-def _checklist(db: Session, emp: NexusEmployee) -> dict:
-    cl = (db.query(HrChecklist).filter(HrChecklist.employee_id == emp.id, HrChecklist.kind == "offboarding",
-                                       HrChecklist.status != "cancelled")
-          .order_by(HrChecklist.created_at.desc()).first())
+def _checklist(db: Session, emp: NexusEmployee, me: str = "", hr: bool = False) -> dict:
+    """The offboarding checklist, every step with its owner and date. `hr`: the
+    step's hint, note and what is still out as well - a manager's view never
+    carries them. `canTick`: the step is `me`'s own."""
+    import hr_checklists as hc
+    cl = offboarding_list(db, emp)
     if cl is None:
-        return {"exists": False}
-    items = db.query(HrChecklistItem).filter(HrChecklistItem.checklist_id == cl.id).all()
-    live = [i for i in items if i.status != "na"]
-    done = [i for i in live if i.status == "done"]
+        return {"exists": False, "steps": []}
+    rows = steps_of(db, cl)
     today = _today()
-    open_ = sorted((i for i in live if i.status != "done"), key=lambda i: (i.due_date or "9", i.title or ""))
-    return {"exists": True, "id": cl.id, "status": cl.status, "done": len(done), "total": len(live),
-            "overdue": sum(1 for i in open_ if i.due_date and i.due_date < today),
-            "open": [{"title": i.title or "", "ownerRole": i.owner_role or "", "dueDate": i.due_date or ""}
-                     for i in open_[:12]]}
+    names = hc.name_map(db, {o for i in rows for o in hc.owners_of(i)})
+    out_there = hc.step_details(db, cl, rows) if hr else {}
+    live = [i for i in rows if i.status != "na"]
+    return {"exists": True, "id": cl.id, "status": cl.status, "done": sum(1 for i in live if i.status == "done"),
+            "total": len(live), "overdue": sum(1 for i in live if i.status != "done" and i.due_date and i.due_date < today),
+            "steps": [{"id": i.id, "key": i.key or "", "title": i.title or "", "status": i.status,
+                       "ownerEmail": i.owner_email or "",
+                       "ownerName": ", ".join(names.get(o, "") or o for o in hc.owners_of(i)),
+                       "dueDate": i.due_date or "", "doneAt": i.done_at or "", "later": i.status == "open" and is_follow_up(i),
+                       "canTick": bool(me) and me in hc.owners_of(i),
+                       **({"hint": i.hint or "", "note": i.note or "", "details": out_there.get(i.id, [])} if hr else {})}
+                      for i in rows]}
 
 
 def _summary(st: dict) -> dict:
@@ -641,7 +709,7 @@ def _summary(st: dict) -> dict:
 
 
 # The parts of the statement payroll acts on - a change in any of them makes
-# a review stale. The checklist's progress is not one of them, and neither
+# the saved PDF stale. The checklist's progress is not one of them, and neither
 # are the items (11/14/2026): becoming Left moves them to Return Pending, and
 # a review done before the last day must not go stale for that.
 _FINGERPRINT_KEYS = ("lastDay", "timesheet", "finalPay", "leave", "reimbursements", "advances")
@@ -680,7 +748,8 @@ def build(db: Session, user: dict, emp: NexusEmployee, show_money: bool) -> dict
     st["finalPay"] = _pay_of_final(db, email, ts, card) if card is not None else None
     st["summary"] = _summary(st)
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == ex["eventId"]).first() if ex.get("eventId") else None
-    st["mailboxHandover"] = mailbox_handover(ev)
+    st["mailboxHandover"] = mailbox_handover(ev, steps_of(db, offboarding_list(db, emp)))
+    st["packageReady"] = hr_life_events.separation_package_ready(db, emp)
     st["issues"] = [{"code": f.get("code"), "message": f.get("message", "")} for f in ((ev.flags if ev else None) or [])
                     if (f or {}).get("code") in ISSUE_CODES]
     return st

@@ -1744,8 +1744,13 @@ def list_events(candidate_id: Optional[str] = "", employee_id: Optional[str] = "
         q = q.filter(HrLifeEvent.employee_id == employee_id)
     show_pay = _has_comp(user, db)
     rows = q.order_by(HrLifeEvent.created_at.desc()).all()
-    return [hle.ser_event(db, ev, show_pay=show_pay or _offer_pay(user, db, ev))
-            | {"senderPartyId": hle.sender_party_id(db, ev, user["email"])} for ev in rows]
+    out = [hle.ser_event(db, ev, show_pay=show_pay or _offer_pay(user, db, ev))
+           | {"senderPartyId": hle.sender_party_id(db, ev, user["email"])} for ev in rows]
+    if hr_team_limited(user) or user.get("hiring_reach"):
+        # A manager sees Received or Missing, never a way to the file (hire_documents.py).
+        for e in out:
+            e["documentsWanted"] = [{**d, "fileId": ""} for d in e["documentsWanted"]]
+    return out
 
 
 @router.post("/life-events/{eid}/retry-filing")
@@ -1812,6 +1817,13 @@ def retry_apply(eid: str, user: dict = Depends(require_hr_write), db: Session = 
 
 @router.post("/life-events/{eid}/void")
 def void_event(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    # The envelope is locked before the event, the order signing takes them in:
+    # the other way round, a Void pressed while the last signature was being
+    # sealed could leave each waiting on the other.
+    rid = db.query(HrLifeEvent.sign_request_id).filter(HrLifeEvent.id == eid).scalar()
+    if rid:
+        from models import HrSignRequest
+        db.query(HrSignRequest.id).filter(HrSignRequest.id == rid).with_for_update().first()
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == eid).with_for_update().first()
     if not ev:
         raise HTTPException(404, "Not found")

@@ -1,9 +1,10 @@
 import { useId, memo } from 'react';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
-import { cityRegion, typeLabel, typeIcon } from '../../lib/portfolioCards.js';
+import { cityRegion, typeLabel } from '../../lib/portfolioCards.js';
 import { fleetStatusColor, fleetIdLine, initialsOf, fleetMeter, fleetFactsFor } from '../../lib/fleetCards.js';
 import { measuresOf, factsLine, stageInk } from '../../lib/portfolioQuery.js';
 import { relativeTime } from '../../../components/audit/auditModel.js';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 import { StatusLabel } from '../../../components/StatusLabel.jsx';
 import ProgressTrack from '../../../ui/ProgressTrack';
 
@@ -35,8 +36,6 @@ function PropertyTile({ pr: property, openProperty, secondaries = NONE, selected
   const lead = members.find((m) => m.primary) || members[0] || property;
   const m = measures || measuresOf(property, [property, ...secondaries]);
   const title = isGroup && lead.siteName ? lead.siteName : (lead.name || lead.siteName || 'Unnamed property');
-  const Icon = typeIcon(lead);
-  const photo = (lead.images && lead.images[0]) || lead.image || '';
   const meta = [cityRegion(lead), typeLabel(lead), m.parcels > 1 ? `${m.parcels} parcels` : '', lead.private ? 'Private' : ''].filter(Boolean).join(' · ');
   const facts = factsLine(m);
   const stage = stageLine(lead.devStage);
@@ -45,9 +44,7 @@ function PropertyTile({ pr: property, openProperty, secondaries = NONE, selected
     <div className={`pt-tile${selected ? ' is-selected' : ''}`} role="button" tabIndex={0} data-asset-id={property.id}
       aria-label={`Open ${title}`} onClick={open}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}>
-      <div className={`pt-tile-photo${photo ? '' : ' is-empty'}`}>
-        {photo ? <img src={photo} alt="" loading="lazy" decoding="async" /> : <Icon size={40} strokeWidth={1.4} aria-hidden="true" />}
-      </div>
+      <AssetPhoto asset={lead} className="pt-tile-photo" size={36} />
       <div className="pt-tile-name">{title}</div>
       {meta && <div className="pt-tile-meta">{meta}</div>}
       <div className={`pt-tile-facts${facts ? '' : ' is-faint'}`}>{facts || 'No size on file'}</div>

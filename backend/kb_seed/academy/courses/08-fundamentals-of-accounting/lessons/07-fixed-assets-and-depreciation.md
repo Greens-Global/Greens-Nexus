@@ -1,6 +1,7 @@
 ---
 title: Fixed Assets and Depreciation
 summary: Why a building is not an expense, what is capitalized and what is repaired, straight-line depreciation, construction in progress and the fixed asset register, and what happens when an asset is replaced, sold or destroyed.
+part: Revenue, Assets and Cash
 ---
 
 ## A New Operator, Not a Repair
@@ -75,6 +76,14 @@ The new Temecula operator is placed in service on 03/14 and goes on the register
 - **Capitalizing a repair** to spread it out.
 - **An invoice with no scope**, so capital and repair cannot be split.
 - **A replaced asset left on the register.**
+
+## Try It Now
+
+Look around your site.
+
+- [ ] Name three fixed assets.
+- [ ] Take one recent purchase and decide: asset or repair? Ask Accounting if you are unsure.
+- [ ] Work out one month of straight-line depreciation for a cost and a life you choose.
 
 ## Key Points
 

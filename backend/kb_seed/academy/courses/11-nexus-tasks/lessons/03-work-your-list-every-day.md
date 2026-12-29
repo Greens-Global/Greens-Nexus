@@ -3,6 +3,7 @@ title: Work Your List Every Day
 summary: Plan the day in five minutes, keep every status true, and ask for a new date before the old one passes.
 teaches: Tasks
 docs: tasks
+part: Your Own Work
 ---
 
 The people who trust you with work look at your list, not at your intentions. Five minutes each morning keeps it honest: pick today's work, move what changed, and say early when a date will slip. This lesson is that routine.

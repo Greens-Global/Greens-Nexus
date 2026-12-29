@@ -198,3 +198,20 @@ def test_a_lesson_carries_the_documentation_pages_it_teaches_from(tmp_path):
     assert a.courses[0].lessons[0]["docs"] == ["workday", "shifts"]
     from routers.kb_training import _norm_lessons
     assert _norm_lessons(None, [a.courses[0].lessons[0]])[0]["docs"] == ["workday", "shifts"]
+
+
+def test_every_course_has_the_fundamentals_shape():
+    """Every course reads the way Nexus Fundamentals does (Neil, 12/24/2026: "all the
+    courses should be great"): it runs in parts, and every written lesson ends by having
+    the reader do something (Try It Now) and by saying what to keep (Key Points). The last
+    written lesson is the page to keep, so it is the one lesson with nothing to try."""
+    wrong = []
+    for c in kb_academy.load().courses:
+        if len(c.lessons) < 2:
+            continue
+        wrong += [f"{c.title}: {L['title']} has no part" for L in c.lessons if not L.get("part")]
+        written = [L for L in c.lessons if L["type"] == "text"]
+        for L in written[:-1]:
+            heads = {"".join(t.get("text", "") for t in b.get("content", [])) for b in L["blocks"]["content"] if b.get("type") == "heading"}
+            wrong += [f"{c.title}: {L['title']} has no {h}" for h in ("Try It Now", "Key Points") if h not in heads]
+    assert wrong == []

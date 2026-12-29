@@ -30,6 +30,7 @@
     },
     {
       "checkpoint": "Checkpoint: Raising a Ticket",
+      "part": "When You Need Something Fixed",
       "questions": [
         {
           "type": "single",

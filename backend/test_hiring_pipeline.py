@@ -77,7 +77,8 @@ class PipelineCase(unittest.TestCase):
             self.recorded.append(iv.join_url)
             return self.record_problem
         hi._graph_enable_recording = enable
-        hi._put_file = lambda path, content, ctype: self.files.__setitem__(path, (len(content), ctype))
+        hi._put_file = lambda path, content, ctype: self.files.__setitem__(
+            path, (len(content if isinstance(content, bytes) else content.read()), ctype))
 
         def meet(*a, **k):
             self.invites.append((a, k))

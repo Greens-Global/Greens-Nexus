@@ -9,7 +9,7 @@ import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
 import OtherPhones from './OtherPhones';
 import { useTabDraft } from './useTabDraft';
-import { OvSection, Fact, QuietButton, TabSaveRow } from './shared';
+import { OvSection, Fact, QuietButton, TabSaveRow, ReadFacts } from './shared';
 import { BOX, DATE_BOX, PICK_BOX, maskId, changedKeys, fullName, pickRows } from './lib';
 import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 
@@ -70,6 +70,9 @@ export default function OverviewTab({
   // A contractor's rate is pay: only the Pay & Benefits grant sees or sets it
   // (the server leaves it out for anyone else - People review, 11/11/2026).
   canSeePay = false,
+  // The person's own page (proposal, 12/27/2026): what is not on file is ONE
+  // line under a section's facts, never a cell of "Not set" each.
+  compact = false,
 }) {
   const saved = useMemo(() => seedOf(e), [e]);
   const t = useTabDraft(saved, {
@@ -242,22 +245,22 @@ export default function OverviewTab({
                 </Fact>
               </div>
             ) : (
-              <div className="pr-facts">
-                <Fact label="Job Title" value={e.jobTitle} />
-                <Fact label="Company" value={companyName} />
-                <Fact label="Department" value={e.department} />
-                <Fact label="Employment Type" value={typeLabel[e.employmentType] || e.employmentType} />
-                <Fact label="Start Date" value={formatDate(e.startDate)} />
-                <Fact label="Employee Code" value={e.employeeCode} />
-                <Fact label="Reports To" value={nameFor(e.managerEmail)} />
-                <Fact label="Backup Manager" value={nameFor(bk)} note={bk ? bkWhy : ''} />
-                <Fact label="Direct Reports" value={reports.length ? reports.map(fullName).join(', ') : <span style={{ color: 'var(--muted)' }}>None</span>} />
-                {e.designation && <Fact label="Designation" value={e.designation} />}
-                {e.division && <Fact label="Division Lead Of" value={e.division} />}
-                {isExternal && <Fact label="Account Type" value={ACCOUNT_TYPES.find(([v]) => v === e.identityType)?.[1]} />}
-                {isExternal && <Fact label="External Company" value={e.externalCompany} />}
-                {e.notes && <Fact label="Notes" value={e.notes} span="all" />}
-              </div>
+              <ReadFacts compact={compact} items={[
+                { label: 'Job Title', value: e.jobTitle },
+                { label: 'Company', value: companyName },
+                { label: 'Department', value: e.department },
+                { label: 'Employment Type', value: typeLabel[e.employmentType] || e.employmentType },
+                { label: 'Start Date', value: formatDate(e.startDate) },
+                { label: 'Employee Code', value: e.employeeCode },
+                { label: 'Reports To', value: nameFor(e.managerEmail) },
+                { label: 'Backup Manager', value: nameFor(bk), note: bk ? bkWhy : '' },
+                (!compact || reports.length > 0) && { label: 'Direct Reports', value: reports.length ? reports.map(fullName).join(', ') : '', node: reports.length ? undefined : <span style={{ color: 'var(--muted)' }}>None</span>, span: compact && reports.length > 3 ? 'all' : undefined },
+                e.designation && { label: 'Designation', value: e.designation },
+                e.division && { label: 'Division Lead Of', value: e.division },
+                isExternal && { label: 'Account Type', value: ACCOUNT_TYPES.find(([v]) => v === e.identityType)?.[1] },
+                isExternal && { label: 'External Company', value: e.externalCompany },
+                e.notes && { label: 'Notes', value: e.notes, span: 'all' },
+              ]} />
             )}
             {saveRow('job')}
           </OvSection>
@@ -299,15 +302,15 @@ export default function OverviewTab({
                 {box('ZIP or Postal Code', 'postal_code')}
               </div>
             ) : (
-              <div className="pr-facts">
-                <Fact label="Work Email" value={e.workEmail} span={2} />
-                <Fact label="Mobile Phone" value={e.phone} />
-                <Fact label="Personal Email" value={e.personalEmail} span={2} />
-                <Fact label="Work Phone" value={e.officePhone} />
-                {(e.otherPhones || []).map(x => <Fact key={x.number} label={x.kind} note={x.hrOnly ? 'HR only' : ''}><a href={`tel:${x.number.replace(/[^+\d]/g, '')}`} className="pr-link">{x.number}</a></Fact>)}
-                <Fact label="Office" value={e.location} />
-                <Fact label="Work Address" value={address} span={2} />
-              </div>
+              <ReadFacts compact={compact} items={[
+                { label: 'Work Email', value: e.workEmail, span: 2 },
+                { label: 'Mobile Phone', value: e.phone },
+                { label: 'Personal Email', value: e.personalEmail, span: 2 },
+                { label: 'Work Phone', value: e.officePhone },
+                ...(e.otherPhones || []).map(x => ({ label: x.kind, note: x.hrOnly ? 'HR only' : '', node: <a href={`tel:${x.number.replace(/[^+\d]/g, '')}`} className="pr-link">{x.number}</a> })),
+                { label: 'Office', value: e.location },
+                { label: 'Work Address', value: address, span: 2 },
+              ]} />
             )}
             {saveRow('contact')}
           </OvSection>
@@ -337,16 +340,15 @@ export default function OverviewTab({
                 </Fact>
               </div>
             ) : (
-              <div className="pr-facts">
-                <Fact label="Date of Birth" value={formatDate(p.dob)} />
-                <Fact label="Gender" value={p.gender} />
-                <Fact label="National ID" value={p.nationalId ? maskId(p.nationalId) : ''} />
-                {/* The whole personal record reads on the main screen, addresses included (Neil, Oct 12). */}
-                <Fact label="Emergency Contact" span="all"
-                  value={em.name ? [`${em.name}${em.relationship ? ` (${em.relationship})` : ''}`, em.phone, em.email].filter(Boolean).join(' - ') : ''} />
-                <Fact label="Current Address" value={p.currentAddress} span={2} />
-                <Fact label="Permanent Address" value={p.permanentAddress} />
-              </div>
+              <ReadFacts compact={compact} items={[
+                { label: 'Date of Birth', value: formatDate(p.dob) },
+                { label: 'Gender', value: p.gender },
+                { label: 'National ID', value: p.nationalId ? maskId(p.nationalId) : '' },
+                /* The whole personal record reads on the main screen, addresses included (Neil, Oct 12). */
+                { label: 'Emergency Contact', span: 'all', value: em.name ? [`${em.name}${em.relationship ? ` (${em.relationship})` : ''}`, em.phone, em.email].filter(Boolean).join(' - ') : '' },
+                { label: 'Current Address', value: p.currentAddress, span: 2 },
+                { label: 'Permanent Address', value: p.permanentAddress },
+              ]} />
             )}
             {saveRow('personal')}
           </OvSection>
@@ -402,7 +404,7 @@ export default function OverviewTab({
             </OvSection>
           )}
 
-          <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} facts />
+          <EmployeeMoreDetails employee={e} readOnly={readOnlyCustom} toastOk={toastOk} toastErr={toastErr} facts hideEmpty={compact} />
         </div>
         {rail && <aside className="pr-ov-rail" aria-label="Probation, holdings and role history">{rail}</aside>}
       </div>

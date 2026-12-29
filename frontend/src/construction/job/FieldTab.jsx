@@ -6,16 +6,17 @@
 // rule), and the equipment out to it (ordinary Items checkouts). The daily
 // logs themselves stay on Site Activity, one click away.
 import { useMemo, useState } from 'react';
-import { Clock, Camera, ClipboardCheck, Wrench, ClipboardList, Plus } from 'lucide-react';
+import { Clock, Camera, ClipboardCheck, Wrench, Plus } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { CARD, TONE, personName } from '../ui';
 import { clientId, useLoad } from '../lib/job';
 import { formatHoursWords } from '../../lib/hoursText';
 import FleetRows from './FleetRows';
+import '../construction.css';
 
 const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
 const h3 = { fontSize: 15, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 };
@@ -27,7 +28,7 @@ const FORM_STATUS = {
 
 function Section({ icon: Icon, title, children, label }) {
   return (
-    <section style={{ ...CARD, marginBottom: 14 }} aria-label={label || title}>
+    <section style={CARD} aria-label={label || title}>
       <h3 style={h3}><Icon size={16} style={{ color: 'var(--text-secondary)' }} />{title}</h3>
       {children}
     </section>
@@ -46,18 +47,18 @@ function Hours({ project }) {
         data.total === 0 ? (
           <div style={quiet}>No hours yet. Time Clock punches count here when the person's shift is placed on this jobsite.</div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '20px 48px' }}>
             <div>
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4 }}>
                 {data.ownOnly ? 'Your Hours' : 'By Person'}
               </div>
               {people.map(([em, h]) => (
                 <div key={em} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0', borderTop: '1px solid var(--border-color)' }}>
-                  <span>{personName(em, names)}</span><b style={{ fontVariantNumeric: 'tabular-nums' }}>{h} h</b>
+                  <span>{personName(em, names)}</span><b style={{ fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(h, { compact: true })}</b>
                 </div>
               ))}
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '6px 0', borderTop: '1px solid var(--border-color)', fontWeight: 700 }}>
-                <span>Total</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{data.total} h</span>
+                <span>Total</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(data.total, { compact: true })}</span>
               </div>
             </div>
             {/* Round Three (11/11/2026): the same hours by the cost code picked at punch-in. */}
@@ -76,7 +77,7 @@ function Hours({ project }) {
               <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4 }}>By Day</div>
               {days.map((d) => (
                 <div key={d} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '4px 0', borderTop: '1px solid var(--border-color)' }}>
-                  <span>{formatDate(d, d)}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{data.byDay[d]} h</span>
+                  <span>{formatDate(d, d)}</span><span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatHoursWords(data.byDay[d], { compact: true })}</span>
                 </div>
               ))}
             </div>
@@ -189,13 +190,8 @@ function Equipment({ project }) {
 export default function FieldTab({ project }) {
   return (
     <div>
-      <div style={{ ...CARD, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-        <ClipboardList size={20} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 200 }}>
-          <div style={{ fontWeight: 600 }}>Daily Logs</div>
-          <div style={quiet}>The crew's daily logs and the weekly report live on Site Activity.</div>
-        </div>
-        <button className="secondary-btn" onClick={() => go('ops', `activity:${project.id}`)}>Open Site Activity</button>
+      <div style={{ ...quiet, marginBottom: 28 }}>
+        The crew&apos;s daily logs and the weekly report are on Daily Logs. <button type="button" className="cj-link" onClick={() => go('ops', `activity:${project.id}`)}>Open Daily Logs</button>
       </div>
       <Hours project={project} />
       <Photos project={project} />

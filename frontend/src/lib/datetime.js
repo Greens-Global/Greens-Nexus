@@ -101,13 +101,6 @@ export function zoneClock(timeZone, v = new Date()) {
   }
 }
 
-// Heading greeting, Title Case like every heading (Neil, Sep 28):
-// "Good Morning" before noon, "Good Afternoon" before 5 PM, then "Good Evening".
-export function greetingFor(v = new Date()) {
-  const h = (toDate(v) || new Date()).getHours();
-  return h < 12 ? 'Good Morning' : h < 17 ? 'Good Afternoon' : 'Good Evening';
-}
-
 // The date, then h:mm AM/PM  ->  "08/04/2026, 2:01 PM"
 // Optional `timeZone` (IANA) reads it on that zone's clock instead of the viewer's.
 export function formatDateTime(v, fallback = '', timeZone) {

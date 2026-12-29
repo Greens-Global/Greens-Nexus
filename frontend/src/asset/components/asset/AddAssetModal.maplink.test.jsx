@@ -32,7 +32,7 @@ describe('AddAssetModal - Google Maps link first', () => {
     expect(api.resolveAssetLink).toHaveBeenCalledWith(SHORT);
     expect(screen.getByPlaceholderText(/Filled in from the Google Maps link/).value).toBe('25260 N Centre City Pkwy, Escondido, CA 92026');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'Greens Storage', mapUrl: FULL, address: '25260 N Centre City Pkwy',
       city: 'Escondido', state: 'CA', zip: '92026', companyId: 'c1' });
@@ -55,11 +55,11 @@ describe('AddAssetModal - Google Maps link first', () => {
     const onSave = vi.fn();
     render(<AddAssetModal properties={[]} onSave={onSave} onClose={() => {}} companies={COMPANIES} />);
     fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Lot A' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('Paste the Google Maps link above, or type the address.');
     fireEvent.change(screen.getByPlaceholderText(/Filled in from the Google Maps link/), { target: { value: '1 Main St, Austin, TX 78701' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'Lot A', mapUrl: '', address: '1 Main St', city: 'Austin', state: 'TX' });
   });
 
@@ -71,7 +71,7 @@ describe('AddAssetModal - Google Maps link first', () => {
     fireEvent.change(screen.getByLabelText(/^Asset Name/), { target: { value: 'Truck 4' } });
     fireEvent.paste(screen.getByLabelText('Google Maps link or coordinates'), { clipboardData: { getData: () => '33.17, -117.09' } });
     await screen.findByTestId('link-result');
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     // coordinates pasted are kept as typed - the server reads them the same way
     expect(onSave.mock.calls[0][0]).toMatchObject({ name: 'Truck 4', kind: 'vehicle', mapUrl: '33.17, -117.09',
       address: '25260 N Centre City Pkwy, Escondido, CA 92026' });

@@ -2,6 +2,8 @@
 title: Budgets, Controls and the Audit
 summary: How a site's budget is built and read, variance comments that lead somewhere, the internal controls a site lives inside and what each asks of you, and what an auditor actually does with your records.
 teaches: Accounting
+part: The Close and Your Part
+docs: accounting
 ---
 
 ## The Auditor Picks Your Invoice
@@ -75,6 +77,14 @@ The auditor's $640 sample: the invoice carries "#4830"; the ticket shows the sco
 - **A budget line that is last year plus a percent.**
 - **A variance comment with no ticket number** and no "timing or real."
 - **Skipping a control on a busy day.** That is what controls are for.
+
+## Try It Now
+
+Use last month's Budget vs. Actual.
+
+- [ ] Find the largest variance for your property.
+- [ ] Write one comment: what moved, why, timing or real, and what next.
+- [ ] Name one internal control you follow every day.
 
 ## Key Points
 

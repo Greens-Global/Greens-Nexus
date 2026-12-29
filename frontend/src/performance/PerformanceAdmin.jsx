@@ -4,13 +4,13 @@
 // filter. 1:1s are not here on purpose: they are the manager's and the
 // report's alone.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Target, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { api } from '../api';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import { GoalList, GoalFormModal, GoalDetailModal, AddGoalButton } from './Goals';
 import ReviewCycles from './ReviewCycles';
-import { GOAL_STATUS, card, cardHead, HD, LBL, muted } from './lib';
-import Figures from './Figures';
+import { GOAL_STATUS, cardHead, section, sectionHD, muted } from './lib';
+import { SummaryLine } from '../people/SummaryLine';
 import { PlansAdmin } from './Plans';
 import { BonusRunsAdmin } from './BonusRuns';
 
@@ -49,49 +49,45 @@ export default function PerformanceAdmin({ toastOk, toastErr }) {
   if (!ctx) return <SkeletonBlocks count={2} height={140} />;
   if (!ctx.isHr) return <div style={muted}>Performance across the company is for HR. Your own goals and reviews are in Workday &gt; Performance.</div>;
   const companyGoals = (goals || []).filter(g => g.level !== 'personal');
+  const total = STATUS_FILTER.reduce((n, k) => n + (counts[k] || 0), 0);
   return (
     <div style={{ display: 'grid', gap: 14, fontFamily: 'var(--wk-font)' }}>
-      {(ctx.hrCompanies || []).length > 1 && (
-        <label style={{ display: 'grid', gap: 4, maxWidth: 320 }}>
-          <span style={LBL}>Company</span>
-          <select className="form-input" value={company} onChange={e => setCompany(e.target.value)} aria-label="Company" style={{ fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }}>
+      {/* The first line: whose company, then how its goals stand - a sentence
+          whose phrases narrow Everyone's Goals (round 3: no tiles). */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginBottom: 6 }}>
+        {(ctx.hrCompanies || []).length > 1 && (
+          <select className="form-input" value={company} onChange={e => setCompany(e.target.value)} aria-label="Company" style={{ fontSize: 13, height: 36, width: 'auto', minWidth: 200 }}>
             {ctx.hrCompanies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-        </label>
-      )}
+        )}
+        {goals !== null && (
+          <SummaryLine label="Goals" style={{ margin: 0 }} parts={[
+            { key: 'all', words: `${total} ${total === 1 ? 'goal' : 'goals'}`, onClick: () => setStatus(''), pressed: !status },
+            ...STATUS_FILTER.filter(k => counts[k]).map(k => ({ key: k, words: `${counts[k]} ${GOAL_STATUS[k].label.toLowerCase()}`, onClick: () => setStatus(status === k ? '' : k), pressed: status === k,
+              tone: k === 'behind' ? 'bad' : k === 'at_risk' ? 'warn' : undefined })),
+          ]} />
+        )}
+      </div>
       <ReviewCycles company={company} companies={ctx.hrCompanies || []} toastOk={toastOk} toastErr={toastErr} />
       <PlansAdmin company={company} toastOk={toastOk} toastErr={toastErr} />
       <BonusRunsAdmin company={company} toastOk={toastOk} toastErr={toastErr} />
-      <section style={card} aria-label="Company and Department Goals">
+      <section style={section} aria-label="Company and Department Goals">
         <div style={cardHead}>
-          <span className="wkc-chip"><Target size={14} /></span>
-          <span style={HD}>Company and Department Goals</span>
+          <span style={{ ...sectionHD, marginRight: 'auto' }}>Company and Department Goals</span>
           <AddGoalButton onClick={() => setForm({ level: 'company', companyId: company })} label="Add Company Goal" />
           <button type="button" className="secondary-btn" onClick={() => setForm({ level: 'department', companyId: company })} style={{ minHeight: 36 }}>Add Department Goal</button>
         </div>
         {goals === null ? <SkeletonBlocks count={2} height={58} /> :
           <GoalList goals={companyGoals} onOpen={g => setOpen(g.id)} showOwner empty="No company or department goals yet. People's own goals can support them." />}
       </section>
-      <section style={card} aria-label="Everyone's Goals">
+      <section style={section} aria-label="Everyone's Goals">
         <div style={cardHead}>
-          <span className="wkc-chip"><Target size={14} /></span>
-          <span style={HD}>Everyone&apos;s Goals</span>
-          <span style={{ ...muted, marginLeft: 'auto' }}>Behind and At Risk first</span>
-        </div>
-        {/* The counts are the status filter (Oct 29 2026): one look says
-            how the company is doing, one click narrows the list. */}
-        <div style={{ marginBottom: 12 }}>
-          <Figures label="Filter by Status" value={status} onPick={setStatus}
-            items={STATUS_FILTER.map(k => ({ key: k, n: counts[k] || 0, label: GOAL_STATUS[k].label, color: GOAL_STATUS[k].color }))} />
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end', marginBottom: 12 }}>
-          <label style={{ display: 'grid', gap: 4, flex: '1 1 200px' }}>
-            <span style={LBL}>Search</span>
-            <span style={{ position: 'relative', display: 'flex' }}>
-              <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
-              <input className="form-input" value={q} onChange={e => setQ(e.target.value)} placeholder="Goal, person or department" style={{ paddingLeft: 30, width: '100%', fontSize: /* type-ok: iOS zooms a field under 16px */ 16 }} />
-            </span>
-          </label>
+          <span style={sectionHD}>Everyone&apos;s Goals</span>
+          <span style={muted}>{status ? `${GOAL_STATUS[status].label} only` : 'Behind and At Risk first'}</span>
+          <span style={{ position: 'relative', display: 'flex', marginLeft: 'auto', width: 260, maxWidth: '100%' }}>
+            <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
+            <input className="form-input" value={q} onChange={e => setQ(e.target.value)} aria-label="Search goals" placeholder="Goal, person or department" style={{ paddingLeft: 30, width: '100%', fontSize: 13, height: 34 }} />
+          </span>
         </div>
         {goals === null ? <SkeletonBlocks count={3} height={58} /> :
           <GoalList goals={personal} onOpen={g => setOpen(g.id)} showOwner

@@ -37,14 +37,12 @@ Punch in the field (11/03/2026, phase 3): each item has a spot (location
 text, ConstructionPunchMeta) and marking a punch item Done needs a photo of
 the finished work (a job photo tagged 'punch', ConstructionMedia.task_id);
 Verified is one tap (undo = unverify), the verifier and time kept.
-KNOWN GAP (review M8, kept on purpose): "Done needs a photo" is enforced on
-THIS route only - a punch task completed from Tasks (the task drawer, a
-board, an import) does not ask for one.
+Tasks asks for the photo too (construction_tasks.punch_needs_photo).
 """
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -60,7 +58,7 @@ from auth import get_current_user
 from database import get_db
 from idempotency import Idem, idempotency
 from routers.construction import (_emails, _may_log, _may_read, _may_review, _me, _project,
-                                  _visible_projects, project_to_dict, stamp_task_project, _may_see_cost)
+                                  _visible_projects, job_facts, project_to_dict, stamp_task_project, _may_see_cost)
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -111,6 +109,9 @@ def _project_view(db: Session, p, user: dict) -> dict:
     PM = models.ConstructionPunchMeta
     punch_ids = [t.id for t in rows if sec is not None and t.section_id == sec.id]
     meta = {m.task_id: m for m in db.query(PM).filter(PM.task_id.in_(punch_ids or [""])).all()}
+    # An item reopened from Tasks is no longer Verified: its old verifier is not
+    # shown on it (12/27/2026).
+    checked = {t.id for t in rows if ver is not None and t.completed and t.status == ver.id}
     mnames = _names(db, {x for m in meta.values() for x in (m.done_by, m.verified_by) if x})
     return {
         "taskProject": {"id": tp.id, "name": tp.name, "portfolioId": tp.portfolio_id or "",
@@ -132,8 +133,9 @@ def _project_view(db: Session, p, user: dict) -> dict:
         "punchMeta": {tid: {"location": m.location_text or "", "donePhotoUrl": m.done_photo_url or "",
                             "doneMediaId": m.done_media_id or "", "doneBy": m.done_by or "",
                             "doneByName": mnames.get(m.done_by or "", ""), "doneAt": m.done_at or "",
-                            "verifiedBy": m.verified_by or "", "verifiedByName": mnames.get(m.verified_by or "", ""),
-                            "verifiedAt": m.verified_at or "",
+                            "verifiedBy": (m.verified_by or "") if tid in checked else "",
+                            "verifiedByName": mnames.get(m.verified_by or "", "") if tid in checked else "",
+                            "verifiedAt": (m.verified_at or "") if tid in checked else "",
                             # Round Three item 4: the sub whose item it is (an Intacct VENDORID).
                             "subVendorId": getattr(m, "sub_vendor_id", "") or ""} for tid, m in meta.items()},
     }
@@ -334,7 +336,11 @@ def punch_done(task_id: str, body: DoneIn, background_tasks: BackgroundTasks,
         # The key's answer goes into update_task's commit too; its body is
         # filled in with the task as it stands right after.
         idem.remember(db, user, {"id": t.id, "completed": bool(body.done)}, 200)
-        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=bool(body.done)), background_tasks, user, db)
+        ver = construction_tasks.verified_status(db, tp, create=False)
+        # Taken back from Verified, its status goes too: Tasks leaves a custom
+        # status alone, and an open item still read Verified (12/27/2026).
+        undo = {"status": "not_started"} if not body.done and ver is not None and t.status == ver.id else {}
+        tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=bool(body.done), **undo), background_tasks, user, db)
         db.refresh(t)
         out = _task_row(t, _names(db, t.assignee_emails or []))
         if idem._pending is not None:
@@ -392,15 +398,18 @@ def punch_verify(task_id: str, body: VerifyIn, background_tasks: BackgroundTasks
         raise HTTPException(403, "Only a job manager can verify punch items.")
     ver = construction_tasks.verified_status(db, tp)
     db.commit()
+    # The task's own status says whether it is Verified now (12/27/2026): one
+    # reopened from Tasks and done again kept its first verifier and day.
+    was_verified = bool(t.completed) and t.status == ver.id
     if body.verified:
         if not t.completed:
             raise HTTPException(409, "Mark it Done first - the crew's step comes before Verified.")
-        if t.status != ver.id:
+        if not was_verified:
             tasks_router.update_task(t.id, tasks_router.TaskUpdate(status=ver.id, completed=True), background_tasks, user, db)
-    elif t.status == ver.id:
+    elif was_verified:
         tasks_router.update_task(t.id, tasks_router.TaskUpdate(status="completed", completed=True), background_tasks, user, db)
     m = _meta(db, job, t.id)
-    if body.verified and not m.verified_at:
+    if body.verified and (not was_verified or not m.verified_at):
         m.verified_by, m.verified_at = _me(user), _now()
         from routers.construction import _emit
         _emit(db, "punch.verified", job, user, extra={"task_id": t.id, "title": t.title or ""})
@@ -427,18 +436,26 @@ def _ticket_links(db: Session, job_id: str = "", ticket_id: str = "", kind: str 
     return q.order_by(L.created_at).all()
 
 
-def _ticket_card(db: Session, t, photos: bool = True) -> dict:
-    out = {"id": t.id, "code": t.code or "", "subject": t.subject or "",
-           "status": "open" if (t.status or "") == "new" else (t.status or ""),
-           "requesterEmail": (t.requester_email or "").lower(),
-           "propertyId": t.property_asset_id or "", "propertyName": t.property_name or "",
-           "createdAt": t.created_at or ""}
-    if photos:
-        A = models.TaskAttachment
-        imgs = [a.url for a in db.query(A).filter(A.task_id == t.id, A.kind == "image").all() if a.url]
-        imgs += [u for u in (t.images or []) if isinstance(u, str) and u.startswith("http")]
-        out["photos"] = imgs[:12]
-    return out
+def _ticket_card(t) -> dict:
+    """The source ticket's line on the job. Never its pictures (12/27/2026): the
+    list held the ones on the desk's internal notes, for every reader."""
+    return {"id": t.id, "code": t.code or "", "subject": t.subject or "",
+            "status": "open" if (t.status or "") == "new" else (t.status or ""),
+            "requesterEmail": (t.requester_email or "").lower(),
+            "propertyId": t.property_asset_id or "", "propertyName": t.property_name or "",
+            "createdAt": t.created_at or ""}
+
+
+class _AlreadyStarted(Exception):
+    """Somebody else started this ticket's job a moment ago."""
+
+
+def _live_job(db: Session, ticket_id: str):
+    """The job this ticket has now, or None."""
+    P, L = models.ConstructionProject, models.ConstructionJobLink
+    return (db.query(P).join(L, L.project_id == P.id)
+            .filter(L.kind == "ticket", L.ended_at == "", L.ref_id == ticket_id, P.deleted_at == "")
+            .order_by(L.created_at).first())
 
 
 class StartJobIn(BaseModel):
@@ -455,8 +472,8 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
               db: Session = Depends(get_db)):
     """Tickets ARE the maintenance work orders; "Start Job" gives one a Job
     when it needs a crew, materials or more than a day. A Work Order job,
-    prefilled from the ticket (its subject, description, property, requester;
-    its photos show on the job through the link), linked ticket <-> job. A
+    prefilled from the ticket (its subject, description, property, requester),
+    linked ticket <-> job. A
     ticket with a live job answers with that job (one job per ticket unless
     another is named). The ticket keeps its SLA and its queue; its status
     follows the job's (construction_ticket_sync). Never a confidential
@@ -469,19 +486,38 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
     t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).first()
     if t is None:
         raise HTTPException(404, "Ticket not found")
-    auth.assert_company(t.company_id or "", user, db)
+    import ticket_roles
+    ticket_roles.assert_company(t.company_id or "", user, db)   # the TICKET wall (12/27/2026)
     if not _may_patch_ticket(db, t, user):
         raise HTTPException(403, "You don't have access to this ticket")
     if int(user.get("level") or 0) < 3:
         raise HTTPException(403, "Only a manager can start a job.")
-    live = _ticket_links(db, ticket_id=t.id)
-    if live and not body.project_id:
-        job = db.query(models.ConstructionProject).filter(
-            models.ConstructionProject.id == live[0].project_id,
-            models.ConstructionProject.deleted_at == "").first()
-        if job is not None:
-            return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
-                                           can_edit=_may_review(db, user, job)), "created": False}
+    job = None if body.project_id else _live_job(db, t.id)
+    if job is not None:
+        return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
+                                       can_edit=_may_review(db, user, job)), "created": False}
+
+    def link(j, words: str) -> None:
+        db.add(models.ConstructionJobLink(id=str(uuid.uuid4()), project_id=j.id, kind="ticket", ref_id=ticket_id,
+                                          created_by=_me(user), created_at=_now(), ended_at="", note=""))
+        log_activity(db, type="job_linked", actor_email=_me(user), entity_kind="ticket", entity_id=t.id,
+                     entity_code=t.code or "", entity_title=t.subject or "", detail=f"{words} {j.name}")
+        db.add(models.ConstructionActivity(
+            id=str(uuid.uuid4()), project_id=j.id, entity_kind="project", entity_id=j.id, type="ticket_linked",
+            actor_email=_me(user), at=_now(), detail=f"linked ticket {t.code or t.subject or t.id}"))
+        t.modified_at = _now()
+
+    def lock() -> None:
+        db.query(models.TaskTicket.id).filter(models.TaskTicket.id == ticket_id).with_for_update().first()
+
+    def link_new(j) -> None:
+        # In the new job's own transaction, under the ticket's row lock
+        # (12/27/2026): two people pressing Start Job at once made two jobs.
+        lock()
+        if _live_job(db, ticket_id) is not None:
+            raise _AlreadyStarted()
+        link(j, "started the job")
+
     if body.project_id:
         job = _project(db, body.project_id, user)
         if not _may_review(db, user, job):
@@ -510,25 +546,24 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
         # job for that company.
         import construction_company
         company = (t.company_id or "") or construction_company.company_from_property(db, prop_id or t.property_asset_id or "")
-        job_dict = create_job(ProjectBody(
-            id=body.id or None, name=(body.name or t.subject or "Work Order").strip()[:200],
-            job_type="work_order", description="\n\n".join(lines)[:4000], property_id=prop_id,
-            address=place, worker_emails=body.worker_emails or None,
-            manager_emails=body.manager_emails or None, task_template_id=body.task_template_id or ""),
-            user, db, company_id=company or None)
+        try:
+            job_dict = create_job(ProjectBody(
+                id=body.id or None, name=(body.name or t.subject or "Work Order").strip()[:200],
+                job_type="work_order", description="\n\n".join(lines)[:4000], property_id=prop_id,
+                address=place, worker_emails=body.worker_emails or None,
+                manager_emails=body.manager_emails or None, task_template_id=body.task_template_id or ""),
+                user, db, company_id=company or None, before_commit=link_new)
+        except _AlreadyStarted:
+            db.rollback()
+            job = _live_job(db, ticket_id)
+            return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
+                                           can_edit=_may_review(db, user, job)), "created": False}
         job = db.get(models.ConstructionProject, job_dict["id"])
         created = True
-    if not _ticket_links(db, job_id=job.id, ticket_id=t.id):
-        db.add(models.ConstructionJobLink(id=str(uuid.uuid4()), project_id=job.id, kind="ticket", ref_id=t.id,
-                                          created_by=_me(user), created_at=_now(), ended_at="", note=""))
-        log_activity(db, type="job_linked", actor_email=_me(user), entity_kind="ticket", entity_id=t.id,
-                     entity_code=t.code or "", entity_title=t.subject or "",
-                     detail=f"{'started the job' if created else 'added this ticket to the job'} {job.name}")
-        db.add(models.ConstructionActivity(
-            id=str(uuid.uuid4()), project_id=job.id, entity_kind="project", entity_id=job.id, type="ticket_linked",
-            actor_email=_me(user), at=_now(), detail=f"linked ticket {t.code or t.subject or t.id}"))
-        t.modified_at = _now()
-        db.commit()
+    lock()
+    if not _ticket_links(db, job_id=job.id, ticket_id=ticket_id):
+        link(job, "started the job" if created else "added this ticket to the job")
+    db.commit()
     db.refresh(job)
     return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
                                    can_edit=_may_review(db, user, job)), "created": created}
@@ -538,7 +573,7 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
 def ticket_jobs(ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The jobs a ticket is linked to (the Job chip in the ticket drawer) -
     only those the caller may read, and only for a ticket they may read."""
-    from routers.tickets import _require_ticket_participant
+    from routers.tickets import _may_patch_ticket, _require_ticket_participant
     t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).first()
     if t is None:
         raise HTTPException(404, "Ticket not found")
@@ -551,7 +586,8 @@ def ticket_jobs(ticket_id: str, user: dict = Depends(get_current_user), db: Sess
         if job is not None and _may_read(db, user, job):
             out.append({"id": job.id, "name": job.name, "status": job.status or "active",
                         "jobType": construction_tasks.job_type_of(job)})
-    return {"jobs": out, "canStart": int(user.get("level") or 0) >= 3}
+    # Offered only to someone Start Job would let through (12/27/2026).
+    return {"jobs": out, "canStart": int(user.get("level") or 0) >= 3 and _may_patch_ticket(db, t, user)}
 
 
 # ── Equipment (Items checkouts linked to the job) ───────────────────────────
@@ -852,11 +888,9 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                             and not t.get("completed") and me in (t.get("assigneeIds") or [])])
     last = (db.query(L).filter(L.project_id == p.id, L.deleted_at == "", L.status != "draft")
             .order_by(L.log_date.desc(), L.submitted_at.desc()).first())
-    tickets = []
-    for lk in _ticket_links(db, job_id=p.id):
-        t = db.query(models.TaskTicket).filter(models.TaskTicket.id == lk.ref_id).first()
-        if t is not None:
-            tickets.append(_ticket_card(db, t))
+    refs = [lk.ref_id for lk in _ticket_links(db, job_id=p.id)]
+    by_ref = {t.id: t for t in db.query(models.TaskTicket).filter(models.TaskTicket.id.in_(refs)).all()} if refs else {}
+    tickets = [_ticket_card(by_ref[i]) for i in refs if i in by_ref]
     prop = None
     row = db.get(models.PropertyAsset, p.property_id) if p.property_id else None
     site = _site_tickets(db, user, p, row, {t["id"] for t in tickets})
@@ -874,8 +908,23 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                    + ([last.author_email] if last else []))
     for c in crew["people"]:
         c["name"] = names.get(c["email"], "")
+    import construction_attention
     import construction_safety
+    from routers.construction import health_for
+    here = construction_attention.for_jobs(db, [p], lambda j: _jobsite_today(db, j), health_for(db, [p])).get(p.id) or {}
+    on_site = here.get("onSite") or {"people": [], "last": ""}
+    hours = construction_labor.hours(db, p, date_from=(_jobsite_today(db, p) - timedelta(days=6)).isoformat())
+    if not _may_review(db, user, p):     # the crew sees their own hours only (GET /labor holds the same line)
+        hours = {**hours, "byPerson": {}, "total": 0}
+    names.update(_names(db, on_site["people"]))
+    ahead = [tasks[i] for i in view.get("lookAheadIds") or [] if i in tasks and not tasks[i].get("completed")]
+    # Read as a list of days: what is due first comes first (the Schedule keeps its own order).
+    ahead.sort(key=lambda t: (t.get("dueOn") or t.get("startOn") or "", t.get("title") or ""))
     return {
+        "attention": here.get("items") or [],
+        "onSite": {"last": on_site["last"], "hours": hours["total"],
+                   "people": [{"email": e, "name": names.get(e, ""), "hours": hours["byPerson"].get(e, 0)} for e in on_site["people"]]},
+        "ahead": ahead[:12], "aheadTotal": len(ahead),
         "meetings": _meetings(db, p, me),
         "safety": construction_safety.facts(db, p, _jobsite_today(db, p)),
         "taskProjectId": (view.get("taskProject") or {}).get("id", ""),
@@ -1177,9 +1226,10 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     done = sorted([j for j in rows if j not in open_], key=lambda j: j.modified_at or "", reverse=True)[:5]
     health = health_for(db, open_)
     sched = _schedule_lines(db, open_, user)
-    return {"open": [{**project_to_dict(j, with_cost=False, db=db, health=health.get(j.id)), **sched.get(j.id, {})}
-                     for j in open_],
-            "recent": [project_to_dict(j, with_cost=False, db=db) for j in done]}
+    facts = job_facts(db, open_ + done)
+    return {"open": [{**project_to_dict(j, with_cost=False, facts=facts[j.id], health=health.get(j.id)),
+                      **sched.get(j.id, {})} for j in open_],
+            "recent": [project_to_dict(j, with_cost=False, facts=facts[j.id]) for j in done]}
 
 
 @router.get("/properties/{property_id}/subs")
@@ -1229,13 +1279,12 @@ def my_jobs(user: dict = Depends(get_current_user), db: Session = Depends(get_db
     a Form's job picker): [{id, name, onShiftToday}]."""
     me = _me(user)
     S = models.ScheduledShift
-    today_keys = set()
     rows = [p for p in _visible_projects(db, user) if (p.status or "active") == "active" and not p.archived]
-    for p in rows:
-        d = _jobsite_today(db, p).isoformat()
-        if db.query(S.id).filter(S.employee_email == me, S.work_date == d, S.jobsite == construction_labor.key_for(p.id),
-                                 S.published == 1, S.pending_delete == 0).first():
-            today_keys.add(p.id)
+    days = {p.id: _jobsite_today(db, p).isoformat() for p in rows}
+    placed = {(js, d) for js, d in db.query(S.jobsite, S.work_date).filter(
+        S.employee_email == me, S.work_date.in_(sorted(set(days.values()))),
+        S.published == 1, S.pending_delete == 0).all()} if rows else set()
+    today_keys = {pid for pid, d in days.items() if (construction_labor.key_for(pid), d) in placed}
     mine = [p for p in rows if p.id in today_keys or me in (_emails(p.worker_emails) | _emails(p.manager_emails))]
     mine.sort(key=lambda p: (p.id not in today_keys, (p.name or "").lower()))
     return {"jobs": [{"id": p.id, "name": p.name, "onShiftToday": p.id in today_keys,

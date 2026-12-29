@@ -1,6 +1,7 @@
 ---
 title: The Accounting Equation and the Accounts
 summary: Assets, liabilities and equity, the equation that always balances, the five kinds of account and what each holds at a storage company, and why the same word can belong in different accounts.
+part: The Books
 ---
 
 ## Three Payments, Three Homes
@@ -60,6 +61,14 @@ Back to Escondido. The December rent is prepaid rent, a liability, until 12/01. 
 - **Calling every payment revenue.** Rent paid ahead and deposits are liabilities.
 - **Reading an account by its name alone.** Read its number and its kind.
 - **Treating a big purchase as an expense.** A gate operator is an asset; see Fixed Assets and Depreciation.
+
+## Try It Now
+
+Work these on paper.
+
+- [ ] Write the equation from memory: Assets = Liabilities + Equity.
+- [ ] Sort five things at your site into asset, liability, equity, revenue or expense.
+- [ ] Look at one coded invoice and name the kind of account it used.
 
 ## Key Points
 

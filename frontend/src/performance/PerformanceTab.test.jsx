@@ -379,6 +379,31 @@ describe('People > Performance', () => {
     expect(await screen.findByText(/for HR/)).toBeTruthy();
   });
 
+  it('says how the goals stand in a sentence that narrows the list, and a status is a word (round 3, 12/28/2026)', async () => {
+    m.perfMe.mockResolvedValue({ ...CTX, isHr: true, hrCompanies: [{ id: 'co', name: 'Perf Co' }] });
+    m.perfGoals.mockResolvedValue([{ ...GOAL, id: 'p1', title: 'Fine one', status: 'on_track' }, { ...GOAL, id: 'p2', title: 'Late one', status: 'behind', proposed: true },
+      { ...GOAL, id: 'p3', title: 'Other late one', status: 'behind' }]);
+    m.perfCycles.mockResolvedValue([]);
+    const { container } = render(<PerformanceAdmin />);
+    const line = await screen.findByRole('group', { name: 'Goals' });
+    // What is zero is not said; no boxed counts.
+    expect(line.textContent).toBe('3 goals - 2 behind - 1 on track');
+    expect(container.querySelector('.nx-perf-figs')).toBeNull();
+    const everyone = screen.getByRole('region', { name: "Everyone's Goals" });
+    fireEvent.click(within(line).getByRole('button', { name: '2 behind' }));
+    expect(within(within(everyone).getByRole('list')).getAllByText(/one$/).map(n => n.textContent)).toEqual(['Late one', 'Other late one']);
+    expect(within(everyone).getByText('Behind only')).toBeTruthy();
+    fireEvent.click(within(line).getByRole('button', { name: '3 goals' }));
+    expect(within(within(everyone).getByRole('list')).getAllByText(/one$/)).toHaveLength(3);
+    // A goal's status is a word in its color, and Proposed is said before it - never a pill.
+    const late = within(everyone).getByText('Late one').closest('[role="listitem"]');
+    expect(late.querySelector('[data-goal-status="behind"]').textContent).toBe('Behind');
+    expect(within(late).getByText('Proposed -')).toBeTruthy();
+    expect(everyone.querySelector('.nx-label')).toBeNull();
+    // Every section is a title over a hairline: no card, no icon chip.
+    expect(container.querySelector('.wkc-chip')).toBeNull();
+  });
+
   it('lists the goals, Behind first, and starts a review with three fields', async () => {
     m.perfMe.mockResolvedValue({ ...CTX, isHr: true, hrCompanies: [{ id: 'co', name: 'Perf Co' }] });
     m.perfGoals.mockResolvedValue([{ ...GOAL, id: 'c1', level: 'company', title: 'Grow 10%', status: 'on_track' },

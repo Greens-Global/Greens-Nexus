@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   X, Plus, Trash2, Video, Sparkles, Trophy, Send, FileText,
   CheckCircle, Play, ClipboardList, RefreshCw, Save, CalendarDays, Clock, AlertTriangle, MapPin,
@@ -263,10 +263,31 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
     catch (e) { toastErr?.(e?.message || 'Failed'); }
     finally { setBusy(''); }
   };
-  const refreshSel = (updated) => { setSel(updated); setList(l => l.map(x => x.id === updated.id ? updated : x)); };
-
-  const setAnswer = (qid, answer) => { setTyped(true); refreshSel({ ...sel, answers: sel.answers.map(a => a.qid === qid ? { ...a, answer } : a) }); };
+  // What was typed since the last save, "<round>:<question>" -> the words. A
+  // round that arrives from the server (the 15-second look below, a save's own
+  // answer) never replaces them: it used to wipe the box being typed in.
+  const unsaved = useRef(new Map());
   const [typed, setTyped] = useState(false);      // answers changed since the last save
+  const withTyped = (u) => ({ ...u, answers: (u.answers || []).map(a => {
+    const key = `${u.id}:${a.qid}`;
+    return unsaved.current.has(key) ? { ...a, answer: unsaved.current.get(key) } : a;
+  }) });
+  // The answers a save carried are the server's now - but not one typed again while it was on its way.
+  const wasSaved = (round) => {
+    (round.answers || []).forEach(a => { const key = `${round.id}:${a.qid}`; if (unsaved.current.get(key) === a.answer) unsaved.current.delete(key); });
+    setTyped(unsaved.current.size > 0);
+  };
+  const refreshSel = (updated) => {
+    const u = withTyped(updated);
+    setSel(cur => (cur && cur.id !== u.id ? cur : u));
+    setList(l => l.map(x => x.id === u.id ? u : x));
+  };
+
+  const setAnswer = (qid, answer) => {
+    unsaved.current.set(`${sel.id}:${qid}`, answer);
+    setTyped(true);
+    refreshSel({ ...sel, answers: sel.answers.map(a => a.qid === qid ? { ...a, answer } : a) });
+  };
 
   // While Nexus is merging (waiting on the Teams transcript, scoring), keep the
   // room current so HR sees it land without pressing anything.
@@ -280,10 +301,14 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
     return () => clearInterval(t);
   }, [waiting, sel?.id, c.id]);
 
-  const saveAnswers = run('save', async () => { refreshSel({ ...(await api.ivPatch(sel.id, { answers: sel.answers })), followupStatus: sel.followupStatus }); setTyped(false); }, 'Answers saved');
+  const saveAnswers = run('save', async () => {
+    const u = await api.ivPatch(sel.id, { answers: sel.answers });
+    wasSaved(sel);
+    refreshSel({ ...u, followupStatus: sel.followupStatus });
+  }, 'Answers saved');
   const endInterview = run('end', async () => {
     const u = await api.ivFinish(sel.id, { answers: sel.answers });
-    refreshSel(u); setTyped(false);
+    wasSaved(sel); refreshSel(u);
     toastOk?.((!aiOn ? (u.followupNote?.startsWith('Waiting') ? 'Interview ended - Nexus saves the Teams transcript as soon as it is published.' : 'Interview ended.')
       : u.followupNote?.startsWith('Waiting') ? 'Interview ended - Nexus pulls the Teams transcript as soon as it is published, then scores it.' : 'Interview ended - scoring now.')
       + ' The interviewers and the department head were asked for their decision.');
@@ -419,7 +444,7 @@ export function InterviewPanel({ candidate: c, onClose, onDecision, toastOk, toa
                       <textarea className="form-input" rows={2} style={{ width: '100%', marginTop: 8, fontSize: 13, resize: 'vertical' }}
                         value={a.answer || ''} placeholder="Their answer"
                         onChange={e => setAnswer(a.qid, e.target.value)}
-                        onBlur={() => { if (sel.status !== 'live') api.ivPatch(sel.id, { answers: sel.answers }).then(() => setTyped(false)).catch(() => {}); }} />
+                        onBlur={() => { if (sel.status !== 'live') api.ivPatch(sel.id, { answers: sel.answers }).then(() => wasSaved(sel)).catch(() => {}); }} />
                       {aiOn && a.rationale && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}><Sparkles size={10} style={{ verticalAlign: 'middle', marginRight: 4 }} />{a.rationale}</div>}
                     </div>
                   ))}

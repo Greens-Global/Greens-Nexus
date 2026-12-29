@@ -20,7 +20,8 @@ vi.mock('../api', () => {
   return { api, default: api };
 });
 
-const AddPersonSheet = (await import('./AddPersonSheet')).default;
+const { default: AddPersonSheet, offerToMarkHired } = await import('./AddPersonSheet');
+const { dialog } = await import('../ui/dialog');
 
 afterEach(() => { cleanup(); calls.length = 0; });
 
@@ -102,5 +103,24 @@ describe('Add Person', () => {
   it('External is not offered to someone who may not add one', () => {
     renderSheet({ canAddExternal: false });
     expect(screen.queryByRole('radio', { name: 'External' })).toBeNull();
+  });
+});
+
+// The person just added is an open candidate (Neil, 12/28/2026).
+describe('offerToMarkHired', () => {
+  const saved = { id: 'n1', openCandidate: { id: 'c1', name: 'Ana Ray', roleTitle: 'Analyst', stageLabel: 'Decision' } };
+
+  it('asks, and only a yes marks the candidate hired', async () => {
+    const ask = vi.spyOn(dialog, 'confirm');
+    const ok = vi.fn();
+    ask.mockResolvedValueOnce(false);
+    await offerToMarkHired(saved, ok);
+    expect(ask.mock.calls[0][0]).toContain('Ana Ray is a candidate in Decision for Analyst');
+    expect(calls.filter(([k]) => k === 'candidateHiredAs')).toEqual([]);
+    expect(ok).not.toHaveBeenCalled();
+    ask.mockImplementationOnce(async (_, o) => { await o.onConfirm(); return true; });
+    await offerToMarkHired(saved, ok);
+    expect(calls.filter(([k]) => k === 'candidateHiredAs')).toEqual([['candidateHiredAs', ['c1', 'n1']]]);
+    expect(ok).toHaveBeenCalledWith('Ana Ray marked hired.');
   });
 });

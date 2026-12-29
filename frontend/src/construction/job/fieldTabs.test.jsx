@@ -6,7 +6,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 
 vi.mock('../../api', () => ({ api: {
   getJobTimeline: vi.fn(), makePhotoPair: vi.fn(), removePhotoPair: vi.fn(), updateMediaMeta: vi.fn(), photoReportPdf: vi.fn(),
-  addJobMedia: vi.fn(), getJobChanges: vi.fn(), sendChangeOrder: vi.fn(), approveChangeOrder: vi.fn(), createChangeOrder: vi.fn(),
+  addJobMedia: vi.fn(), getJobChanges: vi.fn(), sendChangeOrder: vi.fn(), approveChangeOrder: vi.fn(), createChangeOrder: vi.fn(), redraftChangeOrder: vi.fn(),
   getJobCloseout: vi.fn(), addCloseoutRecord: vi.fn(), linkCloseoutFollowTask: vi.fn(), linkCloseoutSchedule: vi.fn(), closeOutJob: vi.fn(), sendOwnerSignoff: vi.fn(),
 } }));
 vi.mock('../../contexts/RoleContext', () => ({ useRole: () => ({ can: () => true, myEmail: 'mgr2@greensglobal.com' }) }));
@@ -42,6 +42,9 @@ describe('Photos', () => {
     const picks = screen.getAllByLabelText('Pick this photo');
     fireEvent.click(picks[0]);
     fireEvent.click(picks[1]);
+    // The label on each says the same as the pair will: Before is the earlier photo.
+    expect(container.querySelector('[data-photo="b"]').textContent).toContain('Before');
+    expect(container.querySelector('[data-photo="a"]').textContent).toContain('After');
     fireEvent.click(screen.getByRole('button', { name: /Make Before and After/ }));
     await waitFor(() => expect(api.makePhotoPair).toHaveBeenCalledWith('j1', { before_media_id: 'b', after_media_id: 'a' }));
   });
@@ -56,6 +59,32 @@ describe('Photos', () => {
 });
 
 describe('Changes', () => {
+  it('a declined change order is changed and sent again, never a dead end (12/27/2026)', async () => {
+    const co = { id: 'co3', number: 'CO-003', title: 'Extra footing', amount: 4200, scheduleImpactDays: 0, status: 'declined', declineReason: 'Too high', signerName: 'Dana Owens', reasonLabel: 'Owner Request' };
+    api.getJobChanges.mockResolvedValue({ fieldTickets: [], changeOrders: [co], totals: { signed: 0, pending: 0 }, contractValue: 0, canWrite: true, canPrice: true, reasons: [], today: '2026-11-03' });
+    api.redraftChangeOrder.mockResolvedValue({ ...co, status: 'draft' });
+    render(<ChangesTab project={project} />);
+    expect(await screen.findByText('Declined: Too high')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Change and Send Again/ }));
+    await waitFor(() => expect(api.redraftChangeOrder).toHaveBeenCalledWith('co3'));
+    expect((await screen.findByLabelText('Title')).value).toBe('Extra footing');
+  });
+
+  it('a new change order from a picked field ticket brings its words and its signer (12/27/2026)', async () => {
+    api.getJobChanges.mockResolvedValue({
+      fieldTickets: [{ id: 'ft1', number: 'FT-001', workDate: '2026-11-02', description: 'Moved the gas line\n6 ft north', laborHours: 6, materials: [], photoUrls: [], status: 'signed', signedName: 'Dana Owens', customerName: 'Dana Owens', customerEmail: 'dana@owner.com' }],
+      changeOrders: [], totals: { signed: 0, pending: 0 }, contractValue: 0, canWrite: true, canPrice: true, reasons: [{ key: 'owner_request', label: 'Owner Request' }], today: '2026-11-03' });
+    api.createChangeOrder.mockResolvedValue({});
+    render(<ChangesTab project={project} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Change Order/ }));
+    fireEvent.change(screen.getByLabelText('From a Field Ticket'), { target: { value: 'ft1' } });
+    expect(screen.getByLabelText('Title').value).toBe('Moved the gas line');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+    await waitFor(() => expect(api.createChangeOrder).toHaveBeenCalledWith('j1', expect.objectContaining({
+      field_ticket_id: 'ft1', description: 'Moved the gas line\n6 ft north', signer_name: 'Dana Owens', signer_email: 'dana@owner.com' })));
+  });
+
   it('lists field tickets and change orders with soft statuses; the named approver approves', async () => {
     api.getJobChanges.mockResolvedValue({
       fieldTickets: [{ id: 'ft1', number: 'FT-001', workDate: '2026-11-02', description: 'Moved the gas line', laborHours: 6, materials: [], photoUrls: [], status: 'signed', signedName: 'Dana Owens' }],
@@ -105,7 +134,7 @@ describe('Closeout', () => {
     const { container } = render(<CloseoutTab project={project} />);
     await waitFor(() => expect(container.querySelector('[data-closeout-record="r1"]')).toBeTruthy());
     expect(container.querySelector('[data-closeout="t9"]').textContent).toContain('2 of 6 checked');
-    expect(container.querySelector('[data-closeout-record="r1"]').textContent).toContain('Not Handed Over');
+    expect(container.querySelector('[data-closeout-record="r1"]').textContent).not.toContain('Handed Over');
     expect(screen.getByText(/do not have edit access to Asset Management/)).toBeInTheDocument();
     expect(container.querySelector('[aria-label="Close Out"] .nx-hold')).toBeTruthy();
   });

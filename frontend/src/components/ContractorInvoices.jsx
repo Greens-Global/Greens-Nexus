@@ -143,7 +143,7 @@ export default function ContractorInvoices({ toastOk, toastErr, onChanged }) {
       {error && <div style={{ marginBottom: 12 }}><ErrorBanner message={error} onRetry={load} /></div>}
       {rows === null && <SkeletonBlocks count={3} height={48} />}
       {rows !== null && rows.length === 0 && !error && (
-        <div style={{ padding: '26px 18px', textAlign: 'center', fontSize: 13, color: 'var(--muted)', border: '1.5px dashed var(--line)', borderRadius: 12 }}>No invoices yet.</div>
+        <p style={{ margin: '14px 0 4px', fontSize: 13, color: 'var(--muted)' }}>No invoices yet.</p>
       )}
       {rows?.length > 0 && (
         <div style={{ overflowX: 'auto', border: '1px solid var(--wk-line2)', borderRadius: 14, background: 'var(--card)' }}>

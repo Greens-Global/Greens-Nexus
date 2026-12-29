@@ -13,7 +13,7 @@ export const TAB_LIST = [
   ['documents', 'Plans & Docs'],
   ['vdocs', 'Documents'],
   ['utilities', 'Utilities'],
-  ['ahj', 'AHJ'],
+  ['ahj', 'Agencies'],
   ['vendors', 'Vendors'],
   ['permit', 'Permits'],
   ['timeline', 'Timeline'],
@@ -46,9 +46,9 @@ export function stripTabsFor(assetKind) {
     : [['property', 'Overview'], ['records', 'Records'], ['activity', 'Activity']];
 }
 /** A record collection's segment label: short, Title Case. */
-/** A one-line explanation under a record segment whose name is an initialism. */
+/** What a record segment holds, on hover, when its name does not say it all. */
 export function recordHint(key) {
-  return { ahj: 'Authority Having Jurisdiction' }[key] || '';
+  return { ahj: 'The authorities having jurisdiction (AHJ): fire, building, school district and the rest' }[key] || '';
 }
 
 export function recordLabel(key) {
@@ -65,6 +65,7 @@ export const LOG_SECTION_TO_TAB = {
   Inspections: 'inspections',
   'Plans & Documents': 'documents',
   'Authorities Having Jurisdiction': 'ahj',
+  Agencies: 'ahj',
   Utilities: 'utilities',
   Vendors: 'vendors',
   Timeline: 'timeline',

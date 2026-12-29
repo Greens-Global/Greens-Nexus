@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import { timelineFold } from '../shared/SimpleRecordTable.jsx';
+import { timelineFold, phasedRows } from '../../lib/timelineFields.js';
 // "Phase Progress" above the Development Timeline table. Groups the timeline rows by
 // `phase`, classifies each phase as done / moving / not started from its rows' status text,
 // and draws one row of connected steps (check / live dot / open ring) with the phase's words
@@ -19,10 +19,9 @@ export function TimelineTracker({ rows }) {
   // (a not-applicable row is neither - it leaves the phase's count).
   const phases = [];
   const seen = {};
-  rows.forEach((row) => {
+  phasedRows(rows).forEach(({ row, phase: name }) => {
     const status = String(row.status || '');
     if (NA_RE.test(status)) return;
-    const name = row.phase || 'Other';
     if (!seen[name]) {
       seen[name] = { name, done: 0, total: 0, active: 0 };
       phases.push(seen[name]);

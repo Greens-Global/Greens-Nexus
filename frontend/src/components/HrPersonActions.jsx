@@ -415,13 +415,13 @@ export function PromoteModal({ employee: e, mode = 'promotion', canSeePay, asMan
 // (today = personal email, their access ends now; later = work email) and
 // when they become Left (today = now; later = Nexus does it on the day).
 // Labels per Charmi (Oct 20 2026); the stored keys stay as they were.
-const EXIT_TYPES = [['resignation', 'Voluntary Resignation'], ['resignation_no_notice', 'Job Abandonment'],
+export const EXIT_TYPES = [['resignation', 'Voluntary Resignation'], ['resignation_no_notice', 'Job Abandonment'],
   ['termination', 'Termination'], ['end_of_contract', 'End Of Contract'], ['retirement', 'Retirement'], ['death', 'Death']];
 
 // Kept as a shared mailbox (Neil, 11/14/2026): Graph cannot convert a
 // mailbox or grant access to it, so these are the Exchange steps IT runs by
-// hand - the same ones Change Status shows - and the exit carries "Mailbox
-// Handover Pending" until HR ticks them done.
+// hand - the same ones Change Status shows. They stand on the mailbox step of
+// their offboarding (12/28/2026), which is the one place the job is ticked.
 const EXO_MAILBOXES = 'https://admin.exchange.microsoft.com/#/mailboxes';
 export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, toastOk, toastErr }) {
   const script = ['Connect-ExchangeOnline', `Set-Mailbox -Identity ${upn || '<user-upn>'} -Type Shared`,
@@ -432,7 +432,7 @@ export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, to
   return (
     <div>
       <div style={{ fontSize: 13, lineHeight: 1.5 }}>
-        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then hold Mailbox Handover Done on the exit. Nexus releases the license only after the mailbox is shared, and renames the account to Z #Inactive and their name.
+        Microsoft 365 cannot do this part by itself. In the Exchange admin center, convert the mailbox to a shared mailbox and give {trustees.length ? trustees.map(nameOf).join(', ') : 'the people you picked'} Full Access - or run the PowerShell below. Then mark the mailbox done on their offboarding. Nexus releases the license only after the mailbox is shared, and renames the account to Z #Inactive and their name.
       </div>
       <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', margin: '8px 0 6px', display: 'flex', alignItems: 'center', gap: 8 }}>
         Run in Exchange PowerShell
@@ -442,6 +442,18 @@ export function MailboxHandoverSteps({ upn, trustees = [], nameOf = (x) => x, to
       <a href={EXO_MAILBOXES} target="_blank" rel="noopener noreferrer" className="secondary-btn" style={{ marginTop: 8, fontSize: 12, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px' }}>Exchange Admin Center <ChevronRight size={12} /></a>
     </div>
   );
+}
+
+// What to say once Offboard answered - from their profile and from People >
+// Offboarding alike. A Microsoft 365 problem is an error, never a success
+// line; it is also kept on their offboarding for HR.
+export function sayOffboarded(e, ev, toastOk, toastErr) {
+  const m = ev.result?.m365 || {};
+  const extra = [m.signIn && `sign-in ${m.signIn}`, m.licenses && `license ${m.licenses}`, m.export && 'mailbox export started - download it from the Documents tab once it is ready', m.none && 'no Microsoft 365 account to block'].filter(Boolean).join(', ');
+  toastOk?.(ev.applyStatus === 'applied'
+    ? `${e.firstName} is offboarded${extra ? ` - ${extra}` : ''}.`
+    : `Offboarding scheduled - last day ${usDay(ev.effectiveDate)}, Nexus marks them Left the morning after.`);
+  if (m.error) toastErr?.(`Microsoft 365 issue: ${m.error} - it is on their record in People > Offboarding.`);
 }
 
 // `initial` ({ exit_type, reason }) prefills the form - End Employment on a
@@ -839,7 +851,7 @@ export function SeparationPackageModal({ employee: e, onClose, onSent, toastErr 
         <div style={{ fontSize: 13, lineHeight: 1.5 }}>Their status and last day stay as they are - only the paperwork goes out.</div>
         <label style={lbl}>Why They Left</label>
         <select className="form-input" style={{ width: '100%', maxWidth: 320 }} value={exitType} onChange={ev => { setExitType(ev.target.value); setPreview(null); }}>
-          <option value="">As recorded on their exit</option>
+          <option value="">As recorded on their offboarding</option>
           {EXIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         {preview && (

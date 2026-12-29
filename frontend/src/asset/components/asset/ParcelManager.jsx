@@ -114,75 +114,21 @@ export function ParcelManager({
   const LABEL = { fontSize: 12, fontWeight: 500, color: 'var(--text-secondary)' };
 
   return (
-    <section
-      aria-label={grouped ? 'Asset Group' : 'Linked Parcels'}
-      style={{ padding: '0 0 14px', marginBottom: 16, borderBottom: '1px solid var(--border-color)' }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 11, flexWrap: 'wrap' }}>
-        <Link2 size={16} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          {grouped ? (
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-              <span
-                style={{
-                  fontSize: 15,
-                  fontWeight: 600,
-                  color: 'var(--text-primary)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                  maxWidth: '100%',
-                }}
-              >
-                {groupName}
-              </span>
-              <span style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                Asset group of {members.length} parcels{totalAcres > 0 ? ` · about ${totalAcres.toFixed(1)} acres` : ''}
-              </span>
-            </div>
-          ) : (
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-              <b style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Linked Parcels</b> - not linked to other parcels yet
-            </div>
-          )}
-        </div>
-        <button
-          type="button"
-          className="secondary-btn"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          style={{ flexShrink: 0 }}
-        >
-          {open ? 'Done' : grouped ? 'Manage' : 'Link'}
-        </button>
+    <section aria-label={grouped ? 'Asset Group' : 'Linked Parcels'} className="at-parcels">
+      <div className="at-parcels-line">
+        <Link2 size={14} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />
+        {grouped ? (
+          <>
+            <span>One of {members.length} parcels{groupName !== active.name ? ` in ${groupName}` : ''}{totalAcres > 0 ? `, about ${totalAcres.toFixed(1)} acres together` : ''}</span>
+            {/* Switches between the group's members - every one, the lead included, is an option. */}
+            <select value={active.id} className="at-parcels-pick" aria-label="Switch to parcel"
+              onChange={(e) => { if (e.target.value && e.target.value !== active.id) onOpen(e.target.value); }}>
+              {members.map((m) => <option key={m.id} value={m.id}>{m.name}{m.primary ? ' (Primary)' : ''}</option>)}
+            </select>
+          </>
+        ) : <span>Not linked to other parcels yet</span>}
+        <button type="button" className="pt-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Done' : grouped ? 'Manage Parcels' : 'Link'}</button>
       </div>
-
-      {grouped && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
-          <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-            Go to
-          </span>
-          {/* Dropdown switcher between group members - not a parent/child drill-down, every
-              member (including the anchor) is just another option in this list. */}
-          <select
-            value={active.id}
-            onChange={(e) => {
-              if (e.target.value && e.target.value !== active.id) onOpen(e.target.value);
-            }}
-            className="form-input"
-            aria-label="Switch to parcel"
-            style={{ flex: 1, minWidth: 0, fontSize: 13, padding: '9px 11px', cursor: 'pointer' }}
-          >
-            {members.map((m, i) => (
-              <option key={m.id} value={m.id}>
-                {i + 1}.  {m.name}
-                {m.primary ? '   (Primary)' : ''}
-                {m.id === active.id ? '   (Viewing)' : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
 
       {open && (
         <div

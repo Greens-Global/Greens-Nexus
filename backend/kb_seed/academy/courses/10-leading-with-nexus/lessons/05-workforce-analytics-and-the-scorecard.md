@@ -2,6 +2,8 @@
 title: Workforce Analytics and the Scorecard
 summary: The weekly Workforce Scorecard that compares punched hours with expected hours, what counts as expected and what excuses a day, who sees whom, the Monday email, and what to do with a red week.
 teaches: Workforce Analytics
+part: The Desk, People and Training
+docs: workforce-analytics
 ---
 
 Monday's email shows Sam at 32 of 40 hours last week, with Thursday empty. It would be easy to read that as a missed day. It turns out he worked it, at another site, without punching. The scorecard gave Dana a fact; what she did with it is the skill.
@@ -59,6 +61,14 @@ Dana finds no No-Show bell for Sam's Thursday, and his shift that day was shared
 - **Judging a part-timer with No Schedule.** Share their shifts first.
 - **Acting on a red week without the schedule beside it.**
 - **Making your own rule** when the policy answers the question.
+
+## Try It Now
+
+Open Workforce Analytics.
+
+- [ ] Find your team's scorecard.
+- [ ] Pick one person and see where their expected hours come from: the shift, the preset or the standard day.
+- [ ] Compare the screen with Monday's email.
 
 ## Key Points
 

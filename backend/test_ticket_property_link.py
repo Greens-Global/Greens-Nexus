@@ -244,5 +244,21 @@ class TicketPropertyLinkTests(unittest.TestCase):
         self.assertEqual(self._client(PLAIN).get(f"/facility-ops/maintenance-map?facility_id={FAC}").status_code, 401)
 
 
+    def test_the_maintenance_map_keeps_a_persons_property_limits(self):
+        """12/27/2026: someone limited to other properties read this one's
+        tickets here, though Asset Management would not open it for them."""
+        self._new(property_asset_id="pal", property_unit="A101")
+        self.assertTrue(M.build_map(self.db, FAC, SUPER)["units"])
+        self.db.query(models.NexusAccessScope).delete()
+        self.db.add(models.NexusAccessScope(id="sc1", email=SUPER["email"], module_id="property-asset", scope_type="property", scope_id="esc"))
+        self.db.commit()
+        cache.module_grants.invalidate()
+        try:
+            self.assertEqual(M.build_map(self.db, FAC, SUPER), {"units": {}, "property": []})
+        finally:
+            self.db.query(models.NexusAccessScope).delete()
+            self.db.commit()
+
+
 if __name__ == "__main__":
     unittest.main()

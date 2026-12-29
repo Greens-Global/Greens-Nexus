@@ -268,7 +268,8 @@ def _csv_cell(v, t: str) -> str:
     if t == "pct" and isinstance(v, (int, float)):
         return f"{v:z.1f}"
     if t == "num" and isinstance(v, (int, float)):
-        return f"{round(v, 4):g}"
+        from ops_report_builder import plain_number
+        return plain_number(v)
     s = text_of(v, "text")
     if s and s[0] in "=+-@\t\r" and not re.match(r"^-?\d", s):
         s = "'" + s    # a name a spreadsheet would run as a formula

@@ -3,6 +3,7 @@ title: Share and Sign Safely
 summary: Send a link instead of an attachment, give the least access that works, and request a signature the right way.
 teaches: Files
 docs: files, documents
+part: Share It and File It
 ---
 
 Most leaks are not break-ins. They are a file sent to the wrong person, or a link that never expired. Sharing well takes a few seconds more, and this lesson is what to do with them.

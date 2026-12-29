@@ -241,13 +241,17 @@ class PeriodCloseAlertTests(unittest.TestCase):
         self._scan(_at(2026, 10, 21, 11))                # 2 days 23 hours: not yet
         self.assertEqual(self._bells(ta.UNSIGNED), [])
         self._scan(_at(2026, 10, 21, 13))
-        hr = self._bells(ta.UNSIGNED)
-        self.assertEqual([b.recipient for b in hr], [HR_EMAIL])
-        self.assertEqual(hr[0].title, "Time Sheets Waiting on Signatures")
-        self.assertIn("1 time sheet for 10/04/2026 - 10/17/2026 was approved but not signed after 3 days: "
-                      "Ann Test.", hr[0].body)
-        self.assertIn("Finalize Without Employee Signature", hr[0].body)
-        self.assertEqual(json.loads(hr[0].action)["sub"], "hr-time")
+        got = {b.recipient: b for b in self._bells(ta.UNSIGNED)}
+        self.assertEqual(set(got), {HR_EMAIL, MGR})      # the manager too (Neil, 12/28/2026)
+        hr = got[HR_EMAIL]
+        self.assertEqual((hr.title, hr.priority), ("Time Sheets Still Not Signed", 1))
+        self.assertIn("1 person has not signed", hr.body)
+        self.assertIn("Ann Test - 10/04/2026 - 10/17/2026, approved 3 days ago", hr.body)
+        self.assertIn("Finalize Without Employee Signature", hr.body)
+        self.assertIn("1 of your people has not signed", got[MGR].body)
+        self.assertNotIn("Finalize", got[MGR].body)
+        act = json.loads(got[MGR].action)
+        self.assertEqual((act["sub"], act["timecard"], act["start"]), ("hr-time", A, PS))
         # Ann's sheet is not on Max's approval list - it was approved.
         self.assertNotIn("Ann", self._bells(ta.CLOSE, MGR)[0].body)
         # Signed: closed.
@@ -256,6 +260,68 @@ class PeriodCloseAlertTests(unittest.TestCase):
         self._scan(_at(2026, 10, 21, 14))
         self.assertEqual(self._bells(ta.UNSIGNED), [])
 
+    def _show(self, row, at, closed=""):
+        """As if the notice was last shown at `at` (and closed since)."""
+        row.created_at, row.closed_by = at.isoformat(), closed
+        self.db.commit()
+
+    def test_one_notice_covers_every_period_and_comes_back_the_next_morning(self):
+        first = self._review(A, "signing", "2026-10-18T12:00:00+00:00")
+        old = models.TimesheetReview(id="rev-older", employee_email=A, period_start="2026-09-20", period_end="2026-10-03",
+                                     pay_type="hourly", status="signing", manager_email=MGR, rounds=[],
+                                     agreed_at="2026-10-05T12:00:00+00:00", created_at="2026-10-05T12:00:00", closed_early={})
+        self.db.add(old)
+        # HR's notice from before this: one a period.
+        self.db.add(models.NexusNotification(id="legacy", type="custom_alert", recipient=HR_EMAIL, title="Time Sheets Waiting on Signatures",
+                                             body="x", ref_id=f"sign-stalled:{HR_EMAIL}:{PS}:{PE}", created_at="2026-10-21T00:00:00+00:00",
+                                             actioned=False, priority=1, closed_by=""))
+        self.db.commit()
+        day = _at(2026, 10, 22, 20)                       # 1 PM Pacific
+        self._scan(day)
+        [mine] = self._bells(ta.UNSIGNED, MGR)
+        self.assertIn("Ann Test - 2 Time Sheets, the oldest 09/20/2026 - 10/03/2026, approved 17 days ago", mine.body)
+        self.assertNotIn("timecard", json.loads(mine.action))         # several: the list
+        self.assertEqual(len(self._bells(ta.UNSIGNED, HR_EMAIL)), 1)
+        self.db.expire_all()
+        legacy = self.db.get(models.NexusNotification, "legacy")
+        self.assertEqual((legacy.actioned, legacy.title), (True, "Unsigned Time Sheets Are in One Notice"))
+
+        # Closed at 1 PM: gone for the rest of the day and the night ...
+        self._show(mine, day, closed=MGR)
+        for quiet in (_at(2026, 10, 22, 21), _at(2026, 10, 23, 6), _at(2026, 10, 23, 13)):    # the last is 6 AM Pacific
+            self._scan(quiet)
+            self.assertEqual(self._bells(ta.UNSIGNED, MGR)[0].closed_by, MGR, quiet)
+        # ... and back at 7 AM while they still have not signed.
+        self._scan(_at(2026, 10, 23, 14))
+        [mine] = self._bells(ta.UNSIGNED, MGR)
+        self.assertEqual((mine.closed_by, mine.read_by), ("", ""))
+
+        # One signed: the notice only gets shorter, a closed one stays closed.
+        self._show(mine, _at(2026, 10, 23, 14), closed=MGR)
+        old.status = "completed"
+        self.db.commit()
+        self._scan(_at(2026, 10, 23, 16))
+        [mine] = self._bells(ta.UNSIGNED, MGR)
+        self.assertEqual(mine.closed_by, MGR)
+        self.assertIn("Ann Test - 10/04/2026 - 10/17/2026", mine.body)
+        # Another sheet joins it: back at once.
+        self._review(B, "signing", "2026-10-18T12:00:00+00:00")
+        self._scan(_at(2026, 10, 23, 17))
+        self.assertEqual(self._bells(ta.UNSIGNED, MGR)[0].closed_by, "")
+        # Everyone signed: it goes away.
+        self.db.query(models.TimesheetReview).update({"status": "completed"})
+        self.db.commit()
+        self._scan(_at(2026, 10, 23, 18))
+        self.assertEqual(self._bells(ta.UNSIGNED), [])
+        self.assertEqual(first.employee_email, A)
+
+    def test_every_hr_contact_hears_and_a_left_one_does_not(self):
+        self.db.query(models.HrEntity).filter(models.HrEntity.id == CO).update({"hr_contact_email": f"{HR_EMAIL}, {BOSS}"})
+        self._review(A, "signing", "2026-10-18T12:00:00+00:00")
+        self.db.commit()
+        self._scan(_at(2026, 10, 22))
+        self.assertEqual({b.recipient for b in self._bells(ta.UNSIGNED)}, {HR_EMAIL, BOSS, MGR})
+
     def test_someone_who_left_is_listed_at_once(self):
         self._review(A, "approved", "2026-10-19T12:00:00+00:00")
         self.db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == A).update(
@@ -263,7 +329,7 @@ class PeriodCloseAlertTests(unittest.TestCase):
         self.db.commit()
         self._scan(_at(2026, 10, 19, 13))
         hr = self._bells(ta.UNSIGNED)
-        self.assertEqual(len(hr), 1)
+        self.assertEqual([b.recipient for b in hr], [HR_EMAIL])      # nobody to remind: HR's alone
         self.assertIn("Ann Test (left the company)", hr[0].body)
 
 

@@ -1,6 +1,7 @@
 ---
 title: Auction Day
 summary: Work a lien sale day: make the last checks, pull a unit when the tenant pays in full, and know what staff never do.
+part: When Rent Is Not Paid
 ---
 
 It is sale day at Valley Center. Two units are listed in the online auction, a bidder is asking when he can see his unit, and the phone rings: one of the tenants wants to pay. This lesson covers what you do on the day of a lien sale, and the things you never do however the day goes.
@@ -57,6 +58,14 @@ These hold however the day goes, online and in person.
 - **Never go ahead** after any stop event, even with the auction already open.
 
 Here is how two of them look on the day. At Escondido, a coworker suggests clearing "obvious trash" before buyers look, to get a better price. You say no and tell your manager, because nothing leaves a liened unit outside the process. And when a bidder asks who the tenant was, you do not say.
+
+## Try It Now
+
+Be ready before the next sale day.
+
+- [ ] List the six things you re-check for every unit: payment, declarations, bankruptcy, death, disputes and military status.
+- [ ] Ask your manager who you tell when a tenant pays in full before a sale.
+- [ ] Say who may never bid.
 
 ## Key Points
 

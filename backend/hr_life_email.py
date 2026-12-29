@@ -349,8 +349,14 @@ def _people(contacts: list, accent: str) -> str:
               f'</td></tr></table>')
 
 
+def _copy_button(attached: bool, link: str, green: str) -> str:
+    """Where the signed copy is when it could not be attached: one with an SSN
+    or a bank number in it is never mailed (Neil, 11/02/2026)."""
+    return "" if attached or not link else _button("Open Your Signed Copy", escape(link), green)
+
+
 def _welcome(*, first: str, company: str, start: str, manager: str, contacts: list, offer: str, sender: dict,
-             green: str, party, req) -> tuple:
+             green: str, party, req, attached: bool = True, link: str = "") -> tuple:
     mgr = next((c for c in contacts if c.get("kind") == "manager"), None)
     mgr_name = escape((mgr or {}).get("name") or manager or "")
     return (f"Welcome to the team, {first}! Here is who is here for you 🎉",
@@ -360,8 +366,12 @@ def _welcome(*, first: str, company: str, start: str, manager: str, contacts: li
                    hero_sub=f"Every document is signed. Welcome to {escape(company)} - we are so glad you are joining us.",
                    sections=[
                        _p(f"Hi {first},<br><br>Thank you for completing your paperwork - that was the last of it, "
-                          f"and a copy of everything you signed is attached for your records. From here our team takes over to "
+                          + ("and a copy of everything you signed is attached for your records. " if attached else
+                             "and your copy of everything you signed is ready to open below - it carries personal details, "
+                             "so we do not send it by email. ")
+                          + f"From here our team takes over to "
                           f"have everything ready for you{f' on {escape(start)}' if start else ''}."),
+                       _copy_button(attached, link, green),
                        _p("Starting somewhere new comes with plenty of questions, and there are people here whose job is to "
                           "help you with every one of them. Save their details - no question is too small, and you are "
                           "never on your own."),
@@ -541,8 +551,9 @@ def _hours(d: dict) -> str:
 def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, location: str, inputs: dict,
             pay: dict, manager: str, note: str, docs: list, link: str, sender: dict, party, req,
             subject_name: str = "", signed_by: Optional[list] = None, after_me: Optional[list] = None,
-            contacts: Optional[list] = None) -> tuple:
+            contacts: Optional[list] = None, pay_words: str = "", attached: bool = True) -> tuple:
     """(subject, html). stage: 'invite' (sign now) or 'completed' (all signed).
+    pay_words: the pay as the letter words it, when it does ("Pay As Written").
     signed_by: [(name, signed_at)] who signed before this person; after_me:
     names still to sign after them."""
     import email_theme
@@ -568,7 +579,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
             ("Reports to", escape(manager)),
             (("Engagement", "Independent Contractor") if contractor else
              ("Employment", escape(EMPLOYMENT.get(d.get("employment_type") or "", "")))),
-            ("Fee" if contractor else "Base pay", escape(_pay_line(pay) or d.get("salary_text") or "")),
+            ("Fee" if contractor else "Base pay", escape(pay_words or _pay_line(pay) or d.get("salary_text") or "")),
             ("Location", escape(d.get("work_location") or location)),
             ("Working hours", escape(_hours(d))),
         ], green)
@@ -577,9 +588,11 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                     _shell(preheader="Your offer is signed. Next: a short form for your onboarding paperwork.",
                            company=company, accent=green, hero_bg="#14532d", hero_emoji="&#127881;", step=1, step_done=True,
                            hero_title=f"Welcome aboard, {first}!",
-                           hero_sub=f"Your offer for <strong>{escape(title)}</strong> is signed by you and {escape(company)}.",
+                           hero_sub=f"Your offer for <strong>{escape(title)}</strong> is signed.",
                            sections=[
-                               _p("A signed copy of your offer letter is attached to this email for your records."),
+                               _p("A signed copy of your offer letter is attached to this email for your records." if attached
+                                  else "Your signed offer letter is ready to open below."),
+                               _copy_button(attached, link, green),
                                _steps("What happens next", [
                                    ("Your details", "We'll email you a short form for your onboarding paperwork - "
                                                     "it works on your phone, no account needed."),
@@ -610,7 +623,7 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                            party=party, req=req, sender=sender))
         if stage == "completed" and kind == "hire":
             return _welcome(first=first, company=company, start=start, manager=manager, contacts=contacts or [],
-                            offer=offer, sender=sender, green=green, party=party, req=req)
+                            offer=offer, sender=sender, green=green, party=party, req=req, attached=attached, link=link)
         if stage == "completed":
             return (f"You're officially part of {company} 🎉",
                     _shell(preheader=f"Everything is signed - here is what happens before {_short(d.get('start_date'))}.",
@@ -724,8 +737,10 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
                                     else "Your new title and access in Nexus are already in place."),
                                    ("Your pay", (f"Your new pay applies from {eff} and appears on the payroll that "
                                                  "covers that date.") if change else "Your pay is unchanged."),
-                                   ("Your letter", "The signed letter is attached and saved to My Documents in Nexus."),
+                                   ("Your letter", "The signed letter is attached and saved to My Documents in Nexus." if attached
+                                    else "The signed letter is saved to My Documents in Nexus."),
                                ], green),
+                               _copy_button(attached, link, green),
                                _contact(sender, green)],
                            party=party, req=req, sender=sender, security=False))
         return (("A change to your pay - please review and sign" if pay_only else f"Your new role: {new}" if is_change
@@ -772,11 +787,12 @@ def compose(kind: str, *, stage: str, role: str, first_name: str, company: str, 
         ], slate)
         if stage == "completed":
             return (f"Your separation documents from {company} are complete",
-                    _shell(preheader="Everything is signed - a copy is attached for your records.",
+                    _shell(preheader="Everything is signed - your copy is in this email.",
                            company=company, accent=slate, hero_bg=slate, hero_emoji="",
                            hero_title="Your documents are complete",
-                           hero_sub=f"Thank you for your time with {escape(company)}. A signed copy is attached.",
-                           sections=[facts, after, _contact(sender, slate)],
+                           hero_sub=f"Thank you for your time with {escape(company)}. "
+                                    + ("A signed copy is attached." if attached else "Your signed copy is ready to open below."),
+                           sections=[_copy_button(attached, link, slate), facts, after, _contact(sender, slate)],
                            party=party, req=req, sender=sender, security=False))
         return (f"Your separation documents from {company}",
                 _shell(preheader=f"Your last day is {_short(d.get('last_day'))}. Please review and sign.",
@@ -895,7 +911,8 @@ def email_sender(db: Session, req, party, stage: str, base: dict) -> Optional[di
     return hr_sender(ent, ev.kind == "hire" and stage == "completed", base)
 
 
-def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str, stage: str):
+def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str, stage: str,
+                 attached: bool = True):
     ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == req.link_id).first() if req.link_id else None
     if not ev:
         return None
@@ -921,7 +938,8 @@ def _event_email(db: Session, req: HrSignRequest, party, sender: dict, link: str
                 after_me.append(p.name)
     return compose(ev.kind, stage=stage, role=role, first_name=(getattr(party, "name", "") or "").split(" ")[0],
                    company=company, location=location, inputs=ev.inputs or {}, pay=ev.pay or {}, manager=manager,
-                   note=(req.message or "") if is_subject else "", docs=_docs_of(req), link=link, sender=sender,
+                   pay_words=str((ev.pay_values or {}).get("salary") or "").strip(),
+                   attached=attached, note=(req.message or "") if is_subject else "", docs=_docs_of(req), link=link, sender=sender,
                    party=party, req=req, subject_name=ev.subject_name, signed_by=signed_by, after_me=after_me,
                    contacts=welcome_contacts(db, ev) if (ev.kind == "hire" and stage == "completed") else None)
 
@@ -932,10 +950,11 @@ def invite_email(db: Session, req: HrSignRequest, party: HrSignParty, sender: di
     return _event_email(db, req, party, sender, link, "invite")
 
 
-def completed_email(db: Session, req: HrSignRequest, party, sender: dict, link: str):
-    """(subject, html) for the person once everyone has signed (the signed PDF
-    is attached by Nexus Sign), or None for the standard completion email."""
-    return _event_email(db, req, party, sender, link, "completed")
+def completed_email(db: Session, req: HrSignRequest, party, sender: dict, link: str, attached: bool = True):
+    """(subject, html) for the person once everyone has signed, or None for
+    the standard completion email. `attached`: whether Nexus Sign attaches the
+    signed PDF - when it cannot, the email links to it instead of saying so."""
+    return _event_email(db, req, party, sender, link, "completed", attached)
 
 
 SAMPLE = {

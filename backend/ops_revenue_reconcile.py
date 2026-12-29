@@ -39,10 +39,12 @@ THE FLOOR: Cubby's date is accepted only when it is never earlier than
 max(the batch's effective date, the facility's today + the strategy's notice
 days). For a row already sent, the date it was sent with is what Cubby must
 hold; for an import-file row, "today" is the facility's day the file was
-downloaded (Cubby cannot schedule from an earlier day). ONCE THE BATCH WAS
-NOTIFIED (status notified, or notified_at set) the letters are out: Cubby's
-date must EQUAL the batch's effective date (`letters_date`), at the push and
-on an import-file row's read-back.
+downloaded (Cubby cannot schedule from an earlier day). ONCE A TENANT WAS
+GIVEN NOTICE (their letter was in a print, or the batch was marked Notified
+from the mail merge - `Notices`) Cubby's date must EQUAL the batch's
+effective date (`letters_date`), at the push and on an import-file row's
+read-back, and the letter must have gone out the notice days before it. The
+first print and Mark Notified are refused once that is no longer so.
 
 TWO DATES: `cubby_change_date` is the date Nexus SENT (never overwritten by a
 read-back); `cubby_seen_date` is what Cubby itself showed when it was last
@@ -62,6 +64,8 @@ import json
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
+
+from sqlalchemy import and_, func, or_
 
 import cubby
 import ops_cubby_push
@@ -83,7 +87,6 @@ NOT_SENT_WAIT = timedelta(minutes=30)
 # A left-out import-file row (withdrawn): how long its old file is watched.
 WATCH_DAYS = 60
 BELL_TYPE = "ops_revenue_mismatch"
-BELL_ACTION = json.dumps({"view": "operations", "sub": "revenue"})
 # The sync's lease rows were read when its run began. A row sent or read back
 # after that is newer than the sync's copy and is left for the next run. When
 # the run's start is not known, this far back.
@@ -201,15 +204,111 @@ def what_cubby_showed(lease: dict | None, today: date) -> str:
     return ", ".join(parts) + " - not the change in the file"
 
 
-def letters_date(b) -> date | None:
-    """The day the letters name, once they exist: the batch was Notified (its
-    status, or a notified_at stamp) or its letters were printed
-    (letters_printed_at - staff may mail them before marking it Notified).
-    Cubby must then hold exactly that day. None before then - the floor rule
-    applies."""
-    if (b.status == "notified") or (b.notified_at or "") or (getattr(b, "letters_printed_at", "") or ""):
-        return rev._d(b.effective_date)
-    return None
+class Notices:
+    """Who in a batch was given notice, and on which day (12/27/2026). A row's
+    letter counts from the first time it was IN a print (the "letters" audit
+    row keeps `changeIds`), else - a batch marked Notified whose letters staff
+    made from the mail merge - from the day it was marked. Nobody told =
+    None: the floor rule applies to that row, whatever its batch says, and
+    its letter is printed after with Cubby's own date."""
+
+    def __init__(self, db, b, zone: str | None = None):
+        import models
+        A = models.OpsRevenueAudit
+        self.effective = rev._d(b.effective_date)
+        zone = zone or facility_zone(db, b.facility_id)
+        self.printed: dict[str, date] = {}
+        marked = b.notified_at or ""
+        prints, merged = [], []                  # (stamp, ids) that say who was in them
+        for a in (db.query(A).filter(A.batch_id == b.id, A.action.in_(("letters", "export")))
+                  .order_by(A.created_at).all()):
+            ids = (a.detail or {}).get("changeIds")
+            if ids is not None:
+                (prints if a.action == "letters" else merged).append((a.created_at or "", ids))
+        for stamp, ids in prints:
+            when = local_day(stamp, zone)
+            for i in ids:
+                if when is not None:
+                    self.printed.setdefault(i, when)
+        self.marked = local_day(marked, zone) if marked else (facility_today(zone) if b.status == "notified" else None)
+        # Marked Notified with no letter printed here before it: the mail merge
+        # is what went out (whoever was in it), or staff's own letters (all).
+        before = [ids for stamp, ids in merged if not marked or stamp <= marked]
+        if any(not marked or stamp <= marked for stamp, _ in prints):
+            self.by_mark: set | None = set()
+        else:
+            self.by_mark = set().union(*before) if before else None
+        # Printed before a print kept its ids: that stamp speaks for every row.
+        old = getattr(b, "letters_printed_at", "") or ""
+        self.everyone = local_day(old, zone) if old and not prints else None
+
+    def day(self, c) -> date | None:
+        """The day this row's tenant was first given notice, or None."""
+        days = [self.printed.get(c.id), self.everyone]
+        if self.marked is not None and (self.by_mark is None or c.id in self.by_mark):
+            days.append(self.marked)
+        return min((d for d in days if d is not None), default=None)
+
+    def date(self, c) -> date | None:
+        """The day this row's letter names - Cubby must then hold exactly that
+        day. None = no letter went out for it."""
+        return self.effective if self.day(c) is not None else None
+
+
+def letters_date(db, b, c) -> date | None:
+    """The day the letter this tenant already has names, or None (Notices)."""
+    return Notices(db, b).date(c)
+
+
+def short_notice(b, c, noticed: date) -> bool:
+    """Would a letter given on `noticed` leave this tenant fewer days than the
+    batch's strategy promises before their rent changes?"""
+    when = rev._d(rev.change_day(c, b))
+    return when is None or (when - noticed).days < notice_days(b)
+
+
+def holds(db, facility_id: str) -> dict:
+    """{leaseId, or "unit:<unitId>" when the note carries no lease: {"by",
+    "at", "text"}} - the tenants whose comments log says "hold rent increases"
+    and nobody has taken it back (12/27/2026: it used to do nothing)."""
+    import models
+    T = models.OpsTenantComment
+    out = {}
+    for t in (db.query(T).filter(T.facility_id == facility_id, T.hold.is_(True)).order_by(T.created_at).all()):
+        if t.withdrawn_at:
+            continue
+        out[t.lease_id or f"unit:{t.unit_id}"] = {"by": t.author_name or t.author_email or "", "at": t.created_at or "",
+                                                  "text": t.text or ""}
+    return out
+
+
+def stored_leases(db, facility_id: str) -> dict[str, dict]:
+    """{leaseId: lease} from the last sync's copy - no Cubby call."""
+    import models
+    return {str(d["leaseId"]): d for d in
+            ((r.data or {}) for r in db.query(models.CubbyRental).filter(models.CubbyRental.facility_id == facility_id).all())
+            if d.get("leaseId")}
+
+
+def not_to_tell(db, b, rows, today: date) -> dict[str, str]:
+    """{change id: why} for the rows that must get no letter and not be typed
+    into Cubby (12/27/2026): a tenant on hold, or one the last sync shows
+    moving out, on another rent, or with another change already scheduled. A
+    row Cubby already holds is never here - it is past asking."""
+    look = [c for c in rows if c.status in PUSHABLE]
+    if not look:
+        return {}
+    held, leases = holds(db, b.facility_id), stored_leases(db, b.facility_id)
+    out = {}
+    for c in look:
+        h = held.get(c.lease_id or f"unit:{c.unit_id}")
+        if h:
+            out[c.id] = rev.hold_words(h)
+        elif c.lease_id and c.lease_id in leases:
+            why = live_problem(c, leases[c.lease_id], today)
+            if why:
+                out[c.id] = why
+    return out
 
 
 def _int(v):
@@ -257,16 +356,21 @@ def live_problem(c, lease: dict | None, today: date | None = None) -> str:
 
 
 def schedule_problem(sched: dict | None, floor: date, today: date, days: int, cubby_sends_notice: bool,
-                     exact: date | None = None) -> str:
+                     exact: date | None = None, noticed: date | None = None) -> str:
     """Why Cubby's next possible date and notice date cannot be used, or "".
-    `exact` (letters_date): the letters are out, so Cubby's date must be that
-    day - the floor no longer decides."""
+    `exact` (letters_date): this tenant's letter is out, so Cubby's date must
+    be that day - the floor no longer decides, the day the letter was given
+    does (`noticed`): it must leave the strategy's notice days (12/27/2026)."""
     if not sched:
         return "Cubby gave no rent change date for this lease, so nothing was sent."
     when = rev._d(ops_cubby_push.day(sched.get("rentChangeDate")))
     if when is None:
         return "Cubby gave no rent change date for this lease, so nothing was sent."
     if exact is not None:
+        if noticed is not None and (exact - noticed).days < days:
+            return (f"This tenant's letter went out on {us(noticed)}, only {max((exact - noticed).days, 0)} days before "
+                    f"{us(exact)}; this batch needs {days} days of notice. Nothing was sent. Leave this tenant out and "
+                    f"build a new batch with a later date.")
         if when != exact:
             return (f"Cubby would change the rent on {us(when)}, but the letters already sent say {us(exact)}. "
                     f"Nothing was sent.")
@@ -393,6 +497,7 @@ def bell_mismatch(db, b, newly: list) -> None:
     from auth import company_of
     if not newly:
         return
+    action = json.dumps({"view": "operations", "sub": "revenue", "facility": b.facility_id})   # opens on ITS facility
     db.flush()      # the session does not autoflush: count the rows just changed too
     total = sum(1 for c in db.query(models.OpsRevenueChange)
                 .filter(models.OpsRevenueChange.batch_id == b.id, models.OpsRevenueChange.status == "mismatch").all())
@@ -410,12 +515,27 @@ def bell_mismatch(db, b, newly: list) -> None:
                         models.NexusNotification.actioned == False).all())  # noqa: E712
         if live:
             for n in live:
-                n.title, n.body, n.read_by = title, body, ""
+                n.title, n.body, n.read_by, n.action = title, body, "", action
             continue
         db.add(models.NexusNotification(
             id=str(uuid.uuid4()), type=BELL_TYPE, recipient=em, title=title, body=body, ref_id=b.id,
-            item_name=b.facility_name or "", requested_by="", action=BELL_ACTION, actioned=False, read_by="",
+            item_name=b.facility_name or "", requested_by="", action=action, actioned=False, read_by="",
             company=company_of(em, db), created_at=rev.now_iso(), priority=0))
+
+
+def mismatch_left(db, batch_id: str) -> bool:
+    import models
+    C = models.OpsRevenueChange
+    return db.query(C.id).filter(C.batch_id == batch_id, C.status == "mismatch").first() is not None
+
+
+def settle_mismatch(db, batch_id: str) -> None:
+    """The bell is done once no row of its batch disagrees with Cubby. Called
+    after every path that moves a row; bell_checks/operations.py is behind it."""
+    import bell_settle
+    db.flush()
+    if not mismatch_left(db, batch_id):
+        bell_settle.settle(db, ref_id=batch_id, types=[BELL_TYPE])
 
 
 # ── The sync's pass ───────────────────────────────────────────────────────────
@@ -448,10 +568,18 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
     if not leases:
         return counts             # an empty lease list is not evidence of anything
     zone = zone or facility_zone(db, facility_id)
-    bids = sorted({bid for (bid,) in db.query(C.batch_id).join(B, B.id == C.batch_id)
-                   .filter(C.facility_id == facility_id, C.status.in_(RECONCILE), B.status.in_(SYNC_BATCHES))
-                   .distinct().all()})
     keep_from = today - timedelta(days=CONFIRMED_KEEP_DAYS)
+    # Only batches with something still to read: a confirmed row past its week
+    # and a withdrawn one past its watch are left alone (the loop below asks
+    # exactly; this keeps old batches from being locked every 15 minutes).
+    day = func.coalesce(func.nullif(C.cubby_seen_date, ""), func.nullif(C.cubby_change_date, ""), B.effective_date)
+    watched = (today - timedelta(days=WATCH_DAYS + 2)).isoformat()
+    bids = sorted({bid for (bid,) in db.query(C.batch_id).join(B, B.id == C.batch_id)
+                   .filter(C.facility_id == facility_id, C.status.in_(RECONCILE), B.status.in_(SYNC_BATCHES),
+                           or_(C.status.notin_(("confirmed", "withdrawn")),
+                               and_(C.status == "confirmed", day >= keep_from.isoformat()),
+                               and_(C.status == "withdrawn", C.pushed_at >= watched)))
+                   .distinct().all()})
     stamp = rev.now_iso()
     newly: dict[str, tuple] = {}
     seen_batches = []
@@ -462,6 +590,7 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
         seen_batches.append(b)
         rows = (db.query(C).filter(C.batch_id == bid, C.facility_id == facility_id, C.status.in_(RECONCILE))
                 .order_by(C.id).with_for_update().populate_existing().all())
+        told = Notices(db, b, zone) if any(c.status not in ("confirmed", "withdrawn") for c in rows) else None
         for c in rows:
             if c.status == "withdrawn":
                 end = watch_end(c, zone)
@@ -495,7 +624,7 @@ def reconcile_facility(db, facility_id: str, leases: dict[str, dict], today: dat
                 continue
             prev = c.status
             status, words, seen, notice = read_back(c, leases.get(c.lease_id), row_floor(b, c, today, zone), today,
-                                                    zone=zone, letters=letters_date(b))
+                                                    zone=zone, letters=told.date(c) if told else None)
             if status == "pending":
                 continue          # never: read_back does not reopen a row, and the sync never would
             if status == prev and words == (c.push_detail or "") and seen == (c.cubby_seen_date or ""):

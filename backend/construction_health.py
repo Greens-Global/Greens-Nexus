@@ -31,6 +31,7 @@ from datetime import date
 
 ORDER = {"late": 0, "at_risk": 1, "on_track": 2, "complete": 3}
 RISK_DAYS = 7
+BEHIND_POINTS = 10     # percent complete this far under the schedule is At Risk by itself
 OPEN_SUBMITTALS = ("pending", "submitted")
 
 
@@ -72,7 +73,12 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
         reasons.append(f"{(today - finish).days} day{'s' if (today - finish).days != 1 else ''} past the target finish")
     else:
         soon = nxt is not None and (_day(nxt.target_date) - today).days <= RISK_DAYS
-        if soon and behind:
+        missed = [m for m in milestones if (m.status or "") != "hit" and _day(m.target_date) and _day(m.target_date) < today]
+        if missed:
+            reasons.append(f"{len(missed)} milestone{'s' if len(missed) != 1 else ''} missed")
+        if exp is not None and exp * 100 - (project.percent_complete or 0) >= BEHIND_POINTS:
+            reasons.append(f"{round(project.percent_complete or 0)}% done where the schedule expects {round(exp * 100)}%")
+        elif soon and behind:
             reasons.append("the next milestone is close and progress is behind schedule")
         if overdue_rfis:
             reasons.append(f"{len(overdue_rfis)} RFI{'s' if len(overdue_rfis) != 1 else ''} overdue")
@@ -96,9 +102,10 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
 
 
 def sort_key(project_dict: dict):
-    """Worst first: Late, At Risk, On Track, Complete; then by name."""
+    """Worst first: Late, At Risk, On Track, Complete; then the job that needs
+    the most; then by name."""
     h = project_dict.get("health") or {}
-    return (ORDER.get(h.get("state"), 2), (project_dict.get("name") or "").lower())
+    return (ORDER.get(h.get("state"), 2), -len(project_dict.get("attention") or []), (project_dict.get("name") or "").lower())
 
 
 def target_moves(db, project) -> list:

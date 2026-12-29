@@ -1,6 +1,7 @@
 ---
 title: How a Page Reaches a Computer
 summary: Follow one click from a laptop to the internet and back, so you know where to look when it stops.
+part: How It Connects
 ---
 
 "The internet is down" can mean ten different things. If you know the path a page takes, you can find the broken step in a few minutes. This lesson is that path, in plain words.

@@ -3,6 +3,7 @@ title: Security Every Single Day
 summary: Stop the common attacks with ordinary habits, and know what to do in the first ten minutes of a real one.
 teaches: Passwords
 docs: credential-vault
+part: Devices and Security
 ---
 
 Attackers rarely break in. They sign in, with a password someone gave them. That is good news: most attacks stop at ordinary habits, done every day. IT holds the most powerful accounts in the company, so your habits matter most.

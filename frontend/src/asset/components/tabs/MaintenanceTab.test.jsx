@@ -12,14 +12,18 @@ beforeEach(() => { resetMaintenancePortfolio(); api.getMaintenancePortfolio.mock
 afterEach(cleanup);
 
 describe('MaintenanceTab', () => {
-  it('shows the sentence and one row per property; a row opens its Maintenance', async () => {
-    api.getMaintenancePortfolio.mockResolvedValue(MAINT);
+  it('shows each property with its open tickets; the name opens its Maintenance, a ticket opens', async () => {
+    const tickets = [{ id: 't1', codeLabel: 'Ticket #46', subject: 'Fence bent', status: 'in_progress', createdAt: '2026-10-21T10:00:00Z', dueOn: '2020-01-01', assigned: true }];
+    api.getMaintenancePortfolio.mockResolvedValue({ ...MAINT, properties: MAINT.properties.map((p, i) => (i ? p : { ...p, tickets })) });
     const openAsset = vi.fn();
-    render(<MaintenanceTab assets={ASSETS} openAsset={openAsset} />);
+    const onOpenTicket = vi.fn();
+    render(<MaintenanceTab assets={ASSETS} openAsset={openAsset} onOpenTicket={onOpenTicket} />);
     expect(await screen.findByText('7 open tickets at 2 properties')).toBeTruthy();
-    expect(screen.getByText('14 tickets so far at 3 properties')).toBeTruthy();
-    expect(screen.getAllByText('None set up').length).toBe(2);
-    expect(screen.getByText('11/07/2026')).toBeTruthy();
+    expect(screen.getByText('Opened 10/21/2026')).toBeTruthy();
+    expect(screen.getByText(/^over \d+ years overdue$/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'No Open Tickets' })).toBeTruthy();
+    fireEvent.click(screen.getByText('Fence bent'));
+    expect(onOpenTicket).toHaveBeenCalledWith('mur', 't1');
     fireEvent.click(screen.getByText('Greens Storage, Murrieta'));
     expect(openAsset).toHaveBeenCalledWith('mur', 'maintenance');
     const nav = vi.fn();

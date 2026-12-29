@@ -3,6 +3,7 @@ title: Accounts, Access and Licenses
 summary: Give people exactly what their job needs on the first day, change it when they move, and remove it when they leave.
 teaches: People, Tickets
 docs: people, tickets
+part: Help People
 ---
 
 Most of what IT does every week is about people arriving, moving and leaving. Done well, nobody notices. Done badly, someone sits at a desk with nothing to do, or a person who left still reads the mail. This lesson is how to get all three right.

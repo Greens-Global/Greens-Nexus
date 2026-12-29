@@ -320,6 +320,9 @@ class ArithmeticTests(unittest.TestCase):
         tbs[("15000", "t12")]["27400"] = dict(loc)
         rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {}, tbs, NAMES)}
         self.assertTrue(rows["L"]["closed"])                                                                         # no activity in 12 months
+        # 12/28/2026: a line with its credit limit typed is there to draw on; a term loan's never counts.
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, {"L": {"credit_limit": 500000.0}, "T": {"credit_limit": 500000.0}}, tbs, NAMES)}
+        self.assertEqual((rows["L"]["closed"], rows["L"]["creditLimit"], rows["T"]["closed"]), (False, 500000.0, True))
 
     def test_debit_balances_stay_out_of_the_totals(self):
         rows = [{"lender": "A", "entityCode": "1", "entityName": "One", "balance": 100.0, "debitBalance": False, "debtServiceT12": 0, "interestPaidT12": 0, "noiT12": 0},
@@ -841,6 +844,55 @@ class EndpointTests(unittest.TestCase):
             self.assertTrue(any('"recourse": "limited"' in (a.details or "") for a in audits))
         finally:
             db.close()
+
+    def test_the_prepayment_penalty_is_kept_beside_the_loan(self):
+        """12/28/2026 (Neil): typed under Change Loan, read back on the row, nothing of it in fin_loans."""
+        _as(EDITOR)
+        [row] = self._review()["loans"]
+        self.assertIsNone(row["prepayment"])
+        r = self.client.put("/accounting/loans/FL1", json={"prepayment": {"kind": "step_down", "starts": "2025-08-26", "steps": [3, 2, 1], "terms": " 3% Year 1,  2% Year 2 "}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self.saves, [])
+        kept = {"kind": "step_down", "percent": None, "ends": "", "starts": "2025-08-26", "steps": [3.0, 2.0, 1.0], "terms": "3% Year 1, 2% Year 2"}
+        self.client.put("/accounting/loans/FL1", json={"recourse": "full"})       # a field not sent is left alone
+        [row] = self._review()["loans"]
+        self.assertEqual(row["prepayment"], kept)
+        r = self.client.put("/accounting/loans/FL1", json={"prepayment": {"kind": "flat"}})
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "A flat percent penalty needs its percent, like 1."))
+        [row] = self._review()["loans"]
+        self.assertEqual(row["prepayment"], kept)
+        self.client.put("/accounting/loans/FL1", json={"prepayment": None})
+        [row] = self._review()["loans"]
+        self.assertIsNone(row["prepayment"])
+        _as(VIEWER)
+        self.assertEqual(self.client.put("/accounting/loans/FL1", json={"prepayment": None}).status_code, 403)
+
+    def test_the_loan_officer_is_kept_beside_the_loan(self):
+        _as(EDITOR)
+        self.assertIsNone(self._review()["loans"][0]["loanOfficer"])
+        sent = {"name": " Dana  Reyes ", "phone": "+1 (916) 555-0142", "email": "dana@bank.example"}
+        r = self.client.put("/accounting/loans/FL1", json={"loanOfficer": sent})
+        self.assertEqual((r.status_code, self.saves), (200, []), r.text)
+        kept = {**sent, "name": "Dana Reyes"}
+        self.assertEqual(self._review()["loans"][0]["loanOfficer"], kept)
+        r = self.client.put("/accounting/loans/FL1", json={"loanOfficer": {"email": "dana at bank"}})
+        self.assertEqual((r.status_code, r.json()["detail"]), (400, "The loan officer's email is not an email address."))
+        self.assertEqual(self._review()["loans"][0]["loanOfficer"], kept)
+        self.client.put("/accounting/loans/FL1", json={"loanOfficer": {"name": " "}})      # all blank = nobody
+        self.assertIsNone(self._review()["loans"][0]["loanOfficer"])
+
+    def test_a_line_of_credit_added_by_hand(self):
+        _as(EDITOR)
+        body = {"lender": "City National Bank", "entityCode": "12000", "loanType": "line_of_credit", "creditLimit": 1800000}
+        r = self.client.post("/accounting/loans/manual", json=body)
+        self.assertEqual(r.status_code, 201, r.text)
+        lid = r.json()["loanId"]
+        row = next(x for x in self._review()["loans"] if x["id"] == lid)
+        self.assertEqual((row["lineOfCredit"], row["creditLimit"], row["balance"], row["closed"]), (True, 1800000.0, 0.0, False))
+        self.client.put(f"/accounting/loans/{lid}", json={"creditLimit": 2000000})
+        self.assertEqual(next(x for x in self._review()["loans"] if x["id"] == lid)["creditLimit"], 2000000.0)
+        self.assertEqual(self.client.put(f"/accounting/loans/{lid}", json={"creditLimit": -1}).status_code, 400)
+        self.assertEqual(self.client.post("/accounting/loans/manual", json={**body, "creditLimit": -1}).status_code, 400)
 
     def test_manual_loan(self):
         _as(EDITOR)

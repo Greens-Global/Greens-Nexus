@@ -3,6 +3,7 @@
 // dropdown with checkboxes, not chips), report options, file format, and the
 // Nexus People picker for recipients.
 import { formatDate } from '../lib/datetime';
+import { DateField } from '../tasks/components';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, FileSpreadsheet, FileText, Sheet, X } from 'lucide-react';
 import { api } from '../api';
@@ -67,8 +68,7 @@ export function PeriodField({ meta, value, onChange, today, allowManual = true, 
             </label>
           </div>
           {past && (
-            <input type="date" className="form-input" aria-label="As Of Date" value={value.date || ''} max={today}
-              onChange={(e) => e.target.value && onChange({ mode: 'past', date: e.target.value })} />
+            <DateField title="As Of Date" value={value.date || ''} max={today} onChange={(v) => v && onChange({ mode: 'past', date: v })} />
           )}
         </div>
       </Field>
@@ -102,11 +102,9 @@ export function PeriodField({ meta, value, onChange, today, allowManual = true, 
           </select>
         ) : (
           <span className="ops-rd-dates">
-            <input type="date" className="form-input" aria-label="From" value={value.from || ''} max={value.to || undefined}
-              onChange={(e) => e.target.value && set({ from: e.target.value })} />
+            <DateField title="From" value={value.from || ''} max={value.to || ''} onChange={(v) => v && set({ from: v })} />
             <span aria-hidden="true">-</span>
-            <input type="date" className="form-input" aria-label="To" value={value.to || ''} min={value.from || undefined}
-              onChange={(e) => e.target.value && set({ to: e.target.value })} />
+            <DateField title="To" value={value.to || ''} min={value.from || ''} onChange={(v) => v && set({ to: v })} />
           </span>
         )}
       </div>

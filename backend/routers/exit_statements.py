@@ -1,21 +1,19 @@
-"""People > Exits (Neil, Oct 27 2026): Exits In Progress and each leaver's
-final settlement statement. The gathering and the PDF are exit_statement.py.
+"""People > Offboarding (Exits until 12/28/2026): who is leaving, what is left
+for each, and the final pay figures. The rules and the PDF are exit_statement.py.
 
-    GET  /exit-statements                         exits in progress in my People scope
-    GET  /exit-statements/{employee_id}           the live statement + where its review stands
-    POST /exit-statements/{employee_id}/review    HR: Reviewed (freezes the figures)
-    POST /exit-statements/{employee_id}/generate  HR: the PDF on the letterhead, kept + filed
+    GET  /exit-statements                         offboardings in my People scope
+    GET  /exit-statements/{employee_id}           the live figures + the saved PDF
+    POST /exit-statements/{employee_id}/generate  HR: Save As PDF (optional) - freezes, prints, keeps, files
     POST /exit-statements/{employee_id}/egnyte    HR: Retry the Egnyte copy of the PDF
-    POST /exit-statements/{employee_id}/close     HR: the exit is done (off the list)
-    POST /exit-statements/{employee_id}/reopen    HR: a closed exit back where it was
+    POST /exit-statements/{employee_id}/close     HR: Finish Now - for one that will not finish by itself
+    POST /exit-statements/{employee_id}/reopen    HR: one finished by hand, back where it was
     POST /exit-statements/{employee_id}/mailbox-handover          HR: the shared mailbox handover is done
     POST /exit-statements/{employee_id}/items/{kind}/{row}/{outcome}  HR: Received / Lost (Return Pending)
 
 People access (the hr grant, within hr_scope) opens the list and the
 statement; money (rates, amounts) only with the hr_comp grant or as an owner
-(routers/hr._has_comp), and only those people review, generate, close and
-reopen - the figures are what they sign off, and nobody does it for their
-own exit. A manager (Neil, 11/14/2026) sees the exits of their own direct
+(routers/hr._has_comp), and only those people save the PDF, finish by hand
+and reopen - and nobody does it for their own. A manager (Neil, 11/14/2026) sees the exits of their own direct
 reports and the people they back up - the tracker and the checklist only,
 never pay, the settlement, the package's contents or HR's notes - checked
 per person on every read.
@@ -29,7 +27,7 @@ from sqlalchemy.orm import Session
 import exit_statement as xs
 from auth import get_current_user, hr_team_limited
 from database import get_db
-from models import ExitStatement, HrDocument, HrLifeEvent, NexusEmployee
+from models import ExitStatement, HrChecklist, HrDocument, HrLifeEvent, NexusEmployee
 from routers.hr import _assert_scope, _has_comp, hr_scope, require_hr_write
 
 router = APIRouter(prefix="/exit-statements", tags=["Exit Statements"])
@@ -37,7 +35,7 @@ router = APIRouter(prefix="/exit-statements", tags=["Exit Statements"])
 
 def _not_team(user: dict) -> None:
     if hr_team_limited(user):
-        raise HTTPException(403, "Exits are HR's - the team view of People does not show them")
+        raise HTTPException(403, "Only HR can change an offboarding - your team view shows where it stands")
 
 
 def _employee(db: Session, user: dict, eid: str) -> NexusEmployee:
@@ -69,7 +67,7 @@ def _need_comp(db: Session, user: dict) -> None:
 def _not_own(user: dict, emp: NexusEmployee, what: str) -> str:
     me = (user.get("email") or "").lower()
     if me and me == (emp.work_email or "").lower():
-        raise HTTPException(403, f"Your own exit is {what} by someone else.")
+        raise HTTPException(403, f"Your own offboarding is {what} by someone else.")
     return me
 
 
@@ -80,6 +78,15 @@ def _hr_reader(user: dict, db: Session) -> bool:
     if hr_team_limited(user):
         return False
     return user.get("level", 0) >= _LEVELS["administrator"] or _module_level(user["email"], "hr", db) >= 1
+
+
+def _may_edit(user: dict, db: Session) -> bool:
+    """What require_hr_write lets through - the screen shows no button that would be refused."""
+    try:
+        require_hr_write(user=user, db=db)
+        return True
+    except HTTPException:
+        return False
 
 
 def _my_people(db: Session, user: dict) -> set:
@@ -100,14 +107,14 @@ def list_exits(include_closed: bool = False, user: dict = Depends(get_current_us
     if _hr_reader(user, db):
         money = _has_comp(user, db)
         return {"exits": xs.exits_in_progress(db, hr_scope(user, db), include_closed, money=money),
-                "canSeeMoney": money, "managerView": False, "today": xs._today()}
+                "canSeeMoney": money, "canEdit": _may_edit(user, db), "managerView": False, "today": xs._today()}
     # A manager sees the exits of their own people - the tracker only, never
     # pay, the settlement or the package's contents.
     mine = _my_people(db, user)
     if not mine:
-        raise HTTPException(403, "Exits are HR's - you have no direct reports leaving")
+        raise HTTPException(403, "Offboarding is HR's - you have no direct reports leaving")
     return {"exits": xs.exits_in_progress(db, None, include_closed, money=False, only_emails=mine),
-            "canSeeMoney": False, "managerView": True, "today": xs._today()}
+            "canSeeMoney": False, "canEdit": False, "managerView": True, "today": xs._today()}
 
 
 def _tracker_row(db: Session, emp: NexusEmployee, money: bool) -> dict:
@@ -127,7 +134,7 @@ def get_statement(eid: str, user: dict = Depends(get_current_user), db: Session 
         tracker = _tracker_row(db, emp, False)
         if not tracker:
             raise HTTPException(404, "No exit in progress for this person.")
-        return {"statement": None, "tracker": tracker, "checklist": xs._checklist(db, emp),
+        return {"statement": None, "tracker": tracker, "checklist": xs._checklist(db, emp, (user.get("email") or "").lower()),
                 "review": None, "canSeeMoney": False, "managerView": True}
     emp = _employee(db, user, eid)
     money = _has_comp(user, db)
@@ -135,39 +142,15 @@ def get_statement(eid: str, user: dict = Depends(get_current_user), db: Session 
     # The fingerprint is always of the full figures, so a stale review shows
     # to everyone, money or not.
     fp = xs.fingerprint(st if money else _build(db, user, emp, True))
-    return {"statement": st, "tracker": _tracker_row(db, emp, money), "checklist": st["checklist"],
+    return {"statement": st, "tracker": _tracker_row(db, emp, money), "checklist": xs._checklist(db, emp, (user.get("email") or "").lower(), hr=True),
             "review": xs.ser_row(db, _row(db, emp, st["lastDay"]), fp, money),
-            "canSeeMoney": money, "managerView": False}
+            # What is on the screen: Save As PDF sends it back, so nobody saves figures they did not see.
+            "figures": fp if money else "",
+            "canSeeMoney": money, "canEdit": _may_edit(user, db), "managerView": False}
 
 
 class NoteIn(BaseModel):
     note: str = ""
-
-
-@router.post("/{eid}/review")
-def review(eid: str, body: NoteIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """Reviewed: the figures as they are now are frozen with their
-    fingerprint; anything that changes them afterwards shows the review as
-    stale until it is reviewed again."""
-    _not_team(user)
-    _need_comp(db, user)
-    emp = _employee(db, user, eid)
-    me = _not_own(user, emp, "reviewed")
-    st = _build(db, user, emp, True)
-    row = _row(db, emp, st["lastDay"], lock=True)
-    if row is None:
-        row = xs.new_row(emp, st)
-        db.add(row)
-    if row.status == "closed":
-        raise HTTPException(409, "This exit is closed")
-    row.status, row.snapshot, row.fingerprint = "reviewed", st, xs.fingerprint(st)
-    row.reviewed_by, row.reviewed_at = me, xs._now()
-    # A new review needs a new PDF; the document and the Egnyte path are kept
-    # so the next Generate writes over them - one copy per statement.
-    row.generated_at = row.generated_by = ""
-    xs.log(row, me, "reviewed", (body.note or "").strip()[:500])
-    db.commit()
-    return xs.ser_row(db, row, row.fingerprint, True)
 
 
 def _file(db: Session, row: ExitStatement, emp: NexusEmployee, blob: bytes, name: str, me: str) -> None:
@@ -190,24 +173,36 @@ def _file(db: Session, row: ExitStatement, emp: NexusEmployee, blob: bytes, name
         xs.log(row, me, "egnyte_failed", got)
 
 
+class FiguresIn(BaseModel):
+    figures: str = ""       # the fingerprint of the figures on the screen
+
+
 @router.post("/{eid}/generate")
-def generate(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """The PDF of the REVIEWED statement on the company letterhead: kept in
-    the person's HR documents (kind 'settlement', comp-gated) and copied to
-    their Egnyte folder. One document per statement: generating again
-    replaces the PDF in the SAME document and writes over the same Egnyte
-    file - never a second copy."""
+def generate(eid: str, body: FiguresIn | None = None, user: dict = Depends(require_hr_write),
+             db: Session = Depends(get_db)):
+    """Save As PDF (one press since 12/28/2026; it was Mark Reviewed, then
+    Generate): the figures on the screen are frozen under the name of whoever
+    pressed it and printed on the company letterhead, kept in the person's HR
+    documents (kind 'settlement', comp-gated) and copied to their Egnyte
+    folder. One document per statement: saving again replaces the PDF in the
+    SAME document and writes over the same Egnyte file - never a second copy."""
     from routers.esign import _DOC_BUCKET, _storage_put
     _not_team(user)
     _need_comp(db, user)
     emp = _employee(db, user, eid)
-    me = _not_own(user, emp, "generated")
+    me = _not_own(user, emp, "saved")
     live = _build(db, user, emp, True)
+    fp = xs.fingerprint(live)
+    if body is not None and body.figures and body.figures != fp:
+        raise HTTPException(409, "The figures changed while you were looking at them - check them again, then save")
     row = _row(db, emp, live["lastDay"], lock=True)
-    if row is None or row.status not in ("reviewed", "filed"):
-        raise HTTPException(409, "Mark the statement Reviewed first")
-    if row.fingerprint != xs.fingerprint(live):
-        raise HTTPException(409, "The figures changed since it was reviewed - review it again first")
+    if row is None:
+        row = xs.new_row(emp, live)
+        db.add(row)
+    if row.status == "closed":
+        raise HTTPException(409, "This offboarding was finished by hand - Reopen it first")
+    row.status, row.snapshot, row.fingerprint = "reviewed", live, fp
+    row.reviewed_by, row.reviewed_at = me, xs._now()
     from routers.reimbursements import _name as name_of
     blob = xs.render_pdf(db, row.snapshot or live, name_of(db, row.reviewed_by), row.reviewed_at)
     doc = db.query(HrDocument).filter(HrDocument.id == row.document_id).first() if row.document_id else None
@@ -242,10 +237,10 @@ def retry_egnyte(eid: str, user: dict = Depends(require_hr_write), db: Session =
     row = _row(db, emp, st["lastDay"], lock=True)
     doc = db.query(HrDocument).filter(HrDocument.id == row.document_id).first() if row and row.document_id else None
     if row is None or doc is None or row.status == "closed":
-        raise HTTPException(409, "Generate the PDF first")
+        raise HTTPException(409, "Save the PDF first")
     got = _storage_fetch(_DOC_BUCKET, doc.storage_path)
     if not got.is_success:
-        raise HTTPException(502, "The PDF could not be read from storage - generate it again")
+        raise HTTPException(502, "The PDF could not be read from storage - save it again")
     _file(db, row, emp, got.content, doc.file_name, me)
     db.commit()
     out = xs.ser_row(db, row, row.fingerprint, True)
@@ -256,34 +251,49 @@ def retry_egnyte(eid: str, user: dict = Depends(require_hr_write), db: Session =
 
 @router.post("/{eid}/close")
 def close(eid: str, body: NoteIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """The exit is done - off Exits In Progress. Before the statement is
-    filed a note says why. Pay & Benefits holders only, never their own
-    (the same rule as Review and Generate); the screen holds to confirm."""
+    """Finish Now: an offboarding that will not finish by itself. A note says
+    why while anything is still open; the steps left are nobody's any more, so
+    the checklist is canceled the way HR cancels one (its open tasks to the
+    Recycle Bin, the steps really done kept). Pay & Benefits holders only,
+    never their own."""
+    import hr_checklists as hc
+    from routers.task_util import fire_task_event
     _not_team(user)
     _need_comp(db, user)
     emp = _employee(db, user, eid)
-    me = _not_own(user, emp, "closed")
+    me = _not_own(user, emp, "finished")
     st = _build(db, user, emp, False)
+    if st["stage"] != "Left":
+        raise HTTPException(409, f"{emp.first_name or 'They'} still work here - an offboarding finishes after the last day")
     row = _row(db, emp, st["lastDay"], lock=True)
+    if row is not None and row.status == "closed":
+        raise HTTPException(409, "Already finished")
+    stand = _tracker_row(db, emp, False)
     note = (body.note or "").strip()[:500]
-    if (row is None or row.status != "filed") and len(note) < 3:
-        raise HTTPException(400, "The statement is not filed - add a note saying why the exit is closed")
+    if (not stand or stand["steps"]["left"] or stand["facts"]) and len(note) < 3:
+        raise HTTPException(400, "Something is still open - add a note saying why this is finished")
     if row is None:
         row = xs.new_row(emp, st)
         db.add(row)
-    if row.status == "closed":
-        raise HTTPException(409, "Already closed")
     before = row.status
     row.status, row.closed_by, row.closed_at = "closed", me, xs._now()
-    xs.log(row, me, "closed", note, before=before)
+    cl = xs.offboarding_list(db, emp)
+    took = cl.id if cl is not None and cl.status == "open" else ""
+    if took:
+        hc.cancel_list(db, cl, emp, by=me)
+    xs.log(row, me, "closed", note, before=before, checklistId=took)
     db.commit()
+    if took:
+        fire_task_event("", "bulk")           # open task lists drop them now
     return xs.ser_row(db, row, row.fingerprint, True)
 
 
 @router.post("/{eid}/reopen")
 def reopen(eid: str, body: NoteIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """Reopen: a closed exit goes back to the status it had when it was
-    closed (Open, Reviewed or Filed) and onto the list again."""
+    """Reopen one finished by hand: the record goes back to the status it had,
+    and the checklist Finish Now canceled comes back with its tasks."""
+    import hr_checklists as hc
+    from routers.task_util import fire_task_event
     _not_team(user)
     _need_comp(db, user)
     emp = _employee(db, user, eid)
@@ -291,15 +301,27 @@ def reopen(eid: str, body: NoteIn, user: dict = Depends(require_hr_write), db: S
     st = _build(db, user, emp, False)
     row = _row(db, emp, st["lastDay"], lock=True)
     if row is None or row.status != "closed":
-        raise HTTPException(409, "This exit is not closed")
+        raise HTTPException(409, "This offboarding was not finished by hand")
     last = next((h for h in reversed(row.history or []) if h.get("action") == "closed"), {})
     back = last.get("before") or ("filed" if row.document_id and row.egnyte_path else
                                   "reviewed" if row.fingerprint else "open")
     if back not in ("open", "reviewed", "filed"):
         back = "open"
     row.status, row.closed_by, row.closed_at = back, "", ""
+    new_tasks, cl = [], None
+    if last.get("checklistId"):
+        hc.one_at_a_time(db, emp.id)
+        cl = (db.query(HrChecklist).filter(HrChecklist.id == last["checklistId"], HrChecklist.employee_id == emp.id,
+                                           HrChecklist.status == "cancelled").first())
+        if cl is not None and hc.open_checklist(db, emp.id, "offboarding") is None:
+            cl.status, cl.closed_at = "open", ""
+            hc.unbin_tasks(db, cl)
+            new_tasks = hc.sync_tasks(db, cl, emp, by=me)
+            hc.email_tasks_after_commit(db, new_tasks, me)
     xs.log(row, me, "reopened", (body.note or "").strip()[:500])
     db.commit()
+    if cl is not None:
+        fire_task_event("", "bulk")
     return xs.ser_row(db, row, row.fingerprint, True)
 
 
@@ -334,6 +356,8 @@ def mailbox_handover(eid: str, body: HandoverIn, user: dict = Depends(require_hr
     db.flush()
     xs.record(db, emp, me, "mailbox_handover_done" if body.done else "mailbox_handover_reopened",
               "Shared mailbox handover done" if body.done else "Shared mailbox handover marked not done")
+    # The checklist's own mailbox step is the same job: ticked once, here (12/28/2026).
+    xs.tick_step(db, emp, xs.MAILBOX_STEP, bool(body.done), me)
     db.commit()
     if body.done:
         try:
@@ -342,7 +366,7 @@ def mailbox_handover(eid: str, body: HandoverIn, user: dict = Depends(require_hr
         except Exception as e:   # noqa: BLE001 - the hourly pass tries again
             db.rollback()
             print(f"[exit] shared mailbox not finished for {emp.id}: {e}")
-    return {"mailboxHandover": xs.mailbox_handover(ev)}
+    return {"mailboxHandover": xs.mailbox_handover(ev, xs.steps_of(db, xs.offboarding_list(db, emp)))}
 
 
 class ItemOutcomeIn(BaseModel):
@@ -355,7 +379,7 @@ class ItemOutcomeIn(BaseModel):
 def item_outcome(eid: str, kind: str, row_id: str, outcome: str, body: ItemOutcomeIn,
                  user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Received / Lost for an item still out with someone who left (Return
-    Pending) - from their exit. Items' own rules (routers/items.settle_return_pending)."""
+    Pending) - from their offboarding. Items' own rules (routers/items.settle_return_pending)."""
     from routers.items import settle_return_pending
     _not_team(user)
     emp = _employee(db, user, eid)
@@ -364,5 +388,12 @@ def item_outcome(eid: str, kind: str, row_id: str, outcome: str, body: ItemOutco
     out = settle_return_pending(db, kind, row_id, outcome=outcome, actor_email=user["email"],
                                 photo_url=body.photo_url, photo_name=body.photo_name, note=body.note,
                                 holder=emp.work_email)
+    # The checklist's equipment steps read Item Management: tick them now, not at the overnight pass.
+    import hr_checklists as hc
+    db.flush()
+    cl = xs.offboarding_list(db, emp)
+    if cl is not None and cl.status == "open" and hc.sync(db, cl, emp):
+        db.flush()
+        hc.sync_tasks(db, cl, emp, by=(user.get("email") or "").lower())
     db.commit()
     return out

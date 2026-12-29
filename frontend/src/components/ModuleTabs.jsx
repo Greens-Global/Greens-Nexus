@@ -258,7 +258,7 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
   }, [setEntry]);
 
   // The tab you are on is always in view (phone review, 11/13/2026): a strip
-  // wider than the screen used to keep its start, so Exits, Runs or a
+  // wider than the screen used to keep its start, so Offboarding, Runs or a
   // Workforce Analytics tab sat past the right edge and nothing on screen
   // said where you were. Only the strip scrolls - never the page.
   const stripRef = useRef(null);
@@ -452,6 +452,17 @@ function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep }) {
   );
 }
 
+const foldedCount = (list) => {
+  const red = list.filter((t) => Number(t.count) && t.countTone === 'red');
+  return { n: (red.length ? red : list).reduce((s, t) => s + (Number(t.count) || 0), 0), red: red.length > 0 };
+};
+/** The count More would need the most room for, whichever tabs end up folded. */
+const widestCount = (tabs) => {
+  const all = tabs.map((_, i) => foldedCount(tabs.slice(i)));
+  const top = all.reduce((m, c) => (c.n > m.n ? c : m), { n: 0, red: false });
+  return { count: top.n, tone: top.red ? 'red' : undefined };
+};
+
 // The header strip with a "More" overflow (overflow=true, People, Oct 27
 // 2026). It measures every tab's natural width in an invisible copy of the
 // strip, shows as many as fit the header center (leaving room for More) and
@@ -492,9 +503,9 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
   const shown = fit >= tabs.length ? tabs : tabs.slice(0, fit);
   const rest = fit >= tabs.length ? [] : tabs.slice(fit);
   const restBadge = rest.reduce((s, t) => s + (Number(t.badge) || 0), 0);
-  // Plain counts folded into More add up the same way, as a plain number.
-  const restCount = rest.reduce((s, t) => s + (Number(t.count) || 0), 0);
-  const restRed = rest.some((t) => t.count && t.countTone === 'red');
+  // Plain counts folded into More: the red ones alone when any is red - open tickets added to
+  // dates passed was a number that meant neither (12/27/2026).
+  const { n: restCount, red: restRed } = foldedCount(rest);
   // The tab you are on, when it is folded into More (12/09/2026): More names it
   // ("More · Filing & Sorting") - a page no longer repeats its tab's name as a
   // title, so with the tab folded away nothing else on screen would say it.
@@ -507,6 +518,9 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
         <button type="button" className="hdr-tab" tabIndex={-1}>
           <MoreHorizontal size={16} strokeWidth={2} /><span>More</span>
           {foldedLabel && <span className="tab-group-current">{foldedLabel}</span>}
+          {/* More carries the count of what it hides, so it is measured with one: without it
+              "More 109" was wider than its room and the header cut the number off. */}
+          <TabCount {...widestCount(tabs)} />
           <ChevronDown size={14} />
         </button>
       </div>
@@ -515,7 +529,9 @@ export function HeaderOverflowTabs({ entry, onPick, renderTab, ink, compact = fa
         {shown.map((t) => renderTab(t, false))}
         {rest.length > 0 && (
           <TabGroupButton key="__more" className="hdr-tab" compact={!folded} onSelect={onPick} active={active}
-            tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge, count: restCount, countTone: restRed ? 'red' : undefined,
+            tab={{ key: '__more', label: 'More', Icon: MoreHorizontal, badge: restBadge,
+              // Naming the open tab, More shows that tab's own count - never another's beside its name.
+              count: folded ? folded.count : restCount, countTone: (folded ? folded.countTone === 'red' : restRed) ? 'red' : undefined,
               items: rest.map(({ key, label, Icon, badge, items, count }) => ({ key, label, Icon, badge, items, ...(count ? { hint: String(count) } : {}) })) }} />
         )}
       </nav>

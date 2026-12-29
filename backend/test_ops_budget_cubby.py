@@ -187,3 +187,10 @@ def test_snapshot_all_runs_each_site_on_its_own():
         db.close()
     out = oc.snapshot_all()
     assert set(out) == {"escondido"} and "error" not in out["escondido"]
+
+
+def test_a_lead_made_on_the_last_evening_stays_in_its_month():
+    leads = [{"leadId": "x", "status": "NEW", "createdAt": "2026-10-01T02:30:00Z"}]        # 09/30, 7:30 PM in California
+    out = oc.flow_values(["2026-09", "2026-10"], [], [], leads, {}, {}, tz="America/Los_Angeles")
+    assert (out[("self_storage", "2026-09")]["leads"], out[("self_storage", "2026-10")]["leads"]) == (1, 0)
+    assert oc.update_marks({}, leads, "2026-10", "America/Los_Angeles")["x"]["created"] == "2026-09"

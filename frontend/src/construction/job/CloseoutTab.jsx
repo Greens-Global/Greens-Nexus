@@ -3,7 +3,7 @@
 //   * the closeout checklist - the "Closeout" section of the job's task
 //     project (the job type's template puts it there);
 //   * what is handed over - warranties (item or equipment, vendor, start,
-//     end, document), permits and inspections (AHJ, number, result, date),
+//     end, document), permits and inspections (agency, number, result, date),
 //     as-built and O&M documents (HandoverRecords.jsx - the permits and
 //     inspections also show live on their own tab, Round Two);
 //   * Close Out (held - it hands the records over and marks the job
@@ -17,7 +17,7 @@ import { useState } from 'react';
 import { ClipboardCheck, FileSignature } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
@@ -27,7 +27,7 @@ import { SetUp } from './PunchTab';
 import HandoverRecords from './HandoverRecords';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
-const SIGNOFF = { sent: ['Sent', TONE.blue], signed: ['Signed', TONE.green], declined: ['Declined', TONE.red], void: ['Void', TONE.gray] };
+const SIGNOFF = { sending: ['Sending', TONE.slate], sent: ['Sent', TONE.blue], signed: ['Signed', TONE.green], declined: ['Declined', TONE.red], void: ['Void', TONE.gray] };
 
 function Signoff({ project, data, onChanged }) {
   const so = data.closeout?.signoff || null;
@@ -43,7 +43,7 @@ function Signoff({ project, data, onChanged }) {
   };
   const st = so ? SIGNOFF[so.status] : null;
   return (
-    <section style={{ ...CARD, marginBottom: 14 }} aria-label="Owner Sign-Off">
+    <section style={CARD} aria-label="Owner Sign-Off">
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><FileSignature size={16} />Owner Sign-Off</h3>
       <p style={{ ...quiet, margin: '0 0 12px' }}>The owner or client signs the substantial completion in Nexus Sign.</p>
       {so && st && (
@@ -84,7 +84,7 @@ export default function CloseoutTab({ project, onChanged }) {
 
   return (
     <div>
-      <section style={{ ...CARD, marginBottom: 14 }} aria-label="Closeout Checklist">
+      <section style={CARD} aria-label="Closeout Checklist">
         <h3 style={{ fontSize: 18, marginBottom: 4 }}>Closeout Checklist</h3>
         <p style={{ ...quiet, margin: '0 0 12px' }}>The closeout steps on the job's schedule (Tasks).</p>
         {data.checklist.length === 0 ? (

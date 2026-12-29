@@ -36,6 +36,7 @@ import { Spinner, LoadingState } from './AsyncState';
 import SignOnceModal from './SignOnceModal';
 import PacketReadiness from './PacketReadiness';
 import PacketIntakePanel from './PacketIntakePanel';
+import AnswerType from './AnswerType';
 import { formatDate } from '../lib/datetime';
 import { placeName } from '../lib/usStates';
 import WorksInSelect from './WorksInSelect';
@@ -73,8 +74,6 @@ const More = ({ title, children, open = false }) => (
 
 // Roles the company holds - only these can Sign Once (the server re-checks).
 const ONCE_ROLES = (role) => !['employee', 'manager', 'sender'].includes(role);
-const FIELD_TYPES = [['text', 'Text'], ['longtext', 'Long Text'], ['number', 'Number'], ['date', 'Date'], ['email', 'Email'],
-  ['phone', 'Phone'], ['yesno', 'Yes / No'], ['choice', 'Dropdown']];
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
 
 function PreviewModal({ templateId, name, companyId, flow, letterheadId, onClose, toastErr }) {
@@ -240,6 +239,8 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
   // ── Details Form ──
   const setField = (i, patch) => set('detailsForm', p.detailsForm.map((f, j) => j === i ? { ...f, ...patch } : f));
+  // Only the last 4 of a text or a number can be kept.
+  const setAnswer = (i, patch) => setField(i, { ...patch, ...(['text', 'number'].includes(patch.type) ? {} : { last4: false }) });
   // The checklist's "Add To Details Form": every variable nothing fills, in one go.
   const addVariables = (vars) => {
     const have = new Set(p.detailsForm.map(f => f.key || formKey(f.label)));
@@ -581,7 +582,8 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
 
       {event === 'hire' && (
         <PacketIntakePanel docIds={p.docIds} extraDocs={p.extraDocs} detailsForm={p.detailsForm} companyId={companyId} roleIds={p.roleIds} companyName={companyName}
-          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)} order={p.intakeOrder} onOrder={v => set('intakeOrder', v)} place={{ country: p.country, region: p.country === 'US' ? p.region : '' }}>
+          fieldSources={p.fieldSources} onFieldSources={v => set('fieldSources', v)}
+          onOwnField={(key, patch) => setAnswer(p.detailsForm.findIndex(f => f.type !== 'heading' && (f.key || formKey(f.label)) === key), patch)} order={p.intakeOrder} onOrder={v => set('intakeOrder', v)} place={{ country: p.country, region: p.country === 'US' ? p.region : '' }}>
           {p.detailsForm.map((f, i) => f.type === 'heading' ? (
             <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12 }}>
               <Heading size={14} style={{ color: 'var(--muted)' }} />
@@ -594,9 +596,6 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
             <div key={i} style={{ ...card, marginTop: 10 }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <input className="form-input" style={{ flex: '1 1 200px' }} value={f.label} placeholder="Label, e.g. PAN Number" onChange={e => setField(i, { label: e.target.value })} aria-label="Field label" />
-                <select className="form-input" style={{ width: 140 }} value={f.type} onChange={e => setField(i, { type: e.target.value, ...(e.target.value === 'text' || e.target.value === 'number' ? {} : { last4: false }) })} aria-label="Field type">
-                  {FIELD_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                </select>
                 <code style={{ fontSize: 12, color: 'var(--muted)' }}>{`{{${f.key || formKey(f.label) || '...'}}}`}</code>
                 <button type="button" className="secondary-btn" disabled={i === 0} onClick={() => set('detailsForm', move(p.detailsForm, i, -1))} style={iconBtn} aria-label="Move up"><ChevronUp size={13} /></button>
                 <button type="button" className="secondary-btn" disabled={i === p.detailsForm.length - 1} onClick={() => set('detailsForm', move(p.detailsForm, i, 1))} style={iconBtn} aria-label="Move down"><ChevronDown size={13} /></button>
@@ -611,10 +610,9 @@ export function DocumentsPacketEditor({ packet, event, eventLabel, companyId: st
                   </label>
                 ))}
               </div>
-              {f.type === 'choice' && (
-                <input className="form-input" style={{ width: '100%', marginTop: 10 }} placeholder="Choices, separated by commas - e.g. Savings, Current"
-                  value={(f.options || []).join(', ')} onChange={e => setField(i, { options: e.target.value.split(',').map(x => x.trim()).filter(Boolean) })} aria-label="Choices" />
-              )}
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 8px', marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>
+                Answered as <AnswerType name={f.label || 'Field'} type={f.type} options={f.options} onChange={patch => setAnswer(i, patch)} selectStyle={{ width: 170 }} />
+              </div>
             </div>
           ))}
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>

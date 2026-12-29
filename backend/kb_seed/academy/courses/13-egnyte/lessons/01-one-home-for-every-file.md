@@ -3,6 +3,7 @@ title: One Home for Every File
 summary: Know why every company file lives in Egnyte, what your work folder is for, and what never leaves it.
 teaches: Files
 docs: files
+part: Name It and Find It
 ---
 
 A file on your desktop helps one person until the laptop breaks. A file in **Egnyte** helps everyone who needs it, today and in five years. Egnyte is the company cloud: the one true home for every document at Greens. This lesson is how it is laid out and the rules that come with it.
