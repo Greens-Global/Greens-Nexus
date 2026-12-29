@@ -143,6 +143,19 @@ paths:
   a pill; same content, order and controls. Looks only: nothing stored and
   nobody's reach changed. `tabsRoundTwo.test.jsx` and `AccessTab.test.jsx`
   pin it.
+- **One white sheet on the gray page (Neil, 12/28/2026: "I liked how in the
+  previous version of people the background was more white ... The text
+  popped better and the gray was reserved for the background kind of to
+  create dimensionality").** The People list and a person's page each stand
+  on ONE white sheet (`.nx-sheet` in style.css: the card color and the
+  Dashboard cards' soft shadow) over the gray page - never text straight on
+  the gray, and never a card per section: inside the sheet sections stay
+  titles over hairlines. On the list the search, the pickers and the sentence
+  stay on the page above the sheet. The same sheet carries the People tabs
+  that are rows or facts - Tools, Analytics, Checklists, Incidents - as Exits
+  already was; Reports' table is a white surface of its own, and the chart,
+  Hiring's board, Time and Performance keep theirs until their own pass.
+  Phones keep their white card. `lib/whiteSheet.test.js` pins it.
 - **Work Logs says what was closed that day (Neil, 12/27/2026: "on top of
   their standard message show the tasks and tickets closed on that day ...
   simply and in a good summary"; `backend/work_day.py`, read by `GET

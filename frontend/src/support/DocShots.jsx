@@ -203,9 +203,9 @@ const SHOTS = {
     },
   },
   tasks: {
-    legend: ['Home - Tasks opens here', 'Click + Create Task under the tabs, then type the task the way you would say it', 'What Nexus understood - drop a chip with its x, then press Enter', '+ New - the full task form'],
+    legend: ['Overview - Tasks opens here', 'Click + Create Task under the tabs, then type the task the way you would say it', 'What Nexus understood - drop a chip with its x, then press Enter', '+ New - the full task form'],
     render: () => (
-      <K.Screen module="Tasks" tabs={[<K.Mark key="h" n={1}><K.Tab active>Home</K.Tab></K.Mark>, 'Tasks', 'Projects', 'Portfolios', 'Teams']}
+      <K.Screen module="Tasks" tabs={[<K.Mark key="h" n={1}><K.Tab active>Overview</K.Tab></K.Mark>, 'Tasks', 'Projects', 'Portfolios', 'Teams']}
         actions={<K.Mark n={4}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
         <K.Card>
           <K.Title style={{ marginBottom: 10 }}>Tasks</K.Title>
@@ -957,7 +957,7 @@ const SHOTS = {
   'tasks-full-task': {
     legend: [],
     render: () => (
-      <K.Screen module="Tasks" tabs={['Home', 'Tasks', 'Projects', 'Portfolios', 'Teams']} active="Home"
+      <K.Screen module="Tasks" tabs={['Overview', 'Tasks', 'Projects', 'Portfolios', 'Teams']} active="Overview"
         actions={<K.Mark n={1}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
         <K.Sheet title="New Task" foot={<><K.Btn>Cancel</K.Btn><K.Mark n={5}><K.Btn primary>Create Task</K.Btn></K.Mark></>}>
           <K.Field n={2} label="Title *" value="Replace the gate keypad battery" />

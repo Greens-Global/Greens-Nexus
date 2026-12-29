@@ -8,14 +8,14 @@
    words), so every row lines up under the headings. */
 .ppl-reg-head, .ppl-reg-row { display: flex; column-gap: 20px; align-items: center; width: 100%; box-sizing: border-box; padding: 0 6px; }
 .ppl-reg-head > span, .ppl-reg-row > span { min-width: 0; }
-.ppl-reg .c-name { flex: 1.5 1 220px; }
+.ppl-reg .c-name { flex: 1.4 1 204px; }
 .ppl-reg .c-department { flex: .8 1 96px; }
-.ppl-reg .c-company { flex: 1.5 1 160px; }
-.ppl-reg .c-manager { flex: 1 1 110px; }
+.ppl-reg .c-company { flex: 1.5 1 172px; }
+.ppl-reg .c-manager { flex: .9 1 104px; }
 .ppl-reg .c-location { flex: .8 1 96px; }
 .ppl-reg .c-started { flex: 0 0 92px; }
 .ppl-reg .c-extra { flex: .9 1 96px; }
-.ppl-reg .c-state { flex: 1.2 1 150px; }
+.ppl-reg .c-state { flex: 1.2 1 176px; }
 /* A narrow page drops the columns it has no room for, the least asked for
    first; the person's page still holds every one of them. */
 @container (max-width: 1040px) { .ppl-reg .c-location { display: none; } }
@@ -55,8 +55,9 @@
 .ppl-more:hover, .ppl-more[aria-expanded="true"] { color: var(--ink); }
 .ppl-sentence { margin: 2px 0 18px; padding: 0 6px; }
 
-/* A person's own page: the record takes the page, no box around it. */
-.pr-record.is-page { border: none !important; background: none !important; padding: 0 !important; }
+/* A person's own page: the record takes the page, on the page's one white
+   sheet (.nx-sheet, Neil 12/28/2026) - never a box per section. */
+.pr-record.is-page { border: none !important; border-radius: 16px !important; padding: 28px 32px 32px !important; }
 .pr-record.is-page .pr-page-name { font-size: var(--fs-page); font-weight: 700; letter-spacing: -.01em; }
 .ppl-walk { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: var(--fs-body); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ppl-walk button { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; border-radius: 6px; color: var(--muted); cursor: pointer; }

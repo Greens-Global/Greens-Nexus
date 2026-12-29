@@ -52,7 +52,7 @@ export const SITE = [
     P('analytics', 'Workforce Analytics', ['workforce analytics', 'workforce scorecard', 'scorecard', 'employee tracking', 'location trail']),
   ]),
   S('tasks', 'Tasks', ['tasks', 'task', 'tasks screens', 'tasks mobile', 'cubby tasks', 'custom grouping'], [
-    P('home', 'Home', ['tasks home']),
+    P('home', 'Overview', ['tasks overview', 'tasks home']),
     P('projects', 'Projects', ['projects']),
     P('portfolios', 'Portfolios', ['portfolios']),
     P('manage', 'Manage', ['task manage', 'tasks manage']),

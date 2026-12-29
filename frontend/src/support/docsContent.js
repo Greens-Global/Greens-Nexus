@@ -975,7 +975,7 @@ export const DOCS = [
       {
         title: 'Add a Task in One Line',
         steps: [
-          'Open Tasks - it opens on Home. On the Tasks card, click + Create Task.',
+          'Open Tasks - it opens on Overview. On the Tasks card, click + Create Task.',
           'Type the task the way you would say it in the Write a task name box, for example "Send the lease to Ana Friday high".',
           'Check the chips that appear under the line before you press Enter - the due date, priority and assignee Nexus understood. Click the x on a chip to drop it; only a chip on screen is applied.',
           'Press Enter. Paste a list of lines (or use Add Several on the full form) to add many tasks at once - you see them all before they are created. On the Tasks tab, the Add task row at the foot of each group adds a task straight into that group.',
@@ -1012,7 +1012,7 @@ export const DOCS = [
       },
     ],
     features: [
-      { name: 'Home', desc: 'Its core is always there: Updates (what other people did lately on tasks you are on or follow, and comments that mention you - For You narrows it; on a wide window it leads on the left), Tasks (grouped Today, Tomorrow, This Week, Later, with No Due Date folded away; Today, This Week or This Month picks the window) and Bookmarks. Below them your own widgets: My Day, Week Ahead and By Priority (click a day or a bar to filter the Tasks card), Projects at Risk, Completed This Week, Teams, Team Workload and the Recycle Bin. Customize (in the module bar) adds, removes and moves widgets. On the Updates card, J and K move and E opens; C then T starts a new task anywhere in Tasks.' },
+      { name: 'Overview', desc: 'Its core is always there: Updates (what other people did lately on tasks you are on or follow, and comments that mention you - For You narrows it; on a wide window it leads on the left), Tasks (grouped Today, Tomorrow, This Week, Later, with No Due Date folded away; Today, This Week or This Month picks the window) and Bookmarks. Below them your own widgets: My Day, Week Ahead and By Priority (click a day or a bar to filter the Tasks card), Projects at Risk, Completed This Week, Teams, Team Workload and the Recycle Bin. Customize (in the module bar) adds, removes and moves widgets. On the Updates card, J and K move and E opens; C then T starts a new task anywhere in Tasks.' },
       { name: 'My Day', desc: 'A view on the Tasks tab: the tasks you pick for today. It empties at midnight; the next day Nexus offers your open picks once (Add to Today or Not Today) - it never moves them by itself.' },
       { name: 'Tasks', desc: 'Everything assigned to you across every project, with comment, attachment and subtask counts on each row. Switch between My Day, List, Waiting On Others (what you handed to someone else), Handed Out (what you gave out in the last three working days), Board, Calendar, Dashboard, Files and Time (your logged time, a week at a time).' },
       { name: 'Projects', desc: 'Related work in one place. You see a project if it is open to the company or you were added (directly or through a team).' },

@@ -1158,7 +1158,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     isAdmin && { label: 'Remove From Nexus', Icon: Trash2, danger: true, onClick: removeFromNexus, title: "Remove this person's Nexus record only - does not touch Microsoft 365" },
   ].filter(Boolean);
   return (
-    <div className={page ? 'pr-record is-page' : 'pr-record'} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, padding: isMobile ? '16px 16px' : '20px 24px' }}>
+    <div className={page ? 'pr-record is-page nx-sheet' : 'pr-record'} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, padding: isMobile ? '16px 16px' : '20px 24px' }}>
       {isMobile && (
         <button onClick={() => guardRecordLeave(() => onBack?.())} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 13, fontWeight: 600, fontFamily: 'Inter,sans-serif', padding: 0, marginBottom: 14 }}>
           <ChevronLeft size={15} /> All People
@@ -4594,11 +4594,15 @@ export default function HR({ activeSub, onSubChange }) {
           onOpenCandidate={(id) => { setFromHiringOpen(false); setHiringOpenId(id); onSubChange?.('hr-hiring'); }} />
       )}
 
+      {/* One white sheet on the gray page (Neil, 12/28/2026) for the tabs that
+          are rows or facts: Tools, Analytics, Checklists, Incidents - as Exits
+          already was. Reports' table is a white surface of its own; the chart,
+          Hiring's board, Time and Performance keep theirs until their own pass. */}
       {sub === 'hr-tools' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
-          <ToolsTab entityName={entityName} canSyncCodes={canSyncCodes} isMobile={isMobile}
+          <div className={isMobile ? undefined : 'nx-sheet'}><ToolsTab entityName={entityName} canSyncCodes={canSyncCodes} isMobile={isMobile}
             onApplied={refreshPeople} toastOk={toastOk} toastErr={toastErr}
-            onOpenPerson={(id, tab) => openPerson(id, tab || 'overview')} />
+            onOpenPerson={(id, tab) => openPerson(id, tab || 'overview')} /></div>
         </Suspense>
       )}
 
@@ -4624,18 +4628,18 @@ export default function HR({ activeSub, onSubChange }) {
       {sub === 'hr-time' && <TimeAdmin key={activeSub} initialView={TIME_DEEP_LINKS[activeSub]} hrPanels toastOk={toastOk} toastErr={toastErr} />}
       {sub === 'hr-analytics' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={140} />}>
-          <HrAnalytics onOpenPerson={id => openPerson(id)} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><HrAnalytics onOpenPerson={id => openPerson(id)} /></div>
         </Suspense>
       )}
       {/* Operations only (Neil, Oct 19: "once it's set up, we should be just
           operating it") - the steps are set up in Settings. */}
       {sub === 'hr-checklists' && (
-        <>
+        <div className={isMobile ? undefined : 'nx-sheet'}>
           <ChecklistBoard entities={entities} onOpen={openChecklistOf} canStart={canStartChecklists} />
           <div style={{ fontSize: 12, color: 'var(--wk-dim)', marginTop: 28 }}>
             Steps are set up in Settings &gt; Hiring &amp; Onboarding: the Checklist Library for the standard ones, each company&apos;s Checklists with that company picked, and Team &gt; Role Checklists for a role&apos;s own steps.
           </div>
-        </>
+        </div>
       )}
 
       {sub === 'hr-reports' && (
@@ -4651,8 +4655,8 @@ export default function HR({ activeSub, onSubChange }) {
       )}
       {sub === 'hr-incidents' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
-          <IncidentsPage toastOk={toastOk} toastErr={toastErr} openId={incidentOpenId} onOpened={() => setIncidentOpenId('')}
-            personId={incidentPerson} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><IncidentsPage toastOk={toastOk} toastErr={toastErr} openId={incidentOpenId} onOpened={() => setIncidentOpenId('')}
+            personId={incidentPerson} /></div>
         </Suspense>
       )}
       {sub === 'hr-performance' && (

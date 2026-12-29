@@ -46,7 +46,9 @@ const TASK_TOUR_ID = 'task';
 // Templates has no tab of its own (moved under Projects, Aug 27) - it's reached
 // via the "Templates" entry point on the Projects screen instead.
 const MODULE_TABS = [
-  { key: 'home', label: 'Home', icon: Home },
+  // Named Overview (Neil, 12/28/2026: "the home page of tasks ... should also be
+  // renamed to Overview"); the key and the address stay `home`.
+  { key: 'home', label: 'Overview', icon: Home },
   { key: 'mine', label: 'Tasks', icon: CheckCircle2 },
   { key: 'projects', label: 'Projects', icon: FolderKanban },
   { key: 'portfolios', label: 'Portfolios', icon: Briefcase },
