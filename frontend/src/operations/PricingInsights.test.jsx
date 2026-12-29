@@ -118,6 +118,9 @@ describe('Pricing Insights', () => {
     fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'ecri' } });
     expect(within(screen.getByTestId('pi-ecri')).getByText('Pat Tenant')).toBeTruthy();
 
+    // The list is the overview's own; every other section opens on its own subject.
+    expect(screen.queryByTestId('insight-list')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'overview' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open: 3 Tenants Below Street for 12+ Months' }));
     expect(onGo).toHaveBeenCalledWith('revenue');
   });

@@ -30,6 +30,7 @@
     },
     {
       "checkpoint": "Checkpoint: Vehicles",
+      "part": "Know the Vehicles",
       "questions": [
         {
           "type": "single",
@@ -181,26 +182,31 @@
     },
     {
       "page": "site-escondido",
+      "part": "Know the Spaces",
       "title": "Know Your Site: Escondido",
       "summary": "Escondido's open lot by size, its storage units, amenities and access."
     },
     {
       "page": "site-fairfield",
+      "part": "Know the Spaces",
       "title": "Know Your Site: Fairfield",
       "summary": "Fairfield's open gravel lot by size, from 12x20 to 12x48, its amenities and its gate."
     },
     {
       "page": "site-murrieta",
+      "part": "Know the Spaces",
       "title": "Know Your Site: Murrieta",
       "summary": "Murrieta's paved lot by size, its pull-through spaces, amenities and access."
     },
     {
       "page": "site-temecula",
+      "part": "Know the Spaces",
       "title": "Know Your Site: Temecula",
       "summary": "Temecula's lot by size and kind: open, covered and pull-through spaces, amenities and access."
     },
     {
       "page": "site-valley-center",
+      "part": "Know the Spaces",
       "title": "Know Your Site: Valley Center",
       "summary": "Valley Center's two enclosed vehicle garages, its storage units, amenities and access."
     },
@@ -209,6 +215,7 @@
     },
     {
       "checkpoint": "Checkpoint: Fit",
+      "part": "Know the Spaces",
       "questions": [
         {
           "type": "single",
@@ -368,6 +375,7 @@
     },
     {
       "page": "greens-vehicle-storage-rules",
+      "part": "Rules of the Lot",
       "title": "Greens Vehicle Storage Rules",
       "summary": "What Greens collects for every vehicle, the house rules, the fees that apply to vehicles, and how a vehicle lien differs."
     },
@@ -391,6 +399,7 @@
     },
     {
       "page": "academy-glossary",
+      "part": "Sell It Well",
       "title": "Words to Know",
       "summary": "The RV, boat, lot and lien words of vehicle storage, in the Academy Glossary under RV and Boat Storage."
     }

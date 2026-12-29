@@ -25,7 +25,12 @@ and in the job's activity. A signed change order is never undone by code: the
 reversal of one is another change order (a negative amount). Declined / voided
 envelopes move nothing.
 
-Statuses: Draft, Awaiting Approval, Sent, Signed, Declined, Void. Bells are
+A DECLINED ONE IS NOT A DEAD END (12/27/2026): the owner's no, or a void in
+Nexus Sign, frees the field ticket it priced; a declined change order goes
+back to Draft (`redraft`) to be changed and sent again, or is voided.
+
+Statuses: Draft, Awaiting Approval, Sent, Signed, Declined, Void ("sending"
+for the seconds an envelope is being made). Bells are
 server-side, one per change order per person, updated in place
 (construction_notify.bell, family "change_order").
 """
@@ -43,7 +48,9 @@ from number_text import minus
 
 LINK_KIND = "change_order"
 STATUSES = ("draft", "awaiting_approval", "sent", "signed", "declined", "void")
-OPEN = ("draft", "awaiting_approval", "sent")
+OPEN = ("draft", "awaiting_approval", "sending", "sent")
+DEAD = ("declined", "void")          # holds no field ticket and no RFI
+SENDING_MINUTES = 5                  # longer than any send: the server died mid-way
 REASONS = ("owner_request", "unforeseen", "design", "code", "other")
 REASON_LABEL = {"owner_request": "Owner Request", "unforeseen": "Unforeseen Condition",
                 "design": "Design Change", "code": "Code Requirement", "other": "Other"}
@@ -65,6 +72,55 @@ def money(v) -> str:
     v = float(v or 0)
     body = f"{abs(v):,.2f}"
     return f"{minus(v, body)}${body}"
+
+
+def local_us(db: Session, job, iso: str) -> str:
+    """MM/DD/YYYY of a moment on the jobsite's own clock (12/27/2026: a
+    ticket signed at 5 PM Pacific printed tomorrow's date)."""
+    from construction_field import _zone, local_day_of
+    return _us(local_day_of(iso, _zone(db, job)))
+
+
+def is_stale(at: str) -> bool:
+    """Has a send that started at `at` been going longer than any does?"""
+    try:
+        d = datetime.fromisoformat(str(at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    return datetime.now(timezone.utc) - (d if d.tzinfo else d.replace(tzinfo=timezone.utc)) > timedelta(minutes=SENDING_MINUTES)
+
+
+def resting(c) -> str:
+    """The status a change order reads as: a send that never finished is back
+    where it was pressed (`unstick` writes it on the next action)."""
+    st = c.status or "draft"
+    if st == "sending" and is_stale(c.modified_at):
+        return "awaiting_approval" if (c.approved_at or "") else "draft"
+    return st
+
+
+def live_envelope(db: Session, link_kind: str, link_id: str) -> str:
+    """The id of the envelope out for this record right now ('' = none): a
+    failure after Nexus Sign saved it must not send a second one."""
+    R = models.HrSignRequest
+    row = (db.query(R.id).filter(R.link_kind == link_kind, R.link_id == link_id, R.status == "pending")
+           .order_by(R.created_at.desc()).first())
+    return row[0] if row else ""
+
+
+def unstick(db: Session, c) -> None:
+    """A change order left in "sending": its envelope is out (Sent), or it is
+    back where Send was pressed. Commits."""
+    back = "awaiting_approval" if (c.approved_at or "") else "draft"
+    rid = live_envelope(db, LINK_KIND, c.id)
+    if rid:
+        c.status, c.esign_request_id, c.sent_at = "sent", rid, c.sent_at or now()
+    else:
+        c.status = back
+        if back == "awaiting_approval":
+            c.approved_by, c.approved_at = "", ""
+    c.modified_at = now()
+    db.commit()
 
 
 def next_number(db: Session, model, project_id: str, prefix: str) -> str:
@@ -106,7 +162,7 @@ def co_to_dict(c, names: dict | None = None) -> dict:
         "description": c.description or "", "amount": c.amount or 0.0,
         "scheduleImpactDays": c.schedule_impact_days or 0, "fieldTicketId": c.field_ticket_id or "",
         "rfiId": getattr(c, "rfi_id", "") or "",
-        "status": c.status or "draft", "approverEmail": c.approver_email or "",
+        "status": resting(c), "approverEmail": c.approver_email or "",
         "approverName": names.get((c.approver_email or "").lower(), ""),
         "approvedBy": c.approved_by or "", "approvedAt": c.approved_at or "",
         "signerName": c.signer_name or "", "signerEmail": c.signer_email or "",
@@ -133,7 +189,7 @@ def totals(cos) -> dict:
 
 # ── The envelope ─────────────────────────────────────────────────────────────
 
-def build_pdf(job, co, ticket=None) -> tuple[bytes, dict]:
+def build_pdf(job, co, ticket=None, signed_on: str = "") -> tuple[bytes, dict]:
     """The change order as signed: the job, the change, its price and days,
     the field ticket's quantities when it came from one, and one signature
     row for the owner or client. Returns (pdf, where the boxes go)."""
@@ -177,12 +233,13 @@ def build_pdf(job, co, ticket=None) -> tuple[bytes, dict]:
         st["y"] -= 8
         line(f"From field ticket {ticket.number} ({_us(ticket.work_date)})", "Helvetica-Bold", 10.5, 14)
         if ticket.labor_hours:
-            line(f"Labor: {ticket.labor_hours:g} hours", size=9.5, gap=12)
+            from construction_field import hours_words
+            line(f"Labor: {hours_words(ticket.labor_hours)}", size=9.5, gap=12)
         for mt in ticket.materials or []:
             q = f"{mt.get('quantity', '')} {mt.get('unit', '')}".strip()
             line(f"Material: {mt.get('description', '')}" + (f" - {q}" if q else ""), size=9.5, gap=12)
         if ticket.signed_name:
-            line(f"Work acknowledged on site by {ticket.signed_name} on {_us(ticket.signed_at)}", size=9, gap=12)
+            line(f"Work acknowledged on site by {ticket.signed_name} on {signed_on or _us(ticket.signed_at)}", size=9, gap=12)
     st["y"] -= 14
     need(120)
     line("Approval", "Helvetica-Bold", 11, 15)
@@ -242,7 +299,7 @@ def send_for_signature(db: Session, user: dict, job, co) -> None:
     """Draft (or approved) -> Sent: build the PDF, send ONE envelope to the
     owner or client. Commits (the send path does)."""
     ticket = db.get(models.ConstructionFieldTicket, co.field_ticket_id) if co.field_ticket_id else None
-    pdf, spot = build_pdf(job, co, ticket)
+    pdf, spot = build_pdf(job, co, ticket, local_us(db, job, ticket.signed_at) if ticket is not None and ticket.signed_at else "")
     rid = send_envelope(
         db, user, job, co, title=f"Change Order {co.number} - {job.name}", pdf=pdf, spot=spot,
         link_kind=LINK_KIND, link_id=co.id, signer_name=co.signer_name, signer_email=co.signer_email,
@@ -261,11 +318,11 @@ def _activity(db: Session, job, co, kind: str, actor: str, detail: str) -> None:
                                        detail=detail[:500]))
 
 
-def _bell(db: Session, job, co, recipient: str, title: str, body: str, done: bool = False) -> None:
+def _bell(db: Session, job, co, recipient: str, title: str, body: str, done: bool = False, quiet: bool = False) -> None:
     import construction_notify
     construction_notify.bell(db, kind="change_order", family=CO_FAMILY, recipient=recipient, ref_id=f"co:{co.id}",
                              title=title, body=body, label="Open Changes", sub=f"project:{job.id}:changes",
-                             done=done, company=getattr(job, "company_id", "") or "")
+                             done=done, company=getattr(job, "company_id", "") or "", quiet=quiet)
 
 
 def ask_approval(db: Session, job, co) -> None:
@@ -275,12 +332,19 @@ def ask_approval(db: Session, job, co) -> None:
 
 
 def apply(db: Session, job, co) -> bool:
-    """Signed: move the job's contract value and target finish, once."""
+    """Signed: move the job's contract value and target finish, once. A job
+    with no contract value set keeps none (12/27/2026): the change stays on
+    the order - `applied_at` '' - and counts on top once a contract value is
+    typed. Adding it made one $4,200 change the whole budget of a job with
+    $80,000 spent."""
     if co.applied_at:
         return False
-    co.contract_before = job.contract_value or 0.0
-    job.contract_value = round((job.contract_value or 0.0) + (co.amount or 0.0), 2)
-    co.contract_after = job.contract_value
+    has_contract = bool(job.contract_value)
+    if has_contract:
+        co.contract_before = job.contract_value
+        job.contract_value = round(job.contract_value + (co.amount or 0.0), 2)
+        co.contract_after = job.contract_value
+        co.applied_at = now()
     co.finish_before = job.target_finish_on or ""
     days = int(co.schedule_impact_days or 0)
     if days and job.target_finish_on:
@@ -289,10 +353,22 @@ def apply(db: Session, job, co) -> bool:
         except ValueError:
             pass
     co.finish_after = job.target_finish_on or ""
-    co.applied_at = now()
     job.modified_at = now()
+    if co.finish_before and co.finish_after != co.finish_before:
+        # A move like any other (12/27/2026): the reason is the change order,
+        # read by construction_health.target_moves and the weekly report.
+        why = f"{co.number}: {co.title or 'Change Order'}"[:300]
+        db.add(models.ConstructionActivity(
+            id=str(uuid.uuid4()), project_id=job.id, entity_kind="project", entity_id=job.id, type="target_moved",
+            actor_email="", at=now(),
+            detail=f"moved the target finish from {_us(co.finish_before)} to {_us(co.finish_after)}: {why}"[:500],
+            before={"target_finish_on": co.finish_before}, after={"target_finish_on": co.finish_after, "reason": why}))
+        if job.property_id:
+            import construction_property
+            construction_property.log_target_moved(db, job, co.created_by or "", co.finish_before, co.finish_after, why)
     _activity(db, job, co, "applied", "",
-              f"{co.number} signed: contract {money(co.contract_before)} -> {money(co.contract_after)}"
+              (f"{co.number} signed: contract {money(co.contract_before)} -> {money(co.contract_after)}" if has_contract
+               else f"{co.number} signed: {money(co.amount)} - no contract value is set on the job")
               + (f"; target finish {_us(co.finish_before)} -> {_us(co.finish_after)}" if days and co.finish_before else ""))
     return True
 
@@ -307,6 +383,21 @@ def _co_for(db: Session, req):
         return None, None
     job = db.get(models.ConstructionProject, co.project_id)
     return co, job
+
+
+def free_ticket(db: Session, co) -> None:
+    """The field ticket this change order priced can be priced again - only
+    while it is still held by this one."""
+    t = db.get(models.ConstructionFieldTicket, co.field_ticket_id) if co.field_ticket_id else None
+    if t is not None and t.status == "priced" and (t.change_order_id or co.id) == co.id:
+        t.status, t.change_order_id, t.modified_at = "signed", "", now()
+
+
+def held_by(db: Session, t):
+    """The live change order a priced field ticket is on, or None (one voided
+    or declined holds nothing, whatever the ticket's row still says)."""
+    co = db.get(models.ConstructionChangeOrder, t.change_order_id) if (t.change_order_id or "") else None
+    return None if co is None or co.deleted_at or co.status in DEAD else co
 
 
 def signed_folder(db: Session, req) -> str:
@@ -338,6 +429,10 @@ def _tell_owners(db: Session, job, co, title: str, body: str) -> None:
 
 def on_completed(db: Session, req) -> None:
     co, job = _co_for(db, req)
+    if co is not None and job is not None:
+        # Two signatures at once each add to the contract as the other left it.
+        P = models.ConstructionProject
+        job = db.query(P).filter(P.id == job.id).with_for_update().populate_existing().first()
     # Only a change order out for signature is signed (review L12).
     if co is None or job is None or co.status != "sent":
         return
@@ -346,7 +441,8 @@ def on_completed(db: Session, req) -> None:
     _activity(db, job, co, "signed", "", f"{co.number} signed by {co.signer_name or 'the owner'}")
     _tell_owners(db, job, co, "Change Order Signed",
                  f"{co.signer_name or 'The owner'} signed {co.number} {co.title} on {job.name}: {money(co.amount)}. "
-                 f"The contract is now {money(job.contract_value)}.")
+                 + (f"The contract is now {money(job.contract_value)}." if job.contract_value
+                    else "The job has no contract value set, so nothing was added to it."))
     try:
         import workflows
         workflows.emit(db, "change_order.signed", subject=co, actor="",
@@ -361,6 +457,7 @@ def on_declined(db: Session, req, party=None, reason: str = "") -> None:
         return
     co.status, co.declined_at, co.modified_at = "declined", now(), now()
     co.decline_reason = (reason or "").strip()[:500]
+    free_ticket(db, co)
     _activity(db, job, co, "declined", "", f"{co.number} declined" + (f": {co.decline_reason}" if co.decline_reason else ""))
     _tell_owners(db, job, co, "Change Order Declined",
                  f"{getattr(party, 'name', '') or co.signer_name or 'The owner'} declined {co.number} {co.title} on {job.name}"
@@ -378,6 +475,10 @@ def on_voided(db: Session, req, actor: str = "") -> None:
     if co is None or job is None or co.status in ("signed", "void", "declined"):
         return
     co.status, co.modified_at = "void", now()
+    free_ticket(db, co)
+    import construction_notify
+    construction_notify.close_bells(db, ref_id=f"co:{co.id}", family=CO_FAMILY, kind="change_order",
+                                    title="Change Order Voided", body=f"{co.number} {co.title} on {job.name} was voided.")
     _activity(db, job, co, "voided", actor or "", f"{co.number} voided")
 
 
@@ -393,10 +494,53 @@ def safe(fn, *a, **kw) -> None:
         print(f"[construction-changes] {getattr(fn, '__name__', fn)} failed: {type(e).__name__}: {e}")
 
 
+def may_approve(db: Session, email: str, job) -> bool:
+    """May this person be the change order's internal approver: they work
+    here, run the job and may see its money (review M2 - they read the amount)."""
+    import task_automation
+    from routers.construction import _may_review, _may_see_cost
+    ap = task_automation._person_user(db, email)
+    return bool(ap) and _may_review(db, ap, job) and _may_see_cost(db, ap, job)
+
+
+def hand_approvals(db: Session, leaver: str, to: str, why: str) -> set:
+    """An approver left (leaver_asks.hand_on, 12/27/2026): the change orders
+    waiting on them go to `to` when that person may approve one, else back to
+    Draft for its writer to name someone who can. Returns the notice refs
+    (`co:<id>`) that go on to `to`."""
+    from sqlalchemy import func
+    C, P = models.ConstructionChangeOrder, models.ConstructionProject
+    refs = set()
+    for co in (db.query(C).filter(func.lower(C.approver_email) == leaver, C.status == "awaiting_approval", C.deleted_at == "")
+               .with_for_update().populate_existing().all()):
+        job = db.get(P, co.project_id)
+        if job is None:
+            continue
+        if to and to != (co.created_by or "").lower() and may_approve(db, to, job):
+            co.approver_email, co.modified_at = to, now()
+            import construction_company
+            name = construction_company.people_names(db, [to]).get(to) or to
+            _activity(db, job, co, "approver_changed", "", f"{co.number} waits on {name} now. {why}")
+            refs.add(f"co:{co.id}")
+            continue
+        co.status, co.modified_at = "draft", now()
+        co.declined_at = ""
+        co.decline_reason = "Its approver left. Pick someone else to approve it, then send it again."
+        _activity(db, job, co, "sent_back", "", f"{co.number} back to draft. {why}")
+        for em in sorted({(co.created_by or "").lower(), *[(e or "").lower() for e in (job.manager_emails or [])]} - {"", leaver}):
+            _bell(db, job, co, em, "Change Order Needs an Approver",
+                  f"{co.number} {co.title} on {job.name}: its approver left. Pick someone else and send it again.")
+    return refs
+
+
 def void_envelope(db: Session, co, actor: str, reason: str) -> None:
     """Void the change order's open envelope (Nexus Sign's own row and log)."""
     from routers.esign import _log
-    req = db.get(models.HrSignRequest, co.esign_request_id) if co.esign_request_id else None
+    R = models.HrSignRequest
+    req = (db.query(R).filter(R.id == co.esign_request_id).populate_existing().first() if co.esign_request_id else None)
+    if req is not None and req.status == "completed":
+        from fastapi import HTTPException
+        raise HTTPException(409, "The owner has just signed this one - reload it.")
     if req is not None and req.status == "pending":
         req.status = "voided"
         _log(db, req.id, "voided", f"by {actor}: change order {co.number} voided - {reason}"[:500])

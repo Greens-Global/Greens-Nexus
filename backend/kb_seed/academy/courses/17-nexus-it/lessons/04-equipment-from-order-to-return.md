@@ -3,6 +3,7 @@ title: Equipment, From Order to Return
 summary: Record, hand over, track and take back every laptop, phone and tool, with photos that settle any question.
 teaches: Item Management
 docs: item-management
+part: Equipment and Outages
 ---
 
 If you cannot say who has a laptop, you do not have it any more. **Item Management** holds every item the company lends or gives out, with a photo at each handover. This lesson is how IT uses it.

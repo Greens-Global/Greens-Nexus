@@ -2,6 +2,8 @@
 title: Risk, Insurance and Incidents
 summary: The four risks a storage property carries and the insurance behind each, preparing for the weather and walking the site after a storm, handling and recording an incident, damage by a vendor or a tenant, and what a manager never says.
 teaches: Forms, Tickets
+part: Risk and Relationships
+docs: forms, tickets
 ---
 
 7:00 AM after a winter storm at Fairfield. Panels are off Building A's roof, one is lying on a tenant's travel trailer, and rain is still coming. The roofer can be there by nine and offers to replace the panels today. The order you do things in this morning decides whether the claim is paid.
@@ -82,6 +84,14 @@ The manager clears the row, photographs everything, calls the tenant, raises an 
 - **Letting a vendor quietly fix what it broke.**
 - **Promising a tenant the property will cover a loss.**
 - **Footage overwritten** because nobody asked the same hour.
+
+## Try It Now
+
+Be ready before the storm.
+
+- [ ] Find the form you would file for an incident today.
+- [ ] Find out how footage is saved at your site and who can save it.
+- [ ] Say the order after a storm: safety, photos, tenants, tickets, your manager.
 
 ## Key Points
 

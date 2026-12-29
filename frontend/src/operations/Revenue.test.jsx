@@ -14,11 +14,13 @@ const api = {
   opsRevenueBatch: vi.fn(), opsRevenueEntered: vi.fn(), opsRevenuePush: vi.fn(),
   opsRevenuePushMany: vi.fn(), opsRevenueCheck: vi.fn(), opsRevenueImportFile: vi.fn(),
   opsRevenueNotSent: vi.fn(), opsRevenueSetStatus: vi.fn(), opsRevenueLeaveOut: vi.fn(), opsRevenueLetters: vi.fn(),
+  opsRevenueNotEntered: vi.fn(), opsRevenueExport: vi.fn(),
 };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => (...a) => api[k](...a) }) }));
 // The shared Modal pulls in the Tasks module's providers; a plain dialog is enough here.
 vi.mock('../tasks/components', () => ({
   Modal: ({ title, children, footer }) => <div role="dialog" aria-label={title}>{children}<div>{footer}</div></div>,
+  DateField: ({ value, onChange, title }) => <input aria-label={title} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 
 const { default: Revenue, filterTenants, defaultEffective, toBody, blankStrategy, overUnderPct, overUnderText } = await import('./Revenue');
@@ -102,8 +104,8 @@ describe('ECRI Management', () => {
     expect(body.strategy.increase_pct).toBe(10);
     expect(body.scope).toEqual({ type: 'unit_type', unitType: '10x10' });
     expect(body.effective_date).toBe('2026-12-01');
-    expect(await within(dialog).findByText('+$120.00')).toBeTruthy();          // annual impact
-    expect(within(dialog).getByText('+$10.00')).toBeTruthy();                  // monthly impact
+    expect(await within(dialog).findByText('1 of 2 tenants change, +$10.00 a month.')).toBeTruthy();
+    expect(within(dialog).getByText('+$120.00 a year')).toBeTruthy();
     expect(within(dialog).getByText(/Moved in less than 12 months/)).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Save as Draft' }).disabled).toBe(false);
   });
@@ -404,13 +406,13 @@ describe('ECRI push rules', () => {
   it('hides Cancel Batch while rows are in Cubby or an import file, and says why', async () => {
     const dialog = await openBatch(batch([change('p0', 'pending'), change('s1', 'pushed')]));
     expect(within(dialog).queryByRole('button', { name: 'Cancel Batch' })).toBeNull();
-    expect(within(dialog).getByText('Check the rows sent to Cubby or in an import file first.')).toBeTruthy();
+    expect(within(dialog).getByText("A row is in Cubby, or in an import file, so this batch can't be canceled yet.")).toBeTruthy();
   });
 
   it('keeps Cancel Batch when nothing has gone to Cubby', async () => {
-    const dialog = await openBatch(batch([change('p0', 'pending'), change('h1', 'held'), change('x1', 'failed'), change('e1', 'entered')]));
+    const dialog = await openBatch(batch([change('p0', 'pending'), change('h1', 'held'), change('x1', 'failed')]));
     expect(within(dialog).getByRole('button', { name: 'Cancel Batch' })).toBeTruthy();
-    expect(within(dialog).queryByText('Check the rows sent to Cubby or in an import file first.')).toBeNull();
+    expect(within(dialog).queryByText("A row is in Cubby, or in an import file, so this batch can't be canceled yet.")).toBeNull();
   });
 
   it('says how many rows were already in an earlier import file', async () => {
@@ -435,7 +437,7 @@ describe('ECRI push rules', () => {
     // Only the In Import File row carries the warning about the file already out.
     expect(within(dialog).getAllByText("Throw away the import file or delete this tenant's row from it - Nexus keeps watching this tenant for 60 days.")).toHaveLength(1);
     // An approved batch with no letters printed: nobody holds a letter yet.
-    expect(within(dialog).queryByText('This tenant was sent a letter - tell them the increase is off.')).toBeNull();
+    expect(within(dialog).queryByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeNull();
   });
 
   it('leaves a row out through the server and draws what it answered', async () => {
@@ -484,12 +486,20 @@ describe('ECRI push rules', () => {
   it('reminds that a tenant holding a letter must hear the increase is off', async () => {
     const rows = [change('p0', 'pending'), change('h1', 'held'), change('x1', 'failed'), change('f1', 'in_file')];
     const dialog = await openBatch(batch(rows, { status: 'notified' }));
-    expect(within(dialog).getAllByText('This tenant was sent a letter - tell them the increase is off.')).toHaveLength(2);
+    expect(within(dialog).getByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeTruthy();
+    expect(within(dialog).getAllByText('Letter sent')).toHaveLength(4);
+  });
+
+  it('says Letter Sent only for the tenants who were in a print', async () => {
+    const audit = [{ action: 'letters', actor: 'x', at: '2026-12-09T15:00:00Z', detail: { letters: 1, leftOut: 1, changeIds: ['p0'] } }];
+    const dialog = await openBatch(batch([change('p0', 'pending'), change('h1', 'held')], { lettersPrintedAt: '2026-12-09T15:00:00', audit }));
+    expect(within(dialog).getAllByText('Letter sent')).toHaveLength(1);
+    expect(within(dialog).getByText(/^1 tenant left out of the letters/)).toBeTruthy();
   });
 
   it('reminds about the letter once letters are printed, before Notified', async () => {
     const dialog = await openBatch(batch([change('p0', 'pending')], { lettersPrintedAt: '2026-12-09T15:00:00' }));
-    expect(within(dialog).getByText('This tenant was sent a letter - tell them the increase is off.')).toBeTruthy();
+    expect(within(dialog).getByText('Leaving out a tenant who was sent a letter? Tell them the increase is off.')).toBeTruthy();
   });
 
   it.each([
@@ -502,7 +512,7 @@ describe('ECRI push rules', () => {
 
   it('says when the letters were printed and the date Cubby must use', async () => {
     const dialog = await openBatch(batch([change('p0', 'pending')], { status: 'notified', lettersPrintedAt: '2026-12-09T15:00:00' }));
-    expect(within(dialog).getByText("Letters printed 12/09/2026 - Cubby must use the letters' date for any tenant not yet in Cubby.")).toBeTruthy();
+    expect(within(dialog).getByText("Letters printed 12/09/2026 - Cubby must use the letters' date for every tenant who has one.")).toBeTruthy();
   });
 
   it('reads the batch again after printing the letters, so the printed line shows', async () => {
@@ -514,13 +524,98 @@ describe('ECRI push rules', () => {
     expect(within(dialog).queryByTestId('ecri-letters-printed')).toBeNull();
     api.opsRevenueBatch.mockResolvedValue(batch([change('p0', 'pending')], { lettersPrintedAt: '2026-12-09T15:00:00' }));
     fireEvent.click(within(dialog).getByRole('button', { name: /Print Notices/ }));
-    expect(await within(dialog).findByText("Letters printed 12/09/2026 - Cubby must use the letters' date for any tenant not yet in Cubby.")).toBeTruthy();
+    expect(await within(dialog).findByText("Letters printed 12/09/2026 - Cubby must use the letters' date for every tenant who has one.")).toBeTruthy();
     click.mockRestore(); URL.createObjectURL = origCreate; URL.revokeObjectURL = origRevoke;
   });
 
   it('says how many tenants the letters leave out', async () => {
     const dialog = await openBatch(batch([change('p0', 'pending'), change('m1', 'mismatch'), change('u1', 'unknown')]));
-    expect(within(dialog).getByText('2 tenants left out of the letters - their Cubby change needs a check.')).toBeTruthy();
+    expect(within(dialog).getByText('2 tenants left out of the letters - on hold, leaving, too late for the notice days, or their Cubby change needs a check.')).toBeTruthy();
+  });
+});
+
+describe('ECRI, the 12/27/2026 review', () => {
+  const PREVIEW = { scopeLabel: 'Unit type 10x10', effectiveDate: '2026-12-01', noticeDate: '2026-11-01', strategy: { summary: 'x' },
+    totals: { inScope: 1, eligible: 1, skipped: 0, currentMonthly: 10000, newMonthly: 10800, monthlyIncrease: 800, annualIncrease: 9600, avgIncreasePct: 8, capped: 0, skippedBy: {} },
+    rows: [{ ...tenant('a1'), eligible: true, reasons: [], newRent: 10800, increase: 800, increasePct: 8, capped: false }] };
+  const strategy = (id, name) => ({ id, name, summary: name, noticeDays: 30, minMonthsIn: 12, minMonthsSince: 12, skipBalance: true, roundDollar: true });
+  const later = () => { let done; const p = new Promise((r) => { done = r; }); return [p, done]; };
+
+  it('drops a preview whose strategy was changed while it loaded, and saves the plan that was previewed', async () => {
+    api.opsRevenueStrategies.mockResolvedValue({ strategies: [strategy('s8', 'Eight'), strategy('s15', 'Fifteen')] });
+    const [slow, answer] = later();
+    api.opsRevenuePreview.mockReturnValueOnce(slow);
+    render(<Revenue facility={FAC} />);
+    await screen.findByText('Tenant a1');
+    fireEvent.click(screen.getByRole('button', { name: /Apply Strategy/ }));
+    const box = screen.getByRole('dialog', { name: 'Apply a Strategy' });
+    fireEvent.click(within(box).getByRole('button', { name: 'Preview' }));
+    fireEvent.change(within(box).getByLabelText('Strategy'), { target: { value: 's15' } });
+    answer(PREVIEW);
+    await waitFor(() => expect(within(box).getByRole('button', { name: 'Preview' }).disabled).toBe(false));
+    expect(within(box).queryByText(/tenants change/)).toBeNull();
+    expect(within(box).getByRole('button', { name: 'Save as Draft' }).disabled).toBe(true);
+    api.opsRevenuePreview.mockResolvedValue(PREVIEW);
+    api.opsRevenueCreateBatch.mockResolvedValue(null);
+    fireEvent.click(within(box).getByRole('button', { name: 'Preview' }));
+    await within(box).findByText(/1 of 1 tenants change/);
+    fireEvent.click(within(box).getByRole('button', { name: 'Save as Draft' }));
+    await waitFor(() => expect(api.opsRevenueCreateBatch).toHaveBeenCalled());
+    expect(api.opsRevenueCreateBatch.mock.calls[0][0]).toEqual(api.opsRevenuePreview.mock.calls[1][0]);
+    expect(api.opsRevenueCreateBatch.mock.calls[0][0].strategy_id).toBe('s15');
+  });
+
+  it('never shows one facility under another, and says when the rent changes did not load', async () => {
+    const [slow, answer] = later();
+    api.opsRevenueTenants.mockImplementation((id) => (id === 'fac_t' ? slow : Promise.resolve({ ...DATA, facilityId: 'fac_b', tenants: [tenant('z9')] })));
+    api.opsRevenueBatches.mockImplementation((id) => (id === 'fac_t' ? Promise.resolve({ batches: [] }) : Promise.reject(new Error('Nexus did not answer'))));
+    const { rerender } = render(<Revenue facility={FAC} />);
+    rerender(<Revenue facility={{ id: 'fac_b', shortName: 'Murrieta' }} />);
+    await screen.findByText('Tenant z9');
+    answer(DATA);
+    await Promise.resolve();
+    expect(screen.queryByText('Tenant a1')).toBeNull();
+    fireEvent.change(screen.getByLabelText('View'), { target: { value: 'batches' } });
+    expect(await screen.findByText('Nexus did not answer')).toBeTruthy();
+    expect(screen.queryByText('No rent changes at this facility yet.')).toBeNull();
+  });
+
+  it('says a tenant is on hold', async () => {
+    api.opsRevenueTenants.mockResolvedValue({ ...DATA, tenants: [tenant('a1', { hold: { by: 'Ana', at: '2026-12-01', text: 'Fixed income' } })] });
+    render(<Revenue facility={FAC} />);
+    expect((await screen.findByText('On Hold')).getAttribute('title')).toBe('Fixed income');
+  });
+
+  const row = (id, status) => ({ id, leaseId: `lease_${id}`, tenant: `Tenant ${id}`, unit: id, unitType: '10x10', rent: 1, newRent: 2, increase: 1, status, pushDetail: '' });
+  const batchOf = (changes, extra = {}) => ({ id: 'b1', facility: 'T', scopeLabel: 'S', strategyName: 'N', status: 'approved', effectiveDate: '2027-01-15',
+    noticeDate: '2026-12-16', createdAt: '2026-10-20T17:00:00Z', createdBy: 'x', count: changes.length, monthlyIncrease: 1, annualIncrease: 12, inCubby: 0,
+    changes, audit: [], pushOn: true, pushReady: true, pushHere: true, mayPush: true, ...extra });
+  const open = async (b) => {
+    api.opsRevenueBatches.mockResolvedValue({ batches: [b] });
+    api.opsRevenueBatch.mockResolvedValue(b);
+    render(<Revenue facility={FAC} />);
+    await screen.findByText('Tenant a1');
+    fireEvent.change(screen.getByLabelText('View'), { target: { value: 'batches' } });
+    fireEvent.click(await screen.findByRole('button', { name: '10/20/2026' }));
+    return screen.findByRole('dialog', { name: 'S - N' });
+  };
+
+  it('reads the batch again when a push does not come back', async () => {
+    const confirm = vi.spyOn(nxDialog, 'confirm').mockResolvedValue(true);
+    const box = await open(batchOf([row('p0', 'pending')]));
+    api.opsRevenuePush.mockRejectedValue(new Error("Can't reach Nexus"));
+    api.opsRevenueBatch.mockResolvedValue(batchOf([row('p0', 'confirmed')]));
+    fireEvent.click(within(box).getByRole('button', { name: 'Push Tenant p0 to Cubby' }));
+    expect(await within(box).findByText("Can't reach Nexus")).toBeTruthy();
+    expect(await within(box).findByText('Confirmed in Cubby')).toBeTruthy();
+    expect(within(box).queryByRole('button', { name: 'Push Tenant p0 to Cubby' })).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('keeps a batch with a rent typed in Cubby, and offers the way back', async () => {
+    const box = await open(batchOf([row('p0', 'entered')]));
+    expect(within(box).queryByRole('button', { name: 'Cancel Batch' })).toBeNull();
+    expect(within(box).getByRole('button', { name: /^Tenant p0 Was Not Entered in Cubby/ })).toBeTruthy();
   });
 });
 

@@ -4,6 +4,9 @@
 // every style is passed in), HR's Start Hiring Packet form, and the review
 // screen. The server checks every answer (hr_packet_docs.clean_answers).
 
+// Said while they are on the field; the server checks the same.
+const SHAPE = { number: { pattern: '[0-9][0-9 ,.\\-]*', title: 'Numbers only' }, letters: { pattern: '[^0-9]*', title: 'Letters only, no numbers' } };
+
 export default function DetailsFormFields({ form, values, onChange, inputStyle, labelStyle, headingStyle, hintStyle,
   className, gridMin = 220, idPrefix = 'df' }) {
   const v = values || {};
@@ -27,10 +30,22 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
                 <option value="">Choose...</option>
                 {(f.type === 'yesno' ? ['Yes', 'No'] : f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
               </select>
+            ) : f.type === 'radio' ? (
+              <div role="radiogroup" aria-label={f.label} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', padding: '8px 0', fontSize: 14 }}>
+                {(f.options || []).map(o => (
+                  <label key={o} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}>
+                    {/* An optional answer is taken back by clicking it again. */}
+                    <input type="radio" name={`${idPrefix}-${f.key}`} value={o} checked={v[f.key] === o} disabled={!!f.locked} required={common(f).required}
+                      onChange={() => set(f.key, o)} onClick={() => { if (!f.required && v[f.key] === o) set(f.key, ''); }}
+                      style={{ width: 18, height: 18, margin: 0, accentColor: '#15803d' }} /> {o}
+                  </label>
+                ))}
+              </div>
             ) : (
               <input {...common(f)}
                 type={{ date: 'date', email: 'email', phone: 'tel' }[f.type] || 'text'}
-                inputMode={f.type === 'number' ? 'decimal' : undefined} />
+                inputMode={f.type === 'number' ? 'decimal' : undefined}
+                {...(SHAPE[f.type] || {})} />
             )}
           {(f.last4 || f.help) && (
             <div style={{ fontSize: 12, color: 'var(--muted, #6b7280)', marginTop: 4, ...hintStyle }}>

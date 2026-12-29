@@ -20,12 +20,14 @@ The facility is mapped to its Asset Management property by
 ticket_property_link.property_for_facility. A facility with no property
 answers empty lists. Same door as the rest of /facility-ops: Operations read.
 A private property stays private: someone who could not open it in Asset
-Management gets empty lists, and the company wall applies to tickets.
+Management (hidden from them, or outside the properties they are limited to) gets empty lists, and the company wall applies to tickets.
 """
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 import models
+import ops_access
+import place_view
 import property_links
 import ticket_property_link as L
 from auth import get_current_user, require_level_or_module
@@ -34,7 +36,7 @@ from database import get_db
 router = APIRouter(
     prefix="/facility-ops",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 ACTIVE_MANUAL = {"scheduled", "in progress", "needs attention"}
@@ -50,8 +52,10 @@ def _place(out: dict, unit: str, item: dict) -> None:
 
 def build_map(db: Session, facility_id: str, user: dict) -> dict:
     out = {"units": {}, "property": []}
-    prop = L.property_for_facility(db, facility_id)
-    if prop is None or not property_links.viewable(prop, user):
+    # The one "could this person open that property" test: not private to them,
+    # and inside their Asset Management limits (12/27/2026: only the first was asked).
+    prop = place_view._open_property(db, user, facility_id)
+    if prop is None:
         return out
     ids = property_links.group_ids(db, prop, user)
     unit_names = {u.lower(): u for u in L.cubby_units(db, (facility_id or "").strip())}

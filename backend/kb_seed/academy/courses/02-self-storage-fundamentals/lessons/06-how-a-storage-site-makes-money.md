@@ -1,6 +1,7 @@
 ---
 title: How a Storage Site Makes Money
 summary: Explain why two tenants pay different rents, read the three kinds of occupancy, and check a California late fee on any ledger.
+part: Money and the Agreement
 ---
 
 A Temecula tenant calls, annoyed: his rent went up, and he heard the space next to his rents for less. The same day your manager says the lot is "full but not earning." Both make sense once you know how a site makes money. This lesson covers the rates, the three kinds of occupancy and the late-fee math you will check on ledgers every month.
@@ -84,6 +85,14 @@ Six daily habits move these numbers:
 - **Keep unit status true on your walk.** No unit is lost as "occupied" when it is empty.
 
 Merchandise offers are simple questions: "Do you have a lock, or would you like one of ours?" and "Do you have enough boxes and tape?" They are offers, not pressure. A disc lock sold at move-in is revenue and security at once.
+
+## Try It Now
+
+Do these at the desk.
+
+- [ ] Find today's rate for a 10x10 in Cubby.
+- [ ] Ask your manager who approves an exception to a quoted rate.
+- [ ] Explain the three kinds of occupancy to a teammate in your own words.
 
 ## Key Points
 

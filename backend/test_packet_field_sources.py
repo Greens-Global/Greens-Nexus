@@ -59,6 +59,32 @@ class OverlayTests(unittest.TestCase):
         form = {f["key"]: f for f in hpd.FormView(p, [TEMPLATE]).details_form}
         self.assertTrue(form["probation_period"]["sensitive"])
 
+    def test_the_packet_picks_how_a_question_is_answered(self):
+        """Dropdown, radio buttons, text only... over the template's own type (12/27/2026)."""
+        ask = {"source": "person", "required": True}
+        p = self.packet(probation_period={**ask, "type": "choice", "options": ["3 Months", " 6 Months ", "3 Months", ""]},
+                        client_name={**ask, "type": "letters"}, pan_number=ask)
+        form = {f["key"]: f for f in hpd.FormView(p, [TEMPLATE]).details_form}
+        self.assertEqual({k: (f["type"], f["options"]) for k, f in form.items()},
+                         {"probation_period": ("choice", ["3 Months", "6 Months"]), "client_name": ("letters", []),
+                          "pan_number": ("text", [])})              # nothing picked: letters and numbers
+        self.assertEqual(TEMPLATE.defs["probation_period"]["type"], "text")
+        view, good = hpd.FormView(p, [TEMPLATE]), {"probation_period": "6 Months", "client_name": "Acme", "pan_number": "AB12"}
+        self.assertEqual(hpd.clean_answers(view, good), good)
+        for key, wrong in (("probation_period", "9 Months"), ("client_name", "Acme 2")):
+            with self.assertRaises(hpd.PacketProblem):
+                hpd.clean_answers(view, {**good, key: wrong})
+        # One choice so far: the save says so, the preview keeps asking the question meanwhile.
+        short = {"client_name": {**ask, "type": "radio", "options": ["Yes"]}}
+        with self.assertRaises(hpd.PacketProblem) as e:
+            hpd.clean_field_sources(short, [TEMPLATE], "hire")
+        self.assertIn("at least two choices", str(e.exception))
+        self.assertEqual(hpd.clean_field_sources(short, [TEMPLATE], "hire", strict=False)["client_name"]["source"], "person")
+        with self.assertRaises(hpd.PacketProblem):
+            hpd.clean_field_sources({"client_name": {**ask, "type": "heading"}}, [TEMPLATE], "hire")
+        # Filled in the document while signing: the template's own box, no answer type.
+        self.assertNotIn("type", self.packet(client_name={"source": "signing", "type": "letters"}).field_sources["client_name"])
+
     def test_the_rules(self):
         bad = [({"joining_bonus": {"source": "person"}}, "hire", "is pay"),
                ({"pan_number": {"source": "person"}}, "offer", "only a hiring packet"),

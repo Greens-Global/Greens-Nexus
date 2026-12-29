@@ -30,6 +30,7 @@
     },
     {
       "checkpoint": "Checkpoint: Reading and Asking",
+      "part": "Read and Ask",
       "questions": [
         {
           "type": "single",

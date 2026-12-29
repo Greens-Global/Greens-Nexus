@@ -3,6 +3,7 @@ title: Raise a Ticket That Gets Fixed Fast
 summary: Give the desk what it needs the first time, so nobody has to write back to ask.
 teaches: Help Center, Tickets
 docs: support
+part: When You Need Something Fixed
 ---
 
 The slowest tickets are not the hard ones. They are the ones where the desk has to write back and ask what you meant. One extra minute now can save a day of waiting. This lesson is what to put in.

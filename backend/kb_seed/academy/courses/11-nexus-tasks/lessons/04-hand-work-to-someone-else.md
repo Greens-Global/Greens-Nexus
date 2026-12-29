@@ -3,6 +3,7 @@ title: Hand Work to Someone Else
 summary: Assign clearly, follow without nagging, and turn a comment into something a person has to close.
 teaches: Tasks
 docs: tasks
+part: Work With Others
 ---
 
 Handing work over is not the same as letting go of it. You still need to know it was understood, started and finished. Tasks does the chasing for you, as long as you hand the work over the right way.

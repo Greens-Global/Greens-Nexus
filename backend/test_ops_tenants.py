@@ -26,6 +26,7 @@ import database  # noqa: E402
 import models  # noqa: E402
 import ops_access  # noqa: E402
 import secret_box  # noqa: E402
+import third_party_models  # noqa: E402,F401 - registers its tables for create_all
 from auth import get_current_user  # noqa: E402
 from routers import ops_tenants  # noqa: E402
 
@@ -520,6 +521,7 @@ def test_only_an_administrator_or_operations_full_manages_the_rules(client, monk
 
 def test_the_rules_are_listed_saved_changed_and_removed(client):
     got = client.get("/facility-ops/access").json()
+    got["facilities"] = [f for f in got["facilities"] if not f["id"].startswith("tp:")]      # the other operators' stores
     assert got == {"rules": [],
                    "facilities": [{"id": "fac_b", "name": "Murrieta"}, {"id": "fac_a", "name": "Temecula"}],
                    "groups": [{"id": "grp_calls", "name": "Call Center", "isJobRole": False},

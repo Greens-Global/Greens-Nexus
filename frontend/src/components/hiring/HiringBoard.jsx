@@ -29,6 +29,11 @@ const dayWord = n => `${n} ${n === 1 ? 'Day' : 'Days'}`;
 
 // { text, tone, needsYou } | null. Tones: gray, blue, purple, green, red, live.
 export function nextStep(c, now = Date.now()) {
+  // Added in People some other way: the card only waits to be closed (Neil, 12/28/2026).
+  if (c.inPeople && !['hired', 'rejected'].includes(c.stage)) {
+    return { text: 'Already In People', tone: 'green', needsYou: !!c.canSkip,
+             title: c.canSkip ? 'Open the card to mark them hired' : 'HR can mark them hired' };
+  }
   switch (c.stage) {
     case 'applied': {
       const age = daysSince(c.createdAt, now);

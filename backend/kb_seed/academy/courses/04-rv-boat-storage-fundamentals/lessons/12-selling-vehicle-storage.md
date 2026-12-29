@@ -1,6 +1,7 @@
 ---
 title: Selling Vehicle Storage
 summary: Ask before you quote, quote from Cubby, present what a space does for the customer, and answer the objections RV and boat owners raise.
+part: Sell It Well
 ---
 
 A retired couple at Murrieta have toured two other lots this week. They ask about price, but what they say twice is that backing their 42 ft fifth wheel is the worst part of every trip. Quote the cheapest space and you lose them. Hear the backing and lead with a pull-through, and you have a tenant for years.
@@ -109,6 +110,14 @@ The same few objections come up every week.
 **"Will my 13 ft 6 in fifth wheel fit under your roof?"** Never guess. Ask your manager for the covered rows' measured clear height and compare. Not clearly enough? Open space now and the covered waitlist.
 
 **"I only use it in summer. Can I pause?"** The rental is month to month, so they can leave, but the space may not be there when they return.
+
+## Try It Now
+
+Use your next inquiry.
+
+- [ ] Ask what, how long, how tall, how they park, how often and why now, before you quote.
+- [ ] Find today's rate for the space in Cubby.
+- [ ] Present the space by fit, access, protection and security.
 
 ## Key Points
 

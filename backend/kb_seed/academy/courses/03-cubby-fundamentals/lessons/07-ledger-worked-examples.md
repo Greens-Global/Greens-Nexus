@@ -1,6 +1,7 @@
 ---
 title: "Ledger Worked Examples: Move-Ins"
 summary: Three move-ins worked out to the cent - a prorated move-in, a jump-day move-in and a move-in with a promotion - so you can check Cubby's move-in total and explain it.
+part: Read the Ledger
 ---
 
 A customer at the Escondido counter is about to pay $210.87 for a unit she was quoted at $150 a month, and she is frowning. You can explain every cent before she asks, because you know how Cubby builds a move-in total. Every rent in this lesson is made up; the rules are Greens' real settings.
@@ -88,6 +89,14 @@ The current fee amounts are on Greens Fees and Charges.
 2. **Forgetting next month on a jump-day move-in.**
 3. **Leaving protection out of the proration.** It is prorated like rent.
 4. **Calling a discount a lower rent.**
+
+## Try It Now
+
+Work these on paper.
+
+- [ ] Prorate rent for a move-in on the 10th of this month, to the cent.
+- [ ] Do the same for a move-in on the 27th: the rest of this month plus all of next month.
+- [ ] Check both against the worked examples in this lesson.
 
 ## Key Points
 

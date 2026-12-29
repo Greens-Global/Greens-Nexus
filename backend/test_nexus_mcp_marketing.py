@@ -213,7 +213,8 @@ def test_a_preview_posts_nothing_and_a_yes_posts_once():
     err, pv = _tool(hdr, "reply_to_review", id="r1", text="Thank you, Holly!")
     assert not err and pv["preview"] and not _on_google("r1")
     assert "Greens Temecula" in pv["wouldDo"] and "12/20/2026" in pv["wouldDo"] and "Thank you, Holly!" in pv["wouldDo"]
-    assert _tool(hdr, "reply_to_review", id="r1", text="Other words", confirm=pv["confirm"])[0]          # not what was seen
+    err, other = _tool(hdr, "reply_to_review", id="r1", text="Other words", confirm=pv["confirm"])      # not what was seen:
+    assert not err and other["preview"] and "details changed" in other["note"] and not _on_google("r1")   # a new preview, no post
     err, out = _tool(hdr, "reply_to_review", id="r1", text="Thank you, Holly!", confirm=pv["confirm"])
     assert not err and _on_google("r1") == "Thank you, Holly!"                                            # no AI mark on Google
     assert _tool(hdr, "reply_to_review", id="r1", text="Thank you, Holly!", confirm=pv["confirm"])[0]

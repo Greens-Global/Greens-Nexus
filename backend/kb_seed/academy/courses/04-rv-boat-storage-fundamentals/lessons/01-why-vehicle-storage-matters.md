@@ -1,6 +1,7 @@
 ---
 title: Why Vehicle Storage Matters
 summary: Explain why vehicle owners need a lot like ours, what each Greens site offers and what each kind of customer cares about.
+part: Know the Vehicles
 ---
 
 It is 8:05 AM at Temecula. A caller says, "My HOA gave me ten days to move my trailer. Can you help?" More than one Greens lease in three stores a vehicle, so you will take calls like this often. This lesson covers who calls, why, and what to ask first.
@@ -89,6 +90,14 @@ Unit storage moves with people's lives. Vehicle storage also moves with the cale
 - **Seasonal move-outs.** An owner who leaves for a season may expect the space to be there on return. It may not be. Waitlists and Upgrades covers how to keep that customer.
 - **Odd hours.** Tenants hitch up before dawn and come back Sunday evening. Plan gate checks around it.
 - **Weather walks.** Wind, heat and rain damage vehicles and canopies.
+
+## Try It Now
+
+Use your next vehicle call.
+
+- [ ] Ask why the vehicle cannot park at home.
+- [ ] Ask the length before you look for a space or quote a price.
+- [ ] Practice an answer that solves the caller's deadline without quoting city code or HOA rules.
 
 ## Key Points
 

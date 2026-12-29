@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Download, Globe, Plus, RefreshCw, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, LoadingState } from '../../components/AsyncState';
-import { Modal } from '../../tasks/components';
+import { DateField, Modal } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
 import Market from '../Market';
 import { IMPORT_COLUMNS, dash, downloadImportTemplate, exportRows, nearestType, sheetToObjects, usd } from './cmaModel';
@@ -33,8 +33,8 @@ const COMPSET_COLUMNS = [
   { header: 'Source', get: (x) => x.r?.source || '', width: 10 },
   { header: 'Observed', get: (x) => (x.r ? formatDate(x.r.observedOn) : ''), width: 12 },
   { header: 'Current Special', get: (x) => x.c.lastSurvey?.special || '', width: 28 },
-  { header: 'Admin Fee', get: (x) => (x.c.lastSurvey?.adminFee == null ? '' : usd(x.c.lastSurvey.adminFee)), width: 10 },
-  { header: 'Insurance', get: (x) => x.c.lastSurvey?.insurance || '', width: 18 },
+  { header: 'Admin Fee', get: (x) => (x.c.standing?.adminFee == null ? '' : usd(x.c.standing.adminFee)), width: 10 },
+  { header: 'Insurance', get: (x) => x.c.standing?.insurance || '', width: 18 },
 ];
 
 function Badge({ c }) {
@@ -62,8 +62,8 @@ function CompetitorCard({ c, on, onPick }) {
 
 // The survey form for one competitor (mockup: survey fields + Rates by Unit).
 function SurveyForm({ data, c, onSaved }) {
-  const [f, setF] = useState({ date: data.asOf, method: 'phone', by: '', special: c.lastSurvey?.special || '',
-    fee: c.lastSurvey?.adminFee == null ? '' : String(c.lastSurvey.adminFee / 100), insurance: c.lastSurvey?.insurance || '' });
+  const [f, setF] = useState({ date: data.asOf, method: 'phone', by: '', special: c.standing?.special || '',
+    fee: c.standing?.adminFee == null ? '' : String(c.standing.adminFee / 100), insurance: c.standing?.insurance || '' });
   const [rows, setRows] = useState([blankRow()]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,7 +92,7 @@ function SurveyForm({ data, c, onSaved }) {
   return (
     <form onSubmit={save} data-testid="survey-form">
       <div className="cma-form">
-        <label>Survey Date<input className="form-input" type="date" value={f.date} max={data.asOf} onChange={(e) => setF({ ...f, date: e.target.value })} /></label>
+        <label>Survey Date<DateField title="Survey Date" value={f.date} max={data.asOf} onChange={(v) => setF({ ...f, date: v || '' })} /></label>
         <label>Method
           <select className="form-input" value={f.method} onChange={(e) => setF({ ...f, method: e.target.value })}>
             {Object.entries(data.methods).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -317,7 +317,7 @@ export function ImportModal({ data, onClose, onDone }) {
                     <td data-th="Competitor">{r.competitor || dash}</td>
                     <td data-th="Size">{r.width ? `${r.width} x ${r.depth}${r.parking ? ' parking' : ''}` : dash}</td>
                     <td className="num" data-th="Street">{usd(r.street)}</td>
-                    <td data-th="Compares To">{r.matchedUnitType || dash}</td>
+                    <td data-th="Compares To">{r.matchedUnitType || (r.width ? 'By size' : dash)}{r.note ? <div className="cma-type-sub">{r.note}</div> : null}</td>
                     <td data-th="Date">{r.observedOn ? formatDate(r.observedOn) : dash}</td>
                     <td data-th="Check">{r.ok ? <span className="status-badge status-approved">Ready</span>
                       : <span className="cma-error" style={{ margin: 0 }}>{r.errors.join('; ')}</span>}</td>
@@ -332,7 +332,7 @@ export function ImportModal({ data, onClose, onDone }) {
   );
 }
 
-export default function CmaCompSet({ facility, onSection }) {
+export default function CmaCompSet({ facility }) {
   const facilityId = facility?.id;
   const [state, setState] = useState({ status: 'loading', data: null });
   const [picked, setPicked] = useState('');
@@ -375,10 +375,9 @@ export default function CmaCompSet({ facility, onSection }) {
 
   return (
     <>
-      <div className="dash-card" data-testid="cma-compset">
-        <div className="cma-crumb"><button type="button" onClick={() => onSection('overview')}>CMA · {d.facility}</button> / Comp Set &amp; Manual Entry</div>
-        <h2 className="cma-title">{d.facility} Competitive Set</h2>
-        <div className="cma-sub">Competitors from Cubby&apos;s market data and the facilities around this one. Website comps are read daily; manual comps are entered here after a call or drive-by.</div>
+      <div className="ops-sec" data-testid="cma-compset">
+        <h2 className="ops-say-lead">{d.competitors.length} {d.competitors.length === 1 ? 'competitor' : 'competitors'} around {d.facility}</h2>
+        <div className="cma-sub">Competitors from Cubby&apos;s market data and the facilities around this one. {d.readerConnected ? 'Website comps are read daily; manual' : 'Manual'} comps are entered here after a call or drive-by.</div>
         <div className="cma-actions">
           <button type="button" className="secondary-btn cma-btn" onClick={reimport}><RefreshCw size={14} aria-hidden="true" /> Re-Import From Cubby</button>
           <button type="button" className="primary-btn cma-btn" onClick={() => setModal('add')}><Plus size={14} aria-hidden="true" /> Add Competitor</button>
@@ -393,7 +392,7 @@ export default function CmaCompSet({ facility, onSection }) {
 
       <div className="cma-split">
         <section className="cma-panel" aria-label="Competitors">
-          <div className="cma-eyebrow" style={{ marginBottom: 8 }}>{d.competitors.length} {d.competitors.length === 1 ? 'Competitor' : 'Competitors'}</div>
+          <h3 className="ops-sec-title" style={{ marginBottom: 6 }}>Competitors</h3>
           {d.competitors.length === 0 ? <div className="ops-empty">No competitors yet. Add one, or re-import from Cubby.</div> : (
             <ul className="cma-list">
               {d.competitors.map((c) => <CompetitorCard key={c.id} c={c} on={sel?.id === c.id} onPick={setPicked} />)}

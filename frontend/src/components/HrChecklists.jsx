@@ -159,8 +159,8 @@ export function WarnNote({ children, block = false }) {
   );
 }
 
-function Avatar({ email, name, empty }) {
-  if (!empty) return <TaskAvatar email={email} name={name} size={22} card={false} />;
+function Avatar({ email, name, empty, size = 22 }) {
+  if (!empty) return <TaskAvatar email={email} name={name} size={size} card={false} />;
   return (
     <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
       background: 'var(--warn-bg)', color: 'var(--warn-fg)', border: '1.5px dashed var(--warn-fg)' }}>
@@ -936,6 +936,7 @@ function BoardRow({ r, onOpen, onCancel }) {
           <>
             <b title={r.next.title}>{r.next.title}</b>
             <span className={r.next.overdue ? 'is-late' : undefined}>
+              {r.next.ownerEmail && <span className="hrcl-owner"><Avatar email={r.next.ownerEmail} name={r.next.ownerName || r.next.ownerEmail} size={18} /></span>}
               {r.next.ownerName || r.next.ownerEmail || <WarnNote>Unassigned</WarnNote>} ({r.next.ownerRoleLabel})
               {r.next.dueDate ? ` · ${relDue(daysFromToday(r.next.dueDate))}` : ''}
             </span>
@@ -1104,7 +1105,7 @@ function DepartmentOwnersCard({ entityId, people, onOpenDepartments, onTicked, t
                 <div style={{ display: 'grid', gap: 6 }}>
                   {[['Head', d.leadEmail], ['Backup', d.backupEmail]].map(([lbl, em]) => (
                     <div key={lbl} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 26 }}>
-                      <Avatar name={em ? nameOf(em) : ''} empty={!em} />
+                      <Avatar email={em} name={em ? nameOf(em) : ''} empty={!em} />
                       <span style={{ fontSize: 12, color: 'var(--wk-faint)', width: 46 }}>{lbl}</span>
                       <b style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: em ? 'var(--wk-ink)' : 'var(--wk-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{em ? nameOf(em) : 'Not Set'}</b>
                     </div>
@@ -1734,6 +1735,7 @@ function AuditCandidatesCard({ entityId, companyName, toastOk, toastErr }) {
           {people.map(p => (
             <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--wk-line2)', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" checked={picked.has(p.id)} onChange={() => flip(p.id)} aria-label={`Audit ${p.name}`} />
+              <PhotoAvatar name={p.name} photoUrl={p.photoUrl} size={26} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <b style={{ fontWeight: 600, color: 'var(--wk-ink)' }}>{p.name}</b>
                 <span style={{ color: 'var(--wk-dim)' }}>{[p.jobTitle, p.department].filter(Boolean).map(x => ` · ${x}`).join('')}</span>

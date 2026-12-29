@@ -41,7 +41,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 
 import safe_fetch
-from ops_market import size_key
+from ops_market import size_key, variant
 import job_switch
 
 AGENT_NAME = "GreensNexus-MarketRates"   # the token a site's robots.txt can address
@@ -422,8 +422,10 @@ def check_competitor(db, competitor, today: date) -> dict:
 
 def rate_moves(db, facility_id: str, today: date, days: int = 30, threshold: float = 0.10) -> list[dict]:
     """Competitors' rates that moved by `threshold` or more inside the window,
-    biggest first. For each competitor and size the newest rate is compared
-    with the rate before it; observations that only re-confirm the newest rate
+    biggest first. For each competitor and VARIANT of a size (ops_market.variant:
+    climate, drive-up, space type) the newest rate is compared with the rate
+    before it - two listings of one size are two prices, never a move from one
+    to the other; observations that only re-confirm the newest rate
     are passed over, so a move is dated the day the new rate was first seen."""
     import models
     names = {c.id: c.name for c in db.query(models.OpsCompetitor)
@@ -432,7 +434,7 @@ def rate_moves(db, facility_id: str, today: date, days: int = 30, threshold: flo
     for r in (db.query(models.OpsCompetitorRate).filter(models.OpsCompetitorRate.facility_id == facility_id)
               .order_by(models.OpsCompetitorRate.observed_on.desc(), models.OpsCompetitorRate.created_at.desc()).all()):
         if r.competitor_id in names and r.rate_cents and (r.observed_on or "") <= today.isoformat():
-            series.setdefault((r.competitor_id, size_key(r.width, r.depth, bool(r.parking))), []).append(r)
+            series.setdefault((r.competitor_id, variant(r)), []).append(r)
     since = (today - timedelta(days=days)).isoformat()
     moves = []
     for (cid, _), rows in series.items():
@@ -451,7 +453,8 @@ def rate_moves(db, facility_id: str, today: date, days: int = 30, threshold: flo
         moves.append({"competitorId": cid, "competitor": names[cid], "width": newest.width, "depth": newest.depth,
                       "parking": bool(newest.parking), "oldRate": before.rate_cents, "newRate": newest.rate_cents,
                       "percent": round(change * 100, 1), "date": first.observed_on, "promo": newest.promo or "",
-                      "source": newest.source or "manual"})
+                      "source": newest.source or "manual", "climate": newest.climate,
+                      "spaceType": newest.space_type or ""})
     moves.sort(key=lambda m: (-abs(m["percent"]), m["competitor"]))
     return moves
 

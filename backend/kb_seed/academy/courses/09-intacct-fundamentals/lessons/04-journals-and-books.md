@@ -2,6 +2,8 @@
 title: Journals and Books
 summary: The journals an entry comes through (general, payables, receivables, payroll, user defined, statistical), why a statistical journal never adds into money, and the books a report is read on - Accrual, Cash, the two side by side, and a user-defined book.
 teaches: Accounting
+part: The Ledger and Its Reports
+docs: accounting
 ---
 
 Two reports on one desk disagree about October's income by a few thousand dollars. Same entity, same month. Before anyone calls Accounting, look at two small pickers at the top of each report: the journals and the book. Nine times in ten the answer is there.
@@ -61,6 +63,14 @@ The two October reports: one was read on Accrual, the other on Cash. Rent for Oc
 - **Comparing a cash-book figure to an accrual budget.** Budgets are accrual.
 - **Adding statistical lines into a money total** in a spreadsheet. Intacct never does.
 - **Not looking at the Book picker** before arguing about a month.
+
+## Try It Now
+
+Look at how entries get in.
+
+- [ ] Open the list of journals and read it.
+- [ ] Find one statistical journal and say why it never adds into money.
+- [ ] Find where a report switches from Accrual to Cash.
 
 ## Key Points
 

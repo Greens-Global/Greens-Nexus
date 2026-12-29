@@ -79,10 +79,10 @@ class StartJob(JobsBase):
         # A second Start Job answers with the same job.
         again = self.client.post("/construction/tickets/t1/start-job", json={}).json()
         self.assertEqual((again["job"]["id"], again["created"]), (job["id"], False))
-        # The job shows its ticket (and its photo); the ticket its job.
+        # The job shows its ticket, never its pictures (12/27/2026); the ticket its job.
         conn = self.client.get(f"/construction/projects/{job['id']}/connected").json()
         self.assertEqual([t["id"] for t in conn["tickets"]], ["t1"])
-        self.assertEqual(len(conn["tickets"][0]["photos"]), 1)
+        self.assertNotIn("photos", conn["tickets"][0])
         self.assertEqual([j["id"] for j in self.client.get("/construction/tickets/t1/jobs").json()["jobs"]], [job["id"]])
 
     def test_open_tickets_at_the_jobsite_follow_the_desk_walls_and_leave_out_the_source(self):

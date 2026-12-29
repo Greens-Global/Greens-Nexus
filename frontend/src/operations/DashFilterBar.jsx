@@ -1,8 +1,7 @@
-// Operations > Dashboard: the filter bar and Customize (Oct 28 2026 call with
-// Neil). B1: pick any set of properties (multi-select, a whole state or market
-// in one click) and a preset period or a custom date range - this replaces
-// the State and Facility dropdowns on the Dashboard only (where report filters
-// live is still open, P1). B2: Customize adds, removes and rearranges the
+// Operations: the filter bar and the Dashboard's Customize (Oct 28 2026 call
+// with Neil). B1: pick any set of properties (multi-select, a whole state or
+// market in one click) and a preset period or a custom date range. Every tab
+// has it since 12/27/2026 (Neil), so a figure and the list it opens agree. B2: Customize adds, removes and rearranges the
 // Dashboard's cards. Both are the person's own (opsPrefs.useOpsDashboard).
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, LayoutGrid, RotateCcw } from 'lucide-react';
@@ -23,19 +22,19 @@ export const asProperties = (facilities) => facilities.map((f) => ({
 }));
 
 /** The period: a preset key, or a custom range from / to (YYYY-MM-DD). */
-export function DashFilterBar({ facilities, ids, onIds, period, onPeriod, from, to, onRange }) {
+export function DashFilterBar({ facilities, ids, onIds, period, onPeriod, from, to, onRange, showPeriod = true }) {
   const properties = asProperties(facilities);
   return (
-    <div className="ops-dash-filters" role="group" aria-label="Dashboard Filters">
-      <PropertyPicker properties={properties} ids={ids} onChange={onIds} note="Your Dashboard keeps this choice." />
-      <label className="ops-period">
-        <span>Period</span>
+    <div className="ops-dash-filters" role="group" aria-label="Filters">
+      <PropertyPicker properties={properties} ids={ids} onChange={onIds} note="Every Operations tab follows this choice." />
+      {showPeriod && <label className="ops-period">
+        <span className="sr-only">Period</span>
         <select value={period} onChange={(e) => onPeriod(e.target.value)} aria-label="Period">
           {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           <option value={CUSTOM}>Custom Range</option>
         </select>
-      </label>
-      {period === CUSTOM && (
+      </label>}
+      {showPeriod && period === CUSTOM && (
         <span className="ops-dash-range">
           <span className="ops-dash-range-l">From</span>
           <DateField value={from || ''} max={to || ''} onChange={(v) => onRange(v || '', to)} placeholder="Start" />
@@ -64,8 +63,8 @@ export function CustomizeDashboard({ cards, onCards }) {
   };
   return (
     <div className="ops-menu" ref={box}>
-      <button type="button" className="secondary-btn ops-btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <LayoutGrid size={14} aria-hidden="true" /> Customize
+      <button type="button" className="ops-icon-btn" aria-haspopup="dialog" aria-expanded={open} aria-label="Customize" title="Customize" onClick={() => setOpen((o) => !o)}>
+        <LayoutGrid size={15} aria-hidden="true" />
       </button>
       {open && (
         <div className="ops-menu-pop ops-cols-pop dash-card" role="dialog" aria-label="Customize the Dashboard">

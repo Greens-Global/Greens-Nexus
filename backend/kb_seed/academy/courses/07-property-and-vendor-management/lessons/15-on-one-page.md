@@ -1,6 +1,7 @@
 ---
 title: "On One Page: Property and Vendor Management"
 summary: The whole course as a job aid - where things live in Nexus, the one path for a repair, the vendor rules, and the never list - to keep open on the desk.
+part: Risk and Relationships
 ---
 
 Print this page or keep it open. It is the course on one screen, for the moment a vendor is at the gate or an inspector is at the door.

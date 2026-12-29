@@ -33,6 +33,8 @@ authorization spec asks for, kept as small as it can be:
     grant (`nexus_mcp_grants`); a refresh token is rotated on every use and
     lives 30 days from its last use. Access tokens (`nxmcpa_`) are signed and
     last an hour; each use re-reads the grant, so Revoke on My Profile ends it.
+    Connecting Claude or ChatGPT again ends that person's older connection
+    from the same assistant (Neil, 12/26/2026).
 
 The same people rules as a typed token: the read list and switch
 (`nexus_mcp.allowed`) at every step, never an external, never under Act As,
@@ -264,9 +266,11 @@ def read_request(req: str, request: Request, user: dict = Depends(auth.get_curre
     _on()
     _person(request, user, db)
     claims = _request(req)
+    from routers import nexus_mcp
+    # The page says what this person's own access adds (the schedule, approvals, Operations).
     return {"client": claims["n"], "returnsTo": urlparse(claims["r"]).netloc or claims["r"],
             "canWrite": W.enabled_for(user["email"]), "email": user["email"],
-            "marketing": M.level(user, db)}
+            "marketing": M.level(user, db), "areas": nexus_mcp.areas(user, db)}
 
 
 class ApproveBody(BaseModel):
@@ -346,9 +350,20 @@ def token(grant_type: str = Form(""), code: str = Form(""), redirect_uri: str = 
             return _oauth_error("invalid_grant", "The code was already used")
         live = (db.query(models.NexusMcpGrant).filter(models.NexusMcpGrant.email == email,
                                                       models.NexusMcpGrant.revoked_at == "",
-                                                      models.NexusMcpGrant.expires_at > now.isoformat()).count())
-        if live >= MAX_GRANTS:
+                                                      models.NexusMcpGrant.expires_at > now.isoformat()).all())
+        # Connecting the same assistant again ends the person's older connection from it (Neil,
+        # 12/26/2026: "Ok"). Production held 20 live connections and 8 in use: every reconnect left
+        # the one before it alive for 30 days, counting toward the limit. Only Claude and ChatGPT -
+        # a tool on the person's own computer may be one of several computers.
+        app = app_of(claims["r"])
+        replaced = [o for o in live if app and app_of(o.redirect_uri or "") == app]
+        if len(live) - len(replaced) >= MAX_GRANTS:
             return _oauth_error("access_denied", f"{MAX_GRANTS} apps are connected already - revoke one in Nexus first")
+        for o in replaced:
+            o.revoked_at = now.isoformat()
+            db.add(models.AuditLog(timestamp=now.isoformat(), user_email=email, user_role="",
+                                   action="nexus_mcp_app_replaced", resource_type="nexus-mcp", resource_id=o.id,
+                                   details="{}", ip_address="", module="settings", kind="delete"))
         raw = REFRESH_PREFIX + secrets.token_urlsafe(32)
         g = models.NexusMcpGrant(id=str(uuid.uuid4()), email=email, client_name=claims["n"], redirect_uri=claims["r"],
                                  can_write=bool(claims.get("w")), refresh_hash=_sha(raw), created_at=now.isoformat(),

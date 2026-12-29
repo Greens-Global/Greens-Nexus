@@ -2,6 +2,8 @@
 title: "People: Hiring, Onboarding, Probation and Exits"
 summary: The People module as a manager sees it - your reporting line's records and what you may change, the signing order that never changes, checklist steps that arrive as tasks, the probation recommendation, Performance for your team, and an exit that runs one way.
 teaches: People, Hiring, Checklists, Performance
+part: The Desk, People and Training
+docs: people
 ---
 
 Priya's probation window ends next week and the reminder lands in Dana's bell. Priya has also asked Dana, quietly, why her last paycheck looked short. Dana can answer one of these. The other belongs to HR, and knowing which is which is most of this lesson.
@@ -55,6 +57,14 @@ Dana opens Priya's Overview: probation ends 11/20, her checklist steps are done,
 - **Any document the company signs first.**
 - **Keeping 1:1 notes in a notebook.**
 - **Ending someone's employment any way but the Offboard flow.**
+
+## Try It Now
+
+Open one team member's profile.
+
+- [ ] See what a manager can and cannot see.
+- [ ] Find the checklist tasks waiting on you.
+- [ ] Check the date of your next probation call.
 
 ## Key Points
 

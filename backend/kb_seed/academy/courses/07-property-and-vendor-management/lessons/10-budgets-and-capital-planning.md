@@ -2,6 +2,8 @@
 title: Budgets and Capital Planning
 summary: Operating expense versus capital, how a site's maintenance budget is built and read by its Intacct entity, each system's service life and the reserve, how a capital project runs as a Construction job, and answering leadership at budget time.
 teaches: Accounting, Construction
+part: Money and Capital
+docs: accounting
 ---
 
 Murrieta's manager is asked for next year's maintenance budget, and the gate vendor is the biggest line, a third of it after-hours. "Last year plus five percent" would take ten minutes and defend nothing. This lesson is how to build the number from the record, and how to tell a repair from a capital decision.
@@ -81,6 +83,14 @@ The Murrieta manager pulls the property's costs from Accounting by vendor and ac
 - **Not knowing a system's age** when the warranty record has it.
 - **Keying money into Nexus.** It is read from the books.
 - **A capital job run as a big ticket** instead of a Construction job.
+
+## Try It Now
+
+Use last month's numbers.
+
+- [ ] Find your property's largest cost line.
+- [ ] Sort last month's spending into operating and capital.
+- [ ] Name one item that belongs in next year's capital plan.
 
 ## Key Points
 

@@ -1,6 +1,7 @@
 ---
 title: Lines You Never Cross
 summary: Follow the never-do list for liens, and stop and escalate the same day for military service, bankruptcy, a death or a disputed balance.
+part: When Rent Is Not Paid
 ---
 
 A Fairfield tenant 25 days behind tells you on the phone that he just got back from deployment. The ladder says the lien steps continue, and the law says something else. Most of storage work has room for judgment; the lien process does not. This lesson is the never-do list and the four situations (military service, bankruptcy, death and a disputed balance) that stop everything.
@@ -98,6 +99,14 @@ A daughter calls: "My father rented here. He passed away last week."
 - **Rent keeps accruing,** and the estate is responsible. A lien sale on a deceased tenant's unit is legally sensitive, so tell your manager the same day, especially if the account is past due.
 
 At Temecula, a widow wants the gate code to get her late husband's trailer. You offer condolences, explain the documents needed and pass it to your manager. You do not give the code.
+
+## Try It Now
+
+Know where to stop.
+
+- [ ] Name the five events that stop the ladder.
+- [ ] Find where military status is recorded on an account.
+- [ ] Ask your manager who you call the moment you learn of a bankruptcy.
 
 ## Key Points
 

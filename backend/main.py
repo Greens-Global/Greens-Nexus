@@ -1831,6 +1831,16 @@ def _run_migrations():
             "ALTER TABLE hr_departments ADD COLUMN teams_team_id VARCHAR DEFAULT ''",
             "ALTER TABLE hr_departments ADD COLUMN teams_team_name VARCHAR DEFAULT ''",
             "ALTER TABLE hr_departments ADD COLUMN teams_channels JSON DEFAULT '[]'",
+            # 12/27/2026: a running Cubby sync says it is alive (cubby_sync.py) - models.CubbySyncRun
+            "ALTER TABLE cubby_sync_runs ADD COLUMN heartbeat_at VARCHAR DEFAULT ''",
+            # 12/27/2026: a proposed street rate keeps the rates it was proposed from - models.OpsRateDraft
+            "ALTER TABLE ops_rate_drafts ADD COLUMN base_sell_cents INTEGER",
+            "ALTER TABLE ops_rate_drafts ADD COLUMN base_set_cents INTEGER",
+            "ALTER TABLE ops_rate_drafts ADD COLUMN revert_of VARCHAR DEFAULT ''",
+            # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+            "ALTER TABLE accounting_loan_settings ADD COLUMN prepayment JSON",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN credit_limit FLOAT",
+            "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4416,6 +4426,16 @@ def _run_migrations():
         "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_team_name VARCHAR DEFAULT ''",
         "ALTER TABLE hr_departments ADD COLUMN IF NOT EXISTS teams_channels JSON DEFAULT '[]'",
         "ALTER TABLE department_team_members ENABLE ROW LEVEL SECURITY",
+        # 12/27/2026: a running Cubby sync says it is alive (cubby_sync.py) - models.CubbySyncRun
+        "ALTER TABLE cubby_sync_runs ADD COLUMN IF NOT EXISTS heartbeat_at VARCHAR DEFAULT ''",
+        # 12/27/2026: a proposed street rate keeps the rates it was proposed from - models.OpsRateDraft
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_sell_cents INTEGER",
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS base_set_cents INTEGER",
+        "ALTER TABLE ops_rate_drafts ADD COLUMN IF NOT EXISTS revert_of VARCHAR DEFAULT ''",
+        # Loans: the prepayment penalty and a line of credit's limit (Neil, 12/28/2026).
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS prepayment JSON",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION",
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -4993,6 +5013,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] record links backfill skipped: {e}")
         try:
+            import loan_terms_seed   # prepayment terms out of the Burn-Off boxes, and the one line of credit (12/28/2026)
+            res = loan_terms_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] loan terms moved - penalties: {len(res['penalties'])}; lines of credit: {len(res['lines'])}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] loan terms pass skipped: {e}")
+        try:
             import construction_safety   # Toolbox Talk + Near Miss / Incident forms, seeded once (11/06/2026)
             res = construction_safety.apply_once(db)
             if res is not None:
@@ -5473,6 +5501,32 @@ def _startup_seeds():
             db.close()
     except Exception as e:
         print(f"[startup] construction company backfill skipped: {e}")
+    # The permits a property listed twice become one row each, once (Neil, 12/27/2026).
+    try:
+        import construction_permits
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = construction_permits.merge_doubled_once(db)
+            if n is not None:
+                print(f"[startup] construction: {n} doubled permit(s) merged on their property (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] construction doubled permits skipped: {e}")
+    # The "Weekly Report Drafted" bells from before are settled, once (Neil, 12/27/2026).
+    try:
+        import construction_worker
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            n = construction_worker.settle_old_draft_bells_once(db)
+            if n is not None:
+                print(f"[startup] construction: {n} old weekly report bell(s) settled (one-time pass)")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[startup] construction old report bells skipped: {e}")
     # The Job, connected (Neil, 11/03/2026): each construction milestone moves
     # into its job's task project once (construction_tasks.migrate_milestones -
     # idempotent on construction_milestones.migrated_task_id; the old rows stay).

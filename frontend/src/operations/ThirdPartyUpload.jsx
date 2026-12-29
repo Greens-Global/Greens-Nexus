@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { Upload } from 'lucide-react';
 import { api } from '../api';
-import { Modal } from '../tasks/components';
+import { DateField, Modal } from '../tasks/components';
 import { PREVIEW_COLUMNS, REPORT_KINDS, kindLabel, periodLabel, previewCell } from './thirdParty';
 
 const ACCEPT = '.xlsx,.csv';
@@ -89,7 +89,7 @@ export default function ThirdPartyUpload({ properties = [], defaultPropertyId = 
         </label>
         <label className="ops-period" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
           <span>As Of (If the File Does Not Say)</span>
-          <input type="date" value={asOf} onChange={(e) => { setAsOf(e.target.value); reset(); }} aria-label="As Of" />
+          <DateField title="As Of" value={asOf} onChange={(v) => { setAsOf(v || ''); reset(); }} />
         </label>
       </div>
 

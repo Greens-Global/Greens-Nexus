@@ -1,6 +1,7 @@
 ---
 title: On One Page
 summary: Use this page at the counter and on the lot to run the fit check, the move-in, the lot walk and the lien hand-off.
+part: Sell It Well
 ---
 
 This is the whole course as a job aid. Keep it open on your phone at the counter and on the lot.

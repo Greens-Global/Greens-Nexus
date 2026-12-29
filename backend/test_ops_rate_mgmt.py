@@ -224,7 +224,6 @@ def test_supervisors_look_but_do_not_propose_or_mark(db, cubby_api):
     assert sup.get(f"/facility-ops/rates?facility_id={FAC}").status_code == 200
     assert sup.get(f"/facility-ops/rates?facility_id={FAC}").json()["canMark"] is False
     assert sup.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115}).status_code == 401
-    assert sup.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]}).status_code == 401
     assert _client(1, "employee").get(f"/facility-ops/rates?facility_id={FAC}").status_code == 401
 
 
@@ -297,7 +296,6 @@ def test_no_endpoint_writes_to_cubby_while_off(db, cubby_api):
     c = _client(4, "administrator")
     assert c.get(f"/facility-ops/rates?facility_id={FAC}").status_code == 200
     assert c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115}).status_code == 200
-    assert c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]}).status_code == 200
     assert c.get(f"/facility-ops/rates/history?facility_id={FAC}&unit_type=8' x 10'").status_code == 200
     assert cubby_api.calls and all(_is_read("https://x/v1/" + path) for path, _ in cubby_api.calls)
 
@@ -310,49 +308,23 @@ def test_the_read_helper_refuses_a_write_path(cubby_api):
 
 # ── Mark Entered in Cubby ────────────────────────────────────────────────────
 
-def test_mark_entered_records_who_and_when_and_clears_the_draft(db, cubby_api):
-    c = _client()
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "10' x 20'", "proposed": 200})
-    out = c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'", "10' x 20'"]}).json()
-    assert [r["status"] for r in out["results"]] == ["entered", "entered"]
-    assert {r["detail"] for r in out["results"]} == {"Entered in Cubby by hand"}
+def test_there_is_no_mark_entered_route_here(db, cubby_api):
+    """12/27/2026: POST /facility-ops/rates/entered recorded a rate with no
+    Owner approval, no 7-day check and no open-change check, and no screen
+    called it. Review & Push (routers/ops_cma.py) is the one door."""
+    c = _client(4, "administrator")
+    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 199})
+    r = c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]})
+    assert r.status_code in (404, 405)
     db.expire_all()
-    assert db.query(models.OpsRateDraft).count() == 0
-    log = db.query(models.OpsRatePush).order_by(models.OpsRatePush.unit_type).all()
-    assert len(log) == 2 and {p.batch_id for p in log} == {out["batchId"]}
-    p = next(x for x in log if x.unit_type == "8' x 10'")
-    assert (p.old_set_cents, p.old_sell_cents, p.new_set_cents, p.new_sell_cents) == (11900, 11350, 12050, 11500)
-    assert p.monthly_delta_cents == 150 * 4 and p.pushed_by == "manager@greensglobal.com" and p.pushed_at
-    assert p.status == "entered" and p.pricing_group_id == "pg_810"
-    assert len(out["view"]["pushes"]) == 2 and all(r["proposed"] is None for r in out["view"]["rows"])
+    assert db.query(models.OpsRateDraft).count() == 1 and db.query(models.OpsRatePush).count() == 0
 
 
-def test_mark_entered_keeps_the_rates_the_review_showed(db, cubby_api):
-    """Once staff typed the new rate in Cubby a fresh read already shows it, so
-    the record's "from" side is what the person reviewed."""
+def test_a_draft_keeps_the_rates_it_was_proposed_from(db, cubby_api):
     c = _client()
     c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"],
-                                                "seen": {"8' x 10'": {"set": 11000, "sell": 10500}}})
-    p = db.query(models.OpsRatePush).one()
-    assert (p.old_set_cents, p.old_sell_cents, p.new_sell_cents, p.new_set_cents) == (11000, 10500, 11500, 12000)
-    assert p.monthly_delta_cents == 1000 * 4
-
-
-def test_mark_entered_skips_what_has_no_draft(db, cubby_api):
-    r = _client().post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]}).json()
-    assert r["results"][0]["status"] == "skipped"
-
-
-def test_mark_entered_works_while_cubby_cannot_be_read(db, cubby_api):
-    c = _client()
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    cubby_api.status = 503
-    ops_rate_mgmt.forget()
-    r = c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"],
-                                                    "seen": {"8' x 10'": {"set": 11900, "sell": 11350}}})
-    assert r.status_code == 200 and r.json()["results"][0]["status"] == "entered"
+    d = db.query(models.OpsRateDraft).one()
+    assert (d.base_sell_cents, d.base_set_cents, d.revert_of) == (11350, 11900, "")
 
 
 # ── History ──────────────────────────────────────────────────────────────────
@@ -360,8 +332,9 @@ def test_mark_entered_works_while_cubby_cannot_be_read(db, cubby_api):
 def test_history_shows_our_entered_rates_and_the_competitors_rates_for_that_size(db, cubby_api):
     _comps(db)
     c = _client()
-    c.put("/facility-ops/rates/draft", json={"facility_id": FAC, "unit_type": "8' x 10'", "proposed": 115})
-    c.post("/facility-ops/rates/entered", json={"facility_id": FAC, "unit_types": ["8' x 10'"]})
+    db.add(models.OpsRatePush(id="p1", facility_id=FAC, unit_type="8' x 10'", old_set_cents=11900, old_sell_cents=11350,
+                              new_set_cents=12050, new_sell_cents=11500, status="entered", pushed_at="2026-10-20T17:00:00+00:00"))
+    db.commit()
     h = c.get(f"/facility-ops/rates/history?facility_id={FAC}&unit_type=8' x 10'").json()
     assert [(p["oldSell"], p["newSell"], p["status"]) for p in h["ours"]] == [(11350, 11500, "entered")]
     assert sorted(x["rate"] for x in h["competitors"]) == [10500, 12000, 15000]

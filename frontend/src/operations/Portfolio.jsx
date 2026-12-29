@@ -8,18 +8,18 @@
 // tables expand by property. A figure the data cannot support shows a dash
 // and says why - nothing is estimated. Figures come from
 // GET /facility-ops/portfolio (backend/ops_portfolio.py).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { api } from '../api';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { Modal } from '../tasks/components';
-import { useRole } from '../contexts/RoleContext';
 import { formatDate } from '../lib/datetime';
 import { count, money } from './model';
-import { loadSelection, monthChoices, net, pctText, saveSelection, signed } from './portfolioModel';
+import { monthChoices, net, pctText, signed } from './portfolioModel';
 import PropertyPicker from './PropertyPicker';
 import { Legend } from './charts';
+import { Head, Headline } from './Headline';
 import './portfolio.css';
 
 const CY = 'var(--ops-s1)';
@@ -32,16 +32,10 @@ const AXIS = { fontSize: 12, fill: 'var(--muted)' };
 
 function Card({ title, sub, right, children }) {
   return (
-    <div className="dash-card pf-card">
-      <div className="dash-card-head">
-        <div>
-          <div className="dash-card-title">{title}</div>
-          {sub && <div className="dash-card-sub">{sub}</div>}
-        </div>
-        {right}
-      </div>
+    <section className="ops-sec pf-card">
+      <Head title={title} sub={sub} right={right} />
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -50,16 +44,6 @@ function Fig({ value, text, onOpen, why, label }) {
   if (value == null) return <span className="pf-na" title={why || 'Not available'}>-</span>;
   if (!onOpen) return <span>{text ?? value}</span>;
   return <button type="button" className="ops-cell" onClick={onOpen} aria-label={label ? `${label}: ${text ?? value}. Show the list` : undefined}>{text ?? value}</button>;
-}
-
-function Kpi({ label, value, sub, onOpen }) {
-  return (
-    <button type="button" className="kpi-card ops-kpi" onClick={onOpen} disabled={!onOpen} aria-label={`${label}, ${value}. Show the list`}>
-      <div className="kpi-label">{label}</div>
-      <div className="kpi-value">{value}</div>
-      {sub && <div className="kpi-delta">{sub}</div>}
-    </button>
-  );
 }
 
 function Tip({ active, payload, fmt }) {
@@ -182,10 +166,11 @@ const PAY_COLS = [
 
 // ── The board ─────────────────────────────────────────────────────────────────
 
-export default function Portfolio() {
-  const role = useRole();
-  const email = role?.realEmail || '';
-  const [ids, setIds] = useState(() => loadSelection(email));
+// `ids` / `onIds` are the one choice of properties every Operations tab follows
+// ([] = all); `barEnd` is the right end of the filter line.
+const NONE = [];
+export default function Portfolio({ ids = NONE, onIds, barEnd = null }) {
+  const asked = useRef(0);
   const [month, setMonth] = useState('');
   const [state, setState] = useState({ status: 'loading', data: null, error: null });
   const [drill, setDrill] = useState(null);
@@ -193,18 +178,18 @@ export default function Portfolio() {
   const flip = (k) => setOpen((o) => ({ ...o, [k]: !o[k] }));
 
   const load = useCallback(async () => {
-    setState((s) => ({ ...s, status: s.data ? 'ready' : 'loading', error: null }));
+    const mine = ++asked.current;   // an answer a newer pick has overtaken is dropped
+    setState((s) => ({ ...s, status: 'loading', error: null }));
     try {
       const data = await api.getOpsPortfolio(ids, month);
-      setState({ status: 'ready', data, error: null });
+      if (mine === asked.current) setState({ status: 'ready', data, error: null });
     } catch (err) {
       console.error('Portfolio: could not load', err);
-      setState((s) => ({ status: s.data ? 'ready' : 'error', data: s.data, error: err }));
+      if (mine === asked.current) setState((s) => ({ status: s.data ? 'ready' : 'error', data: s.data, error: err }));
     }
   }, [ids, month]);
   useEffect(() => { load(); }, [load]);
 
-  const pick = (next) => { setIds(next); saveSelection(email, next); };
   const d = state.data;
 
   if (state.status === 'loading' && !d) return <LoadingState size="view" label="Adding up the portfolio" minHeight={320} onRetry={load} />;
@@ -215,6 +200,7 @@ export default function Portfolio() {
   const by = d.byProperty;
   const showBudget = d.budget.available;
   const occ = Object.fromEntries(t.occupancy.map((r) => [r.key, r]));
+  const rentable = t.rentable || { units: t.totalUnits, sqft: t.totalSqft, unitPct: occ.occupied.unitPct, sqftPct: occ.occupied.sqftPct };
   const show = (title, rows, columns, sub) => setDrill({ title, rows, columns, sub });
   const units = (status) => show(`${STATUS_LABEL[status]} Units`, lists.units.filter((u) => u.status === status), UNIT_COLS);
   const moves = (title, from, to, kind) => show(title, lists.moves.filter((m) => m.date >= from && m.date <= to && (!kind || m.kind === kind)), MOVE_COLS,
@@ -227,50 +213,52 @@ export default function Portfolio() {
   const nothing = !d.selected.length;
 
   return (
-    <div className="ops-root pf-root">
+    <div className="ops-root pf-root" aria-busy={state.status === 'loading'}>
       <div className="ops-bar-top">
-        <PropertyPicker properties={d.properties} ids={ids} onChange={pick} />
+        <div className="ops-bar-left">
+        <PropertyPicker properties={d.properties} ids={ids} onChange={(next) => onIds?.(next)} note="Every Operations tab follows this choice." />
         <label className="ops-period">
-          <span>Month</span>
+          <span className="sr-only">Month</span>
           <select value={month || d.month} onChange={(e) => setMonth(e.target.value)}>
             {monthChoices(d.asOf).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
           </select>
         </label>
+        <span className="ops-range-words">Through {formatDate(d.through)}</span>
+        </div>
+        <div className="ops-bar-right">{barEnd}</div>
       </div>
-      <p className="ops-note">
-        {`${monthChoices(d.asOf).find((m) => m.key === d.month)?.label || d.monthLabel} through ${formatDate(d.through)}. Occupancy is as of today. `}
-        {d.notes.join(' ')}
-      </p>
+      {state.error && <ErrorBanner message="Couldn't load these figures. The ones below are the last that loaded." onRetry={load} />}
 
       {nothing ? (
-        <div className="dash-card"><div className="ops-empty">None of the chosen properties is connected yet. Pick another property, or All Properties.</div></div>
+        <div className="ops-sec"><div className="ops-empty">None of the chosen properties is connected yet. Pick another property, or All Properties.</div></div>
       ) : (
         <>
-          <div className="kpi-grid">
-            <Kpi label="Sq Ft Occupancy" value={pctText(occ.occupied.sqftPct)} sub={`${count(occ.occupied.sqft)} of ${count(t.totalSqft)} sq ft`} onOpen={() => units('occupied')} />
-            <Kpi label="Unit Occupancy" value={pctText(occ.occupied.unitPct)} sub={`${count(occ.occupied.units)} of ${count(t.totalUnits)} units`} onOpen={() => units('occupied')} />
-            <Kpi label="Net Rentals MTD" value={signed(net(t.netRentals.mtd))}
-              sub={t.netRentals.mtd ? `${count(t.netRentals.mtd.ins)} in, ${count(t.netRentals.mtd.outs)} out` : ''}
-              onOpen={() => moves('Move-Ins and Move-Outs, Month to Date', monthStart, d.through)} />
-            <Kpi label="Collected MTD" value={t.collected.mtd == null ? '-' : money(t.collected.mtd, { compact: true })}
-              sub={t.collected.mtd == null ? 'No data before cutover' : 'Payments received'}
-              onOpen={t.collected.mtd == null ? undefined : () => show('Payments Received, Month to Date', lists.payments, PAY_COLS)} />
-            <Kpi label="Monthly Rent Roll" value={money(t.rentRoll, { compact: true })} sub="Scheduled rent, rented units"
-              onOpen={() => units('occupied')} />
-          </div>
+          <Headline
+            lead={[
+              [`${pctText(rentable.unitPct)} of rentable units rented`, 'Show the rented units', () => units('occupied')], ', ',
+              [`${pctText(rentable.sqftPct)} of square feet`, 'Show the rented units', () => units('occupied')], '. ',
+              ...(t.collected.mtd == null ? [] : [[`${money(t.collected.mtd, { compact: true })} collected`, 'Show the payments received', () => show('Payments Received, Month to Date', lists.payments, PAY_COLS)], ' this month.']),
+            ]}
+            rest={[
+              `${count(occ.occupied.units)} of ${count(rentable.units)} rentable units`, `${count(occ.occupied.sqft)} of ${count(rentable.sqft)} sq ft`,
+              t.totalUnits > rentable.units ? `${count(t.totalUnits - rentable.units)} off market` : null,
+              [`${money(t.rentRoll, { compact: true })} a month in scheduled rent`, 'Show the rented units', () => units('occupied')],
+              t.netRentals.mtd ? [`${count(t.netRentals.mtd.ins)} moved in and ${count(t.netRentals.mtd.outs)} out (${signed(net(t.netRentals.mtd))})`, 'Show the move-ins and move-outs',
+                () => moves('Move-Ins and Move-Outs, Month to Date', monthStart, d.through)] : null,
+              t.collected.mtd == null ? 'no payments before Cubby' : null,
+            ]} />
 
           <div className="pf-grid">
             <Card title="Move-In Trend" sub="This year vs prior year, by month" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
               <TrendChart trend={t.trend} field="moveIns" fmt={count} onMonth={monthMoves('in')} />
             </Card>
-            <Card title="Square Foot Occupancy Trend" sub="Occupied sq ft at month end" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
-              <TrendChart trend={t.trend} field="sqftPct" fmt={(v) => `${Number(v).toFixed(1)}%`} />
-            </Card>
             <Card title="Move-Out Trend" sub="This year vs prior year, by month" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
               <TrendChart trend={t.trend} field="moveOuts" fmt={count} onMonth={monthMoves('out')} />
             </Card>
-
-            <Card title="Occupancy by Status" sub={t.mailboxesExcluded ? `Storage units only - ${count(t.mailboxesExcluded)} mailboxes left out` : 'Storage units'}>
+            <Card title="Square Foot Occupancy Trend" sub="Rented out of rentable, at month end" right={<Legend items={[['This Year', CY], ['Prior Year', PY]]} />}>
+              <TrendChart trend={t.trend} field="sqftPct" fmt={(v) => `${Number(v).toFixed(1)}%`} />
+            </Card>
+            <Card title="Occupancy by Status" sub={t.mailboxesExcluded ? `Share of every storage unit - ${count(t.mailboxesExcluded)} mailboxes left out` : 'Share of every storage unit'}>
               <div className="req-table-wrapper">
                 <table className="req-table pf-table">
                   <thead><tr><th>Status</th><th className="num">Units</th><th className="num">Unit %</th><th className="num">Sq Ft</th><th className="num">Sq Ft %</th></tr></thead>
@@ -298,16 +286,6 @@ export default function Portfolio() {
                 </table>
               </div>
             </Card>
-
-            <Card title="Revenue" sub={showBudget ? 'Month to date' : 'Month to date - no Ops budget in Nexus yet, so budget columns are hidden'}>
-              <MoneyTable lines={t.revenue} total={{ label: 'Totals', ...t.revenueTotal }} budget={showBudget ? d.budget.figures?.revenue : null} why={d.notes.find((n) => n.includes('ledger'))}
-                extra={[{ key: 'collected', label: 'Payments Received', mtd: t.collected.mtd, priorYear: t.collected.priorYear,
-                  onOpen: () => show('Payments Received, Month to Date', lists.payments, PAY_COLS) }]} />
-            </Card>
-            <Card title="Allowances" sub="Discounts and write-offs, month to date">
-              <MoneyTable lines={t.allowances} total={{ label: 'Totals', ...t.allowanceTotal }} budget={showBudget ? d.budget.figures?.allowances : null} why={d.notes.find((n) => n.includes('ledger'))} />
-            </Card>
-
             <Card title="Net Rentals" sub="Move-ins less move-outs">
               <div className="req-table-wrapper">
                 <table className="req-table pf-table">
@@ -337,6 +315,14 @@ export default function Portfolio() {
                 </table>
               </div>
             </Card>
+            <Card title="Revenue" sub={showBudget ? 'Month to date' : 'Month to date - no Ops budget in Nexus yet, so budget columns are hidden'}>
+              <MoneyTable lines={t.revenue} total={{ label: 'Totals', ...t.revenueTotal }} budget={showBudget ? d.budget.figures?.revenue : null} why={d.notes.find((n) => n.includes('ledger'))}
+                extra={[{ key: 'collected', label: 'Payments Received', mtd: t.collected.mtd, priorYear: t.collected.priorYear,
+                  onOpen: () => show('Payments Received, Month to Date', lists.payments, PAY_COLS) }]} />
+            </Card>
+            <Card title="Allowances" sub="Discounts and write-offs, month to date">
+              <MoneyTable lines={t.allowances} total={{ label: 'Totals', ...t.allowanceTotal }} budget={showBudget ? d.budget.figures?.allowances : null} why={d.notes.find((n) => n.includes('ledger'))} />
+            </Card>
             <Card title="Net Revenue" sub="Revenue less allowances, month to date">
               <div className="pf-net">
                 <div><span>MTD</span><b><Fig value={t.netRevenue.mtd} text={money(t.netRevenue.mtd)} why={d.notes.find((n) => n.includes('ledger'))} /></b></div>
@@ -345,6 +331,7 @@ export default function Portfolio() {
               {t.netRevenue.mtd == null && <p className="ops-note" style={{ margin: '10px 0 0' }}>Net revenue needs the accrual figures above. Until then, Payments Received is the money that actually came in.</p>}
             </Card>
           </div>
+          <p className="ops-note" style={{ margin: 0 }}>{['Occupancy is as of today.', ...d.notes].join(' ')}</p>
         </>
       )}
       {drill && <DrillList drill={drill} onClose={() => setDrill(null)} />}

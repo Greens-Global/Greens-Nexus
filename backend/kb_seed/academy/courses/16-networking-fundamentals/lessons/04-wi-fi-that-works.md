@@ -3,6 +3,7 @@ title: Wi-Fi That Works
 summary: Understand why Wi-Fi fails in some rooms, choose the right band and place access points where people are.
 teaches: IT
 docs: it
+part: Keep It Working
 ---
 
 Wi-Fi is a radio. Once you think of it that way, most complaints explain themselves: walls, distance, other radios and too many people talking at once. A storage site, full of metal doors, is one of the hardest places for it.

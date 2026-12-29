@@ -3,6 +3,7 @@ title: When the Network Is Down
 summary: Work from the outside in, tell people early, and get a site back without making it worse.
 teaches: IT
 docs: it, whats-new
+part: Keep It Working
 ---
 
 A site is offline. The phone rings, and everyone wants to know when it will be back. This page is for that moment. Read it now, while nothing is wrong.

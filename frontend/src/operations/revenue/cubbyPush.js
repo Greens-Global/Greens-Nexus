@@ -46,7 +46,8 @@ export const ENTERABLE = ['pending', 'held', 'failed', 'mismatch', 'in_file'];
 export const LEAVABLE = ['pending', 'held', 'failed', 'in_file'];
 // While a row is here the batch cannot be canceled: it is in Cubby, on its
 // way there, or in an import file someone may still load.
-export const CANCEL_BLOCKED = ['in_file', 'pushed', 'unknown', 'mismatch', 'confirmed'];
+// A rent typed in Cubby by hand is in Cubby all the same (12/27/2026).
+export const CANCEL_BLOCKED = ['in_file', 'pushed', 'unknown', 'mismatch', 'confirmed', 'entered'];
 // Rows the notice letters leave out until Cubby's change is checked.
 export const LETTERS_LEFT_OUT = ['mismatch', 'unknown'];
 
@@ -61,7 +62,11 @@ export function mayMarkNotSent(change, now = Date.now()) {
 }
 
 export const cancelBlocked = (batch) => (batch?.changes || []).some((c) => CANCEL_BLOCKED.includes(c.status));
-export const lettersLeftOut = (batch) => (batch?.changes || []).filter((c) => LETTERS_LEFT_OUT.includes(c.status)).length;
+// How many tenants the letters leave out: the rows to check, or what the last
+// print said (it also leaves out a tenant on hold or moving out).
+export const lettersLeftOut = (batch) => Math.max(
+  (batch?.changes || []).filter((c) => LETTERS_LEFT_OUT.includes(c.status)).length,
+  Number((batch?.audit || []).find((a) => a.action === 'letters')?.detail?.leftOut) || 0);
 
 // The push route takes at most this many change ids a call.
 export const PUSH_GROUP = 25;

@@ -41,7 +41,7 @@ export default function UnitClasses({ rules, canEdit, onSaved }) {
   };
 
   return (
-    <div className="dash-card" id="ops-unit-classes">
+    <div className="ops-sec" id="ops-unit-classes">
       <div className="dash-card-head">
         <div>
           <div className="dash-card-title">Mailboxes and Switched-Off Units</div>

@@ -167,7 +167,7 @@ class PlaceViewTests(unittest.TestCase):
         o = PV.operations(self.db, SUPERVISOR, "fac_TEM")
         self.assertEqual(o, {"facilityId": "fac_TEM", "name": "Greens Storage Temecula", "asOf": "2026-12-04",
                              "unitsTotal": 480, "unitsRented": 412, "unitsVacant": 60, "unitsUnavailable": 8,
-                             "pastDueTenants": 9, "occupancyPct": 86})
+                             "pastDueTenants": 9, "occupancyPct": 87})
         blob = json.dumps(o).lower()
         for word in ("cents", "rent", "dollar", "123456", "9876543"):
             if word == "rent":   # "unitsRented" is a count; no other rent word may ride along
@@ -567,6 +567,66 @@ class PlaceViewTests(unittest.TestCase):
         self.assertEqual(again["propertyAssetId"], "tem")                       # already on the lease: not re-checked
         cleared = leasing._save_lease(out["id"], {**base, "property_asset_id": ""}, None, MANAGER)
         self.assertEqual(cleared["propertyAssetId"], "")
+
+
+    def test_many_facilities_are_read_once_and_say_the_same(self):
+        """12/27/2026: twelve facilities asked the database 228 times. The
+        answer is what one facility at a time gives, and the number of
+        statements does not grow with the number of facilities."""
+        from sqlalchemy import event
+        db = self.db
+        fids = [f"fac_{i:02d}" for i in range(12)]
+        for i, fid in enumerate(fids):
+            db.add(models.CubbyFacility(facility_id=fid, name=f"Greens Storage {i:02d}", enabled=True, data={}))
+            db.add(models.HrWorkSite(id=f"ws-{i:02d}", name=f"Office {i:02d}"))
+            if i != 11:                                                       # one facility nobody connected
+                db.add(_prop(f"p{i:02d}", f"Store {i:02d}", companyId="co-greens", cubbyFacilityId=fid, workSiteIds=[f"ws-{i:02d}"],
+                             private=(i == 10)))
+            db.add(models.PropertyAsset(id=f"k{i:02d}", name=f"Parcel {i:02d}", asset_type="Self-Storage", parent_id=f"p{i:02d}",
+                                        payload={"kind": "property"}))
+            db.add(models.TaskTicket(id=f"t{i:02d}", subject="Gate", property_asset_id=f"{'k' if i % 2 else 'p'}{i:02d}", status="new",
+                                     company_id="co-greens", priority="urgent" if i % 3 else "low"))
+            db.add(models.ConstructionProject(id=f"j{i:02d}", name=f"Job {i:02d}", property_id=f"p{i:02d}", company_id="co-greens",
+                                              deleted_at=""))
+            db.add(models.TaskProject(id=f"proj{i:02d}", name=f"Ops {i:02d}", access_level="org", owner_email=ADMIN["email"], member_emails=[]))
+            db.add(models.Task(id=f"task{i:02d}", title="Walk the site", project_id=f"proj{i:02d}", due_on="2026-01-01", access_level="org",
+                               owner_email=ADMIN["email"], created_by=ADMIN["email"]))
+        db.add(models.NexusSetting(key="cubby_tasks", value=json.dumps({"on": True, "projects": {f: f"proj{f[-2:]}" for f in fids}})))
+        self._punch(STAFF["email"], "in", "08:00", site="ws-03")
+        self._shift("s1", PLANNER["email"], jobsite="site-ws-04")
+        db.add(models.OpsAccessRule(id="r1", subject_type="person", subject_id=SUPERVISOR["email"], facility_ids=fids[:3], tenant_details=False))
+        db.commit()
+
+        def asked(user, ids):
+            db.expire_all()
+            db.expunge_all()
+            db.info.clear()
+            cache.module_grants.invalidate()
+            n = []
+            count = lambda *a: n.append(1)                                     # noqa: E731
+            event.listen(database.engine, "before_cursor_execute", count)
+            try:
+                out = PV.for_facilities(db, user, ids)
+            finally:
+                event.remove(database.engine, "before_cursor_execute", count)
+            return out, len(n)
+
+        for user in (SUPER, ADMIN, MANAGER, SUPERVISOR):
+            many, statements = asked(user, [*fids, "fac_GONE", "", fids[0]])
+            single = [PV.for_facility(db, user, f) for f in fids]
+            self.assertEqual(many, [r for r in single if r is not None], user["email"])
+            _one, few = asked(user, [fids[2], fids[3], fids[11]])
+            self.assertLessEqual(statements, few + 2, user["email"])
+            self.assertLess(statements, 25, user["email"])
+        rows = {r["facilityId"]: r for r in asked(MANAGER, fids)[0]}
+        self.assertEqual(len(rows), 12)
+        self.assertIsNone(rows["fac_10"]["property"])                          # private: never named to a manager
+        self.assertIsNone(rows["fac_11"]["property"])
+        self.assertEqual(rows["fac_03"]["tickets"], {"open": 1, "unassigned": 1, "urgent": 0})
+        self.assertEqual([p["email"] for p in rows["fac_03"]["onSite"]["people"]], [STAFF["email"]])
+        self.assertEqual([p["email"] for p in rows["fac_04"]["onSite"]["people"]], [PLANNER["email"]])
+        self.assertEqual((rows["fac_05"]["jobs"]["open"], rows["fac_05"]["tasks"]["open"]), (1, 1))
+        self.assertEqual(sorted(r["facilityId"] for r in asked(SUPERVISOR, fids)[0]), fids[:3])
 
 
 if __name__ == "__main__":

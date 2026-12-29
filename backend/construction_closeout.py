@@ -104,6 +104,28 @@ def inspection_summary(db: Session, job, today: str) -> dict:
             "failed": len([r for r in rows if (r.result or "") == "failed"])}
 
 
+def next_due(r) -> str:
+    """The day the property should still expect this inspection (12/27/2026):
+    its scheduled day while it has no result; after a failed or partly passed
+    one only a later day (the re-inspection). A passed one-time inspection is
+    due never again - it read "Inspection Overdue" on the property."""
+    res, due = (r.result or ""), (getattr(r, "due_on", "") or "")
+    if res in _OPEN:
+        return due or (r.date_on or "")
+    return due if res in ("failed", "partial") and due > (r.date_on or "") else ""
+
+
+def settle_bells(db: Session, r, gone: bool = False) -> None:
+    """An inspection's own bells once nobody owes the move they ask for: a
+    result is in, or the record is off the job."""
+    import construction_notify
+    res = "gone" if gone else (r.result or "")
+    if res not in _OPEN:
+        construction_notify.settle(db, f"inspection:{r.id}", "inspection_due")
+    if res not in _OPEN and res != "failed":
+        construction_notify.settle(db, f"inspection:{r.id}", "inspection_failed")
+
+
 def failed_bell(db: Session, job, r, actor: str) -> None:
     """An inspection marked Failed bells the job's managers (else the
     company's reviewers) - one per person and record, rewritten in place."""
@@ -118,7 +140,7 @@ def failed_bell(db: Session, job, r, actor: str) -> None:
             ref_id=f"inspection:{r.id}", title="Inspection Failed",
             body=f"{r.title or 'Inspection'}{' with ' + r.ahj if r.ahj else ''} on {job.name} failed"
                  f"{' on ' + _us(r.date_on) if r.date_on else ''}. Schedule the re-inspection under Permits And Inspections.",
-            label="Open Permits And Inspections", sub=f"project:{job.id}:permits", requested_by=actor or "",
+            label="Open Permits", sub=f"project:{job.id}:permits", requested_by=actor or "",
             company=getattr(job, "company_id", "") or "")
 
 
@@ -136,7 +158,7 @@ def asset_row(job, r) -> tuple[str, dict]:
         res = (r.result or "").title()
         return "inspections", {**base, "type": r.title or "Inspection", "frequency": "One-time",
                                "ahjRequired": "Yes" if r.ahj else "No", "vendor": r.ahj or "",
-                               "lastCompleted": r.date_on or "", "nextDue": r.date_on or getattr(r, "due_on", "") or "",
+                               "lastCompleted": r.date_on or "", "nextDue": next_due(r),
                                "notes": " - ".join(x for x in (f"Result: {res}" if res else "", r.notes or "", src) if x)}
     if r.kind == "permit":
         title = " - ".join(x for x in (f"Permit {r.number}" if r.number else "Permit", r.title or "", r.ahj or "") if x)
@@ -276,7 +298,8 @@ def build_signoff_pdf(db: Session, job) -> tuple[bytes, dict]:
     line("Certificate of Substantial Completion", "Helvetica-Bold", 16, 21)
     line(" · ".join(x for x in (job.name or "", job.code or "", job.address or "") if x), size=9)
     st["y"] -= 8
-    line(f"Date: {_us(now())}")
+    import construction_company
+    line(f"Date: {_us(construction_company.local_today(db, job).isoformat())}")   # the jobsite's day, not UTC's
     if job.start_on:
         line(f"Work started: {_us(job.start_on)}")
     R = models.ConstructionCloseoutRecord
@@ -311,6 +334,56 @@ def io_bytes():
     return io.BytesIO()
 
 
+def signoff_of(job) -> dict:
+    """The job's sign-off as it stands: one left "sending" by a server that
+    died mid-send never happened (12/27/2026)."""
+    import construction_changes as cc
+    so = dict((job.closeout or {}).get("signoff") or {})
+    if so.get("status") == "sending" and cc.is_stale(so.get("claimedAt") or ""):
+        return {}
+    return so
+
+
+def claim_signoff(db: Session, job_id: str) -> tuple:
+    """(the sign-off already out, '') or ({}, claim id): one Send at a time,
+    decided under the job row's lock (12/27/2026: two presses put two
+    certificates in front of the owner, and one signature was ignored)."""
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
+    so, raw = signoff_of(job), dict((job.closeout or {}).get("signoff") or {})
+    if raw.get("status") == "sending" and not so:
+        # The server died mid-send. If its envelope got out, that is the one.
+        import construction_changes as cc
+        rid = cc.live_envelope(db, SIGNOFF_KIND, job_id)
+        party = db.query(models.HrSignParty).filter(models.HrSignParty.request_id == rid).first() if rid else None
+        if party is not None:
+            return keep_signoff(db, {"email": ""}, job_id, rid, party.name or "", party.email or ""), ""
+    if so.get("status") in ("sending", "sent", "signed"):
+        db.rollback()
+        return so, ""
+    claim = str(uuid.uuid4())
+    job.closeout = {**(job.closeout or {}), "signoff": {**so, "status": "sending", "claim": claim, "claimedAt": now(),
+                                                        "was": so.get("status") or ""}}
+    db.commit()
+    return {}, claim
+
+
+def release_signoff(db: Session, job_id: str) -> None:
+    """The send failed: the sign-off is as it was before the press."""
+    db.rollback()
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
+    co = dict(job.closeout or {})
+    so = dict(co.pop("signoff", None) or {})
+    was = so.pop("was", "")
+    for k in ("claim", "claimedAt"):
+        so.pop(k, None)
+    if was:
+        co["signoff"] = {**so, "status": was}
+    job.closeout = co
+    db.commit()
+
+
 def send_signoff(db: Session, user: dict, job, signer_name: str, signer_email: str) -> dict:
     import construction_changes as cc
     pdf, spot = build_signoff_pdf(db, job)
@@ -318,7 +391,13 @@ def send_signoff(db: Session, user: dict, job, signer_name: str, signer_email: s
                            link_kind=SIGNOFF_KIND, link_id=job.id, signer_name=signer_name, signer_email=signer_email,
                            message=f"Please review and sign the substantial completion of {job.name}.",
                            internal_emails=cc._internal(db, [signer_email]))
-    job = db.get(models.ConstructionProject, job.id)
+    return keep_signoff(db, user, job.id, rid, signer_name, signer_email)
+
+
+def keep_signoff(db: Session, user: dict, job_id: str, rid: str, signer_name: str, signer_email: str) -> dict:
+    """The envelope is out: the sign-off on the job is that one."""
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
     co = dict(job.closeout or {})
     co["signoff"] = {"requestId": rid, "status": "sent", "signerName": signer_name, "signerEmail": signer_email,
                      "sentAt": now(), "signedAt": "", "sentBy": (user.get("email") or "").lower()}
@@ -334,7 +413,8 @@ def send_signoff(db: Session, user: dict, job, signer_name: str, signer_email: s
 def _signoff_job(db: Session, req):
     if (getattr(req, "link_kind", "") or "") != SIGNOFF_KIND:
         return None
-    job = db.get(models.ConstructionProject, req.link_id or "")
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.id == (req.link_id or "")).with_for_update().populate_existing().first()
     if job is None or ((job.closeout or {}).get("signoff") or {}).get("requestId") != req.id:
         return None
     return job

@@ -2,6 +2,8 @@
 title: "Your Team's Time: Shifts and the Planner"
 summary: Build and share a week in the Shift Planner, the rules that warn, Fill Automatically and Copy Week, confirmations and the nudge, how Late, No-Show and early punches reach you, and what the planner never shows.
 teaches: Shifts, Team
+part: Decisions and Time
+docs: shifts
 ---
 
 Sunday evening. Dana builds next week for Temecula and wants Sam on Saturday to cover two move-ins. The planner warns her: that makes six days in a row for Sam. She can share anyway with a reason, or fix it. Knowing what the warning is for decides which.
@@ -68,6 +70,14 @@ Dana runs **Fill Automatically**; it skips Marco's approved Saturday off. Sam on
 - **Promising a shift by text.** It does not exist until it is shared.
 - **Reading an early punch as misconduct.** It is a fact; a pattern is a conversation.
 - **Looking for labor cost in the planner.**
+
+## Try It Now
+
+Look at next week.
+
+- [ ] Open the team's shifts and read the week.
+- [ ] Open the Shift Planner and read the warnings before you share anything.
+- [ ] Check that holidays and approved time off are respected.
 
 ## Key Points
 

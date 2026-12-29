@@ -3,6 +3,7 @@ title: Outages, the Network and Passwords
 summary: Watch the network, tell everyone early when something breaks, and keep shared logins out of chats and notes.
 teaches: IT, What's New, Passwords
 docs: it, whats-new, credential-vault
+part: Equipment and Outages
 ---
 
 Two things turn a small problem into a big one: nobody was told, or nobody could find the password. Nexus has a place for each. This lesson is how to use them well.

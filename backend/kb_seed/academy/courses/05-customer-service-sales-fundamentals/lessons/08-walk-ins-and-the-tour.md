@@ -1,6 +1,7 @@
 ---
 title: Walk-Ins and the Tour
 summary: Greeting a walk-in, the five-stop tour from the office to the close at the unit, touring a vehicle lot, staying safe on every tour, and what to do when a walk-in is not ready to rent.
+part: From Lead to Move-In
 ---
 
 A couple walks into Valley Center while you are on the phone. They drove here, which means they are much closer to renting than any caller. If they leave with nothing, that is almost always something we did: no urgency, nothing in writing, no way to reach them. This lesson walks you from the greeting to the close at the unit, and keeps you safe the whole way.
@@ -69,6 +70,14 @@ Do not let them leave with nothing.
 **Escondido.** A couple moving from a three-bedroom house sees a 10x15 first, then the 10x20 you recommend. At the 10x20 they picture the dining table along the back wall. You close at the unit.
 
 **Fairfield.** A walk-in loves the space but wants to check his budget. Quote sheet, email, free hold, a call set for Friday at 10:00 AM. On Friday at 10:00 AM, you call.
+
+## Try It Now
+
+Get ready for the next walk-in.
+
+- [ ] Prepare one vacant unit to show.
+- [ ] Practice the keypad until you can show it without thinking.
+- [ ] Stand up, greet within seconds and ask whether they called before.
 
 ## Key Points
 

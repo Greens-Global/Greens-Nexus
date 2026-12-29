@@ -114,6 +114,18 @@ paths:
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **A loan's prepayment penalty and a line of credit (Neil, 12/28/2026,
+  `backend/loan_prepayment.py`, `components/accounting/loanPrepay.js`).** The
+  penalty is typed under Change Loan only (never on the form that adds a loan)
+  and kept beside the loan, never in a guarantor's Burn-Off box. A step-down is
+  the percent of each loan YEAR from the loan date, as the documents say it.
+  The dollars if paid off today are worked out for a flat percent and a
+  step-down; yield maintenance, defeasance and swap breakage are the lender's
+  to quote, never estimated. The Loan Officer (name, phone, email; `loan_officer.py`)
+  works for the lender: typed under Change Loan, never a people picker. "Not recorded" is never shown as no penalty. A
+  line of credit has its own row under + New; it carries a credit limit and
+  Left to Draw, needs no monthly payment, and stays open at a zero balance once
+  its limit is typed.
 - **Accounting reads are ready before they are asked for (Visesh, 12/28/2026,
   `backend/acct_store.py`, `components/accounting/reportKeep.js`).** The
   ledger's VERSION is when the accounting app's last Intacct sync finished. A

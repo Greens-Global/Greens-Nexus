@@ -95,7 +95,7 @@ export function permitValue(row, pattern) {
 export const PERMIT_KEYS = {
   type: /^(permit\s*\/\s*approval(\s*type)?|permit type|type)$/i,
   number: /^permit\s*(no|number|#)\.?$/i,
-  agency: /jurisdiction|agency/i,
+  agency: /^(?!.*contact).*(jurisdiction|agency)/i,   // never "Agency Contact" (12/27/2026)
   status: /^(permit\s*)?status$/i,
   court: /ball in/i,
   expiration: /expir/i,

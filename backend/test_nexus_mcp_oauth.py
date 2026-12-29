@@ -256,3 +256,28 @@ def test_every_reply_names_this_server():
         assert parse_qs(urlparse(back).query)["iss"] == [meta["issuer"]]
     err = _req(cid, code_challenge_method="plain").headers["location"]
     assert parse_qs(urlparse(err).query)["iss"] == [meta["issuer"]]
+
+
+def test_connecting_the_same_assistant_again_ends_the_older_connection(monkeypatch):
+    """Neil, 12/26/2026: production held 20 live connections and 8 in use."""
+    monkeypatch.delenv("NEXUS_MCP_CHATGPT", raising=False)
+    first = _trade(_code()).json()
+    theirs = _trade(_code(BO)).json()                                               # another person's is never touched
+    # ChatGPT is another assistant: connecting it leaves Claude connected.
+    cid = client.post("/nexus-mcp/oauth/register", json={"client_name": "ChatGPT", "redirect_uris": [CHATGPT]}).json()["client_id"]
+    req = parse_qs(urlparse(_req(cid, redirect=CHATGPT).headers["location"]).query)["req"][0]
+    CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    back = client.post("/nexus-mcp/oauth/approve", json={"req": req, "allow": True}).json()["redirect"]
+    gpt = client.post("/nexus-mcp/oauth/token", data={"grant_type": "authorization_code", "code": parse_qs(urlparse(back).query)["code"][0],
+                                                       "redirect_uri": CHATGPT, "code_verifier": VERIFIER}).json()
+    assert _tools(first["access_token"])[0] == 200 and _tools(gpt["access_token"])[0] == 200
+    # Claude again: the older Claude connection ends at once, access token and refresh token alike.
+    second = _trade(_code()).json()
+    assert _tools(second["access_token"])[0] == 200 and _tools(first["access_token"])[0] == 401
+    assert client.post("/nexus-mcp/oauth/token", data={"grant_type": "refresh_token",
+                                                       "refresh_token": first["refresh_token"]}).json()["error"] == "invalid_grant"
+    assert _tools(gpt["access_token"])[0] == 200 and _tools(theirs["access_token"])[0] == 200
+    CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
+    assert sorted(a["name"] for a in client.get("/nexus-mcp/tokens").json()["apps"]) == ["ChatGPT", "Claude"]
+    with database.SessionLocal() as db:
+        assert db.query(m.AuditLog).filter_by(action="nexus_mcp_app_replaced", user_email=ANA).count() == 1

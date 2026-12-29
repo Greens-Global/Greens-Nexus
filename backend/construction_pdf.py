@@ -103,9 +103,25 @@ def _logo(width=42 * mm):
     return None
 
 
-def _fmt_date(value, fmt="%m/%d/%Y") -> str:
-    """ISO -> the sample's US format. Returns the input unchanged if unparseable
-    rather than printing an empty cell, so a bad value is visible."""
+def _zone(project):
+    """The jobsite's clock (12/27/2026): every moment on these pages is said in
+    it. A photo taken at 6 PM Pacific printed 1 AM tomorrow - phones send UTC."""
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy.orm import object_session
+
+    import construction_company
+    try:
+        db = object_session(project)
+    except Exception:   # noqa: BLE001 - a stand-in job in a test has no session
+        db = None
+    return ZoneInfo(construction_company.zone_of(db, project))
+
+
+def _fmt_date(value, fmt="%m/%d/%Y", tz=None) -> str:
+    """ISO -> the sample's US format, a moment on the jobsite's clock (`tz`), a
+    plain day as it is. Returns the input unchanged if unparseable rather than
+    printing an empty cell, so a bad value is visible."""
     raw = str(value or "").strip()
     if not raw:
         return ""
@@ -113,6 +129,8 @@ def _fmt_date(value, fmt="%m/%d/%Y") -> str:
         d = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return raw[:10]
+    if tz is not None and len(raw) > 10:
+        d = (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(tz)
     # Zero-padded and lowercase meridiem: "06/05/2026", "06/04/2026 at 02:37 pm".
     return d.strftime(fmt).replace("AM", "am").replace("PM", "pm")
 
@@ -136,7 +154,7 @@ def _header_update(cv, doc, project, report):
     cv.setFillColor(_INK)
     rows = [("Project Name: ", project.name or ""),
             ("Project No: ", project.code or ""),
-            ("Date: ", _fmt_date(report.published_at or report.generated_at or ""))]
+            ("Date: ", _fmt_date(report.published_at or report.generated_at or "", tz=_zone(project)))]
     y = top - 4 * mm
     for label, value in rows:
         cv.setFont("Helvetica", 8.5)
@@ -232,7 +250,7 @@ def _who(email: str, names: dict | None = None) -> str:
     return (names or {}).get(em) or em.split("@")[0].replace(".", " ").title()
 
 
-def _photo_block(m, st, avail_w, names: dict | None = None):
+def _photo_block(m, st, avail_w, names: dict | None = None, tz=None):
     """One photo row: metadata column left, image right, as in the sample."""
     try:
         img = Image(io.BytesIO(_fetch(m.url, m.project_id or "")), width=avail_w * 0.66,
@@ -258,8 +276,8 @@ def _photo_block(m, st, avail_w, names: dict | None = None):
     meta = Table([
         row("", (m.ai_categories[0] if getattr(m, "ai_categories", None) else "") or "Unclassified"),
         row("Description", m.caption or m.description or m.ai_caption or ""),
-        row("Taken Date", _fmt_date(m.taken_at, "%m/%d/%Y at %I:%M %p")),
-        row("Upload Date", _fmt_date(m.uploaded_at, "%m/%d/%Y at %I:%M %p")),
+        row("Taken Date", _fmt_date(m.taken_at, "%m/%d/%Y at %I:%M %p", tz)),
+        row("Upload Date", _fmt_date(m.uploaded_at, "%m/%d/%Y at %I:%M %p", tz)),
         row("Uploaded By", _who(m.uploaded_by, names)),
         row("Where", getattr(m, "location_text", "") or ""),
         row("File Name", fname, link=True),
@@ -280,7 +298,7 @@ def _photo_block(m, st, avail_w, names: dict | None = None):
 
 
 # ── Build ────────────────────────────────────────────────────────────────────
-def _pair_block(pr, before, after, st, avail_w, names: dict | None = None):
+def _pair_block(pr, before, after, st, avail_w, names: dict | None = None, tz=None):
     """Before and after, side by side (11/03/2026): two photos of one spot
     with when each was taken, the pair's caption under them. None when
     either picture cannot be fetched."""
@@ -291,7 +309,7 @@ def _pair_block(pr, before, after, st, avail_w, names: dict | None = None):
                                height=62 * mm, kind="proportional"))
         except Exception:
             return None
-    meta = [Paragraph(_escape(f"{label} - {_fmt_date(m.taken_at or m.uploaded_at, '%m/%d/%Y at %I:%M %p')}"
+    meta = [Paragraph(_escape(f"{label} - {_fmt_date(m.taken_at or m.uploaded_at, '%m/%d/%Y at %I:%M %p', tz)}"
                               + (f" - {_who(m.uploaded_by, names)}" if m.uploaded_by else "")), st["meta"])
             for label, m in (("Before", before), ("After", after))]
     rows = [[Paragraph("<b>Before</b>", st["meta"]), Paragraph("<b>After</b>", st["meta"])], cells, meta]
@@ -309,11 +327,11 @@ def _pair_block(pr, before, after, st, avail_w, names: dict | None = None):
     return KeepTogether(t)
 
 
-def _photo_log(flow, st, doc, shots, pairs, names=None) -> None:
+def _photo_log(flow, st, doc, shots, pairs, names=None, tz=None) -> None:
     """Pairs first (one a page), then the photos two a page."""
     placed = 0
     for pr, before, after in pairs:
-        block = _pair_block(pr, before, after, st, doc.width, names)
+        block = _pair_block(pr, before, after, st, doc.width, names, tz)
         if block is None:
             continue
         if placed:
@@ -322,7 +340,7 @@ def _photo_log(flow, st, doc, shots, pairs, names=None) -> None:
         placed = _PHOTOS_PER_PAGE
     count = 0
     for m in shots:
-        block = _photo_block(m, st, doc.width, names)
+        block = _photo_block(m, st, doc.width, names, tz)
         if block is None:
             continue
         if placed and (count == 0 or count % _PHOTOS_PER_PAGE == 0):
@@ -339,7 +357,8 @@ def build_photo_report(project, photos: list, pairs: list, *, title: str = "", n
     [(pair, before media, after media)]."""
     st = _styles()
     buf = io.BytesIO()
-    printed_at = datetime.now(timezone.utc)
+    tz = _zone(project)
+    printed_at = datetime.now(tz)
     photo_pages = set()
     doc = BaseDocTemplate(buf, pagesize=LETTER, leftMargin=20 * mm, rightMargin=20 * mm,
                           topMargin=34 * mm, bottomMargin=18 * mm,
@@ -353,7 +372,7 @@ def build_photo_report(project, photos: list, pairs: list, *, title: str = "", n
 
     doc.addPageTemplates([PageTemplate(id="photos", frames=[frame], onPage=on_photos)])
     flow = [Paragraph(f"<u>{_escape(title or 'Photo Report')}</u>", st["doctitle"])]
-    _photo_log(flow, st, doc, photos, pairs, names)
+    _photo_log(flow, st, doc, photos, pairs, names, tz)
     doc.build(flow, canvasmaker=_numbered_canvas(photo_pages))
     return buf.getvalue()
 
@@ -364,7 +383,8 @@ def build(report, project, media_by_id: dict, logs: list, pairs: list | None = N
     the report's before / after pairs as [(pair, before, after)]."""
     st = _styles()
     buf = io.BytesIO()
-    printed_at = datetime.now(timezone.utc)
+    tz = _zone(project)
+    printed_at = datetime.now(tz)
     photo_pages = set()
 
     doc = BaseDocTemplate(buf, pagesize=LETTER,
@@ -419,7 +439,7 @@ def build(report, project, media_by_id: dict, logs: list, pairs: list | None = N
         # Pairs first, one a page, then the photos two a page - PER_PAGE is a
         # layout decision, not a consequence of image height: let these flow
         # and three fit, which reads nothing like the sample.
-        _photo_log(flow, st, doc, shots, pairs)
+        _photo_log(flow, st, doc, shots, pairs, tz=tz)
         if vids:
             flow.append(Paragraph("<u>Site Video</u>", st["h"]))
             for m in vids:

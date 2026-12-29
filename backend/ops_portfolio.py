@@ -29,11 +29,14 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Callable
 
+import ops_unit_classes as uc
+
 CUTOVER = date(2026, 9, 15)        # Cubby holds payments from this day on
 TREND_MONTHS = 12
 
 STATUSES = (("occupied", "Occupied"), ("vacant", "Vacant"), ("reserved", "Reserved"),
             ("damaged", "Damaged"), ("unrentable", "Unrentable"))
+RENTABLE = ("occupied", "vacant", "reserved")   # the rest is off the market
 REVENUE_LINES = (("accruedRent", "Accrued Rent"), ("fees", "Fees"), ("insurance", "Insurance"),
                  ("merchandise", "Merchandise"))
 ALLOWANCE_LINES = (("discount", "Discount"), ("writeOffs", "Write Offs"))
@@ -63,13 +66,16 @@ PROPERTY_FACTS = {
 
 # ── Mailboxes ─────────────────────────────────────────────────────────────────
 
+def unit_kind(row: dict, rules: dict | None = None) -> str:
+    """storage, mailbox or excluded - ops_unit_classes' one rule, with the
+    words set in Operations > Units. Only storage counts on this board."""
+    return uc.unit_class(row.get("pricingGroupName") or row.get("type") or "", rules)
+
+
 def is_mailbox(row: dict) -> bool:
-    """A mailbox rental, which is not storage space and stays out of storage
-    occupancy. TODO(feat/ops-mailbox-occupancy): swap for the shared helper
-    that branch adds once it merges - this local copy only reads the unit type
-    and unit name."""
-    text = f"{row.get('pricingGroupName') or ''} {row.get('type') or ''} {row.get('unitName') or ''}".lower()
-    return "mailbox" in text or "mail box" in text
+    """Underwriting's question about one row (underwriting_own.py), which has
+    the unit's own name to go by as well."""
+    return uc.MAILBOX in (unit_kind(row), uc.unit_class(row.get("unitName") or ""))
 
 
 # ── Cubby -> PropertyFacts ────────────────────────────────────────────────────
@@ -122,16 +128,17 @@ def _market(fac: dict, state: str) -> str:
     return state
 
 
-def cubby_property(fac: dict, raw: dict) -> dict:
+def cubby_property(fac: dict, raw: dict, rules: dict | None = None) -> dict:
     """One Cubby facility (as cubby._rows() holds it) as PropertyFacts."""
     today: date = raw["today"]
     units_by_id = {u.get("unitId"): u for u in raw.get("units", [])}
-    units, mailbox_ids, names = [], set(), {}
+    units, mailbox_ids, off_ids, names = [], set(), set(), {}
     for r in raw.get("rent_roll", []):
         uid = r.get("unitId")
         names[uid] = (r.get("unitName") or "").strip()
-        if is_mailbox(r):
-            mailbox_ids.add(uid)
+        kind = unit_kind(r, rules)
+        if kind != uc.STORAGE:
+            (mailbox_ids if kind == uc.MAILBOX else off_ids).add(uid)
             continue
         status = unit_status(r, units_by_id.get(uid))
         units.append({"id": uid, "name": names[uid], "type": (r.get("pricingGroupName") or "").strip(),
@@ -142,7 +149,7 @@ def cubby_property(fac: dict, raw: dict) -> dict:
     leases = [{"unitId": le.get("unitId"), "unit": names.get(le.get("unitId"), ""),
                "tenant": tenant_of.get(le.get("customerId"), ""),
                "moveIn": le.get("moveInDate") or "", "moveOut": le.get("moveOutDate") or ""}
-              for le in raw.get("leases", []) if le.get("unitId") not in mailbox_ids]
+              for le in raw.get("leases", []) if le.get("unitId") not in mailbox_ids | off_ids]
     # Tenancies that ended before Cubby took over were only carried across so
     # far back. The earliest move-out on record is where the history of moves
     # is complete; with none at all, only the cutover is safe.
@@ -251,18 +258,20 @@ def _area(prop: dict) -> dict:
 
 
 def sqft_occupancy(prop: dict, ym: str) -> tuple[int, int] | None:
-    """(occupied sq ft, total sq ft) at the end of `ym` (today for the
-    current month), from unit sizes. None before the property's history."""
-    total = sum(u["sqft"] for u in prop["units"])
+    """(occupied sq ft, rentable sq ft) at the end of `ym` (today for the
+    current month), from unit sizes: a unit rented then was rentable then,
+    whatever it is today. None before the property's history."""
+    open_now = {u["id"] for u in prop["units"] if u["status"] in RENTABLE}
+    total = sum(u["sqft"] for u in prop["units"] if u["id"] in open_now)
     if ym == prop["asOf"][:7]:
         return sum(u["sqft"] for u in prop["units"] if u["status"] == "occupied"), total
     if not _covers(prop, ym) or ym > prop["asOf"][:7]:
         return None
     end = _month_end(ym).isoformat()
     area = _area(prop)
-    occupied = sum(area.get(le["unitId"], 0) for le in prop["leases"]
-                   if le["moveIn"] and le["moveIn"] <= end and not (le["moveOut"] and le["moveOut"] <= end))
-    return occupied, total
+    held = {le["unitId"] for le in prop["leases"]
+            if le["moveIn"] and le["moveIn"] <= end and not (le["moveOut"] and le["moveOut"] <= end)}
+    return sum(area.get(uid, 0) for uid in held), sum(area.get(uid, 0) for uid in open_now | held)
 
 
 def _sum_or_none(values):
@@ -349,6 +358,15 @@ def property_block(prop: dict, month: str) -> dict:
     }
 
 
+def rentable_share(occ: dict) -> dict:
+    """{units, sqft, unitPct, sqftPct}: how many storage units can be rented,
+    and the share of them that is - damaged and unrentable units left out."""
+    units, sqft = (sum(occ[k][f] for k in RENTABLE) for f in ("units", "sqft"))
+    return {"units": units, "sqft": sqft,
+            "unitPct": round(occ["occupied"]["units"] / units * 100, 2) if units else None,
+            "sqftPct": round(occ["occupied"]["sqft"] / sqft * 100, 2) if sqft else None}
+
+
 def _add_moves(blocks, pick):
     vals = [pick(b) for b in blocks]
     if not vals or any(v is None for v in vals):
@@ -394,6 +412,8 @@ def aggregate(blocks: list[dict]) -> dict:
 
     return {
         "occupancy": occupancy, "totalUnits": total_units, "totalSqft": total_sqft,
+        # Occupancy as the Overview says it: rented out of rentable.
+        "rentable": rentable_share(occ),
         "mailboxesExcluded": sum(b["mailboxesExcluded"] for b in blocks),
         "trend": trend,
         "netRentals": {"daily": _add_moves(blocks, lambda b: b["netRentals"]["daily"]),
@@ -443,7 +463,9 @@ def build(properties: list[dict], ids: list[str] | None, month: str | None,
     if budget is None:
         notes.append(NO_BUDGET)
     if total["mailboxesExcluded"]:
-        notes.append(f"{total['mailboxesExcluded']} mailbox rentals are left out of storage occupancy.")
+        notes.append(f"{total['mailboxesExcluded']} mailboxes are left out of storage occupancy.")
+    notes.append("Occupancy is rented storage units out of the rentable ones (rented, vacant or reserved), as on the Overview: "
+                 "damaged, unrentable and switched-off units are not counted against it.")
     by_property = [{"id": b["id"], "shortName": b["shortName"], **{k: v for k, v in aggregate([b]).items() if k != "lists"}}
                    for b in blocks]
     return {
@@ -458,9 +480,14 @@ def build(properties: list[dict], ids: list[str] | None, month: str | None,
 
 # ── Read (blocking - call in a thread) ────────────────────────────────────────
 
-def portfolio(ids: list[str] | None = None, month: str | None = None) -> dict:
+def portfolio(ids: list[str] | None = None, month: str | None = None, only: set | None = None) -> dict:
+    """`only`: the property ids a person sees (ops_access.reach), None = all."""
     import cubby
-    props = [cubby_property(f, r) for f, r in cubby._rows()]
+    rules = uc.load()
+    props = [cubby_property(f, r, rules) for f, r in cubby._rows()]
     props += third_party_properties()
+    if only is not None:
+        props = [p for p in props if p["id"] in only]
+        ids = [i for i in ids or [] if i in only] or None        # picked before the rule: their own
     chosen = [p["id"] for p in props if p.get("connected") and (not ids or p["id"] in ids)]
     return build(props, ids, month, budget_for(chosen, month or ""))

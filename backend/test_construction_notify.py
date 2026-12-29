@@ -244,6 +244,13 @@ class DraftSchedulerTests(_Base):
             return r
         construction_report.generate = fake_generate
         self.construction_report = construction_report
+        self._work(self.project.id)
+
+    def _work(self, project_id):
+        """Something happened that week - an empty one is never cut (Neil, 12/27/2026)."""
+        self.db.add(models.ConstructionDailyLog(id=str(uuid.uuid4()), project_id=project_id, log_date="2026-08-05",
+                                                author_email=WORKER, status="submitted", deleted_at=""))
+        self.db.commit()
 
     def tearDown(self):
         self.construction_report.generate = self._real_gen
@@ -290,7 +297,7 @@ class DraftSchedulerTests(_Base):
             report_day=5, archived=False, deleted_at="", created_at=_iso(),
             modified_at=_iso())
         self.db.add(other)
-        self.db.commit()
+        self._work(other.id)
         first = {"done": False}
 
         def half_broken(db, project, week_start, actor, **kw):

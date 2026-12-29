@@ -15,6 +15,7 @@ import models  # noqa: F401 - the shared tables, for create_all
 import third_party
 import third_party_fetch
 import third_party_parse as tpp
+from auth import get_current_user
 from database import SessionLocal
 from routers import site_models
 from routers import third_party as tp_router
@@ -52,6 +53,7 @@ def client():
     app.include_router(tp_router.router)
     app.dependency_overrides[tp_router.require_read] = lambda: USER
     app.dependency_overrides[tp_router.require_write] = lambda: USER
+    app.dependency_overrides[get_current_user] = lambda: USER
     return TestClient(app)
 
 

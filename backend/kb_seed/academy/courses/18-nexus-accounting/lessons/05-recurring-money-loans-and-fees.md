@@ -3,6 +3,7 @@ title: Recurring Money, Loans and Fees
 summary: Use the trackers to see what should have arrived or gone out this month, and did not.
 teaches: Accounting
 docs: accounting
+part: Close and Protect
 ---
 
 Reports tell you what happened. Trackers tell you what should have happened and did not. A missed rent payment never shows up on a report by itself. This lesson is how to catch the things that are missing.

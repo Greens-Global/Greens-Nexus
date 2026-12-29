@@ -22,9 +22,9 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { dialog } from '../ui/dialog';
-import { CARD, TAG_COLOR, TONE, personName, tagLabel } from './ui';
+import { CARD, LINE, TAG_COLOR, TONE, personName, tagLabel } from './ui';
 import { useConstructionMeta } from './lib/meta';
 import { formatHoursWords } from '../lib/hoursText';
 
@@ -67,11 +67,10 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
   const author = log.authorName || personName(log.authorEmail);
 
   return (
-    <div data-review-log={log.id} style={{ border: '1px solid var(--border-color)', borderRadius: 10,
-                  backgroundColor: 'var(--bg-primary)', marginBottom: 12, overflow: 'hidden' }}>
+    <div data-review-log={log.id} style={LINE}>
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
         style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none',
-                 padding: 16, cursor: 'pointer', fontFamily: 'inherit', color: 'inherit' }}>
+                 padding: '14px 0', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit' }}>
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
           {open ? <ChevronDown size={16} style={{ marginTop: 3, flexShrink: 0 }} />
                 : <ChevronRight size={16} style={{ marginTop: 3, flexShrink: 0 }} />}
@@ -106,7 +105,7 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
       </button>
 
       {open && (
-        <div style={{ padding: '0 16px 16px 44px' }}>
+        <div style={{ padding: '0 0 16px 28px' }}>
           {aiEnabled ? (
             /* Side by side, always. Approving a summary without the source is
                rubber-stamping. */
@@ -201,7 +200,7 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
   );
 }
 
-export default function ReviewQueue({ projectId = '', onDecided }) {
+export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty = false }) {
   const [logs, setLogs] = useState(null);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -246,6 +245,7 @@ export default function ReviewQueue({ projectId = '', onDecided }) {
     }
   };
 
+  if (quietWhenEmpty && !error && !(logs || []).length) return null;
   return (
     <div style={CARD}>
       <h3 style={{ fontSize: 18, marginBottom: 4 }}>

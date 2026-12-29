@@ -403,6 +403,62 @@ class Permits(Base):
         # A permit's list row is not filed a second time as a document.
         self.assertIsNone(self.fresh(models.PropertyRecord, f"cx-{perm['id']}"))
 
+    def temecula(self):
+        """The list as GS Temecula had it on 12/27/2026: the property's own row
+        beside the one the job added, the county in Agency Contact."""
+        self.as_(CREW)
+        rec = self.add(title="South Patio", number="BPT1900678", ahj="County of Riverside", date_on="2021-12-14",
+                       end_on="2027-02-02", notes="Footing corrections - applied for extension")
+        own = {"Permit No": "BPT1900678", "Permit / Approval Type": "South Patio", "Agency Contact": "TLMA- (951) 955-3200",
+               "Jurisdiction / Agency": "County of Riverside", "Permit Status": "Issued", "Notes": "Requested extension",
+               "Permit Issuance Date": "2021-12-14 00:00:00", "Permit Expiration Date": "2026-06-22 00:00:00"}
+        prop = self.fresh(models.PropertyAsset, "austin")
+        cx = {"id": f"cx-{rec['id']}", "propertyId": "austin", "Permit No": "BPT1900678", "Permit / Approval Type": "South Patio",
+              "Agency Contact": "County of Riverside", "Permit Status": "Issued", "Permit Expiration Date": "02/02/2027"}
+        prop.payload = {**prop.payload, "permits": [prop.payload["permits"][0], own, cx]}
+        self.db.commit()
+        return rec, own
+
+    def test_doubled_permits_are_merged_once_and_nothing_is_lost(self):
+        import construction_permits as cp
+        rec, _own = self.temecula()
+        self.db.query(models.NexusSetting).filter(models.NexusSetting.key == cp.MERGED_MARK).delete()
+        self.db.commit()
+        self.assertEqual(cp.merge_doubled_once(self.db), 1)
+        self.assertIsNone(cp.merge_doubled_once(self.db))
+        rows = self.permits()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["id"], "own-1")
+        m = rows[1]
+        self.assertEqual((m["id"], m["Permit Expiration Date"], m["Agency Contact"], m["Jurisdiction / Agency"], m["Permit Issuance Date"]),
+                         (f"cx-{rec['id']}", "02/02/2027", "TLMA- (951) 955-3200", "County of Riverside", "2021-12-14 00:00:00"))
+        self.assertEqual(m["Notes"], "Requested extension; Footing corrections - applied for extension")
+        line = next(e for e in self.logs() if e["id"] == f"cxmerge-{rec['id']}")
+        self.assertIn({"field": "Permit Expiration Date", "from": "2026-06-22 00:00:00", "to": "02/02/2027"}, line["changes"])
+        # A later save still changes the one row, and taking it off the job hands it back.
+        self.as_(CREW)
+        self.client.patch(f"/construction/closeout/records/{rec['id']}", json={"result": "passed"})
+        self.assertEqual((len(self.permits()), self.permits()[1]["Permit Status"]), (2, "Finaled"))
+        self.assertEqual(self.client.delete(f"/construction/closeout/records/{rec['id']}").status_code, 204)
+        back = self.permits()[1]
+        self.assertNotIn("id", back)
+        self.assertEqual(back["Agency Contact"], "TLMA- (951) 955-3200")
+
+    def test_adding_a_permit_the_property_already_lists_never_makes_a_second_row(self):
+        self.as_(CREW)
+        got = self.client.get("/construction/projects/pa/closeout").json()["propertyPermits"]
+        self.assertEqual([(x["number"], x["title"], x["ahj"], x["status"]) for x in got], [("Z-1", "Rezoning", "City of Austin", "Approved")])
+        rec = self.add(title="Rezoning", number="z 1", end_on="")
+        rows = self.permits()
+        self.assertEqual((len(rows), rows[0]["id"], rows[0]["Ball in Court"]), (1, f"cx-{rec['id']}", "Theirs"))
+        self.assertEqual(self.client.get("/construction/projects/pa/closeout").json()["propertyPermits"], [])
+        self.assertEqual(self.client.delete(f"/construction/closeout/records/{rec['id']}").status_code, 204)
+        self.assertEqual([x["id"] for x in self.permits()], ["own-1"])
+
+    def test_the_county_never_lands_in_agency_contact(self):
+        cols = __import__("construction_permits").columns([{"Agency Contact": "x", "Jurisdiction / Agency": "y"}])
+        self.assertEqual(cols["agency"], "Jurisdiction / Agency")
+
     def test_the_columns_rule(self):
         cols = __import__("construction_permits").columns([{"Permit Type": "x", "Permit No.": "", "Expires": ""}])
         self.assertEqual((cols["type"], cols["number"], cols["expiration"], cols["status"]),

@@ -231,3 +231,39 @@ describe('PacketReview', () => {
     expect(screen.getByText(/Confirm and send/).textContent).toMatch(/^3/);
   });
 });
+
+// The pay itself is corrected here, not only its words (12/28/2026): words
+// alone printed the new pay and recorded the old one in People.
+describe('PacketReview pay', () => {
+  const paid = { ...base, event: { ...base.event, kind: 'offer' }, canVerify: true, isVerifier: true, payValues: {},
+    pay: { base: 85000, payBasis: 'salary', frequency: 'annual', currency: 'USD' }, payText: '$85,000.00 per year' };
+  const edit = async (over) => {
+    review = { ...paid, ...over };
+    patchValues.mockClear();
+    render(<PacketReview eventId="ev1" onClose={noop} onChanged={noop} toastOk={noop} toastErr={noop} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  };
+
+  it('sends the corrected amount, and nothing about pay when it was not touched', async () => {
+    await edit();
+    expect(screen.getByLabelText('Every').value).toBe('annual');          // someone paid by the year keeps it
+    fireEvent.change(screen.getByLabelText('Pay'), { target: { value: '95000' } });
+    fireEvent.click(screen.getByText('Save And Regenerate'));
+    await waitFor(() => expect(patchValues).toHaveBeenCalled());
+    expect(patchValues.mock.calls[0][1].pay).toEqual({ base: 95000, payBasis: 'salary', frequency: 'annual' });
+    expect('pay_values' in patchValues.mock.calls[0][1]).toBe(false);
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(screen.getByText('Save And Regenerate'));
+    await waitFor(() => expect(patchValues).toHaveBeenCalledTimes(2));
+    expect('pay' in patchValues.mock.calls[1][1]).toBe(false);
+    expect(Object.keys(patchValues.mock.calls[1][1].details).filter(k => k.startsWith('pay'))).toEqual([]);
+  });
+
+  it('is not there without Pay & Benefits access', async () => {
+    await edit({ pay: undefined, payValues: undefined, payText: undefined });
+    expect(screen.queryByLabelText('Pay')).toBeNull();
+    fireEvent.click(screen.getByText('Save And Regenerate'));
+    await waitFor(() => expect(patchValues).toHaveBeenCalled());
+    expect('pay' in patchValues.mock.calls[0][1]).toBe(false);
+  });
+});

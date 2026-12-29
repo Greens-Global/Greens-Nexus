@@ -1,6 +1,7 @@
 ---
 title: Measuring for the Right Fit
 summary: Measure a vehicle's real length, height and width, check clearance on the way in, and pick the smallest Greens space that truly fits.
+part: Know the Spaces
 ---
 
 A caller wants a space at Fairfield for "a 29-foot travel trailer." Rent a 12x32 on that number and the trailer sticks 2 ft into the aisle on day one, because hitch to bumper it is 34 ft. A wrong fit means a transfer, a rate dispute and a bad first week. A tape and five questions prevent all of it.
@@ -126,6 +127,14 @@ Three more, worked the same way:
 - [ ] Watch it go in. Nothing over the line or in the aisle.
 - [ ] Mirrors and sides clear of the neighbors; slides in, awnings closed.
 - [ ] Update Cubby if the numbers differ from the phone call. The tape is the record.
+
+## Try It Now
+
+Practice the fit.
+
+- [ ] Practice the question: "Is that hitch to bumper, with everything on the back?"
+- [ ] Take one stated length, add the 3 ft margin and find the smallest space at least that long.
+- [ ] Trace the path to one covered space and find its lowest point.
 
 ## Key Points
 

@@ -1,6 +1,7 @@
 ---
 title: "Practice: Twenty Scenarios, Part 2"
 summary: Scenarios 11 to 20 - the wrong person answering, an ex who wants in, a break-in, a roof leak, a suspected live-in, a prospect alone on site, a Spanish-speaking family, a "they sold my stuff" review, a move-out notice and an RV owner shopping covered parking - plus serving customers who speak Spanish.
+part: Reputation and Practice
 ---
 
 Most of these are not sales calls. Run them the way Part 1 describes. Score them with Hear, Own, Solve, Thank, Fix and the lesson each one names; scenario 20 is a sales call, so use the 22-item sheet.
@@ -78,6 +79,14 @@ Many Greens customers speak Spanish at home, and some need it to understand a co
 > Training only, not legal advice. When in doubt, stop and ask your manager.
 
 California Civil Code 1632 requires a translated contract for certain contracts negotiated mainly in Spanish. **Never promise a translated contract, and never negotiate a lease mainly in Spanish, without asking your manager first.**
+
+## Try It Now
+
+Run one service scenario.
+
+- [ ] Score it with Hear, Own, Solve, Thank, Fix.
+- [ ] Find out who at your site can help with a Spanish-speaking customer.
+- [ ] Say why a child never interprets lease or lien terms.
 
 ## Key Points
 

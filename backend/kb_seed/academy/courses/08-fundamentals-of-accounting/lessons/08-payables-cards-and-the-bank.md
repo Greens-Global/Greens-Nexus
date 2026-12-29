@@ -2,6 +2,7 @@
 title: Payables, Cards and the Bank
 summary: How a vendor invoice becomes a payable, the three-way match and what the site provides for it, coding to the right entity, your duties on a company card, and the cash controls that keep money safe.
 teaches: Accounting
+part: Revenue, Assets and Cash
 ---
 
 ## The Invoice Nobody Can Match
@@ -64,6 +65,14 @@ The $1,240 invoice turns out to be ticket #4790. The manager replies within the 
 - **Paying a vendor on a card** because it is faster.
 - **A card charge with no receipt, a memo of "misc," or the wrong entity.**
 - **Netting cash**: paying a small expense out of the day's money.
+
+## Try It Now
+
+Use your next invoice.
+
+- [ ] Check the three-way match: ordered, received and billed.
+- [ ] Read its coding: account, entity, department and Project-Job.
+- [ ] For your last card purchase, check for the receipt and a memo that says what and why.
 
 ## Key Points
 

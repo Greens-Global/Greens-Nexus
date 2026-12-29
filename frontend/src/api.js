@@ -1403,6 +1403,7 @@ export const api = {
   updateOpsCmaCompetitor: (id, data) => req(`/facility-ops/cma/competitors/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(data) }),
   closeOpsCmaCompetitor: (id, closed, note = '') => req(`/facility-ops/cma/competitors/${encodeURIComponent(id)}/close`, { method: "POST", body: JSON.stringify({ closed, note }) }),
   saveOpsCmaSurvey: (data) => req("/facility-ops/cma/surveys", { method: "POST", body: JSON.stringify(data) }),
+  saveOpsCmaSpecial: (data) => req("/facility-ops/cma/specials", { method: "POST", body: JSON.stringify(data) }),
   saveOpsCmaOverride: (data) => req("/facility-ops/cma/overrides", { method: "POST", body: JSON.stringify(data) }),
   importOpsCmaRates: (facilityId, rows, commit = false) => req("/facility-ops/cma/import", { method: "POST", body: JSON.stringify({ facility_id: facilityId, rows, commit }), timeoutMs: 60_000 }),
   getOpsCmaHistory: (facilityId, unitType, { start = '', end = '' } = {}) => req(`/facility-ops/cma/history?facility_id=${encodeURIComponent(facilityId)}&unit_type=${encodeURIComponent(unitType)}${start ? `&start=${start}` : ''}${end ? `&end=${end}` : ''}`),
@@ -1545,6 +1546,8 @@ export const api = {
   addCandidateNote:    (id, note) => req(`/hr/candidates/${id}/notes`, { method: 'POST', body: JSON.stringify({ note }) }),
   createCandidate:     (data)     => req('/hr/candidates', { method: 'POST', body: JSON.stringify(data) }),
   updateCandidate:     (id, data) => req(`/hr/candidates/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  // The candidate is already in People: close their card as Hired onto that record.
+  candidateHiredAs:    (id, employeeId) => req(`/hr/candidates/${id}/hired-as`, { method: 'POST', body: JSON.stringify({ employee_id: employeeId }) }),
   candidateResumeUpload: (id, form) => req(`/hr/candidates/${id}/resume`, { method: 'POST', body: form }),
   candidateResumeUrl:  (id)       => req(`/hr/candidates/${id}/resume-url`),
   candidateDecision:   (id)       => req(`/hr/candidates/${id}/decision`),   // Decision step votes (Oct 19)
@@ -2811,7 +2814,7 @@ export const api = {
   // A hiring packet filled in and signed on paper before it was sent - the scan completes it (11/05/2026).
   uploadSignedOnPaper:  (eid, file) => { const fd = new FormData(); fd.append('file', file); return req(`/hr/life-events/${eid}/signed-on-paper`, { method: 'POST', body: fd, timeoutMs: 120_000 }); },
   offerJdFilePdf:      (eid)      => reqBlob(`/hr/life-events/${eid}/jd-file`),
-  verifyAndSendPacket: (eid, data) => req(`/hr/life-events/${eid}/verify-and-send`, { method: 'POST', body: JSON.stringify(data) }),
+  verifyAndSendPacket: (eid, data) => req(`/hr/life-events/${eid}/verify-and-send`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 120_000 }),   // builds, stores and emails every document
   // Ask the candidate for their details again - a fresh link, the old one dead.
   reopenPacketIntake:  (eid) => req(`/hr/life-events/${eid}/reopen-intake`, { method: 'POST' }),
   // A promotion letter built from Documents: generated, then verified and sent.
@@ -3034,7 +3037,7 @@ export const api = {
   opsRevenueSetStatus:  (id, status, note = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/status`, { method: 'POST', body: JSON.stringify({ status, note }) }),
   opsRevenueRemoveChange: (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}`, { method: 'DELETE' }),
   opsRevenueEntered:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/entered`, { method: 'POST' }),
-  opsRevenuePush:       (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  opsRevenuePush:       (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/push`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 180_000 }),   // up to four Cubby calls
   opsRevenueExport:     (id) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/export`),
   opsRevenueLetters:    (id) => reqBlob(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/letters.pdf`),
   // Push the Whole Batch (12/09/2026): up to 25 change ids a call - the screen sends a bigger batch in groups.
@@ -3048,6 +3051,9 @@ export const api = {
   // Mark Not Sent: a Not Sure It Landed row, 30+ minutes after it was sent. The server
   // reads Cubby again and only then puts it back to Pending. -> { result, batch }
   opsRevenueNotSent:    (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-sent`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
+  // Not Entered: Entered in Cubby pressed by mistake. The server reads Cubby and puts the row
+  // back to Pending only when Cubby shows no change. -> { result, batch }
+  opsRevenueNotEntered: (id, cid) => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/not-entered`, { method: 'POST', body: JSON.stringify({}), timeoutMs: 60_000 }),
   // Leave Out: a Pending / Held / Failed / In Import File row leaves the batch (Removed). An
   // In Import File row is read in Cubby first and may come back Confirmed or Doesn't Match. -> { result, batch }
   opsRevenueLeaveOut:   (id, cid, reason = '') => req(`/facility-ops/revenue/batches/${encodeURIComponent(id)}/changes/${encodeURIComponent(cid)}/leave-out`, { method: 'POST', body: JSON.stringify(reason ? { reason } : {}), timeoutMs: 60_000 }),
@@ -4116,6 +4122,8 @@ api.updateChangeOrder = (coId, data) => req(`/construction/change-orders/${encod
 api.sendChangeOrder = (coId, data = {}) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/send`, data);
 api.approveChangeOrder = (coId) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/approve`, {});
 api.sendBackChangeOrder = (coId, note) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/send-back`, { note });
+// A declined change order back to Draft, to change and send again (12/27/2026).
+api.redraftChangeOrder = (coId) => _post(`/construction/change-orders/${encodeURIComponent(coId)}/redraft`, {});
 api.voidChangeOrder = (coId, note = '') => _post(`/construction/change-orders/${encodeURIComponent(coId)}/void`, { note });
 api.getJobCloseout = (jobId) => req(`${_jp(jobId)}/closeout`);
 api.addCloseoutRecord = (jobId, data, opts = {}) => _post(`${_jp(jobId)}/closeout/records`, data, opts);

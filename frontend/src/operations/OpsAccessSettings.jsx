@@ -172,7 +172,7 @@ export default function OpsAccessSettings({ toastOk, toastErr }) {
     <div className="ops-root" data-testid="ops-access-settings" style={{ gap: 14 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px 18px', flexWrap: 'wrap' }}>
         <p style={{ ...note, flex: '1 1 320px', maxWidth: '68ch' }}>
-          Administrators and Super Administrators see every facility and tenant details. Everyone else sees tenant details only when a rule here says so.
+          Administrators and Super Administrators see every facility and tenant details. For everyone else, a rule that names facilities limits all of Operations to them: the figures, reports, emailed reports, rates and rent changes. Tenant details show only when a rule turns them on.
         </p>
         <NewButton menuLabel="New rule" busy={creating ? 'Adding...' : ''} onPick={(k) => { setProblem(''); setAdding(k); }} items={[
           { key: 'person', label: 'Person...', hint: 'One person from Nexus People', Icon: User },

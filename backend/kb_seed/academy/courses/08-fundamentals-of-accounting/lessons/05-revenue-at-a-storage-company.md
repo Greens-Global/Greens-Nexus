@@ -1,6 +1,7 @@
 ---
 title: Revenue at a Storage Company
 summary: Where a storage site's money comes from and when each kind counts - monthly rent in advance, prorations, fees, protection plans, merchandise - the four rent figures, concessions, and why lien sale proceeds are never revenue.
+part: Revenue, Assets and Cash
 ---
 
 ## Full Site, Lower Rent
@@ -63,6 +64,14 @@ Valley Center's manager writes her variance note: "Rental income $2,400 under: t
 - **Booking a concession as an expense** or burying it in the rent line.
 - **Treating third-party insurance collected as revenue.**
 - **Calling lien sale proceeds income.** They settle a balance already counted.
+
+## Try It Now
+
+Use this month at your site.
+
+- [ ] Name the four rent numbers: gross potential, billed, earned and collected.
+- [ ] Say which one the income statement reports.
+- [ ] Find one concession or waiver and read its reason.
 
 ## Key Points
 

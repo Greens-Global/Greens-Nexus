@@ -3,6 +3,7 @@ title: Follow It to the Fix
 summary: Know whose move it is, answer fast when it is yours, and close a ticket only when it is truly fixed.
 teaches: Help Center, Tickets
 docs: support
+part: When You Need Something Fixed
 ---
 
 After you submit, most of the work is the desk's. But a ticket can stop on your side, and it often does. This lesson is how to keep yours moving and how to finish it properly.

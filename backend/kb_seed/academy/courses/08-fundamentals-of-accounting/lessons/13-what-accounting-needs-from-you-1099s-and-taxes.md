@@ -1,6 +1,7 @@
 ---
 title: "What Accounting Needs From You: 1099s and Taxes"
 summary: The tax paperwork that starts at a site - a W-9 before a vendor's first payment, what you buy and where it is used for sales and use tax, and every property tax notice forwarded the day it arrives.
+part: The Close and Your Part
 ---
 
 ## A Letter From the County
@@ -50,6 +51,14 @@ The next county envelope at Valley Center is opened the morning it arrives. The 
 - **A full tax ID number typed into a ticket or an email.**
 - **A purchase memo of "supplies"** with no property named.
 - **A tax notice left in the mail tray,** or paid from the site.
+
+## Try It Now
+
+Check your own purchases.
+
+- [ ] Check that your last new vendor had a W-9 before its first payment.
+- [ ] On your next purchase, write what it is and which property it is for.
+- [ ] Find where a vendor's papers are kept on its record.
 
 ## Key Points
 

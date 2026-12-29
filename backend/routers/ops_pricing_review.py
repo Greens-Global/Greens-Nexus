@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 import models
+import ops_access
 import ops_competitor_listings
 import ops_market_web
 import ops_pricing_review
@@ -32,7 +33,7 @@ from routers import facility_ops
 router = APIRouter(
     prefix="/facility-ops/pricing-review",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 FLAG = "reviewScreen"
