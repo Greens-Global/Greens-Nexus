@@ -149,6 +149,16 @@ describe('leave balances', () => {
     expect(screen.getByText(/the part over your balance would be unpaid/)).toBeTruthy();
   });
 
+  it('keeps next year\'s sick days out of this year\'s figure', () => {
+    const balance = { ...BAL, sick: { ...BAL.sick, available: 0, pending: 0, nextYearHours: 40, later: { 2027: { upcoming: 38, pending: 0 } } } };
+    const { rerender } = render(<LeaveBalanceCard balance={balance} requests={[]} />);
+    expect(screen.getByRole('group', { name: 'Sick' }).textContent).toBe('Sick0h 00m38h 00m booked in 2027, from your 2027 sick time');
+    rerender(<RequestBalanceHint balance={balance} type="personal" hours={8} start="2027-03-01" end="2027-03-01" />);
+    expect(screen.getByText(/Sick balance for 2027: 2h 00m available/)).toBeTruthy();
+    rerender(<RequestBalanceHint balance={balance} type="personal" hours={16} start="2026-12-31" end="2027-01-04" />);
+    expect(screen.getByText(/The 2026 days use 2026 sick time and the 2027 days use 2027 sick time/)).toBeTruthy();
+  });
+
   it('answers for an extra leave type on the request form (Phase 1D)', () => {
     const balance = { ...BAL, extraTypes: [
       { id: 'bereavement', name: 'Bereavement', paid: true, method: 'lump',

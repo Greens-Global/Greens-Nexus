@@ -1753,7 +1753,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               <ProtectedLeaveFields kind={toKind} form={toForm} setForm={setToForm} relationships={toTypes?.relationships || []} today={toToday} />
             )}
 
-            <RequestBalanceHint balance={leaveBal} type={toKind ? (toForm.payWith || toType) : toType}
+            <RequestBalanceHint balance={leaveBal} start={toForm.start} end={toForm.end} type={toKind ? (toForm.payWith || toType) : toType}
               hours={toPartialOk ? toTotalHours : toTotalDays * (Number(leaveBal?.policy?.hoursPerDay) || 8)} />
 
             {/* Specific hours: only offered on a one-day range, since that's

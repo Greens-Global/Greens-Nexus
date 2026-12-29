@@ -154,15 +154,22 @@ const SHORT = { vacation: 'Vacation', sick: 'Sick' };
 function bookedLine(hours, bucket, balance, requests, policy) {
   if (!(hours > 0)) return '';
   const today = new Date().toISOString().slice(0, 10);
+  // Sick is one year's: a day booked next year is not in this figure.
+  const last = bucket === 'sick' ? balance.sick?.expiresOn || '9999' : '9999';
   const dates = (requests || [])
     .filter(r => r && r.status === 'approved' && bucketOf(r.type, balance) === bucket
       && String(r.endDate ?? r.end_date ?? r.startDate ?? r.start_date ?? '').slice(0, 10) >= today)
     .map(r => String(r.startDate ?? r.start_date ?? '').slice(0, 10))
-    .filter(Boolean).sort();
+    .filter(d => d && d <= last).sort();
   const when = dates.length === 1 ? ` for ${day(dates[0])}`
     : dates.length > 1 ? ` for ${day(dates[0])} and ${dates.length - 1} more` : '';
   return `${fmtLeave(hours, policy)} already booked${when}`;
 }
+
+// "38h 00m booked in 2027, from your 2027 sick time".
+const laterLine = (x, policy) => Object.entries(x.later || {})
+  .filter(([, v]) => v.upcoming > 0)
+  .map(([y, v]) => `${fmtLeave(v.upcoming, policy)} booked in ${y}, from your ${y} sick time`).join(' · ');
 
 // "Use by 12/31/2026" - only when unused time expires at the year end, and
 // never under Sick (Neil, 12/12/2026: "We aren't encouraging people to use
@@ -254,7 +261,7 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
     const upcoming = Number(x.upcoming) || 0;
     const line = [bookedLine(upcoming, k, balance, requests, pol),
       x.pending > 0 ? `${fmtLeave(x.pending, pol)} waiting for approval` : '',
-      expiryLine(balance, k)].filter(Boolean).join(' · ');
+      laterLine(x, pol), expiryLine(balance, k)].filter(Boolean).join(' · ');
     rows.push({ key: k, name: SHORT[k], figure: fmtLeave((Number(x.available) || 0) - upcoming, pol), line });
   }
   // Extra leave types (bereavement, floating holiday, jury duty, ...): the
@@ -293,7 +300,7 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
 // The line under the request form's Reason: what this type draws from and
 // whether the request fits (the rest would be unpaid). Phase 1D: an extra
 // leave type (bereavement, floating holiday, jury duty, ...) answers too.
-export function RequestBalanceHint({ balance, type, hours }) {
+export function RequestBalanceHint({ balance, type, hours, start = '', end = '' }) {
   const bucket = bucketOf(type, balance);
   if (!balance?.live || !bucket) return null;
   if (balance.benefitExempt) {
@@ -310,11 +317,20 @@ export function RequestBalanceHint({ balance, type, hours }) {
     }
   }
   const x = extra || balance[bucket];
-  const have = (Number(x.available) || 0) - (Number(x.upcoming) || 0);
+  // Sick time is one calendar year's: next year's days use next year's hours.
+  const y0 = start.slice(0, 4);
+  const y1 = (end || start).slice(0, 4);
+  const thisYear = bucket === 'sick' ? (balance.sick.expiresOn || '').slice(0, 4) : '';
+  if (thisYear && y0 && y1 > y0) {
+    return <div style={{ fontSize: 12, color: 'var(--muted)' }}>This request runs into {y1}. The {y0} days use {y0} sick time and the {y1} days use {y1} sick time.</div>;
+  }
+  const ahead = thisYear && y0 > thisYear;
+  const have = ahead ? (Number(x.nextYearHours) || 0) - (Number(x.later?.[y0]?.upcoming) || 0)
+    : (Number(x.available) || 0) - (Number(x.upcoming) || 0);
   const over = hours > 0 && hours > have + 0.001;
   return (
     <div style={{ fontSize: 12, color: over ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
-      {extra ? extra.name : SHORT[bucket]} balance: {fmtLeave(have, balance.policy)} available.
+      {extra ? extra.name : SHORT[bucket]} balance{ahead ? ` for ${y0}` : ''}: {fmtLeave(have, balance.policy)} available.
       {over && <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>}
     </div>
   );

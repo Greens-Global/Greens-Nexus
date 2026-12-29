@@ -282,6 +282,49 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(extras["bereavement"]["pending"], 8)
         self.assertEqual(extras["bereavement"]["drawFromReasons"], ["bereavement", "funeral"])
 
+    def test_next_years_sick_days_never_touch_this_years(self):
+        """Neil, 12/29/2026: sick is use it or lose it - a 2027 day comes out
+        of 2027's 40 hours, whatever 2026 has left."""
+        import timeoff_recommend
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 0, "opening", CUT, "", HR_EMAIL)
+        def ask(i, s, e, status="approved"):
+            r = models.TimeOffRequest(id=i, employee_email=A, type="personal", start_date=s, end_date=e,
+                                      status=status, created_at="2026-12-01T00:00:00")
+            self.db.add(r)
+            self.db.commit()
+            return r
+        dec = date(2026, 12, 14)
+        ask("y1", "2027-01-25", "2027-01-26")
+        b = lb.balances(self.db, A, today=dec)
+        self.assertEqual((b["sick"]["available"], b["sick"]["upcoming"]), (0, 0))
+        self.assertEqual((b["sick"]["later"], b["sick"]["nextYearHours"]),
+                         ({"2027": {"upcoming": 16.0, "pending": 0.0}}, 40.0))
+        # The approver is told what 2027 has, not that 2026 is empty.
+        fits = ask("y2", "2027-02-16", "2027-02-17", "pending")
+        self.assertEqual(lb.sick_fit(self.db, b, fits), (24.0, 8.0))
+        self.assertTrue(timeoff_recommend._balance(self.db, fits, timeoff_recommend.working_days(self.db, fits))[0])
+        # Over New Year each day is charged to its own year: 12/30 and 12/31
+        # are 16 h short, 01/04 (a Monday) fits.
+        ask("y3", "2026-12-30", "2027-01-04")
+        b = lb.balances(self.db, A, today=dec)
+        jan1 = 0 if len(timeoff_recommend.working_days(self.db, self.db.get(models.TimeOffRequest, "y3"))) == 3 else 8
+        self.assertEqual((b["sick"]["upcoming"], b["sick"]["later"]["2027"]["upcoming"]), (16, 24 + jan1))
+        # After New Year the 2026 days are gone and the new 40 hours are there.
+        b = lb.balances(self.db, A, today=date(2027, 1, 4))
+        self.assertEqual((b["sick"]["available"], b["sick"]["upcoming"]), (40, 24 + jan1))
+
+    def test_a_late_sick_punch_is_checked_against_its_own_year(self):
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 0, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real, lb._today = lb._today, lambda db, email: date(2027, 1, 4)
+        try:
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-04"), 40)
+            self.assertEqual(lb.available(self.db, A, "sick", "2026-12-28"), 0)
+        finally:
+            lb._today = real
+
     def test_adjust_an_extra_type_bucket(self):
         """Phase 1D: HR's Adjust accepts an extra type's bucket; an unknown
         bucket stays refused."""

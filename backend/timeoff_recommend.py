@@ -188,6 +188,8 @@ def _balance(db: Session, req, days: list, memo: Memo | None = None) -> tuple[bo
     have = float(bk.get("available") or 0) - float(bk.get("upcoming") or 0)
     need = needed_hours(db, req, float((b.get("policy") or {}).get("hoursPerDay") or 8), days)
     left = have - need
+    if bucket == "sick" and (req.end_date or req.start_date or "")[:4] > b["sick"]["expiresOn"][:4]:
+        left = leave_balances.sick_fit(db, b, req)[1]
     if left < 0:
         return False, f"Balance is {_h(-left)} h short."
     return True, f"Balance covers it ({_h(left)} h left after)."
