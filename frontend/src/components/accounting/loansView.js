@@ -8,8 +8,9 @@ import { formatDate } from '../../lib/datetime';
 const r2 = (n) => Math.round(n * 100) / 100;
 const sumOf = (rows, k) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0));
 
-/** Rate, Maturity or Monthly Payment not typed yet. A closed loan needs none. */
-export const missingTerms = (r) => !r.closed && (r.ratePct == null || !r.maturity || r.monthlyPayment == null);
+/** Rate, Maturity or Monthly Payment not typed yet. A closed loan needs none, and a line
+ *  of credit has no set payment (12/28/2026). */
+export const missingTerms = (r) => !r.closed && (r.ratePct == null || !r.maturity || (r.monthlyPayment == null && !r.lineOfCredit));
 
 // Status: open loans by default (closed = nothing owed as of the date, or
 // marked inactive). It replaced Customize > Show Closed Loans.

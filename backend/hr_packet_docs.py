@@ -1373,6 +1373,9 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              if not str((s.defs.get(t) or {}).get("default") or "").strip()]
     warnings = ([f"Prints blank: {', '.join(blank)} - {first} left {them(len(blank))} empty. "
                  f"Click Edit to fill {them(len(blank))} in, or send as is."] if blank else [])
+    if can_see_pay and ev.kind in hle.CANDIDATE_KINDS and hle.letter_pay_differs(ev):
+        warnings.append(f"The letter says {ev.pay_values['salary']}, but the pay entered is {hle.pay_text(ev.pay)}. "
+                        f"Click Edit to make them match - as it is, their pay will not be recorded in People.")
     me = (user["email"] or "").lower()
     sends = may_send(ev, setting, p["verifier"]["email"], me)
     can_verify = ev.status == "review" and sends and not problems and not any(stale.values())
@@ -1515,15 +1518,20 @@ def verify_and_send(db: Session, ev, user: dict, *, seen: dict, excluded_ack: bo
                               "them, so send it electronically.", 409)
     hle.refresh_due(ev)                    # paperwork after a signed offer never goes out already expired
     status = status_at_send(parties, ev.subject_email)
-    out = build_envelope(db, ev, setting, user, p, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent,
-                         in_person=in_person, any_left=any_left)
     now = datetime.now(timezone.utc).isoformat()
-    ev.sign_request_id = out["id"]
-    ev.status = status
-    ev.verified_by, ev.verified_at, ev.updated_at = me, now, now
+
+    def link(request_id):
+        # In the envelope's own commit, which also lets this packet's lock go: a
+        # second Verify And Send that waited for it finds the packet sent, never
+        # still in review - it used to send a second envelope.
+        ev.sign_request_id, ev.status = request_id, status
+        ev.verified_by, ev.verified_at, ev.updated_at = me, now, now
+        if in_person:
+            # Print And Send (11/04/2026): signed face to face; HR uploads the signed copy.
+            ev.inputs = {**(ev.inputs or {}), "in_person": True}      # reassigned, never mutated (JSON column)
+    build_envelope(db, ev, setting, user, p, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent,
+                   in_person=in_person, any_left=any_left, link=link)
     if in_person:
-        # Print And Send (11/04/2026): signed face to face; HR uploads the signed copy.
-        ev.inputs = {**(ev.inputs or {}), "in_person": True}      # reassigned, never mutated (JSON column)
         hle._stage_note(db, ev, f"Verified by {name_of(db, me)} - to be signed in person on paper", by=me)
     else:
         hle._stage_note(db, ev, f"Verified and sent by {name_of(db, me)}", by=me)
@@ -1561,17 +1569,19 @@ def release_after_intake(db: Session, ev, setting: HrPacketSetting, p: dict) -> 
         return False
     offer = db.query(hle.HrLifeEvent).filter(hle.HrLifeEvent.id == (ev.inputs or {}).get("offer_event_id")).first()
     checker = ((offer.verified_by if offer is not None else "") or ev.created_by or "").lower()
+    now = datetime.now(timezone.utc).isoformat()
+
+    def link(request_id):               # with the envelope, as in verify_and_send
+        ev.sign_request_id = request_id
+        ev.status = status_at_send(p["parties"], ev.subject_email)
+        ev.verified_by, ev.verified_at, ev.updated_at = "", now, now
     try:
         hle.refresh_due(ev)
-        out = build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True, any_left=True)
+        build_envelope(db, ev, setting, {"email": checker}, p, excluded_ack=True, in_flow=True, any_left=True, link=link)
     except Exception as e:   # noqa: BLE001 - HR's review takes it from here, as before
         db.rollback()
         print(f"[life-events] packet {ev.id} not opened after the details form: {type(e).__name__}: {e}")
         return False
-    now = datetime.now(timezone.utc).isoformat()
-    ev.sign_request_id = out["id"]
-    ev.status = status_at_send(p["parties"], ev.subject_email)
-    ev.verified_by, ev.verified_at, ev.updated_at = "", now, now
     hle._stage_note(db, ev, f"Details received - the hiring packet opened for {ev.subject_name} to sign straight away, "
                             f"with no separate check (the offer was checked by {name_of(db, checker) or 'HR'})",
                     by="candidate")
@@ -1881,11 +1891,12 @@ def promotion_with_jd(ev, rendered: list) -> list:
 
 def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dict, *,
                    excluded_ack: bool, ip: str = "", user_agent: str = "", in_person: bool = False,
-                   in_flow: bool = False, any_left: bool = False) -> dict:
+                   in_flow: bool = False, any_left: bool = False, link=None) -> dict:
     """Render every document with pay, refuse anything still showing a
     {{variable}}, upload the PDFs, place every signer's fields on the lines
     the templates drew, and hand Nexus Sign one envelope. `any_left`: HR
-    ticked to send what is unfilled for the new hire to type (left_for_them)."""
+    ticked to send what is unfilled for the new hire to type (left_for_them).
+    `link(request id)` marks the packet sent, in the envelope's own commit."""
     import io
     import uuid
     import hr_life_events as hle
@@ -2014,7 +2025,7 @@ def build_envelope(db: Session, ev, setting: HrPacketSetting, user: dict, p: dic
                         if ev.kind in CANDIDATE_KINDS else ""),
             ip=ip, user_agent=user_agent, excluded_ack=excluded_ack, document_class="employment",
             link_kind="life_event", link_id=ev.id, sender_signs_first=sender_first,
-            prints_pay=p["printsPay"] or private_blank, saved=saved, in_person=in_person, in_flow=in_flow)
+            prints_pay=p["printsPay"] or private_blank, saved=saved, in_person=in_person, in_flow=in_flow, link=link)
     except HTTPException as ex:
         federal_discard(docs)
         raise hle.PacketError(str(ex.detail), ex.status_code)

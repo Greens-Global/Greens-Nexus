@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, ChevronDown, ChevronRight, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, ListFilter, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
+import { Calculator, ChevronDown, ChevronRight, CreditCard, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, ListFilter, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
 import { api } from '../../api';
 import { getCached, putCached } from '../../lib/offline/store';
 import Amount, { formatAmount, parseAmountInput } from './Amount';
@@ -23,6 +23,7 @@ import EntryDetail from './EntryDetail';
 import { INTEREST_SOURCE } from './LoanDetail';
 import LoanSheet, { Flags } from './LoanSheet';
 import LoanSetupDialog, { DEBIT_NOTE } from './LoanSetupDialog';
+import { prepayWords } from './loanPrepay';
 import { EditLoanDialog, ManualLoanDialog, folderName, loanTypeLabel } from './LoanDialogs';
 import { POLL_MS } from './LedgerScan';
 import { LoanAmortizationDialog } from './LoanAmortization';
@@ -228,6 +229,10 @@ export function loansTable(rows, { from, to, entityLabel }) {
   };
 }
 
+const limitOf = (r) => (r.lineOfCredit && r.creditLimit != null ? Number(r.creditLimit) : null);
+const officerText = (r) => [r.loanOfficer?.name, r.loanOfficer?.phone, r.loanOfficer?.email].filter(Boolean).join(', ');
+const prepayText = (r) => prepayWords(r.prepayment, iso(new Date()));
+
 // The loans table's columns for the standard table view (10/23 meeting, item
 // 01). The figures compare as amounts (the Total line adds up the ones it
 // always did), Rate and DSCR as numbers, Maturity as a date. The details the
@@ -267,6 +272,11 @@ function loanColumns(canEdit) {
     { key: 'vendor', label: 'Vendor', ...later, text: (r) => (r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : ''), exportAs: [{ label: 'Vendor', width: 140, get: (r) => (r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : '') }] },
     { key: 'draws', label: 'Draws', ...later, type: 'amount', total: true, value: (r) => (r.lineOfCredit && r.draws != null ? Number(r.draws) : null), text: (r) => (r.lineOfCredit && r.draws != null ? formatAmount(r.draws) : ''),
       exportAs: [{ label: 'Draws', num: true, width: 100, total: true, get: (r) => (r.lineOfCredit ? n(r.draws) : '') }] },
+    // 12/28/2026 (Neil): a line's limit, and what paying a loan off early costs, in words.
+    { key: 'creditLimit', label: 'Credit Limit', ...later, type: 'amount', total: true, value: limitOf, text: (r) => (limitOf(r) == null ? '' : formatAmount(limitOf(r))),
+      exportAs: [{ label: 'Credit Limit', num: true, width: 110, total: true, get: (r) => n(limitOf(r)) }] },
+    { key: 'prepayment', label: 'Prepayment Penalty', ...later, text: prepayText, exportAs: [{ label: 'Prepayment Penalty', width: 220, get: prepayText }] },
+    { key: 'officer', label: 'Loan Officer', ...later, text: officerText, exportAs: [{ label: 'Loan Officer', width: 220, get: officerText }] },
     { key: 'docs', label: 'Documents Folder', ...later, text: (r) => r.docsPath || '', exportAs: [{ label: 'Documents Folder', width: 160, get: (r) => r.docsPath || '' }] },
     { key: 'statements', label: 'Statements Folder', ...later, text: (r) => r.statementsPath || '', exportAs: [{ label: 'Statements Folder', width: 160, get: (r) => r.statementsPath || '' }] },
     ...(canEdit ? [{ key: 'actions', label: 'Actions', fixed: true, noFilter: true, noSort: true, exportAs: [], text: () => '' }] : []),
@@ -734,7 +744,7 @@ export default function LoansTab({ canEdit = false }) {
         </span>
       );
     }
-    if (canEdit && r.monthlyPayment == null && !r.closed) {
+    if (canEdit && r.monthlyPayment == null && !r.closed && !r.lineOfCredit) {   // a line of credit has no set payment
       return <span className="loan-sub"><TermCell loan={r} field="monthlyPayment" addLabel="Add Monthly Payment" {...term} /></span>;
     }
     return Math.abs(Number(r.principalPaid) || 0) > 0.005 ? <span className="loan-sub">{figureOf(r, 'principal')} principal</span> : null;
@@ -803,6 +813,9 @@ export default function LoansTab({ canEdit = false }) {
           loanType: <td style={cell('loanType', false)}>{loanTypeLabel(r.loanType) || dash}</td>,
           vendor: <td style={cell('vendor', false)}>{r.vendorId ? `${r.vendorName || r.vendorId} (${r.vendorId})` : dash}</td>,
           draws: <td style={cell('draws', true)}>{r.lineOfCredit && r.draws != null ? totalCell(r.lender || r.loanNo, [r], 'draws', r.draws) : dash}</td>,
+          creditLimit: <td style={cell('creditLimit', true)}>{limitOf(r) == null ? dash : <Amount value={limitOf(r)} />}</td>,
+          prepayment: <td style={cell('prepayment', false)}>{prepayText(r) || dash}</td>,
+          officer: <td style={cell('officer', false)}>{officerText(r) || dash}</td>,
           docs: <td style={cell('docs', false)}>{r.docsPath || dash}</td>,
           statements: <td style={cell('statements', false)}>{r.statementsPath || dash}</td>,
           actions: <td onClick={stop} style={{ whiteSpace: 'nowrap' }}><RowMenu loan={r} onEdit={() => setDialog({ edit: r })} onPlan={(kind) => setDialog({ plan: kind, loan: r })} onRemove={removeLoan} /></td>,
@@ -920,6 +933,7 @@ export default function LoansTab({ canEdit = false }) {
             <NewButton menuLabel="New Loan" onPick={(k) => setDialog(k)} items={[
               { key: 'ledger', label: 'From the Ledger', hint: 'Liability accounts that look like loans in Intacct', Icon: Database },
               { key: 'manual', label: 'Manual', hint: 'A loan that is not in Intacct', Icon: PenLine },
+              { key: 'line', label: 'Line of Credit', hint: 'Its credit limit, and what is left to draw', Icon: CreditCard },
             ]} />
           )}
         </div>
@@ -1046,6 +1060,7 @@ export default function LoansTab({ canEdit = false }) {
                       interest: <td style={num}>{totalCell('All Loans', owed, 'interest', totals.interest)}</td>,
                       ds: <td style={num}>{totalCell('All Loans', owed, 'ds', totals.ds)}</td>,
                       draws: <td style={num}>{totalCell('All Loans', owed.filter((r) => r.lineOfCredit), 'draws', sumOf(owed.filter((r) => r.lineOfCredit), 'draws'))}</td>,
+                      creditLimit: <td style={num}><Amount value={sumOf(owed.filter((r) => r.lineOfCredit), 'creditLimit')} zero="dash" /></td>,
                     })}
                   </tr>
                 </tfoot>
@@ -1072,7 +1087,7 @@ export default function LoansTab({ canEdit = false }) {
         <LoanSetupDialog asof={iso(new Date()) < to ? iso(new Date()) : to} entities={picked} entityLabel={entityLabel}
           onClose={() => setDialog(null)} onCreated={() => { setDialog(null); load(); }} />
       )}
-      {dialog === 'manual' && <ManualLoanDialog entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {(dialog === 'manual' || dialog === 'line') && <ManualLoanDialog loanType={dialog === 'line' ? 'line_of_credit' : 'term'} entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {/* Over the loan's sheet: portalled after it, so they paint on top. */}
       {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} month={to.slice(0, 7)} onClose={() => setDialog(null)} />, document.body)}

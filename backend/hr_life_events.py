@@ -179,6 +179,50 @@ def pay_text(pay: dict) -> str:
     return f"{amount} {per}".strip()
 
 
+_PER_YEAR = {"weekly": 52, "biweekly": 26, "semimonthly": 24, "monthly": 12, "annual": 1}
+_HOURS_A_YEAR = 2080
+_PAY_AMOUNT = re.compile(r"(\d[\d,]*(?:\.\d+)?)\s*(k\b|lakhs?\b|lacs?\b|lpa\b)?", re.I)
+_NOT_PAY = re.compile(r"\s*(?:%|percent|hours?\b|hrs?\b|days?\b|weeks?\b|months?\b|years?\b)", re.I)
+# What an amount is per, by the words after it - the first that fits wins.
+_PAY_PERIOD = ((re.compile(r"twice a month|semi-?monthly", re.I), 24),
+               (re.compile(r"two weeks|bi-?weekly|other week|fortnight", re.I), 26),
+               (re.compile(r"hour|/\s*hr|hourly", re.I), _HOURS_A_YEAR),
+               (re.compile(r"month", re.I), 12), (re.compile(r"week", re.I), 52),
+               (re.compile(r"year|annual|annum|/\s*yr", re.I), 1))
+
+
+def pay_differs(text: str, pay: dict) -> bool:
+    """Whether pay typed as words ("$95,000.00 per year") says another figure
+    than the pay entered on the offer, whichever period either is written in:
+    $3,269.23 every two weeks and "$85,000 a year" agree. Words with no figure
+    in them ("as discussed"), or no pay entered, never differ. The letter is
+    what the person signs, so a figure that differs is not recorded."""
+    if not (text or "").strip() or not pay or pay.get("base") in (None, ""):
+        return False
+    try:
+        base = float(pay["base"])
+    except (TypeError, ValueError):
+        return False
+    year = base * (_HOURS_A_YEAR if pay.get("payBasis") == "hourly" else _PER_YEAR.get(pay.get("frequency") or "annual", 1))
+    found = [m for m in _PAY_AMOUNT.finditer(text) if not _NOT_PAY.match(text, m.end())]
+    if not found:
+        return False
+    for i, m in enumerate(found):
+        unit = (m.group(2) or "").lower()
+        amount = float(m.group(1).replace(",", "")) * (1000 if unit == "k" else 100000 if unit else 1)
+        after = text[m.end():found[i + 1].start() if i + 1 < len(found) else len(text)]
+        per = 1 if unit == "lpa" else next((n for rx, n in _PAY_PERIOD if rx.search(after)), 0)
+        for n in ((per,) if per else (*_PER_YEAR.values(), _HOURS_A_YEAR)):
+            if abs(amount * n - year) <= max(year * 0.005, 0.01):
+                return False
+    return True
+
+
+def letter_pay_differs(ev: HrLifeEvent) -> bool:
+    """The pay written in this offer or packet is not the pay entered on it."""
+    return pay_differs((ev.pay_values or {}).get("salary") or "", ev.pay or {})
+
+
 def pay_in_letter(tpl) -> bool:
     """Whether the template prints the pay HR types - {{salary}} in its typed
     letter, or a Salary offer field placed on one of its PDFs. Pay typed for a
@@ -761,7 +805,35 @@ def signed_offer(db: Session, cid: str) -> Optional[HrLifeEvent]:
             .order_by(HrLifeEvent.completed_at.desc()).first())
 
 
-def reroute_hire_packet(db: Session, cand: HrCandidate, new_email: str, by: str) -> bool:
+def reroute_from_sign(db: Session, req: HrSignRequest, party: HrSignParty, new_email: str, by: str) -> bool:
+    """The recipient's email was corrected in Nexus Sign, not in Hiring: the
+    record follows, so the next link (the details form after a signed offer)
+    never goes to the old address. For a candidate this is the same move as
+    correcting the email on their card. True when it was done here, invite
+    included; False = not the person the packet is about, Nexus Sign goes on.
+    The caller commits."""
+    new = (new_email or "").strip().lower()
+    old = (party.email or "").lower()
+    ev = _for(db, req)
+    if ev is None or "@" not in new or new == old or old != (ev.subject_email or "").lower():
+        return False
+    if ev.kind not in CANDIDATE_KINDS:
+        ev.subject_email, ev.updated_at = new, _now()     # Nexus Sign invites them itself
+        return False
+    cand = (db.query(HrCandidate).filter(HrCandidate.id == ev.candidate_id).with_for_update().first()
+            if ev.candidate_id else None)
+    if cand is None:
+        return _reroute_event(db, ev, new, by, why="email corrected in Nexus Sign")
+    moved = reroute_hire_packet(db, cand, new, by, why="email corrected in Nexus Sign")
+    if (cand.email or "").strip().lower() != new:
+        cand.email, cand.updated_at = new, _now()
+        db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage, to_stage=cand.stage,
+                            note="Email changed in Nexus Sign.", by_email=by, created_at=_now(), kind="edit"))
+    return moved
+
+
+def reroute_hire_packet(db: Session, cand: HrCandidate, new_email: str, by: str,
+                        why: str = "candidate email corrected in Hiring") -> bool:
     """HR corrected the candidate's email while their packet is out: the
     packet follows the correction (fresh link, old one dead, re-invited if it
     is their turn). Without this the offer keeps going to the typo. Every
@@ -773,11 +845,12 @@ def reroute_hire_packet(db: Session, cand: HrCandidate, new_email: str, by: str)
     for ev in (db.query(HrLifeEvent)
                .filter(HrLifeEvent.candidate_id == cand.id, HrLifeEvent.kind.in_(CANDIDATE_KINDS),
                        HrLifeEvent.status.in_(OPEN)).all()):
-        moved = _reroute_event(db, ev, new_email, by) or moved
+        moved = _reroute_event(db, ev, new_email, by, why=why) or moved
     return moved
 
 
-def _reroute_event(db: Session, ev: HrLifeEvent, new_email: str, by: str) -> bool:
+def _reroute_event(db: Session, ev: HrLifeEvent, new_email: str, by: str,
+                   why: str = "candidate email corrected in Hiring") -> bool:
     if ev.status in ("intake", "review"):
         # Not sent yet (Oct 14): the packet simply goes to the corrected address.
         ev.subject_email, ev.updated_at = new_email.strip().lower(), _now()
@@ -804,7 +877,7 @@ def _reroute_event(db: Session, ev: HrLifeEvent, new_email: str, by: str) -> boo
     was = ev.subject_email
     ev.subject_email = new_email.strip().lower()     # before the re-invite: the email is built for the subject
     moved = esign.reroute_party(db, req, party, email=new_email, by=by, kind="external",
-                                why="candidate email corrected in Hiring")
+                                why=why)
     if not moved:
         ev.subject_email = was
         return False
@@ -2487,6 +2560,29 @@ def on_progress(db: Session, req: HrSignRequest) -> None:
         _stage_note(db, ev, f"Company signed off - {ev.subject_name} invited to sign")
 
 
+def hold_for_company(db: Session, req: HrSignRequest) -> None:
+    """The person has signed their hiring packet and only the company is left:
+    it no longer expires. Its date is their start date, but HR signs the I-9's
+    Section 2 up to 3 business days AFTER that - the night in between expired
+    the packet and threw away everything the person had signed. HR still
+    hears when Section 2 is due (federal_progress)."""
+    if not req.expires_on:
+        return
+    ev = _for(db, req)
+    if ev is None or ev.kind != "hire":
+        return
+    acting = [p for p in db.query(HrSignParty).filter(HrSignParty.request_id == req.id).all()
+              if (p.party_role or "signer") != "cc"]
+    done = ("signed", "approved", "acknowledged")
+    subject = [p for p in acting if p.email == (ev.subject_email or "").lower()]
+    if not subject or any(p.status not in done for p in subject) or all(p.status in done for p in acting):
+        return
+    from routers import esign
+    was, req.expires_on = us_date(str(req.expires_on)[:10]), ""
+    esign._log(db, req.id, "expiration_changed",
+               f"no expiration date (was {was}) - {ev.subject_name} has signed, the company signs next")
+
+
 def on_declined(db: Session, req: HrSignRequest, party, reason: str = "") -> None:
     ev = _for(db, req)
     if not ev or ev.status not in ACTIVE:
@@ -2553,6 +2649,7 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
            if cand.employee_id else None)
     details = ev.inputs or {}
     what = EVENT_TITLES.get(ev.kind, "Packet")
+    new_hire = emp is None
     if emp is None:
         emp = create_employee_from_candidate(db, cand, ev.created_by, details=details)
         note = (f"{what} signed - rehired on their existing record" if details.get("rehire_employee_id")
@@ -2572,10 +2669,13 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
         hiring_screening.close(db, cand)
         bell_settle.settle(db, ref_id=cand.id, types=("custom_alert",), title_prefixes=(INTERVIEW_ASK,))
     cand.updated_at = _now()
-    if ev.pay and not (emp.compensation or {}).get("base"):
-        emp.compensation = compensation_from_pay(ev.pay, ev.effective_date or "")
-        from routers.hr import adopt_pending_pay
-        adopt_pending_pay(db, emp, ev.created_by)
+    if ev.pay and not letter_pay_differs(ev):       # words that say another figure: HR enters it (_flag_pay)
+        if not (emp.compensation or {}).get("base"):
+            emp.compensation = compensation_from_pay(ev.pay, ev.effective_date or "")
+            from routers.hr import adopt_pending_pay
+            adopt_pending_pay(db, emp, ev.created_by)
+        elif new_hire:
+            _rehire_pay(db, emp, ev)
     ev.employee_id = emp.id
     _apply_hire_details(db, ev, emp)
     hire_documents.queue(db, ev)          # sent before there was a person to file them under
@@ -2604,6 +2704,58 @@ def _apply_hire(db: Session, ev: HrLifeEvent, req: HrSignRequest) -> None:
     for to in {ev.created_by, (cand.created_by or "").lower(), (emp.manager_email or "").lower(),
                hr_contact(db, ev.entity_id)} - {""}:
         _notify(db, to, title, body, ev)
+
+
+def _rehire_pay(db: Session, emp: NexusEmployee, ev: HrLifeEvent) -> None:
+    """Someone coming back lands on their old record, which still carries the
+    pay from last time: the offer they just signed replaces it from the start
+    date, the old pay kept in the history. The same steps as a pay save
+    (routers/hr.save_compensation)."""
+    from routers import hr
+    old = dict(emp.compensation or {})
+    new = compensation_from_pay(ev.pay, ev.effective_date or "")
+    history = list(old.get("history") or [])
+    if any(str(old.get(k) or "") != str(new.get(k) or "") for k in ("base", "payBasis", "currency", "frequency")):
+        history.insert(0, {"base": old.get("base", ""), "currency": old.get("currency", ""),
+                           "payBasis": old.get("payBasis", ""), "effectiveDate": old.get("effectiveDate", ""),
+                           "changedAt": _now(), "changedBy": ev.created_by or ""})
+    emp.compensation = {**old, **new, "history": history}
+    if emp.work_email:
+        hr.ensure_rate_history(db, emp.work_email, by=ev.created_by or "")
+        hr.sync_rate_from_comp(db, emp)
+        db.flush()
+        hr.append_rate_history(db, emp, ev.effective_date or "", by=ev.created_by or "")
+
+
+def _flag_pay(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> list:
+    """The signed pay that did not reach Pay & Benefits, as a flag on the card
+    and a bell. Neither says an amount: both are read without the pay grant."""
+    on_file = bool((emp.compensation or {}).get("base"))
+    who = ev.subject_name
+    if (ev.inputs or {}).get("after_offer") and on_file:
+        # Their pay came with the offer. Only a packet reworded since says anything new.
+        offer = db.query(HrLifeEvent).filter(HrLifeEvent.id == (ev.inputs or {}).get("offer_event_id")).first()
+        said = lambda e: ((e.pay_values or {}).get("salary") or "", e.pay or {})   # noqa: E731
+        if offer is None or said(offer) == said(ev):
+            return []
+        msg = "The pay in the signed hiring packet was changed after the offer - check it against Pay & Benefits."
+        title, body = f"Check Pay for {who}", (f"The pay in {who}'s signed hiring packet is not what their offer said. "
+                                               f"Check it against Pay & Benefits on their profile.")
+    elif ev.pay_values and not ev.pay:
+        msg = "The offer stated pay as text only - enter it on Pay & Benefits."
+        title, body = f"Enter Pay for {who}", (f"{who}'s offer stated pay as text, so it was not recorded on "
+                                               f"Pay & Benefits - enter it on their profile.")
+    elif letter_pay_differs(ev):
+        msg = ("The pay written in the signed letter is not the pay entered on the offer, so it was not recorded - "
+               "enter it on Pay & Benefits.")
+        title, body = f"Enter Pay for {who}", (f"The pay written in {who}'s signed letter is not the pay entered on the "
+                                               f"offer, so it was not recorded. "
+                                               + ("Correct it with Change Pay on their profile." if on_file
+                                                  else "Enter it on Pay & Benefits on their profile."))
+    else:
+        return []
+    _notify(db, ev.verified_by or ev.created_by, title, body, ev, priority=1)
+    return [{"code": "pay_not_recorded", "message": msg}]
 
 
 # Details Form answers that have a home on Personal Details. Only these reach
@@ -2771,12 +2923,7 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
     if ids:
         db.query(Document).filter(Document.id.in_(ids)).update({"employee_id": emp.id}, synchronize_session=False)
     flags = [f for f in (ev.flags or []) if f.get("code") not in ("pay_not_recorded", "employee_code_mismatch")]
-    if ev.pay_values and not ev.pay:
-        flags.append({"code": "pay_not_recorded",
-                      "message": "The offer stated pay as text only - enter it on Pay & Benefits."})
-        _notify(db, ev.verified_by or ev.created_by, f"Enter Pay for {ev.subject_name}",
-                f"{ev.subject_name}'s offer stated pay as text, so it was not recorded on Pay & Benefits - "
-                f"enter it on their profile.", ev, priority=1)
+    flags += _flag_pay(db, ev, emp)
     printed = (ev.inputs or {}).get("employee_code") or ""
     if printed and (emp.employee_code or "") != printed:
         flags.append({"code": "employee_code_mismatch",
