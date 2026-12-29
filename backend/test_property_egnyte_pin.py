@@ -231,7 +231,8 @@ class FilerTests(_Base):
         counts = self._sweep(_listing({PINNED: []}), sent)
         self.assertEqual((counts["released"], counts["filed"]), (1, 1))
         want = f"{PINNED}/Construction/{SEG}/Daily Logs/2026-08/2026-08-04"
-        self.assertEqual(sent, [("mkdir", want), ("put", f"{want}/sagar.shoundik-0913-formwork.jpg")])
+        # 09:13 UTC is 2:13 AM on site: the name says the jobsite's clock (12/27/2026).
+        self.assertEqual(sent, [("mkdir", want), ("put", f"{want}/sagar.shoundik-0213-formwork.jpg")])
         self.db.expire_all()
         self.assertEqual(self.db.get(models.ConstructionMedia, "m1").egnyte_status, "uploaded")
 

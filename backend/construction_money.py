@@ -228,14 +228,33 @@ def client_side(rows: list, chart: dict | None = None) -> dict:
             "open": round(invoiced - received, 2) if recv else None}
 
 
-def committed_by_code(commitments) -> dict:
-    """{cost code: committed} over the job's live commitments ('' = not coded)."""
-    out: dict[str, float] = {}
-    for c in commitments or []:
-        if (c.status or "active") == "void":
+def committed_amounts(commitments, billed: dict | None) -> dict:
+    """{commitment id: what it still commits the job to} (12/27/2026). A live
+    one: its amount. A CLOSED one bills nothing more, so only what was billed
+    on it: its vendor's billing fills the vendor's closed commitments first,
+    in number order. With the books not read, a closed one keeps its amount."""
+    out, left = {}, {}
+    for c in sorted(commitments or [], key=lambda c: (c.number or "", c.created_at or "")):
+        st, amt, vid = (c.status or "active"), round(float(c.amount or 0), 2), c.vendor_id or ""
+        if st == "void":
             continue
-        k = (getattr(c, "cost_code", "") or "").strip()
-        out[k] = round(out.get(k, 0.0) + float(c.amount or 0), 2)
+        if st != "closed" or billed is None:
+            out[c.id] = amt
+            continue
+        have = left.setdefault(vid, max(0.0, float((billed.get(vid) or {}).get("amount") or 0)))
+        out[c.id] = round(min(amt, have), 2)
+        left[vid] = round(have - out[c.id], 2)
+    return out
+
+
+def committed_by_code(commitments, billed: dict | None = None) -> dict:
+    """{cost code: committed} over the job's commitments ('' = not coded)."""
+    out: dict[str, float] = {}
+    figures = committed_amounts(commitments, billed)
+    for c in commitments or []:
+        if c.id in figures:
+            k = (getattr(c, "cost_code", "") or "").strip()
+            out[k] = round(out.get(k, 0.0) + figures[c.id], 2)
     return out
 
 
@@ -257,7 +276,7 @@ def cost_by_project(rows: list, chart: dict | None = None) -> dict:
 # waiting on the internal approver or sent for the owner's signature =
 # pending. Draft, declined and void change orders are left out.
 APPROVED_CHANGE = {"signed"}
-PENDING_CHANGE = {"awaiting_approval", "sent"}
+PENDING_CHANGE = {"awaiting_approval", "sending", "sent"}   # sending = its envelope is being made
 
 
 def job_changes(db: Session, project_id: str) -> list:
@@ -265,15 +284,26 @@ def job_changes(db: Session, project_id: str) -> list:
     approved|pending, amount, applied}] - read only, from
     construction_change_orders (phase 3, routers/construction_handover.py owns
     every write). `applied`: signing already moved the job's contract value
-    by it (construction_changes.apply)."""
+    by it (construction_changes.apply); a job with no contract value holds
+    none."""
+    return changes_by_job(db, [project_id]).get(project_id, [])
+
+
+def changes_by_job(db: Session, job_ids) -> dict:
+    """{job id: job_changes} for many jobs in ONE read (the dashboard)."""
     co = models.ConstructionChangeOrder
-    rows = (db.query(co)
-            .filter(co.project_id == project_id, co.deleted_at == "",
-                    co.status.in_(APPROVED_CHANGE | PENDING_CHANGE))
-            .order_by(co.number, co.created_at).all())
-    return [{"id": r.id, "title": r.title or "", "number": r.number or "",
-             "status": r.status, "state": "approved" if r.status in APPROVED_CHANGE else "pending",
-             "amount": round(float(r.amount or 0.0), 2), "applied": bool(r.applied_at)} for r in rows]
+    ids = sorted({j for j in job_ids if j})
+    out: dict = {}
+    if not ids:
+        return out
+    for r in (db.query(co)
+              .filter(co.project_id.in_(ids), co.deleted_at == "", co.status.in_(APPROVED_CHANGE | PENDING_CHANGE))
+              .order_by(co.number, co.created_at).all()):
+        out.setdefault(r.project_id, []).append({
+            "id": r.id, "title": r.title or "", "number": r.number or "",
+            "status": r.status, "state": "approved" if r.status in APPROVED_CHANGE else "pending",
+            "amount": round(float(r.amount or 0.0), 2), "applied": bool(r.applied_at)})
+    return out
 
 
 # ── Spend tagged to the job in Nexus ────────────────────────────────────────
@@ -303,16 +333,32 @@ def _rb_row(r, show_filer: bool) -> dict:
     }
 
 
-def _may_see_filer(db: Session, viewer: str, r) -> bool:
-    """Who filed a claim is the employee's, their approver's and HR's
-    (timesheet_review.is_hr - as on the Reimbursements screen)."""
+def _filers_shown(db: Session, viewer: str, claims) -> set:
+    """The ids of the claims whose filer `viewer` may read: the employee's,
+    their approver's and HR's (timesheet_review.is_hr - as on the
+    Reimbursements screen). HR is a company's question, so it is asked once a
+    company, about one of its people - never once a claim (12/27/2026)."""
     me = (viewer or "").strip().lower()
     if not me:
-        return False
-    if me in ((r.employee_email or "").lower(), (r.approver_email or "").lower()):
-        return True
+        return set()
+    own = {r.id for r in claims if me in ((r.employee_email or "").lower(), (r.approver_email or "").lower())}
+    rest = [r for r in claims if r.id not in own]
+    if not rest:
+        return own
+    from sqlalchemy import func
     import timesheet_review
-    return bool(timesheet_review.is_hr(db, me, r.employee_email))
+    E = models.NexusEmployee
+    who = {(r.employee_email or "").lower() for r in rest}
+    company = {(e or "").lower(): c or "" for e, c in db.query(E.work_email, E.company).filter(func.lower(E.work_email).in_(who)).all()}
+    answers: dict = {}
+    for r in rest:
+        em = (r.employee_email or "").lower()
+        key = company.get(em, f"?{em}")          # nobody on People: asked by itself
+        if key not in answers:
+            answers[key] = bool(timesheet_review.is_hr(db, me, em))
+        if answers[key]:
+            own.add(r.id)
+    return own
 
 
 def tagged_spend(db: Session, project_id: str, viewer: str = "") -> dict:
@@ -328,8 +374,8 @@ def tagged_spend(db: Session, project_id: str, viewer: str = "") -> dict:
            .order_by(R.created_at.desc()).limit(200).all())
     rbs = (db.query(E).filter(E.job_id == project_id, E.status.in_(tuple(RB_STAGE)))
            .order_by(E.created_at.desc()).limit(200).all())
-    return {"purchaseRequests": _pr_rows(prs),
-            "reimbursements": [_rb_row(r, _may_see_filer(db, viewer, r)) for r in rbs]}
+    shown = _filers_shown(db, viewer, rbs)
+    return {"purchaseRequests": _pr_rows(prs), "reimbursements": [_rb_row(r, r.id in shown) for r in rbs]}
 
 
 def committed_by_job(db: Session, jobs) -> dict:
@@ -442,8 +488,8 @@ def job_names(db: Session, ids) -> dict:
 # against it is READ from the books: the job's Project-Job lines for that
 # vendor (/reports/buckets?by=vendor), cost accounts only - never typed.
 # OPEN = what is committed and not billed yet, per vendor: the live
-# commitments' amounts less what the vendor has billed on the job (never
-# below zero; a vendor whose commitments are all closed owes nothing more).
+# commitments' amounts less what the vendor has billed past the closed ones
+# (never below zero; a closed commitment owes nothing more, 12/27/2026).
 # The forecast reads actual + open commitments + requested-not-billed, so a
 # commitment billed in full is never counted twice.
 COMMIT_PREFIX = {"subcontract": "SC", "purchase_order": "PO"}
@@ -456,9 +502,19 @@ MAX_RETAINAGE = 20.0
 
 def job_commitments(db: Session, project_id: str) -> list:
     """The job's commitments that are not void, in number order."""
+    return commitments_by_job(db, [project_id]).get(project_id, [])
+
+
+def commitments_by_job(db: Session, job_ids) -> dict:
+    """{job id: job_commitments} for many jobs in ONE read (the dashboard)."""
     C = models.ConstructionCommitment
-    return (db.query(C).filter(C.project_id == project_id, C.status != "void")
-            .order_by(C.number, C.created_at).all())
+    ids = sorted({j for j in job_ids if j})
+    out: dict = {}
+    if ids:
+        for c in (db.query(C).filter(C.project_id.in_(ids), C.status != "void")
+                  .order_by(C.number, C.created_at).all()):
+            out.setdefault(c.project_id, []).append(c)
+    return out
 
 
 def billed_by_vendor(rows: list, chart: dict | None = None) -> dict:
@@ -496,6 +552,7 @@ def commitments_view(commitments, billed: dict | None) -> dict:
     and its last waiver. `total` = the live commitments' amounts; `open` =
     committed, not yet billed (what the forecast adds)."""
     by_vendor: dict[str, list] = {}
+    figures = committed_amounts(commitments, billed)
     for c in commitments:
         by_vendor.setdefault(c.vendor_id or "", []).append(c)
     rows, open_total = [], 0.0
@@ -504,8 +561,9 @@ def commitments_view(commitments, billed: dict | None) -> dict:
         b = got["amount"] if got else (0.0 if billed is not None else None)
         live = [c for c in cs if c.status == "active"]
         if live:
-            amt = sum(float(c.amount or 0) for c in cs)
-            open_total += max(0.0, amt - (b or 0.0)) if b is not None else sum(float(c.amount or 0) for c in live)
+            amt = sum(float(c.amount or 0) for c in live)
+            on_closed = sum(figures.get(c.id, 0.0) for c in cs if c.status != "active")
+            open_total += max(0.0, amt - max(0.0, b - on_closed)) if b is not None else amt
         shared = len(cs) > 1
         for c in cs:
             amount = round(float(c.amount or 0), 2)
@@ -528,5 +586,5 @@ def commitments_view(commitments, billed: dict | None) -> dict:
                 "waiverMissing": bool(b and b > 0 and lw is None),
             })
     rows.sort(key=lambda r: (r["number"], r["vendorName"]))
-    return {"rows": rows, "total": round(sum(r["amount"] for r in rows), 2), "open": round(open_total, 2),
+    return {"rows": rows, "total": round(sum(figures.values()), 2), "open": round(open_total, 2),
             "billedKnown": billed is not None}

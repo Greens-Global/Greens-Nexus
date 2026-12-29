@@ -1,6 +1,7 @@
 ---
 title: Running the Site: Open to Close
 summary: Open, walk, turn units, guard keys and cash, and close the site with daily routines that catch problems while they are small.
+part: Run the Site
 ---
 
 On your morning walk at Escondido you see a tenant's lock on unit 2207, and Cubby says the unit is vacant. Is someone storing for free, or is Cubby wrong? A storage site runs on small habits done every day, and this lesson gives you the routines that catch problems like this while they are small. Your site manager's direction comes first where your site differs.
@@ -108,6 +109,14 @@ The best cash policy is less cash: offer autopay at every move-in.
 - [ ] Punch out on Nexus.
 
 At Fairfield the drawer is $20 short at close. You recount with your manager and check every receipt against Cubby. You never cover it from your own pocket or change the report.
+
+## Try It Now
+
+Do these on your next shift.
+
+- [ ] Open in order: alarm, cameras, gate, office, callbacks, cash, today's list.
+- [ ] On your walk, match every lock to Cubby.
+- [ ] Photograph any exception and take it to your manager.
 
 ## Key Points
 

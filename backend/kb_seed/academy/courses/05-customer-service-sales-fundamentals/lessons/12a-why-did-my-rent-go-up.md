@@ -1,6 +1,7 @@
 ---
 title: Why Did My Rent Go Up?
 summary: The rate-change conversation - what a rate change is, how to hear the tenant out, what to say, the options you may offer, and what you never promise.
+part: Tenants You Already Have
 ---
 
 A tenant of four years calls Escondido: "You raised me again! I've been here four years!" She is more hurt than angry. You cannot make a rate change pleasant. You can make the call honest, calm and fair, and most tenants who are heard out that way stay. This short lesson is that call.
@@ -61,6 +62,14 @@ It is Hear, Own, Solve, Thank, Fix from The Greens Service Standard, shaped for 
 - Getting defensive, or blaming "corporate."
 - Saying the rate is below street without checking Cubby.
 - Guessing the notice period.
+
+## Try It Now
+
+Practice with a coworker.
+
+- [ ] Run the conversation: hear, own, explain honestly, offer options.
+- [ ] List the options inside your authority. Ask your manager if you are unsure.
+- [ ] Name what you never promise: a reversal or a frozen rate.
 
 ## Key Points
 

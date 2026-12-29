@@ -11,7 +11,7 @@ import { api } from '../api';
 import { Modal } from '../tasks/components';
 import { SettingRow, SettingCard, NumberBox } from '../components/settings/SettingsUI';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { CARD, TONE } from './ui';
@@ -94,7 +94,7 @@ export function OutsideLinksSection({ project, refresh = 0 }) {
   if (!data) return <SkeletonBlocks count={1} height={48} borderRadius={8} />;
   const links = data.links || [];
   return (
-    <section data-outside-links="" style={{ ...CARD, marginBottom: 14 }} aria-label="Outside Links">
+    <section data-outside-links="" style={CARD} aria-label="Outside Links">
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><Link2 size={16} />Outside Links</h3>
       <p style={{ ...quiet, margin: '0 0 10px' }}>
         Links sent to people outside the company - an RFI to answer, a sub's punch list. Each reaches one thing, needs no sign-in and runs as the person who sent it.

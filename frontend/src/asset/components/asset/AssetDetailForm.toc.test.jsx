@@ -58,7 +58,8 @@ describe('AssetDetailForm - read mode', () => {
     expect(document.querySelector('[data-fl="city"]').textContent).toContain('Valley Center');
     expect(document.querySelector('[data-fl="zip"]')).toBeNull();               // empty: not a row
     const location = screen.getByRole('region', { name: 'Location' });
-    expect(location.textContent).toMatch(/Not filled: .*Zip/);
+    expect(location.textContent).toMatch(/\d+ not filled\./);
+    expect(location.querySelector('[title*="Zip"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Fill in Location' }));
     expect(onFillIn).toHaveBeenCalledTimes(1);
     // Insurance, Property Tax... have nothing: one row, not a card each.

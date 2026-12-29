@@ -2,6 +2,8 @@
 title: Property Management at a Storage Site
 summary: Why the building is the product, the four jobs of a property manager, the owner's decisions and the manager's, and where a property lives in Nexus Asset Management.
 teaches: Asset Management, Tickets
+part: The Property
+docs: asset-management
 ---
 
 Your first Monday running Temecula. A tenant at the counter says his door is "heavy again," the gate took two tries this morning, and a vendor you have never met is in the lot asking for the code. None of it is a sales problem. All of it is the property, and from today the property is yours to run.
@@ -77,7 +79,7 @@ When in doubt, ask up. A manager who asks about a large repair is doing the job;
 |---|---|
 | **Overview** | Details, company, Egnyte folder, the map point, and the **Needs Attention** card |
 | **Maintenance** | Preventive Maintenance schedules, the maintenance records, the open tickets on the property |
-| **Records** | Seven collections: Warranties, Inspections, Plans & Docs, Utilities, AHJ, Vendors, Permits |
+| **Records** | Seven collections: Warranties, Inspections, Plans & Docs, Utilities, Agencies, Vendors, Permits |
 | **Timeline** | Everything that happened, in order, with who did it |
 
 Two rules make the rest of this course work:
@@ -98,6 +100,14 @@ On her first week at Temecula, Priya reads the Overview. Two open tickets about 
 - **Fixing the same thing three times** and never making it a preventive schedule.
 - **Keeping the record in your head.** The next manager, the insurer and the auditor cannot read it there.
 - **Deciding the owner's decisions**: signing for capital work, picking an unapproved vendor, settling a claim.
+
+## Try It Now
+
+Walk your own site.
+
+- [ ] Name what keeps it dry, secure and reachable.
+- [ ] Say the four jobs: protect the asset, keep it rentable, control the cost, keep the record.
+- [ ] Ask your manager which decisions belong to the owner and which belong to you.
 
 ## Key Points
 

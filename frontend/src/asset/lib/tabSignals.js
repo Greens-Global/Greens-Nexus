@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api.js';
 import { inferAssetKind } from './vehicleFields.js';
-import { collectDates, bucketOf } from './datesModel.js';
+import { collectDates, bucketOf, countOnce } from './datesModel.js';
 
 // ── The development pipeline, in order ──────────────────────────────────────
 export const PIPELINE = [
@@ -84,7 +84,7 @@ export function useTabSignals({ store, assets }) {
   const m = useMaintenancePortfolio();
   const list = useMemo(() => (assets || []).filter((a) => a && !a.deleted), [assets]);
   const datesPassed = useMemo(() => {
-    try { return collectDates(store || {}, list).filter((x) => bucketOf(x) === 'passed').length; } catch { return 0; }
+    try { return countOnce(collectDates(store || {}, list).filter((x) => bucketOf(x) === 'passed')); } catch { return 0; }
   }, [store, list]);
   return {
     maintenanceOpen: m.status === 'ok' ? Number((m.data.totals || {}).open) || 0 : null,

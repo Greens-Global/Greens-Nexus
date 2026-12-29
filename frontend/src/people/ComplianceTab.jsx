@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
-import { ShieldCheck, FileText, CalendarDays, AlertTriangle, CheckCircle, XCircle } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { DateField } from '../tasks/components';
 import { PaperworkStatus } from '../components/HiringPacket';
 import { useTabDraft } from './useTabDraft';
-import { Row, SectionHead, Field, EditButton, TabSaveRow } from './shared';
+import { TabHead, Field, EditWords, TabSaveRow, ReadFacts } from './shared';
 import { BOX, DATE_BOX, GRID, HINT, maskId, daysUntil, changedKeys } from './lib';
 
 // ── Right-to-work & compliance (HR Section B - open to HR) ───────────────────
@@ -57,9 +56,9 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
 
   return (
     <div>
-      <SectionHead icon={ShieldCheck} title="Right to Work & Compliance" first>
-        {canEdit && !t.editing && <EditButton onClick={t.startEdit} />}
-      </SectionHead>
+      <TabHead title="Right to Work" first>
+        {canEdit && !t.editing && <EditWords onClick={t.startEdit} />}
+      </TabHead>
       {/* The hiring packet (Oct 14) - one place to see it, kept up to date by itself. */}
       <PaperworkStatus employeeId={e.id} refreshKey={paperworkKey} email={e.workEmail} />
       {t.editing ? (
@@ -103,40 +102,42 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
           <div style={HINT}>Upload the passport or visa scan on the Documents tab (private, signed-link access).</div>
         </>
       ) : (
-        <div>
-          <Row icon={ShieldCheck} label="Work Authorization" value={cur.workAuth ? (
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              {WORK_AUTH.find(([v]) => v === cur.workAuth)?.[1] || cur.workAuth}
-              <span style={{ fontSize: 12, fontWeight: 600, color: vs.fg }}>{vs.label}</span>
-            </span>
-          ) : ''} />
-          <Row icon={FileText} label="Document" value={[DOC_TYPES.find(([v]) => v === cur.docType)?.[1], cur.docNumber].filter(Boolean).join(' · ')} />
-          <Row icon={CalendarDays} label="Issued" value={formatDate(cur.issueDate, cur.issueDate || '')} />
-          {india && <Row icon={FileText} label="PAN (India)" value={cur.pan ? maskId(cur.pan) : ''} />}
-          {(() => {
-            if (!cur.expiryDate) return <Row icon={CalendarDays} label="Doc Expiry" value="" />;
-            const dd = daysUntil(cur.expiryDate); const warn = dd !== null && dd <= 60;
-            return <Row icon={warn ? AlertTriangle : CalendarDays} label="Doc Expiry" value={(
-              <span style={{ color: warn ? (dd < 0 ? 'hsl(var(--color-red))' : 'hsl(var(--color-orange))') : 'inherit', fontWeight: warn ? 700 : 400 }}>
-                {formatDate(cur.expiryDate, cur.expiryDate)}{dd !== null && (dd < 0 ? ' · expired' : ` · in ${dd}d`)}
-              </span>
-            )} />;
-          })()}
-        </div>
+        (() => {
+          const dd = cur.expiryDate ? daysUntil(cur.expiryDate) : null; const warn = dd !== null && dd <= 60;
+          return (
+            <ReadFacts items={[
+              { label: 'Work Authorization', value: cur.workAuth ? `${WORK_AUTH.find(([v]) => v === cur.workAuth)?.[1] || cur.workAuth} - ${vs.label.toLowerCase()}` : '' },
+              { label: 'Document', value: [DOC_TYPES.find(([v]) => v === cur.docType)?.[1], cur.docNumber].filter(Boolean).join(' · ') },
+              { label: 'Issued', value: formatDate(cur.issueDate, cur.issueDate || '') },
+              india && { label: 'PAN (India)', value: cur.pan ? maskId(cur.pan) : '' },
+              { label: 'Doc Expiry', value: cur.expiryDate || '', node: cur.expiryDate ? (
+                <span style={{ color: warn ? (dd < 0 ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)') : 'inherit', fontWeight: warn ? 600 : 400 }}>
+                  {formatDate(cur.expiryDate, cur.expiryDate)}{dd !== null && (dd < 0 ? ', expired' : `, in ${dd} days`)}
+                </span>
+              ) : undefined },
+            ]} />
+          );
+        })()
       )}
 
-      <SectionHead title="Consents" />
-      {CONSENTS.map(([k, label]) => (t.editing ? (
+      <TabHead title="Consents" />
+      {t.editing ? CONSENTS.map(([k, label]) => (
         <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0', fontSize: 13, cursor: 'pointer' }}>
           <input type="checkbox" checked={!!c.consents[k]} onChange={ev => set('consents', { ...c.consents, [k]: ev.target.checked })} style={{ width: 16, height: 16 }} />
           {label}
         </label>
-      ) : (
-        <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', fontSize: 13 }}>
-          {cur.consents?.[k] ? <CheckCircle size={15} style={{ color: 'hsl(var(--color-green))' }} /> : <XCircle size={15} style={{ color: 'var(--muted)' }} />}
-          <span style={{ color: cur.consents?.[k] ? 'var(--ink)' : 'var(--muted)' }}>{label}</span>
-        </div>
-      )))}
+      )) : (() => {
+        // Said as a sentence each way - never a column of crossed circles.
+        const short = (label) => label.replace(/ (consent|acknowledgment)$/i, '').toLowerCase();
+        const yes = CONSENTS.filter(([k]) => cur.consents?.[k]).map(([, l]) => short(l));
+        const no = CONSENTS.filter(([k]) => !cur.consents?.[k]).map(([, l]) => short(l));
+        return (
+          <>
+            {yes.length > 0 && <div style={{ fontSize: 13, lineHeight: 1.5 }}>On file: {yes.join(', ')}.</div>}
+            {no.length > 0 && <div className="pr-missing">Not on file: {no.join(', ')}.</div>}
+          </>
+        );
+      })()}
 
       {t.editing && <TabSaveRow t={t} saveDisabled={panBad} />}
     </div>

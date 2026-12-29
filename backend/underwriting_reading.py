@@ -257,6 +257,7 @@ def from_offering(x: dict, source: str) -> dict:
 
 FILE_MAX = 40 * 1024 * 1024
 SHEET_ROWS_MAX = 4000
+SHEETS_MAX = 20
 _IMAGE_EXT = ("png", "jpg", "jpeg", "webp", "gif")
 
 
@@ -287,26 +288,35 @@ def _sheet_text(title: str, rows) -> str:
 
 
 def text_of(name: str, data: bytes) -> dict:
-    """{kind, text, pages, pictures}. `pictures` = the file is a scan or an image: no words to read."""
+    """{kind, text, pages, pictures}. `pictures` = the file is a scan or an image: no words to read.
+    Also, when there are any (12/28/2026): `blank`, a PDF's pages that hold no words among pages that do,
+    and `left_out`, the names of a workbook's sheets past SHEETS_MAX. The text says both where they fall."""
     ext = ext_of(name)
     if ext == "pdf":
         from pypdf import PdfReader
         reader = PdfReader(io.BytesIO(data))
-        parts, chars = [], 0
+        parts, chars, blank = [], 0, []
         for n, page in enumerate(reader.pages, start=1):
             try:
                 words = (page.extract_text() or "").strip()
             except Exception:  # noqa: BLE001 - one bad page never loses the rest
                 words = ""
             chars += len(words)
-            parts.append(f"[Page {n}]\n{words}")
+            if not words:
+                blank.append(n)
+            parts.append(f"[Page {n}]\n{words}" if words else f"[Page {n}]\n(no words on this page: a scan, a picture or an empty "
+                                                              f"page - ask for it as an image with page={n})")
         pages = len(reader.pages)
-        return {"kind": "pdf", "text": "\n\n".join(parts), "pages": pages, "pictures": chars < 40 * max(pages, 1)}
+        return {"kind": "pdf", "text": "\n\n".join(parts), "pages": pages, "pictures": chars < 40 * max(pages, 1),
+                **({"blank": blank} if blank else {})}
     if ext in ("xlsx", "xlsm"):
         from openpyxl import load_workbook
         wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-        parts = [_sheet_text(ws.title, ws.iter_rows(values_only=True)) for ws in wb.worksheets[:20]]
-        return {"kind": "sheet", "text": "\n\n".join(parts), "pages": len(parts), "pictures": False}
+        parts = [_sheet_text(ws.title, ws.iter_rows(values_only=True)) for ws in wb.worksheets[:SHEETS_MAX]]
+        left_out = [ws.title for ws in wb.worksheets[SHEETS_MAX:]]
+        said = [f"(only the first {SHEETS_MAX} sheets are here; not read: {', '.join(left_out)})"] if left_out else []
+        return {"kind": "sheet", "text": "\n\n".join(said + parts), "pages": len(parts), "pictures": False,
+                **({"left_out": left_out} if left_out else {})}
     if ext in ("csv", "tsv", "txt"):
         words = data.decode("utf-8-sig", errors="replace")
         if ext == "txt":

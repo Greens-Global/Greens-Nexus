@@ -51,7 +51,7 @@ def label_for(key: str, country: str = "") -> str:
 def address_part(f: dict) -> str:
     """The part of the address a packet's own question asks for ("PIN Code" ->
     zip), '' for any other question."""
-    if f.get("type") in ("heading", "choice", "yesno", "date"):
+    if f.get("type") in ("heading", "choice", "radio", "yesno", "date"):
         return ""
     names = {_slug(f.get("key")), _slug(f.get("label"))}
     return next((part for part, known in _PART_NAMES.items() if names & known), "")

@@ -1,6 +1,7 @@
 ---
 title: "Know the Vehicles: Boats and Everything Else"
 summary: Work out a boat's real storage length and height on its trailer, and handle the cars, work trailers and jet skis on our lots.
+part: Know the Vehicles
 ---
 
 A caller at Temecula asks for "a 20-foot space for my 20-foot bass boat." On its trailer, from the tip of the tongue to the back of the motor, that boat is about 26 ft. Put it in a 10x20 and its motor hangs in the aisle on day one. This lesson is why, and how to ask.
@@ -112,6 +113,14 @@ Three more groups park on our lots:
 At Murrieta, a 7x16 cargo trailer is about 20 ft with the V-nose and tongue. With the margin that is 23 ft, so a 10x24 fits.
 
 In Cubby, a boat on its trailer is recorded as a boat. The type list is trailer, RV, boat, truck, SUV, sedan and other. Pick the closest and add a note.
+
+## Try It Now
+
+Look at one boat on a trailer.
+
+- [ ] Find the tongue tip and the rearmost point.
+- [ ] Say why the hull length is not the number you rent on.
+- [ ] Name what adds height under a roof: tower, bimini, T-top, mast, keel and a tilted motor.
 
 ## Key Points
 

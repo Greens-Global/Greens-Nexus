@@ -1,6 +1,8 @@
 ---
 title: Delinquency and the Lien Process
 summary: Work Greens' delinquency ladder from the due date to the sale ad, make each collection call, and know what stops it and when to escalate.
+part: When Rent Is Not Paid
+docs: operations
 ---
 
 It is the 2nd at Escondido, and Cubby's task list has a call for every tenant whose autopay was declined last night. Most of them will pay today if you call kindly. A few will not, and Cubby will walk their leases up a ladder that ends, two months later, at a lien sale. This lesson is the whole ladder: each step, what Cubby does and what you do.
@@ -84,6 +86,14 @@ Stopping is always safe. No lien step moves again without your manager's decisio
 ## Vehicles and Boats
 
 A registered vehicle, boat or trailer is never sold through the normal unit auction. It goes through the vehicle lien path (the DMV process, or a tow where the law allows), which starts at the day-61 task. When a Murrieta boat tenant reaches day 61, that is the vehicle path, not the unit sale, and your manager runs it. Vehicle and Boat Liens, in RV & Boat Storage Fundamentals, teaches those extra steps.
+
+## Try It Now
+
+Do these today.
+
+- [ ] Write the first dates of the ladder on one card: the 1st, the 2nd, the 6th and the 11th.
+- [ ] Find who is past due at your site today.
+- [ ] Practice telling a tenant the full amount, and that a partial payment does not stop the ladder.
 
 ## Key Points
 

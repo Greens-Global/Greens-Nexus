@@ -1,6 +1,7 @@
 ---
 title: Why the Phone Wins or Loses Rentals
 summary: Why most rentals are still decided on the phone, what storage staff usually miss, turning an hours or price question into a conversation, voicemail and callback rules, and recorded calls.
+part: The Sales Call
 ---
 
 "How late are you open?" You could say "until six" and hang up. Most storage staff do. The caller then dials the next site and rents there, because the next person asked why she was calling: her apartment lease ends in two weeks. This lesson shows why the phone still decides most rentals, what to do with the plain questions, and how to handle voicemail and callbacks.
@@ -78,6 +79,14 @@ California requires the consent of everyone on a call to record it, so a recorde
 **Temecula.** A caller asks for "your cheapest parking space." You give the low end, then ask what he is parking: a 26-foot boat on a trailer. Now you can help.
 
 **Escondido.** A tenant calls about her balance. Before you hang up, you ask if there is anything else. Her brother needs a unit next month. You take his name and number.
+
+## Try It Now
+
+Do these today.
+
+- [ ] Count the rings on your next ten calls. Pick up by the third.
+- [ ] Return every missed call within the hour.
+- [ ] On the next "How late are you open?", answer, then ask why they called.
 
 ## Key Points
 

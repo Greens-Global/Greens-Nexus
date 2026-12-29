@@ -24,7 +24,7 @@ import {
   Check, UserCog, Users, Laptop, Banknote, TrendingUp, Copy, Download, ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api';
-import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
+import { formatDate, formatDateTime, toDateInputValue, zonedInputValue, COMPANY_TIME_ZONE } from '../lib/datetime';
 import { dialog } from '../ui/dialog';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { usePeopleDirectory, useEntities } from '../lib/queries';
@@ -79,12 +79,15 @@ const inputStyle = { padding: '7px 10px', borderRadius: 6, border: '1px solid va
 const card = { background: 'var(--wk-card)', border: '1px solid var(--wk-line2)', borderRadius: 'var(--wk-r)', boxShadow: 'var(--wk-shadow)' };
 const ghostBtn = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--wk-line)', background: 'var(--wk-card)', color: 'var(--wk-ink)', fontSize: 13, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' };
 
-// Whole days from today to an ISO date (local calendar, not UTC).
-function daysFromToday(iso) {
+// Whole days from today to an ISO date. "Today" is the checklist's own day -
+// Pacific, the day the server counts Overdue by (hr_checklists.py) - never the
+// viewer's: on a laptop in India "1 day late" showed hours before the count
+// called the step overdue (round 3, 12/28/2026).
+export function daysFromToday(iso, now = new Date()) {
   if (!iso) return null;
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  const t = new Date(); t.setHours(0, 0, 0, 0);
-  return Math.round((new Date(y, m - 1, d) - t) / 86400000);
+  const [ty, tm, td] = zonedInputValue(now, COMPANY_TIME_ZONE).slice(0, 10).split('-').map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86400000);
 }
 function relDue(days) {
   if (days === null) return '';
@@ -159,8 +162,8 @@ export function WarnNote({ children, block = false }) {
   );
 }
 
-function Avatar({ email, name, empty }) {
-  if (!empty) return <TaskAvatar email={email} name={name} size={22} card={false} />;
+function Avatar({ email, name, empty, size = 22 }) {
+  if (!empty) return <TaskAvatar email={email} name={name} size={size} card={false} />;
   return (
     <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', flexShrink: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700,
       background: 'var(--warn-bg)', color: 'var(--warn-fg)', border: '1.5px dashed var(--warn-fg)' }}>
@@ -936,6 +939,7 @@ function BoardRow({ r, onOpen, onCancel }) {
           <>
             <b title={r.next.title}>{r.next.title}</b>
             <span className={r.next.overdue ? 'is-late' : undefined}>
+              {r.next.ownerEmail && <span className="hrcl-owner"><Avatar email={r.next.ownerEmail} name={r.next.ownerName || r.next.ownerEmail} size={18} /></span>}
               {r.next.ownerName || r.next.ownerEmail || <WarnNote>Unassigned</WarnNote>} ({r.next.ownerRoleLabel})
               {r.next.dueDate ? ` · ${relDue(daysFromToday(r.next.dueDate))}` : ''}
             </span>
@@ -1104,7 +1108,7 @@ function DepartmentOwnersCard({ entityId, people, onOpenDepartments, onTicked, t
                 <div style={{ display: 'grid', gap: 6 }}>
                   {[['Head', d.leadEmail], ['Backup', d.backupEmail]].map(([lbl, em]) => (
                     <div key={lbl} style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 26 }}>
-                      <Avatar name={em ? nameOf(em) : ''} empty={!em} />
+                      <Avatar email={em} name={em ? nameOf(em) : ''} empty={!em} />
                       <span style={{ fontSize: 12, color: 'var(--wk-faint)', width: 46 }}>{lbl}</span>
                       <b style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: em ? 'var(--wk-ink)' : 'var(--wk-faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{em ? nameOf(em) : 'Not Set'}</b>
                     </div>
@@ -1734,6 +1738,7 @@ function AuditCandidatesCard({ entityId, companyName, toastOk, toastErr }) {
           {people.map(p => (
             <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--wk-line2)', fontSize: 13, cursor: 'pointer' }}>
               <input type="checkbox" checked={picked.has(p.id)} onChange={() => flip(p.id)} aria-label={`Audit ${p.name}`} />
+              <PhotoAvatar name={p.name} photoUrl={p.photoUrl} size={26} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <b style={{ fontWeight: 600, color: 'var(--wk-ink)' }}>{p.name}</b>
                 <span style={{ color: 'var(--wk-dim)' }}>{[p.jobTitle, p.department].filter(Boolean).map(x => ` · ${x}`).join('')}</span>

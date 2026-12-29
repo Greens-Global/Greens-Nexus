@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Lock, FileText, Trash2, Plus, Heart, Landmark, Wallet } from 'lucide-react';
+import { Lock, FileText, Trash2, Plus } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { currencyOptions, moneyPrefix } from '../asset/lib/currency';
@@ -11,7 +11,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { ensureStepUp, isStepUpRequired, StepUpNeeded } from '../stepup/StepUp';
 import MealWaiverCard from '../components/MealWaiverCard';
 import { useTabDraft } from './useTabDraft';
-import { Row, SectionHead, Field, EditButton, TabSaveRow } from './shared';
+import { Row, TabHead, Field, EditWords, TabSaveRow, ReadFacts } from './shared';
 import { BOX, DATE_BOX, GRID, HINT, maskId } from './lib';
 import { formatHoursWords } from '../lib/hoursText';
 
@@ -35,7 +35,10 @@ const workStateText = (w) => (w?.state ? `${w.stateName || w.state} (${w.label})
 const OT_RULES = [['ca', 'California (daily 8h / 12h, 7th day, weekly 40h)'], ['federal', 'Federal (weekly 40h only)'], ['none', 'None (no US overtime premium)']];
 const COMP_DEFAULTS = { base: '', payBasis: 'salary', frequency: 'biweekly', currency: 'USD', effectiveDate: '', history: [], benefits: [], overtimeRule: '', fullDayHours: '8' };
 const label = (list, v) => (list.find(([x]) => x === v) || [])[1] || v || '';
-const money = (v, cur) => (v ? `${moneyPrefix(cur)}${Number(v).toLocaleString()}` : '-');
+const money = (v, cur) => (v ? `${moneyPrefix(cur)}${Number(v).toLocaleString('en-US', Number.isInteger(Number(v)) ? {} : { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-');
+// "$24.50 an hour", "$7,500 a month" - the pay as a person would say it.
+const PAY_PER = { hourly: 'an hour', salary: 'a month', daily: 'a day', fixed_fee: 'fixed fee' };
+const payWords = (c) => (c?.base ? `${money(c.base, c.currency)} ${PAY_PER[c.payBasis] || ''}`.trim() : '');
 const otName = (k) => label(OT_RULES, k).split(' (')[0];
 /** "CA 8810 · " for a workers' comp entry with a state / class code, else ''. */
 const wcClassText = (r) => { const s = [r?.state, r?.classCode].filter(Boolean).join(' '); return s ? `${s} · ` : ''; };
@@ -46,6 +49,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
   const [stubs, setStubs] = useState([]);
   const [stubPeriod, setStubPeriod] = useState('');
   const [stubBusy, setStubBusy] = useState(false);
+  const [stubOpen, setStubOpen] = useState(false);   // the upload row opens from the title's line
   const [stepLocked, setStepLocked] = useState(false);   // comp/bank need a fresh step-up
   // A failed read is an error with Retry, never an empty record (11/11/2026):
   // an empty record offered Edit, and a save from it replaced the real pay
@@ -187,23 +191,21 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
   );
 
   return (
-    <div>
-      <SectionHead icon={Wallet} title="Pay & Benefits" first>
-        <span style={{ fontSize: 12, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Lock size={12} /> {readOnly ? 'Read only · your direct report' : 'Restricted · compensation grant'}
-        </span>
-        {!readOnly && data && !loadError && !t.editing && <EditButton onClick={t.startEdit} />}
-      </SectionHead>
+    <div className="pr-ov-wrap">
       {loadError ? <ErrorBanner message={loadError} onRetry={() => { setLoadError(''); setReload(n => n + 1); }} />
         : !data ? <SkeletonBlocks count={4} height={44} /> : (
-        <>
+        <div className="pr-ov has-rail">
+        <div className="pr-ov-main pr-tab-col">
+          <TabHead title="Pay" first>
+            <span className="pr-ov-meta"><Lock size={12} /> {readOnly ? 'Read only · your direct report' : 'Restricted · compensation grant'}</span>
+            {!readOnly && !t.editing && <EditWords onClick={t.startEdit} />}
+          </TabHead>
           {t.editing && locked && (
             <div data-testid="own-pay-hint" style={{ fontSize: 12, color: 'var(--muted)', padding: '8px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
               <Lock size={12} /> Another administrator or HR sets your pay - you can still update your bank accounts.
             </div>
           )}
 
-          <SectionHead title="Base Pay" />
           {t.editing ? (
             <fieldset disabled={locked} data-testid="comp-pay-fields" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
               <div style={GRID}>
@@ -221,115 +223,32 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
               </div>
             </fieldset>
           ) : (
-            <div>
-              <Row label="Base" value={data.comp.base ? `${money(data.comp.base, data.comp.currency)} · ${label(PAY_BASIS, data.comp.payBasis)}` : ''} />
-              <Row label="Frequency" value={label(PAY_FREQ, data.comp.frequency)} />
-              <Row label="Effective" value={formatDate(data.comp.effectiveDate)} />
-            </div>
+            <ReadFacts items={[
+              { label: 'Base Pay', value: payWords(data.comp) },
+              { label: 'Pay Frequency', value: data.comp.base ? label(PAY_FREQ, data.comp.frequency) : '' },
+              { label: 'Effective', value: formatDate(data.comp.effectiveDate) },
+            ]} />
           )}
 
-          <SectionHead title="Time Clock" />
-          {t.editing ? (
-            <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-              <div style={GRID}>
-                <Field label="Overtime Rule" htmlFor="pay-ot" hint={payroll.workState?.byWorkState
-                  ? `The default follows where they work: California is the California rule, another US state is Federal, India is None. ${payroll.workState.state ? `Work state: ${workStateText(payroll.workState)}.` : 'Work state unknown - give them a work site, or pick a rule here.'} The time sheet only reads this.`
-                  : "The default follows the company's country: US is California, India is None. The time sheet only reads this."}>
-                  <select id="pay-ot" className="form-input" style={BOX} value={comp.overtimeRule || ''} onChange={ev => setC('overtimeRule', ev.target.value)}>
-                    <option value="">Company Default{payroll.defaultOvertimeRule ? ` (${otName(payroll.defaultOvertimeRule)})` : ''}</option>
-                    {OT_RULES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </Field>
-                <Field label="Full Day Hours" htmlFor="pay-fullday" hint="Salaried: a full day is this minus an hour, a half day is 4 hours; weekend pay is pro-rated against it. Hourly: the paid holiday credit.">
-                  <input id="pay-fullday" className="form-input" type="number" min="1" max="24" step="0.5" style={BOX} value={comp.fullDayHours} onChange={ev => setC('fullDayHours', ev.target.value)} placeholder="8" />
-                </Field>
-              </div>
-            </fieldset>
-          ) : (
-            <div>
-              <Row label="Overtime Rule" value={`${otName(payroll.overtimeRule) || '-'}${data.comp.overtimeRule ? ''
-                : (payroll.defaultOvertimeRule && payroll.defaultOvertimeRule !== payroll.overtimeRule
-                  ? ` (the company default is now ${otName(payroll.defaultOvertimeRule)} - not applied yet)`
-                  : ' (company default)')}`} />
-              {/* Where they work decides the default rule (Charmi, Oct 20): California work state -> California rule. */}
-              {payroll.workState?.byWorkState && <Row label="Work State" value={workStateText(payroll.workState)} />}
-              <Row label="Full Day Hours" value={payroll.fullDayHours ? formatHoursWords(payroll.fullDayHours, { compact: true }) : ''} />
-            </div>
-          )}
-          {/* Read only: set on the person's role in Settings > Access, beside the screen-share exemption (Visesh, 10/02). */}
-          <div data-testid="comp-time-tracking"><Row label="Time Tracking" value={timeTrackingText(payroll)} /></div>
-          {/* CA-rule hourly staff only (Oct 17 2026): the meal period waiver in Nexus Sign. */}
-          <MealWaiverCard email={employee.workEmail} />
-
-          {!readOnly && (
-            <>
-              <SectionHead title="Workers' Comp" />
-              {t.editing && (
-                <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-                  <div style={GRID} data-testid="comp-workers-comp">
-                    <Field label="Effective Year" htmlFor="comp-wc-year">
-                      <input id="comp-wc-year" className="form-input" type="number" min="2000" max={thisYear + 1} step="1" style={BOX} value={d.wcYear} onChange={ev => t.patch({ wcYear: ev.target.value })} />
-                    </Field>
-                    <Field label="State" htmlFor="comp-wc-state">
-                      <input id="comp-wc-state" className="form-input" maxLength={2} style={BOX} value={d.wcState} onChange={ev => t.patch({ wcState: ev.target.value.toUpperCase() })} placeholder={wcNow?.state || 'e.g. CA'} />
-                    </Field>
-                    <Field label="Class Code" htmlFor="comp-wc-class">
-                      <input id="comp-wc-class" className="form-input" maxLength={20} style={BOX} value={d.wcClass} onChange={ev => t.patch({ wcClass: ev.target.value })} placeholder={wcNow?.classCode || 'e.g. 8810'} />
-                    </Field>
-                    <Field label="Rate Per $100 of Wages" htmlFor="comp-wc-rate">
-                      <input id="comp-wc-rate" className="form-input" type="number" min="0" max="100" step="0.01" style={BOX} value={d.wcRate} onChange={ev => t.patch({ wcRate: ev.target.value })} placeholder={wcNow ? `In force: ${wcNow.ratePct}` : 'e.g. 0.84'} />
-                    </Field>
-                  </div>
-                  <div style={{ marginTop: 10 }}>
-                    <Field label="Description" htmlFor="comp-wc-desc">
-                      <input id="comp-wc-desc" className="form-input" maxLength={300} style={BOX} value={d.wcDesc} onChange={ev => t.patch({ wcDesc: ev.target.value })} placeholder={wcNow?.description || 'The insurer\'s class description, e.g. Clerical Office Employees-NOC'} />
-                    </Field>
-                  </div>
-                </fieldset>
-              )}
-              <div style={HINT}>
-                As on the insurer&apos;s sheet: State, Class Code, Description and Rate Per $100 of Wages. Accounting &gt; Compensation charges this rate on every $100 of Bonus plus Salaried / Hourly Payroll from the effective year on, until a later year has its own rate.
-                {wcNow ? ` In force now: ${wcClassText(wcNow)}$${wcNow.ratePct} per $100 (from ${wcNow.year}).` : ' No rate set yet.'} A new entry for a year replaces it there (a box left empty keeps what is in force); every earlier entry stays below.
-              </div>
-              {wc.history?.length > 0 && wc.history.map((h, i) => {
-                const inForce = wc.rates.some(r => r.year === h.year && r.setAt === h.setAt);
-                return (
-                  <div key={`${h.year}-${h.setAt}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12, padding: '5px 0', borderBottom: '1px solid var(--line)', color: inForce ? 'var(--ink)' : 'var(--muted)' }}>
-                    <span>{h.year} · {wcClassText(h)}${h.ratePct} per $100{h.description ? ` · ${h.description}` : ''}{inForce ? '' : ' (replaced)'}</span>
-                    <span>{h.setBy ? nameOf(h.setBy) : ''}{h.setAt ? ` · ${formatDate(h.setAt)}` : ''}</span>
-                  </div>
-                );
-              })}
-            </>
-          )}
-
-          <SectionHead title="Pay History" />
+          <TabHead title="Pay History" />
           {(data.rateHistory || []).length === 0
             ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>No pay recorded yet.</div>
             : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-                <thead>
-                  <tr>
-                    {['Base', 'Basis', 'Currency', 'Effective', 'Changed By'].map((h, i) => (
-                      <th key={h} style={{ textAlign: i === 0 ? 'right' : 'left', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', padding: '6px 8px 6px 0', borderBottom: '1px solid var(--line)' }}>{h}</th>
-                    ))}
-                  </tr>
-                </thead>
+              <table className="pr-table">
+                <thead><tr>{['Pay', 'From', 'Changed By'].map(h => <th key={h}>{h}</th>)}</tr></thead>
                 <tbody>
                   {data.rateHistory.map((h, i) => (
-                    <tr key={h.id || i} style={{ fontWeight: i === 0 ? 700 : 400 }}>
-                      <td style={{ textAlign: 'right', padding: '7px 8px 7px 0', borderBottom: '1px solid var(--line)' }}>{money(h.base, h.currency)}{h.payBasis === 'hourly' ? '/hr' : '/mo'}</td>
-                      <td style={{ padding: '7px 8px 7px 0', borderBottom: '1px solid var(--line)' }}>{label(PAY_BASIS, h.payBasis)}</td>
-                      <td style={{ padding: '7px 8px 7px 0', borderBottom: '1px solid var(--line)' }}>{h.currency}</td>
-                      <td style={{ padding: '7px 8px 7px 0', borderBottom: '1px solid var(--line)' }}>{h.effectiveDate ? formatDate(h.effectiveDate) : 'Since always'}</td>
-                      <td style={{ padding: '7px 0', borderBottom: '1px solid var(--line)', color: 'var(--muted)' }}>{h.changedBy ? nameOf(h.changedBy) : '-'}{h.changedAt ? ` · ${formatDate(h.changedAt)}` : ''}</td>
+                    <tr key={h.id || i} style={{ fontWeight: i === 0 ? 600 : 400 }}>
+                      <td>{payWords(h)}{i === 0 ? <span style={{ fontWeight: 400, color: 'var(--muted)' }}> - today</span> : ''}</td>
+                      <td>{h.effectiveDate ? formatDate(h.effectiveDate) : 'The start'}</td>
+                      <td style={{ color: 'var(--muted)' }}>{[h.changedBy ? nameOf(h.changedBy) : '', h.changedAt ? formatDate(h.changedAt) : ''].filter(Boolean).join(', ')}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             )}
 
-          <SectionHead icon={Heart} title="Benefits & Deductions" />
+          <TabHead title="Benefits & Deductions" />
           {t.editing ? (
             <>
               {benefits.map((bn, i) => (
@@ -351,7 +270,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
 
           {!readOnly && (
             <>
-              <SectionHead icon={Landmark} title="Bank Accounts" />
+              <TabHead title="Bank Accounts" />
               {t.editing ? (
                 <>
                   {bank.map((acc, i) => {
@@ -390,7 +309,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
               )}
               {/* PAN: one editable home - Compliance (11/03/2026). */}
               {india && <div data-testid="pay-pan" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', width: 130, flexShrink: 0 }}>PAN</span>
+                <span className="pr-row-label" style={{ width: 170, flexShrink: 0 }}>PAN</span>
                 <span style={{ fontSize: 13, color: data.pan ? 'var(--ink)' : 'var(--muted)', flex: 1 }}>{data.pan ? maskId(data.pan) : '-'}</span>
                 {onGoCompliance && (
                   <button type="button" className="secondary-btn" onClick={onGoCompliance} style={{ fontSize: 12 }}>Edit in Compliance</button>
@@ -401,8 +320,10 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
 
           {t.editing && <TabSaveRow t={t} saveDisabled={gstinBad} note="Saves pay, time clock, workers' comp, benefits and bank accounts." />}
 
-          <SectionHead icon={FileText} title="Paystubs" />
-          {!readOnly && (
+          <TabHead title="Paystubs">
+            {!readOnly && !stubOpen && <button type="button" className="pr-quiet" onClick={() => setStubOpen(true)}><Plus size={13} aria-hidden="true" />Upload</button>}
+          </TabHead>
+          {!readOnly && stubOpen && (
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0', flexWrap: 'wrap' }}>
               <input className="form-input" placeholder='Pay period, e.g. "Jun 16 - Jun 30, 2026"' value={stubPeriod} data-nx-noguard=""
                 onChange={ev => setStubPeriod(ev.target.value)} style={{ flex: 1, minWidth: 200, fontSize: 13 }} aria-label="Pay Period" />
@@ -428,7 +349,90 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
                 )}
               </div>
             ))}
-        </>
+        </div>
+        <aside className="pr-ov-rail pr-tab-col" aria-label="Time clock and workers' comp">
+          <TabHead title="Time Clock" />
+          {t.editing ? (
+            <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+              <div style={GRID}>
+                <Field label="Overtime Rule" htmlFor="pay-ot" hint={payroll.workState?.byWorkState
+                  ? `The default follows where they work: California is the California rule, another US state is Federal, India is None. ${payroll.workState.state ? `Work state: ${workStateText(payroll.workState)}.` : 'Work state unknown - give them a work site, or pick a rule here.'} The time sheet only reads this.`
+                  : "The default follows the company's country: US is California, India is None. The time sheet only reads this."}>
+                  <select id="pay-ot" className="form-input" style={BOX} value={comp.overtimeRule || ''} onChange={ev => setC('overtimeRule', ev.target.value)}>
+                    <option value="">Company Default{payroll.defaultOvertimeRule ? ` (${otName(payroll.defaultOvertimeRule)})` : ''}</option>
+                    {OT_RULES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </Field>
+                <Field label="Full Day Hours" htmlFor="pay-fullday" hint="Salaried: a full day is this minus an hour, a half day is 4 hours; weekend pay is pro-rated against it. Hourly: the paid holiday credit.">
+                  <input id="pay-fullday" className="form-input" type="number" min="1" max="24" step="0.5" style={BOX} value={comp.fullDayHours} onChange={ev => setC('fullDayHours', ev.target.value)} placeholder="8" />
+                </Field>
+              </div>
+            </fieldset>
+          ) : (
+            <div data-testid="comp-time-tracking">
+              <ReadFacts items={[
+                { label: 'Overtime Rule', value: `${otName(payroll.overtimeRule) || '-'}${data.comp.overtimeRule ? ''
+                  : (payroll.defaultOvertimeRule && payroll.defaultOvertimeRule !== payroll.overtimeRule
+                    ? ` (the company default is now ${otName(payroll.defaultOvertimeRule)} - not applied yet)`
+                    : ' (company default)')}` },
+                /* Where they work decides the default rule (Charmi, Oct 20): California work state -> California rule. */
+                payroll.workState?.byWorkState && { label: 'Work State', value: workStateText(payroll.workState) },
+                { label: 'Full Day Hours', value: payroll.fullDayHours ? formatHoursWords(payroll.fullDayHours, { compact: true }) : '' },
+                /* Read only: set on the person's role in Settings > Access, beside the screen-share exemption (Visesh, 10/02). */
+                { label: 'Time Tracking', value: timeTrackingText(payroll) },
+              ]} />
+            </div>
+          )}
+          {t.editing && <div data-testid="comp-time-tracking" style={{ marginTop: 12 }}><ReadFacts items={[{ label: 'Time Tracking', value: timeTrackingText(payroll) }]} /></div>}
+          {/* CA-rule hourly staff only (Oct 17 2026): the meal period waiver in Nexus Sign. */}
+          <MealWaiverCard email={employee.workEmail} fact />
+
+          {!readOnly && (
+            <>
+              <TabHead title="Workers' Comp" />
+              {t.editing && (
+                <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+                  <div style={GRID} data-testid="comp-workers-comp">
+                    <Field label="Effective Year" htmlFor="comp-wc-year">
+                      <input id="comp-wc-year" className="form-input" type="number" min="2000" max={thisYear + 1} step="1" style={BOX} value={d.wcYear} onChange={ev => t.patch({ wcYear: ev.target.value })} />
+                    </Field>
+                    <Field label="State" htmlFor="comp-wc-state">
+                      <input id="comp-wc-state" className="form-input" maxLength={2} style={BOX} value={d.wcState} onChange={ev => t.patch({ wcState: ev.target.value.toUpperCase() })} placeholder={wcNow?.state || 'e.g. CA'} />
+                    </Field>
+                    <Field label="Class Code" htmlFor="comp-wc-class">
+                      <input id="comp-wc-class" className="form-input" maxLength={20} style={BOX} value={d.wcClass} onChange={ev => t.patch({ wcClass: ev.target.value })} placeholder={wcNow?.classCode || 'e.g. 8810'} />
+                    </Field>
+                    <Field label="Rate Per $100 of Wages" htmlFor="comp-wc-rate">
+                      <input id="comp-wc-rate" className="form-input" type="number" min="0" max="100" step="0.01" style={BOX} value={d.wcRate} onChange={ev => t.patch({ wcRate: ev.target.value })} placeholder={wcNow ? `In force: ${wcNow.ratePct}` : 'e.g. 0.84'} />
+                    </Field>
+                  </div>
+                  <div style={{ marginTop: 10 }}>
+                    <Field label="Description" htmlFor="comp-wc-desc">
+                      <input id="comp-wc-desc" className="form-input" maxLength={300} style={BOX} value={d.wcDesc} onChange={ev => t.patch({ wcDesc: ev.target.value })} placeholder={wcNow?.description || 'The insurer\'s class description, e.g. Clerical Office Employees-NOC'} />
+                    </Field>
+                  </div>
+                </fieldset>
+              )}
+              {/* One line as read; how it works is a click away, and open while it is being edited. */}
+              <div className="pr-missing">{wcNow ? `In force now: ${wcClassText(wcNow)}$${wcNow.ratePct} per $100 (from ${wcNow.year}).` : 'No rate set yet.'}</div>
+              <details className="pr-how" open={t.editing || undefined}>
+                <summary>How This Works</summary>
+                As on the insurer&apos;s sheet: State, Class Code, Description and Rate Per $100 of Wages. Accounting &gt; Compensation charges this rate on every $100 of Bonus plus Salaried / Hourly Payroll from the effective year on, until a later year has its own rate. A new entry for a year replaces it there (a box left empty keeps what is in force); every earlier entry stays below.
+              </details>
+              {wc.history?.length > 0 && wc.history.map((h, i) => {
+                const inForce = wc.rates.some(r => r.year === h.year && r.setAt === h.setAt);
+                return (
+                  <div key={`${h.year}-${h.setAt}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12, padding: '5px 0', borderBottom: '1px solid var(--line)', color: inForce ? 'var(--ink)' : 'var(--muted)' }}>
+                    <span>{h.year} · {wcClassText(h)}${h.ratePct} per $100{h.description ? ` · ${h.description}` : ''}{inForce ? '' : ' (replaced)'}</span>
+                    <span>{h.setBy ? nameOf(h.setBy) : ''}{h.setAt ? ` · ${formatDate(h.setAt)}` : ''}</span>
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+        </aside>
+        </div>
       )}
     </div>
   );

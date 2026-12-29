@@ -14,7 +14,10 @@ thread), the same Graph mailbox (graph_mail), the same once-per-period claim
 (a conditional UPDATE on last_sent_period, so two workers cannot both send)
 and the same retry rule (a failed send gives the claim back and is retried
 at most once an hour). A new schedule, or one whose timing changes, starts
-at its NEXT occurrence - "Send Now" is there for one today.
+at its NEXT occurrence - "Send Now" is there for one today - unless its last
+send failed: then the one it owes goes out once it is fixed. People who left
+are dropped at every send; a schedule whose owner left, or with nobody left
+to send to, is paused with the reason (ops_report_builder.why_paused).
 
 Everything here is blocking; the router and the loop run it in a thread.
 """
@@ -24,6 +27,7 @@ import html as _html
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+import ops_report_builder as builder
 import ops_report_export as export
 import job_switch
 
@@ -160,10 +164,11 @@ def describe(row) -> str:
 
 # ── Running and sending ───────────────────────────────────────────────────────
 
-def build(row, today: date | None = None) -> tuple[dict, bytes, str, str]:
-    """Run the schedule's report: (result, file bytes, media type, filename)."""
+def build(row, today: date | None = None, facility_ids: list[str] | None = None) -> tuple[dict, bytes, str, str]:
+    """Run the schedule's report: (result, file bytes, media type, filename).
+    `facility_ids`: the ones its reader may see (default the schedule's own)."""
     start, end = resolve_period(row.period or {}, today or local_now().date())
-    result = export.run_report(row.kind, list(row.facility_ids or []), start, end, dict(row.options or {}))
+    result = export.run_report(row.kind, list((row.facility_ids if facility_ids is None else facility_ids) or []), start, end, dict(row.options or {}))
     if result.get("available") is False:
         raise ScheduleError("That report is not available from Cubby")
     data, media, fname = export.render(result, row.format or "xlsx")
@@ -209,21 +214,35 @@ def render_email(row, result: dict, fname: str) -> tuple[str, str]:
 
 
 def send(row, to: list[str] | None = None, today: date | None = None) -> dict:
-    """Run and email one schedule (one email to every recipient, the file
-    attached). Raises graph_mail.GraphMailError when the mail does not go."""
+    """Run and email one schedule: one email, the file attached, to everyone
+    who sees the same facilities (ops_access.by_reach - usually one). Raises
+    graph_mail.GraphMailError when the mail does not go."""
     import graph_mail
-    recipients = list(to) if to is not None else list(row.recipients or [])
+
+    import ops_access
+    from database import SessionLocal
+    recipients = list(to) if to is not None else builder.still_here(row.recipients)
     if not recipients:
-        raise graph_mail.GraphMailError("No recipient")
-    result, data, media, fname = build(row, today)
-    if len(data) > MAX_ATTACH_BYTES:
-        raise graph_mail.GraphMailError(
-            f"The file is {len(data) / 1048576:z.1f} MB, more than email takes ({MAX_ATTACH_BYTES // 1048576} MB); "
-            "pick fewer facilities, a shorter period or the XLSX format")
-    subject, html = render_email(row, result, fname)
-    graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=recipients, cc=None, subject=subject, html=html,
-                         attachments=[(fname, media, data)])
-    return {"sent": True, "to": recipients, "file": fname, "lines": len(result.get("rows") or [])}
+        raise graph_mail.GraphMailError(builder.NOBODY)
+    db = SessionLocal()
+    try:
+        groups = ops_access.by_reach(recipients, row.facility_ids, db, row.owner_email)
+    finally:
+        db.close()
+    if not groups:
+        raise graph_mail.GraphMailError(builder.NONE_MAY_SEE)
+    mails, got, lines, first = [], [], 0, ""
+    for facs, people in groups:
+        result, data, media, fname = build(row, today, facs)
+        if len(data) > MAX_ATTACH_BYTES:
+            raise graph_mail.GraphMailError(
+                f"The file is {len(data) / 1048576:z.1f} MB, more than email takes ({MAX_ATTACH_BYTES // 1048576} MB); "
+                "pick fewer facilities, a shorter period or the XLSX format")
+        subject, html = render_email(row, result, fname)
+        mails.append({"to": people, "subject": subject, "html": html, "attachments": [(fname, media, data)]})
+        got, lines, first = got + people, max(lines, len(result.get("rows") or [])), first or fname
+    failed = builder.mail_each(mails)
+    return {"sent": True, "to": got, "file": first, "lines": lines, **({"error": failed} if failed else {})}
 
 
 def _claim(db, schedule_id: str, period: str) -> bool:
@@ -266,12 +285,18 @@ def scan_once(now: datetime | None = None) -> int:
             if row.last_error and row.last_attempt_at and _age(row.last_attempt_at) < RETRY_AFTER_SEC:
                 continue
             previous = row.last_sent_period or ""
+            reason = builder.why_paused(db, row)
+            if reason:
+                builder.tell_owner(db, row, reason)
+                row.active, row.last_error = False, reason
+                db.commit()
+                continue
             if not _claim(db, row.id, period):
                 continue
             db.refresh(row)
             try:
-                send(row, today=now.date())
-                row.last_sent_at, row.last_error = datetime.now(timezone.utc).isoformat(), ""
+                out = send(row, today=now.date())
+                row.last_sent_at, row.last_error = datetime.now(timezone.utc).isoformat(), out.get("error", "")
                 db.commit()
                 sent += 1
             except Exception as e:  # noqa: BLE001 - give the claim back; retried after RETRY_AFTER_SEC

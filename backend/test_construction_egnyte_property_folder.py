@@ -190,8 +190,8 @@ class PropertyFolderTests(unittest.TestCase):
             worker._file_one(self.db, m)
         want = f"{PROP_FOLDER}/Construction/{SEG}/Daily Logs/2026-08/2026-08-04"
         self.assertEqual(made, [want])
-        self.assertEqual(sent, [f"{want}/sagar.shoundik-0913-formwork.jpg"])
-        self.assertEqual(m.egnyte_path, f"{want}/sagar.shoundik-0913-formwork.jpg")
+        self.assertEqual(sent, [f"{want}/sagar.shoundik-0213-formwork.jpg"])
+        self.assertEqual(m.egnyte_path, f"{want}/sagar.shoundik-0213-formwork.jpg")
         self.assertEqual(m.egnyte_status, "uploaded")
 
     # ── the report of files already at the root ──────────────────────────────

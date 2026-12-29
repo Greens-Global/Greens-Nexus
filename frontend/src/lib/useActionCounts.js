@@ -16,6 +16,7 @@ export const DATA_WRITTEN = 'nexus:data-written';
 const EVERY = 60000;
 
 let counts = {};
+let answered = false;   // the server has answered once - an empty answer is then a real zero
 const subs = new Set();
 let stop = null;
 let timer = null;
@@ -28,7 +29,7 @@ function load(fresh = false) {
   if (inflight) { again = true; againFresh = againFresh || fresh; return; }
   inflight = true;
   Promise.resolve().then(() => api.actionCounts(fresh))   // a throw, too, lands in catch
-    .then((r) => { counts = r?.counts || {}; subs.forEach((f) => f()); })
+    .then((r) => { counts = r?.counts || {}; answered = true; subs.forEach((f) => f()); })
     .catch(() => { /* a badge is never worth an error - keep the last counts */ })
     .finally(() => { inflight = false; if (again) { const f = againFresh; again = false; againFresh = false; load(f); } });
 }
@@ -56,6 +57,9 @@ function subscribe(fn) {
 export function useActionCounts() {
   return useSyncExternalStore(subscribe, () => counts);
 }
+
+// Read beside useActionCounts(): it turns true with the answer that repaints.
+export const actionCountsKnown = () => answered;
 
 export const moduleCount = (c, view) => Object.values(c?.[view] || {}).reduce((a, n) => a + n, 0);
 // A count as a badge shows it: never wider than "99+".

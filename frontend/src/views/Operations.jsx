@@ -36,8 +36,8 @@ export default function Operations({ activeSub, onSubChange }) {
           phones keep the in-page strip (ModuleTabs handles both) */}
       <ModuleTabs
         tabs={[
-          { key: 'construction-dashboard', label: 'Project Dashboard', Icon: LayoutDashboard },
-          { key: 'construction-activity',  label: 'Site Activity',     Icon: ClipboardList },
+          { key: 'construction-dashboard', label: 'Jobs', Icon: LayoutDashboard },
+          { key: 'construction-activity',  label: 'Daily Logs',        Icon: ClipboardList },
         ]}
         active={tab} onChange={onSubChange} />
 

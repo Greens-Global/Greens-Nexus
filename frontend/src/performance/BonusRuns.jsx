@@ -14,7 +14,7 @@ import { dialog } from '../ui/dialog';
 import { money } from '../components/retroPayModel';
 import { formatDate } from '../lib/datetime';
 import { NX } from '../tasks/theme';
-import { card, cardHead, HD, LBL, muted } from './lib';
+import { card, cardHead, HD, LBL, muted, section, sectionHD } from './lib';
 import { scoreColor } from './Score';
 
 const RUN_STATUS = {
@@ -242,10 +242,9 @@ export function BonusRunsAdmin({ company, toastOk, toastErr }) {
   };
   const taken = new Set((runs || []).filter((r) => r.status !== 'cancelled').map((r) => r.period));
   return (
-    <section style={card} aria-label="Bonus Runs" data-bonus-runs>
+    <section style={section} aria-label="Bonus Runs" data-bonus-runs>
       <div style={cardHead}>
-        <span className="wkc-chip"><BadgeDollarSign size={14} /></span>
-        <span style={HD}>Bonus Runs</span>
+        <span style={sectionHD}>Bonus Runs</span>
         {!open && (
           <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8, alignItems: 'center' }}>
             <select className="form-input" aria-label="Period to run" value={period} onChange={(e) => setPeriod(e.target.value)} style={{ fontSize: 13, minHeight: 36 }}>

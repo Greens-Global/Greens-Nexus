@@ -24,12 +24,13 @@ from fastapi.responses import Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import ops_access
 import ops_budget as ob
 import ops_budget_cubby
 import ops_budget_workbook as wbk
 import hb_history
 import hb_models  # noqa: F401 - registers the hb_* tables before create_all
-from auth import _MODULE_LEVEL_RANK, _module_level, require_level_or_module
+from auth import _MODULE_LEVEL_RANK, _module_level, get_current_user, require_level_or_module
 from database import get_db
 from ops_budget_models import OpsBudgetLoad
 
@@ -44,6 +45,21 @@ def _can_upload(user: dict, db: Session) -> bool:
         return user.get("level", 0) >= 4 or _module_level(user["email"], "operations", db) >= _MODULE_LEVEL_RANK["full"]
     except Exception:  # noqa: BLE001 - a grant lookup blip only hides the button
         return False
+
+
+def _mine(user: dict = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """The person's Operations reach (ops_access.reach) in THIS screen's ids:
+    a site here has its own id and carries its Cubby facility's. A site with
+    no Cubby facility yet is not shown to somebody who is limited."""
+    got = ops_access.reach(user, db)
+    if got["facilities"] is None:
+        return got
+    return {**got, "facilities": {f["id"] for f in ob.facilities(db) if f["cubbyFacilityId"] in got["facilities"]}}
+
+
+def _within(reached: dict, fid: str) -> None:
+    if not ops_access.sees(reached, fid or ""):
+        raise HTTPException(404, ops_access.NOT_HERE)
 
 
 def _facility(db: Session, fid: str):
@@ -73,8 +89,9 @@ def _load_json(r: OpsBudgetLoad) -> dict:
 
 
 @router.get("/facilities")
-def list_facilities(user: dict = Depends(require_read), db: Session = Depends(get_db)):
-    facs = ob.facilities(db)
+def list_facilities(user: dict = Depends(require_read), db: Session = Depends(get_db),
+                    reached: dict = Depends(_mine)):
+    facs = [f for f in ob.facilities(db) if ops_access.sees(reached, f["id"])]
     last = {}
     for r in (db.query(OpsBudgetLoad.facility_id, OpsBudgetLoad.loaded_at, OpsBudgetLoad.kind)
               .order_by(OpsBudgetLoad.loaded_at.desc()).limit(500).all()):
@@ -92,7 +109,8 @@ def list_facilities(user: dict = Depends(require_read), db: Session = Depends(ge
 
 @router.get("")
 def report(facility: str, segment: str = "self_storage", month: str = "", period: str = "month",
-           user: dict = Depends(require_read), db: Session = Depends(get_db)):
+           user: dict = Depends(require_read), db: Session = Depends(get_db), reached: dict = Depends(_mine)):
+    _within(reached, facility)
     month = month or ob.default_month()
     _check(segment, month, period)
     fac = _facility(db, facility)
@@ -103,7 +121,8 @@ def report(facility: str, segment: str = "self_storage", month: str = "", period
 
 @router.get("/trend")
 def trend(facility: str, segment: str = "self_storage", months: int = 24, month: str = "",
-          user: dict = Depends(require_read), db: Session = Depends(get_db)):
+          user: dict = Depends(require_read), db: Session = Depends(get_db), reached: dict = Depends(_mine)):
+    _within(reached, facility)
     month = month or ob.default_month()
     _check(segment, month)
     if not 2 <= months <= 60:
@@ -113,12 +132,16 @@ def trend(facility: str, segment: str = "self_storage", months: int = 24, month:
 
 @router.post("/upload")
 def upload(file: UploadFile = File(...), facility_id: str = Form(""), commit: bool = Form(False),
-           user: dict = Depends(require_admin), db: Session = Depends(get_db)):
+           user: dict = Depends(require_admin), db: Session = Depends(get_db), reached: dict = Depends(_mine)):
+    if facility_id and not ops_access.sees(reached, facility_id):
+        raise HTTPException(404, ops_access.NOT_HERE)
     raw = file.file.read(wbk.MAX_BYTES + 1)
     try:
         preview = wbk.build_preview(db, raw, file.filename or "", facility_id)
     except wbk.WorkbookError as e:
         raise HTTPException(400, str(e)) from e
+    if preview.get("facility"):
+        _within(reached, preview["facility"]["id"])      # the workbook itself may name another site
     shown = wbk.public(preview)
     if not commit:
         return {**shown, "saved": False}
@@ -136,18 +159,23 @@ def upload(file: UploadFile = File(...), facility_id: str = Form(""), commit: bo
 
 
 @router.get("/loads")
-def loads(facility: str = "", user: dict = Depends(require_admin), db: Session = Depends(get_db)):
+def loads(facility: str = "", user: dict = Depends(require_admin), db: Session = Depends(get_db),
+          reached: dict = Depends(_mine)):
     q = db.query(OpsBudgetLoad)
+    if reached["facilities"] is not None:
+        q = q.filter(OpsBudgetLoad.facility_id.in_(reached["facilities"]))
     if facility:
         q = q.filter(OpsBudgetLoad.facility_id == facility)
     return {"loads": [_load_json(r) for r in q.order_by(OpsBudgetLoad.loaded_at.desc()).limit(50).all()]}
 
 
 @router.get("/loads/{load_id}/file")
-def load_file(load_id: str, user: dict = Depends(require_admin), db: Session = Depends(get_db)):
+def load_file(load_id: str, user: dict = Depends(require_admin), db: Session = Depends(get_db),
+              reached: dict = Depends(_mine)):
     r = db.get(OpsBudgetLoad, load_id)
     if r is None or r.kind != "workbook" or not r.file_bytes:
         raise HTTPException(404, "No such upload")
+    _within(reached, r.facility_id)
     name = (r.file_name or "ops-budget.xlsx").replace('"', "")
     return Response(content=r.file_bytes,
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -161,8 +189,11 @@ def snapshot_now(user: dict = Depends(require_admin)):
 
 
 @router.get("/hummingbird")
-def hummingbird(user: dict = Depends(require_admin), db: Session = Depends(get_db)):
+def hummingbird(user: dict = Depends(require_admin), db: Session = Depends(get_db),
+                reached: dict = Depends(_mine)):
     """The Hummingbird History panel: the last loads (files, counts,
     warnings) and, per site, the months rebuilt. Loading is the command-line
     loader (python -m hb_load), never an upload."""
-    return hb_history.status(db)
+    out = hb_history.status(db)
+    return {**out, "sites": [s for s in out["sites"] if ops_access.sees(reached, s["facilityId"])],
+            "loads": out["loads"] if reached["facilities"] is None else []}

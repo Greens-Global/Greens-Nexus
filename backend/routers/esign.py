@@ -1940,7 +1940,8 @@ def _create_request(db: Session, user: dict, *, title: str, source: str, templat
                     document_class: str = "", governing_law: str = "",
                     link_kind: str = "", link_id: str = "",
                     sender_signs_first: bool = False, prints_pay: bool = False,
-                    saved: Optional[dict] = None, in_person: bool = False, in_flow: bool = False) -> dict:
+                    saved: Optional[dict] = None, in_person: bool = False, in_flow: bool = False,
+                    link=None) -> dict:
     # Server-side, at the one point BOTH send paths reach: a guardrail that
     # lives only in the wizard is not a guardrail - the API is reachable
     # without it, and this is the check that keeps a will or an eviction
@@ -2045,6 +2046,8 @@ def _create_request(db: Session, user: dict, *, title: str, source: str, templat
             _log(db, req.id, "in_flow", f"{r.name} signs straight after their details form - not emailed", party_id=r.id)
             continue
         _notify_party(db, r, req, sender_name)
+    if link is not None:
+        link(req.id)          # the record this envelope belongs to, in the same commit
     db.commit()
     return _ser_request(req, parties=_parties(db, req.id))
 
@@ -2157,7 +2160,8 @@ def envelope_from_documents(db: Session, user: dict, *, documents: list, parties
                             document_class: str = "employment", link_kind: str = "",
                             link_id: str = "", sender_signs_first: bool = False,
                             prints_pay: bool = False, saved: Optional[dict] = None,
-                            egnyte_folder: str = "", in_person: bool = False, in_flow: bool = False) -> dict:
+                            egnyte_folder: str = "", in_person: bool = False, in_flow: bool = False,
+                            link=None) -> dict:
     """Server-rendered documents - HR packets built from the Documents module
     (Oct 14). Each {name, path, fields} is a PDF already in _DOC_BUCKET with its
     fields placed from the template's signature blocks. The first is the
@@ -2176,7 +2180,8 @@ def envelope_from_documents(db: Session, user: dict, *, documents: list, parties
                            user_agent=user_agent, documents=rest, routing="sequential",
                            egnyte_folder=egnyte_folder or "", excluded_ack=excluded_ack, document_class=document_class,
                            link_kind=link_kind, link_id=link_id, sender_signs_first=sender_signs_first,
-                           prints_pay=prints_pay, saved=saved, in_person=in_person, in_flow=in_flow)
+                           prints_pay=prints_pay, saved=saved, in_person=in_person, in_flow=in_flow,
+                           link=link)
 
 
 @router.post("/requests")
@@ -2965,7 +2970,14 @@ def correct_party(rid: str, pid: str, body: PartyFix, request: Request,
     if body.email is not None:
         # Rotates the token, resets the lockout and re-invites if it is their
         # turn - all logged by reroute_party itself.
-        reroute_party(db, req, party, email=body.email, by=user["email"], ip=ip, user_agent=ua)
+        # An HR packet's own record follows first (hr_life_events), or the next
+        # link would still go to the address just corrected.
+        moved = False
+        if (req.link_kind or "") == "life_event":
+            import hr_life_events as hle
+            moved = hle.reroute_from_sign(db, req, party, body.email, user["email"])
+        if not moved:
+            reroute_party(db, req, party, email=body.email, by=user["email"], ip=ip, user_agent=ua)
     if body.access_code is not None and body.access_code.strip() != (party.access_code or ""):
         if len(body.access_code.strip()) > 40:
             raise HTTPException(400, "Access codes are limited to 40 characters")
@@ -3529,6 +3541,8 @@ def _link_hook(event: str, db: Session, req: HrSignRequest, *args) -> None:
               "completed": hle.on_completed, "expired": hle.on_expired}.get(event)
         if fn:
             hle.safe(fn, db, req, *args)
+        if event == "progress":
+            hle.safe(hle.hold_for_company, db, req)
         if event == "progress" and _form_entries(req):
             # The person signed I-9 Section 1 inside the packet: HR hears when
             # Section 2 is due (the completion side runs inside on_completed,
@@ -6182,7 +6196,8 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
         if (getattr(req, "link_kind", "") or "") == "life_event" and by_id.get(party_id) is not None:
             try:
                 import hr_life_email
-                custom = hr_life_email.completed_email(db, req, by_id[party_id], sender, open_link)
+                custom = hr_life_email.completed_email(db, req, by_id[party_id], sender, open_link,
+                                                       attached=len(final) <= _ATTACH_MAX and not restricted)
                 if custom:
                     frm = hr_life_email.email_sender(db, req, by_id[party_id], "completed", sender) or sender
             except Exception as e:

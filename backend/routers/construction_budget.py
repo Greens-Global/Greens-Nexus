@@ -28,7 +28,7 @@ import models
 from auth import get_current_user
 from database import get_db
 from routers.construction import _log_activity, now_iso
-from routers.construction_money import _amount, _commit_ctx, _cost_code, _dollars, _entity_gate
+from routers.construction_money import _amount, _commit_ctx, _cost_code, _dollars, _entity_gate, _lock_job
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -70,6 +70,7 @@ def _taken(db: Session, project_id: str, code: str, but: str = "") -> bool:
 def _add(ctx: dict, rows: list) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
     B = models.ConstructionBudgetLine
+    _lock_job(db, p.id)          # one line per cost code, however many add at once
     live = budget.job_lines(db, p.id)
     if len(live) + len(rows) > budget.MAX_LINES:
         raise HTTPException(422, f"A job keeps {budget.MAX_LINES} budget lines at most.")
@@ -150,7 +151,8 @@ def _found_ctx(line_id: str, user: dict = Depends(get_current_user), db: Session
 def _patch(ctx: dict, body: LinePatch) -> dict:
     db, p, me = ctx["db"], ctx["p"], (ctx["user"].get("email") or "").lower()
     B = models.ConstructionBudgetLine
-    b = db.query(B).filter(B.id == ctx["b"].id).with_for_update().first()
+    _lock_job(db, p.id)
+    b = db.query(B).filter(B.id == ctx["b"].id).with_for_update().populate_existing().first()   # as it is now, not as the request first read it
     if b.status == "void":
         raise HTTPException(409, "This budget line is void.")
     if body.cost_code is not None:

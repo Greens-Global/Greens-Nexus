@@ -15,6 +15,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15 # a download from GitHub hung for 21 minutes on 12/28/2026
     permissions:
       contents: read #This is required for actions/checkout
       pull-requests: read # What's New > Builders credits each pull request's author
@@ -57,6 +58,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node frontend/scripts/builders/count.mjs backend/builders_stats.json
 
+      # Which commit this is, kept beside the server's code: GET /version says it,
+      # and the next deploy asks before it goes (backend/deploy_order.py).
+      - name: Say which commit this is
+        run: python3 backend/deploy_order.py stamp
+
       # By default, when you enable GitHub CI/CD integration through the Azure portal, the platform automatically sets the SCM_DO_BUILD_DURING_DEPLOYMENT application setting to true. This triggers the use of Oryx, a build engine that handles application compilation and dependency installation (e.g., pip install) directly on the platform during deployment. Hence, we exclude the antenv virtual environment directory from the deployment artifact to reduce the payload size. 
       - name: Upload artifact for deployment jobs
         uses: actions/upload-artifact@v4
@@ -75,6 +81,13 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     needs: build
+    # One deploy at a time; the next one waits, none is dropped and none is cut
+    # off half way. A build that hangs holds nobody up (docs/Deploy-Order.md).
+    concurrency:
+      group: deploy-greens-nexus-api-dev
+      cancel-in-progress: false
+      queue: max
+    timeout-minutes: 30
     permissions:
       id-token: write #This is required for requesting the JWT
       contents: read #This is required for actions/checkout
@@ -85,7 +98,16 @@ jobs:
         with:
           name: python-app
       
+      # Never backwards (Neil, 12/28/2026; docs/Deploy-Order.md): stops only when
+      # what is LIVE is newer. A deploy started or re-run by hand always goes.
+      - name: Is something newer live already
+        id: order
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 deploy_order.py may-go "https://greens-nexus-api-dev-a6fad4brawevg8de.westus2-01.azurewebsites.net"
+
       - name: Login to Azure
+        if: steps.order.outputs.go == 'true'
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_95F0F818FFEA4BFBA674F824984C0D9F }}
@@ -93,9 +115,15 @@ jobs:
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_71309460F803497CA0D5C20289AF2464 }}
 
       - name: 'Deploy to Azure Web App'
+        if: steps.order.outputs.go == 'true'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp
         with:
           app-name: 'greens-nexus-api-dev'
           slot-name: 'Production'
-          
+
+      # Azure says "deployed" minutes before the new code answers. Done means the
+      # server says so - and the deploy after this one reads the right version.
+      - name: Wait until the new code answers
+        if: steps.order.outputs.go == 'true'
+        run: python3 deploy_order.py wait-live "https://greens-nexus-api-dev-a6fad4brawevg8de.westus2-01.azurewebsites.net" 10

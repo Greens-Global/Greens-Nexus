@@ -2,6 +2,8 @@
 title: The Dashboard, the Close and the Tools
 summary: The four Dashboard pages, the Close page with its checklist and Account Reconciliations, the Budget pages, and the Tools that prepare files for Intacct without posting to it.
 teaches: Accounting
+part: Records, Cubby Money and the Close
+docs: accounting
 ---
 
 It is the fifth of the month. The controller opens Dashboard > Close: the checklist is two-thirds done, one bank account still shows unreconciled, and a balance moved by $40,000 with no explanation yet. A property manager will get one question about that movement today. This lesson is the page that question comes from, and the tools around it.
@@ -67,6 +69,14 @@ On the fifth, Escondido's manager gets a question on the $40,000 movement: a roo
 - **Reading a month as final** before the Close page says the checklist is done.
 - **Waiting a week to answer a variance question.** The close waits with you.
 - **Looking for a Post button in a Tool.** The file goes to Accounting.
+
+## Try It Now
+
+Open the Accounting Dashboard.
+
+- [ ] Set it to All Entities.
+- [ ] Open Close and read the checklist.
+- [ ] Open one account reconciliation and read its status.
 
 ## Key Points
 

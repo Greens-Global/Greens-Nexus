@@ -10,6 +10,8 @@ const STATUS = {
   rented: ['status-approved', 'Rented'],
   vacant: ['status-pending', 'Vacant'],
   'off-market': ['pill-muted', 'Off Market'],
+  'moving-in': ['status-approved', 'Moving In'],
+  'moved-out': ['pill-muted', 'Moved Out'],
 };
 
 function Result({ r }) {
@@ -18,7 +20,11 @@ function Result({ r }) {
     ? [['Rent', money(r.rent)], ['Paid Through', formatDate(r.paidThrough, '-')],
        ['Balance Due', money(r.balance, { exact: true })], ['Autopay', r.autoPay ? 'On' : 'Off'],
        ['Overlocked', r.overlocked ? 'Yes' : 'No'], ['Moved In', formatDate(r.moveIn, '-')]]
-    : [['Street Rate', money(r.street)], ['Overlocked', r.overlocked ? 'Yes' : 'No']];
+    : r.status === 'moving-in'
+      ? [['Move-In', formatDate(r.moveIn, '-')], ['Rent', money(r.rent)], ['Balance Due', money(r.balance, { exact: true })]]
+      : r.status === 'moved-out'
+        ? [['Balance Due', money(r.balance, { exact: true })]]
+        : [['Street Rate', money(r.street)], ['Overlocked', r.overlocked ? 'Yes' : 'No']];
   return (
     <li className="ops-hit">
       <div className="ops-hit-head">
@@ -75,7 +81,7 @@ export default function Lookup() {
           {state.status === 'idle' && <div className="ops-empty">Searching...</div>}
           {state.status === 'ready' && !state.results.length && <div className="ops-empty">No unit or tenant matches "{term}".</div>}
           {state.status === 'ready' && state.results.length > 0 && (
-            <ul className="ops-hits">{state.results.map((r) => <Result key={`${r.facilityId}-${r.unit}`} r={r} />)}</ul>
+            <ul className="ops-hits">{state.results.map((r) => <Result key={`${r.facilityId}-${r.unit}-${r.status}-${r.url}`} r={r} />)}</ul>
           )}
         </div>
       )}

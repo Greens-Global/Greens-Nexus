@@ -2,6 +2,8 @@
 title: A Vendor on Site
 summary: The rules for a vendor on the property - papers checked that morning, signed in, no gate codes, escorted, never into a rented unit, safe work around stored vehicles - and the field checklist filled as a Form.
 teaches: Forms, Accounting
+part: Vendors and Work
+docs: asset-management
 ---
 
 Thursday, 7:55 AM. The gate vendor's truck is at the keypad, and the driver asks for "the code, so I don't have to bother you." It is a reasonable-sounding ask from a vendor you trust. The answer is still no, and this lesson is the short list of rules that keeps a vendor's visit safe for the tenants, the property and the vendor.
@@ -70,6 +72,14 @@ At 7:55 AM the escort checks the Compliance tab (Expiring Soon, fine to work), o
 - **Moving a tenant's vehicle** to make room for the work.
 - **Checking the papers the week before** instead of that morning.
 - **The checklist in a text** instead of the Form.
+
+## Try It Now
+
+Get ready for the next vendor visit.
+
+- [ ] Check the vendor's papers that morning.
+- [ ] Walk the route you will escort the vendor on.
+- [ ] Find the cones and say when you use them.
 
 ## Key Points
 

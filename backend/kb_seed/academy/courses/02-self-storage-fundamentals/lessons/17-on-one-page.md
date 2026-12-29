@@ -1,6 +1,7 @@
 ---
 title: Self-Storage on One Page
 summary: Use this one-page job aid at the counter for move-ins, the daily routine, the delinquency ladder, the stop events and the never list.
+part: Run the Site
 ---
 
 A caller, a tenant at the window and a task on the list, all at once. This page is the course on one sheet, to keep at the counter for exactly that moment: each rule in as few words as it takes. Numbers that change (prices, fees, counts) are on Greens by the Numbers.

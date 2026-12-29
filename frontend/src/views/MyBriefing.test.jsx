@@ -157,6 +157,19 @@ describe('My Briefing - Stores', () => {
     }
   });
 
+  it('lists who has not signed their Time Sheet, a line a person (12/28/2026)', async () => {
+    getMyBriefing.mockResolvedValue({ ...BRIEFING, sections: [{ key: 'action_required', label: 'Action Required', rows: [
+      { title: '2 People Have Not Signed Their Time Sheets', detail: 'Remind them.', module: 'timecard', path: '/hr/hr-time', comments: [], urgency: 'overdue',
+        cta: { label: 'Open List', path: '/hr/hr-time' },
+        people: [{ name: 'Dana Garcia', text: '11/29/2026 - 12/12/2026', days: 13 }, { name: 'Chris Nolan', text: '11/29/2026 - 12/12/2026', days: 1 }] },
+    ] }] });
+    const { container } = render(<MyBriefing />);
+    await screen.findByText('2 People Have Not Signed Their Time Sheets');
+    expect([...container.querySelectorAll('[data-person]')].map((e) => e.textContent)).toEqual([
+      'Dana Garcia 11/29/2026 - 12/12/2026 13 days', 'Chris Nolan 11/29/2026 - 12/12/2026 1 day']);
+    expect(screen.getByText('Open List').getAttribute('href')).toBe('/hr/hr-time');
+  });
+
   it('shows the stores on a day with nothing else, and nothing for a person who is sent none', async () => {
     getMyBriefing.mockResolvedValue({ ...BRIEFING, sections: [], stores: STORES });
     const { unmount } = render(<MyBriefing />);

@@ -167,7 +167,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
       expected_start: f.expected_start,
       expected_interview_on: f.expected_interview_on,
       source: f.source === 'Other' ? `Other - ${f.source_other.trim()}` : f.source,
-      notes: f.notes,
+      ...(editing ? {} : { notes: f.notes }),
       opening_id: f.opening_id || '',
       ...(editing ? {} : { allow_duplicate: !!allowDuplicate }),
     };
@@ -188,7 +188,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
       }
       if (resume) {
         const form = new FormData(); form.append('file', resume);
-        try { saved = await api.candidateResumeUpload(saved.id, form); }
+        try { saved = { ...saved, ...(await api.candidateResumeUpload(saved.id, form)) }; }     // keeps roleCreated, canSkip
         catch (e) { toastErr(`Saved, but the resume did not upload: ${e?.message || 'try again from the candidate'}`); }
       }
       if (!editing && scheduleNow) {
@@ -247,7 +247,7 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
           {onlyEmail ? (
             <div style={{ gridColumn: '1 / -1' }}>
               {input('Personal Email *', 'email', { type: 'email', autoFocus: true, placeholder: 'Where the interview invites and the offer go' })}
-              <div style={hint}>Only the email can change once the interview is booked. An offer letter or hiring packet already out goes to the new address, and the old link stops working.</div>
+              <div style={hint}>Only the email can change once the offer is out. An offer letter or hiring packet already out goes to the new address, and the old link stops working.</div>
             </div>
           ) : (<>
           {input('First Name *', 'first_name', { autoFocus: !editing })}
@@ -334,8 +334,11 @@ export default function CandidateFormModal({ candidate, emailOnly = false, onClo
             <input ref={fileRef} type="file" accept={RESUME_TYPES} style={{ display: 'none' }} onChange={e => { takeFile(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
 
-          <div style={{ gridColumn: '1 / -1' }}><label style={FL}>Notes</label>
-            <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }} value={f.notes} onChange={e => set('notes', e.target.value)} /></div>
+          {/* Their first note. Later ones go on the card's timeline, each with who wrote it and when. */}
+          {!editing && (
+            <div style={{ gridColumn: '1 / -1' }}><label style={FL}>Notes</label>
+              <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontFamily: 'Inter,sans-serif', fontSize: 13 }} value={f.notes} onChange={e => set('notes', e.target.value)} /></div>
+          )}
           {!editing && (
             <div style={{ gridColumn: '1 / -1', borderTop: '1px solid var(--line)', paddingTop: 14 }}>
               <label style={FL}>Interview</label>

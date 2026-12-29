@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { headerClocks, tzOffsetMinutes, zoneLabel, CALIFORNIA_TZ, ALL_ZONES } from './worldClockZones';
-import { formatTimeIn, greetingFor } from './datetime';
+import { formatTimeIn } from './datetime';
 
 // Dashboard greeting clocks (Neil, Sep 28): the viewer's own time bare, and
 // California time beside it only when the viewer's clock reads differently.
@@ -112,14 +112,6 @@ describe('zoneLabel', () => {
     expect(tzOffsetMinutes(CALIFORNIA_TZ, SUMMER)).toBe(-420);
     expect(tzOffsetMinutes(CALIFORNIA_TZ, WINTER)).toBe(-480);
     expect(tzOffsetMinutes('Asia/Kolkata', SUMMER)).toBe(330);
-  });
-});
-
-describe('greetingFor', () => {
-  it('is Title Case', () => {
-    expect(greetingFor(new Date(2026, 8, 28, 9))).toBe('Good Morning');
-    expect(greetingFor(new Date(2026, 8, 28, 13))).toBe('Good Afternoon');
-    expect(greetingFor(new Date(2026, 8, 28, 19))).toBe('Good Evening');
   });
 });
 

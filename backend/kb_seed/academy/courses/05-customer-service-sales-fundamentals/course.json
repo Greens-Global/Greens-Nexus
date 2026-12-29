@@ -38,6 +38,7 @@
     },
     {
       "checkpoint": "Checkpoint: The Sales Call",
+      "part": "The Sales Call",
       "questions": [
         {
           "type": "single",
@@ -167,6 +168,7 @@
     },
     {
       "page": "greens-tenant-protection",
+      "part": "From Lead to Move-In",
       "title": "Greens Tenant Protection",
       "summary": "Greens' protection levels and prices, who uses what, and how to offer it at every move-in."
     },
@@ -175,6 +177,7 @@
     },
     {
       "page": "cubby-reservation",
+      "part": "From Lead to Move-In",
       "title": "Leads and Reservations in Cubby",
       "summary": "Lead sources and statuses, holding a unit with a reservation, and follow-up tasks."
     },
@@ -183,6 +186,7 @@
     },
     {
       "checkpoint": "Checkpoint: Leads and Objections",
+      "part": "From Lead to Move-In",
       "questions": [
         {
           "type": "single",
@@ -312,6 +316,7 @@
     },
     {
       "page": "greens-waivers-credits-refunds",
+      "part": "Tenants You Already Have",
       "title": "Greens Waivers, Credits and Refunds",
       "summary": "What a waive, a credit and a refund do, the rules that always apply, and who approves each."
     },
@@ -320,6 +325,7 @@
     },
     {
       "page": "greens-delinquency-timeline",
+      "part": "Tenants You Already Have",
       "title": "Greens Delinquency Timeline",
       "summary": "The day-by-day collections ladder Cubby runs, and what you do at each step."
     },
@@ -328,11 +334,13 @@
     },
     {
       "page": "greens-privacy-and-records",
+      "part": "Tenants You Already Have",
       "title": "Greens Privacy and Records",
       "summary": "Who may hear about an account, police and subpoenas, and what Greens keeps."
     },
     {
       "checkpoint": "Checkpoint: Difficult Situations",
+      "part": "Tenants You Already Have",
       "questions": [
         {
           "type": "single",

@@ -59,8 +59,97 @@ def _company_scope(db, user: dict):
     return company_scope(user, db)
 
 
-def _sites(db, prop) -> list:
+class _Reads:
+    """What several facilities' places share, each read ONCE (12/27/2026: twelve
+    facilities asked the database 228 times, 27 ms a question on production).
+    `for_facilities` hands one of these to every facility's sections; asked
+    for one place, each section makes its own. Everything is read when first
+    needed, so a caller who may see less asks less."""
+
+    def __init__(self, db, user: dict):
+        self.db, self.user, self._got = db, user, {}
+
+    def once(self, name, load):
+        if name not in self._got:
+            self._got[name] = load()
+        return self._got[name]
+
+    # -- who is asking --
+    def level(self) -> int:
+        return _level(self.user)
+
+    def scope(self):
+        return self.once("scope", lambda: _company_scope(self.db, self.user))
+
+    def reach(self):
+        import ops_access
+        return self.once("reach", lambda: ops_access.reach(self.user, self.db))
+
+    def may(self, name: str, rule) -> bool:
+        return self.once(f"may:{name}", lambda: rule(self.db, self.user))
+
+    # -- the properties --
+    def assets(self) -> dict:
+        """Every Asset Management row by id."""
+        return self.once("assets", lambda: {p.id: p for p in self.db.query(models.PropertyAsset).all()})
+
+    def property_of(self, fid: str):
+        def load():
+            props = self.once("live", lambda: place_links.live_properties(self.db))
+            overrides = self.once("overrides", lambda: place_links._override_map(self.db))
+            site_models = self.once("site_models", place_links._site_models)
+            return (place_links.facility_owner(self.db, fid, props)
+                    or place_links.matched_property(self.db, fid, props, overrides, site_models)[0])
+        return self.once(f"property:{fid}", load)
+
+    def asset_scope(self):
+        return self.once("asset_scope", lambda: property_links.asset_scope(self.db, self.user))
+
+    def group(self, prop) -> list:
+        """property_links.group_ids, from the rows in hand."""
+        if prop.parent_id:
+            return [prop.id]
+        return [prop.id] + [k.id for k in self.assets().values() if k.parent_id == prop.id
+                            and property_links.viewable(k, self.user) and not (k.payload or {}).get("deleted")]
+
+    def places(self, props) -> None:
+        """The properties this answer is about: their tickets and jobs come in
+        one read each."""
+        self._got["places"] = sorted({i for p in props if p is not None for i in self.group(p)})
+
+    def _by_property(self, name: str, ids: list, load) -> list:
+        """Rows filed at `ids`; one read covers every place of this answer."""
+        every = self._got.get("places") or []
+        if not set(ids) <= set(every):
+            return [row for _pid, row in load(ids)]
+        got = self.once(name, lambda: load(every))
+        want = set(ids)
+        return [row for pid, row in got if pid in want]
+
+    def facilities(self, fids) -> None:
+        """Bring the facilities' rows into the session in one read, and hold
+        them there (`db.get` then answers from it)."""
+        F = models.CubbyFacility
+        self._got["facilities"] = {f.facility_id: f for f in self.db.query(F).filter(F.facility_id.in_(list(fids))).all()}
+
+    def facility(self, fid: str):
+        got = self._got.get("facilities")
+        return self.db.get(models.CubbyFacility, fid) if got is None else got.get(fid)
+
+    # -- on site --
+    def today(self, prop) -> str:
+        """The place's own day; one zone read per company."""
+        company = str((prop.payload or {}).get("companyId") or "").strip() or f"property:{prop.id}"
+        self.once("companies", lambda: self.db.query(models.HrEntity).all())
+        return self.once(f"today:{company}", lambda: _local_today(self.db, prop))
+
+
+def _sites(db, prop, read: "_Reads | None" = None) -> list:
     """The property's work sites as rows, in the order it keeps them."""
+    if read is not None:
+        ids = place_links.sites_for_property(db, prop, read.assets())
+        rows = read.once("sites", lambda: {s.id: s for s in db.query(models.HrWorkSite).all()}) if ids else {}
+        return [rows[i] for i in ids if i in rows]
     ids = place_links.sites_for_property(db, prop)
     if not ids:
         return []
@@ -116,10 +205,12 @@ def operations(db, user: dict, facility_id: str):
         return out
     total = int(snap.units_total or 0)
     rented = int(snap.units_rented or 0)
+    rentable = rented + int(snap.units_vacant or 0)
     out.update({"asOf": snap.snapshot_date or "", "unitsTotal": total, "unitsRented": rented,
                 "unitsVacant": int(snap.units_vacant or 0), "unitsUnavailable": int(snap.units_unavailable or 0),
                 "pastDueTenants": int(snap.past_due_tenants or 0),
-                "occupancyPct": round(100 * rented / total) if total else None})
+                # Of the units that can be rented, as the Operations headline reads.
+                "occupancyPct": round(100 * rented / rentable) if rentable else None})
     return out
 
 
@@ -141,13 +232,14 @@ def _local_today(db, prop) -> str:
         return datetime.now(timezone.utc).date().isoformat()
 
 
-def _punched(db, site_ids: set, day: str) -> dict:
+def _punched(db, site_ids: set, day: str, read: "_Reads | None" = None) -> dict:
     """{email: "in" | "break"} for the people whose shift in progress began
     at one of the sites. A shift's site is its IN punch's."""
     P = models.TimePunch
     by = {}
-    rows = (db.query(P.employee_email, P.kind, P.at, P.work_site_id)
-            .filter(P.local_date == day, P.voided == 0).order_by(P.at).all())
+    read = read or _Reads(db, {})
+    rows = read.once(f"punches:{day}", lambda: (db.query(P.employee_email, P.kind, P.at, P.work_site_id)
+                                                .filter(P.local_date == day, P.voided == 0).order_by(P.at).all()))
     for email, kind, _at, site in rows:
         em = (email or "").strip().lower()
         if not em:
@@ -159,13 +251,15 @@ def _punched(db, site_ids: set, day: str) -> dict:
     return {em: v["state"] for em, v in by.items() if v["state"] and v["site"] in site_ids}
 
 
-def _scheduled(db, site_ids: set, day: str) -> dict:
+def _scheduled(db, site_ids: set, day: str, read: "_Reads | None" = None) -> dict:
     """{email: (start, end)} for today's shared shifts worked at one of the
     sites: the shift's own site, else its team's."""
     S, G = models.ScheduledShift, models.ShiftGroup
-    team_site = {g.id: (g.work_site_id or "") for g in db.query(G.id, G.work_site_id).all()}
+    read = read or _Reads(db, {})
+    team_site = read.once("team_sites", lambda: {g.id: (g.work_site_id or "") for g in db.query(G.id, G.work_site_id).all()})
     out = {}
-    for s in db.query(S).filter(S.work_date == day, S.published == 1, S.employee_email != "").all():
+    for s in read.once(f"shifts:{day}", lambda: (db.query(S).filter(S.work_date == day, S.published == 1,
+                                                                    S.employee_email != "").all())):
         if (s.weather_status or "") == "cancelled":
             continue
         where = (s.jobsite or "").strip()
@@ -178,29 +272,46 @@ def _scheduled(db, site_ids: set, day: str) -> dict:
     return out
 
 
-def on_site(db, user: dict, prop):
+def _names(db, emails: set, read: "_Reads") -> dict:
+    """{email: [(name, company), ...]} for these people, one entry a People row -
+    read once however many places they are at."""
+    from sqlalchemy import func
+    E = models.NexusEmployee
+    known = read.once("people", dict)
+    missing = emails - set(known)
+    if missing:
+        # Everyone on the clock or the schedule comes along: the next place's
+        # people are among them, so ten places are still one read.
+        for name, rows in read._got.items():
+            if name.startswith(("punches:", "shifts:")):
+                missing |= {(r.employee_email or "").strip().lower() for r in rows} - {""} - set(known)
+        known.update({em: [] for em in missing})
+        for e in db.query(E).filter(func.lower(E.work_email).in_(missing)).all():
+            em = (e.work_email or "").lower()
+            name = f"{e.first_name or ''} {e.last_name or ''}".strip() or (e.work_email or "")
+            known.setdefault(em, []).append((name, e.company or ""))
+    return {em: known[em] for em in emails if known[em]}
+
+
+def on_site(db, user: dict, prop, read: "_Reads | None" = None):
     """Who is here today: clocked in at one of the property's work sites, or
     on today's shared schedule for one. None = not this caller's to see, or
     the property has no work site."""
-    if not may_see_on_site(db, user):
+    read = read or _Reads(db, user)
+    if not read.may("on_site", may_see_on_site):
         return None
-    sites = _sites(db, prop)
+    sites = _sites(db, prop, read)
     if not sites:
         return None
     ids = {s.id for s in sites}
-    day = _local_today(db, prop)
-    punched, planned = _punched(db, ids, day), _scheduled(db, ids, day)
-    emails = set(punched) | set(planned)
-    scope = _company_scope(db, user)
-    E = models.NexusEmployee
+    day = read.today(prop)
+    punched, planned = _punched(db, ids, day, read), _scheduled(db, ids, day, read)
+    scope = read.scope()
     people = {}
-    if emails:
-        from sqlalchemy import func
-        for e in db.query(E).filter(func.lower(E.work_email).in_(emails)).all():
-            if scope is not None and (e.company or "") not in scope:
-                continue
-            name = f"{e.first_name or ''} {e.last_name or ''}".strip()
-            people[(e.work_email or "").lower()] = name or (e.work_email or "")
+    for em, rows_of in _names(db, set(punched) | set(planned), read).items():
+        for name, company in rows_of:
+            if scope is None or company in scope:
+                people[em] = name
     rows = []
     for em, name in people.items():
         state = {"in": "in", "break": "break"}.get(punched.get(em, ""), "scheduled")
@@ -216,7 +327,7 @@ def on_site(db, user: dict, prop):
 
 # ── The tasks filed at the place ─────────────────────────────────────────────
 
-def tasks(db, user: dict, facility_id: str):
+def tasks(db, user: dict, facility_id: str, read: "_Reads | None" = None):
     """The open tasks in the facility's Tasks project (Settings > Operations >
     Cubby Tasks maps a facility to its project), by Tasks' own visibility
     rule. None = no project, or one this caller cannot see."""
@@ -225,22 +336,34 @@ def tasks(db, user: dict, facility_id: str):
     fid = (facility_id or "").strip()
     if not fid or (user or {}).get("external"):
         return None
-    try:
-        pid = str((cubby_tasks.settings(db).get("projects") or {}).get(fid) or "").strip()
-    except Exception:  # noqa: BLE001
-        pid = ""
-    project = db.get(models.TaskProject, pid) if pid else None
+    read = read or _Reads(db, user)
+
+    def mapped() -> dict:
+        try:
+            return cubby_tasks.settings(db).get("projects") or {}
+        except Exception:  # noqa: BLE001
+            return {}
+    projects = read.once("projects_map", mapped)
+    pid = str(projects.get(fid) or "").strip()
+    P, T = models.TaskProject, models.Task
+    pids = sorted({str(projects.get(f) or "").strip() for f in (read._got.get("facilities") or {fid: None})} - {""})
+    project = read.once("projects", lambda: {p.id: p for p in db.query(P).filter(P.id.in_(pids)).all()}).get(pid) if pid else None
     if project is None:
         return None
     manager = _level(user) >= 3
-    visible = None if manager else task_util.visible_project_ids(db, user)
+    visible = None if manager else read.once("visible_projects", lambda: task_util.visible_project_ids(db, user))
     if not manager and pid not in visible:
         return None
-    scope = _company_scope(db, user)
-    T = models.Task
+    scope = read.scope()
+
+    def open_tasks() -> dict:
+        out: dict = {}
+        for t in db.query(T).filter(T.project_id.in_(pids), T.completed.is_(False), T.deleted_at == "",
+                                    T.parent_task_id == "").all():
+            out.setdefault(t.project_id, []).append(t)
+        return out
     rows = []
-    for t in (db.query(T).filter(T.project_id == pid, T.completed.is_(False), T.deleted_at == "",
-                                 T.parent_task_id == "").all()):
+    for t in read.once("tasks", open_tasks).get(pid, []):
         if scope is not None and (t.company_id or "") and t.company_id not in scope:
             continue
         if not manager and not task_util.task_is_visible(t, user, visible):
@@ -334,28 +457,29 @@ def may_open_assets(db, user: dict) -> bool:
     return _level(user) >= 4 or _grant(db, user, "property-asset")
 
 
-def _open_property(db, user: dict, facility_id: str):
+def _open_property(db, user: dict, facility_id: str, read: "_Reads | None" = None):
     """The property this facility is, when THIS caller could open it: not a
     private one they cannot see, not one outside their asset scope rows."""
-    prop = place_links.property_for_facility(db, facility_id)
+    prop = place_links.property_for_facility(db, facility_id) if read is None else read.property_of((facility_id or "").strip())
     if prop is None or not property_links.viewable(prop, user):
         return None
-    if not property_links.in_scope(prop, property_links.asset_scope(db, user)):
+    if not property_links.in_scope(prop, property_links.asset_scope(db, user) if read is None else read.asset_scope()):
         return None
     return prop
 
 
-def tickets(db, user: dict, prop):
+def tickets(db, user: dict, prop, read: "_Reads | None" = None):
     """Open tickets on the property (and the parcels the caller could open),
     as the property's own Maintenance tab counts them: Asset Management's
     gate and the caller's company wall. Counts only. None = not theirs."""
-    if prop is None or not may_open_assets(db, user):
+    read = read or _Reads(db, user)
+    if prop is None or not read.may("assets", may_open_assets):
         return None
     T = models.TaskTicket
-    ids = property_links.group_ids(db, prop, user)
-    rows = (db.query(T.id, T.status, T.assignee_email, T.priority, T.company_id)
-            .filter(T.property_asset_id.in_(ids)).all())
-    scope = _company_scope(db, user)
+    rows = read._by_property("tickets", read.group(prop), lambda ids: [
+        (r.property_asset_id, r) for r in (db.query(T.id, T.status, T.assignee_email, T.priority, T.company_id, T.property_asset_id)
+                                           .filter(T.property_asset_id.in_(ids)).all())])
+    scope = read.scope()
     live = [r for r in rows if (r.status or "") not in property_links.CLOSED_STATES
             and (scope is None or (r.company_id or "") in scope)]
     return {"open": len(live),
@@ -363,7 +487,7 @@ def tickets(db, user: dict, prop):
             "urgent": sum(1 for r in live if (r.priority or "") == "urgent")}
 
 
-def jobs(db, user: dict, prop):
+def jobs(db, user: dict, prop, read: "_Reads | None" = None):
     """The open Construction jobs on the property that the caller may read
     (Construction's own rule: on the job, or a manager inside its company).
     None = no property; an empty list = none they may read."""
@@ -371,33 +495,36 @@ def jobs(db, user: dict, prop):
         return None
     from routers.construction import _may_read
     P = models.ConstructionProject
-    ids = property_links.group_ids(db, prop, user)
-    rows = [j for j in db.query(P).filter(P.property_id.in_(ids), P.deleted_at == "").all()
+    read = read or _Reads(db, user)
+    here = read._by_property("jobs", read.group(prop), lambda ids: [
+        (j.property_id, j) for j in db.query(P).filter(P.property_id.in_(ids), P.deleted_at == "").all()])
+    rows = [j for j in here
             if (j.status or "active") in ("active", "on_hold") and not j.archived and _may_read(db, user, j)]
     rows.sort(key=lambda j: (j.name or "").lower())
     return {"open": len(rows), "items": [{"id": j.id, "name": j.name or "Job"} for j in rows[:MAX_TASKS]]}
 
 
-def for_facility(db, user: dict, facility_id: str):
+def for_facility(db, user: dict, facility_id: str, read: "_Reads | None" = None):
     """One facility's way out of Operations. None = the facility is outside
     the caller's Operations reach (`ops_access`), or is not a facility."""
     import ops_access
+    read = read or _Reads(db, user)
     fid = (facility_id or "").strip()
-    if not fid or not may_open_operations(db, user) or not ops_access.sees(ops_access.reach(user, db), fid):
+    if not fid or not read.may("operations", may_open_operations) or not ops_access.sees(read.reach(), fid):
         return None
-    if db.get(models.CubbyFacility, fid) is None:
+    if read.facility(fid) is None:
         return None
-    prop = _open_property(db, user, fid)
+    prop = _open_property(db, user, fid, read)
     # Asset Management is where a property opens: without its gate the
     # property is not a link, though its work (jobs, tasks) may still be read.
-    named = prop is not None and may_open_assets(db, user)
+    named = prop is not None and read.may("assets", may_open_assets)
     return {
         "facilityId": fid,
         "property": {"id": prop.id, "name": property_links.display_name(prop)} if named else None,
-        "tickets": tickets(db, user, prop),
-        "jobs": jobs(db, user, prop),
-        "tasks": tasks(db, user, fid),
-        "onSite": on_site(db, user, prop) if prop is not None else None,
+        "tickets": tickets(db, user, prop, read),
+        "jobs": jobs(db, user, prop, read),
+        "tasks": tasks(db, user, fid, read),
+        "onSite": on_site(db, user, prop, read) if prop is not None else None,
     }
 
 
@@ -406,17 +533,17 @@ MAX_FACILITIES = 80
 
 def for_facilities(db, user: dict, facility_ids) -> list:
     """`for_facility` for several, in the order asked, leaving out the ones
-    the caller does not reach."""
-    out, seen = [], set()
-    for fid in facility_ids or []:
-        fid = (fid or "").strip()
-        if not fid or fid in seen or len(seen) >= MAX_FACILITIES:
-            continue
-        seen.add(fid)
-        row = for_facility(db, user, fid)
-        if row is not None:
-            out.append(row)
-    return out
+    the caller does not reach. What they share is read once (`_Reads`), so the
+    number of statements does not grow with the number of facilities."""
+    import ops_access
+    asked = [f for f in dict.fromkeys((x or "").strip() for x in facility_ids or []) if f][:MAX_FACILITIES]
+    read = _Reads(db, user)
+    if not asked or not read.may("operations", may_open_operations):
+        return []
+    mine = ops_access.narrow(read.reach(), asked)
+    read.facilities(mine)
+    read.places([_open_property(db, user, f, read) for f in mine if read.facility(f) is not None])
+    return [row for row in (for_facility(db, user, f, read) for f in mine) if row is not None]
 
 
 # ── The place index: what turns a place's name into a link ───────────────────

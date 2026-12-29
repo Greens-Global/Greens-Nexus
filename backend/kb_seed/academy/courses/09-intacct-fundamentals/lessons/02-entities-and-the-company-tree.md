@@ -2,6 +2,8 @@
 title: Entities and the Company Tree
 summary: What an Intacct entity is, the kinds Greens keeps in one ledger, how a child code works, when a report is one entity, several or the whole company, and the Entities page.
 teaches: Accounting
+part: The Ledger and Its Reports
+docs: accounting
 ---
 
 Temecula's manager drills into rental income and finds lines under two codes: the property's and one with a suffix. Is someone else's income landing on his site? No. Once you can read an entity code, the answer takes one look.
@@ -68,6 +70,14 @@ Back to Temecula. The manager opens Records > Entities: the suffixed code is the
 - **Running a property report with every entity picked** and wondering why the figures are too big.
 - **Calling a Project-Job code an entity.** It tags a Construction job's lines.
 - **Expecting to create or edit an entity in Nexus.** Entities are Intacct's.
+
+## Try It Now
+
+Open the entity picker.
+
+- [ ] Find your property.
+- [ ] Find one sub-entity and read its code.
+- [ ] Pick two entities together and watch the report change.
 
 ## Key Points
 

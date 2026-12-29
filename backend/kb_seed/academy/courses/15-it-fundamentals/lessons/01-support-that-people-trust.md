@@ -3,6 +3,7 @@ title: Support That People Trust
 summary: See IT from the other side of the desk, set clear expectations and explain things without jargon.
 teaches: Tickets
 docs: tickets
+part: Help People
 ---
 
 People rarely call IT on a good day. Something is broken, a customer is waiting, and they feel it is their fault. How you treat them in the first minute decides whether they tell you the whole story. This lesson is the part of IT that no manual covers.

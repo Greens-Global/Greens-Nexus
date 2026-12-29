@@ -116,6 +116,17 @@ a `- [ ]` list of things to do in the real Nexus) and `## Key Points`. No
 `## At Greens`. Reference that a new person does not act on (the five tiers,
 the marks beside a name) lives in Documentation, and the lesson points there.
 
+## Every course has that shape (12/24/2026)
+Neil: "all the courses should be great". Every course of more than one lesson
+runs in parts (`part:` on each lesson, "part" on each page and checkpoint
+entry), and every written lesson but the last ends with `## Try It Now` (a
+short line and a `- [ ]` list of things to do at the desk, on the lot or in
+Nexus) and `## Key Points`. The last written lesson is the page to keep and
+has nothing to try. `docs:` names the Documentation pages a lesson teaches
+from wherever one fits. `test_every_course_has_the_fundamentals_shape` holds
+the package to it. The job courses (storage, Cubby, customer service,
+property, accounting) keep their worked examples under `## At Greens`.
+
 ## Add a shared page
 `pages/<slug>.md` with front matter `title`, `summary`, `page_type`
 (policy|how_to|reference), `tags` (comma separated). A course uses it with

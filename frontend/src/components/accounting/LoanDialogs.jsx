@@ -10,9 +10,11 @@ import { findEgnyteFolder, readEgnytePaste } from '../../egnyte/lib';
 import GlAccountPick from './GlAccountPick';
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
+import PhoneField from '../PhoneField';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
+import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
 
 // Accounting -> Loans & Financing: Change Loan and + Add > Manual (Charmi and
 // Neil, 10/03-10/04).
@@ -30,6 +32,12 @@ import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarant
 //                            Automatic matches it by title
 //   Original Principal       blank = the ledger's first credit on the account
 //   Rate, Maturity, Monthly Payment   typed (the ledger cannot say them)
+//   Prepayment Penalty       what paying it off early costs (12/28/2026, Neil):
+//                            the kind, when it ends (a step-down: the loan date and
+//                            the percent of each year), and the terms
+//   Loan Officer             who to call at the lender: name, phone, email
+//                            (12/28/2026) - typed, not a Nexus person
+//   Credit Limit             a line of credit only (12/28/2026)
 //   Guarantee                recourse and the guarantors (11/21/2026, Neil):
 //                            each a name, Full / Limited (with its amount) /
 //                            Carve-Outs Only, and the burn-off terms
@@ -40,7 +48,9 @@ import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarant
 //
 // + Add > Manual: a loan that is not in Intacct - lender, entity, loan #,
 // original principal, balance, rate, maturity, monthly payment, type,
-// Internal / External and the two folders.
+// Internal / External and the two folders. + New > Line of Credit is the same
+// form opened as one (12/28/2026, Neil: "make sure we can add a line of credit -
+// this isn't an option"): its Credit Limit in place of the original principal.
 //
 // Oct 7 (Charmi, 23:21 - "the pencil opens Change Loan and it closes by
 // itself", a BLOCKER): the window closed on ANY click whose target was its
@@ -61,6 +71,8 @@ const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(19
 const gridFill = { ...grid, gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' };
 const hint = { fontSize: 11, color: 'var(--text-muted)', marginTop: 3 };
 const full = { ...control, width: '100%' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...control, background: undefined, backgroundColor: 'var(--bg-card)', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
 // Title Case at the title size, no uppercase eyebrow (11/19/2026 Loans clean-up).
 const section = { fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginTop: 4 };
 
@@ -253,7 +265,16 @@ export function editStart(loan) {
     docsPath: loan.docsPath || '', statementsPath: loan.statementsPath || '', notes: loan.notes || '', isActive: loan.isActive !== false,
     vendorId: loan.vendorId || '', vendorName: loan.vendorName || '',
     recourse: loan.recourse || '', guarantors: guarantorsStart(loan),
+    prepayment: prepayStart(loan), creditLimit: loan.creditLimit ?? null,
+    officer: { name: '', phone: '', email: '', ...(loan.loanOfficer || {}) },
   };
+}
+
+/** The loan officer as sent: { name, phone, email }, or null when all three are blank. */
+export function cleanOfficer(o) {
+  const t = (v) => String(v || '').split(/\s+/).filter(Boolean).join(' ');
+  const out = { name: t(o?.name), phone: t(o?.phone), email: t(o?.email) };
+  return out.name || out.phone || out.email ? out : null;
 }
 
 const numOr = (v, empty) => (v === '' || v == null ? empty : Number(v));
@@ -296,6 +317,11 @@ export function editBody(loan, start, d) {
     body.vendorId = d.vendorId.trim();
     body.vendorName = body.vendorId ? d.vendorName : '';
   }
+  const prepayment = cleanPrepay(d.prepayment);
+  if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment.kind ? prepayment : null;
+  const officer = cleanOfficer(d.officer);
+  if (JSON.stringify(officer) !== JSON.stringify(cleanOfficer(start.officer))) body.loanOfficer = officer;
+  if (changed('creditLimit')) body.creditLimit = numOr(d.creditLimit, null);
   if (changed('recourse')) body.recourse = d.recourse;
   // The whole list each time, and only when what would be kept is different.
   const guarantors = cleanGuarantors(d.guarantors);
@@ -364,9 +390,17 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const autoType = loan.loanTypeGuessed === false ? 'Automatic (from the GL title)' : `Automatic (now ${loanTypeLabel(loan.loanType)})`;
 
   const [fieldErr, setFieldErr] = useState({});
+  const setOfficer = (patch) => { setD((x) => ({ ...x, officer: { ...x.officer, ...patch } })); setFieldErr({}); };
+  const setPrepay = (patch) => { setD((x) => ({ ...x, prepayment: { ...x.prepayment, ...patch } })); setFieldErr({}); };
+  const prepay = d.prepayment;
+  const isLine = d.loanType ? d.loanType === 'line_of_credit' : !!loan.lineOfCredit && loan.loanTypeGuessed !== false;
   const save = (e) => {
     e.preventDefault();
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
+    const mail = cleanOfficer(d.officer)?.email;
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { setFieldErr({ officer: 'The loan officer\'s email is not an email address.' }); document.getElementById('loan-officer-email')?.focus(); return; }
+    const penalty = prepayError(d.prepayment);
+    if (penalty) { setFieldErr({ prepayment: penalty.text }); document.getElementById(penalty.field)?.focus(); return; }
     const guarantee = guarantorsError(d.guarantors);
     if (guarantee) { setFieldErr({ guarantors: guarantee }); return; }
     setFieldErr({});
@@ -399,8 +433,16 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
             <option value="">{autoType}</option>
             {LOAN_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
-          <div style={hint}>Draws show only for a Line of Credit.</div>
+          <div style={hint}>A Line of Credit has a credit limit and draws.</div>
         </div>
+      </div>
+
+      <div style={section}>Loan Officer</div>
+      {/* Wider than the other rows' columns: the phone carries its country code. */}
+      <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))' }}>
+        <div><label style={label} htmlFor="loan-officer-name">Name</label><input id="loan-officer-name" type="text" value={d.officer.name} maxLength={120} placeholder="Who to call at the lender" onChange={(e) => setOfficer({ name: e.target.value })} style={full} /></div>
+        <div><label style={label} htmlFor="loan-officer-phone">Phone</label><PhoneField id="loan-officer-phone" value={d.officer.phone} onChange={(v) => setOfficer({ phone: v })} fieldStyle={phoneField} /></div>
+        <div><label style={label} htmlFor="loan-officer-email">Email</label><input id="loan-officer-email" type="text" inputMode="email" value={d.officer.email} maxLength={200} onChange={(e) => setOfficer({ email: e.target.value })} style={full} /><FieldError id="loan-officer-err" text={fieldErr.officer} /></div>
       </div>
 
       <div style={section}>Ledger Wiring</div>
@@ -450,7 +492,55 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
+        {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
       </div>
+
+      <div style={section}>Prepayment Penalty</div>
+      <div style={gridFill}>
+        <div>
+          <label style={label} htmlFor="loan-prepay">Penalty</label>
+          <select id="loan-prepay" value={prepay.kind} onChange={(e) => setPrepay({ kind: e.target.value })} style={full}>
+            <option value="">Not Recorded</option>
+            {PREPAY_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          {!prepay.kind && <div style={hint}>What it costs to pay the loan off early, and when that ends.</div>}
+        </div>
+        {prepay.kind === 'flat' && (
+          <div><label style={label} htmlFor="loan-prepay-pct">% of the Balance</label><input id="loan-prepay-pct" type="number" step="0.001" min="0" max="100" value={prepay.percent} onChange={(e) => setPrepay({ percent: e.target.value })} style={full} /></div>
+        )}
+        {prepay.kind === 'step_down' && (
+          <div>
+            <label style={label} htmlFor="loan-prepay-starts">Loan Date</label>
+            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
+            <div style={hint}>The first day of year 1.</div>
+          </div>
+        )}
+        {hasPenalty(prepay.kind) && prepay.kind !== 'step_down' && (
+          <div>
+            <label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label>
+            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
+            <div style={hint}>The first day with no penalty.</div>
+          </div>
+        )}
+      </div>
+      {prepay.kind === 'step_down' && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 10 }}>
+          {prepay.steps.map((v, i) => (
+            <div key={i} style={{ width: 84 }}>
+              <label style={label} htmlFor={`loan-prepay-y${i + 1}`}>{`Year ${i + 1} %`}</label>
+              <input id={`loan-prepay-y${i + 1}`} type="number" step="0.001" min="0" max="100" value={v ?? ''} onChange={(e) => setPrepay({ steps: prepay.steps.map((x, k) => (k === i ? e.target.value : x)) })} style={full} />
+            </div>
+          ))}
+          {prepay.steps.length < PREPAY_MAX_YEARS && <button type="button" className="secondary-btn" onClick={() => setPrepay({ steps: [...prepay.steps, ''] })}>Add Year</button>}
+        </div>
+      )}
+      {hasPenalty(prepay.kind) && (
+        <div>
+          <label style={label} htmlFor="loan-prepay-terms">Terms</label>
+          <input id="loan-prepay-terms" type="text" value={prepay.terms} maxLength={PREPAY_TERMS_MAX} onChange={(e) => setPrepay({ terms: e.target.value })} placeholder="As the loan documents state it" style={full} />
+        </div>
+      )}
+      <FieldError id="loan-prepay-err" text={fieldErr.prepayment} />
 
       <div style={section}>Guarantee</div>
       <div style={gridFill}>
@@ -517,8 +607,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   );
 }
 
-const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '', glAccount: '', interestAccount: '' };
-const MANUAL_START = JSON.stringify(MANUAL_BLANK);
+const MANUAL_BLANK = { lender: '', entityCode: '', loanNo: '', originalPrincipal: null, balance: null, ratePct: '', rateType: 'fixed', maturity: '', monthlyPayment: null, type: 'external', loanType: 'term', docsPath: '', statementsPath: '', glAccount: '', interestAccount: '', creditLimit: null };
 
 // The error a check names for one field, right under it.
 function FieldError({ id, text }) {
@@ -530,8 +619,10 @@ function RateHint({ value }) {
   return t ? <div role="status" style={{ ...hint, color: 'var(--warn-fg)' }}><WarnMark />{t}</div> : null;
 }
 
-export function ManualLoanDialog({ entities, showHistorical = false, onClose, onSaved }) {
-  const [d, setD] = useState(MANUAL_BLANK);
+export function ManualLoanDialog({ entities, showHistorical = false, loanType = 'term', onClose, onSaved }) {
+  const [start] = useState(() => ({ ...MANUAL_BLANK, loanType }));
+  const [d, setD] = useState(start);
+  const isLine = d.loanType === 'line_of_credit';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
@@ -559,14 +650,14 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
     setBusy(true);
     setError('');
     api.createManualLoan({
-      lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: d.originalPrincipal, balance: d.balance ?? 0,
+      lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: isLine ? null : d.originalPrincipal, creditLimit: isLine ? d.creditLimit : null, balance: d.balance ?? 0,
       ratePct: d.ratePct === '' ? null : Number(d.ratePct), rateType: d.rateType, maturity: d.maturity || null, monthlyPayment: d.monthlyPayment, internal: d.type === 'internal',
       loanType: d.loanType, docsPath: d.docsPath.trim() || null, statementsPath: d.statementsPath.trim() || null,
       glAccount: d.glAccount || null, interestAccount: d.interestAccount || null,
     }).then(onSaved).catch((err) => { setError(err?.message || 'Could not add the loan.'); setBusy(false); });
   };
   return (
-    <Dialog title="Add a Loan by Hand" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Add Loan" error={error} width={680} dirty={JSON.stringify(d) !== MANUAL_START}
+    <Dialog title={loanType === 'line_of_credit' ? 'Add a Line of Credit' : 'Add a Loan by Hand'} onClose={onClose} onSubmit={save} busy={busy} submitLabel={isLine ? 'Add Line of Credit' : 'Add Loan'} error={error} width={680} dirty={JSON.stringify(d) !== JSON.stringify(start)}
       sub="Pick its principal account to read the balance from the ledger, or leave it at None and keep the balance by hand here.">
       <div style={grid}>
         <div>
@@ -581,12 +672,15 @@ export function ManualLoanDialog({ entities, showHistorical = false, onClose, on
           <FieldError text={fieldErr.entity} />
         </div>
         <div><label style={label} htmlFor="manual-no">Loan #</label><input id="manual-no" type="text" value={d.loanNo} maxLength={40} onChange={(e) => set({ loanNo: e.target.value })} style={full} /></div>
-        <div><label style={label} htmlFor="manual-original">Original Principal</label><AmountInput id="manual-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} style={full} /></div>
+        {isLine
+          ? <div><label style={label} htmlFor="manual-limit">Credit Limit</label><AmountInput id="manual-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>
+          : <div><label style={label} htmlFor="manual-original">Original Principal</label><AmountInput id="manual-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} style={full} /></div>}
         <div>
           <label style={label} htmlFor="manual-balance">Balance</label>
           {d.glAccount
             ? <div style={{ ...hint, marginTop: 8 }}>Read from GL {d.glAccount}.</div>
             : <AmountInput id="manual-balance" value={d.balance} onChange={(v) => set({ balance: v })} style={full} />}
+          {isLine && !d.glAccount && <div style={hint}>What is drawn now - leave it blank if nothing is.</div>}
         </div>
         <div><label style={label} htmlFor="manual-rate">Rate %</label><input id="manual-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="manual-rate-type">Fixed or Variable</label><select id="manual-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>

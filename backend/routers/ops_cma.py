@@ -8,6 +8,7 @@ and Review & Push. The overview table is GET /facility-ops/rates
   PATCH  /facility-ops/cma/competitors/{id}        details and the price source (website | manual only)
   POST   /facility-ops/cma/competitors/{id}/close  closed (struck through, out of every average) or reopened
   POST   /facility-ops/cma/surveys                 a manual survey and its rates by unit
+  POST   /facility-ops/cma/specials                a competitor's promotion for one size; its rate, date and source stand
   POST   /facility-ops/cma/overrides               use this rate instead of the website's, with a 30-day lock
   POST   /facility-ops/cma/import                  manual rates from a CSV / XLS sheet: preview, then save
   GET    /facility-ops/cma/history                 one unit type: chart points, side cards, change log
@@ -64,6 +65,7 @@ import auth
 import cubby
 import hb_history
 import models
+import ops_access
 import ops_cma
 import ops_cubby_push
 import ops_market
@@ -76,7 +78,7 @@ import job_switch
 router = APIRouter(
     prefix="/facility-ops/cma",
     tags=["Operations"],
-    dependencies=[Depends(require_level_or_module(2, "operations", "viewer"))],
+    dependencies=[Depends(require_level_or_module(2, "operations", "viewer")), Depends(ops_access.reached)],
 )
 
 require_editor = require_level_or_module(3, "operations", "editor")
@@ -147,7 +149,7 @@ def _compset(db: Session, facility: dict) -> dict:
     comps = (db.query(models.OpsCompetitor).filter(models.OpsCompetitor.facility_id == fid)
              .filter((models.OpsCompetitor.active == True) | (models.OpsCompetitor.closed == True))  # noqa: E712
              .all())
-    surveys = ops_rates._latest_surveys(db, fid)
+    surveys, standing = ops_rates._latest_surveys(db, fid), ops_rates._standing(db, fid)
     rates = (db.query(models.OpsCompetitorRate).filter(models.OpsCompetitorRate.facility_id == fid)
              .order_by(models.OpsCompetitorRate.observed_on.desc(), models.OpsCompetitorRate.created_at.desc()).all())
     by_comp: dict[str, list] = {}
@@ -177,6 +179,7 @@ def _compset(db: Session, facility: dict) -> dict:
             "lastSurvey": {"id": sv.id, "date": sv.survey_date, "method": sv.method, "by": sv.surveyed_by,
                            "special": sv.special or "", "adminFee": sv.admin_fee_cents, "insurance": sv.insurance or ""}
             if sv else None,
+            "standing": standing.get(c.id) or {"special": "", "adminFee": None, "insurance": ""},
             "rates": [{"id": r.id, "theirSize": r.their_size or ops_cma.size_label(r.width, r.depth),
                        "width": r.width, "depth": r.depth, "parking": bool(r.parking), "access": r.space_type or "",
                        "street": r.rate_cents, "online": r.online_cents, "promo": r.promo or "",
@@ -191,7 +194,7 @@ def _compset(db: Session, facility: dict) -> dict:
     return {"facilityId": fid, "facility": facility["shortName"], "name": facility["name"], "asOf": facility["asOf"],
             "competitors": out, "unitTypes": types, "methods": ops_cma.METHODS,
             "storageAccess": list(ops_cma.STORAGE_ACCESS), "parkingAccess": list(ops_cma.PARKING_ACCESS),
-            "lockDays": ops_cma.LOCK_DAYS,
+            "lockDays": ops_cma.LOCK_DAYS, "readerConnected": facility_ops._engine_connected(),
             "counts": {"active": sum(1 for c in out if not c["closed"]),
                        "website": sum(1 for c in out if c["badge"] == "website"),
                        "manual": sum(1 for c in out if c["badge"] == "manual"),
@@ -271,11 +274,7 @@ async def close_competitor(cid: str, body: CloseIn, user: dict = Depends(require
     facility = await facility_ops._facility(c.facility_id)
 
     def _save():
-        c.closed, c.active = body.closed, not body.closed
-        c.closed_note = (body.note or "").strip() if body.closed else ""
-        _event(db, c.facility_id, "comp_set",
-               f"{c.name} marked closed - removed from averages{f' ({c.closed_note})' if c.closed_note else ''}"
-               if body.closed else f"{c.name} reopened - counted in averages again", user["email"])
+        facility_ops.set_competitor_closed(db, c, body.closed, body.note or "", user["email"])
         db.commit()
         return _compset(db, facility)
     return await asyncio.to_thread(_save)
@@ -364,6 +363,49 @@ async def save_survey(body: SurveyIn, user: dict = Depends(require_editor), db: 
     return await asyncio.to_thread(_save)
 
 
+class SpecialIn(BaseModel):
+    facility_id: str
+    competitor_id: str
+    unit_type: str = Field(min_length=1, max_length=200)
+    special: Optional[str] = Field(default="", max_length=200)      # "" = no promotion any more
+    method: Literal["phone", "drive_by", "walk_in", "flyer"]
+    surveyed_by: str = Field(min_length=1, max_length=80)
+
+
+@router.post("/specials", status_code=201)
+async def save_special(body: SpecialIn, user: dict = Depends(require_editor), db: Session = Depends(get_db)):
+    """A competitor's promotion for ONE size, without touching its rate: the
+    rate it is on is written again with the new words, keeping the rate's own
+    date, source and unit - a website price from June stays a website price
+    from June. Never a survey, so the fee and insurance stand."""
+    facility, today = await _facility_today(body.facility_id)
+    t = next((x for x in facility["unitTypes"] if x["name"] == body.unit_type), None)
+    if not t:
+        raise HTTPException(status_code=422, detail=f"{body.unit_type} is not one of our unit types")
+
+    def _save():
+        c = _competitor(db, body.competitor_id, active_only=True)
+        if c.facility_id != body.facility_id:
+            raise HTTPException(status_code=404, detail="Competitor not found")
+        obs, active = ops_rates._observations(db, c.facility_id)
+        hit = next((x for x in ops_cma.pick_comps(t, obs, active, today)["comps"] if x["competitorId"] == c.id), None)
+        if not hit:
+            raise HTTPException(status_code=422, detail=f"Enter {c.name}'s rate for this size first; a promotion is kept with a rate")
+        was = db.get(models.OpsCompetitorRate, hit["rateId"])
+        special = (body.special or "").strip()
+        keep = {k.name: getattr(was, k.name) for k in models.OpsCompetitorRate.__table__.columns}
+        # The promotional PRICE was the old promotion's.
+        db.add(models.OpsCompetitorRate(**{**keep, "id": str(uuid.uuid4()), "promo": special, "promo_cents": None,
+                                           "entered_by": user["email"], "created_at": _now()}))
+        size = was.their_size or ops_cma.size_label(was.width, was.depth)
+        _event(db, c.facility_id, "manual",
+               f"{c.name} {size}: {f'promotion {special}' if special else 'no promotion now'} ({ops_cma.METHODS[body.method]})",
+               body.surveyed_by.strip() or user["email"], body.unit_type)
+        db.commit()
+        return _compset(db, facility)
+    return await asyncio.to_thread(_save)
+
+
 class OverrideIn(BaseModel):
     competitor_id: str
     width: float = Field(gt=0, le=200)
@@ -423,20 +465,29 @@ async def import_rates(body: ImportIn, user: dict = Depends(require_editor), db:
         if not body.commit or not good:
             return out
         surveys: dict[tuple, models.OpsCmaSurvey] = {}
+        together: dict[tuple, list] = {}
+        for r in good:
+            together.setdefault((r["competitorId"], r["observedOn"]), []).append(r)
         for r in good:
             k = (r["competitorId"], r["observedOn"])
             if k not in surveys:
+                # The survey carries what every line of it says: one line's
+                # special stays on that line, and a fee on any line counts.
+                specials = {x["special"] for x in together[k]}
+                fees = [x["adminFee"] for x in together[k] if x["adminFee"] is not None]
                 surveys[k] = models.OpsCmaSurvey(
                     id=str(uuid.uuid4()), facility_id=facility["id"], competitor_id=r["competitorId"],
-                    survey_date=r["observedOn"], method="flyer", surveyed_by=user["email"], special=r["special"],
-                    admin_fee_cents=r["adminFee"], insurance="", created_by=user["email"], created_at=_now())
+                    survey_date=r["observedOn"], method="flyer", surveyed_by=user["email"],
+                    special=specials.pop() if len(specials) == 1 else "",
+                    admin_fee_cents=fees[0] if fees else None, insurance="", created_by=user["email"], created_at=_now())
                 db.add(surveys[k])
             db.add(models.OpsCompetitorRate(
                 id=str(uuid.uuid4()), competitor_id=r["competitorId"], facility_id=facility["id"], width=r["width"],
                 depth=r["depth"], parking=r["parking"], rate_cents=r["street"] or r["online"], online_cents=r["online"],
                 promo=r["special"], observed_on=r["observedOn"], source="manual", entered_by=user["email"],
                 created_at=_now(), space_type=r["access"], survey_id=surveys[k].id,
-                their_size=ops_cma.size_label(r["width"], r["depth"]), matched_unit_type=r["matchedUnitType"]))
+                their_size=ops_cma.size_label(r["width"], r["depth"]), matched_unit_type=r["matchedUnitType"],
+                size_note=r["note"]))
         _event(db, facility["id"], "import", f"Imported {len(good)} manual competitor rates from a sheet"
                f"{f' ({len(checked) - len(good)} rows skipped)' if len(checked) > len(good) else ''}", user["email"])
         db.commit()
@@ -533,15 +584,21 @@ def _history(db: Session, facility: dict, unit_type: str, groups: list, start: s
         "total": (last.get("total") if last else None) or t.get("total") or 0,
     }
     log = []
+    here = db.get(models.CubbyFacility, fid)
+    zone = ((here.time_zone or (here.data or {}).get("timeZone")) if here else "") or ""
+
+    def our_day(stamp):
+        """The facility's own day of a UTC stamp (5:30 PM on 12/20 is not 12/21)."""
+        return cubby.local_day(stamp or "", zone)
     for e in (db.query(models.OpsCmaEvent).filter(models.OpsCmaEvent.facility_id == fid)
               .filter((models.OpsCmaEvent.unit_type == "") | (models.OpsCmaEvent.unit_type == unit_type))
               .order_by(models.OpsCmaEvent.at.desc()).limit(150).all()):
-        log.append({"at": e.at, "date": e.at[:10], "text": e.text, "source": e.kind, "by": e.by})
+        log.append({"at": e.at, "date": our_day(e.at), "text": e.text, "source": e.kind, "by": e.by})
     labels = {"webRate": "web (sell) rate", "standardRate": "standard rate", "walkInRate": "walk-in rate",
               "strikethroughRate": "strikethrough rate"}
     for c in changes:
         if c.field in labels:
-            log.append({"at": c.changed_at, "date": c.changed_on or c.changed_at[:10], "source": "cubby", "by": "",
+            log.append({"at": c.changed_at, "date": c.changed_on or our_day(c.changed_at), "source": "cubby", "by": "",
                         "text": f"Our {labels[c.field]} {_usd(c.old_value)} -> {_usd(c.new_value)}"})
     key = ops_market.size_key(t.get("width"), t.get("depth"), bool(t.get("parking"))) if t.get("width") else ""
     synced: dict[str, int] = {}
@@ -616,10 +673,20 @@ _OPEN_WORDS = {"failed": "its push failed", "held": "it is held for review",
                "mismatch": "Cubby shows different rates", "unknown": "it is waiting to be checked in Cubby"}
 
 
+def _facility_date(db: Session, fid: str, stamp: str) -> str:
+    """A UTC stamp as the FACILITY's calendar day (YYYY-MM-DD): a change made
+    at 5:30 PM in California is that day's, not the next one's."""
+    if not stamp:
+        return ""
+    import ops_revenue_reconcile as recon
+    d = recon.local_day(stamp, recon.facility_zone(db, fid))
+    return d.isoformat() if d else stamp[:10]
+
+
 def _last_change_on(db: Session, fid: str, unit_type: str) -> str:
-    """When this pricing group last changed through Nexus (pushed, entered,
-    or sent and possibly landed). Approved changes still to send are counted
-    by `_open_change`, which blocks a second one outright."""
+    """The facility day this pricing group last changed through Nexus (pushed,
+    entered, or sent and possibly landed). Approved changes still to send are
+    counted by `_open_change`, which blocks a second one outright."""
     a = (db.query(models.OpsRatePush.pushed_at)
          .filter(models.OpsRatePush.facility_id == fid, models.OpsRatePush.unit_type == unit_type,
                  models.OpsRatePush.status.in_(("ok", "entered", "unknown", "mismatch")))
@@ -629,7 +696,7 @@ def _last_change_on(db: Session, fid: str, unit_type: str) -> str:
                  models.OpsCmaChange.kind == "rate",
                  models.OpsCmaChange.status.in_(("pushed", "entered") + SENT_BEFORE))
          .order_by(models.OpsCmaChange.done_at.desc()).first())
-    return max((a[0] if a else "") or "", (b[0] if b else "") or "")[:10]
+    return _facility_date(db, fid, max((a[0] if a else "") or "", (b[0] if b else "") or ""))
 
 
 def _open_change(db: Session, fid: str, unit_type: str, gid: str = "",
@@ -678,9 +745,19 @@ def _rate_item(db: Session, r: dict, fid: str, today: date) -> dict:
                f"market avg ({_usd(r['marketAvg'])})")
     else:
         why = f"{occ}% occupied, no market average yet"
-    note = (r.get("draft") or {}).get("note") or ""
-    g = ops_cma.guard(r["sell"], r["proposed"], r["set"], r["proposedSet"], r["marketLow"],
+    draft = r.get("draft") or {}
+    note = draft.get("note") or ""
+    # Staff already typed these rates into Cubby: "now" is what Cubby held when they were proposed.
+    typed = bool(r.get("inCubby"))
+    now_web, now_std = (r["fromSell"], r["fromSet"]) if typed else (r["sell"], r["set"])
+    g = ops_cma.guard(now_web, r["proposed"], now_std, r["proposedSet"], r["marketLow"],
                       _last_change_on(db, fid, r["name"]), today)
+    if draft.get("revertOf"):
+        # Going back to rates already approved once: the same as the one-click revert with the switch on.
+        g = {"needsOwner": False, "notes": g["notes"], "blocks": []}
+    elif typed:
+        # It has happened. What a rule would have stopped is written down, not refused.
+        g = {**g, "notes": g["notes"] + g["blocks"], "blocks": []}
     # One open change per pricing group, and never a rate of $0 or less.
     extra = [w for w in (_bad_rates(r["proposed"], r["proposedSet"]),) if w]
     other = _open_change(db, fid, r["name"], r.get("groupId") or "")
@@ -689,12 +766,12 @@ def _rate_item(db: Session, r: dict, fid: str, today: date) -> dict:
     if extra:
         g = {**g, "blocks": extra + g["blocks"]}
     return {"type": "rate", "key": f"rate:{r['name']}", "unitType": r["name"], "groupId": r["groupId"],
-            "category": r["category"], "nowWeb": r["sell"], "newWeb": r["proposed"], "nowStandard": r["set"],
-            "newStandard": r["proposedSet"], "why": note or why, "reason": r["why"],
-            "change": "Rate Increase" if r["proposed"] > r["sell"] else "Rate Decrease" if r["proposed"] < r["sell"] else "Rate Change",
+            "category": r["category"], "nowWeb": now_web, "newWeb": r["proposed"], "nowStandard": now_std,
+            "newStandard": r["proposedSet"], "inCubby": typed, "revertOf": draft.get("revertOf") or "", "why": note or why, "reason": r["why"],
+            "change": "Revert" if draft.get("revertOf") else "Rate Increase" if r["proposed"] > now_web else "Rate Decrease" if r["proposed"] < now_web else "Rate Change",
             "effective": _first_of_next_month(today),
             "affects": f"New move-ins - {r['vacant']} vacant {'space' if r['vacant'] == 1 else 'spaces'}",
-            "revDelta": r["revDelta"], "marketLow": r["marketLow"],
+            "revDelta": (r["proposed"] - now_web) * r["rented"], "marketLow": r["marketLow"],
             "proposedBy": (r.get("draft") or {}).get("updatedBy") or "", "proposedAt": (r.get("draft") or {}).get("updatedAt") or "",
             **g}
 
@@ -717,7 +794,11 @@ def _review(db: Session, facility: dict, groups: list, fac: dict, err: str, user
     view = ops_rates._view(db, facility, groups, fac, err, user)
     today = date.fromisoformat(facility["asOf"])
     fid = facility["id"]
-    rates = [_rate_item(db, r, fid, today) for r in view["rows"] if r["ready"]]
+    rates = [_rate_item(db, r, fid, today) for r in view["rows"] if r["ready"] or r.get("inCubby")]
+    # Proposals that cannot be shown for a decision because Cubby's pricing
+    # groups could not be read (12/27/2026: the page said "nothing proposed").
+    waiting = [r["name"] for r in view["rows"] if err and r.get("draft") and not r["ready"] and not r.get("inCubby")]
+    reverting = {(r.get("draft") or {}).get("revertOf") for r in view["rows"] if r.get("draft")} - {None, ""}
     promos = (db.query(models.OpsCmaChange)
               .filter(models.OpsCmaChange.facility_id == fid, models.OpsCmaChange.kind != "rate",
                       models.OpsCmaChange.status == "proposed")
@@ -734,7 +815,8 @@ def _review(db: Session, facility: dict, groups: list, fac: dict, err: str, user
     decided = sorted(recent + [c for c in still if c.id not in have],
                      key=lambda c: (c.approved_at or "", c.done_at or ""), reverse=True)
     return {"facilityId": fid, "facility": view["facility"], "name": view["name"], "asOf": view["asOf"],
-            "rates": rates, "promos": [_change_dict(p) for p in promos], "decided": [_change_dict(c) for c in decided],
+            "rates": rates, "promos": [_change_dict(p) for p in promos], "decided": [{**_change_dict(c), "revertWaiting": c.id in reverting} for c in decided],
+            "groupsError": err or "", "waiting": waiting,
             "unitTypes": [{"name": r["name"], "category": r["category"], "vacant": r["vacant"], "occupancy": r["occupancy"],
                            "variancePct": r["variancePct"]} for r in view["rows"]],
             "roles": {k: _role_ok(user, k, db) for k in ROLES}, "roleLabels": ROLES,
@@ -1126,16 +1208,40 @@ def _age_s(iso: str) -> float:
         return 1e9
 
 
+class SeenRate(BaseModel):
+    """The rates the approver had on screen, in cents."""
+    nowWeb: Optional[int] = None
+    newWeb: Optional[int] = None
+    nowStandard: Optional[int] = None
+    newStandard: Optional[int] = None
+
+
 class ApplyIn(BaseModel):
     facility_id: str
     request_id: str = Field(min_length=8, max_length=80)
     rates: list[str] = Field(default_factory=list, max_length=200)
     promos: list[str] = Field(default_factory=list, max_length=200)
+    seen: dict[str, SeenRate] = Field(default_factory=dict)    # {pricing group: the rates on the approver's screen}
     approver_role: Literal["ops_manager", "owner"]
     send: Literal["effective", "immediate"] = "effective"
     effective_date: Optional[str] = ""
     note: Optional[str] = Field(default="", max_length=500)
     mode: Literal["push", "entered"] = "entered"
+
+
+def _not_what_was_seen(seen: Optional[SeenRate], item: dict) -> str:
+    """Words when this is not the change the approver looked at ('' = it is).
+    What goes to Cubby is what a person saw and approved, never whatever the
+    proposal says by then (12/27/2026)."""
+    if seen is None:
+        return "Reload this page and look at the rates again - it did not say which rates you saw, so nothing was approved"
+    if not item["inCubby"] and (seen.nowWeb, seen.nowStandard) != (item["nowWeb"], item["nowStandard"]):
+        return (f"Cubby's rates changed since you opened this page: they are {_rates(item['nowWeb'], item['nowStandard'])} "
+                f"now. Nothing was approved - look at it again")
+    if (seen.newWeb, seen.newStandard) != (item["newWeb"], item["newStandard"]):
+        return (f"The proposal changed since you opened this page: it is now {_rates(item['newWeb'], item['newStandard'])}. "
+                f"Nothing was approved - look at it again")
+    return ""
 
 
 def _fresh(db: Session, cid: str) -> Optional[models.OpsCmaChange]:
@@ -1192,15 +1298,23 @@ async def apply(body: ApplyIn, user: dict = Depends(require_approver), db: Sessi
                  .filter(models.OpsRateDraft.facility_id == facility["id"], models.OpsRateDraft.unit_type == name)
                  .with_for_update().first())
             skip = ""
-            if not r or not d or not r["ready"]:
+            typed = bool(r and r.get("inCubby"))
+            if not r or not d or not (r["ready"] or typed):
                 skip = "No proposed rate ready for this pricing group (someone may have changed it)"
-            elif r["proposed"] == r["sell"] and r["proposedSet"] == r["set"]:
+            elif typed and body.mode == "push":
+                skip = "Cubby already shows these rates, so there is nothing to send - use Mark Entered to record it"
+            elif not typed and r["proposed"] == r["sell"] and r["proposedSet"] == r["set"]:
                 skip = "Nothing to change: Cubby already has these rates, so nothing was sent"
             if skip:
                 db.rollback()
                 results[key] = {"key": key, "unitType": name, "status": "skipped", "detail": skip}
                 continue
             item = _rate_item(db, r, facility["id"], today)
+            stale = _not_what_was_seen(body.seen.get(name), item)
+            if stale:
+                db.rollback()
+                results[key] = {"key": key, "unitType": name, "status": "skipped", "detail": stale}
+                continue
             if item["blocks"] or (item["needsOwner"] and body.approver_role != "owner"):
                 db.rollback()
                 results[key] = {"key": key, "unitType": name, "status": "blocked",
@@ -1209,23 +1323,27 @@ async def apply(body: ApplyIn, user: dict = Depends(require_approver), db: Sessi
                 continue
             ch = models.OpsCmaChange(
                 id=str(uuid.uuid4()), request_id=body.request_id, facility_id=facility["id"], kind="rate", unit_type=name,
-                pricing_group_id=r["groupId"], old_web_cents=r["sell"], new_web_cents=r["proposed"],
-                old_standard_cents=r["set"], new_standard_cents=r["proposedSet"], reason=item["why"],
+                pricing_group_id=r["groupId"], old_web_cents=item["nowWeb"], new_web_cents=r["proposed"],
+                old_standard_cents=item["nowStandard"], new_standard_cents=r["proposedSet"], reason=item["why"],
                 effective_date=eff or item["effective"], affects=item["affects"], needs_owner=item["needsOwner"],
                 guard_notes=item["notes"], proposed_by=item["proposedBy"], proposed_at=item["proposedAt"],
                 approver_role=body.approver_role, approved_by=email, approved_at=stamp, send_mode=body.send,
-                note=(body.note or "").strip(), status="approved")
+                note=(body.note or "").strip(), status="approved", revert_of=item["revertOf"], promo={})
+            first = db.get(models.OpsCmaChange, ch.revert_of) if ch.revert_of else None
+            if first is not None and (first.promo or {}).get("groupHadWebRate") is False:
+                ch.promo = {"leaveWebRate": True}        # the group had no web rate before: send back only what it had
             db.add(ch)
             db.delete(d)
             if body.mode == "entered":
                 ch.status, ch.cubby_detail, ch.done_by, ch.done_at = "entered", "Entered in Cubby by hand", email, stamp
                 db.add(models.OpsRatePush(
                     id=str(uuid.uuid4()), batch_id=body.request_id, facility_id=facility["id"], unit_type=name,
-                    pricing_group_id=r["groupId"], old_set_cents=r["set"], old_sell_cents=r["sell"],
+                    pricing_group_id=r["groupId"], old_set_cents=item["nowStandard"], old_sell_cents=item["nowWeb"],
                     new_set_cents=r["proposedSet"], new_sell_cents=r["proposed"], vacant=r["vacant"],
-                    monthly_delta_cents=(r["proposed"] - r["sell"]) * r["vacant"], status="entered",
+                    monthly_delta_cents=(r["proposed"] - item["nowWeb"]) * r["vacant"], status="entered",
                     detail=ops_rates.ENTERED_DETAIL, pushed_by=email, pushed_at=stamp))
-                _event(db, facility["id"], "cubby", f"{name}: web {_usd(r['sell'])} -> {_usd(r['proposed'])} approved "
+                _mark_reverted(db, ch, email, stamp)
+                _event(db, facility["id"], "cubby", f"{name}: web {_usd(item['nowWeb'])} -> {_usd(r['proposed'])} approved "
                        f"({ROLES[body.approver_role]}) and entered in Cubby by hand", email, name)
             elif body.send == "immediate" or ch.effective_date <= today.isoformat():
                 ch.cubby_detail = "Approved - sending to Cubby"
@@ -1358,24 +1476,28 @@ async def change_entered(cid: str, user: dict = Depends(require_editor), db: Ses
     return await _after(db, fid, user)
 
 
-RETRYABLE = ("approved", "failed", "held", "mismatch", "unknown")
+RETRYABLE = ("approved", "failed", "held", "mismatch")   # never "unknown": it may have landed - Check Again reads it
+# An unanswered push whose old rates Cubby still shows is given this long
+# before it counts as not landed (ECRI waits the same: NOT_SENT_WAIT).
+NOT_LANDED_WAIT_S = 30 * 60
 
 
 @router.post("/changes/{cid}/retry")
 async def change_retry(cid: str, user: dict = Depends(require_approver), db: Session = Depends(get_db)):
-    """Push a queued, failed, held, mismatched or unconfirmed rate change now
+    """Push a queued, failed, held or mismatched rate change now
     (switch on; Managers and above only - ops_cubby_push.may_push). Cubby is
-    read first every time: a change that may already be there (unknown,
-    mismatch) is confirmed, never sent twice; one whose rates moved in Cubby
-    is held."""
+    read first every time: a change that may already be there (mismatch) is
+    confirmed, never sent twice; one whose rates moved in Cubby is held. An
+    unconfirmed one (unknown) is never sent from here - Check Again reads it."""
     await asyncio.to_thread(ops_cubby_push.require_push, db, user)
 
     def _run():
         c = _change(db, cid)
         fid, ok = c.facility_id, c.kind == "rate" and c.status in RETRYABLE
-        db.rollback()
         if not ok:
-            raise HTTPException(status_code=409, detail="Only an approved rate change that has not reached Cubby can be pushed again")
+            raise HTTPException(status_code=409, detail=(
+                "This change was sent to Cubby and is not confirmed yet - press Check Again first" if c.status == "unknown"
+                else "Only an approved rate change that has not reached Cubby can be pushed again"))
         _send(db, cid, user["email"], {}, RETRYABLE)
         return fid
     fid = await asyncio.to_thread(_run)
@@ -1388,8 +1510,10 @@ async def change_check(cid: str, user: dict = Depends(get_current_user), db: Ses
     and not confirmed (unknown, mismatch). A READ only - nothing is sent, so
     the Push to Cubby switch is not needed; a Manager and above (the people
     who push). Cubby holds the new rates = confirmed (pushed); still the old
-    ones = the push did not land (failed, push it again); anything else =
-    mismatch, in words."""
+    ones = the push did not land (failed, push it again) - but not before
+    NOT_LANDED_WAIT_S has passed since it was sent: Cubby may still be
+    finishing it, so until then it stays unknown; anything else = mismatch,
+    in words."""
     if not ops_cubby_push.may_push(user):
         raise HTTPException(status_code=403, detail="Only a Manager and above can check a push in Cubby.")
 
@@ -1418,6 +1542,13 @@ async def change_check(cid: str, user: dict = Depends(get_current_user), db: Ses
         new, old = (c.new_web_cents, c.new_standard_cents), (c.old_web_cents, c.old_standard_cents)
         if _holds(g, *new):
             _record(db, c, "pushed", f"Cubby shows the new rates ({_rates(*new)}), confirmed by a later read", user["email"], after=g)
+        elif _holds(g, *old) and c.status == "unknown" and _age_s(c.done_at) < NOT_LANDED_WAIT_S:
+            import ops_revenue_reconcile as recon
+            sent = recon._parse(c.done_at)
+            after = recon.us_time((sent + timedelta(seconds=NOT_LANDED_WAIT_S)).isoformat(),
+                                  recon.facility_zone(db, fid)) if sent else "30 minutes"
+            c.cubby_detail = (f"Cubby still shows the rates from before ({_rates(*old)}) and may still be finishing this "
+                              f"push. Press Check Again after {after}.")[:500]     # done_at stays: the wait counts from the send
         elif _holds(g, *old):
             _record(db, c, "failed", f"Cubby still shows the rates from before ({_rates(*old)}), so the push did not "
                                      f"land. Push it again when ready.", user["email"], after=g)
@@ -1473,7 +1604,9 @@ async def change_revert(cid: str, user: dict = Depends(require_approver), db: Se
     on (and a key) and a Manager and above pressing it: the old rates are
     pushed now like any change (compared, sent, read back); the change reads
     Reverted once Cubby confirms. Otherwise the old rates become a proposed
-    rate in Review & Push, to push or enter in Cubby. Never under Act As,
+    rate in Review & Push, to push or enter in Cubby - and the change still
+    reads as it did until that one is entered or confirmed (12/27/2026: it
+    read Reverted while Cubby kept the new rate). Never under Act As,
     with the switch on or off: the change would read Reverted by someone
     other than the person who pressed it."""
     if (user or {}).get("acting_as"):
@@ -1512,13 +1645,16 @@ async def change_revert(cid: str, user: dict = Depends(require_approver), db: Se
         d = (db.query(models.OpsRateDraft)
              .filter(models.OpsRateDraft.facility_id == c.facility_id, models.OpsRateDraft.unit_type == c.unit_type)
              .with_for_update().first())
+        if d and d.revert_of == c.id:
+            db.rollback()
+            raise HTTPException(status_code=409, detail="The revert is already waiting for approval in Review & Push")
         if not d:
             d = models.OpsRateDraft(id=str(uuid.uuid4()), facility_id=c.facility_id, unit_type=c.unit_type, created_at=stamp)
             db.add(d)
         d.pricing_group_id = c.pricing_group_id
         d.proposed_cents, d.proposed_set_cents = c.old_web_cents, c.old_standard_cents
-        d.note, d.updated_by, d.updated_at = f"Revert to the rates before {_us(stamp)}", user["email"], stamp
-        c.status, c.reverted_by, c.reverted_at = "reverted", user["email"], stamp
+        d.note, d.updated_by, d.updated_at = f"Revert to the rates before {_us(_facility_date(db, c.facility_id, c.done_at or stamp))}", user["email"], stamp
+        d.base_sell_cents, d.base_set_cents, d.revert_of = c.new_web_cents, c.new_standard_cents, c.id
         _event(db, c.facility_id, "cubby", f"{c.unit_type}: revert to web {_usd(c.old_web_cents)} proposed", user["email"], c.unit_type)
         db.commit()
         return c.facility_id, ""
@@ -1607,6 +1743,14 @@ def run_due(db: Session, today: Optional[date] = None, now: Optional[datetime] =
     return handled
 
 
+def needs_a_look(db: Session, fid: str) -> bool:
+    """Is any rate change at this facility held, refused, mismatched or not
+    confirmed? The one question behind the "Need a Look" bell."""
+    return (db.query(models.OpsCmaChange.id)
+            .filter(models.OpsCmaChange.facility_id == fid, models.OpsCmaChange.kind == "rate",
+                    models.OpsCmaChange.status.in_(tuple(_NEEDS_A_LOOK))).first()) is not None
+
+
 def _unsent_names(db: Session, fid: str) -> list[str]:
     """The pricing groups at a facility whose Immediately change was pressed
     and not sent because Cubby could not be read - still Approved, waiting for
@@ -1625,14 +1769,17 @@ def _sync_unsent_bells(db: Session, fid: str, presser: str = "") -> None:
     actioned - once none are), and `presser` gets one if they have none.
     Not committed; the caller's change and its bell commit together."""
     from auth import company_of
+    import bell_settle
     db.flush()
+    if not needs_a_look(db, fid):                    # the queued run's bell is done too
+        bell_settle.settle(db, ref_id=fid, types=[BELL_TYPE])
     names = _unsent_names(db, fid)
     live = (db.query(models.NexusNotification)
             .filter(models.NexusNotification.type == UNSENT_BELL, models.NexusNotification.ref_id == fid,
                     models.NexusNotification.actioned == False).all())  # noqa: E712
     if not names:
         for b in live:
-            b.actioned = True
+            bell_settle.close(b)
         return
     groups = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
     title = "Not Sent to Cubby"
@@ -1674,7 +1821,6 @@ def _who_can_act(db: Session, fid: str, gone: str) -> list[str]:
     door is every Manager in the company, so it is not used to pick bell
     recipients.) Nobody = the Super Administrators. Never the approver.
     (Neil, 12/09/2026: these are the right people.)"""
-    import ops_access
     full = auth._MODULE_LEVEL_RANK["full"]
     gids = []
     for gid, mods in db.query(models.NexusGroup.id, models.NexusGroup.allowed_modules).all():

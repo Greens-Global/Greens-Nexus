@@ -8,7 +8,7 @@ let _pending = '';
 let _pendingTab = '';
 
 // `tab` (optional) opens the person on one of their tabs, e.g. 'checklist'
-// (the Exits sheet's Open Checklist, 11/14/2026).
+// (the Offboarding sheet's Full Checklist).
 export function openPersonProfile(email, tab = '') {
   const em = (email || '').trim().toLowerCase();
   if (!em) return;

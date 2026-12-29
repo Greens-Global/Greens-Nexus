@@ -1,6 +1,7 @@
 ---
 title: Meet Cubby
 summary: What Cubby is, the words it uses, how first-of-month billing with jump day 26 works, and what Cubby does by itself versus what it hands to you.
+part: Get a Tenant In
 ---
 
 It is your first morning at the Escondido counter. A tenant asks why her first bill was only $41, a caller wants a trailer space, and the screen in front of you shows a task called "2nd - Call Failed Autopay Tenants." All three answers live in Cubby. This lesson gives you the map before the How-To pages give you the clicks.
@@ -70,6 +71,14 @@ Each person has a role, and the role's permissions decide which buttons you see.
 1. **Trusting memory over the How-To page.** Cubby changes.
 2. **Explaining a small first payment as a discount.** It is the proration.
 3. **Doing by hand what Cubby does by itself**, such as typing a late fee.
+
+## Try It Now
+
+Do these on your first day with Cubby.
+
+- [ ] Sign in to Cubby in a browser and in the phone app.
+- [ ] Find the Cubby How-To pages in the Knowledge Base.
+- [ ] Say your site's billing day and jump day: the 1st and the 26th.
 
 ## Key Points
 

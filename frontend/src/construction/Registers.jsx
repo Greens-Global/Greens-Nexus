@@ -19,11 +19,14 @@
 // are DateField boxes, never the browser's; Remove is pressed and held
 // (ui/HoldButton.jsx, HOLD_RECORD_MS) and is a soft delete server-side.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { HelpCircle, FileCheck, Plus, AlertTriangle, ChevronRight, Paperclip, X, FileSignature } from 'lucide-react';
+import { HelpCircle, FileCheck, AlertTriangle, ChevronRight, Paperclip, X, FileSignature } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
-import { StatusLabel } from '../components/StatusLabel';
+import { StatusLabel } from './StateWord';
 import { SettingRow, SettingCard, Switch } from '../components/settings/SettingsUI';
+import ChoicePills from '../components/ChoicePills';
+import './construction.css';
+import NewButton from '../components/NewButton';
 import SaveRow from '../components/SaveRow';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { Modal, DateField } from '../tasks/components';
@@ -31,7 +34,7 @@ import { useDraft } from '../lib/useDraft';
 import { useRole } from '../contexts/RoleContext';
 import { useNexusPeople } from './lib/jobForm';
 import { formatDate } from '../lib/datetime';
-import { CARD, TONE, personName } from './ui';
+import { CARD, LINE, TONE, personName } from './ui';
 import { isOverdue, daysOpen, browserTodayISO } from './lib/registers';
 import { filesFromPaste, uploadJobDocument } from './lib/upload';
 import { clientId } from './lib/job';
@@ -48,7 +51,7 @@ const REGISTERS = {
   rfis: {
     label: 'RFIs',
     icon: HelpCircle,
-    blurb: 'Requests for information. The report prints open ones by age, because an unanswered RFI is what a delay claim is built on.',
+    blurb: 'A question that holds up the work until it is answered.',
     emptyTitle: 'No RFIs yet',
     emptyHint: 'Log a request for information so the week it stayed open is on the record.',
     addLabel: 'Add RFI',
@@ -94,7 +97,7 @@ const REGISTERS = {
   submittals: {
     label: 'Submittals',
     icon: FileCheck,
-    blurb: 'Submittal register. Same shape as an RFI but a different lifecycle: approval with revisions rather than a question and an answer.',
+    blurb: 'What went out for approval, and what came back.',
     emptyTitle: 'No submittals yet',
     emptyHint: 'Track what has gone out for approval and what came back marked up.',
     addLabel: 'Add Submittal',
@@ -270,8 +273,7 @@ function AddForm({ cfg, onCancel, onSave, people, projectId, canSeeCost }) {
 
   return (
     <form onSubmit={submit} style={{
-      border: '1px solid var(--border-color)', borderRadius: 8, padding: 16,
-      marginBottom: 16, backgroundColor: 'var(--bg-primary)',
+      ...LINE, padding: '16px 0', marginBottom: 16,
     }}>
       {error && (
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, fontSize: 13 }}>
@@ -468,34 +470,13 @@ export default function Registers({ project, canReview, onChanged, onOpenChanges
 
   return (
     <div style={CARD}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontSize: 18, marginBottom: 4 }}>
-            {title}
-          </h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>{cfg.blurb}</p>
-        </div>
+      <div className="cj-line">
+        <ChoicePills label={title} options={kinds.map((k) => REGISTERS[k].label)} value={cfg.label}
+          onChange={(label) => { setKind(kinds.find((k) => REGISTERS[k].label === label) || kinds[0]); setAdding(false); setError(''); }} />
+        <div className="cj-say">{list?.length ? <><b>{list.filter((r) => Object.keys(cfg.statuses)[0] === r.status || r.status === 'submitted').length} open</b> of {list.length}. </> : ''}{cfg.blurb}</div>
         {canReview && !adding && (
-          <button className="primary-btn" onClick={() => setAdding(true)} style={{ flexShrink: 0 }}>
-            <Plus size={16} />{cfg.addLabel}
-          </button>
+          <NewButton items={kinds.map((k) => ({ key: k, label: REGISTERS[k].noun, Icon: REGISTERS[k].icon }))} onPick={(k) => { setKind(k); setError(''); setAdding(true); }} />
         )}
-      </div>
-
-      <div className="scroll-tabs" style={{ display: 'flex', gap: 8, margin: '16px 0 20px' }}>
-        {kinds.map((k) => {
-          const KIcon = REGISTERS[k].icon;
-          const active = k === kind;
-          const count = rows[k]?.length;
-          return (
-            <button key={k} onClick={() => { setKind(k); setAdding(false); setError(''); }}
-              className={active ? 'primary-btn' : 'secondary-btn'} aria-pressed={active}
-              style={{ padding: '6px 14px', fontSize: 13, whiteSpace: 'nowrap' }}>
-              <KIcon size={14} />{REGISTERS[k].label}
-              {count ? <span style={{ opacity: 0.7, marginLeft: 2 }}>({count})</span> : null}
-            </button>
-          );
-        })}
       </div>
 
       {error && <ErrorBanner message={error} onRetry={() => load(kind)} />}
@@ -513,7 +494,7 @@ export default function Registers({ project, canReview, onChanged, onOpenChanges
           <p style={{ fontSize: 13, maxWidth: 420, margin: '0 auto' }}>{cfg.emptyHint}</p>
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div>
           {list.map((r) => {
             const late = isOverdue(kind, r, today);
             const days = daysOpen(kind, r, today);
@@ -523,8 +504,7 @@ export default function Registers({ project, canReview, onChanged, onOpenChanges
                 onClick={() => setOpenRow(r)}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenRow(r); } }}
                 style={{
-                  backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border-color)',
-                  borderRadius: 8, padding: 16, display: 'flex', gap: 12, cursor: 'pointer',
+                  ...LINE, padding: '13px 0', display: 'flex', gap: 12, cursor: 'pointer',
                   justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap',
                 }}>
                 <div style={{ minWidth: 0, flex: 1 }}>

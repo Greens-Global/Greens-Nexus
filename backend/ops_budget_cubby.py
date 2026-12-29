@@ -172,7 +172,7 @@ def lead_segment(lead: dict, seg_of_unit: dict, seg_of_group_id: dict, rules=Non
 
 
 def flow_values(months: list[str], rent_roll: list[dict], leases: list[dict], leads: list[dict],
-                marks: dict, seg_of_group_id: dict, rules=None) -> dict:
+                marks: dict, seg_of_group_id: dict, rules=None, tz: str = "") -> dict:
     """{(segment, month): {metric: value}} for the flow metrics Cubby's rows
     can rebuild. `marks` = {leadId: {"reserved": YYYY-MM|'before'|'', "converted": ...}}."""
     wanted = set(months)
@@ -200,7 +200,7 @@ def flow_values(months: list[str], rent_roll: list[dict], leases: list[dict], le
     for ld in leads:
         seg = lead_segment(ld, seg_of_unit, seg_of_group_id, rules)
         lid = str(ld.get("leadId") or "")
-        created = _day(ld.get("createdAt"))[:7]
+        created = _lead_month(ld, tz)
         if created in wanted and (ld.get("status") or "").upper() != "DUPLICATE":
             out[(seg, created)]["leads"] += 1
         mk = marks.get(lid) or {}
@@ -214,7 +214,14 @@ def flow_values(months: list[str], rent_roll: list[dict], leases: list[dict], le
     return out
 
 
-def update_marks(marks: dict, leads: list[dict], current: str) -> dict:
+def _lead_month(lead: dict, tz: str) -> str:
+    """The month a lead was made, by the facility's own clock: Cubby stamps
+    leads in UTC, so an evening lead on the last day read as next month's."""
+    import cubby
+    return cubby.local_day(lead.get("createdAt"), tz)[:7]
+
+
+def update_marks(marks: dict, leads: list[dict], current: str, tz: str = "") -> dict:
     """The lead marks after this run: {leadId: {"created", "reserved", "converted", "new"}}.
     A lead's reservation / move-in month is when it is first SEEN in that
     status. Cubby's own date wins when the lead row carries one. A lead first
@@ -226,7 +233,7 @@ def update_marks(marks: dict, leads: list[dict], current: str) -> dict:
         if not lid:
             continue
         st = (ld.get("status") or "").upper()
-        created = _day(ld.get("createdAt"))[:7]
+        created = _lead_month(ld, tz)
         mk = out.get(lid)
         first = mk is None
         if first:
@@ -296,13 +303,14 @@ def run_facility(db, fac, cubby_fac, today: date, rules) -> dict:
     from ops_budget_models import OpsBudgetLeadMark as L
     from ops_budget_models import OpsBudgetLoad
     raw = _raw(db, cubby_fac.facility_id)
+    tz = cubby_fac.time_zone or (cubby_fac.data or {}).get("timeZone") or ""
     current = ob.ym(today)
     stamp = ob.now_iso()
 
     stored = {r.id.split(":", 1)[1]: r for r in db.query(L).filter(L.facility_id == cubby_fac.facility_id).all()}
     marks = {lid: {"created": r.created_month, "reserved": r.reserved_month, "converted": r.converted_month}
              for lid, r in stored.items()}
-    marks = update_marks(marks, raw["leads"], current)
+    marks = update_marks(marks, raw["leads"], current, tz)
     for lid, mk in marks.items():
         r = stored.get(lid)
         if r is None:
@@ -316,7 +324,7 @@ def run_facility(db, fac, cubby_fac, today: date, rules) -> dict:
     # Only the segments this site has: a site with no parking shows dashes, not zeros.
     present = {segment_of(r.get("pricingGroupName"), rules) for r in raw["rent_roll"]} - {None}
     values = []
-    for (seg, mo), vals in flow_values(months, raw["rent_roll"], raw["leases"], raw["leads"], marks, seg_gid, rules).items():
+    for (seg, mo), vals in flow_values(months, raw["rent_roll"], raw["leases"], raw["leads"], marks, seg_gid, rules, tz).items():
         for k, v in vals.items():
             if seg in present:
                 values.append((fac.id, seg, mo, "actual", k, v))

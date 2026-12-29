@@ -18,6 +18,8 @@ describe('loansView', () => {
   it('Needs: one pick at a time, Any Need lets every loan through', () => {
     expect(needsOk(L({ ratePct: null }), 'missing')).toBe(true);
     expect(needsOk(L({ ratePct: null, closed: true }), 'missing')).toBe(false);
+    // A line of credit has no set monthly payment (12/28/2026).
+    expect([needsOk(L({ monthlyPayment: null }), 'missing'), needsOk(L({ monthlyPayment: null, lineOfCredit: true }), 'missing')]).toEqual([true, false]);
     expect(needsOk(L({ belowCovenant: true }), 'below')).toBe(true);
     expect(needsOk(L({ interestSource: 'none' }), 'interest')).toBe(true);
     expect(needsOk(L({ wiring: 'missing' }), 'wiring')).toBe(true);

@@ -17,7 +17,7 @@
 // pasted link lands on it; Edit Job is a sheet with the team pickers.
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { useRole } from '../contexts/RoleContext';
-import { Folder, MapPin, Users, Calendar, ChevronRight, ArrowLeft, Plus, ExternalLink } from 'lucide-react';
+import { Folder, ArrowLeft, Plus, ExternalLink } from 'lucide-react';
 import { api } from '../api';
 import NewButton from '../components/NewButton';
 import { readThrough } from '../lib/offline/store';
@@ -26,56 +26,23 @@ import { readThrough } from '../lib/offline/store';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
-import { StatusLabel } from '../components/StatusLabel';
-import ProgressTrack from '../ui/ProgressTrack';
 import { useIsMobile } from '../lib/useIsMobile';
 // Shared with SiteActivity, which draws the same cards and status chips.
-import { CARD, ROW, TONE, PROJECT_STATUS, tagLabel } from './ui';
+import { tagLabel } from './ui';
 import Empty from './Empty';
-import ConstructionInbox from './ConstructionInbox';
 import ReviewQueue from './ReviewQueue';
-import HealthRow from './HealthRow';
-import { SiteWeatherStrip } from './SiteWeather';
-import { trackStateFor } from './lib/health';
 import { useNexusPeople, useProperties } from './lib/jobForm';
 import { JOB_TYPE, clientId } from './lib/job';
 import ChoicePills from '../components/ChoicePills';
-import { formatDate } from '../lib/datetime';
 import { PersonMultiSelect } from '../tasks/components';
 import WorkSiteLinkPanel from '../components/WorkSiteLinkPanel';
 import WorkSiteAddressMap from '../components/WorkSiteAddressMap';
 import { googleMapsUrl } from '../lib/addressSearch';
 import { useTableValue } from '../tasks/tableCols';
 import ProgramTable from './ProgramTable';
+import JobsList from './JobsList';
+import './construction.css';
 import ViewSizeButtons from '../components/ViewSizeButtons';
-
-function Stat({ label, value, helper }) {
-  return (
-    <div className="kpi-card card-blue" style={{ cursor: 'default' }}>
-      <div className="kpi-card-header"><span className="kpi-title">{label}</span></div>
-      <div className="kpi-stat" style={{ fontSize: '2rem' }}>{value}</div>
-      {helper && <div className="kpi-helper" style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>{helper}</div>}
-    </div>
-  );
-}
-
-const pct = (p) => Math.round(p?.percentComplete || 0);
-
-function Progress({ project, withEnds = false }) {
-  return (
-    <ProgressTrack value={pct(project) / 100} state={trackStateFor(project)} size="sm"
-      label={`${project.name} progress`}
-      start={withEnds && project.startOn ? `Started ${formatDate(project.startOn, project.startOn)}` : undefined}
-      end={withEnds && project.targetFinishOn ? `Target ${formatDate(project.targetFinishOn, project.targetFinishOn)}` : undefined}
-      note={withEnds ? <><b>{pct(project)}% complete</b>{project.phase ? ` - ${project.phase}` : ''}</> : undefined} />
-  );
-}
-
-function StatusChip({ project }) {
-  const s = PROJECT_STATUS[project.status];
-  if (!s || project.status === 'active') return null;
-  return <StatusLabel size="sm" label={s.label} color={s.color} />;
-}
 
 // The Job page (11/03/2026, plan phase 2): its own lazy chunk.
 const JobPage = lazy(() => import('./job/JobPage'));
@@ -252,48 +219,6 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
   );
 }
 
-// ── One project card ────────────────────────────────────────────────────────
-function ProjectCard({ p, onOpen, overBudget = false }) {
-  return (
-    <div role="button" tabIndex={0} data-project-card={p.id}
-      onClick={() => onOpen(p.id)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(p.id); } }}
-      style={{ ...ROW, cursor: 'pointer', transition: 'border-color .13s' }}
-      onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-hover)'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border-color)'; }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
-            <Folder size={18} style={{ color: 'var(--text-secondary)', flexShrink: 0, marginTop: 3 }} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px 8px', minWidth: 0, flexWrap: 'wrap' }}>
-              {/* The name wraps rather than cuts off - on a phone it is the whole point of the card. */}
-              <strong style={{ fontSize: 18, overflowWrap: 'anywhere', minWidth: 0 }}>{p.name}</strong>
-              {p.jobType === 'work_order' && <StatusLabel size="sm" label={JOB_TYPE.work_order.label} color={JOB_TYPE.work_order.color} />}
-              {p.phase && <StatusLabel size="sm" label={p.phase} color={TONE.slate} />}
-              <StatusChip project={p} />
-            </div>
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13, color: 'var(--text-secondary)', alignItems: 'center' }}>
-            {p.address && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0 }}><MapPin size={13} style={{ flexShrink: 0 }} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.address}</span></span>}
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Users size={13} />{(p.workerEmails || []).length} crew
-            </span>
-            {p.targetFinishOn && (
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Calendar size={13} />Target {formatDate(p.targetFinishOn, p.targetFinishOn)}</span>
-            )}
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          <strong style={{ fontSize: 18 }}>{pct(p)}%</strong>
-          <ChevronRight size={18} style={{ color: 'var(--text-secondary)' }} />
-        </div>
-      </div>
-      <Progress project={p} />
-      <HealthRow health={p.health} compact overBudget={overBudget} targetMoves={p.targetMoves} />
-    </div>
-  );
-}
-
 // ── Dashboard ───────────────────────────────────────────────────────────────
 export default function ConstructionDashboard({ projectId = '', jobTab = 'overview', onOpenProject, newJobAsk = null }) {
   const [data, setData] = useState(null);
@@ -349,6 +274,16 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
     return () => { live = false; };
   }, [canReview, data]);
 
+  // Today's weather at each site, as words in the job's own row.
+  const [weather, setWeather] = useState({});
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => api.getConstructionWeather?.())
+      .then((d) => { if (live) setWeather(Object.fromEntries(((d && d.sites) || []).map((x) => [x.projectId, x.weather]))); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, []);
+
   // A project URL may name one the list does not carry (complete, archived,
   // or not loaded yet): read it on its own.
   const loadSingle = useCallback(() => {
@@ -382,77 +317,34 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
     return <SkeletonBlocks count={3} height={110} borderRadius={8} />;
   }
 
-  const tags = data?.tagCounts || null;
-  const flagged = tags ? Object.values(tags).reduce((a, b) => a + b, 0) : null;
-  const flagHelper = tags ? Object.entries(tags).filter(([, n]) => n).map(([k, n]) => `${n} ${tagLabel(k)}`).join(' · ') || 'Nothing flagged' : '';
-
-  const list = (
-    <div style={CARD} key="list">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-        <div style={{ minWidth: 0 }}>
-          <h3 style={{ fontSize: 18, marginBottom: 4 }}>Jobs</h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 20 }}>
-            {asTable ? 'Every job on one table: health, dates, money and cost per square foot, compared. Open a row for the job.' : 'Late and at-risk jobs first. Open one for its schedule, punch list, crew and weather.'}
-          </p>
-        </div>
-        {/* New Job sits in the Jobs card's own header (Neil, 11/06/2026). */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {/* Full Width and Full Screen, icons only (Neil, 12/14/2026). */}
-          {!isMobile && asTable && projects.length > 0 && <ViewSizeButtons module="construction" trail="Construction · Jobs" />}
-          {!isMobile && projects.length > 0 && (
-            <ChoicePills label="Jobs view" options={['Cards', 'Table']} value={jobsView === 'Table' ? 'Table' : 'Cards'} onChange={setJobsView} />
-          )}
-          {/* An empty list offers New Job in its own empty state. */}
-          {!(data && projects.length === 0) && <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={() => { setNewForProperty(''); setShowNew(true); }} />}
-        </div>
-      </div>
-      {data === null ? (
-        <SkeletonBlocks count={3} height={110} borderRadius={8} />
-      ) : asTable && projects.length > 0 ? (
-        <ProgramTable projects={projects} flags={moneyFlags} onOpen={open} />
-      ) : projects.length === 0 ? (
-        <Empty
-          icon={Folder}
-          title="No jobs yet"
-          hint="Create a job - a work order or a project - to schedule the crew and collect daily logs from the field."
-          action={<button className="primary-btn" onClick={() => { setNewForProperty(''); setShowNew(true); }}><Plus size={16} />New Job</button>}
-        />
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {projects.map((p) => <ProjectCard key={p.id} p={p} onOpen={open} overBudget={!!moneyFlags[p.id]?.overBudget} />)}
-        </div>
-      )}
-    </div>
-  );
+  const shaky = projects.filter((p) => ['late', 'at_risk'].includes(p.health?.state)).length;
+  const crew = new Set(projects.flatMap((p) => p.onSite?.people || [])).size;
+  const flagged = Object.entries(data?.tagCounts || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${tagLabel(k)}`).join(', ');
+  const start = () => { setNewForProperty(''); setShowNew(true); };
 
   return (
     <>
-      {/* No page title (Neil, 11/06/2026): the module bar in the top header names the tab. */}
-
       {error && <ErrorBanner message={error} onRetry={load} />}
+      {(data === null || projects.length > 0) && (
+        <div className="cj-line" data-jobs-line="">
+          <div className="cj-say">
+            {data !== null && <><b>{projects.length} open job{projects.length === 1 ? '' : 's'}</b>{shaky ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{shaky} late or at risk</span></> : ', all on track'}. {crew ? `${crew} ${crew === 1 ? 'person' : 'people'} on site in the last 7 days.` : ''}
+            {flagged ? ` The crew flagged ${flagged} this week.` : ''}</>}
+          </div>
+          {!isMobile && asTable && <ViewSizeButtons module="construction" trail="Construction · Jobs" />}
+          {!isMobile && data !== null && <ChoicePills label="Jobs view" options={['List', 'Table']} value={asTable ? 'Table' : 'List'} onChange={(v) => setJobsView(v === 'Table' ? 'Table' : 'Cards')} />}
+          <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={start} />
+        </div>
+      )}
+      {data === null ? <SkeletonBlocks count={3} height={90} borderRadius={8} />
+        : projects.length === 0 ? (
+          <Empty icon={Folder} title="No jobs yet"
+            hint="Create a job - a work order or a project - to schedule the crew and collect daily logs from the field."
+            action={<button className="primary-btn" onClick={start}><Plus size={16} />New Job</button>} />
+        ) : asTable ? <ProgramTable projects={projects} flags={moneyFlags} onOpen={open} />
+          : <JobsList projects={projects} flags={moneyFlags} weather={weather} onOpen={open} />}
 
-      {/* Phones: the jobs first - the reason anyone opens this on site. */}
-      {isMobile && list}
-
-      {/* A log bounced back with a question is the one thing here that is
-          waiting on the reader personally. Renders nothing when nothing is. */}
-      <ConstructionInbox />
-
-      {!isMobile && list}
-
-      <div className="cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', marginBottom: 24 }}>
-        <Stat label="Active Sites"     value={data ? data.activeSites : '-'} />
-        <Stat label="Crew on Projects" value={data ? data.totalWorkforce : '-'} />
-        <Stat label="Flagged by Crew"  value={flagged == null ? '-' : flagged} helper={flagHelper ? `${flagHelper} (7 days)` : ''} />
-        <Stat label="Pending Review"   value={data ? data.pendingReview : '-'} helper="logs waiting on a reviewer" />
-      </div>
-
-      {canReview && <ReviewQueue />}
-
-      {/* Project-based weather (Neil, 10/30/2026): today at every active
-          jobsite, with the first wet hour and a red flag when the work is at
-          risk. A tile opens its project. */}
-      <SiteWeatherStrip onOpen={open} />
+      {canReview && data?.pendingReview > 0 && <div style={{ marginTop: 36 }}><ReviewQueue /></div>}
 
       {showNew && (
         <NewProjectModal

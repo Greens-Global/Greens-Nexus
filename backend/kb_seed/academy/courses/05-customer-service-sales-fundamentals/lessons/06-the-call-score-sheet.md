@@ -1,6 +1,7 @@
 ---
 title: The Call Score Sheet
 summary: The 22-item Greens call score sheet, how to score a call and what passes, reviewing your own calls each week, and how the same sheet scores the mock sales call in the Hands-On Check.
+part: The Sales Call
 ---
 
 You just finished a call at Escondido that felt great. The caller laughed, thanked you and said she would "let you know." Score it and the truth shows: you never asked for the rental, and you have no email to follow up with. The score sheet turns "be better on the phone" into 22 things you either did or did not do.
@@ -67,6 +68,14 @@ Pick the two items you miss most, work only on them for a week, then pick the ne
 ## At Greens
 
 **Escondido.** You did everything until the close, then said "Let me know if you have any questions." Items 15 and 16: No. You scored 74%, a pass, but you lost the rental. Next week you practice the assumptive close.
+
+## Try It Now
+
+Use the score sheet.
+
+- [ ] Read the 22 items once with the sheet in front of you.
+- [ ] Score one practice call with a coworker.
+- [ ] Name what never passes: a wrong price, calling protection insurance, or a promise you are not allowed to make.
 
 ## Key Points
 

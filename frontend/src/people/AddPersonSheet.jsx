@@ -17,6 +17,8 @@ import { PICK_BOX } from './lib';
 import { UserPlus, RefreshCw, UserRound, Briefcase, Building2, Globe, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from '../components/AsyncState';
+import { dialog } from '../ui/dialog';
+import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import StateSelect from '../components/StateSelect';
 import { Modal, DateField, PersonSelect } from '../tasks/components';
 import { SwitchRow, SettingCard } from '../components/settings/SettingsUI';
@@ -63,6 +65,18 @@ const BLANK = {
   location: '', country: '', office_phone: '', street_address: '', city: '', state: '', postal_code: '',
   company: '', contractor: {}, notes: '',
 };
+
+// The person just added is a candidate still open in Hiring (Neil,
+// 12/28/2026): offer to close that card as Hired. Not Now leaves it; the card
+// itself keeps saying they are already in People.
+export async function offerToMarkHired(saved, toastOk) {
+  const cand = saved.openCandidate;
+  const done = await dialog.confirm(
+    `${cand.name} is a candidate in ${cand.stageLabel}${cand.roleTitle ? ` for ${cand.roleTitle}` : ''}, with the same email. Mark that candidate hired? Their notes and interviews stay with them, and nobody is added twice.`,
+    { title: 'Mark Candidate Hired?', confirmText: 'Mark Hired', cancelText: 'Not Now', doneText: 'Hired', hold: true, holdIcon: UserPlus,
+      holdMs: HOLD_RECORD_MS, onConfirm: () => api.candidateHiredAs(cand.id, saved.id) });
+  if (done) toastOk?.(`${cand.name} marked hired.`);
+}
 
 export default function AddPersonSheet({
   employees = [], externals = [], entities = [], isAdmin = false, canAddExternal = isAdmin, canSeeComp = false,
@@ -156,6 +170,7 @@ export default function AddPersonSheet({
       }
       onSaved?.(saved);
       onClose();
+      if (saved?.openCandidate) offerToMarkHired(saved, toastOk);
     } catch (err) {
       toastErr(err?.message || 'Could not add this person.');
       setBusy(false);

@@ -142,6 +142,9 @@ def _row(ctx: dict, row: dict, first: bool) -> dict:
         {"type": "Column", "width": 36, "items": [
             {"type": "TextBlock", "text": row.get("detail") or "", "wrap": True, "isSubtle": True}]},
     ]}]
+    for p in row.get("people") or []:
+        items.append({"type": "TextBlock", "wrap": True, "spacing": "small", "size": "small",
+                      "text": f"**{p['name']}** {p['text']} - {p['days']} day{'' if p['days'] == 1 else 's'}"})
     if row.get("comments"):
         items.append({"type": "Container", "style": "emphasis", "spacing": "small", "items": [
             {"type": "TextBlock", "text": "Recent Comments", "size": "small", "weight": "bolder",

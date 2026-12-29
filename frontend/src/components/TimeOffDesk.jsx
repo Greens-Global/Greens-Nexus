@@ -1,7 +1,8 @@
+import { SummaryLine } from '../people/SummaryLine';
 import FilterSelect from './filters/FilterSelect';
 import FilterCount from './filters/FilterCount';
 import { Fragment, useMemo, useRef, useState, lazy, Suspense } from 'react';
-import { CalendarOff, CalendarDays, Scale, Users, History as HistoryIcon, Inbox, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
+import { CalendarOff, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
 import { formatDate } from '../lib/datetime';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
@@ -143,12 +144,12 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
   };
 
   const sections = [
-    ['requests', 'Requests', Inbox, waiting.length],
-    ['calendar', 'Calendar', CalendarDays, 0],
+    ['requests', 'Requests', waiting.length],
+    ['calendar', 'Calendar', 0],
     ...(hrPanels && !hrTeam ? [
-      ['balances', 'Balances', Scale, 0],
-      ['delegations', 'Delegations', Users, 0],
-      ['history', 'History', HistoryIcon, 0],
+      ['balances', 'Balances', 0],
+      ['delegations', 'Delegations', 0],
+      ['history', 'History', 0],
     ] : []),
   ];
 
@@ -172,10 +173,10 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
   return (
     <div className="tob">
       <div className="tob-shell">
-        <nav className="tob-rail" role="tablist" aria-label="Time Off sections" aria-orientation="vertical">
-          {sections.map(([k, label, Icon, n]) => (
+        <nav className="tob-rail" role="tablist" aria-label="Time Off sections">
+          {sections.map(([k, label, n]) => (
             <button key={k} type="button" role="tab" aria-selected={section === k} onClick={() => openSection(k)}>
-              <Icon size={15} /> {label}
+              {label}
               {n > 0 && <span className="tob-n" title="Waiting on your decision">{n}</span>}
             </button>
           ))}
@@ -290,11 +291,11 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
               )}
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '16px 2px 0', flexWrap: 'wrap' }}>
-                {TIMEOFF_FILTERS.filter(([k]) => k !== 'cancelled' || counts.cancelled > 0 || filter === 'cancelled').map(([k, label]) => (
-                  <button key={k} type="button" className="tob-chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {label} ({counts[k]})
-                  </button>
-                ))}
+                <SummaryLine label="Requests" style={{ margin: 0 }} parts={TIMEOFF_FILTERS.filter(([k]) => k === 'all' || counts[k] > 0 || filter === k).map(([k, label]) => ({
+                  key: k, pressed: filter === k, onClick: () => setFilter(k === filter ? 'all' : k),
+                  tone: k === 'pending' && counts[k] > 0 ? 'warn' : undefined,
+                  words: k === 'all' ? <span className="nx-sum-lead">{counts.all} {counts.all === 1 ? 'request' : 'requests'}</span> : `${counts[k]} ${label.toLowerCase()}`,
+                }))} />
                 <button type="button" className="tob-chip" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                   title="Download what the table shows as a spreadsheet"
                   onClick={() => downloadCsv(csvName('Time Off', filter === 'all' ? '' : filter, todayIso),

@@ -8,11 +8,12 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Flag, CalendarRange, FolderKanban, ExternalLink } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
-import { StatusLabel } from '../../components/StatusLabel';
+import { StatusLabel } from '../StateWord';
 import { TasksProvider, useTasks } from '../../tasks/TasksContext';
 import { TimelineView } from '../../tasks/views/more';
 import { formatDate } from '../../lib/datetime';
 import { CARD, TONE, personName } from '../ui';
+import '../construction.css';
 import { splitSchedule, useLoad } from '../lib/job';
 import { SetUp } from './PunchTab';
 
@@ -74,17 +75,13 @@ function Inner({ project }) {
   if (!view.taskProject) return <SetUp view={view} project={project} onDone={reload} />;
   const dated = tasks.filter((t) => t.startOn || t.dueOn);
   const today = view.today || project.today;
+  const late = tasks.filter((t) => !t.completed && t.dueOn && today && t.dueOn < today).length;
 
   return (
     <div>
       <div style={{ ...CARD, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div>
-            <h3 style={{ fontSize: 18, marginBottom: 2 }}>Timeline</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: 0 }}>
-              The job's task project. Drag a bar to move its dates; a diamond is a milestone.
-            </p>
-          </div>
+          <div className="cj-say"><b>{tasks.filter((t) => !t.completed).length} open tasks</b>{late ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{late} overdue</span></> : ''}. The line is today; a diamond is a milestone.</div>
           <a href={`/tasks/projects?project=${encodeURIComponent(tpId)}`} className="secondary-btn"
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 13, textDecoration: 'none' }}>
             Open in Tasks <ExternalLink size={12} />
@@ -98,7 +95,7 @@ function Inner({ project }) {
         {view.canEdit && <Portfolio project={project} view={view} onSaved={reload} />}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '32px 56px' }}>
         <section style={{ ...CARD, marginBottom: 0 }} aria-label="Two-Week Look-Ahead">
           <h3 style={{ fontSize: 15, marginBottom: 10, display: 'flex', alignItems: 'center', gap: 8 }}>
             <CalendarRange size={16} style={{ color: 'var(--text-secondary)' }} />Two-Week Look-Ahead

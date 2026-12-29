@@ -1,6 +1,7 @@
 ---
 title: Vehicles That Do Not Run, and PNO
 summary: Handle a vehicle that does not run or is on Planned Non-Operation, knowing what to ask for, what to record, and how it may leave.
+part: Rules of the Lot
 ---
 
 A customer at Escondido wants to store a project car that has not run in two years. Its registration sticker is long out of date, and he says, "It's on PNO, so it's legal." He is partly right. Whether the car may come in, what you record and how it may one day leave depend on two rules: Greens' rule on vehicles that do not run, and the DMV's rule on Planned Non-Operation (PNO).
@@ -82,6 +83,14 @@ At Temecula, a tenant says he will tow his PNO trailer home on Saturday. You exp
 
 > [!WARNING]
 > Never tell a tenant a PNO vehicle may go out on the road, driven or towed. Staff never move it, whatever its status.
+
+## Try It Now
+
+Be ready for the next one.
+
+- [ ] Say what PNO means in one sentence.
+- [ ] List what you need before the vehicle comes in: the DMV's PNO proof, ID, insurance and your manager's OK.
+- [ ] Find where you note "PNO" and the year in Cubby.
 
 ## Key Points
 

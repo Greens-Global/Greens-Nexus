@@ -1,7 +1,12 @@
 // Asset Management > Fleet (Neil, 11/17/2026): every vehicle and piece of heavy equipment in
 // one list - status, plate, who has it, the odometer (the highest believable reading on file,
 // lib/nextService.currentOdometer), the last service, and the registration and insurance dates
-// ("No date" when none is on file, red once passed). List or Gallery.
+// (red once passed). List or Gallery.
+//
+// Two lists, not one (12/27/2026): vehicles and equipment keep different facts, and in one table
+// more than half of every row was "Not set", "-" or an orange "No date". Each list shows only
+// the columns something is on file for, nothing on file is one faint dash, and the line at the
+// top says how many dates are missing - its words open them.
 
 import { useMemo, useState } from 'react';
 import { List, LayoutGrid } from 'lucide-react';
@@ -13,18 +18,8 @@ import { isoOf, plural } from '../../lib/datesModel.js';
 import { snapMap } from '../../lib/assetMetrics.js';
 import { formatDate, daysUntil } from '../../lib/format.js';
 import { isFleet } from '../../lib/tabSignals.js';
-import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, NameCell, LinkButton, Quiet, Faint, td, photoOf } from './tabParts.jsx';
-
-const HEAD = [
-  { key: 'v', label: 'Vehicle', style: { width: '28%' } },
-  { key: 's', label: 'Status' },
-  { key: 'p', label: 'Plate' },
-  { key: 'a', label: 'Assigned To' },
-  { key: 'o', label: 'Odometer' },
-  { key: 'l', label: 'Last Service' },
-  { key: 'r', label: 'Registration' },
-  { key: 'i', label: 'Insurance' },
-];
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, NameCell, LinkButton, Quiet, Faint, td } from './tabParts.jsx';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 
 const text = (v) => String(v ?? '').trim();
 
@@ -57,12 +52,37 @@ export function dateState(raw) {
   return { state: days != null && days < 0 ? 'passed' : 'ok', iso: isoOf(v), raw: v };
 }
 
-function DateCell({ s, na }) {
-  if (na) return <Faint>-</Faint>;
-  if (s.state === 'none') return <span style={{ color: C.orange }}>No date</span>;
-  if (s.state === 'suspect') return <span style={{ color: C.orange }} title={s.raw}>Check this date</span>;
+function DateCell({ s }) {
+  if (!s || s.state === 'none') return <Faint />;
+  if (s.state === 'suspect') return <span style={{ color: C.live }} title={s.raw}>Check this date</span>;
   return <span style={{ color: s.state === 'passed' ? C.red : C.ink, fontWeight: s.state === 'passed' ? 600 : 400, fontVariantNumeric: 'tabular-nums' }}>{formatDate(s.iso)}</span>;
 }
+
+const mono = { fontVariantNumeric: 'tabular-nums' };
+const onFile = (s) => !!s && s.state !== 'none';
+// One column each: `has` decides whether the list shows it at all, `label` names it on a phone row.
+const STATUS = { key: 's', label: 'Status', has: (r) => !!r.status, cell: (r) => (r.status ? <span style={{ color: fleetStatusColor(r.status), fontWeight: 500 }}>{r.status}</span> : <Faint />) };
+const ASSIGNED = { key: 'a', label: 'Assigned To', has: (r) => !!r.assigned, cell: (r) => r.assigned || <Faint /> };
+const SERVICE = { key: 'l', label: 'Last Service', phone: 'Serviced', has: (r) => !!r.lastService, cell: (r) => (r.lastService ? <span style={mono}>{formatDate(r.lastService)}</span> : <Faint />) };
+const INSURANCE = { key: 'i', label: 'Insurance', phone: 'Insurance', has: (r) => onFile(r.ins), cell: (r) => <DateCell s={r.ins} /> };
+export const FLEET_LISTS = [
+  { kind: 'vehicle', title: 'Vehicles', first: 'Vehicle', cols: [
+    STATUS,
+    { key: 'p', label: 'Plate', has: (r) => !!r.plate, cell: (r) => r.plate || <Faint /> },
+    ASSIGNED,
+    { key: 'o', label: 'Odometer', has: (r) => !!r.meter, cell: (r) => (r.meter ? <span style={mono}>{r.meter}</span> : <Faint />) },
+    SERVICE,
+    { key: 'r', label: 'Registration', phone: 'Registration', has: (r) => onFile(r.reg), cell: (r) => <DateCell s={r.reg} /> },
+    INSURANCE,
+  ] },
+  { kind: 'equipment', title: 'Heavy Equipment', first: 'Equipment', cols: [
+    STATUS,
+    { key: 'p', label: 'Serial', phone: 'Serial', has: (r) => !!r.plate, cell: (r) => (r.plate ? r.plate.replace(/^Serial /, '') : <Faint />) },
+    ASSIGNED,
+    { key: 'o', label: 'Hours', has: (r) => !!r.meter, cell: (r) => (r.meter ? <span style={mono}>{r.meter}</span> : <Faint />) },
+    SERVICE, INSURANCE,
+  ] },
+];
 
 /** Everything a fleet row shows, worked out once per render. */
 export function fleetRow(a, store) {
@@ -98,7 +118,7 @@ function fleetCount(rows) {
   return [v && plural(v, 'vehicle'), e && plural(e, 'piece of equipment', 'pieces of equipment')].filter(Boolean).join(' and ');
 }
 
-export function FleetTab({ actions, store, assets, openAsset }) {
+export function FleetTab({ actions, store, assets, openAsset, goTab }) {
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState({});
   const [mode, setMode] = useState('list');
@@ -126,7 +146,7 @@ export function FleetTab({ actions, store, assets, openAsset }) {
 
   const needs = [
     passed > 0 && <span key="p" style={{ color: C.red, fontWeight: 600 }}>{plural(passed, 'has a date that has', 'have a date that has')} passed</span>,
-    missing > 0 && <span key="m" style={{ color: C.orange, fontWeight: 600 }}>{missing} {missing === 1 ? 'has' : 'have'} no registration or insurance date on file</span>,
+    missing > 0 && <LinkButton key="m" tone="ink" style={{ fontWeight: 400, whiteSpace: 'normal', textAlign: 'left' }} onClick={() => goTab?.('dates', { mode: 'missing' })}>{missing} {missing === 1 ? 'has' : 'have'} no registration or insurance date on file</LinkButton>,
     vehicles > 0 && noMeter === rows.length && noPlate === vehicles && <span key="n">none has an odometer reading or a plate</span>,
     vehicles > 0 && noPlate > 0 && noPlate < vehicles && <span key="pl">{plural(noPlate, 'vehicle has', 'vehicles have')} no plate</span>,
     (passed > 0 || missing > 0) && <LinkButton key="r" onClick={() => setReview((v) => !v)}>{review ? 'Show All' : 'Review'}</LinkButton>,
@@ -134,7 +154,7 @@ export function FleetTab({ actions, store, assets, openAsset }) {
 
   return (
     <div data-tab="fleet">
-      <FirstLine actions={actions}><Sentence parts={[`${fleetCount(rows)} - ${statusWords(rows)}.`]} /></FirstLine>
+      <FirstLine actions={actions}><Sentence parts={[`${fleetCount(rows)} - ${statusWords(rows)}`]} /></FirstLine>
       <Sentence size={13} parts={needs} style={{ fontWeight: 400, marginTop: 4 }} />
       <Toolbar right={<Segmented label="View" value={mode} onChange={setMode}
         options={[{ key: 'list', label: 'List', icon: <List size={14} /> }, { key: 'gallery', label: 'Gallery', icon: <LayoutGrid size={14} /> }]} />}>
@@ -147,7 +167,7 @@ export function FleetTab({ actions, store, assets, openAsset }) {
           {shown.map((r) => (
             <button key={r.a.id} type="button" onClick={() => openAsset?.(r.a.id)}
               style={{ border: 'none', background: 'none', padding: 0, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: C.ink }}>
-              <span aria-hidden="true" style={{ display: 'block', aspectRatio: '16 / 10', borderRadius: 10, background: photoOf(r.a) ? `#fff url("${photoOf(r.a).replace(/"/g, '%22')}") center / contain no-repeat` : 'var(--bg-secondary)' }} />
+              <AssetPhoto asset={r.a} contain size={34} className="am-tile-photo" />
               <span style={{ display: 'block', fontSize: 15, fontWeight: 600, marginTop: 10 }}>{r.a.name || 'Unnamed'}</span>
               <span style={{ display: 'block', fontSize: 12, color: C.muted, marginTop: 2 }}>{[fleetFacts(r.a), r.plate].filter(Boolean).join(' · ') || 'No details on file'}</span>
               <span style={{ display: 'block', fontSize: 12, marginTop: 4, color: r.status ? fleetStatusColor(r.status) : C.faint, fontWeight: 500 }}>
@@ -157,22 +177,26 @@ export function FleetTab({ actions, store, assets, openAsset }) {
           ))}
         </div>
       ) : (
-        <Table label="Vehicles and equipment" head={HEAD} minWidth={960}>
-          <tbody>
-            {shown.map((r) => (
-              <RowButton key={r.a.id} label={r.a.name} onOpen={() => openAsset?.(r.a.id)}>
-                <td style={td}><NameCell src={photoOf(r.a)} contain name={r.a.name || 'Unnamed'} sub={fleetFacts(r.a)} /></td>
-                <td style={{ ...td, color: r.status ? fleetStatusColor(r.status) : C.faint, fontWeight: 500 }}>{r.status || 'Not set'}</td>
-                <td style={td}>{r.plate || <Faint />}</td>
-                <td style={td}>{r.assigned || <Faint />}</td>
-                <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{r.meter || <Faint>-</Faint>}</td>
-                <td style={{ ...td, fontVariantNumeric: 'tabular-nums' }}>{r.lastService ? formatDate(r.lastService) : <Faint>-</Faint>}</td>
-                <td style={td}><DateCell s={r.reg || {}} na={!r.reg} /></td>
-                <td style={td}><DateCell s={r.ins} /></td>
-              </RowButton>
-            ))}
-          </tbody>
-        </Table>
+        FLEET_LISTS.map((list) => {
+          const own = shown.filter((r) => r.kind === list.kind);
+          if (!own.length) return null;
+          const cols = list.cols.filter((c) => own.some(c.has));
+          return (
+            <section key={list.kind} aria-label={list.title} style={{ marginTop: 22 }}>
+              <h3 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{list.title} <span style={{ fontSize: 13, fontWeight: 400, color: C.muted }}>{own.length}</span></h3>
+              <Table label={list.title} head={[{ key: 'v', label: list.first, style: { width: '30%' } }, ...cols.map((c) => ({ key: c.key, label: c.label }))]} minWidth={760}>
+                <tbody>
+                  {own.map((r) => (
+                    <RowButton key={r.a.id} label={r.a.name} onOpen={() => openAsset?.(r.a.id)}>
+                      <td style={td}><NameCell asset={r.a} contain name={r.a.name || 'Unnamed'} sub={fleetFacts(r.a)} /></td>
+                      {cols.map((c) => <td key={c.key} data-say={c.phone} style={td}>{c.cell(r)}</td>)}
+                    </RowButton>
+                  ))}
+                </tbody>
+              </Table>
+            </section>
+          );
+        })
       )}
     </div>
   );

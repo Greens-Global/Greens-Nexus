@@ -2,6 +2,8 @@
 title: "Dimensions: Reading One Account Many Ways"
 summary: Intacct's dimensions - entity, department, vendor, customer, employee, Project-Job, item, journal - what each means at Greens, how one account is read by site, vendor or job without a new account for each, and what the ticket must carry so a line is coded right.
 teaches: Accounting
+part: The Ledger and Its Reports
+docs: accounting
 ---
 
 The construction manager asks what the Temecula canopy job has cost so far, across every vendor on it. Nobody opens a spreadsheet. One filter on one report answers it, because every line in the ledger carries tags. This lesson is those tags.
@@ -71,6 +73,14 @@ Back to the canopy job. The construction manager opens Income Statement by Job, 
 - **Asking Accounting for a new account** when a filter answers the question.
 - **A ticket with no property or job on it.** A tag cannot be coded from nothing.
 - **Comparing a whole-company vendor total to one property's budget.** Pick the entity first.
+
+## Try It Now
+
+Open one report.
+
+- [ ] Filter it by department.
+- [ ] Open Income Statement by Job or Spend by Vendor.
+- [ ] On one ticket, read where the coding starts: property, team, vendor, job and scope.
 
 ## Key Points
 

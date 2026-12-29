@@ -3,6 +3,7 @@ title: Add a Task Someone Can Finish
 summary: Write a task in one line or in full, so the person who gets it can start without asking you anything.
 teaches: Tasks
 docs: tasks
+part: Your Own Work
 ---
 
 A vague task costs two people time: the one who guesses and the one who explains it later. A good task can be started by someone who was not in the room. This lesson is how to add one quickly and how to write it well.

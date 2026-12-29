@@ -802,7 +802,7 @@ export const noPaperwork = ev => ev.status === 'completed' && !ev.signRequestId 
 // has signed, Sign Now for HR's own turn, Void, and where it was filed.
 // `compact`: one line for a signed one on the Documents tab; `filing={false}`
 // leaves the Egnyte line to that row (Neil, Oct 22 1:01:35).
-export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hideSign = false, egnyteEmail = '', compact = false, filing = true }) {
+export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hideSign = false, egnyteEmail = '', compact = false, filing = true, readOnly = false }) {
   const [busy, setBusy] = useState('');
   const [picking, setPicking] = useState(null);      // File Manually: the folder the picker opens at
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -1043,7 +1043,7 @@ export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hid
               : `Waiting for ${ev.subjectName} to fill in their details.`}
         </div>
       )}
-      <WantedDocsCard ev={ev} onChanged={onChanged} toastOk={toastOk} toastErr={toastErr} />
+      <WantedDocsCard ev={ev} readOnly={readOnly} onChanged={onChanged} toastOk={toastOk} toastErr={toastErr} />
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
         {['intake', 'review'].includes(ev.status) && (
           <button className="primary-btn" onClick={() => setReviewOpen(true)} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
@@ -1055,7 +1055,7 @@ export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hid
             <FileSignature size={12} /> Documents
           </button>
         )}
-        {inPerson && (
+        {inPerson && !readOnly && (
           <>
             <button className="secondary-btn" onClick={printIt} disabled={!!busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
               {busy === 'print' ? <Spinner size={12} /> : <Printer size={12} />} Print
@@ -1067,7 +1067,7 @@ export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hid
             </label>
           </>
         )}
-        {paperOk && (
+        {paperOk && !readOnly && (
           <label className="secondary-btn" title="Hired face to face: upload the signed paper packet to complete every step"
             style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 }}>
             {busy === 'paper' ? <Spinner size={12} /> : <Upload size={12} />} Signed On Paper
@@ -1080,32 +1080,34 @@ export function LifeEventCard({ ev, onSignNow, onChanged, toastOk, toastErr, hid
             <FileSignature size={12} /> Sign Now
           </button>
         )}
-        {['awaiting_sender', 'sent', 'intake', 'review'].includes(ev.status) && (
+        {['awaiting_sender', 'sent', 'intake', 'review'].includes(ev.status) && !readOnly && (
           <HoldButton size="sm" label="Void" doneLabel="Voided" icon={Ban} onConfirm={voidIt} onDone={() => onChanged?.()}
             disabled={!!busy && busy !== 'void'} fallbackMessage={voidMessage} />
         )}
-        {notStarted && (
+        {notStarted && !readOnly && (
           <button className="primary-btn" onClick={startPacket} disabled={!!busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             {busy === 'packet' ? <Spinner size={12} /> : <Send size={12} />} Start Hiring Packet
           </button>
         )}
-        {failed && ev.status !== 'completed' && (
+        {failed && ev.status !== 'completed' && !readOnly && (
           <button className="primary-btn" onClick={() => act('apply')} disabled={!!busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             {busy === 'apply' ? <Spinner size={12} /> : <RefreshCw size={12} />} Retry
           </button>
         )}
-        {filing && filingButtons}
+        {filing && !readOnly && filingButtons}
       </div>
       {modals}
     </div>
   );
 }
 
-export function HiringPacketStatus({ candidateId, refreshKey, onSignNow, onChanged, onEvents, toastOk, toastErr, hideSign = false }) {
+export function HiringPacketStatus({ candidateId, refreshKey, onSignNow, onChanged, onEvents, toastOk, toastErr, hideSign = false, readOnly = false }) {
   const [events, setEvents] = useState(null);
+  const [failed, setFailed] = useState(false);
+  // A read that failed is not "no offer yet": the card keeps Make Offer off until it is known.
   const load = () => api.getLifeEvents({ candidateId })
-    .then(rows => { setEvents(rows); onEvents?.(rows); })
-    .catch(() => { setEvents([]); onEvents?.([]); });
+    .then(rows => { setFailed(false); setEvents(rows); onEvents?.(rows); })
+    .catch(() => setFailed(true));
   useEffect(() => { load(); }, [candidateId, refreshKey]);
   // The offer letter, then the hiring packet that follows it (Oct 14) - the
   // latest of each, a voided one only when nothing newer stands.
@@ -1117,7 +1119,7 @@ export function HiringPacketStatus({ candidateId, refreshKey, onSignNow, onChang
   // expired (or never started): start it again from here.
   const offerDone = shown.find(e => e.kind === 'offer' && e.status === 'completed');
   const hireEv = shown.find(e => e.kind === 'hire');
-  const restart = offerDone && hireEv && ['voided', 'declined', 'expired'].includes(hireEv.status);
+  const restart = !readOnly && offerDone && hireEv && ['voided', 'declined', 'expired'].includes(hireEv.status);
   const [busy, setBusy] = useState(false);
   async function startAgain() {
     setBusy(true);
@@ -1128,11 +1130,18 @@ export function HiringPacketStatus({ candidateId, refreshKey, onSignNow, onChang
     } catch (e) { toastErr?.(e?.message || 'Could not start the hiring packet.'); }
     setBusy(false);
   }
+  if (events === null && failed) {
+    return (
+      <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', padding: '8px 0' }}>
+        Could not load their offer letter and hiring packet. <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '2px 10px', marginLeft: 6 }} onClick={load}>Try Again</button>
+      </div>
+    );
+  }
   if (events === null) return <div style={{ padding: '8px 0' }}><Spinner size={16} /></div>;
   if (!shown.length) return null;
   return (
     <>
-      {shown.map(ev => <LifeEventCard key={ev.id} ev={ev} onSignNow={onSignNow} toastOk={toastOk} toastErr={toastErr} hideSign={hideSign}
+      {shown.map(ev => <LifeEventCard key={ev.id} ev={ev} onSignNow={onSignNow} toastOk={toastOk} toastErr={toastErr} hideSign={hideSign} readOnly={readOnly}
         onChanged={() => { load(); onChanged?.(); }} />)}
       {restart && (
         <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13 }}>

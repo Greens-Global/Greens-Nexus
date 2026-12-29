@@ -1,6 +1,7 @@
 ---
 title: Collections With Respect
 summary: How Greens talks to tenants who are behind - the conduct rules every collections contact follows and the laws behind them, the calls on Greens' ladder with sample words, the wrong person answering, and helping a tenant who cannot pay.
+part: Tenants You Already Have
 ---
 
 On a final collection call, a tired coworker leans over: "Tell him we're selling Monday. That'll get him moving." The sale is weeks away. You do not say it, because it is false, and a false statement to a tenant who owes money is a legal problem, not just bad manners. This lesson is the conversation. The lien process is in Self-Storage Fundamentals, Delinquency and the Lien Process, and the days are on Greens Delinquency Timeline.
@@ -67,6 +68,14 @@ Stop and call your manager the same day for active military duty, a bankruptcy n
 ## At Greens
 
 **Temecula.** A boat tenant is behind and lost his job. You confirm it is him, then give the amount and the next date. He pays half across two cards; you tell him honestly that it does not stop the ladder, and ask your manager about a plan for the rest.
+
+## Try It Now
+
+Practice before your next collections call.
+
+- [ ] Say the hours you may call a tenant: 8:00 AM to 9:00 PM their time.
+- [ ] Practice a call that states the amount and the next date, with no threat.
+- [ ] Read the Greens Delinquency Timeline page that follows this lesson.
 
 ## Key Points
 

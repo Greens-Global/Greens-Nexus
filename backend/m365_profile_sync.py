@@ -47,6 +47,7 @@ FIELDS = (
 )
 CONTACT_COLUMNS = frozenset(f for f, _ in FIELDS)
 _SELECT = "id," + ",".join(a for _, a in FIELDS)
+_SELECT_ALL = _SELECT + ",mail,userPrincipalName,displayName,givenName,surname"   # what photo_accounts matches on
 LABELS = {"phone": "Mobile phone", "office_phone": "Office phone", "location": "Office",
           "street_address": "Street address", "city": "City", "state": "State or province",
           "postal_code": "ZIP or postal code", "country": "Country or region",
@@ -92,15 +93,18 @@ def graph_value(field: str, value: str):
     return value or None
 
 
+def _state(emp) -> dict:
+    return emp.m365_sync if isinstance(emp.m365_sync, dict) else {}
+
+
 def _base(emp) -> dict:
-    s = emp.m365_sync if isinstance(emp.m365_sync, dict) else {}
-    b = s.get("base")
+    b = _state(emp).get("base")
     return dict(b) if isinstance(b, dict) else {}
 
 
 def _save_state(emp, base: dict, error: str = "") -> None:
     # A new dict, so SQLAlchemy sees the JSON column change.
-    emp.m365_sync = {"base": base, "at": _now(), "error": error[:300]}
+    emp.m365_sync = {**_state(emp), "base": base, "at": _now(), "error": error[:300]}
 
 
 def merge(emp, g: dict) -> tuple[dict, set]:
@@ -192,7 +196,7 @@ def fetch_user(token: str, m365_id: str) -> dict:
 
 
 def _fetch_all(token: str) -> dict:
-    out, url = {}, f"https://graph.microsoft.com/v1.0/users?$select={_SELECT}&$top=999"
+    out, url = {}, f"https://graph.microsoft.com/v1.0/users?$select={_SELECT_ALL}&$top=999"
     while url:
         r = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
         if not r.is_success:
@@ -238,6 +242,7 @@ def sync_person(db, emp) -> dict:
     token = _graph_token()
     out = sync_one(db, token, emp, fetch_user(token, emp.m365_id), _entra_writes_enabled())
     db.commit()
+    sync_photos(db, token, [(emp, emp.m365_id)])
     return out
 
 
@@ -251,12 +256,12 @@ def sync_all() -> dict:
     db = SessionLocal()
     stats = {"checked": 0, "pulled": 0, "pushed": 0, "failed": 0}
     try:
-        emps = [e for e in db.query(NexusEmployee).filter(NexusEmployee.m365_id != "").all()
-                if (e.status or "") != "offboarded"]
-        if not emps:
+        people = db.query(NexusEmployee).all()
+        if not people:
             return stats
         token = _graph_token()
         remote = _fetch_all(token)
+        emps = [e for e in people if (e.m365_id or "").strip() and (e.status or "") != "offboarded"]
         writes = _entra_writes_enabled()
         for emp in emps:
             g = remote.get((emp.m365_id or "").lower())
@@ -273,45 +278,93 @@ def sync_all() -> dict:
                 db.rollback()
                 stats["failed"] += 1
                 print(f"[m365-contact] {emp.work_email}: {type(e).__name__}: {str(e)[:200]}")
-        stats["photos"] = sync_missing_photos(db, token, emps)
+        stats["photos"] = sync_photos(db, token, photo_accounts(db, people, remote))
         return stats
     finally:
         db.close()
 
 
-# Photos (Oct 2026, Contact Directory): a person with no picture on file gets
-# their Entra photo pulled in during the regular pass, so faces show up without
-# HR pressing Sync Photos. A person Entra has no photo for is remembered here
-# for a day rather than asked about every 15 minutes; a new upload in M365
-# shows within a day, a Nexus upload shows at once (it sets photo_url itself).
-PHOTO_RECHECK_SEC = 24 * 3600
-PHOTOS_PER_PASS = 25
-_no_photo_until: dict[str, float] = {}
-
-
-def sync_missing_photos(db, token: str, emps) -> int:
-    import time
-    from routers.hr import pull_entra_photo
-    now = time.monotonic()
-    done = 0
-    for emp in emps:
-        if done >= PHOTOS_PER_PASS:
-            break
-        if (emp.photo_url or "").strip() or (emp.status or "") == "offboarded":
+def photo_accounts(db, people, remote: dict) -> list:
+    """[(person, account id)] whose Microsoft photo Nexus shows. Someone not
+    linked is matched by an exact work email on a company domain, for the photo
+    ONLY: the link itself is never set here, because it also starts the contact
+    sync of their title, department and phones (Pranshu, 12/28/2026). An email
+    two people share or a shared mailbox is skipped."""
+    from routers.hr import _entity_domain_map, _in_company_domain, _is_non_person, _primary_addr
+    here = [e for e in people if (e.status or "") != "offboarded"]
+    emails = [(e.work_email or "").strip().lower() for e in here]
+    domains = tuple(_entity_domain_map(db))
+    accounts = {}
+    for g in remote.values():
+        accounts.setdefault(_primary_addr(g), []).append(g)
+    out = []
+    for emp, addr in zip(here, emails):
+        if (emp.m365_id or "").strip():
+            out.append((emp, emp.m365_id))
             continue
-        if _no_photo_until.get(emp.id, 0) > now:
+        found = accounts.get(addr, [])
+        if (len(found) == 1 and emails.count(addr) == 1 and _in_company_domain(addr, domains)
+                and not _is_non_person(found[0])):
+            out.append((emp, found[0]["id"]))
+    return out
+
+
+# Photos: the Teams / Microsoft 365 picture is the one Nexus shows (Pranshu,
+# 12/28/2026; before, only a person with no picture was ever filled in).
+# m365_sync["photo"] is the tag of the Microsoft photo last copied, so each one
+# is copied once; a photo uploaded in Nexus after that stays until it changes.
+PHOTOS_PER_PASS = 25
+
+
+def _photo_tags(token: str, pairs) -> dict:
+    """{m365 id: tag} for everyone who has a Microsoft photo, 20 to a request."""
+    out = {}
+    for i in range(0, len(pairs), 20):   # Graph's $batch limit
+        chunk = pairs[i:i + 20]
+        r = httpx.post("https://graph.microsoft.com/v1.0/$batch",
+                       headers={"Authorization": f"Bearer {token}"}, timeout=30,
+                       json={"requests": [{"id": str(n), "method": "GET", "url": f"/users/{gid}/photo"}
+                                          for n, (_, gid) in enumerate(chunk)]})
+        if not r.is_success:
+            raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
+        for a in r.json().get("responses", []):
+            tag = (a.get("body") or {}).get("@odata.mediaEtag") if a.get("status") == 200 else ""
+            if tag:
+                out[chunk[int(a["id"])][1]] = tag
+            elif a.get("status") not in (200, 404):   # 404 = no photo set
+                print(f"[m365-contact] photo check {chunk[int(a['id'])][0].work_email}: Graph {a.get('status')}")
+    return out
+
+
+def sync_photos(db, token: str, pairs) -> int:
+    """Bring in new and changed Microsoft photos for [(person, account id)].
+    Commits; never raises."""
+    import avatar_files
+    from routers.hr import pull_entra_photo
+    try:
+        tags = _photo_tags(token, pairs)
+    except Exception as e:   # noqa: BLE001 - photos never fail the contact sync
+        print(f"[m365-contact] photo check failed: {type(e).__name__}: {str(e)[:200]}")
+        return 0
+    done = 0
+    for emp, gid in pairs:
+        tag, seen, old = tags.get(gid), _state(emp).get("photo"), (emp.photo_url or "").strip()
+        if not tag or (old and seen == tag):
             continue
         try:
-            result = pull_entra_photo(emp, token)
-            if result == "updated":
-                db.commit()
-                done += 1
-            else:
+            if done >= PHOTOS_PER_PASS:
+                break
+            if pull_entra_photo(emp, token, gid) != "updated":
+                print(f"[m365-contact] photo {emp.work_email}: could not be copied, trying again next pass")
                 db.rollback()
-                _no_photo_until[emp.id] = now + PHOTO_RECHECK_SEC
-        except Exception as e:   # noqa: BLE001
+                continue
+            done += 1
+            emp.m365_sync = {**_state(emp), "photo": tag}
+            db.commit()
+            if old and emp.photo_url != old:
+                avatar_files.forget(db, old, emp.id)
+        except Exception as e:   # noqa: BLE001 - one person never stops the rest
             db.rollback()
-            _no_photo_until[emp.id] = now + PHOTO_RECHECK_SEC
             print(f"[m365-contact] photo {emp.work_email}: {type(e).__name__}: {str(e)[:200]}")
     return done
 

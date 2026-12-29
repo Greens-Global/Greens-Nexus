@@ -1,6 +1,7 @@
 ---
 title: Why People Rent
 summary: Work out why a caller is renting, which segment they fit and how long they will stay, then match the unit and your tone.
+part: Know the Product
 ---
 
 A man calls Escondido about emptying his late mother's house. He sounds exhausted and is not sure what he needs. If you know why people rent, which segment a caller belongs to and how long they are likely to stay, you can help him with the right unit, the right tone and the right expectations.
@@ -74,6 +75,14 @@ So do not believe "just a month." Plan the rental as if it will last, and recomm
 Many customers are having one of the hardest months of their lives. They may be short, distracted or upset, and it is rarely about you. Slow down, and make the next step simple. Do not pry: "I'm sorry you're dealing with that" is enough. And be discreet, because a person leaving a relationship may not want anyone to know where their things are.
 
 Now go back to the man emptying his mother's house. You offer condolences and leave it there. You ask about the largest furniture, suggest a 10x15 or 10x20, and mention climate control for wood furniture and photo albums.
+
+## Try It Now
+
+Use your next three calls.
+
+- [ ] Write down the reason behind each rental.
+- [ ] Match each one to one of the 4 Ds, or to a move.
+- [ ] Check that you asked about military status at your last move-in.
 
 ## Key Points
 

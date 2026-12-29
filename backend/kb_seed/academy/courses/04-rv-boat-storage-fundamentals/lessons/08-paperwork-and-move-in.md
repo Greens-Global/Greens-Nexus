@@ -1,6 +1,7 @@
 ---
 title: Paperwork and Move-In
 summary: Collect and check everything a vehicle move-in needs, from registration and insurance to photos and authorized drivers, and know why each item matters later.
+part: Rules of the Lot
 ---
 
 A customer at Temecula has the boat registration in hand, the pontoon on the trailer behind his truck, and wants to be gone in ten minutes. The trailer registration is at home. Let it in "just for today" and you have a vehicle on the lot that the lien process, the insurer and the gate list cannot fully reach. Every item in this lesson comes back later, so collect it now, because you will not get it later.
@@ -72,6 +73,14 @@ Photos are the baseline for every later talk about damage, leaks or abandonment.
 List every authorized driver on the lease, and give gate access only to them. When someone who is not on the lease arrives to take a vehicle, stop and check with your manager, and never confirm to the visitor that anyone is a tenant.
 
 Staff never drive or move a tenant's vehicle, not even "just a few feet." An operator who moves vehicles takes on their "care, custody and control" and needs insurance to match. The tenant moves it, or your manager decides.
+
+## Try It Now
+
+Use a practice file.
+
+- [ ] List what every vehicle move-in needs: photo ID, current registration and proof of insurance.
+- [ ] Check that the VIN or HIN matches on every document.
+- [ ] Practice saying no to "just for today" before every document is in.
 
 ## Key Points
 

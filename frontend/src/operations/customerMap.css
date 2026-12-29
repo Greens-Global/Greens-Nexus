@@ -101,9 +101,9 @@
 .cm-none { padding: 18px 0; }
 .cm-headline { margin: 2px 0 0; font-size: 15px; line-height: 1.4; color: var(--ink); }
 .cm-headline b { font-size: 18px; font-variant-numeric: tabular-nums; }
-.cm-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.cm-tiles-3 { grid-template-columns: 1fr 1fr 1fr; }
-.cm-tiles div { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cm-tiles { display: block; }
+.cm-tiles div { padding: 5px 0; display: flex; justify-content: space-between; gap: 12px; min-width: 0; border-top: 1px solid var(--line); }
+.cm-tiles div:first-child { border-top: none; }
 .cm-tiles span { font-size: 12px; color: var(--muted); }
 .cm-tiles b { font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .cm-sub { font-size: 13px; font-weight: 600; color: var(--ink); margin-top: 4px; }

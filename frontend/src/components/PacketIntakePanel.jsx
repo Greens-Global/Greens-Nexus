@@ -3,6 +3,8 @@ import { Eye, X, AlertTriangle, ClipboardList, FileText } from 'lucide-react';
 import { api } from '../api';
 import { Spinner } from './AsyncState';
 import PublicIntake, { sectionsOf } from '../views/PublicIntake';
+import { formKey } from '../lib/packetFlow';
+import AnswerType from './AnswerType';
 
 // What The New Hire Will Be Asked (Pranshu, Oct 23: "I don't know how that
 // intake form is going to be in the hiring packet"). One place that lists,
@@ -33,7 +35,7 @@ const LOCKED = { standard: 'The New Hire - Always Asked', nexus: 'Nexus Fills It
 // follow later (Neil, 12/23/2026).
 const OFTEN_EMPTY = /bank|account|ifsc|routing|branch|upi|middle|line 2|apartment|optional|if applicable|if different/i;
 
-function FieldRow({ r, choice, onChange }) {
+function FieldRow({ r, choice, onChange, answer }) {
   const c = choice || { source: r.fill, value: r.value, required: r.required, sensitive: r.sensitive };
   const same = c.source === 'same';
   const intake = c.source === 'person';
@@ -64,7 +66,7 @@ function FieldRow({ r, choice, onChange }) {
               onChange={e => onChange({ ...c, value: e.target.value })} style={{ fontSize: 13 }} />
           ) : (
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {intake ? 'Asked on the intake form.' : 'They fill it in the document while signing.'}
+              {intake && answer ? <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0 8px' }}>Asked on the intake form as {answer}</span> : intake ? 'Asked on the intake form.' : 'They fill it in the document while signing.'}
             </span>
           )}
         </>) : <span style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>{LOCKED[r.fill] || r.fill}</span>}
@@ -88,7 +90,7 @@ const payload = (docIds, extraDocs, detailsForm, companyId, roleIds, fieldSource
   intake_order: order || [],
 });
 
-export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, order = [], onOrder, place, children }) {
+export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, companyId, roleIds, companyName, fieldSources = {}, onFieldSources, onOwnField, order = [], onOrder, place, children }) {
   const [data, setData] = useState(null);
   const [problem, setProblem] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -105,14 +107,32 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
     return () => { live = false; clearTimeout(t); };
   }, [key]);
 
-  const form = data?.form || [];
   const fields = data?.fields || [];
+  // The Answer Type as the editor has it now: shown at once, before the server
+  // has it, and while the choices are still being typed.
+  const ownField = (k) => (detailsForm || []).find(f => f.type !== 'heading' && (f.key || formKey(f.label)) === k);
+  const form = (data?.form || []).map(f => {
+    const { type, options } = ownField(f.key) || fieldSources[f.key] || {};
+    return type ? { ...f, type, options: options || [] } : f;
+  });
   const asked = form.filter(f => f.type !== 'heading');
   const atSigning = fields.filter(r => r.editable && r.fill === 'signing').length;
   const setChoice = (token, c) => {
     const next = { ...fieldSources };
     if (c) next[token] = c; else delete next[token];
     onFieldSources?.(next);
+  };
+  const setAnswer = (k, patch) => {
+    if (ownField(k)) { onOwnField(k, patch); return; }
+    const r = fields.find(x => x.token === k);
+    setChoice(k, { ...(fieldSources[k] || { source: r.fill, required: r.required, sensitive: r.sensitive }), ...patch });
+  };
+  // Null for a question whose answer Nexus fixes: the details every form asks.
+  const answerType = (k, selectStyle) => {
+    const f = form.find(x => x.key && x.key === k);
+    return f && (ownField(k) ? onOwnField : onFieldSources) ? (
+      <AnswerType name={f.label} type={f.type} options={f.options} onChange={patch => setAnswer(k, patch)} selectStyle={selectStyle} />
+    ) : null;
   };
   const page = data && {
     state: 'open', company: companyName || '', role: '', expiresOn: '', prefill: {}, afterOffer: true,
@@ -168,7 +188,7 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
         {fields.length === 0 ? (
           <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 6 }}>Add documents to see the fields they print.</div>
         ) : fields.map(r => (
-          <FieldRow key={r.token} r={r} choice={fieldSources[r.token]} onChange={c => setChoice(r.token, c)} />
+          <FieldRow key={r.token} r={r} choice={fieldSources[r.token]} onChange={c => setChoice(r.token, c)} answer={answerType(r.token, { width: 170 })} />
         ))}
 
         <div style={sub}>Each Role&apos;s Own Documents</div>
@@ -217,7 +237,7 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
               <div style={{ flex: '1 1 240px', minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: 14 }}>Intake Form - Preview</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  {onOrder ? 'Drag a question to where it should go, or use its up and down buttons. The new hire sees this order once you click Save Packet.'
+                  {onOrder ? 'Drag a question to where it should go, or use its up and down buttons. Under a question, pick how it is answered. The new hire sees this once you click Save Packet.'
                     : 'Exactly what the new hire sees on their link. Nothing here is sent.'}
                 </div>
               </div>
@@ -225,7 +245,7 @@ export default function PacketIntakePanel({ docIds, extraDocs, detailsForm, comp
               <button type="button" onClick={() => setPreviewOpen(false)} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
             </div>
             <div className="nx-fill" style={{ overflowY: 'auto', display: 'block' }}>
-              <PublicIntake preview={page} onArrange={onOrder ? arrange : undefined} />
+              <PublicIntake preview={page} onArrange={onOrder ? arrange : undefined} answerType={answerType} />
             </div>
           </div>
         </div>

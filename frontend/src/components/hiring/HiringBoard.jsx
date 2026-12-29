@@ -27,8 +27,16 @@ export function daysSince(iso, now = Date.now()) {
 }
 const dayWord = n => `${n} ${n === 1 ? 'Day' : 'Days'}`;
 
+// An offer that went out and ended is not one that was never set up.
+const ENDED_OFFER = { expired: 'Offer Expired', declined: 'Offer Declined', voided: 'Offer Voided' };
+
 // { text, tone, needsYou } | null. Tones: gray, blue, purple, green, red, live.
 export function nextStep(c, now = Date.now()) {
+  // Added in People some other way: the card only waits to be closed (Neil, 12/28/2026).
+  if (c.inPeople && !['hired', 'rejected'].includes(c.stage)) {
+    return { text: 'Already In People', tone: 'green', needsYou: !!c.canSkip,
+             title: c.canSkip ? 'Open the card to mark them hired' : 'HR can mark them hired' };
+  }
   switch (c.stage) {
     case 'applied': {
       const age = daysSince(c.createdAt, now);
@@ -51,6 +59,7 @@ export function nextStep(c, now = Date.now()) {
     case 'offer':
       if (c.offerState === 'signed') return { text: 'Offer Signed', tone: 'green' };
       if (c.offerState === 'out') return { text: 'Offer Letter Out', tone: 'purple' };
+      if (ENDED_OFFER[c.offerState]) return { text: ENDED_OFFER[c.offerState], tone: 'red', needsYou: true };
       return { text: 'No Offer Letter Set Up', tone: 'red', needsYou: true };
     default:
       return null;

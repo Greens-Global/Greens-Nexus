@@ -3,6 +3,7 @@ title: How a Ticket Gets Fixed
 summary: See what happens between your click and the fix, and why a ticket beats a text every time.
 teaches: Help Center, Tickets
 docs: support, tickets
+part: When You Need Something Fixed
 ---
 
 Something breaks and the quickest thing seems to be a text to whoever is nearest. Then they are on leave, or busy, or they forget. A ticket goes to the team that fixes that kind of problem, carries the details with it and tells you when to expect an answer. This lesson is the journey it takes.

@@ -119,7 +119,7 @@ export function AgingChart({ buckets, onPick }) {
     <Frame height={230} empty={total ? null : 'Nothing is past due.'}>
       <BarChart data={data} margin={{ top: 22, right: 16, bottom: 0, left: 0 }} barCategoryGap="22%">
         <CartesianGrid vertical={false} stroke={GRID} />
-        <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval={0} />
+        <XAxis dataKey="label" tick={AXIS} axisLine={false} tickLine={false} interval={0} tickFormatter={(l) => String(l).replace(/ Days$/, '')} />
         <YAxis tick={AXIS} axisLine={false} tickLine={false} width={52} tickFormatter={moneyTick} />
         <Tooltip cursor={{ fill: 'var(--ops-grid)' }} content={<Tip title={(d) => d.label} rows={(d) => [
           ['Past Due', money(d.amount), d.color],

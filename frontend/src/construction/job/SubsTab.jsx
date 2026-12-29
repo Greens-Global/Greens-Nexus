@@ -4,13 +4,14 @@
 // (VendorCompliance: insurance, workers comp, license, W-9). The managers
 // are belled 30 and 7 days before a paper lapses and the day it does.
 import { useEffect, useState } from 'react';
-import { HardHat, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { formatDate } from '../../lib/datetime';
 import { CARD } from '../ui';
 import { useLoad } from '../lib/job';
+import '../construction.css';
 import VendorCompliance, { PapersLabel } from '../VendorCompliance';
 import { OutsideLinksSection, SendLinkSheet } from '../OutsideLinks';
 
@@ -93,10 +94,9 @@ export default function SubsTab({ project }) {
   const lapsed = subs.filter((s) => s.compliance?.state === 'expired' || s.compliance?.state === 'missing').length;
   return (
     <>
-    <section style={{ ...CARD, marginBottom: 14 }} aria-label="Subs">
-      <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><HardHat size={16} />Subs</h3>
-      <p style={{ ...quiet, margin: '0 0 12px' }}>
-        {subs.length === 0 ? 'No subcontractor on this job yet. ' : `${subs.length} on the job${lapsed ? `, ${lapsed} without current insurance` : ''}. `}
+    <section style={CARD} aria-label="Subs">
+      <p className="cj-say" style={{ margin: '0 0 12px' }}>
+        {subs.length === 0 ? <b>No subcontractor on this job yet. </b> : <><b>{subs.length} on the job</b>{lapsed ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{lapsed} without current insurance</span></> : ''}. </>}
         Each sub is an Intacct vendor; their papers are kept once and shared with Accounting. Managers are belled 30 and 7 days before a paper lapses.
       </p>
       {subs.map((s) => (
@@ -119,7 +119,7 @@ export default function SubsTab({ project }) {
             )}
           </div>
           {open === s.vendorId && (
-            <div style={{ marginTop: 10, padding: 12, border: '1px solid var(--border-color)', borderRadius: 8 }}>
+            <div style={{ margin: '10px 0 6px' }}>
               <VendorCompliance vendorId={s.vendorId} initial={s.compliance} onSaved={reload} />
             </div>
           )}

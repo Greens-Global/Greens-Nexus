@@ -52,7 +52,7 @@ export const SITE = [
     P('analytics', 'Workforce Analytics', ['workforce analytics', 'workforce scorecard', 'scorecard', 'employee tracking', 'location trail']),
   ]),
   S('tasks', 'Tasks', ['tasks', 'task', 'tasks screens', 'tasks mobile', 'cubby tasks', 'custom grouping'], [
-    P('home', 'Home', ['tasks home']),
+    P('home', 'Overview', ['tasks overview', 'tasks home']),
     P('projects', 'Projects', ['projects']),
     P('portfolios', 'Portfolios', ['portfolios']),
     P('manage', 'Manage', ['task manage', 'tasks manage']),
@@ -74,8 +74,8 @@ export const SITE = [
   S('credvault', 'Passwords', ['passwords', 'credentials', 'credential vault']),
   S('workflows', 'Workflows', ['workflows', 'automations']),
   S('it', 'IT', ['network dashboard']),
-  S('ops', 'Construction', ['construction', 'construction jobs', 'site activity', 'jobsite', 'site models'], [
-    P('dashboard', 'Project Dashboard', ['project dashboard']),
+  S('ops', 'Construction', ['construction', 'construction jobs', 'site activity', 'daily logs', 'jobsite', 'site models'], [
+    P('dashboard', 'Jobs', ['project dashboard']),
   ]),
   S('operations', 'Operations', ['operations', 'ops', 'ops polish', 'facility operations', 'cubby'], [
     P('collections', 'Collections', ['collections']),
@@ -112,7 +112,7 @@ export const SITE = [
     P('checklists', 'Checklists', ['checklists']),
     P('analytics', 'Analytics', ['people analytics']),
     P('reports', 'Reports', ['people reports']),
-    P('exits', 'Exits', ['exits', 'offboarding', 'offboard']),
+    P('exits', 'Offboarding', ['exits', 'offboarding', 'offboard']),
     P('performance', 'Performance', ['performance', 'performance reviews', 'review cycles', 'performance made simple', 'kpi', 'kpi scorecards', 'bonus plans']),
   ]),
   S('marketing', 'Marketing', ['marketing']),

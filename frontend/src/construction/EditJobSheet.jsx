@@ -12,7 +12,7 @@
 // who may see them (the server's /ticket-properties). The Books rows (the
 // job's Intacct Project-Job and entity, plan phase 4) show only to managers
 // with Accounting access (BooksRows; saved with the same one Save).
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, PersonMultiSelect } from '../tasks/components';
@@ -70,11 +70,17 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
   const invalid = invalidReason(draft, saved) || books.invalid || client.invalid;
   const moved = targetMoved(saved, draft);
 
+  // What this sheet last knew of the job: moves on when its own save lands, so
+  // pressing Save again after Books or the client was refused is not read as
+  // somebody else's change.
+  const stamp = useRef(project.modifiedAt || '');
+
   const save = async () => {
     if (!dirty || busy || invalid) return;
     setBusy(true); setError('');
     try {
-      const next = jobDirty ? await api.updateConstructionProject(project.id, changesFor(saved, draft, { canCost })) : project;
+      const next = jobDirty ? await api.updateConstructionProject(project.id, { ...changesFor(saved, draft, { canCost }), ...(stamp.current ? { expected_modified_at: stamp.current } : {}) }) : project;
+      if (next?.modifiedAt) stamp.current = next.modifiedAt;
       if (books.dirty) await books.save();
       if (client.dirty) await client.save();
       if (labor.dirty) await labor.save();

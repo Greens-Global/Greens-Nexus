@@ -312,6 +312,13 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
   for (let i = 0; i < totalDays; i += 7) { const d = fromISO(addDays(start, i)); weeks.push({ x: i * DAY_W, label: `${d.getDate()}`, month: d.getDate() <= 7 ? MONTHS[d.getMonth()] : '' }); }
   const todayX = dayOffset(toISO(new Date())) * DAY_W;
   const gridW = totalDays * DAY_W, gridH = Math.max(rows.length * ROW_H, 120);
+  // Opens on today (12/27/2026): a project with one old date opened years back
+  // on an empty grid. Once per timeline - after that the scroll is the person's.
+  const openOnToday = (el) => {
+    if (!el || el.dataset.placed || !rows.length) return;
+    el.dataset.placed = '1';
+    if (todayX > 0 && todayX <= gridW) el.scrollLeft = Math.max(0, todayX - (el.clientWidth - labelW) / 3);
+  };
 
   return (
     <>
@@ -365,10 +372,10 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
           : 'You can view these dates. Ask the project owner for edit access to change them.')}
       </div>
     </div>
-    <div className="nx-scroll" style={{ margin: 16, overflow: 'auto', border: `1px solid ${NX.border}`, borderRadius: 14, background: NX.surface, fontFamily: FONT }}>
+    <div ref={openOnToday} className="nx-scroll" style={{ margin: 16, overflow: 'auto', border: `1px solid ${NX.border}`, borderRadius: 14, background: NX.surface, fontFamily: FONT }}>
       <div style={{ width: labelW + gridW }}>
         <div style={{ position: 'sticky', top: 0, zIndex: 10, display: 'flex', borderBottom: `1px solid ${NX.border}`, background: NX.surface }}>
-          <div style={{ width: labelW, flexShrink: 0, borderRight: `1px solid ${NX.border}`, ...(isMobile ? { position: 'sticky', left: 0, zIndex: 1, background: NX.surface } : null) }} />
+          <div style={{ width: labelW, flexShrink: 0, borderRight: `1px solid ${NX.border}`, position: 'sticky', left: 0, zIndex: 1, background: NX.surface }} />
           <div style={{ position: 'relative', width: gridW, height: 40 }}>
             {weeks.map((w, i) => (
               <div key={i} style={{ position: 'absolute', top: 0, height: '100%', borderLeft: `1px solid ${NX.border2}`, paddingLeft: 4, fontSize: 11, color: NX.faint, left: w.x }}>
@@ -379,7 +386,7 @@ export function TimelineView({ tasks, onOpen, nameOf, showSubtasks = false, onTo
           </div>
         </div>
         <div style={{ display: 'flex' }}>
-          <div data-testid="timeline-titles" style={{ width: labelW, flexShrink: 0, borderRight: `1px solid ${NX.border}`, ...(isMobile ? { position: 'sticky', left: 0, zIndex: 4, background: NX.surface } : null) }}>
+          <div data-testid="timeline-titles" style={{ width: labelW, flexShrink: 0, borderRight: `1px solid ${NX.border}`, position: 'sticky', left: 0, zIndex: 4, background: NX.surface }}>
             {shownEntries.map(({ task: t, depth, crumb, kids }) => {
               const pad = isMobile ? 8 : 12;
               const rc = rowColors?.get(t.id) || null;

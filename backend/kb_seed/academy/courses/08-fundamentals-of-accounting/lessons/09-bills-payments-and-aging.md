@@ -2,6 +2,8 @@
 title: Bills, Payments and Aging
 summary: How a vendor invoice moves through Intacct from bill to approval to payment, what payment terms and the payables aging mean, how the same idea sorts what tenants owe, and where a manager sees each in Nexus.
 teaches: Accounting
+part: Revenue, Assets and Cash
+docs: accounting
 ---
 
 ## "When Will I Get Paid?"
@@ -58,6 +60,14 @@ The landscaping invoice was dated 10/06 on Net 30, so it was due 11/05; it is no
 - **Promising a vendor a payment date.** The payment runs are Accounting's.
 - **Calling a bill late before its terms are up.**
 - **Mixing up the two agings.** One is what Greens owes; the other is what tenants owe.
+
+## Try It Now
+
+Use one vendor invoice.
+
+- [ ] Read the terms and work out the due date.
+- [ ] Find that vendor's record and its bills.
+- [ ] Ask Accounting which bills for your site are oldest.
 
 ## Key Points
 

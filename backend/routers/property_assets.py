@@ -830,13 +830,15 @@ def post_changes(ch: Changes, db: Session = Depends(get_db), user=Depends(requir
     return _apply_changes(ch, db, user)
 
 
-def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set) -> None:
+def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set, swaps=()) -> None:
     """The narrow writes a construction job makes without the Asset
     Management edit grant (Neil, 12/04/2026: "Construction should be able to
     add and edit permits"): on its OWN property, only the job's own rows
     (`job_rows`, cx-<record id>) - its permits in the property row's
     `permits` (nothing else on that row may change) and its inspections in
-    the Inspections collection. Anything else is refused with a 403."""
+    the Inspections collection. Anything else is refused with a 403.
+    `swaps` (12/27/2026): a permit the property already lists taken onto the
+    job, or handed back - {was, now}, where the own columns must all stay."""
     refuse = HTTPException(status_code=403, detail="A job may change only its own permits and inspections on its property.")
     if any(getattr(ch, c).upsert or getattr(ch, c).delete for c in COLLECTIONS if c != "inspections") \
             or ch.properties.delete or ch.logs.update or len(ch.properties.upsert) > 1:
@@ -854,7 +856,17 @@ def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set)
 
         def others(rows):
             return [x for x in (rows or []) if not (isinstance(x, dict) and x.get("id") in job_rows)]
-        if others(now.get("permits")) != others(was.get("permits")):
+        before, after = others(was.get("permits")), others(now.get("permits"))
+        for s in swaps:
+            old, new = s["was"], s["now"]
+            if set(old) - set(new) - {"id"}:
+                raise refuse
+            for side, x in ((before, old), (after, new)):
+                if x.get("id") not in job_rows:
+                    if x not in side:
+                        raise refuse
+                    side.remove(x)
+        if after != before:
             raise refuse
     for row in ch.inspections.upsert:
         rid = str(row.get("id") or "")
@@ -871,13 +883,13 @@ def _job_records_only(db: Session, ch: Changes, property_id: str, job_rows: set)
         raise refuse
 
 
-def post_job_records(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set):
+def post_job_records(ch: Changes, db: Session, user: dict, property_id: str, job_rows: set, swaps=()):
     """A construction job's permits and inspections on its property
     (construction_permits.py), written as the person on the job through this
     same save - the _rev check, the lock, the stamp and the Activity Log line -
     with the job, not the Asset Management grant, as the authority, for its
     own rows only."""
-    _job_records_only(db, ch, property_id, job_rows)
+    _job_records_only(db, ch, property_id, job_rows, swaps)
     return _apply_changes(ch, db, user, job_property=property_id)
 
 
@@ -987,7 +999,11 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
             if not str(row.get(_COMPANY_KEY) or "").strip():
                 row[_COMPANY_KEY] = filled
         payload = _strip_rev(row)
-        why = (_check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
+        import construction_permits
+        twice = construction_permits.newly_doubled(((existing.payload or {}) if existing is not None else {}).get("permits") or [],
+                                                   payload.get("permits") or [])
+        why = (((422, f"Permit {twice} is already on this property. Open that one and change it instead.") if twice else None)
+               or _check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
                or place_from_link(payload, (existing.payload or {}) if existing is not None else None)
                or place_links.check_row(db, places, pid, existing, payload))
         if why:

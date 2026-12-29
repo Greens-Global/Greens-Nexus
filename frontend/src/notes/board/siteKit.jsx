@@ -29,7 +29,7 @@ export const KIT_GROUPS = [
   { label: 'Vehicles', names: DRAWING_NAMES.filter((n) => n.startsWith('rv-') || n.startsWith('boat-')) },
 ].map((g) => ({ ...g, names: g.names.filter((n) => DRAWING_NAMES.includes(n)) }));
 
-const WORDS = { rv: 'RV', ahj: 'AHJ' };
+const WORDS = { rv: 'RV' };
 /** 'plan-pull-through' -> 'Plan Pull Through'. */
 export const kitLabel = (name) => name.split('-').map((w) => WORDS[w] || w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
 

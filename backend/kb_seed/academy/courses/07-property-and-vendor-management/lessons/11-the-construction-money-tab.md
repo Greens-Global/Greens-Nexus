@@ -2,6 +2,8 @@
 title: The Construction Money Tab
 summary: What a manager sees on a Construction job's Money tab - budget, committed, actual, changes, forecast and variance, the commitments - where each figure comes from, and who may see it.
 teaches: Construction, Accounting
+part: Money and Capital
+docs: construction
 ---
 
 The Temecula canopy job is halfway done, and the regional manager asks one question: "Are we going to come in on budget?" You do not add up invoices in a spreadsheet. You open the job's Money tab, where every figure is read from the books and every amount opens the lines behind it.
@@ -81,6 +83,14 @@ The Money tab shows Actual to Date $96,250, with $66,400 of the commitments not 
 - **Treating Pending Changes as settled.**
 - **Typing a billed figure** instead of asking why the books differ.
 - **Sharing the Money tab's figures** with a crew member who cannot see them.
+
+## Try It Now
+
+Open one job you manage.
+
+- [ ] Find Forecast at Completion and compare it with Budget.
+- [ ] Open one posted figure and read the lines behind it.
+- [ ] Read the Pending Changes and say what each one would do to the forecast.
 
 ## Key Points
 

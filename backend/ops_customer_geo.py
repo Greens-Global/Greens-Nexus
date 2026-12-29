@@ -47,6 +47,8 @@ BATCH = 300                  # addresses looked at per pass (each 1-2 Nominatim 
 RETRY_DAYS = 30              # a miss / ZIP-only point is tried again after this
 EVERY_SEC = 4 * 3600         # a full pass every four hours
 MORE_SEC = 15                # ...or soon again while there is a backlog
+FAIL_SEC = 5 * 60            # after a pass that Cubby or the lookup service refused: this, doubling...
+FAIL_MAX_SEC = 3600          # ...up to an hour between tries (12/27/2026: it asked every 15 seconds all through an outage)
 COMMIT_EVERY = 25
 DECIMALS = 3                 # about 110 m of latitude
 RINGS = (1, 2, 3, 5, 10, 50)
@@ -168,7 +170,8 @@ def current_customers(db) -> dict[str, set]:
 
 def _read_customers(facility_id: str) -> list[dict]:
     import cubby
-    return cubby._post("customers/search", {"facilityId": facility_id}).get("customers", [])
+    path = "customers/search"
+    return cubby.rows_of(cubby._post(path, {"facilityId": facility_id}), "customers", path)
 
 
 def _due(row, fp: str, now: datetime) -> bool:
@@ -184,7 +187,8 @@ def _due(row, fp: str, now: datetime) -> bool:
 
 
 def geocode_pass(db, read_customers=None, fetch=None, limit: int = BATCH) -> dict:
-    """One pass. Blocking. {"looked": n, "placed": n, "dropped": n, "more": bool}.
+    """One pass. Blocking. {"looked": n, "placed": n, "dropped": n, "more": bool, "failed": bool} -
+    `failed` = Cubby or the lookup service did not answer, so wait longer.
     `read_customers(facility_id)` and `fetch(query)` are injectable for tests."""
     import models as m
     P = m.OpsCustomerPoint
@@ -203,6 +207,7 @@ def geocode_pass(db, read_customers=None, fetch=None, limit: int = BATCH) -> dic
 
     looked = placed = since_commit = 0
     more = False
+    failed = False
     stop = False
     for fid in sorted(current):
         if stop:
@@ -213,9 +218,11 @@ def geocode_pass(db, read_customers=None, fetch=None, limit: int = BATCH) -> dic
         stored = {r.customer_id: r for r in db.query(P).filter(P.facility_id == fid).all()}
         try:
             customers = read_customers(fid)
+            if not customers:      # tenants on the rent roll and nobody in the list: a broken answer, never "no addresses"
+                raise ValueError("no customers")
         except Exception as e:  # noqa: BLE001 - one facility's Cubby read must not stop the pass
             print(f"[customer-map] {fid}: customers not read ({type(e).__name__})")
-            more = True
+            more = failed = True
             continue
         contacts = {}
         for c in customers:
@@ -240,7 +247,7 @@ def geocode_pass(db, read_customers=None, fetch=None, limit: int = BATCH) -> dic
                     lat, lng, precision = place(contact, fetch)
                 except Exception as e:  # noqa: BLE001 - the service is unhappy; carry on next pass
                     print(f"[customer-map] lookup stopped ({type(e).__name__})")
-                    more = stop = True
+                    more = stop = failed = True
                     break
                 looked += 1
             if row is None:
@@ -256,12 +263,12 @@ def geocode_pass(db, read_customers=None, fetch=None, limit: int = BATCH) -> dic
                 since_commit = 0
         contacts.clear()
     db.commit()
-    return {"looked": looked, "placed": placed, "dropped": dropped, "more": more}
+    return {"looked": looked, "placed": placed, "dropped": dropped, "more": more, "failed": failed}
 
 
 def run_pass() -> dict:
     if job_switch.off("customer_geo"):   # Workflows > Automations switch
-        return {"looked": 0, "placed": 0, "dropped": 0, "more": False}
+        return {"looked": 0, "placed": 0, "dropped": 0, "more": False, "failed": False}
     from database import SessionLocal
     db = SessionLocal()
     try:
@@ -270,21 +277,28 @@ def run_pass() -> dict:
         db.close()
 
 
+def next_wait(res: dict, failures: int) -> tuple[float, int]:
+    """(seconds to the next pass, failed passes in a row). A backlog is worked
+    off quickly; an outage is asked about less and less."""
+    if res.get("failed"):
+        return min(FAIL_SEC * 2 ** min(failures, 10), FAIL_MAX_SEC), failures + 1
+    return (MORE_SEC if res.get("more") else EVERY_SEC), 0
+
+
 async def customer_geo_loop():
     import cubby
     from leader import is_background_leader
     await asyncio.sleep(120)                        # let startup and the first Cubby sync settle
+    failures = 0
     while True:
         if not is_background_leader() or not cubby.configured():
             await asyncio.sleep(300)
             continue
-        wait = EVERY_SEC
         try:
             res = await asyncio.to_thread(run_pass)
             if res["looked"] or res["dropped"]:
                 print(f"[customer-map] looked up {res['looked']}, placed {res['placed']}, dropped {res['dropped']}")
-            if res["more"]:
-                wait = MORE_SEC
+            wait, failures = next_wait(res, failures)
         except Exception as e:  # noqa: BLE001
             print(f"[customer-map] loop error: {type(e).__name__}")
             wait = 600
@@ -469,11 +483,12 @@ def _within(competitors: list, fid: Optional[str] = None) -> dict:
 
 
 def build_map(db, facility: str = "all", state: str = "", kind: str = "all", since: str = "all",
-              band: str = "all", today: Optional[date] = None) -> Optional[dict]:
+              band: str = "all", today: Optional[date] = None, only: Optional[set] = None) -> Optional[dict]:
     """What the screen draws. None when `facility` is not a Greens facility.
     kind: all | storage | vehicle; since: all | 90 | 365 (moved in within that
     many days); band: all | 0-3 (rent quartile of the customers on the map,
-    before the filters, so a band means the same thing whatever else is on)."""
+    before the filters, so a band means the same thing whatever else is on).
+    only: the facility ids the person sees (ops_access.reach), None = all."""
     import cubby
     import models as m
     from ops_portfolio import _state as state_of
@@ -484,6 +499,8 @@ def build_map(db, facility: str = "all", state: str = "", kind: str = "all", sin
         greens.append({"id": f.facility_id, "name": d["name"], "shortName": cubby._short(d),
                        "lat": cubby._coord(d.get("latitude"), 90), "lng": cubby._coord(d.get("longitude"), 180),
                        "state": state_of(d)})
+    if only is not None:
+        greens = [f for f in greens if f["id"] in only]
     greens.sort(key=lambda f: (f["shortName"], f["id"]))
     facs = greens
     if state:

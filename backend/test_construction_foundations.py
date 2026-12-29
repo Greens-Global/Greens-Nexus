@@ -528,6 +528,9 @@ class ReviewFollowUpTests(_Base):
 
         def racing(db, project, week_start, actor, **kw):
             raise IntegrityError("insert", {}, Exception("duplicate"))
+        self.db.add(models.TimePunch(id="cut-1", employee_email=CREW, kind="in", at="2026-11-04T15:00:00+00:00",
+                                     local_date="2026-11-04", jobsite="project-pa", voided=0))   # a week with work in it
+        self.db.commit()
         with mock.patch.object(construction_report, "generate", side_effect=racing):
             counts = W.cut_due_drafts(today=date(2026, 11, 6))
         self.assertEqual((counts["cut"], counts["failed"]), (0, 0))
@@ -662,7 +665,7 @@ class HealthTests(unittest.TestCase):
     T = date(2026, 11, 3)
 
     def test_no_property_is_a_fact_that_never_moves_the_state(self):
-        h = construction_health.health(self._p(), today=self.T)
+        h = construction_health.health(self._p(percent_complete=80), today=self.T)
         self.assertTrue(h["noProperty"])
         self.assertEqual(h["state"], "on_track")
         self.assertFalse(construction_health.health(self._p(property_id="a1"), today=self.T)["noProperty"])

@@ -1,6 +1,7 @@
 ---
 title: Who Walks Through Our Door
 summary: Who calls and visits Greens, what they are going through, what decides their choice, why the first good conversation usually wins, and how vehicle customers differ.
+part: The Sales Call
 ---
 
 The phone rings at Escondido. A woman apologizes for "rambling" before she has said much at all: she is emptying her late father's condo and the buyer closes in two weeks. She does not need a pitch. She needs someone calm who knows what to do next. By the end of this lesson you will know who is on the other end of most of our calls, and how to set the right tone in the first minute.
@@ -62,6 +63,14 @@ Vehicle customers notice whether you know their world. Saying "fifth wheel" and 
 **Fairfield.** A caller says he has "a 30-foot travel trailer and the HOA is on me." You ask the overall length with the tongue and how often he takes it out. He relaxes: you know trailers.
 
 **Valley Center.** A young couple moving in together has never rented storage. You explain how the gate works before they ask.
+
+## Try It Now
+
+Use your next three calls.
+
+- [ ] Note what change each caller is in the middle of.
+- [ ] End each call by making the next step easy: a hold, a quote or a set time.
+- [ ] Ask a teammate what callers ask most at your site.
 
 ## Key Points
 

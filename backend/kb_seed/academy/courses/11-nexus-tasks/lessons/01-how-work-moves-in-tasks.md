@@ -3,6 +3,7 @@ title: How Work Moves in Tasks
 summary: Know what a task holds, what makes it finished, and when to use a ticket or a message instead.
 teaches: Tasks
 docs: tasks
+part: Your Own Work
 ---
 
 Work that lives in a text message or in someone's head gets lost. **Tasks** is where Greens plans work and proves it was done: every task has one place, one person and one date. This lesson is what a task is made of, so the rest of the course is easy.

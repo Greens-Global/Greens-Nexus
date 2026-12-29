@@ -51,7 +51,7 @@ describe('People > Time Action Log', () => {
     expect(await screen.findByText('Amy Ops')).toBeTruthy();
     expect(await screen.findByText('Nick Build')).toBeTruthy();
     expect(screen.getAllByText('"Manager meeting"')).toHaveLength(1);    // two copies, one row
-    expect(screen.getByText('2 Requests - Same Punch')).toBeTruthy();
+    expect(screen.getByText('asked 2 times')).toBeTruthy();                // said in words, not a pill
 
     fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'Construction' } });
     expect(screen.queryByText('Amy Ops')).toBeNull();
@@ -59,9 +59,32 @@ describe('People > Time Action Log', () => {
     expect(screen.getByText('Fix on Time Sheet')).toBeTruthy();
 
     fireEvent.click(screen.getByText('Clear Filters'));
-    const card = screen.getByText('Amy Ops').closest('div[style*="border-radius: 14px"]');
+    const card = screen.getByText('Amy Ops').closest('.ta-person');
     fireEvent.click(within(card).getByText('Approve'));
     await waitFor(() => expect(decide).toHaveBeenCalledWith('q1', { status: 'approved', note: '' }));
+  });
+
+  it('reads as rows on the sheet: the sentence leads, no title, no pills, no card a person (round 4, 12/28/2026)', async () => {
+    const { container } = render(<TimeAdmin toastOk={() => {}} toastErr={() => {}} initialView="actions" />);
+    await screen.findByText('Amy Ops');
+    // The tab says "Action Log"; the page does not say it again as a title.
+    expect(container.querySelector('.tob-head h2')).toBeNull();
+    expect(container.querySelector('.ta-lead').textContent).toMatch(/to decide|to chase/);
+    // A person is a name over their requests - no boxed card, and no pill that repeats the row.
+    const amy = screen.getByText('Amy Ops').closest('.ta-person');
+    expect(amy.getAttribute('style') || '').not.toContain('border-radius');
+    expect(within(amy).queryByText('Request')).toBeNull();
+    expect(within(amy).queryByText(/^\d+ Requests?$/)).toBeNull();
+    // Approve is on every row, lighter; Reject is quiet red words.
+    expect(within(amy).getByText('Approve').closest('button').className).toBe('secondary-btn');
+    expect(within(amy).getByText('Reject').className).toBe('pr-quiet');
+    // The page that is rows stands on the one white sheet; the Time Sheet keeps its own surface.
+    expect(amy.closest('.nx-sheet.ta-sheet')).toBeTruthy();
+    // A tab's count is a plain number, red while something waits - never a pill.
+    const counts = [...container.querySelectorAll('.ta-count')];
+    expect(counts.length).toBeGreaterThan(0);
+    counts.forEach(c => expect(c.getAttribute('style')).toBeNull());
+    expect(counts.some(c => c.hasAttribute('data-waiting'))).toBe(true);
   });
 
   it('Decided keeps what was asked, who decided and the note (Neil, Oct 29 2026)', async () => {
@@ -78,7 +101,7 @@ describe('People > Time Action Log', () => {
     it('Teams opens a chat with the person, their items typed in (Oct 28)', async () => {
     render(<TimeAdmin toastOk={() => {}} toastErr={() => {}} initialView="actions" />);
     await screen.findByText('Nick Build');
-    const card = screen.getByText('Nick Build').closest('div[style*="border-radius: 14px"]');
+    const card = screen.getByText('Nick Build').closest('.ta-person');
     const url = new URL(within(card).getByText('Teams').closest('a').href);
     expect(url.searchParams.get('users')).toBe('nick@x.com');
     expect(url.searchParams.get('message')).toBe(
@@ -89,7 +112,7 @@ describe('People > Time Action Log', () => {
     decide.mockReset().mockReturnValue(new Promise(() => {}));   // the save never comes back
     render(<TimeAdmin toastOk={() => {}} toastErr={() => {}} initialView="actions" />);
     await screen.findByText('Amy Ops');
-    const card = screen.getByText('Amy Ops').closest('div[style*="border-radius: 14px"]');
+    const card = screen.getByText('Amy Ops').closest('.ta-person');
     fireEvent.click(within(card).getByText('Approve'));
     await waitFor(() => expect(screen.queryByText('"Manager meeting"')).toBeNull());   // both copies gone
     expect(decide).toHaveBeenCalledWith('q1', { status: 'approved', note: '' });
