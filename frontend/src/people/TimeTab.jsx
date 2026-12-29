@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react';
-import {
-  MapPinned, MapPin, Building2, Globe, ArrowLeftRight, CheckCircle, ArrowUpRight,
-  CalendarClock, Users, Clock, CalendarDays, CalendarCheck,
-} from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { useRole } from '../contexts/RoleContext';
@@ -11,7 +8,7 @@ import { SkeletonBlocks, Spinner, ErrorBanner } from '../components/AsyncState';
 import { SwitchRow } from '../components/settings/SettingsUI';
 import { fmtLeave } from '../components/LeaveBalances';
 import { isoDate, shiftTimeText } from '../components/shifts/shiftLib';
-import { Row, SectionHead } from './shared';
+import { OvSection, ReadFacts, Choice } from './shared';
 import MarkOutSheet from '../components/MarkOutSheet';
 import { fullName, goTo } from './lib';
 
@@ -42,20 +39,28 @@ export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdi
     setBusy(false);
   }
 
+  // One page in Overview's language (round 2, 12/27/2026): where they work
+  // leads - it is what HR changes most here - then the schedule and the time
+  // clock; time off stands beside them.
   return (
-    <div>
-      <SectionHead icon={CalendarCheck} title="Schedule" first />
-      <SwitchRow id={`on-schedule-${e.id}`} title="On the Schedule"
-        desc={email ? 'Shows on the shift planner, can be given shifts and is checked for Late.' : 'Needs a work email first - the schedule keys off it.'}
-        checked={onSchedule} onChange={toggle} disabled={!canEdit || busy || !email} />
-
-      <GeofenceSection employee={e} toastOk={toastOk} toastErr={toastErr} />
-
-      <ShiftFacts email={email} />
-
-
-      <SectionHead icon={CalendarDays} title="Leave Policy" />
-      <LeavePolicy email={email} name={name} toastOk={toastOk} />
+    <div className="pr-ov-wrap">
+      <div className="pr-ov has-rail">
+        <div className="pr-ov-main">
+          <GeofenceSection employee={e} toastOk={toastOk} toastErr={toastErr}>
+            <OvSection title="Schedule" aside={<button type="button" className="pr-quiet" onClick={() => goTo('shifts', 'schedule')}>Open Shifts <ArrowUpRight size={13} aria-hidden="true" /></button>}>
+              <SwitchRow id={`on-schedule-${e.id}`} title="On the Schedule"
+                desc={email ? 'Shows on the shift planner, can be given shifts and is checked for Late.' : 'Needs a work email first - the schedule keys off it.'}
+                checked={onSchedule} onChange={toggle} disabled={!canEdit || busy || !email} />
+              <div style={{ marginTop: 14 }}><ShiftFacts email={email} /></div>
+            </OvSection>
+          </GeofenceSection>
+        </div>
+        <aside className="pr-ov-rail" aria-label="Time off">
+          <OvSection title="Time Off">
+            <LeavePolicy email={email} name={name} toastOk={toastOk} />
+          </OvSection>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -84,23 +89,14 @@ function ShiftFacts({ email }) {
     }).catch(() => { if (live) setState(false); });
     return () => { live = false; };
   }, [email]);
-  const link = (labelText) => (
-    <button type="button" className="secondary-btn" onClick={() => goTo('shifts', 'schedule')} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-      {labelText} <ArrowUpRight size={12} />
-    </button>
-  );
-  const body = (v) => (state === null ? <SkeletonBlocks count={1} height={18} /> : v);
+  if (state === null) return <SkeletonBlocks count={1} height={18} />;
+  if (state === false) return <div className="pr-missing">Open Shifts to see their usual hours and teams.</div>;
+  if (!state.usual && !state.teams?.length) return <div className="pr-missing">No usual hours, and not on a shift team.</div>;
   return (
-    <>
-      <SectionHead icon={CalendarClock} title="Usual Hours">{link('Edit in Shifts')}</SectionHead>
-      {body(state === false
-        ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>Open Shifts to see the usual hours.</div>
-        : <Row icon={CalendarClock} label="Usual Hours" value={state?.usual ? `${state.usual.name} · ${shiftTimeText(state.usual)}` : 'No usual hours'} />)}
-      <SectionHead icon={Users} title="Shift Teams">{link('Manage in Shifts')}</SectionHead>
-      {body(state === false
-        ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>Open Shifts to see the teams.</div>
-        : <Row icon={Users} label="Teams" value={state?.teams?.length ? state.teams.map(g => g.name).join(', ') : 'Not on a shift team'} />)}
-    </>
+    <ReadFacts items={[
+      { label: 'Usual Hours', value: state.usual ? `${state.usual.name} · ${shiftTimeText(state.usual)}` : '' },
+      { label: 'Shift Teams', value: state.teams?.length ? state.teams.map(g => g.name).join(', ') : '', span: 2 },
+    ]} />
   );
 }
 
@@ -155,37 +151,39 @@ function LeavePolicy({ email, name, toastOk }) {
     return () => { live = false; };
   }, [email]);
   const open = (
-    <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 14, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
       {mayMarkOut && (
-        <button type="button" data-testid="mark-out-btn" className="primary-btn" onClick={() => setMarking(true)} style={{ fontSize: 12 }}>
+        <button type="button" data-testid="mark-out-btn" className="secondary-btn" onClick={() => setMarking(true)} style={{ fontSize: 13 }}>
           Mark Out
         </button>
       )}
-      <button type="button" className="secondary-btn" onClick={() => goTo('hr', 'hr-time-off')} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-        Open Time Off <ArrowUpRight size={12} />
+      <button type="button" className="pr-quiet" onClick={() => goTo('hr', 'hr-time-off')}>
+        Open Time Off <ArrowUpRight size={13} aria-hidden="true" />
       </button>
       {marking && (
         <MarkOutSheet person={{ email, name }} onClose={() => setMarking(false)}
-          onDone={(r) => { setMarking(false); toastOk?.(`${name} is marked out.`); }} />
+          onDone={() => { setMarking(false); toastOk?.(`${name} is marked out.`); }} />
       )}
     </div>
   );
   if (b === null) return <SkeletonBlocks count={1} height={18} />;
-  if (!b || b.live === false) return <><div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>Leave balances are kept under People &gt; Time &gt; Time Off.</div>{open}</>;
-  if (b.benefitExempt) return <><Row icon={CalendarDays} label="Policy" value="Benefit exempt - no paid leave" />{open}</>;
+  if (!b || b.live === false) return <><div className="pr-missing">Leave balances are kept under People &gt; Time &gt; Time Off.</div>{open}</>;
+  if (b.benefitExempt) return <><ReadFacts items={[{ label: 'Policy', value: 'Benefit exempt - no paid leave' }]} />{open}</>;
   const pol = b.policy;
   return (
     <>
-      <Row icon={CalendarDays} label="Policy" value={pol?.name} />
-      <Row icon={CalendarDays} label="Vacation" value={b.vacation ? `${fmtLeave(b.vacation.available, pol)} available` : ''} />
-      <Row icon={CalendarDays} label="Sick" value={b.sick ? `${fmtLeave(b.sick.available, pol)} available` : ''} />
+      <ReadFacts items={[
+        { label: 'Policy', value: pol?.name },
+        { label: 'Vacation', value: b.vacation ? `${fmtLeave(b.vacation.available, pol)} available` : '' },
+        { label: 'Sick', value: b.sick ? `${fmtLeave(b.sick.available, pol)} available` : '' },
+      ]} />
       {open}
     </>
   );
 }
 
 // Work Mode and usual sites (moved from views/HR.jsx as it was, 11/03/2026).
-function GeofenceSection({ employee, toastOk, toastErr }) {
+function GeofenceSection({ employee, toastOk, toastErr, children }) {
   const { canAccessModule, hrTeam } = useRole();
   const canEdit = !hrTeam && canAccessModule('hr', 'manager', 'editor');   // a team view is read only
   const [data, setData] = useState(null);        // { geofence: {mode,remote,setBy,setAt}, lastPunchLocation, workSites }
@@ -237,115 +235,72 @@ function GeofenceSection({ employee, toastOk, toastErr }) {
     finally { setBusy(false); }
   };
 
-  const OPTIONS = [
-    { value: 'onsite', icon: Building2, title: 'On-Site',
-      body: 'Punches are expected at any company location. A punch made somewhere else is still recorded, and flagged for the manager to review.' },
-    { value: 'remote', icon: Globe, title: 'Remote',
-      body: 'May punch from anywhere - home, a coffee shop, another city. Nothing is flagged. At a company location, the punch still counts toward that location.' },
-    { value: 'hybrid', icon: ArrowLeftRight, title: 'Hybrid',
-      body: 'Works from their usual locations some days and remotely on others; punches away from a site count as remote.' },
-  ];
+  // One choice of three, and one sentence for the one picked.
+  const MODES = [['onsite', 'On-Site'], ['remote', 'Remote'], ['hybrid', 'Hybrid']];
+  const SAYS = {
+    onsite: 'Punches are expected at a company location. A punch made somewhere else is still recorded, and flagged for the manager to review.',
+    remote: 'May punch from anywhere. Nothing is flagged; at a company location the punch still counts toward that location.',
+    hybrid: 'Works from their usual locations some days and remotely on others; a punch away from a location counts as remote.',
+  };
+  const mine = sites.filter(st => allowed.includes(st.id));
 
   return (
-    <div style={{ marginTop: 18 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.07em', color: 'var(--muted)', textTransform: 'uppercase', marginBottom: 10 }}>
-        <MapPinned size={11} style={{ verticalAlign: 'middle', marginRight: 5 }} />Work Mode
-      </div>
-
-      {loadErr ? <ErrorBanner message={loadErr} onRetry={() => { setLoadErr(''); load(); }} /> : !data ? <SkeletonBlocks count={3} height={40} /> : (
-        <>
-          <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14, lineHeight: 1.5 }}>
-            Nobody is tied to a single address. A person works remote, works from our locations - any of them - or is hybrid and does both.
-          </div>
-
-          <div role="radiogroup" aria-label="Work mode" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 14 }} className="acc-grid">
-            {OPTIONS.map(o => {
-              const on = mode === o.value;
-              const Icon = o.icon;
-              return (
-                <button key={o.title} type="button" role="radio" aria-checked={on} disabled={!canEdit || busy} onClick={() => choose(o.value)}
-                  style={{ textAlign: 'left', border: `1.5px solid ${on ? 'var(--pine)' : 'var(--line)'}`, background: on ? 'var(--mist)' : 'transparent',
-                    borderRadius: 12, padding: 14, cursor: canEdit && !busy ? 'pointer' : 'default', font: 'inherit', color: 'inherit', opacity: !canEdit && !on ? 0.6 : 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                    <Icon size={15} style={{ color: on ? 'var(--pine)' : 'var(--muted)' }} />
-                    <span style={{ fontSize: 13, fontWeight: 700 }}>{o.title}</span>
-                    {on && (busy
-                      ? <Spinner size={13} style={{ marginLeft: 'auto' }} />
-                      : <CheckCircle size={14} style={{ marginLeft: 'auto', color: 'var(--pine)' }} />)}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>{o.body}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          {gf.setBy && (
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 14 }}>
-              Last changed by {gf.setBy}{gf.setAt ? ` on ${formatDate(gf.setAt)}` : ''}.
+    <>
+      <OvSection title="Where They Work">
+        {loadErr ? <ErrorBanner message={loadErr} onRetry={() => { setLoadErr(''); load(); }} /> : !data ? <SkeletonBlocks count={3} height={40} /> : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <Choice name="Work mode" value={mode} onChange={choose} options={MODES} disabled={!canEdit || busy} />
+              {busy && <Spinner size={13} />}
             </div>
-          )}
+            <div style={{ fontSize: 13, color: 'var(--muted)', margin: '10px 0 0', lineHeight: 1.5, maxWidth: 640 }}>{SAYS[mode]}</div>
 
-          {mode !== 'remote' && (
-            <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', marginBottom: 14 }}>
-              <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{firstName}'s Locations</div>
-              {sites.length > 0 && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--muted)', marginBottom: 10, flexWrap: 'wrap' }}>
-                  <span>
-                    {allowed.length
-                      ? `${allowed.length === 1 ? 'This is' : `These ${allowed.length} locations are`} where ${firstName} works, and win where two locations overlap. A punch at any company location counts as on-site; outside all of them is ${mode === 'hybrid' ? 'Remote' : 'Out of Location'}.`
-                      : `None picked, so any company location counts as on-site.${canEdit ? ` Add the ones ${firstName} works at.` : ''}`}
-                  </span>
-                  {allowed.length > 0 && canEdit && (
-                    <button type="button" className="secondary-btn" disabled={busy} onClick={() => saveSites([])}
-                      style={{ fontSize: 12, padding: '3px 10px' }}>Remove All</button>
-                  )}
-                </div>
-              )}
-              {sites.length === 0 ? (
-                <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>
-                  No company location is placed on the map yet, so no punch can be judged on-site. Place them in Settings - Location Library.
-                </div>
-              ) : (
-                <>
-                  {/* Only their own (Pranshu, 12/24/2026) - the rest of the library is behind Add. */}
-                  <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                    {sites.filter(st => allowed.includes(st.id)).map((st, i) => (
-                      <li key={st.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, padding: '7px 0', borderTop: i ? '1px solid var(--line)' : 'none' }}>
-                        <MapPin size={13} style={{ color: 'var(--pine)', flexShrink: 0 }} />
+            {mode !== 'remote' && (
+              <div style={{ marginTop: 18 }}>
+                <div className="pr-fact-label">{firstName}'s Locations</div>
+                {sites.length === 0 ? (
+                  <div className="pr-missing">No company location is placed on the map yet, so no punch can be judged on-site. Place them in Settings &gt; Locations.</div>
+                ) : (
+                  <>
+                    {mine.length === 0 && <div className="pr-missing">None picked, so any company location counts as on-site.</div>}
+                    {mine.map(st => (
+                      <div key={st.id} className="pr-line">
                         <span style={{ flex: 1, minWidth: 0 }}>{st.name || 'Unnamed location'} <span style={{ color: 'var(--muted)' }}>- {st.radiusM} m fence</span></span>
-                        {canEdit && (
-                          <button type="button" className="secondary-btn" disabled={busy} onClick={() => toggleSite(st.id)}
-                            aria-label={`Remove ${st.name || 'location'}`} style={{ fontSize: 12, padding: '3px 10px' }}>Remove</button>
-                        )}
-                      </li>
+                        {canEdit && <button type="button" className="pr-quiet pr-line-act" disabled={busy} onClick={() => toggleSite(st.id)} aria-label={`Remove ${st.name || 'location'}`}>Remove</button>}
+                      </div>
                     ))}
-                  </ul>
-                  {canEdit && sites.some(st => !allowed.includes(st.id)) && (
-                    <select className="form-input" aria-label="Add a location" disabled={busy} value="" onChange={ev => ev.target.value && toggleSite(ev.target.value)}
-                      style={{ marginTop: 8, maxWidth: 320, width: '100%' }}>
-                      <option value="">+ Add a Location...</option>
-                      {sites.filter(st => !allowed.includes(st.id)).map(st => <option key={st.id} value={st.id}>{st.name || 'Unnamed location'}</option>)}
-                    </select>
-                  )}
-                </>
-              )}
-            </div>
-          )}
+                    {canEdit && sites.some(st => !allowed.includes(st.id)) && (
+                      <select className="form-input" aria-label="Add a location" disabled={busy} value="" onChange={ev => ev.target.value && toggleSite(ev.target.value)}
+                        style={{ marginTop: 10, maxWidth: 260, width: '100%', height: 34, padding: '0 10px', fontSize: 13 }}>
+                        <option value="">+ Add a Location...</option>
+                        {sites.filter(st => !allowed.includes(st.id)).map(st => <option key={st.id} value={st.id}>{st.name || 'Unnamed location'}</option>)}
+                      </select>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
 
-          {lp && (
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              <MapPin size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-              Last located punch {formatDateTime(lp.at)}{lp.workSiteName ? ` - ${lp.workSiteName}` : ''}
-              {' · '}<a href={`https://www.google.com/maps?q=${lp.lat},${lp.lng}`} target="_blank" rel="noreferrer" style={{ color: 'var(--pine)', fontWeight: 600 }}>View on Map <ArrowUpRight size={11} style={{ verticalAlign: 'middle' }} /></a>
-            </div>
-          )}
-          <style>{`@media (max-width:640px){.acc-grid{grid-template-columns:1fr !important}}`}</style>
+            {(gf.setBy || lp) && (
+              <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 14, lineHeight: 1.6 }}>
+                {gf.setBy && <>Last changed by {gf.setBy}{gf.setAt ? ` on ${formatDate(gf.setAt)}` : ''}. </>}
+                {lp && (
+                  <>Last located punch {formatDateTime(lp.at)}{lp.workSiteName ? ` at ${lp.workSiteName}` : ''} - <a href={`https://www.google.com/maps?q=${lp.lat},${lp.lng}`} target="_blank" rel="noreferrer" className="pr-link">View on Map</a></>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </OvSection>
 
-          <SectionHead icon={Clock} title="Time Clock" />
+      {children}
+
+      {data && !loadErr && (
+        <OvSection title="Time Clock">
           <ClockExemptions employee={employee} ex={gf.exemptions} canEdit={canEdit}
             onSaved={g => setData(d => ({ ...(d || {}), geofence: g }))} toastOk={toastOk} toastErr={toastErr} />
-        </>
+        </OvSection>
       )}
-    </div>
+    </>
   );
 }

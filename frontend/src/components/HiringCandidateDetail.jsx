@@ -77,6 +77,7 @@ export function offerSteps(events, firstName = '') {
   const companySigned = company.length > 0 && company.every(p => p.signedAt);
   const candSigned = !!cand?.signedAt || ev.status === 'completed';
   const hire = all.find(e => e.kind === 'hire' && e.status !== 'voided');
+  const voidedPacket = !hire && ev.status === 'completed' && all.some(e => e.kind === 'hire' && e.status === 'voided');
   const stuck = (ev.flags || []).find(f => f.code === 'packet_not_started');
   const who = firstName || 'The candidate';
   const companyStep = company.length > 0 && {
@@ -92,8 +93,8 @@ export function offerSteps(events, firstName = '') {
     companyFirst && companyStep,
     { key: 'candidate', label: candSigned ? `Signed by ${who}` : `Waiting for ${who} to sign (no login)`, done: candSigned, at: when(cand?.signedAt) },
     !companyFirst && companyStep,
-    { key: 'packet', label: hire ? 'Hiring packet sent' : stuck ? `Hiring packet did not start - ${stuck.message}` : `Hiring packet - goes out by itself once ${who === 'The candidate' ? 'they have' : `${who} has`} signed`,
-      done: !!hire, error: !hire && !!stuck, at: when(hire?.createdAt) },
+    { key: 'packet', label: hire ? 'Hiring packet sent' : voidedPacket ? 'The hiring packet was voided - click Start Hiring Packet Again' : stuck ? `Hiring packet did not start - ${stuck.message}` : `Hiring packet - goes out by itself once ${who === 'The candidate' ? 'they have' : `${who} has`} signed`,
+      done: !!hire, error: !hire && (!!stuck || voidedPacket), at: when(hire?.createdAt) },
     ...packetSteps(hire, who),
   ].filter(Boolean);
   const ended = ['declined', 'expired'].includes(ev.status) ? ev.status : '';
@@ -117,8 +118,10 @@ function packetSteps(hire, who) {
   // completes the packet - their details and their signature - then hiring is
   // complete. A company signature still to come is said on the last line.
   const companyWaits = signed && !finished && company.length > 0 && !countersigned;
+  const dead = ['declined', 'expired'].includes(hire?.status) ? hire.status : '';
   return [
-    { key: 'packetDone', label: paper ? `Hiring packet completed on paper by ${who}` : signed ? `Hiring packet completed by ${who}` : `Waiting for ${who} to complete the hiring packet`,
+    dead ? { key: 'packetDone', label: `The hiring packet ${dead === 'expired' ? 'expired' : 'was declined'} - click Start Hiring Packet Again`, done: false, error: true }
+      : { key: 'packetDone', label: paper ? `Hiring packet completed on paper by ${who}` : signed ? `Hiring packet completed by ${who}` : `Waiting for ${who} to complete the hiring packet`,
       done: signed, at: when(paper ? hire.completedAt : cand?.signedAt) },
     { key: 'complete', label: companyWaits ? 'Hiring complete - once the company has signed too' : 'Hiring complete', done: finished, at: when(hire?.completedAt) },
   ];
@@ -358,12 +361,19 @@ export default function CandidateDetailModal({
   // the email alone stays editable (11/14/2026): a typo there would send the
   // offer letter nowhere, and the letter already out follows the corrected
   // address. The server holds the same line (routers/hr.py OFFER_LOCKED).
-  const canEdit = ['applied', 'screening', 'interview', 'decision'].includes(c.stage);
-  const canEditEmail = canEdit || c.stage === 'offer';
+  // A People viewer reads the card and adds notes; the server refuses the rest (`canEdit` false).
+  const viewOnly = c.canEdit === false;
+  const canEdit = !viewOnly && ['applied', 'screening', 'interview', 'decision'].includes(c.stage);
+  const canEditEmail = canEdit || (!viewOnly && c.stage === 'offer');
   const { data: entities } = useEntities();
   const companyName = (entities || []).find(e => e.id === c.company)?.name || '';
   // A move takes the note being written with it, then the box is clear.
-  const move = (stage, fallback = '') => { onStage(c, stage, note.trim() || fallback); setNote(''); setNotesKey(k => k + 1); };
+  // A move that was refused leaves the note where it was typed.
+  const moveWith = async (stage, words, extra) => {
+    if (await onStage(c, stage, words, ...(extra ? [extra] : [])) === false) return;
+    setNote(''); setNotesKey(k => k + 1);
+  };
+  const move = (stage, fallback = '') => moveWith(stage, note.trim() || fallback);
   // A note typed but not added is not lost to a stray click (11/14/2026):
   // closing asks first, and Add Note keeps it.
   async function addTypedNote() {
@@ -433,8 +443,7 @@ export default function CandidateDetailModal({
     const why = await dialog.prompt(`Skip ${candName(c)} to ${label}? Add a note for the record (optional).`,
       { title: `Skip To ${label}`, confirmText: `Skip To ${label}`, defaultValue: note.trim() });
     if (why === null) return;
-    onStage(c, stage, why.trim() || `Skipped to ${label}`, { skip_to: true });
-    setNote(''); setNotesKey(k => k + 1);
+    moveWith(stage, why.trim() || `Skipped to ${label}`, { skip_to: true });
   }
   async function removeFromBoard(inactive) {
     try { onUpdated?.(await api.updateCandidate(c.id, { inactive })); toastOk?.(inactive ? `${candName(c)} removed from the board - find them under Inactive.` : `${candName(c)} is back on the board.`); }
@@ -458,7 +467,7 @@ export default function CandidateDetailModal({
     try { await api.voidLifeEvent(openEvent.id); toastOk?.(`The ${openWhat} was voided.`); }
     catch (e) { throw new Error(e?.message || 'Could not void it.', { cause: e }); }
   }
-  const voidBtn = openEvent && (
+  const voidBtn = openEvent && !viewOnly && (
     <HoldButton key="void" size="sm" label={openEvent.kind === 'offer' ? 'Void Offer Letter' : 'Void Hiring Packet'} doneLabel="Voided" icon={Ban}
       holdMs={HOLD_RECORD_MS} onConfirm={voidOpen} onDone={() => { setDocsKey(k => k + 1); onUpdated?.(null); }}
       fallbackMessage={`Void the ${openWhat}? It can no longer be signed.`} />
@@ -469,8 +478,7 @@ export default function CandidateDetailModal({
     const why = await dialog.prompt(`Reject ${candName(c)}? Add a reason for the notes (optional).`,
       { title: 'Reject', confirmText: 'Reject', defaultValue: note.trim() });
     if (why === null) return;
-    onStage(c, 'rejected', why.trim());
-    setNote(''); setNotesKey(k => k + 1);
+    moveWith('rejected', why.trim());
   }
   // Already in People, added there by hand or by Microsoft 365 (Neil,
   // 12/28/2026): the one thing left is to close the card onto that record.
@@ -484,7 +492,7 @@ export default function CandidateDetailModal({
       onDone={() => { onUpdated?.(hiredRow.current); onUpdated?.(null); toastOk?.(`${candName(c)} marked hired.`); }}
       fallbackMessage={`Mark ${candName(c)} hired? Their card is joined to ${here.name} in People. Hired is final.`} />
   );
-  const reject = !closed && (
+  const reject = !closed && !viewOnly && (
     <button type="button" onClick={rejectWithReason} disabled={busy || !!voidFirst} title={voidFirst || undefined}
       style={{ ...rejectBtn, ...(voidFirst ? { opacity: 0.5, cursor: 'not-allowed' } : null) }}>Reject</button>
   );
@@ -493,7 +501,7 @@ export default function CandidateDetailModal({
   const packetWaiting = onMakeOffer && !offerSigned && !(packetEvents || []).some(e => e.kind === 'hire' && e.status !== 'voided');
 
   // ONE next step, in the Next box (11/14/2026).
-  const nextAction = {
+  const nextAction = viewOnly && c.stage !== 'hired' ? null : {
     applied: primary('Move To Screening', () => move('screening'), <ChevronRight size={14} />),
     screening: primary('Schedule Interview', scheduleOrSay, <Video size={14} />),
     interview: primary('Move To Decision', () => move('decision'), <ChevronRight size={14} />),
@@ -512,13 +520,13 @@ export default function CandidateDetailModal({
   // Everything else is under More: { key, label, icon, run, disabled, title }.
   // In Decision, Another Round stands in the footer instead (Neil, 12/08/2026:
   // "how do I go from a decision backwards to interview?").
-  const roundBtn = c.stage === 'decision' && (
+  const roundBtn = c.stage === 'decision' && !viewOnly && (
     <button type="button" className="secondary-btn" onClick={scheduleOrSay} disabled={busy}
       style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
       <CalendarDays size={14} /> Another Round
     </button>
   );
-  const more = [
+  const more = viewOnly ? [] : [
     c.stage === 'interview' && { key: 'round', label: 'Another Round', icon: CalendarDays, run: scheduleOrSay },
     c.stage === 'offer' && { key: 'round', label: 'Another Interview', icon: Undo2, run: scheduleOrSay, disabled: !!voidFirst, title: voidFirst },
     roomAllowed && { key: 'room', label: 'Interview Room', icon: ClipboardList, run: () => onOpenRoom(c) },
@@ -571,7 +579,7 @@ export default function CandidateDetailModal({
             {c.resumeUrl ? <button onClick={viewResume} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-blue))', fontFamily: 'Inter,sans-serif', padding: 0 }}>View Resume</button>
               : <span style={{ fontSize: 13, color: 'var(--muted)' }}>None on file</span>}
             <input ref={resumeRef} type="file" accept=".pdf,.doc,.docx" style={{ display: 'none' }} onChange={e => uploadResume(e.target.files?.[0])} />
-            {!closed && <button className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} disabled={resumeBusy} onClick={() => resumeRef.current?.click()}>
+            {!closed && !viewOnly && <button className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} disabled={resumeBusy} onClick={() => resumeRef.current?.click()}>
               {resumeBusy ? 'Uploading...' : c.resumeUrl ? 'Replace' : 'Upload'}</button>}
           </div>
         </div>
@@ -600,11 +608,11 @@ export default function CandidateDetailModal({
               <span style={chip(tone)}>{label}</span>
               {aiOn && r.status === 'scored' && r.totalScore != null && <span style={{ fontSize: 13, fontWeight: 800, color: 'hsl(var(--color-green))' }}><Trophy size={11} style={{ verticalAlign: 'middle', marginRight: 3 }} />{Math.round(r.totalScore)}/100</span>}
               <span style={{ flex: 1 }} />
-              {r.status === 'scheduled' && !closed && (
+              {r.status === 'scheduled' && !closed && !viewOnly && (
                 <button className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => onSchedule(c, r)}>Reschedule</button>
               )}
               {/* A round still booked on a rejected card can be canceled (never rescheduled). */}
-              {r.status === 'scheduled' && c.stage !== 'hired' && (
+              {r.status === 'scheduled' && c.stage !== 'hired' && !viewOnly && (
                 <button className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => cancelRound(r)}>Cancel</button>
               )}
             </div>
@@ -623,7 +631,7 @@ export default function CandidateDetailModal({
   const documents = (
     <div>
       <OfferProgress events={packetEvents} firstName={c.firstName} />
-      <HiringPacketStatus candidateId={c.id} refreshKey={docsRefresh} onEvents={setPacketEvents} hideSign
+      <HiringPacketStatus candidateId={c.id} refreshKey={docsRefresh} onEvents={setPacketEvents} hideSign readOnly={viewOnly}
         onSignNow={onSignPacket} onChanged={() => onUpdated?.(null)} toastOk={toastOk} toastErr={toastErr} />
       {c.stage === 'offer' && !packetOut && packetEvents !== null && !(packetEvents || []).length && (
         <div style={{ fontSize: 13, color: 'var(--muted)', padding: '14px 0' }}>
@@ -640,7 +648,7 @@ export default function CandidateDetailModal({
               : <span style={{ color: 'var(--warn-fg)' }}>No hiring packet is set up for this company and role - add one in Settings &gt; Hiring &amp; Onboarding &gt; Hiring Documents before sending.</span>}
         </div>
       )}
-      {c.stage === 'offer' && c.email && onSendForSignature && (
+      {c.stage === 'offer' && c.email && onSendForSignature && !viewOnly && (
         <button onClick={() => { onSendForSignature(c); onClose(); }}
           style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 13, color: 'var(--muted)', textDecoration: 'underline', fontFamily: 'Inter,sans-serif', marginTop: 8 }}>
           Send a different document for signature

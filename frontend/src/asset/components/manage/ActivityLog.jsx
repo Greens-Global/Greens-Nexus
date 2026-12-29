@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { RotateCcw, ArrowRight, X } from 'lucide-react';
+import { RotateCcw, ArrowRight, X, ChevronRight } from 'lucide-react';
 import { EmptyState } from '../shared/EmptyState.jsx';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { formatDate, formatTime } from '../../../lib/datetime';
@@ -52,12 +52,23 @@ function actionLabel(action) {
 }
 
 const personKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
-const shown = (v) => ((v ?? '') === '' ? '(empty)' : String(v));
+const DAY_RE = /^\d{4}-\d{2}-\d{2}(?:$|[T\s])/;
+const shown = (v) => ((v ?? '') === '' ? '(empty)' : DAY_RE.test(String(v)) ? formatDate(String(v).slice(0, 10), String(v)) : String(v));
+
+/** What one entry says on its line: a lone change in full, several by name. */
+export function entrySummary(entry) {
+  const ch = entry.changes || [];
+  if (entry.action === 'edited' && ch.length === 1) return ch[0].to === '' || ch[0].to == null ? `${ch[0].field} cleared` : `${ch[0].field} set to ${shown(ch[0].to)}`;
+  if (entry.action === 'edited' && ch.length > 1) return `${ch.slice(0, 3).map((c) => c.field).join(', ')}${ch.length > 3 ? ` and ${ch.length - 3} more` : ''}`;
+  return entry.item && entry.item !== entry.property ? entry.item : '';
+}
 
 const linkBtn = (color = 'hsl(var(--color-green))') => ({
   display: 'inline-flex', alignItems: 'center', gap: 4, padding: 0, border: 'none', background: 'none', cursor: 'pointer',
   fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color, whiteSpace: 'nowrap',
 });
+
+const PAGE = 50;
 
 /**
  * Activity Log - every add/edit/delete/link recorded across the portfolio (or scoped to one
@@ -89,6 +100,9 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
   const [person, setPerson] = useState('');
   const [assetId, setAssetId] = useState('');
   const [confirmUndoId, setConfirmUndoId] = useState(null);
+  const [openIds, setOpenIds] = useState(() => new Set());
+  const [limit, setLimit] = useState(PAGE);
+  const toggle = (id) => setOpenIds((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const [scope, setScope] = useState(activeId ? 'this' : 'all');
   const scopedToOne = scope === 'this' && activeId;
 
@@ -116,11 +130,9 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
   });
   const anyFilter = !!(from || to || person || assetId || q);
 
-  // Render cap: an audit log grows without bound. Cap the rows drawn (the count stays full);
-  // the filters reach older entries.
-  const MAX_LOG_ROWS = 300;
-  const isLogCapped = filtered.length > MAX_LOG_ROWS;
-  const shownEntries = isLogCapped ? filtered.slice(0, MAX_LOG_ROWS) : filtered;
+  // One line an entry, a page at a time (12/27/2026: every field of 547 entries was drawn at
+  // once, a page 60 screens long). A line opens to what changed; Show More brings the next ones.
+  const shownEntries = filtered.slice(0, limit);
 
   const dayGroups = [];
   shownEntries.forEach((entry) => {
@@ -130,7 +142,7 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
     group.list.push(entry);
   });
 
-  const selectStyle = { fontSize: 13, padding: '6px 9px', width: 'auto', maxWidth: 220 };
+  const selectStyle = { fontSize: 13, width: 'auto', minWidth: 130, maxWidth: 220 };
 
   return (
     <div data-activity-log>
@@ -178,7 +190,7 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
         {anyFilter && (
           <button type="button" onClick={() => { setFrom(''); setTo(''); setPerson(''); setAssetId(''); setText(''); }} style={{ ...linkBtn(), fontSize: 13 }}>Clear Filters</button>
         )}
-        {bare && <FilterCount shown={filtered.length} total={base.length} one="entry" many="entries" filtered={anyFilter} style={{ marginLeft: 'auto' }} />}
+        {bare && anyFilter && <FilterCount shown={filtered.length} total={base.length} one="entry" many="entries" filtered={anyFilter} style={{ marginLeft: 'auto' }} />}
       </div>
 
       {filtered.length === 0 ? (
@@ -193,28 +205,39 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
               const sectionLabel = entry.section === 'Property' && kind && kind !== 'property'
                 ? (kind === 'vehicle' ? 'Vehicle' : 'Equipment')
                 : entry.section;
+              const isOpen = openIds.has(entry.id);
+              const summary = entrySummary(entry);
               return (
-                <div key={entry.id} data-log-entry style={{ padding: '11px 0', borderBottom: `1px solid ${LINE}` }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-                    <span style={{ fontWeight: 600, color: `hsl(var(--color-${tone}))` }}>{actionLabel(entry.action)}</span>
-                    {entry.property && (entry.propertyId && onOpenProperty ? (
-                      <button type="button" onClick={() => onOpenProperty(entry.propertyId)} title="Open this asset"
-                        style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'inherit', padding: 0, border: 'none', background: 'none', cursor: 'pointer', textAlign: 'left' }}>
-                        {entry.property}
-                      </button>
-                    ) : <span style={{ fontWeight: 600 }}>{entry.property}</span>)}
-                    {sectionLabel && <span style={{ color: MUTED }}>{sectionLabel}</span>}
-                    {entry.item && entry.item !== entry.property && <span style={{ color: MUTED }}>· {entry.item}</span>}
-                    <span style={{ ...META, marginLeft: 'auto', whiteSpace: 'nowrap' }}>{formatTime(entry.ts, '')}</span>
-                  </div>
+                <div key={entry.id} data-log-entry style={{ borderBottom: `1px solid ${LINE}` }}>
+                  <button type="button" className="am-log" aria-expanded={isOpen} onClick={() => toggle(entry.id)}>
+                    <ChevronRight size={14} aria-hidden="true" className="am-log-chev" />
+                    <span className="am-log-what">
+                      <span style={{ fontWeight: 600, color: `hsl(var(--color-${tone}))` }}>{actionLabel(entry.action)}</span>{' '}
+                      {!scopeName && entry.property && <b>{entry.property}</b>}
+                      {summary && <span style={{ color: scopeName ? 'var(--text-primary)' : MUTED }}>{!scopeName && entry.property ? ' - ' : ''}{summary}</span>}
+                    </span>
+                    {entry.undone && <span style={META}>Undone</span>}
+                    <span className="am-log-who">{entry.user}</span>
+                    <span className="am-log-when">{formatTime(entry.ts, '')}</span>
+                  </button>
 
+                  {isOpen && (
+                  <div className="am-log-more">
+                  {!scopeName && onOpenProperty && entry.propertyId && (
+                    <button type="button" onClick={() => onOpenProperty(entry.propertyId)} style={{ ...linkBtn(), fontSize: 13, marginBottom: 4 }}>Open {entry.property || 'the Asset'}</button>
+                  )}
+                  {sectionLabel && entry.item && entry.item !== summary && entry.item !== entry.property && <div style={{ fontSize: 13, color: MUTED }}>{sectionLabel} - {entry.item}</div>}
                   {entry.changes && entry.changes.length > 0 && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 4 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                       {entry.changes.map((change, i) => (
                         <div key={i} style={{ fontSize: 13, wordBreak: 'break-word', lineHeight: 1.5 }}>
                           <span style={{ color: MUTED }}>{change.field}</span>{'  '}
-                          <span style={{ color: FAINT, textDecoration: 'line-through' }}>{shown(change.from)}</span>
-                          <ArrowRight size={12} style={{ margin: '0 5px', verticalAlign: '-2px', color: FAINT }} />
+                          {(change.from ?? '') !== '' && (
+                            <>
+                              <span style={{ color: FAINT, textDecoration: 'line-through' }}>{shown(change.from)}</span>
+                              <ArrowRight size={12} style={{ margin: '0 5px', verticalAlign: '-2px', color: FAINT }} />
+                            </>
+                          )}
                           <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{shown(change.to)}</span>
                         </div>
                       ))}
@@ -228,8 +251,7 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
                   )}
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginTop: 5, flexWrap: 'wrap' }}>
-                    <span style={META}>{entry.user}</span>
-                    <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 14 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 14 }}>
                       {entry.undone && (
                         <span style={{ ...META, display: 'inline-flex', alignItems: 'center', gap: 4 }}><RotateCcw size={12} /> Undone</span>
                       )}
@@ -265,15 +287,18 @@ export function ActivityLog({ logs, query, onOpenProperty, activeId, activeName,
                       </span>
                     </div>
                   )}
+                  </div>
+                  )}
                 </div>
               );
             })}
           </section>
         ))
       )}
-      {isLogCapped && (
-        <div style={{ ...META, padding: '12px 2px 2px', textAlign: 'center' }}>
-          Showing {MAX_LOG_ROWS} of {filtered.length.toLocaleString('en-US')} entries - narrow the filters to see others.
+      {filtered.length > limit && (
+        <div style={{ padding: '14px 0 2px', display: 'flex', alignItems: 'baseline', gap: 14 }}>
+          <button type="button" onClick={() => setLimit((n) => n + PAGE)} style={{ ...linkBtn(), fontSize: 13 }}>Show {Math.min(PAGE, filtered.length - limit)} More</button>
+          <span style={META}>{limit} of {filtered.length.toLocaleString('en-US')} changes</span>
         </div>
       )}
     </div>

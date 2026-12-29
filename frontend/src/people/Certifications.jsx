@@ -8,7 +8,7 @@ import { filesFromPaste } from '../tasks/lib';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
-import { SectionHead } from './shared';
+import { TabHead } from './shared';
 import { BOX, DATE_BOX } from './lib';
 
 // Certifications (Neil, 12/10/2026: "building certifications is good. I don't
@@ -131,20 +131,17 @@ export default function Certifications({ employeeId, canEdit = false, toastOk, t
   const today = todayIso();
   return (
     <div data-testid="certifications">
-      <SectionHead title="Certifications">
+      <TabHead title="Certifications">
         {canEdit && !adding && (
-          <button type="button" className="secondary-btn" onClick={() => { setAdding(true); setEditing(''); }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: FS.body, padding: '5px 11px' }}>
-            <Plus size={13} /> Add
-          </button>
+          <button type="button" className="pr-quiet" onClick={() => { setAdding(true); setEditing(''); }}><Plus size={13} aria-hidden="true" />Add</button>
         )}
-      </SectionHead>
+      </TabHead>
       {adding && (
         <CertForm withFile saveLabel="Add" busyLabel="Adding…" doneLabel="Added" onSave={add} onCancel={() => setAdding(false)} />
       )}
       {loadError ? <ErrorBanner message={loadError} onRetry={load} />
         : rows === null ? <SkeletonBlocks count={2} height={44} />
-        : rows.length === 0 ? (!adding && <div style={{ fontSize: FS.body, color: 'var(--muted)', padding: '6px 0' }}>No certifications on file.</div>)
+        : rows.length === 0 ? (!adding && <div className="pr-missing" style={{ padding: '6px 0' }}>None on file.</div>)
         : sortCerts(rows, today).map((d) => {
           if (editing === d.id) {
             return <CertForm key={d.id} initial={{ title: certName(d), expiresOn: (d.expiresOn || '').slice(0, 10) }}

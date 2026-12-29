@@ -7,6 +7,15 @@ steps could sit for weeks with nobody told -
   - the offer was signed but the hiring packet never started
     (the `packet_not_started` flag `_apply_offer` raises)
 
+And candidates nobody is moving (12/28/2026 - one sat in Decision for 17 days
+after the "Decide on" task was completed without a Yes or No):
+
+  - in Decision with no final call, or with the call made and nothing done
+  - in Offer with no offer letter out (expired, declined, voided, never made)
+  - already in People, their card still open (hiring_in_people.py)
+
+A step about someone who has left, or was removed from People, is not waiting.
+
 Every morning (reminders_loop, in a thread) each step quiet for at least
 `afterDays` (Settings > Emails & Reminders > HR & Compliance Reminders >
 Hiring Steps Waiting, default 3) goes on ONE bell per person who can move it, rewritten
@@ -22,7 +31,7 @@ import uuid
 from datetime import date, datetime, timezone
 
 import job_switch
-from models import HrEntity, HrLifeEvent, NexusNotification
+from models import HrCandidate, HrEntity, HrLifeEvent, HrStageEvent, NexusEmployee, NexusNotification
 
 NTYPE = "hiring_stalled"
 ACTION = {"view": "hr", "sub": "hr-hiring"}
@@ -70,7 +79,13 @@ def waiting(db, today: date, after_days: int, cands: dict = None) -> dict:
     rows = (db.query(HrLifeEvent).filter(HrLifeEvent.kind.in_(CANDIDATE_KINDS),
                                          HrLifeEvent.status.in_(("intake", "review", "completed")))
             .order_by(HrLifeEvent.created_at).all())
+    # A person removed from People is not in this read at all (the soft delete).
+    eids = {ev.employee_id for ev in rows if ev.employee_id}
+    here = {e for (e,) in db.query(NexusEmployee.id).filter(NexusEmployee.id.in_(eids),
+                                                            NexusEmployee.status.in_(("active", "onboarding", "staged")))} if eids else set()
     for ev in rows:
+        if ev.employee_id and ev.employee_id not in here:
+            continue
         try:
             entity = entities.get(ev.entity_id or "")
             co = f" ({entity.name})" if entity is not None and entity.name else ""
@@ -98,7 +113,69 @@ def waiting(db, today: date, after_days: int, cands: dict = None) -> dict:
                         f"Fix what stopped it, then click Start Hiring Packet on their card.", ev.candidate_id)
         except Exception as e:   # noqa: BLE001 - one bad row never stops the rest
             print(f"[hiring-stalled] skipped {ev.id}: {type(e).__name__}: {e}")
+    for cand, line in _quiet_candidates(db, cutoff):
+        entity = entities.get(cand.company or "")
+        add(_owners(db, cand, entity) or _admins(db), line(f" ({entity.name})" if entity is not None and entity.name else ""), cand.id)
     return out
+
+
+def _admins(db) -> list:
+    import hr_checklists
+    return [e.lower() for e in hr_checklists.global_admins(db)]
+
+
+def _quiet_candidates(db, cutoff: str):
+    """(candidate, line(company)) for everyone whose card has not moved since
+    `cutoff` and whose next step is a person's."""
+    import hiring_decision
+    import hiring_in_people
+    from hr_life_events import OPEN, us_date
+    cands = [c for c in db.query(HrCandidate).filter(HrCandidate.stage.in_(hiring_in_people.OPEN_STAGES))
+             .order_by(HrCandidate.created_at).all() if not (c.inactive_at or "").strip()]
+    if not cands:
+        return
+    ids = [c.id for c in cands]
+    people = hiring_in_people.people_for(db, cands)
+    since: dict = {}
+    for e in (db.query(HrStageEvent).filter(HrStageEvent.candidate_id.in_(ids), HrStageEvent.kind == "")
+              .order_by(HrStageEvent.created_at).all()):
+        if e.from_stage != e.to_stage:
+            since[(e.candidate_id, e.to_stage)] = _since(e.created_at)
+    offers: dict = {}
+    for ev in (db.query(HrLifeEvent).filter(HrLifeEvent.candidate_id.in_(ids), HrLifeEvent.kind == "offer")
+               .order_by(HrLifeEvent.created_at).all()):
+        offers.setdefault(ev.candidate_id, []).append(ev)
+    for c in cands:
+        try:
+            name = f"{c.first_name} {c.last_name or ''}".strip() or "A candidate"
+            entered = since.get((c.id, c.stage)) or _since(c.created_at)
+            emp = people.get(c.id)
+            if any(ev.status in OPEN for ev in offers.get(c.id, [])):
+                continue                          # an offer in progress: said above, or theirs to sign
+            if emp is not None:
+                if _since(emp.created_at) <= cutoff:
+                    yield c, lambda co, n=name: f"- {n}{co}: is already in People, but the card is still open. Open it and hold Mark Hired."
+            elif c.stage == "decision" and c.decision:
+                if _since(c.decision_at) <= cutoff:
+                    what, do = ("Hire", "click Make Offer") if c.decision == "hire" else ("Reject", "click Reject")
+                    yield c, lambda co, n=name, d=_since(c.decision_at), w=what, k=do: (
+                        f"- {n}{co}: the final call was {w} on {us_date(d)}, and nothing has happened since. Open their card and {k}.")
+            elif c.stage == "decision" and entered <= cutoff:
+                who = hiring_decision.decider(db, c)
+                who = hiring_decision._name(db, who) if who else "the department head"
+                yield c, lambda co, n=name, d=entered, w=who: (
+                    f"- {n}{co}: in Decision since {us_date(d)} with no final call from {w}. Open their card to make the offer or reject.")
+            elif c.stage == "offer":
+                last = (offers.get(c.id) or [None])[-1]
+                if last is not None and last.status == "completed":
+                    continue                      # signed: what follows is said with the packet
+                quiet = max(entered, _since(last.updated_at)) if last is not None else entered
+                if quiet <= cutoff:
+                    how = (f"the offer letter {'was ' if last.status != 'expired' else ''}{last.status} on {us_date(quiet)}"
+                           if last is not None else f"in Offer since {us_date(quiet)} with no offer letter out")
+                    yield c, lambda co, n=name, h=how: f"- {n}{co}: {h}. Open their card to make the offer again or reject."
+        except Exception as e:   # noqa: BLE001 - one bad row never stops the rest
+            print(f"[hiring-stalled] skipped candidate {c.id}: {type(e).__name__}: {e}")
 
 
 def _text(lines: list) -> tuple:

@@ -367,20 +367,20 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
 
   return (
     <Modal
-      title="Add Asset"
+      title={`New ${({ vehicle: 'Vehicle', equipment: 'Heavy Equipment' })[kind] || 'Property'}`}
       onClose={onClose}
       isDirty={dirty}
       onSave={save}
       footer={
         <>
           <button className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button className="primary-btn" onClick={save}>Create Asset</button>
+          <button className="primary-btn" onClick={save}>Create {({ vehicle: 'Vehicle', equipment: 'Equipment' })[kind] || 'Property'}</button>
         </>
       }
     >
       {classPicker}
 
-      <div className="form-grid">
+      <div className="form-grid am-form">
         {createFields.map((f) => (f.type === 'maplink' ? (
           <div key={f.k} className="form-group form-group-full">
             <label>{f.label}</label>
@@ -414,7 +414,7 @@ export function AddAssetModal({ draft, properties, mode = 'add', onSave, onClose
             <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>- link this property to another</span>
           </button>
           {advanced && (
-            <div style={{ marginTop: 12 }}>
+            <div className="am-form" style={{ marginTop: 12 }}>
               <div className="form-group">
                 <label htmlFor="add-asset-link">Link This Property to Another</label>
                 <select id="add-asset-link" className="form-input" value={linkTargetId} onChange={(e) => setLinkTargetId(e.target.value)}>

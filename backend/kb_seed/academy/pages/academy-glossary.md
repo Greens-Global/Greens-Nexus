@@ -231,7 +231,7 @@ Look a word up under its subject. Each word appears once, under the subject wher
 - **Additional insured**: A party named on another's policy so it can claim on it directly.
 - **Adjuster**: The insurer's person who inspects a claim; permanent repairs wait for them.
 - **After Each Completion**: A preventive schedule due a set time after the last ticket was done.
-- **AHJ (authority having jurisdiction)**: Any agency with the right to inspect the property and require things of it; each is a record in Records > AHJ.
+- **Agency (also called an AHJ, authority having jurisdiction)**: Any office with the right to inspect the property and require things of it; each is a record in Records > Agencies.
 - **Approval limit**: The amount a level may approve on its own; never split a job to stay under one.
 - **Asset**: The property and everything on it with value and a service life.
 - **Backflow device**: The valve that keeps site water from flowing back into the public supply; tested yearly.

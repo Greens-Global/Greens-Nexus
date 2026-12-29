@@ -6196,7 +6196,8 @@ def _finalize(db: Session, req: HrSignRequest) -> None:
         if (getattr(req, "link_kind", "") or "") == "life_event" and by_id.get(party_id) is not None:
             try:
                 import hr_life_email
-                custom = hr_life_email.completed_email(db, req, by_id[party_id], sender, open_link)
+                custom = hr_life_email.completed_email(db, req, by_id[party_id], sender, open_link,
+                                                       attached=len(final) <= _ATTACH_MAX and not restricted)
                 if custom:
                     frm = hr_life_email.email_sender(db, req, by_id[party_id], "completed", sender) or sender
             except Exception as e:

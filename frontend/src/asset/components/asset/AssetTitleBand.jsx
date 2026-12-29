@@ -9,6 +9,7 @@ import PersonLink from '../../../components/PersonLink';
 import { measuresOf, fmtInt, stageInk, managerLabel } from '../../lib/portfolioQuery.js';
 import { toNumber, formatNumber } from '../../lib/format.js';
 import { ConnectedTo } from './PlaceLines.jsx';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 
 const MENU = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-menu, var(--shadow-lg))', padding: 6 };
 
@@ -50,11 +51,14 @@ function fleetFacts(asset) {
  * and "..." (Mark Private, Duplicate, Export as PDF, Export as CSV). Back is the module bar's
  * line above the name ("<- Properties") - never an arrow here. On a phone the photo leads,
  * full width, with Report a Problem and Find a Unit right under the name.
+ *
+ * `compact` (12/27/2026): every tab but Overview gets the name on one line with its stage and
+ * address, so the records start near the top - the full band used to push each one 340px down.
  */
 export function AssetTitleBand({
   asset, all = [], companies = [], metric = null, phone = false, position = null, place = null,
   canEdit = false, editing = false, dirty = false, serverOk = true,
-  onEdit, onCancel, onSave, onTogglePrivate, onDuplicate, onExportPdf, onExportCsv, onReportProblem, onFindUnit,
+  compact = false, onEdit, onCancel, onSave, onTogglePrivate, onDuplicate, onExportPdf, onExportCsv, onReportProblem, onFindUnit,
 }) {
   const [more, setMore] = useState(false);
   const moreRef = useRef(null);
@@ -123,6 +127,23 @@ export function AssetTitleBand({
       </AnchoredMenu>
     </div>
   );
+
+  if (compact) {
+    return (
+      <header className={`at-band is-compact${phone ? ' is-phone' : ''}`}>
+        {!phone && <AssetPhoto asset={asset} className="pt-thumb at-mini" />}
+        <div className="at-words">
+          <h1 className="at-name">{asset.name || asset.siteName || 'Unnamed asset'}</h1>
+          <div className="at-meta">
+            {stage && <span style={{ color: stageInk(stage), fontWeight: 600 }}>{stage}</span>}
+            {stage && address && <span className="pt-sep" aria-hidden="true">·</span>}
+            {address && <span className="pt-dim">{address}</span>}
+          </div>
+        </div>
+        {actions}
+      </header>
+    );
+  }
 
   return (
     <header className={`at-band${phone ? ' is-phone' : ''}${editing ? ' is-editing' : ''}`}>

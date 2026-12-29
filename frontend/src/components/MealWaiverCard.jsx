@@ -15,7 +15,7 @@ const STATUS = {
   revoked: ['Revoked', '#64748b'], none: ['Not Signed', '#64748b'],
 };
 
-export default function MealWaiverCard({ email }) {
+export default function MealWaiverCard({ email, fact = false }) {
   const [w, setW] = useState(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -46,6 +46,27 @@ export default function MealWaiverCard({ email }) {
   const when = w.status === 'signed' ? `Signed ${formatDate(w.signedAt)}`
     : w.status === 'sent' ? `Sent ${formatDate(w.sentAt)}`
       : w.status === 'revoked' ? `Revoked ${formatDate(w.revokedAt)}${w.revokeNote ? ` - ${w.revokeNote}` : ''}` : '';
+  // On the person's page (round 2, 12/27/2026) it reads as one more fact: the
+  // state as a colored word, what HR can do as a quiet word beside it.
+  if (fact) return (
+    <div data-testid="meal-waiver" className="pr-fact" style={{ marginTop: 12 }}>
+      <span className="pr-fact-label">Meal Waiver</span>
+      <div className="pr-fact-value">
+        <span style={{ color, fontWeight: w.status === 'none' ? 400 : 600 }}>{label}</span>{when && <span style={{ color: 'var(--muted)' }}> - {when.replace(/^(Signed|Sent|Revoked) /, '')}</span>}
+      </div>
+      {w.canManage && (
+        <button type="button" className="pr-quiet" disabled={busy} onClick={w.status === 'signed' || w.status === 'sent' ? revoke : send} style={{ marginTop: 4 }}>
+          {w.status === 'sent' ? 'Cancel Waiver' : w.status === 'signed' ? 'Revoke Waiver' : 'Send Waiver to Sign'}
+        </button>
+      )}
+      {err && <div role="alert" style={{ fontSize: 12, color: 'var(--dk-red-ink, #b91c1c)' }}>{err}</div>}
+      <details className="pr-how">
+        <summary>Waiver Wording</summary>
+        <p style={{ margin: '6px 0' }}><b>First meal period.</b> {w.firstMeal}</p>
+        <p style={{ margin: '6px 0' }}><b>Second meal period.</b> {w.secondMeal}</p>
+      </details>
+    </div>
+  );
   return (
     <div data-testid="meal-waiver" style={{ display: 'flex', gap: 10, padding: '7px 0', borderBottom: '1px solid var(--line)', alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', width: 150, flexShrink: 0 }}>Meal Waiver</span>

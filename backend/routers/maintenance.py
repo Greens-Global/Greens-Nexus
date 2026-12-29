@@ -175,7 +175,10 @@ def portfolio_rows(db: Session, user: dict) -> dict:
     properties the caller may see (private, property-asset scope rows).
     Confidential tickets stay hidden (no opt-in). One grouped query per table:
     tickets grouped by property, company and - for a live preventive ticket
-    only - its due day, so the overdue count reads each company's calendar."""
+    only - its due day, so the overdue count reads each company's calendar.
+    `tickets` on a row is its open tickets themselves (12/27/2026: the tab said
+    "5" and never which five) - the fields the property's own Maintenance tab
+    already lists, never a requester, a comment or a cost."""
     scope = auth.company_scope(user, db)
     T_ = models.TaskTicket
     live = ~T_.status.in_(_CLOSED)
@@ -224,6 +227,16 @@ def portfolio_rows(db: Session, user: dict) -> dict:
         p = seen(pid)
         if p is not None:
             row(p)["preventiveSchedules"] = int(n or 0)
+    if any(o["open"] for o in per.values()):
+        opened = (db.query(T_.id, T_.code, T_.subject, T_.status, T_.priority, T_.property_asset_id,
+                           T_.company_id, T_.created_at, T_.sla_due_on, T_.pm_due_on, T_.assignee_email)
+                  .filter(live, T_.property_asset_id.in_(list(per))).order_by(T_.created_at).all())
+        for t in opened:
+            if auth.company_ok(t.company_id or "", scope):
+                per[t.property_asset_id].setdefault("tickets", []).append(
+                    {"id": t.id, "codeLabel": ticket_no(t.code), "subject": t.subject, "status": t.status,
+                     "priority": t.priority or "", "createdAt": t.created_at or "",
+                     "dueOn": (t.pm_due_on or t.sla_due_on or "")[:10], "assigned": bool(t.assignee_email)})
     properties = sorted(per.values(), key=lambda o: (-o["open"], o["propertyName"].lower()))
     return {"properties": properties,
             "totals": {"open": sum(o["open"] for o in properties),

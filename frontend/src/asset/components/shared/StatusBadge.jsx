@@ -49,7 +49,7 @@ export function dueDateStatus(d) {
 }
 
 /** Renewal-style cell: the formatted date, then Lapsed / Renews in / Current as colored words.
- *  Window: 60 days. Used for AHJ renewal and vendor COI dates. */
+ *  Window: 60 days. Used for agency renewal and vendor COI dates. */
 export function renewalCell(d, dateLabel) {
   return (
     <span style={{ display: 'inline-flex', flexDirection: 'column', gap: 2, alignItems: 'flex-start' }}>

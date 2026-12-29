@@ -66,6 +66,7 @@ _FULL = 3                 # auth.MODULE_LEVELS rank of "full"
 _EDITOR = 2
 MAX_OPENINGS = 100
 _ACTION = {"view": "shifts", "sub": "headcount"}
+APPROVE_ASK = "Headcount Request To Approve - "
 SWITCH_KEY = "hiring_headcount"     # Settings > Hiring & Onboarding > Headcount Requests
 OFF_MESSAGE = ("Headcount Requests are turned off for this company. An administrator or HR can turn them on in "
                "Settings > Hiring & Onboarding > Headcount Requests.")
@@ -134,8 +135,8 @@ def is_hr_approver(db: Session, user: dict, company: str) -> bool:
     email = (user.get("email") or "").strip().lower()
     if not email or user.get("external"):
         return False
-    ent = db.query(models.HrEntity).filter(models.HrEntity.id == company).first() if company else None
-    if ent is not None and (ent.hr_contact_email or "").strip().lower() == email:
+    from hr_access import hr_contacts
+    if email in hr_contacts(db, company):
         return True
     if user.get("level", 0) >= 4:
         return company_ok(company, company_scope(user, db))
@@ -167,9 +168,7 @@ def hr_targets(db: Session, company: str, exclude: str) -> list:
     Global Admins - never the requester."""
     import hiring_screening as hs
     import hr_checklists as hc
-    ent = db.query(models.HrEntity).filter(models.HrEntity.id == company).first() if company else None
-    hr = (ent.hr_contact_email or "").strip().lower() if ent else ""
-    people = [hr] if hr and hr != exclude and hs._person(db, hr) else []
+    people = [e for e in hs.hr_contacts_here(db, company) if e != exclude]
     return people or [e for e in hc.global_admins(db) if e != exclude]
 
 
@@ -342,6 +341,10 @@ def _apply(db: Session, user: dict, row: models.HrHeadcountRequest, body: Headco
         row.company = cid
     if "company" in fields and "role_id" not in fields and row.role_id:
         fields["role_id"], body.role_id = row.role_id, row.role_id     # the role must belong to the new company
+    from_role = False         # the role says the department: a typed one never overrides it
+    if row.role_id and "role_id" not in fields:
+        held = db.query(models.NexusGroup).filter(models.NexusGroup.id == row.role_id).first()
+        from_role = held is not None and bool((held.department or "").strip())
     if "role_id" in fields:
         rid = _clean(body.role_id, 64)
         if rid:
@@ -349,12 +352,12 @@ def _apply(db: Session, user: dict, row: models.HrHeadcountRequest, body: Headco
             role = _job_role_for(db, rid, row.company or "")
             row.role_id, row.role_title = role.id, role.name
             if (role.department or "").strip():
-                row.department = role.department.strip()
+                row.department, from_role = role.department.strip(), True
         else:
             row.role_id = ""
     if "role_title" in fields and not row.role_id:
         row.role_title = _clean(body.role_title, 140)
-    if "department" in fields and not (row.role_id and row.department):
+    if "department" in fields and not from_role:
         row.department = _clean(body.department, 120)
     if "work_site_id" in fields:
         sid = _clean(body.work_site_id, 64)
@@ -428,7 +431,7 @@ def _ask(db: Session, row: models.HrHeadcountRequest, emails: list, by: str, aft
     text = (f"{who} asks to hire {n} {row.role_title}" + (f" ({row.department})" if row.department else "")
             + (" - the department approved it" if after_department else "") + ". Approve or decline it in Team > Headcount.")
     for email in emails:
-        ho.notify_once(db, email, f"headcount:{row.id}", f"Headcount Request To Approve - {row.role_title}", text,
+        ho.notify_once(db, email, f"headcount:{row.id}", f"{APPROVE_ASK}{row.role_title}", text,
                        by=by, action=_ACTION)
 
 
@@ -437,13 +440,11 @@ def _tell_requester(db: Session, row: models.HrHeadcountRequest, title: str, bod
         ho.notify_once(db, row.requested_by, f"headcount:{row.id}", title, body, by=by, action=_ACTION)
 
 
-def _settle(db: Session, row: models.HrHeadcountRequest, keep: str = "") -> None:
-    """The step is decided: the other approvers' bells for it are done."""
-    for n in (db.query(models.NexusNotification)
-              .filter(models.NexusNotification.ref_id == f"headcount:{row.id}",
-                      models.NexusNotification.recipient != (keep or "").lower(),
-                      models.NexusNotification.recipient != (row.requested_by or "").lower()).all()):
-        n.actioned = True
+def _settle(db: Session, row: models.HrHeadcountRequest) -> None:
+    """The step is decided: every approver's ask for it is done, the one who
+    decided included (bell_settle: into their Closed list, never deleted)."""
+    import bell_settle
+    bell_settle.settle(db, ref_id=f"headcount:{row.id}", types=("custom_alert",), title_prefixes=(APPROVE_ASK,))
 
 
 def _submit(db: Session, user: dict, row: models.HrHeadcountRequest) -> None:
@@ -550,7 +551,8 @@ def headcount_meta(company_id: str = "", user: dict = Depends(get_current_user),
     # hand because Headcount Requests are off there.
     direct = [{"id": e.id, "name": e.name} for e in _company_choices(db, user)
               if _hr_editor(db, user, e.id) and not headcount_on(db, e.id)] if _hr_editor(db, user) else []
-    return {"directOpeningCompanies": direct, "canRaise": raise_ok, "canSeePay": _comp(db, user), "isHr": _hr_reader(db, user),
+    from routers.hr import _may_edit_hiring
+    return {"canEditHiring": _may_edit_hiring(db, user), "directOpeningCompanies": direct, "canRaise": raise_ok, "canSeePay": _comp(db, user), "isHr": _hr_reader(db, user),
             "companyId": cid, "companies": [{"id": e.id, "name": e.name} for e in companies],
             "departments": depts, "roles": roles, "workSites": sites,
             "employmentTypes": [{"value": k, "label": ho.EMPLOYMENT_LABELS[k]} for k in ho.EMPLOYMENT_TYPES],
@@ -646,14 +648,14 @@ def decide_headcount(rid: str, body: DecideIn, user: dict = Depends(get_current_
             row.hr_decided_by, row.hr_decided_at = me, now
         ho.history_add(row, me, f"{row.step}_declined", note)
         row.step = ""
-        _settle(db, row, keep=me)
+        _settle(db, row)
         _tell_requester(db, row, f"Headcount Request Declined - {row.role_title}",
                         f"{who} declined your request to hire {row.role_title}: {note}", me)
     elif decision == "approve":
         if row.step == "department":
             row.dept_decided_by, row.dept_decided_at, row.step = me, now, "hr"
             ho.history_add(row, me, "department_approved", note)
-            _settle(db, row, keep=me)
+            _settle(db, row)
             _ask(db, row, hr_targets(db, row.company, (row.requested_by or "").lower()), me, after_department=True)
             _tell_requester(db, row, f"Headcount Request Approved By The Department - {row.role_title}",
                             f"{who} approved your request to hire {row.role_title}. It is with HR now.", me)
@@ -662,7 +664,7 @@ def decide_headcount(rid: str, body: DecideIn, user: dict = Depends(get_current_
             ho.history_add(row, me, "hr_approved", note)
             op = ho.opening_from_request(db, row, me)
             row.opening_id = op.id
-            _settle(db, row, keep=me)
+            _settle(db, row)
             _tell_requester(db, row, f"Headcount Request Approved - {row.role_title}",
                             f"{who} approved your request to hire {row.openings or 1} {row.role_title}. "
                             f"HR is preparing the job opening.", me)
@@ -754,7 +756,8 @@ def _openings_out(db: Session, user: dict, rows: list) -> list:
     codes = ({h.id: h.code for h in db.query(models.HrHeadcountRequest).filter(models.HrHeadcountRequest.id.in_(hids)).all()}
              if hids else {})
     slugs = {e.id: s for s, e in ho.slug_map(db).items()}
-    return [_ser_opening(db, r, comp, names, companies, counts, codes, slugs) for r in rows]
+    may = {c: _hr_editor(db, user, c) for c in {r.company for r in rows}}
+    return [{**_ser_opening(db, r, comp, names, companies, counts, codes, slugs), "canEdit": may[r.company]} for r in rows]
 
 
 def _opening_in_scope(db: Session, user: dict, oid: str, lock: bool = False) -> models.HrJobOpening:
@@ -891,7 +894,8 @@ def update_opening(oid: str, body: OpeningIn, user: dict = Depends(get_current_u
             if not ho.location_line(op) and not op.remote:
                 raise HTTPException(400, "Set where the job is (or mark it remote) before opening it.")
             op.opened_at = op.opened_at or _now()
-            if not op.valid_through or op.valid_through[:10] < datetime.now().date().isoformat():
+            from hiring_screening import today_here
+            if not op.valid_through or op.valid_through[:10] < today_here().isoformat():
                 op.valid_through = ho.default_valid_through(_now())
         if to == "closed":
             op.closed_at = _now()

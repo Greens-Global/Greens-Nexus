@@ -87,7 +87,7 @@ export default function PermitsTab({ project }) {
           {s.first && <><b>{s.same} expire{s.same === 1 ? 's' : ''} {formatDate(s.first, s.first)}</b>, {daysWords(dayDiff(today, s.first))}. </>}
           {s.next ? <>Next inspection: {s.next.title || 'Inspection'} {formatDate(s.next.dueOn, s.next.dueOn)}.</> : 'No inspection is scheduled.'}
         </div>
-        {data.canAdd && <NewButton items={[{ key: 'permit', label: 'Permit', hint: 'Its number, authority and dates' }, { key: 'inspection', label: 'Inspection', hint: 'The day it is scheduled for' }]} onPick={(kind) => setSheet({ kind })} />}
+        {data.canAdd && <NewButton items={[{ key: 'permit', label: 'Permit', hint: 'Its number, agency and dates' }, { key: 'inspection', label: 'Inspection', hint: 'The day it is scheduled for' }]} onPick={(kind) => setSheet({ kind })} />}
       </div>
       {rows.map((r) => {
         const st = r.kind === 'permit' ? permitState(r, today) : { word: { passed: 'Passed', failed: 'Failed', partial: 'Partly Passed' }[r.result] || 'Inspection', tone: r.result === 'failed' ? 'bad' : '' };
@@ -129,7 +129,7 @@ export default function PermitsTab({ project }) {
       )}
       {sheet && (
         <Modal title={sheet.record ? sheet.record.title || sheet.record.number : sheet.kind === 'permit' ? 'New Permit' : 'New Inspection'} onClose={() => setSheet(null)}>
-          <RecordForm project={project} kinds={[sheet.record?.kind || sheet.kind]} record={sheet.record || null} onSaved={done} onCancel={() => setSheet(null)} />
+          <RecordForm project={project} kinds={[sheet.record?.kind || sheet.kind]} record={sheet.record || null} data={data} onOpenRecord={(record) => setSheet({ record })} key={sheet.record?.id || sheet.kind} onSaved={done} onCancel={() => setSheet(null)} />
           {sheet.record && (
             <div style={{ marginTop: 28, paddingTop: 14, borderTop: '1px solid var(--border-color)' }}>
               <HoldButton label="Remove From This Job" doneLabel="Removed" holdMs={HOLD_RECORD_MS} size="sm" onConfirm={() => api.removeCloseoutRecord(sheet.record.id).then(done)} fallbackMessage="Take this record off the job?" />

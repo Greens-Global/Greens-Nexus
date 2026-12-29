@@ -111,10 +111,67 @@ paths:
   not the ordinary one), Actions is a quiet menu so the one solid button is
   the real next step, what is not on file is ONE line a section (`ReadFacts`
   in `OverviewTab.jsx`), and More Details, Probation and Role History are
-  drawn only when they hold something. The nine tabs are unchanged (round 2:
-  every tab in Overview's language, and Work Logs, Assets and Checklists only
-  when they hold something). Phones keep their list and record (round 4).
+  drawn only when they hold something. Phones keep their list and record (round 4).
   `registerModel.test.js` and `HR.register.test.jsx` pin it.
+- **A person's tabs, round 2 (Neil, 12/27/2026).** ALL NINE TABS ALWAYS SHOW
+  ("tab shouldn't show only when it holds something. It should always
+  show") - never hide Work Logs, Assets or Checklists when empty. A tab moves
+  into Overview's language one at a time, as Neil approves each: a title over
+  a hairline (`people/shared.jsx TabHead`), facts as a label over its value
+  with what is missing in ONE line (`ReadFacts`), no capital labels, pills or
+  boxes. PAY ("Pay changes are good go ahead", `PayTab.jsx`) says the pay as
+  a person would ("$24.50 an hour", cents when there are any); Pay History
+  is three columns (Pay, From, Changed By); the rules behind the pay stand
+  beside it (overtime rule, work state, full day hours, time tracking, the
+  meal waiver as a fact; Workers' Comp one line with How This Works a click
+  away); the paystub upload row opens from Upload. TIME & SCHEDULING
+  (`TimeTab.jsx`) leads with Where They Work - ONE three-way switch
+  (`Choice`: On-Site, Remote, Hybrid) and one sentence for the mode picked,
+  their locations as plain rows - then Schedule (the switch, usual hours and
+  shift teams together, one way into Shifts) and Time Clock, with Time Off
+  beside them; Mark Out is a plain button. Assets carries the same heading,
+  and the person's Performance tab does not repeat its own name.
+  DOCUMENTS (Neil, 12/28/2026: "Yes"): the FILES lead under one Documents
+  title whose line ends in See Their Papers, Send Federal Form and Upload
+  (Upload opens one row that names its boxes); a file is its name with its
+  kind, size and day in words, Delete (press and hold) quiet until the row
+  is touched; Certifications under them; Right to Work and Consents stand
+  BESIDE the files (`ComplianceTab.jsx`) - one "Nothing on file yet" line
+  each while empty, the consents as two sentences, the same six fields and
+  three tick boxes on Edit. ACCESS (`AccessTab.jsx`, the same screen
+  Settings > Roles & Access opens): the tier and each level are WORDS, never
+  a pill; same content, order and controls. Looks only: nothing stored and
+  nobody's reach changed. `tabsRoundTwo.test.jsx` and `AccessTab.test.jsx`
+  pin it.
+- **One white sheet on the gray page (Neil, 12/28/2026: "I liked how in the
+  previous version of people the background was more white ... The text
+  popped better and the gray was reserved for the background kind of to
+  create dimensionality").** The People list and a person's page each stand
+  on ONE white sheet (`.nx-sheet` in style.css: the card color and the
+  Dashboard cards' soft shadow) over the gray page - never text straight on
+  the gray, and never a card per section: inside the sheet sections stay
+  titles over hairlines. On the list the search, the pickers and the sentence
+  stay on the page above the sheet. The same sheet carries the People tabs
+  that are rows or facts - Tools, Analytics, Checklists, Incidents - as Exits
+  already was; Reports' table is a white surface of its own, and the chart,
+  Hiring's board, Time and Performance keep theirs until their own pass.
+  Phones keep their white card. `lib/whiteSheet.test.js` pins it.
+- **Work Logs says what was closed that day (Neil, 12/27/2026: "on top of
+  their standard message show the tasks and tickets closed on that day ...
+  simply and in a good summary"; `backend/work_day.py`, read by `GET
+  /hr/employees/{id}/bod` as `closed`; `WorkLogsSection` in `views/HR.jsx`).**
+  Under a day's two posts: Closed That Day - tickets, then tasks, by name
+  (five, then Show All), the count in words beside the date, and the range
+  added up on the first line. A TASK is the person's when THEY ticked it
+  (its own "completed" activity line - never every assignee, so a Cubby
+  team's task counts for its finisher), on the day it was on THEIR clock,
+  only while it is still completed; a TICKET when they are its assignee and
+  it is resolved or closed. A thing is NAMED only where the reader could
+  open it (`_openable_tasks`, the ticket list's `ListScope`) - the rest are
+  counted; an Ask HR ticket is never there, not even counted. A day with
+  work closed and no message is on the list and says so. A read that fails
+  says so and keeps the posts. Tasks and tickets only - another kind of
+  work is Neil's call. `test_work_day.py` and `WorkLogs.test.jsx` pin it.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook

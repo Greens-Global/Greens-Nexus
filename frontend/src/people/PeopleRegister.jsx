@@ -27,7 +27,7 @@ export default function PeopleRegister({ rows, lookups, sort, onSort, extra = nu
   const press = (key) => onSort?.({ key, dir: sort?.key === key ? -sort.dir : 1 });
   const keyOpen = (ev, e) => { if (ev.target === ev.currentTarget && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); onOpen(e); } };
   return (
-    <div className="ppl-reg-wrap">
+    <div className="ppl-reg-wrap nx-sheet is-list">
     <div className="ppl-reg" role="table" aria-label="People" aria-rowcount={rows.length + 1}>
       <div className="ppl-reg-head" role="row">
         {cols.map(c => {

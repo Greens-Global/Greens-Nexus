@@ -155,7 +155,7 @@ export function AddToMaintenanceModal({ propertyId, t, onClose, onSaved }) {
         {t.assigneeName ? ` · worked by ${t.assigneeName}` : ''}{t.resolvedAt ? ` · resolved ${formatDate(t.resolvedAt)}` : ''}.
         Adding it closes the ticket.
       </div>
-      <div className="form-grid" onPaste={(e) => { const f = filesFromPaste(e); if (f.length) { e.preventDefault(); attach(f[0]); } }}>
+      <div className="form-grid am-form" onPaste={(e) => { const f = filesFromPaste(e); if (f.length) { e.preventDefault(); attach(f[0]); } }}>
         <Field label="Service Date">
           <div className="form-input" style={readOnlyBox} title="From the ticket - the day it was resolved">{formatDate(serviceDate)}</div>
         </Field>
@@ -262,7 +262,7 @@ function EditScheduleModal({ propertyId, svc, onClose, onSaved }) {
       <button className="secondary-btn" onClick={onClose}>Cancel</button>
       <button className="primary-btn" onClick={save} disabled={busy || !value.nextDue}>{busy ? 'Saving…' : 'Save Schedule'}</button>
     </>}>
-      <div className="form-grid"><ScheduleFields value={value} onChange={setValue} optional={false} /></div>
+      <div className="form-grid am-form"><ScheduleFields value={value} onChange={setValue} optional={false} /></div>
       {err && <div style={{ color: 'hsl(var(--color-red))', fontSize: 13, marginTop: 8 }}>{err}</div>}
     </Modal>
   );

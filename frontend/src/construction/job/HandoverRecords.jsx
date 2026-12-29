@@ -16,6 +16,7 @@ import { formatDate } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
 import { clientId } from '../lib/job';
 import { openTaskAnywhere } from '../../tasks/openTask';
+import { numberKey } from '../../asset/lib/permits.js';
 
 const TaskCreate = lazy(() => import('../../tasks/TaskCreate'));
 const PreventiveScheduleSheet = lazy(() => import('../../asset/components/maintenance/PreventiveScheduleSheet.jsx'));
@@ -140,16 +141,34 @@ const FIELDS = { title: 'title', vendor: 'vendor', start_on: 'startOn', end_on: 
   number: 'number', ahj: 'ahj', date_on: 'dateOn', due_on: 'dueOn', result: 'result', category: 'category', notes: 'notes' };
 const fromRecord = (r) => Object.fromEntries(Object.entries(FIELDS).map(([k, rk]) => [k, r[rk] || '']));
 
+/** The permit Nexus already has under the number being typed (Neil, 12/27/2026: "it should say this
+ *  already exists"): { on: 'job' | 'property', permit } or null. On the job it is a stop; on the
+ *  property's list it is the same permit, and adding it uses that one (construction_permits.own_twin). */
+export function permitKnown(data, number, editing = null) {
+  const key = numberKey(number);
+  if (!key || (editing && numberKey(editing.number) === key)) return null;
+  const mine = (data?.records || []).find((r) => r.kind === 'permit' && r.id !== editing?.id && numberKey(r.number) === key);
+  if (mine) return { on: 'job', permit: mine };
+  const theirs = (data?.propertyPermits || []).find((p) => numberKey(p.number) === key);
+  return theirs ? { on: 'property', permit: theirs } : null;
+}
+const inWords = (p) => [p.title || 'Permit', p.ahj, p.status || '', p.endOn && `expires ${formatDate(p.endOn, p.endOn)}`].filter(Boolean).join(', ');
+
 // Add a record, or Edit one (a permit extended, an inspection moved): the
 // same form, filled in; an edit sends only what changed.
-export function RecordForm({ project, kinds, record = null, onSaved, onCancel }) {
+export function RecordForm({ project, kinds, record = null, data = null, onSaved, onCancel, onOpenRecord = null }) {
   const [kind, setKind] = useState(record?.kind || kinds[0]);
   const [f, setF] = useState(() => (record ? fromRecord(record) : {}));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
+  const known = kind === 'permit' ? permitKnown(data, f.number, record) : null;
+  // Only on this job, or a permit being renumbered onto another one, is a stop.
+  const stop = !!known && (known.on === 'job' || !!record);
+  const fillIn = () => { const p = known.permit; setF((x) => ({ ...x, title: x.title || p.title, ahj: x.ahj || p.ahj, date_on: x.date_on || p.dateOn, end_on: x.end_on || p.endOn, notes: x.notes || p.notes })); };
   const add = async (e) => {
     e.preventDefault();
+    if (stop) return;
     setBusy(true); setError('');
     try {
       if (record) {
@@ -181,8 +200,8 @@ export function RecordForm({ project, kinds, record = null, onSaved, onCancel })
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
         {kind === 'warranty' && <>{input('title', 'Item Covered', 'e.g. Gate motor')}{input('vendor', 'Vendor')}{date('start_on', 'Start')}{date('end_on', 'End')}{input('serial', 'Serial (optional)')}{input('item_id', 'Items Id (optional)', 'For equipment in Items')}</>}
-        {kind === 'permit' && <>{input('number', 'Permit Number')}{input('ahj', 'Authority (AHJ)')}{input('title', 'What It Covers')}{date('date_on', 'Issued or Finaled')}{date('end_on', 'Expires')}</>}
-        {kind === 'inspection' && <>{input('title', 'Inspection', 'e.g. Final building')}{input('ahj', 'Authority (AHJ)')}{date('due_on', 'Scheduled For')}{date('date_on', 'Inspected On')}</>}
+        {kind === 'permit' && <>{input('number', 'Permit Number')}{input('ahj', 'Agency', 'e.g. County of Riverside')}{input('title', 'What It Covers')}{date('date_on', 'Issued or Finaled')}{date('end_on', 'Expires')}</>}
+        {kind === 'inspection' && <>{input('title', 'Inspection', 'e.g. Final building')}{input('ahj', 'Agency')}{date('due_on', 'Scheduled For')}{date('date_on', 'Inspected On')}</>}
         {kind === 'document' && <>{input('title', 'Title', 'e.g. As-built set')}{date('date_on', 'Document Date')}</>}
         {(kind === 'permit' || kind === 'inspection') && (
           <label className="form-label" style={{ margin: 0 }}>Result
@@ -200,14 +219,23 @@ export function RecordForm({ project, kinds, record = null, onSaved, onCancel })
           </label>
         )}
       </div>
+      {known && (
+        <div role="alert" data-permit-known={known.on} style={{ fontSize: 13, lineHeight: 1.5, color: stop ? 'hsl(var(--color-red))' : 'var(--text-primary)' }}>
+          {known.on === 'job' ? <>This permit is already on this job: {inWords(known.permit)}.{' '}</>
+            : stop ? <>That number is already on the property: {inWords(known.permit)}.</>
+              : <>This permit already exists on the property: {inWords(known.permit)}. Adding it here uses that one, so it is never listed twice.{' '}</>}
+          {known.on === 'job' && onOpenRecord && <button type="button" className="cj-link" onClick={() => onOpenRecord(known.permit)}>Open It</button>}
+          {known.on === 'property' && !stop && <button type="button" className="cj-link" onClick={fillIn}>Fill In Its Details</button>}
+        </div>
+      )}
       {input('notes', 'Notes')}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       {record ? (
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
+          <button type="submit" className="primary-btn" disabled={busy || stop}>{busy ? 'Saving…' : 'Save Changes'}</button>
           <button type="button" className="secondary-btn" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
-      ) : <div><button type="submit" className="primary-btn" disabled={busy}><Plus size={14} />{busy ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}</button></div>}
+      ) : <div><button type="submit" className="primary-btn" disabled={busy || stop}><Plus size={14} />{busy ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}</button></div>}
     </form>
   );
 }
@@ -238,7 +266,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
           if (editing === r.id) {
             return (
               <div key={r.id} data-closeout-record={r.id} style={{ padding: '9px 0', borderTop: '1px solid var(--border-color)' }}>
-                <RecordForm project={project} kinds={kinds} record={r} onCancel={() => setEditing('')}
+                <RecordForm project={project} kinds={kinds} record={r} data={data} onCancel={() => setEditing('')}
                   onSaved={() => { setEditing(''); reload(); }} />
               </div>
             );
@@ -276,7 +304,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
             </div>
           );
         })}
-      {data.canAdd && <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 12 }}><RecordForm project={project} kinds={kinds} onSaved={reload} /></div>}
+      {data.canAdd && <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 12 }}><RecordForm project={project} kinds={kinds} data={data} onSaved={reload} onOpenRecord={(r) => setEditing(r.id)} /></div>}
     </section>
   );
 }

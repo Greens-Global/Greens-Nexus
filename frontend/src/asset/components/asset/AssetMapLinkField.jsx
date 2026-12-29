@@ -42,7 +42,7 @@ export function AssetMapLinkField({ link = '', savedPoint = null, searchFor = ''
 
   return (
     <div data-testid="asset-map-link">
-      <WorkSiteLinkPanel link={link} point={point} savedPoint={savedPoint} what={what} searchFor={link ? '' : searchFor}
+      <WorkSiteLinkPanel foldHelp link={link} point={point} savedPoint={savedPoint} what={what} searchFor={link ? '' : searchFor}
         resolve={api.resolveAssetLink} onResolved={resolved} />
       {offer && (
         <div style={{ fontSize: 13, marginTop: 6, lineHeight: 1.45 }}>

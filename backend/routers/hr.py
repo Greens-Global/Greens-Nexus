@@ -1081,6 +1081,13 @@ def _may_skip(db: Session, user: dict, company: str) -> bool:
     return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(plain, db) >= auth._MODULE_LEVEL_RANK["editor"]
 
 
+def _may_edit_hiring(db: Session, user: dict) -> bool:
+    """Whether require_hr_write lets this caller through: the screens hide what
+    a People viewer (or an administrator's stand-in) would only be refused."""
+    import auth
+    return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(user, db) >= auth._MODULE_LEVEL_RANK["editor"]
+
+
 def _ser_candidate(c: HrCandidate) -> dict:
     return {
         "expectedInterviewOn": c.expected_interview_on or "", "rejectedAt": c.rejected_at or "",
@@ -1322,20 +1329,23 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
             from hr_life_events import OPEN
             from models import HrLifeEvent
             for cid, status in (db.query(HrLifeEvent.candidate_id, HrLifeEvent.status)
-                                .filter(HrLifeEvent.candidate_id.in_(offer_ids), HrLifeEvent.kind == "offer").all()):
-                st = "signed" if status == "completed" else "out" if status in OPEN else ""
-                if st and offers.get(cid) != "signed":
+                                .filter(HrLifeEvent.candidate_id.in_(offer_ids), HrLifeEvent.kind == "offer")
+                                .order_by(HrLifeEvent.created_at).all()):
+                # The latest one says where it stands: expired, declined or voided is not "none set up".
+                st = "signed" if status == "completed" else "out" if status in OPEN else status
+                if offers.get(cid) != "signed":
                     offers[cid] = st
     out = []
     skip_by_company: dict = {}
     import hiring_in_people
     in_people = hiring_in_people.people_for(db, rows, scope)
+    can_edit = _may_edit_hiring(db, user)
     for c in rows:
         d = _ser_candidate(c)
         d["inPeople"] = hiring_in_people.ser_person(in_people[c.id]) if c.id in in_people else None
         if c.company not in skip_by_company:
             skip_by_company[c.company] = _may_skip(db, user, c.company)
-        d["canSkip"] = skip_by_company[c.company]
+        d["canSkip"], d["canEdit"] = skip_by_company[c.company], can_edit
         d["stageSince"] = entered.get(c.id) or c.created_at or ""
         if c.stage == "offer":
             d["offerState"] = offers.get(c.id, "none")
@@ -1765,6 +1775,12 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
             row.rejected_at = now
         elif row.rejected_at or row.inactive_at:
             row.rejected_at, row.inactive_at = "", ""     # reopened: back on the board
+        # Hired -> the candidate becomes an employee master record (onboarding).
+        # Before any invite is withdrawn: this may refuse (they are in People
+        # already), and a Teams cancellation cannot be taken back.
+        if body.stage == "hired" and not row.employee_id:
+            created_employee = create_employee_from_candidate(db, row, user["email"],
+                                                              worker_type=(body.worker_type or "").strip().lower())
         if body.stage in ("rejected", "applied", "screening", "hired"):
             # Rejected, hired by hand, or back before the interview: the rounds still
             # booked are withdrawn (the Teams invite too) - nobody turns up to a dead interview.
@@ -1776,10 +1792,6 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                                      HrInterview.status == "scheduled").all()):
                 _cancel_round(db, iv, row, user["email"], f"Interview canceled - {why}")
             row.interview_at = ""
-        # Hired -> the candidate becomes an employee master record (onboarding)
-        if body.stage == "hired" and not row.employee_id:
-            created_employee = create_employee_from_candidate(db, row, user["email"],
-                                                              worker_type=(body.worker_type or "").strip().lower())
         workflows.emit(db, "candidate.stage_changed", subject=row, actor=user["email"],
                        changes={"stage": (old_stage, row.stage)}, extra={"note": (body.stage_note or "").strip()})
 
@@ -1798,8 +1810,7 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         if body.stage == "offer":
             import hr_life_events as hle
             told = (row.created_by or "").lower() if (row.created_by or "").lower() != user["email"].lower() else ""
-            if hle.hr_contact(db, row.company) != told:
-                hle.tell_hr_offer(db, row, user["email"], "without an offer letter")
+            hle.tell_hr_offer(db, row, user["email"], "without an offer letter", told=told)
 
     # Interview scheduling: record + notify the candidate owner (the daily
     # reminder job pings again on the day itself).
@@ -1914,7 +1925,12 @@ def candidate_hired_as(cid: str, body: HiredAsIn, user: dict = Depends(require_h
 
 @router.delete("/candidates/{cid}")
 def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Session = Depends(get_db)):
-    _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).first(), hr_scope(user, db))
+    row = _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).with_for_update().first(), hr_scope(user, db))
+    if row is None:
+        raise HTTPException(404, "Candidate not found")
+    import hr_life_events as hle
+    if hle.active_hire_event(db, cid):
+        raise HTTPException(409, "Their offer letter or hiring packet is still open - void it first (on its card).")
     # Nobody owes a move on a candidate who is gone: the hiring team's asks
     # about them are settled (kept in the bell, never deleted).
     import bell_settle
@@ -1924,6 +1940,13 @@ def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Sess
     bell_settle.settle(db, ref_id=cid, types=("custom_alert",),
                        title_prefixes=(hiring_screening.SCREEN_ASK, hiring_decision.DECIDE_ASK,
                                        hiring_decision.FINAL_CALL, INTERVIEW_ASK))
+    hiring_screening.close(db, row)
+    hiring_decision.close(db, row)
+    from models import HrInterview
+    from routers.hr_interviews import _cancel_round
+    for iv in db.query(HrInterview).filter(HrInterview.candidate_id == cid, HrInterview.status == "scheduled").all():
+        _cancel_round(db, iv, row, user["email"], "Interview canceled - Candidate deleted")
+    db.flush()
     db.query(HrStageEvent).filter(HrStageEvent.candidate_id == cid).delete()
     db.query(HrCandidate).filter(HrCandidate.id == cid).delete()
     db.commit()
@@ -6219,7 +6242,17 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
                 punch_out_at[day] = b["last_out"]
                 punch_tz[("eod", day)] = b["out_tz"]
 
-    return {"start": start_d, "end": end_d, "logs": [{
+    # What they closed on each of those days (Neil, 12/27/2026): one read for
+    # the range, named only where this reader could open it. A failure here
+    # never takes the posts with it.
+    import work_day
+    try:
+        closed = work_day.closed_by_day(db, user, email, start_d, end_d)
+    except Exception as e:
+        print(f"[work-logs] what {eid} closed could not be read: {type(e).__name__}: {e}")
+        db.rollback()
+        closed = None   # the screen says so; never an empty day
+    return {"start": start_d, "end": end_d, "closed": closed, "logs": [{
         "id": r.id, "kind": r.kind, "date": r.local_date,
         "message": r.message or "", "tasks": r.tasks or "", "at": r.created_at,
         "punchAt": (punch_in_at if r.kind == "bod" else punch_out_at).get(r.local_date, ""),

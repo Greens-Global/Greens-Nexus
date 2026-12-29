@@ -33,13 +33,13 @@ export function buildTaskTourSteps({ go, canManage, isMobile }) {
       before: () => go('home'),
       title: 'Five tabs, and that is the whole module',
       body: isMobile
-        ? 'The five tabs are in the bar at the bottom. Your work is in Tasks. Work is grouped into Projects, projects into Portfolios, and people into Teams. Home is a dashboard you arrange yourself.'
-        : 'Your work is in Tasks. Work is grouped into Projects, projects into Portfolios, and people into Teams. Home is a dashboard you arrange yourself.',
+        ? 'The five tabs are in the bar at the bottom. Your work is in Tasks. Work is grouped into Projects, projects into Portfolios, and people into Teams. Overview is a dashboard you arrange yourself.'
+        : 'Your work is in Tasks. Work is grouped into Projects, projects into Portfolios, and people into Teams. Overview is a dashboard you arrange yourself.',
     },
     {
       target: 'task-screen-home',
       before: () => go('home'),
-      title: 'Home is yours to arrange',
+      title: 'Overview is yours to arrange',
       body: 'Widgets you pick and drag - what is due, what is urgent, what you finished. Customize adds or removes them, and the switch above changes whether they report on your day, week or month.',
     },
     {

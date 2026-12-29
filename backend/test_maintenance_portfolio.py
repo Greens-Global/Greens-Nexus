@@ -109,6 +109,22 @@ class PortfolioTests(unittest.TestCase):
         self.assertEqual(out["properties"][0]["lastCreatedAt"], "2026-11-07T09:00:00Z")
         self.assertEqual((out["totals"]["open"], out["totals"]["total"], out["totals"]["properties"]), (4, 6, 3))
 
+    def test_a_property_lists_its_open_tickets_oldest_first(self):
+        """12/27/2026: the tickets themselves, behind the same walls as the counts."""
+        self._ticket("murrieta", code="000046", created="2026-11-03T10:00:00Z", sla_due_on="2026-11-05")
+        self._ticket("murrieta", code="000044", created="2026-10-21T10:00:00Z", assignee_email="amy@greensglobal.com")
+        self._ticket("murrieta", status="closed", created="2026-10-01T10:00:00Z")
+        self._ticket("murrieta", confidential_desk="hr")
+        self._ticket("murrieta", company="c2")
+        self._ticket("vault")
+        by = {r["propertyId"]: r for r in MW.portfolio(user=WALKER, db=self.db)["properties"]}
+        self.assertEqual(set(by), {"murrieta"})
+        self.assertEqual([t["createdAt"][:10] for t in by["murrieta"]["tickets"]], ["2026-10-21", "2026-11-03"])
+        self.assertEqual(len(by["murrieta"]["tickets"]), by["murrieta"]["open"])
+        first, second = by["murrieta"]["tickets"]
+        self.assertEqual((first["assigned"], second["assigned"], second["dueOn"]), (True, False, "2026-11-05"))
+        self.assertEqual(set(first), {"id", "codeLabel", "subject", "status", "priority", "createdAt", "dueOn", "assigned"})
+
     def test_preventive_schedules_and_overdue(self):
         self._schedule("murrieta")
         self._schedule("murrieta", kind="floating")

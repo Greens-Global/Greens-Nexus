@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, Fragment } from 'react';
 import { ChevronRight } from 'lucide-react';
-import { cityRegion, typeIcon } from '../../lib/portfolioCards.js';
+import { cityRegion } from '../../lib/portfolioCards.js';
+import { stageWords } from '../../lib/stages.js';
+import { AssetPhoto } from '../shared/AssetPhoto.jsx';
 import { COLUMN_OPTIONS, DEFAULT_COLUMNS, measuresOf, fmtInt, fmtAcres, stageInk } from '../../lib/portfolioQuery.js';
 
 // The Properties register as a list (Neil, 11/17/2026 - List is the default view). Flat and
@@ -11,21 +13,26 @@ import { COLUMN_OPTIONS, DEFAULT_COLUMNS, measuresOf, fmtInt, fmtAcres, stageInk
 
 const NUMERIC = new Set(['acres', 'sf', 'units', 'occupied']);
 const LABEL = Object.fromEntries(COLUMN_OPTIONS);
-const DEFAULT_W = { property: 300, type: 130, stage: 150, owner: 190, manager: 150, company: 170, acres: 84, sf: 110, units: 84, occupied: 92 };
+const DEFAULT_W = { property: 350, type: 130, stage: 120, owner: 190, manager: 130, company: 170, acres: 84, sf: 110, units: 84, occupied: 92 };
 const MIN_W = { property: 200 };
 const SORTS = { property: 'name', acres: 'acres', sf: 'sf', units: 'units', stage: 'stage' };
-const COLW_KEY = 'nexus_asset_list_colw_v2';
+const COLW_KEY = 'nexus_asset_list_colw_v3';
+// The widths before 12/27/2026 were stored whether or not anyone moved one: only the ones a
+// person did move are carried over.
+const OLD_KEY = 'nexus_asset_list_colw_v2';
+const OLD_W = { property: 300, type: 130, stage: 150, owner: 190, manager: 150, company: 170, acres: 84, sf: 110, units: 84, occupied: 92 };
+const moved = () => { try { const o = JSON.parse(localStorage.getItem(OLD_KEY) || 'null') || {}; return Object.fromEntries(Object.entries(o).filter(([k, v]) => OLD_W[k] !== v)); } catch { return {}; } };
 
-const readWidths = () => { try { return { ...DEFAULT_W, ...(JSON.parse(localStorage.getItem(COLW_KEY) || 'null') || {}) }; } catch { return { ...DEFAULT_W }; } };
+const readWidths = () => { try { return { ...DEFAULT_W, ...(JSON.parse(localStorage.getItem(COLW_KEY) || 'null') || moved()) }; } catch { return { ...DEFAULT_W }; } };
 
 const Faint = ({ children = '-' }) => <span className="pt-faint">{children}</span>;
 
 function cellValue(col, asset, f, m) {
   switch (col) {
     case 'type': return f?.type || <Faint />;
-    case 'stage': return asset.devStage ? <span style={{ color: stageInk(asset.devStage), fontWeight: 500 }}>{asset.devStage}</span> : <Faint />;
+    case 'stage': return asset.devStage ? <span style={{ color: stageInk(asset.devStage), fontWeight: 500 }}>{stageWords(asset.devStage)}</span> : <Faint />;
     case 'owner': return asset.entity ? asset.entity : <Faint />;
-    case 'manager': return String(asset.manager || '').trim() ? (f?.managerName || asset.manager) : <Faint>Not set</Faint>;
+    case 'manager': return String(asset.manager || '').trim() ? (f?.managerName || asset.manager) : <Faint />;
     case 'company': return f?.companyName || <Faint />;
     case 'acres': return m.acres ? fmtAcres(m.acres) : <Faint />;
     case 'sf': return m.sf ? fmtInt(m.sf) : <Faint />;
@@ -92,8 +99,6 @@ export function ListTable({ groups, ctx, columns = DEFAULT_COLUMNS, open, select
     const f = ctx.byId[asset.id];
     const m = child ? measuresOf(asset, []) : (f?.measures || measuresOf(asset, []));
     const kids = child ? [] : (childrenOf ? childrenOf(asset.id) : []);
-    const photo = (asset.images && asset.images[0]) || asset.image || '';
-    const Icon = typeIcon(asset);
     const isOn = !child && selected?.has(asset.id);
     const name = (!child && kids.length && asset.siteName) || asset.name || asset.siteName || 'Unnamed property';
     const meta = [child ? 'Linked parcel' : cityRegion(asset), kids.length ? `${kids.length + 1} parcels` : ''].filter(Boolean).join(' · ');
@@ -115,9 +120,7 @@ export function ListTable({ groups, ctx, columns = DEFAULT_COLUMNS, open, select
                 <ChevronRight size={14} style={{ transform: expanded[asset.id] ? 'rotate(90deg)' : 'none', transition: 'transform .15s' }} />
               </button>
             ) : <span className="pt-expand-space" />}
-            <span className={`pt-thumb${photo ? '' : ' is-empty'}`} aria-hidden="true">
-              {photo ? <img src={photo} alt="" loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.display = 'none'; }} /> : <Icon size={16} strokeWidth={1.6} />}
-            </span>
+            <AssetPhoto asset={asset} className="pt-thumb" />
             <span className="pt-prop-words">
               <span className="pt-prop-name" title={name}>{name}</span>
               {meta && <span className="pt-prop-meta">{meta}</span>}

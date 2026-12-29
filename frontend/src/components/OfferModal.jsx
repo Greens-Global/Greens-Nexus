@@ -30,6 +30,7 @@ import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
 import { formatTimeIn, seasonZoneName, zonedInputToUtc } from '../lib/datetime';
 import { payFrequencyOptions } from '../lib/payFrequency';
+import { pacificToday } from '../lib/pacificToday';
 
 const OTHER_ROLE = '__other__';
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
@@ -165,7 +166,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // role's own file when it has one, else its duties printed by the Job Description document.
   const pickedRole = roles.roles.find(r => r.id === roleId);
   // A start date already passed is hired on paper (Neil, 12/16/2026: "You need to be able to go backwards").
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pacificToday();
   const backdated = !!f.start_date && f.start_date < today;
   // A role may send its offer with no job description (12/06/2026): nothing to pick, nothing to check.
   const jdOff = !isOther && pickedRole?.jdInOffer === false;
