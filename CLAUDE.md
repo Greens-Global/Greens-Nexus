@@ -126,6 +126,8 @@ turns the request rate limiter off for pytest runs; its own tests switch it on.
 
 - `main` = production. `dev` = integration; every merge auto-deploys
   (Cloudflare Pages frontend ~1 min; Azure backend ~4 min, **restarts the dev API**).
+  Server deploys go one at a time and never backwards (Neil, 12/28/2026,
+  `docs/Deploy-Order.md`); `GET /version` says which commit is live.
 - One branch = one task, not one module. Born from fresh `dev`, merged via PR
   within a day or two, then deleted. If it can't merge by tomorrow evening, the
   task was too big — split it.
