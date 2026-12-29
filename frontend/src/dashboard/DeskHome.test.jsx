@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
-const apiMock = vi.hoisted(() => ({ mySignatures: vi.fn(), dashKpis: vi.fn(), getLinkLayout: vi.fn(async () => ({ favorites: [] })), getExternalLinks: vi.fn(async () => []), getPersonalLinks: vi.fn(async () => []) }));
+const apiMock = vi.hoisted(() => ({ getMyOccasion: vi.fn(async () => null), mySignatures: vi.fn(), dashKpis: vi.fn(), getLinkLayout: vi.fn(async () => ({ favorites: [] })), getExternalLinks: vi.fn(async () => []), getPersonalLinks: vi.fn(async () => []) }));
 const openPanel = vi.hoisted(() => vi.fn());
 vi.mock('../api', () => ({ api: apiMock }));
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ accounts: [{ name: 'Neil Kadakia', username: 'neil@greensglobal.com' }] }) }));
@@ -118,6 +118,23 @@ describe('DeskHome greeting (Neil, 11/04/2026)', () => {
     expect(date?.textContent).toMatch(/^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday), /);
     expect(date.compareDocumentPosition(h1) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector('.dk-head-sub').textContent).not.toContain(date.textContent);
+  });
+
+  it('says the line, then the first name and a period (Neil, 12/28/2026)', async () => {
+    render(<DeskHome notifications={[]} />);
+    const h1 = await screen.findByRole('heading', { level: 1 });
+    expect(h1.textContent).toMatch(/^[A-Z][A-Za-z' ]+, Neil\.$/);
+    await waitFor(() => expect(document.querySelector('.dk-say.is-waiting')).toBeNull(), { timeout: 2000 });   // it speaks even with no clock answer
+  });
+
+  it('a birthday or a holiday takes the headline, with an exclamation point', async () => {
+    const { queryClient } = await import('../lib/queryClient');
+    queryClient.clear();
+    apiMock.getMyOccasion.mockResolvedValueOnce({ kind: 'holiday', words: 'Merry Christmas Eve', mark: 'tree', confetti: false });
+    render(<DeskHome notifications={[]} />);
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Merry Christmas Eve, Neil!'));
+    expect(document.querySelector('.dk-sky.lucide-tree-pine')).toBeTruthy();
+    queryClient.clear();
   });
 
   // Away from home (Neil, 11/13/2026): the person's home zone shows under the

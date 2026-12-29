@@ -74,7 +74,7 @@ const SHOTS = {
             </K.Mark>
             <K.Col gap={5} style={{ flex: 1, paddingTop: 6 }}>
               <K.Words>Tuesday, December 22nd</K.Words>
-              <K.Title size={18}>Good Morning, Ana!</K.Title>
+              <K.Title size={18}>Good morning, Ana.</K.Title>
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>You have <b style={{ color: 'var(--ink)' }}>3 items</b> that need your attention today: 2 approvals and 1 to sign.</div>
             </K.Col>
           </K.Row>
@@ -96,7 +96,7 @@ const SHOTS = {
           <K.Row style={{ alignItems: 'flex-start' }}>
             <K.Col gap={4} style={{ flex: 1, alignItems: 'flex-start' }}>
               <K.Words>Tuesday, December 22nd</K.Words>
-              <K.Mark n={1} at="r" style={{ marginRight: 34 }}><K.Title size={18}>Good Morning, Ana!</K.Title></K.Mark>
+              <K.Mark n={1} at="r" style={{ marginRight: 34 }}><K.Title size={18}>Good morning, Ana.</K.Title></K.Mark>
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>You have <b style={{ color: 'var(--ink)' }}>3 items</b> that need your attention today: <span style={{ color: K.BRAND_INK, fontWeight: 600 }}>2 approvals</span> and <span style={{ color: K.BRAND_INK, fontWeight: 600 }}>1 to sign</span>.</div>
             </K.Col>
             <K.Col gap={8} style={{ alignItems: 'flex-end', flexShrink: 0 }}>

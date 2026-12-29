@@ -9,6 +9,7 @@ paths:
   - "backend/routers/action_counts.py"
   - "backend/approvals_inbox.py"
   - "backend/daily_briefing.py"
+  - "backend/occasions.py"
   - "backend/routers/daily_briefing.py"
   - "backend/test_my_work_sources.py"
 ---
@@ -53,3 +54,25 @@ paths:
   that had it without My Work gets My Work in its place
   (`useDashboards.swapRetired`). The Daily Briefing email and My Briefing
   keep their Action Required section.
+- **The headline fits the moment (Neil, 12/28/2026: "Working late, Neil." ...
+  "more fun and witty without losing its professionalism" ... "not always, but
+  it should feel intelligently relevant and applicable";
+  `dashboard/homeGreeting.js`).** Home and every saved view: a short line, the
+  person's first name and a period, in sentence case. A line is said only when
+  it is TRUE of that person: "late" is past THEIR shift (the India team is on
+  the clock from about 7 PM to 3 AM), by the hour only for people who keep no
+  time clock, and nobody off the clock is told they are working. Wit needs a
+  reason (a late night, the last hour of a shift, a Friday, a clear desk) and
+  most lists hold a plain "Good morning" too. Never a joke about pay, a break
+  or the person, and extra hours are never praised. A new line goes in
+  `homeMoment` with a test, 15 characters or fewer where it can (it shares a 360px
+  phone's row with the clock; a longer one is measured and set smaller, never cut); no AI writes them.
+  A birthday or a holiday takes the headline (Neil, 12/28/2026: "Merry
+  Christmas Eve! Or Happy New Year! A happy birthday on their birthday"),
+  with its own small picture and an exclamation point; confetti once, on a
+  birthday and on January 1. `backend/occasions.py` (`GET /me/occasion`) says
+  which: a birthday only to the person themselves, on the day, and the date
+  never leaves the server (nothing under Act As); fixed days by the person's
+  country, moving ones (Diwali, Holi, Eid) from their company's holiday
+  calendar, always on the real date. A solemn day (Memorial Day, Veterans
+  Day, Good Friday) keeps the ordinary greeting.

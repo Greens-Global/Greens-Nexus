@@ -181,7 +181,7 @@ export const DOCS = [
       {
         title: 'Read Your Day',
         steps: [
-          'Open Dashboard from the left menu. Home shows the date, your greeting, the clocks you follow and one line that says how many things need you.',
+          'Open Dashboard from the left menu. Home shows the date, a greeting that fits your day (your shift, the hour, a holiday, your birthday), the clocks you follow and one line that says how many things need you.',
           'Use the Time Clock card (first on the right on a computer, under the greeting on a phone) to Punch In, Start Break, End Break or Punch Out. Open Time Clock goes to the full module.',
           'Read the band under the greeting: Open Tasks, and the counts of items checked out, equipment and documents to sign. Click any of them to jump to that list.',
           'Click a row in the queue to open it. When more is waiting than fits, the last row says how many more.',
