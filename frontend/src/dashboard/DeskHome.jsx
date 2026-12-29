@@ -23,11 +23,16 @@ import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';
 import { useTimeStatus } from '../lib/useTimeStatus';
 import { useIsMobile } from '../lib/useIsMobile';
 import HomeTimeClock from './HomeTimeClock.jsx';
-import { useWorldClockPicks, headerClocks } from '../lib/worldClockZones';
-import { formatDate, formatDayLong, formatTimeIn, formatWeekday, greetingFor } from '../lib/datetime';
+import { useWorldClockPicks, headerClocks, LOCAL_TZ, canonicalTz } from '../lib/worldClockZones';
+import { formatDate, formatDayLong, formatTimeIn, formatWeekday, toDateInputValue } from '../lib/datetime';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient } from '../lib/queryClient';
+import { homeMoment, headline, openVisit, firstToday, clearedJustNow } from './homeGreeting';
+import GreetingMark from './GreetingMark.jsx';
+import { burstConfetti } from '../ui/Confetti';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
-import { useActionCounts, tabCount } from '../lib/useActionCounts';
+import { useActionCounts, actionCountsKnown, tabCount } from '../lib/useActionCounts';
 import { MoreRow } from './listParts.jsx';
 
 // Who is on the clock, opened in place from Team Pulse (Neil, 12/16/2026) -
@@ -140,13 +145,17 @@ function Stat({ i, label, value, sub, tip, chip, Icon, onGo, links = [], failed 
   );
 }
 
+// The headline waits this long for the time clock's answer before it speaks,
+// so it does not say one thing and then another.
+const GREETING_WAIT_MS = 800;
+
 // The greeting + session header, on its own so the Dashboard page can wear it
 // over EVERY layout - the designed Home below it AND saved custom-view grids
 // (saving a default view used to swallow the greeting with the rest of Home;
 // Visesh, Aug 12). `summary` is the line under it - the attention-count
 // sentence, on Home and on every saved view alike (AttentionGreeting; Neil,
 // 12/01/2026: "I want it to show up" on a custom view).
-export function DeskGreeting({ summary = null, right = null, menu = null }) {
+export function DeskGreeting({ summary = null, desk = null, right = null, menu = null }) {
   const { accounts } = useMsal();
   const { actingAs, myHomeZone } = useRole();
   const now = useNow();
@@ -186,7 +195,60 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
     return () => ro.disconnect();
   }, [hasZones]);
 
-  const greeting = greetingFor(now);
+  // "Working late, Neil." (Neil, 12/28/2026) - what is true of them right now (homeGreeting.js).
+  const { status, loaded, failed } = useTimeStatus();
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setWaited(true), GREETING_WAIT_MS);
+    return () => clearTimeout(id);
+  }, []);
+  // Acting as someone, this browser's visits are not theirs.
+  const seenEmail = actingAs ? '' : accounts[0]?.username || '';
+  const [visit, setVisit] = useState({ turn: 0, daysAway: 0, trip: '' });
+  useEffect(() => { setVisit(openVisit(seenEmail, new Date(), { zone: LOCAL_TZ, home: canonicalTz(myHomeZone) || '' })); }, [seenEmail, myHomeZone]);
+  const today = toDateInputValue(now);
+  const occasionQ = useQuery({
+    queryKey: ['my-occasion', today, actingAs?.targetEmail || ''],
+    queryFn: () => api.getMyOccasion().then((r) => r ?? null),
+    staleTime: Infinity, retry: false,
+  }, queryClient);
+  const occasion = occasionQ.data || null;
+  const speak = ((loaded || failed) && desk != null && !occasionQ.isPending) || waited;
+  // The desk is read once, when the headline speaks, so a new approval does
+  // not reword it - but clearing the last thing does (Nothing waiting).
+  const [deskThen, setDeskThen] = useState(null);
+  useLayoutEffect(() => {
+    if (!speak) return;
+    const cleared = !!desk && !!seenEmail && clearedJustNow(seenEmail, desk.waiting);
+    setDeskThen((d) => (cleared ? (d?.cleared ? d : { ...desk, cleared }) : d && !d.cleared ? d : desk || d || {}));
+  }, [speak, desk, seenEmail]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const moment = useMemo(() => homeMoment({ now, status, visit, desk: deskThen, occasion }), [minute, status, visit, deskThen, occasion]);
+  const { phrase, note, mark, years, festive, hush } = headline(moment, visit.turn);
+  const h1Ref = useRef(null);
+  // On a phone the line shares its row with the clock: one too long for the
+  // room (a holiday) is set just small enough to fit, never cut with "...".
+  // On a computer .dk-hi is inline (no width of its own) and nothing changes.
+  useLayoutEffect(() => {
+    const head = headRef.current, hi = h1Ref.current?.querySelector('.dk-hi');
+    if (!head || !hi || typeof ResizeObserver === 'undefined') return undefined;
+    const fit = () => {
+      head.style.setProperty('--dk-fit', '1');
+      const room = hi.clientWidth, needs = hi.scrollWidth;
+      if (room && needs > room) head.style.setProperty('--dk-fit', String(Math.max(0.62, Math.floor(((room - 1) / needs) * 100) / 100)));
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(head);
+    const clock = head.querySelector('.dk-clock');
+    if (clock) ro.observe(clock);
+    fit();
+    return () => ro.disconnect();
+  }, [phrase]);
+  const celebrate = speak && festive && !!occasion?.confetti && !!seenEmail;
+  useEffect(() => {
+    if (!celebrate || !firstToday(seenEmail)) return;
+    burstConfetti(h1Ref.current?.getBoundingClientRect());
+  }, [celebrate, seenEmail]);
   // "Wednesday, Oct 14" - through the shared date helpers (lib/datetime.js).
   const dateLine = formatDayLong(now);
 
@@ -197,10 +259,12 @@ export function DeskGreeting({ summary = null, right = null, menu = null }) {
             11/04/2026); the line under the greeting is the summary. */}
         <div className="dk-head-date">{dateLine}</div>
         {/* Two lines on a phone (the name level with the controls), one on a computer. */}
-        <h1><span className="dk-hi">{greeting},</span> <span className="dk-hi-name">{firstName}!</span></h1>
+        <h1 ref={h1Ref} key={phrase} className={speak ? 'dk-say' : 'dk-say is-waiting'}>
+          <span className="dk-hi"><GreetingMark mark={mark} years={years} now={now} />{phrase},</span> <span className="dk-hi-name">{firstName}{festive ? '!' : '.'}</span>
+        </h1>
         {/* The summary; on a phone the home clocks sit at the top right
             (style.css), so nothing else rides here. */}
-        <div className="dk-head-sub">{summary}</div>
+        <div className="dk-head-sub">{speak && note ? <span className="dk-note">{note} </span> : null}{hush ? null : summary}</div>
       </div>
       <div className="dk-head-right">
         {/* The viewer's own time, as big as the greeting, on the row ABOVE the
@@ -314,7 +378,11 @@ function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
       ? <>You have <b>{openTasks} open task{openTasks === 1 ? '' : 's'}</b>.</>
       : (countsFailed || sigsFailed) ? null : <>You're all caught up.</>;
 
-  return { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary };
+  // For the headline, only once every part of it is a real number.
+  const deskKnown = sigs != null && !sigsFailed && !countsFailed && kpis.my_open_tasks != null && actionCountsKnown();
+  const desk = useMemo(() => (deskKnown ? { waiting: attentionTotal, openTasks } : null), [deskKnown, attentionTotal, openTasks]);
+
+  return { desk, sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary };
 }
 
 // Where Home goes to one column (style.css, .dk-main at 980px): the Time
@@ -326,10 +394,10 @@ const ONE_COLUMN = '(max-width: 980px)';
 // A phone keeps the Time Clock card under it on every view (it has no left
 // menu clock); a computer has that clock, and the card in Home's right column.
 export function AttentionGreeting({ kpis, kpisError, notifications, right = null, menu = null }) {
-  const { summary } = useAttention({ kpis, kpisError, notifications });
+  const { summary, desk } = useAttention({ kpis, kpisError, notifications });
   const oneColumn = useIsMobile(ONE_COLUMN);
   return (<>
-    <DeskGreeting summary={summary} right={right} menu={menu} />
+    <DeskGreeting summary={summary} desk={desk} right={right} menu={menu} />
     {oneColumn && <div className="dk-tc-under"><HomeTimeClock /></div>}
   </>);
 }
@@ -347,7 +415,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
   // quietly. DeskGreeting reads the same shared time status for its own chip
   // (lib/useTimeStatus - one request for both, and for the floating timer).
   const { status } = useTimeStatus();
-  const { sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary } =
+  const { desk, sigs, sigsFailed, loadSigs, countsFailed, approvalsWaiting, allActionable, pendingSigs, attentionTotal, summary } =
     useAttention({ kpis, kpisError, notifications });
   const [teamKpis, setTeamKpis] = useState(null);
   const [whoIn, setWhoIn] = useState(false);   // the Clocked In Now sheet
@@ -423,7 +491,7 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
   return (
     <div className="dk-home">
       {/* ── Greeting + session ── */}
-      <DeskGreeting summary={summary} right={headerRight} menu={headerMenu} />
+      <DeskGreeting summary={summary} desk={desk} right={headerRight} menu={headerMenu} />
       {oneColumn && <HomeTimeClock />}
 
       {/* ── Stat band + attention queue (left column) + rail ──

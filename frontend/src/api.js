@@ -2748,6 +2748,8 @@ export const api = {
   //    My Day reads getMyBriefing / actOnMyBriefing; My Time reads
   //    timeStatus / timeMy / timeMySchedule / timesheetReviewWaiting. ──
   getMyWork:            ()         => req(`/me/work?tz_offset_min=${new Date().getTimezoneOffset()}`),
+  // { kind: 'birthday' | 'holiday' | '', words, mark, confetti } - what today is to the caller (occasions.py).
+  getMyOccasion:        ()         => req(`/me/occasion?tz_offset_min=${new Date().getTimezoneOffset()}`),
   getMyTeamToday:       ()         => req(`/me/team/today?tz_offset_min=${new Date().getTimezoneOffset()}`),
   getMyTeamOverdue:     ()         => req('/me/team/overdue'),
   getAnnouncements:     ()         => req('/announcements'),
