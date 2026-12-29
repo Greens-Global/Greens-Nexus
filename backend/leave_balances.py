@@ -178,10 +178,18 @@ def cutover(db: Session, company_id: str = "") -> str:
 
 
 def cutover_for(db: Session, email: str, emp=None) -> str:
-    """The start date that applies to one person: their company's."""
+    """The start date that applies to one person: their company's. A company
+    with none (nor the organization) never hides a balance the person already
+    has: their own opening balance's date counts (12/29/2026: a move to a
+    company with no start date blanked the mover's balance)."""
     if emp is None:
         emp = employee(db, email)
-    return cutover(db, (getattr(emp, "company", "") or "") if emp else "")
+    return cutover(db, (getattr(emp, "company", "") or "") if emp else "") or opening_day(_rows(db, email))
+
+
+def opening_day(rows: list) -> str:
+    """The day of a person's first imported opening balance ('' = none)."""
+    return min((d for d in (_valid_day(r.effective_date) for r in rows if r.kind == "opening") if d), default="")
 
 
 def company_cutovers(db: Session) -> dict:

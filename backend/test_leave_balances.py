@@ -162,6 +162,28 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertNotIn("vacation", b)
         self.assertIsNone(lb.available(self.db, A, "sick"))
 
+    def test_a_move_to_a_company_with_no_start_date_keeps_the_balance(self):
+        """12/29/2026: a person moved to a company with no start date
+        lost sight of their vacation and sick hours."""
+        for cid in ("co-has-date", "co-no-date"):
+            self.db.merge(models.HrEntity(id=cid, name=cid))
+        lb.set_cutover(self.db, CUT, HR_EMAIL, "co-has-date")
+        for em in (A, C):
+            lb.employee(self.db, em).company = "co-has-date"
+        self.db.commit()
+        lb.set_opening(self.db, A, vacation=120, sick=40, by=HR_EMAIL)
+        for em in (A, C):
+            lb.employee(self.db, em).company = "co-no-date"
+        self.db.commit()
+        b = lb.balances(self.db, A, today=TODAY)
+        self.assertEqual((b["live"], b["cutover"], b["vacation"]["available"], b["sick"]["available"]),
+                         (True, CUT, 120, 40))
+        table = {p["email"]: p for p in self.client.get("/leave-balances/admin").json()["people"]}
+        self.assertEqual((table[A]["live"], table[A]["vacation"]["available"]), (True, 120))
+        # No opening balance of their own: still nothing until HR sets a date.
+        self.assertFalse(lb.balances(self.db, C, today=TODAY)["live"])
+        self.assertFalse(table[C]["live"])
+
     def test_us_policies_carry_no_extra_types_by_default(self):
         """Neil, 11/02/2026: Bereavement, Floating Holiday and Jury Duty are
         off the US leave card. The machinery stays - IN still ships

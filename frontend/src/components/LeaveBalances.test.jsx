@@ -8,6 +8,7 @@ const leaveAdmin = vi.fn();
 const leaveImport = vi.fn();
 const leavePersonBalance = vi.fn();
 const leaveCompareQuickbooks = vi.fn();
+const leaveMyBalance = vi.fn();
 vi.mock('../api', () => ({
   api: {
     leaveAdmin: (...a) => leaveAdmin(...a),
@@ -15,11 +16,11 @@ vi.mock('../api', () => ({
     leavePersonBalance: (...a) => leavePersonBalance(...a),
     leaveCompareQuickbooks: (...a) => leaveCompareQuickbooks(...a),
     leaveSetCutover: vi.fn(), leaveSavePolicies: vi.fn(), leaveAdjust: vi.fn(),
-    leaveAssign: vi.fn(), leaveRecalculate: vi.fn(), leaveMyBalance: vi.fn(),
+    leaveAssign: vi.fn(), leaveRecalculate: vi.fn(), leaveMyBalance: (...a) => leaveMyBalance(...a),
   },
 }));
 
-const { default: LeaveBalancesAdmin, LeaveBalanceCard, RequestBalanceHint, bucketOf, fmtLeave, ComparePanel, rateLine, openPeriodsLine } = await import('./LeaveBalances');
+const { default: LeaveBalancesAdmin, LeaveBalanceCard, useMyLeaveBalance, RequestBalanceHint, bucketOf, fmtLeave, ComparePanel, rateLine, openPeriodsLine } = await import('./LeaveBalances');
 
 const POLICY = { id: 'us-ca', name: 'US - California', unit: 'hours', hoursPerDay: 8, assigned: false };
 const BAL = {
@@ -79,6 +80,16 @@ describe('leave balances', () => {
     // No earning-rate hint (Neil, 11/02/2026: remove the tooltips), no tiles.
     expect(screen.queryByText(/for every hour you work/)).toBeNull();
     expect(screen.queryByText('Sick / Personal')).toBeNull();
+  });
+
+  it('says a failed load failed, and Retry brings the hours back', async () => {
+    function Mine() { const [bal] = useMyLeaveBalance(); return <LeaveBalanceCard balance={bal} />; }
+    leaveMyBalance.mockReset().mockRejectedValueOnce(new Error('500')).mockResolvedValue(BAL);
+    render(<Mine />);
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be loaded');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findByRole('group', { name: 'Vacation' })).textContent).toContain('4h 46m');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('names the booked day from the requests and keeps History folded', () => {

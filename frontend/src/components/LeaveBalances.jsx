@@ -124,7 +124,12 @@ export function openPeriodsLine(periods) {
 
 export function useMyLeaveBalance() {
   const [bal, setBal] = useState(null);
-  const load = useCallback(() => { api.leaveMyBalance().then(setBal).catch(() => setBal({ live: false })); }, []);
+  // A failed load says so, with Retry - it used to read as "not set up" and
+  // the card vanished (12/29/2026). A balance already on screen stays.
+  const load = useCallback(() => {
+    api.leaveMyBalance().then(setBal)
+      .catch(() => setBal(b => (b?.live ? b : { live: false, retry: () => { setBal(null); load(); } })));
+  }, []);
   useEffect(() => { load(); }, [load]);
   return [bal, load];
 }
@@ -225,6 +230,17 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
   const frame = className ? { ...style } : { ...CARD, ...style };
   if (balance === null) {
     return <div className={className} style={frame}><SkeletonBlocks count={2} height={22} /></div>;
+  }
+  if (balance?.retry) {
+    return (
+      <section className={className} style={frame} aria-label="Time Off">
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginBottom: 10 }}>Time Off</div>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 13, color: 'var(--ink)' }}>
+          <span style={{ flex: 1 }}>Your vacation and sick hours could not be loaded. Nothing has changed in your balance.</span>
+          <button type="button" className="secondary-btn" onClick={balance.retry} style={{ fontSize: 12, padding: '5px 12px' }}>Retry</button>
+        </div>
+      </section>
+    );
   }
   if (!balance?.live) return null;      // HR hasn't set balances up yet
   // US-based contractors are benefit exempt (Visesh, Teams 11/02/2026) -
