@@ -6242,7 +6242,17 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
                 punch_out_at[day] = b["last_out"]
                 punch_tz[("eod", day)] = b["out_tz"]
 
-    return {"start": start_d, "end": end_d, "logs": [{
+    # What they closed on each of those days (Neil, 12/27/2026): one read for
+    # the range, named only where this reader could open it. A failure here
+    # never takes the posts with it.
+    import work_day
+    try:
+        closed = work_day.closed_by_day(db, user, email, start_d, end_d)
+    except Exception as e:
+        print(f"[work-logs] what {eid} closed could not be read: {type(e).__name__}: {e}")
+        db.rollback()
+        closed = None   # the screen says so; never an empty day
+    return {"start": start_d, "end": end_d, "closed": closed, "logs": [{
         "id": r.id, "kind": r.kind, "date": r.local_date,
         "message": r.message or "", "tasks": r.tasks or "", "at": r.created_at,
         "punchAt": (punch_in_at if r.kind == "bod" else punch_out_at).get(r.local_date, ""),

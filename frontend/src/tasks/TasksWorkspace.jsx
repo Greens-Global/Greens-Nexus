@@ -386,7 +386,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
                   says which way it went, with Undo. */}
               <button type="button" onClick={toggleStar} aria-pressed={isBookmarked}
                 aria-label={isBookmarked ? 'Remove from bookmarks' : 'Bookmark this project'}
-                title={isBookmarked ? 'Remove from bookmarks' : 'Bookmark - pin this project to your Home'}
+                title={isBookmarked ? 'Remove from bookmarks' : 'Bookmark - pin this project to your Overview'}
                 style={{ ...btn('ghost'), padding: 4, flexShrink: 0, color: isBookmarked ? '#f59e0b' : NX.faint }}>
                 <Star size={18} fill={isBookmarked ? 'currentColor' : 'none'} />
               </button>

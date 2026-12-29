@@ -52,7 +52,7 @@ export function shortcutGroups({ mac = isMac() } = {}) {
       title: 'Tasks',
       rows: [
         // tasks/HomeUpdates.jsx onCardKey
-        { label: 'Next or previous update on Tasks Home', keys: ['J', 'K'], note: 'The arrow keys work too.' },
+        { label: 'Next or previous update on Tasks Overview', keys: ['J', 'K'], note: 'The arrow keys work too.' },
         { label: 'Resolve the comment on the highlighted update', keys: ['E'] },
         // tasks/views/board.jsx
         { label: 'Open the focused card on the Board', keys: ['Enter'] },
