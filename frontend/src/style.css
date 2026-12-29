@@ -5219,8 +5219,7 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 /* The headline (Neil, 12/28/2026: "Working late, Neil."): the sky mark, the
    words, then the name a beat behind. Held, not hidden, while the time clock
    answers, so nothing under it moves. */
-.dk-sky { width: .92em; height: .92em; margin-right: .36em; vertical-align: -.1em; color: var(--wk-brand); flex-shrink: 0; }
-[data-theme="dark"] .dk-sky { color: color-mix(in srgb, var(--wk-brand) 50%, #fff); }
+.dk-sky { width: .92em; height: .92em; margin-right: .36em; vertical-align: -.1em; color: var(--wk-brand-ink); flex-shrink: 0; }
 .dk-say.is-waiting { opacity: 0; }
 .dk-say .dk-hi, .dk-say .dk-hi-name { animation: dkSay .5s cubic-bezier(.16,1,.3,1) both; }
 .dk-say .dk-hi-name { animation-delay: .14s; }
