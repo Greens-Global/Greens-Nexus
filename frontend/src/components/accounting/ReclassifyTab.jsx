@@ -51,6 +51,10 @@ export function periodDates(period, custom = {}, today = new Date()) {
 export const pickOf = (l) => ({ id: l.id, entryId: l.entryId, entryNo: l.entryNo, accountNo: l.accountNo, accountTitle: l.accountTitle, date: l.date,
   amount: l.amount, description: l.description, vendor: l.vendor, entity: l.entity, department: l.department });
 
+/** A line's own memo first, as Ask My Accountant shows it: `description` is the
+ *  whole entry's title, which a memo push never changes (Urmi, 12/29/2026). */
+const lineWords = (l) => l.memo || l.cardMemo || l.description || '';
+
 /** The change in words: "account 63301 Car Rental, department 4500". */
 export function changeWords(to) {
   const one = (word, v) => v && `${word} ${v.id}${v.name ? ` ${v.name}` : ''}`;
@@ -258,7 +262,7 @@ export default function ReclassifyTab() {
                         <button type="button" className="rc-entry" title="Open the entry" onClick={() => setEntry({ id: l.entryId, no: l.entryNo })}>{l.entryNo}</button>
                       </td>
                       <td title={l.vendor} style={cut}>{l.vendor || <span style={muted}>-</span>}</td>
-                      <td title={[l.description, l.memo].filter(Boolean).join(' - ')} style={cut}>{l.description || l.memo}</td>
+                      <td title={[lineWords(l), l.description && l.description !== lineWords(l) ? `Entry: ${l.description}` : ''].filter(Boolean).join('\n')} style={cut}>{lineWords(l)}</td>
                       <td title={`${l.entity} ${l.entityName || ''}`} style={cut}><span className="acct-code">{l.entity}</span>{l.entityName}</td>
                       <td title={`${l.department || ''} ${l.departmentName || ''}`} style={cut}>{l.department ? `${l.department} ${l.departmentName || ''}` : <span style={muted}>-</span>}</td>
                       <td className="acct-num">{money(l.amount)}</td>
@@ -369,6 +373,9 @@ export function PushSheet({ push, limit, live, onClose, onPushed }) {
       {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
       <PushProgress progress={flow.progress} busy={flow.busy} />
       <PushResult result={flow.result} />
+      {finished && (flow.result.results || []).some((x) => x.outcome === 'edited') && (
+        <div style={{ ...muted, fontSize: 13 }}>A new memo on a journal line shows in Nexus now. Any other change shows after the next sync from Intacct, which runs about every 30 minutes.</div>
+      )}
     </Sheet>
   );
 }

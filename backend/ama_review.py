@@ -30,16 +30,19 @@ accounting_assumptions.py and are read from there at call time.
     entry, its own AMA line known by AMA_RECLASS_TAG + its R- reference) is
     kept only behind that switch.
 """
+import asyncio
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import acct_store
 import legal_entities
 import models
+from database import SessionLocal
 
 AWAITING = "Awaiting Bookkeeper"
 SENT_BACK = "Sent Back"
@@ -993,6 +996,66 @@ def changed_by(db: Session, entry_id: str, entry_no: str = "") -> list[dict]:
     for by, at in db.query(V.by, V.at).filter(same, V.outcome.in_(("posted", "check"))).all():
         last[by] = max(last.get(by, ""), at or "")
     return [{"by": who, "at": at} for who, at in sorted(last.items(), key=lambda x: x[1], reverse=True)]
+
+
+# ── A pushed memo shows at once (Urmi, 12/29/2026, IA-1311867) ───────────────
+# Nexus reads the accounting app's copy of the ledger, which changes only when
+# its Intacct sync finishes (every 30 minutes, acct_store.py). Until then a
+# line showed its old memo right after a push Intacct had confirmed. So the
+# reads people look at put the pushed memo on the line until a sync that
+# finished well after the push has it. Never on a read a push or a report uses.
+SYNC_OVERLAP = timedelta(minutes=15)     # a sync finishing this soon after a push may have read Intacct before it
+SYNC_UNKNOWN = timedelta(hours=1)        # when the last sync is not known
+
+
+def _memos_since() -> str:
+    try:
+        at = datetime.fromisoformat(acct_store.version().replace("Z", "+00:00"))
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        return (at.astimezone(timezone.utc) - SYNC_OVERLAP).isoformat()
+    except ValueError:
+        return (datetime.now(timezone.utc) - SYNC_UNKNOWN).isoformat()
+
+
+def pushed_memos(db: Session) -> dict[str, str]:
+    """{ledger line id: its memo in Intacct} for the memos pushed, and read
+    back from Intacct, since the ledger copy was last synced. A card charge is
+    not a ledger line and is left out."""
+    L, P, R = models.AccountingAmaPushLog, models.AccountingAmaPushPreview, models.AccountingAmaLineReview
+    logs = (db.query(L.preview_id, L.entry_key).filter(L.at >= _memos_since(), L.outcome == "edited", L.mode == "live")
+            .order_by(L.at).all())
+    if not logs:
+        return {}
+    entries = {(pid, str(e.get("key"))): e for pid, es in db.query(P.id, P.entries).filter(P.id.in_({x.preview_id for x in logs})).all() for e in es or []}
+    memos: dict = {}
+    for x in logs:                       # oldest first: the latest push of a line wins
+        for c in (entries.get((x.preview_id, str(x.entry_key))) or {}).get("changes") or []:
+            if (c.get("memoAfter") or "") != (c.get("memoBefore") or ""):
+                memos[c.get("reviewId")] = c["memoAfter"]
+    if not memos:
+        return {}
+    lines = db.query(R.id, R.line_id).filter(R.id.in_(list(memos))).all()
+    return {line_id: memos[rid] for rid, line_id in lines if line_id and not charge_no(line_id)}
+
+
+def put_memos(rows: list[dict], memos: dict[str, str], field: str = "memo") -> list[dict]:
+    """The rows with their pushed memos - copies, for a row may be a kept answer's."""
+    ref = lambda r: str(r.get("lineId") or "") or ledger_line_id(r)  # noqa: E731
+    return [{**r, field: memos[ref(r)]} if ref(r) in memos else r for r in rows]
+
+
+async def show_pushed_memos(rows: list[dict]) -> list[dict]:
+    if not rows:
+        return rows
+
+    def read():
+        db = SessionLocal()
+        try:
+            return pushed_memos(db)
+        finally:
+            db.close()
+    memos = await asyncio.to_thread(read)
+    return put_memos(rows, memos) if memos else rows
 
 
 # ── Bookkeepers ──────────────────────────────────────────────────────────────
