@@ -1319,10 +1319,12 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
     offers: dict = {}
     if ids:
         stage_of = {c.id: c.stage for c in rows}
-        for ev in (db.query(HrStageEvent.candidate_id, HrStageEvent.to_stage, HrStageEvent.created_at)
+        # The move into the stage, never a line written while there ("Offer letter
+        # created"), which made a card that sat for weeks look fresh.
+        for ev in (db.query(HrStageEvent.candidate_id, HrStageEvent.from_stage, HrStageEvent.to_stage, HrStageEvent.created_at)
                    .filter(HrStageEvent.candidate_id.in_(ids), or_(HrStageEvent.kind == "", HrStageEvent.kind.is_(None)))
                    .order_by(HrStageEvent.created_at).all()):
-            if ev.to_stage == stage_of.get(ev.candidate_id) and (ev.created_at or "") > entered.get(ev.candidate_id, ""):
+            if ev.from_stage != ev.to_stage and ev.to_stage == stage_of.get(ev.candidate_id) and (ev.created_at or "") > entered.get(ev.candidate_id, ""):
                 entered[ev.candidate_id] = ev.created_at or ""
         offer_ids = [c.id for c in rows if c.stage == "offer"]
         if offer_ids:
@@ -1337,7 +1339,12 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
                     offers[cid] = st
     out = []
     skip_by_company: dict = {}
+    import hiring_decision
     import hiring_in_people
+    try:
+        owed = hiring_decision.waiting_counts(db, [c for c in rows if c.stage == "decision"])
+    except Exception:   # noqa: BLE001 - a card chip never breaks the board
+        owed = {}
     in_people = hiring_in_people.people_for(db, rows, scope)
     can_edit = _may_edit_hiring(db, user)
     for c in rows:
@@ -1350,12 +1357,7 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
         if c.stage == "offer":
             d["offerState"] = offers.get(c.id, "none")
         if c.stage == "decision":
-            try:
-                import hiring_decision
-                votes = hiring_decision.summary(db, c)["votes"]
-                d["decisionWaiting"] = sum(1 for v in votes if not v["vote"])
-            except Exception:   # noqa: BLE001 - a card chip never breaks the board
-                d["decisionWaiting"] = None
+            d["decisionWaiting"] = owed.get(c.id)
         d["interviewScore"] = round(best[c.id]) if c.id in best else None
         iv = rounds.get(c.id)
         d["interview"] = None if not iv else {
@@ -1764,6 +1766,9 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                 by_email=user["email"], created_at=now))
             row.stage = body.stage
             hiring_decision.close(db, row)           # left Decision - nothing left to decide
+            if body.stage in ("applied", "screening") and old_stage not in ("applied", "screening"):
+                import hiring_screening
+                hiring_screening.reopen(db, row, user["email"])       # owed again, unless someone did it
         if body.stage in ("rejected", "hired"):
             import hiring_screening
             hiring_screening.close(db, row)          # nothing left to screen
