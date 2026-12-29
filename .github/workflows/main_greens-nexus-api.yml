@@ -19,7 +19,6 @@ on:
   workflow_dispatch:
 
 env:
-  APP_NAME: greens-nexus-api
   SLOT: staging
 
 jobs:
@@ -79,13 +78,29 @@ jobs:
             backend/
             !antenv/
 
+  # Two apps, one database (12/28/2026): greens-nexus-api-west is in Azure West
+  # US beside the database and is the one the website uses; greens-nexus-api
+  # (West US 2) still answers links already sent out, webhooks and the desktop
+  # agent. Both get every release, one at a time.
   deploy:
+    name: deploy (${{ matrix.app }})
     runs-on: ubuntu-latest
     needs: build
-    # One deploy at a time; the next one waits, none is dropped and none is cut
-    # off half way. A build that hangs holds nobody up (docs/Deploy-Order.md).
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - app: greens-nexus-api-west
+            url: https://greens-nexus-api-west.azurewebsites.net
+          - app: greens-nexus-api
+            url: https://greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net
+    env:
+      APP_NAME: ${{ matrix.app }}
+    # One deploy at a time per server; the next one waits, none is dropped and none
+    # is cut off half way. A build that hangs holds nobody up (docs/Deploy-Order.md).
     concurrency:
-      group: deploy-greens-nexus-api
+      group: deploy-${{ matrix.app }}
       cancel-in-progress: false
       queue: max
     timeout-minutes: 60
@@ -105,7 +120,7 @@ jobs:
         id: order
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 deploy_order.py may-go "https://greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net"
+        run: python3 deploy_order.py may-go "${{ matrix.url }}"
 
       - name: Login to Azure
         if: steps.order.outputs.go == 'true'
@@ -160,7 +175,7 @@ jobs:
           RG="${{ steps.rg.outputs.rg }}"
           KEY=$(az webapp config appsettings list -g "$RG" -n "$APP_NAME" --query "[?name=='NEXUS_VAULT_KEY'].value | [0]" -o tsv)
           if [ -z "$KEY" ]; then
-            echo "::error::Production has no NEXUS_VAULT_KEY (or this login cannot read it) - the new code would refuse to start. Set it on greens-nexus-api first."
+            echo "::error::Production has no NEXUS_VAULT_KEY (or this login cannot read it) - the new code would refuse to start. Set it on $APP_NAME first."
             exit 1
           fi
           echo "::add-mask::$KEY"
@@ -182,7 +197,7 @@ jobs:
         if: steps.slot.outputs.ready == 'true'
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'greens-nexus-api'
+          app-name: ${{ matrix.app }}
           slot-name: 'staging'
 
       - name: Warm staging and verify health of the NEW code
@@ -244,10 +259,10 @@ jobs:
         if: steps.order.outputs.go == 'true' && steps.slot.outputs.ready != 'true'
         uses: azure/webapps-deploy@v3
         with:
-          app-name: 'greens-nexus-api'
+          app-name: ${{ matrix.app }}
           slot-name: 'Production'
 
       # Says so and no more: the health check above already decided the release.
       - name: Check which version is live
         if: steps.order.outputs.go == 'true'
-        run: python3 deploy_order.py wait-live "https://greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net" 5 --only-say
+        run: python3 deploy_order.py wait-live "${{ matrix.url }}" 5 --only-say
