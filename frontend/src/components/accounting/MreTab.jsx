@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, MessageSquarePlus, Pencil, Phone, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
+import { useRightAway } from './rightAway';
 import Amount, { AmountInput, formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
 import { formatDate } from '../../lib/datetime';
@@ -690,9 +691,20 @@ export default function MreTab({ canEdit = false, canDelete = false }) {
   };
   const nameOf = (entry) => entry.line.vendorName || entry.line.vendorId;
   const saveNote = (lineId, body) => api.saveMreMonthNote(lineId, body).then(keepNotes);
-  const reviewEntry = (entry, reviewed) => working(
-    api.reviewMreMonths(entry.id, entry.items.map((i) => ({ month: i.month, paid: i.posted })), reviewed).then(keepNotes),
-    () => `${nameOf(entry)}: ${reviewed ? 'marked reviewed' : 'back to review'}.`).catch(() => {});
+  // Reads as reviewed at once and is saved behind; refused, the months are back as they were.
+  const reviews = useRef(Promise.resolve());
+  const reviewEntry = (entry, reviewed) => {
+    const asked = entry.items.map((i) => i.month);
+    const was = monthNotes.filter((n) => n.lineId === entry.id && asked.includes(n.month));
+    const now = new Date().toISOString();
+    keepNotes({ lineId: entry.id, asked, months: entry.items.map((i) => ({
+      lineId: entry.id, month: i.month, reason: '', note: '', noteBy: '', noteAt: '', taskId: '', task: null, ...was.find((n) => n.month === i.month),
+      ...(reviewed ? { reviewedBy: 'you', reviewedAt: now, reviewedPaid: i.posted } : { reviewedBy: '', reviewedAt: '', reviewedPaid: null }) })) });
+    said(`${nameOf(entry)}: ${reviewed ? 'marked reviewed' : 'back to review'}.`);
+    reviews.current = reviews.current.then(() => api.reviewMreMonths(entry.id, entry.items.map((i) => ({ month: i.month, paid: i.posted })), reviewed)).then(keepNotes)
+      .catch((e) => { keepNotes({ lineId: entry.id, asked, months: was }); said('', `${nameOf(entry)}: ${e?.message || 'Could not save.'}`); });
+    return reviews.current;
+  };
   const fixEntry = (entry) => working(
     api.fixMreLine(entry.id, fixBody(entry.fix)).then((line) => { savedLine(line); return line; }),
     () => `${nameOf(entry)}: the line is updated. Its months are read again.`).catch(() => {});
@@ -1218,31 +1230,31 @@ function MonthCell({ cell, width, onOpen = null, canEdit = false }) {
 function NotesCell({ line, canEdit, onSave }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(line.notes || '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { value: shown, error, clear, put } = useRightAway(line.notes || '', { fail: 'Could not save the note.', what: `The note on ${line.vendorName || 'the line'}` });
+  const open = useRef(false);                      // Enter closes the box, and the box closing is also a blur
   if (!canEdit) return <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{line.notes}</span>;
   if (!editing) {
     return (
-      <button type="button" onClick={() => { setText(line.notes || ''); setEditing(true); setError(''); }} aria-label={`Notes for ${line.vendorName}`}
-        style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 13, textAlign: 'left', cursor: 'text', color: line.notes ? 'var(--text-secondary)' : 'var(--text-muted)', width: '100%' }}>
-        {line.notes || 'Add a Note'}
+      <button type="button" onClick={() => { open.current = true; setText(shown); setEditing(true); clear(); }} aria-label={`Notes for ${line.vendorName}`}
+        style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 13, textAlign: 'left', cursor: 'text', color: shown ? 'var(--text-secondary)' : 'var(--text-muted)', width: '100%' }}>
+        {shown || 'Add a Note'}
       </button>
     );
   }
   const save = () => {
-    if (busy) return;
-    if ((text || '').trim() === (line.notes || '')) { setEditing(false); return; }
-    setBusy(true);
-    Promise.resolve(onSave(line.id, text.trim()))
-      .then(() => setEditing(false))
-      .catch((e) => setError(e?.message || 'Could not save the note.'))
-      .finally(() => setBusy(false));
+    if (!open.current) return;
+    open.current = false;
+    setEditing(false);
+    const next = (text || '').trim();
+    if (next === shown) return;
+    // Refused: the box is back with what was typed, and says why.
+    put(next, () => onSave(line.id, next)).then((ok) => { if (!ok) { open.current = true; setEditing(true); } });
   };
   return (
     <div>
-      <input type="text" value={text} autoFocus maxLength={1000} disabled={busy} aria-label={`Notes for ${line.vendorName}`}
+      <input type="text" value={text} autoFocus maxLength={1000} aria-label={`Notes for ${line.vendorName}`}
         onChange={(e) => setText(e.target.value)} onBlur={save}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') setEditing(false); }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { open.current = false; setEditing(false); clear(); } }}
         style={{ ...control, width: '100%', height: 26 }} />
       {error && <div style={{ fontSize: 11, color: 'var(--bad-fg, #dc2626)' }}>{error}</div>}
     </div>

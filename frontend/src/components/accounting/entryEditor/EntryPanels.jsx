@@ -18,7 +18,7 @@ const FILE_MAX = 50 * 1024 * 1024;
 const FILES_MAX = 20;
 
 /** Everything that will change in Intacct, what it moves on the books, every check, and why. */
-export function ReviewCard({ review, opened, draft, pairs = [], words, reason: first, onClose, onPost, onPosted, onStopped }) {
+export function ReviewCard({ review, opened, draft, pairs = [], words, reason: first, onClose, onPost, onPosting, onPosted, onStopped }) {
   const [reason, setReason] = useState(first || '');
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
@@ -52,6 +52,7 @@ export function ReviewCard({ review, opened, draft, pairs = [], words, reason: f
     let got;
     try { got = await onPost(reason.trim()); } catch (e) { setError(e?.message || 'It could not be posted.'); throw e; }
     if (!got) return false;                       // the server found something: the card shows it
+    if (got.outcome === 'posting') { onPosting(); return false; }   // under way: nobody waits here for Intacct
     if (got.outcome === 'posted') return () => onPosted();
     setRes(got);
     return false;

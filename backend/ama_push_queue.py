@@ -288,9 +288,15 @@ def _waiting(db) -> list[str]:
 
 
 async def push_queue_loop() -> None:
-    """Every half minute: a push whose server stopped is finished by this one."""
+    """Every half minute: a push whose server stopped is finished by this one,
+    and an entry whose post was cut off becomes one to check."""
+    from routers.accounting_entry_edit import settle_stopped_posts
     while True:
         await asyncio.sleep(30)
+        try:
+            await asyncio.to_thread(settle_stopped_posts)
+        except Exception as e:  # noqa: BLE001
+            log.warning("entry posts: %s", e)
         try:
             for i in await _db(_waiting):
                 start(i)
