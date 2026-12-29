@@ -6416,7 +6416,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
     pinned = [i for i in allowed_site_ids(emp) if all(s.id != i for s in pool)]
     if pinned:
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
-    sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
+    sites = [{"id": s.id, "name": s.name or "", "address": s.address or "", "radiusM": int(s.radius_m or 150)}
              for s in pool if ((s.latitude or "") and (s.longitude or "")) or s.id in allowed_site_ids(emp)]
     return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
@@ -6677,6 +6677,9 @@ def finish_shared_mailbox(db: Session, ev) -> bool:
         return False
     ev.inputs = {**{k: v for k, v in d.items() if k != "mailbox_release_error"},
                  "mailbox_released_at": datetime.now(timezone.utc).isoformat(), "mailbox_released": licenses}
+    # The checklist's License Removed step is this very job: ticked with it (12/28/2026).
+    db.flush()
+    xs.tick_step(db, emp, xs.LICENSE_STEP, True, "Nexus", "The mailbox is shared and the license was released")
     return True
 
 

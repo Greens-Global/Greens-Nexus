@@ -408,7 +408,7 @@ const SHOTS = {
       );
       return (
         <K.Screen module="People"
-          tabs={[<K.Mark key="p" n={1}><K.Tab active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab></K.Mark>, 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools']}
+          tabs={[<K.Mark key="p" n={1}><K.Tab active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab></K.Mark>, 'Time', 'Hiring', 'Incidents', 'Offboarding', 'Checklists', 'Analytics', 'Reports', 'Tools']}
           actions={<>
             <K.Mark n={2} at="l"><K.Words size={13}><b style={{ color: 'var(--ink)' }}>42 people</b> - 3 onboarding - 1 exit - 1 on probation</K.Words></K.Mark>
             <K.Mark n={3}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>
@@ -852,7 +852,7 @@ const SHOTS = {
         </K.Col>
       );
       return (
-        <K.Screen module="People" tabs={[<K.Tab key="p" active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab>, 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools']}
+        <K.Screen module="People" tabs={[<K.Tab key="p" active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab>, 'Time', 'Hiring', 'Incidents', 'Offboarding', 'Checklists', 'Analytics', 'Reports', 'Tools']}
           actions={<K.Mark n={1}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
           <K.Sheet title="Add Person" foot={<><K.Btn>Cancel</K.Btn><K.Mark n={5}><K.Btn primary>Add Employee</K.Btn></K.Mark></>}>
             <K.Words tone="ink" size={13} strong>Who Are You Adding?</K.Words>

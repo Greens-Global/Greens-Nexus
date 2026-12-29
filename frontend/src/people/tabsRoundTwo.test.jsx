@@ -111,7 +111,14 @@ describe('Time & Scheduling, as read', () => {
     expect(await screen.findByText("Ana's Locations")).toBeTruthy();
     expect(screen.getByText('North Yard')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Remove North Yard' })).toBeTruthy();
-    expect(screen.getByLabelText('Add a location')).toBeTruthy();
+    // Several in one go (Neil, 12/28/2026): the list stays open and closing it saves once.
+    answers.setGeofence = (id, body) => ({ ...gf().geofence, workSiteIds: body.work_site_ids });
+    fireEvent.click(screen.getByRole('button', { name: "Ana's locations: 1 of 2 locations" }));
+    fireEvent.click(screen.getByRole('option', { name: /South Yard/ }));
+    expect(sent('setGeofence').length).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(sent('setGeofence')).toEqual([['e1', { work_site_ids: ['s1', 's2'] }]]));
+    expect(await screen.findByRole('button', { name: 'Remove South Yard' })).toBeTruthy();
     cleanup();
     answers.getGeofence = gf({ mode: 'remote' });
     render(<TimeTab e={ANA} canEdit toastOk={vi.fn()} toastErr={vi.fn()} />);

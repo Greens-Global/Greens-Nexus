@@ -2,16 +2,16 @@
 - exit_statement.py + routers/exit_statements.py.
 
   * the list holds people with a separation in progress (or marked Left)
-    until HR closes the exit, inside the People scope
+    until nothing is left to do, inside the People scope
   * the statement adds up the final Time Sheet, leave per bucket, approved
     reimbursements not paid, the salary advance to recover, items held and
     the offboarding checklist
   * leave is use it or lose it - "Not Paid Out (Company Policy)" - except
     California VACATION, paid out at the hourly rate and flagged "Required By
     California Law"; California sick is not paid out
-  * money only for hr_comp / owners; review and the PDF need it too; a
-    change after review makes the review stale; the PDF is kept as a
-    comp-gated HR document
+  * money only for hr_comp / owners, the PDF too; it is optional, one press,
+    and out of date once a figure changes; kept as a comp-gated HR document
+  * an offboarding finishes by itself when nothing is left (`standing`)
 
     python -m unittest test_exit_statements
 """
@@ -90,6 +90,23 @@ class ExitCase(ReviewCase):
         self.db.expire_all()
         return api.get_statement(self.emp_id, user=who, db=self.db)
 
+    def _left(self, day=None):
+        """Their last day passed and Nexus marked them Left."""
+        day = day or date.today().isoformat()
+        self.db.query(models.HrLifeEvent).filter_by(id="sep-1").update({"apply_status": "applied", "effective_date": day})
+        self.db.query(models.NexusEmployee).filter_by(id=self.emp_id).update({"status": "offboarded"})
+        self.db.commit()
+
+    def _items_back(self):
+        self.db.query(models.Item).filter_by(id="it-1").update({"assigned_to_email": ""})
+        self.db.query(models.ItemAssignment).filter_by(assignee_email=EMP).delete()
+        self.db.commit()
+
+    def _row_of(self, eid="", who=OWNER):
+        self.db.expire_all()
+        return next((r for r in api.list_exits(include_closed=True, user=who, db=self.db)["exits"]
+                     if r["employeeId"] == (eid or self.emp_id)), None)
+
     def _status(self, code, fn, *a, **k):
         with self.assertRaises(HTTPException) as e:
             fn(*a, **k)
@@ -98,20 +115,33 @@ class ExitCase(ReviewCase):
 
 
 class ListTests(ExitCase):
-    def test_leavers_are_listed_until_closed(self):
+    def test_leavers_are_listed_until_nothing_is_left(self):
         rows = api.list_exits(user=OWNER, db=self.db)["exits"]
         self.assertEqual([(r["email"], r["stage"], r["lastDay"], r["exitTypeLabel"]) for r in rows],
                          [(EMP, "Leaving", self.last_day, "Voluntary Resignation")])
-        # Marked Left on People with no separation event: listed too.
+        # Marked Left on People with no separation event: listed too, under who still works here.
         mgr = self.db.query(models.NexusEmployee).filter_by(work_email=MGR).one()
         mgr.status = "offboarded"
         mgr.status_log = [{"from": "active", "to": "offboarded", "effectiveDate": date.today().isoformat()}]
         self.db.commit()
-        self.assertEqual(len(api.list_exits(user=OWNER, db=self.db)["exits"]), 2)
-        # Closed (a note: the statement was never filed) - off the list.
-        api.close(self.emp_id, api.NoteIn(note="Handled by payroll"), user=OWNER, db=self.db)
+        rows = api.list_exits(user=OWNER, db=self.db)["exits"]
+        self.assertEqual([(r["email"], r["hasChecklist"]) for r in rows], [(EMP, True), (MGR, False)])
+        # Somebody who still works here is never finished by hand.
+        self.assertIn("still work here", self._status(409, api.close, self.emp_id, api.NoteIn(note="Handled by payroll"),
+                                                      user=OWNER, db=self.db))
+        # Every step done and the laptop back: finished by itself, nobody closes anything.
+        self._left()
+        self.db.query(models.HrChecklistItem).filter_by(id="ci-2").update({"status": "done"})
+        self.db.add(models.ItemAssignment(id="as-1", item_id="it-1", item_name="Laptop", assignee_email=EMP,
+                                          assignee_name="Erin Test", assigned_by_email=HR, status="active"))
+        self.db.commit()
+        row = self._row_of()
+        self.assertEqual((row["finished"], [f["label"] for f in row["facts"]]), (False, ["1 item to return"]))
+        self._items_back()
         self.assertEqual([r["email"] for r in api.list_exits(user=OWNER, db=self.db)["exits"]], [MGR])
-        self.assertEqual(len(api.list_exits(include_closed=True, user=OWNER, db=self.db)["exits"]), 2)
+        row = self._row_of()
+        self.assertEqual((row["finished"], row["finishedByHand"], row["canReopen"], row["how"]),
+                         (True, False, False, "All 2 steps done"))
 
     def test_a_manager_sees_only_their_own_reports_and_no_money(self):
         # Neil, 11/14/2026: the tracker row and the checklist of their own
@@ -122,12 +152,13 @@ class ListTests(ExitCase):
         self.assertEqual([r["email"] for r in out["exits"]], [EMP])
         row = out["exits"][0]
         self.assertNotIn("statementStatus", row)
-        self.assertNotIn("settlement", [c["key"] for c in row["chips"]])
         one = api.get_statement(self.emp_id, user=MANAGER, db=self.db)
         self.assertIsNone(one["statement"])
         self.assertIsNone(one["review"])
         self.assertEqual((one["checklist"]["done"], one["checklist"]["total"]), (1, 2))
-        self.assertNotIn("settlement", [c["key"] for c in one["tracker"]["chips"]])
+        # The steps, never HR's hint or note on one.
+        self.assertEqual([x["title"] for x in one["checklist"]["steps"]], ["Collect laptop", "Final pay", "Not needed"])
+        self.assertFalse({"hint", "note", "details"} & set(one["checklist"]["steps"][0]))
         # Someone else's report: not theirs to see, checked per person.
         other = {"email": "other.mgr@greensglobal.com", "level": 3}
         self._status(403, api.list_exits, user=other, db=self.db)
@@ -141,33 +172,83 @@ class ListTests(ExitCase):
         self._status(403, api.close, self.emp_id, api.NoteIn(note="Handled by payroll"), user=MANAGER, db=self.db)
 
 
-class TrackerTests(ExitCase):
-    def test_where_it_stands(self):
-        rows = api.list_exits(user=OWNER, db=self.db)["exits"]
-        chips = {c["key"]: (c["label"], c["tone"]) for c in rows[0]["chips"]}
-        self.assertEqual(chips["package"], ("Package Not Sent", "neutral"))
-        self.assertEqual(chips["checklist"], ("Checklist 1/2", "warn"))          # one step overdue
-        self.assertEqual(chips["access"][1], "neutral")
-        self.assertTrue(chips["access"][0].startswith("Access Ends "))
-        self.assertEqual(chips["settlement"], ("Settlement Open", "neutral"))
-        self.assertNotIn("reports", chips)
-        # A direct report still reporting to them: "1 Needs A Manager".
+class StandingTests(ExitCase):
+    """exit_statement.standing - THE rule for whether anything is still owed (Neil, 12/28/2026)."""
+
+    def test_what_is_left_and_who_has_it(self):
+        self.db.query(models.HrChecklistItem).filter_by(id="ci-2").update({"owner_email": MGR})
+        self.db.commit()
+        row = self._row_of()
+        self.assertEqual(row["steps"], {"total": 2, "done": 1, "left": 1, "late": 1, "later": 0})
+        self.assertEqual((row["next"], row["waitingOn"][0]["email"], row["waitingOn"][0]["steps"]), ("Final pay", MGR, 1))
+        self.assertNotIn("chips", row)
+
+    def test_a_follow_up_months_later_does_not_hold_it_open(self):
+        self._left()
+        self._items_back()
+        self.db.query(models.HrChecklistItem).filter_by(id="ci-2").update(
+            {"due_date": (date.today() + timedelta(days=90)).isoformat()})
+        self.db.commit()
+        # Only a date moved (or a list started late) is still owed ...
+        self.assertEqual((self._row_of()["steps"]["left"], self._row_of()["finished"]), (1, False))
+        # ... a step set up for 90 days on is not.
+        self.db.query(models.HrChecklistItem).filter_by(id="ci-2").update({"anchor": "X", "offset": 90})
+        self.db.commit()
+        row = self._row_of()
+        self.assertEqual((row["steps"]["left"], row["steps"]["later"], row["finished"]), (0, 1, True))
+        steps = {x["id"]: x["later"] for x in self._st()["checklist"]["steps"]}
+        self.assertEqual(steps, {"ci-1": False, "ci-2": True, "ci-3": False})
+
+    def test_people_with_no_manager_hold_it_open_once_they_left(self):
         self.db.add(models.NexusEmployee(id="id-rep-x", work_email="rep.x@greensglobal.com", first_name="Rex",
                                          last_name="Port", company=ENTITY, status="active", manager_email=EMP))
-        # A shared mailbox: the handover waits on HR.
+        self.db.commit()
+        self.assertNotIn("reports", [f["key"] for f in self._row_of()["facts"]])       # they move on the last day
+        self._left()
+        self.assertIn("1 person needs a manager", [f["label"] for f in self._row_of()["facts"]])
+
+    def test_no_checklist_stays_a_month_then_finishes_and_a_canceled_one_at_once(self):
+        self._items_back()
+        self.db.query(models.HrChecklist).delete()
+        self._left((date.today() - timedelta(days=5)).isoformat())
+        row = self._row_of()
+        self.assertEqual((row["finished"], row["hasChecklist"]), (False, False))
+        self._left((date.today() - timedelta(days=45)).isoformat())
+        row = self._row_of()
+        self.assertEqual((row["finished"], row["how"]), (True, "No checklist was run"))
+        self.db.add(models.HrChecklist(id="cl-x", employee_id=self.emp_id, kind="offboarding", company=ENTITY,
+                                       status="cancelled", created_at="2026-10-01T00:00:00"))
+        self._left((date.today() - timedelta(days=5)).isoformat())
+        self.assertEqual(self._row_of()["how"], "Its checklist was canceled")
+
+    def test_someone_who_came_back_is_not_leaving(self):
+        self._left()
+        self.db.query(models.NexusEmployee).filter_by(id=self.emp_id).update({"status": "active"})
+        self.db.commit()
+        self.assertIsNone(self._row_of())
+
+    def test_the_mailbox_is_one_job(self):
         ev = self.db.query(models.HrLifeEvent).filter_by(id="sep-1").one()
         ev.inputs = {**ev.inputs, "offboarding": {"mailboxAction": "share", "delegateTo": [MGR]}}
+        self.db.add(models.HrChecklistItem(id="ci-mbx", checklist_id="cl-1", key=xs.MAILBOX_STEP, title="Mailbox shared",
+                                           status="open", due_date="2099-01-01"))
         self.db.commit()
-        chips = {c["key"]: (c["label"], c["tone"]) for c in api.list_exits(user=OWNER, db=self.db)["exits"][0]["chips"]}
-        self.assertEqual(chips["reports"], ("1 Needs A Manager", "warn"))
-        self.assertEqual(chips["mailbox"], ("Mailbox Handover Pending", "warn"))
+        self.assertTrue(self._row_of()["mailboxPending"])
+        # Done on the offboarding: the step is ticked with it, and unticked with it.
         api.mailbox_handover(self.emp_id, api.HandoverIn(done=True), user=OWNER, db=self.db)
-        chips = {c["key"] for c in api.list_exits(user=OWNER, db=self.db)["exits"][0]["chips"]}
-        self.assertNotIn("mailbox", chips)
-        # Without the pay grant: no settlement chip.
-        chips = {c["key"] for c in api.list_exits(user=ADMIN, db=self.db)["exits"][0]["chips"]}
-        self.assertNotIn("settlement", chips)
+        step = self.db.query(models.HrChecklistItem).filter_by(id="ci-mbx").one()
+        self.assertEqual((step.status, step.done_by, self._row_of()["mailboxPending"]), ("done", OWNER["email"], False))
+        api.mailbox_handover(self.emp_id, api.HandoverIn(done=False), user=OWNER, db=self.db)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.HrChecklistItem).filter_by(id="ci-mbx").one().status, "open")
+        # Ticked by IT in Tasks: no longer pending here - but never HR's word that a license may go.
+        self.db.query(models.HrChecklistItem).filter_by(id="ci-mbx").update({"status": "done"})
+        self.db.commit()
+        mbx = self._st()["statement"]["mailboxHandover"]
+        self.assertEqual((mbx["pending"], mbx["done"], mbx["confirmed"]), (False, True, False))
 
+
+class TrackerTests(ExitCase):
     def test_the_list_is_a_few_queries_whoever_is_leaving(self):
         # One query per kind, never one per person (release review).
         from sqlalchemy import event
@@ -274,17 +355,14 @@ class StatementTests(ExitCase):
         self.assertNotIn("amount", st["leave"]["payouts"][0])
         self.assertEqual(st["leave"]["payouts"][0]["flag"], "Required By California Law")   # the rule still shows
         self.assertEqual(st["summary"], {"owedToEmployee": {}, "toRecover": {}})
-        self._status(403, api.review, self.emp_id, api.NoteIn(), user=ADMIN, db=self.db)
         self._status(403, api.generate, self.emp_id, user=ADMIN, db=self.db)
 
 
-class ReviewTests(ExitCase):
-    def test_review_generate_and_stale(self):
-        self._status(409, api.generate, self.emp_id, user=OWNER, db=self.db)          # not reviewed yet
-        r = api.review(self.emp_id, api.NoteIn(note="Checked"), user=OWNER, db=self.db)
-        self.assertEqual((r["status"], r["reviewStale"]), ("reviewed", False))
-        out = api.generate(self.emp_id, user=OWNER, db=self.db)
-        self.assertEqual(out["review"]["status"], "filed")
+class FinalPayTests(ExitCase):
+    def test_save_as_pdf_is_one_press_and_only_the_figures_on_the_screen(self):
+        out = api.generate(self.emp_id, api.FiguresIn(figures=self._st()["figures"]), user=OWNER, db=self.db)
+        self.assertEqual((out["review"]["status"], out["review"]["reviewStale"], out["review"]["reviewedBy"]),
+                         ("filed", False, OWNER["email"]))
         doc = self.db.query(models.HrDocument).filter_by(id=out["documentId"]).one()
         self.assertEqual(doc.kind, "settlement")
         self.assertTrue(doc.file_name.endswith("Final Settlement Statement.pdf"))
@@ -292,44 +370,48 @@ class ReviewTests(ExitCase):
         self.assertEqual([d["kind"] for d in hr_router.list_documents(self.emp_id, user=OWNER, db=self.db)], ["settlement"])
         self.assertEqual(hr_router.list_documents(self.emp_id, user=ADMIN, db=self.db), [])
         self._status(403, hr_router.document_url, doc.id, user=ADMIN, db=self.db)
-        # A figure changes after the review: the review is stale and no new PDF until reviewed again.
+        self._status(403, api.generate, self.emp_id, user=ADMIN, db=self.db)
+        self.assertEqual(self._st(ADMIN)["figures"], "")
+        # A figure changes: the PDF is out of date, and what was on the screen is not saved unseen.
+        seen = self._st()["figures"]
         self.db.add(models.ExpenseReimbursement(id="rb-3", employee_email=EMP, employee_name="Erin Test",
                                                 company=ENTITY, item="Parking", amount=12.0, currency="USD",
                                                 status="hr_approved", approver_email=MGR, history=[],
                                                 created_at="2026-10-03T00:00:00"))
         self.db.commit()
         self.assertTrue(self._st()["review"]["reviewStale"])
-        self.assertTrue(self._st(ADMIN)["review"]["reviewStale"])
-        self._status(409, api.generate, self.emp_id, user=OWNER, db=self.db)
-        # A checklist tick is not a payroll figure: it never makes the review stale.
-        api.review(self.emp_id, api.NoteIn(), user=OWNER, db=self.db)
+        self.assertIn("figures changed", self._status(409, api.generate, self.emp_id, api.FiguresIn(figures=seen),
+                                                      user=OWNER, db=self.db))
+        api.generate(self.emp_id, api.FiguresIn(figures=self._st()["figures"]), user=OWNER, db=self.db)
+        # A checklist tick is not a payroll figure: it never makes the PDF stale.
         self.db.query(models.HrChecklistItem).filter_by(id="ci-2").update({"status": "done"})
         self.db.commit()
         self.assertFalse(self._st()["review"]["reviewStale"])
-        # Closed after filing needs no note.
-        api.generate(self.emp_id, user=OWNER, db=self.db)
-        self.assertEqual(api.close(self.emp_id, api.NoteIn(), user=OWNER, db=self.db)["status"], "closed")
 
-    def test_close_and_reopen_need_the_pay_grant_and_never_your_own(self):
-        # 11/14/2026: Close Exit has Review / Generate's checks; Reopen puts a
-        # closed exit back where it was.
-        self._status(403, api.close, self.emp_id, api.NoteIn(note="Handled by payroll"), user=ADMIN, db=self.db)
+    def test_finish_now_and_reopen(self):
+        self._left()
+        note = api.NoteIn(note="Handled by payroll")
         own = {"email": EMP, "level": 5}
-        self._status(403, api.close, self.emp_id, api.NoteIn(note="Handled by payroll"), user=own, db=self.db)
-        self._status(409, api.reopen, self.emp_id, api.NoteIn(), user=OWNER, db=self.db)      # not closed
-        api.review(self.emp_id, api.NoteIn(), user=OWNER, db=self.db)
-        self.assertEqual(api.close(self.emp_id, api.NoteIn(note="Handled by payroll"), user=OWNER,
-                                   db=self.db)["status"], "closed")
+        self._status(403, api.close, self.emp_id, note, user=ADMIN, db=self.db)
+        self._status(403, api.close, self.emp_id, note, user=own, db=self.db)
+        self._status(409, api.reopen, self.emp_id, api.NoteIn(), user=OWNER, db=self.db)      # not finished by hand
+        self._status(400, api.close, self.emp_id, api.NoteIn(), user=OWNER, db=self.db)        # still open: say why
+        self.assertEqual(api.close(self.emp_id, note, user=OWNER, db=self.db)["status"], "closed")
         self.assertEqual(api.list_exits(user=OWNER, db=self.db)["exits"], [])
+        self.assertEqual(self.db.query(models.HrChecklist).filter_by(id="cl-1").one().status, "cancelled")
+        row = self._row_of()
+        self.assertEqual((row["finishedByHand"], row["canReopen"], row["how"]), (True, True, "Finished by hand"))
+        self._status(409, api.close, self.emp_id, note, user=OWNER, db=self.db)
         self._status(403, api.reopen, self.emp_id, api.NoteIn(), user=ADMIN, db=self.db)
         self._status(403, api.reopen, self.emp_id, api.NoteIn(), user=own, db=self.db)
-        r = api.reopen(self.emp_id, api.NoteIn(note="One more payout"), user=OWNER, db=self.db)
-        self.assertEqual(r["status"], "reviewed")                                  # where it was
-        self.assertEqual(len(api.list_exits(user=OWNER, db=self.db)["exits"]), 1)
+        api.reopen(self.emp_id, api.NoteIn(note="One more payout"), user=OWNER, db=self.db)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.HrChecklist).filter_by(id="cl-1").one().status, "open")
+        row = self._row_of()
+        self.assertEqual((row["finished"], row["steps"]["left"], row["steps"]["done"]), (False, 1, 1))
 
     def test_generating_again_keeps_one_document_and_filed_waits_for_egnyte(self):
         from services import egnyte as svc
-        api.review(self.emp_id, api.NoteIn(), user=OWNER, db=self.db)
         real = (svc.configured, xs.file_to_egnyte)
         svc.configured = lambda: True
         xs.file_to_egnyte = lambda db, row, emp, blob, name: (False, "EgnyteError: down")
@@ -351,7 +433,7 @@ class ReviewTests(ExitCase):
         self.assertRegex(name, r"^\d{2}-\d{2}-\d{4} - ")                            # MM-DD-YYYY, never ISO
 
     def test_an_item_change_never_makes_a_review_stale(self):
-        api.review(self.emp_id, api.NoteIn(), user=OWNER, db=self.db)
+        api.generate(self.emp_id, user=OWNER, db=self.db)
         self.db.query(models.Item).filter_by(id="it-1").update({"assigned_to_email": ""})
         self.db.commit()
         self.assertFalse(self._st()["review"]["reviewStale"])

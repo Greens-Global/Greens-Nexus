@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { api } from '../api';
+import LocationsPicker from '../components/LocationsPicker';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { useRole } from '../contexts/RoleContext';
 import { dialog } from '../ui/dialog';
@@ -182,6 +183,8 @@ function LeavePolicy({ email, name, toastOk }) {
   );
 }
 
+const SITES_SHOWN = 5;   // someone with 17 locations reads five, then Show All
+
 // Work Mode and usual sites (moved from views/HR.jsx as it was, 11/03/2026).
 function GeofenceSection({ employee, toastOk, toastErr, children }) {
   const { canAccessModule, hrTeam } = useRole();
@@ -189,6 +192,7 @@ function GeofenceSection({ employee, toastOk, toastErr, children }) {
   const [data, setData] = useState(null);        // { geofence: {mode,remote,setBy,setAt}, lastPunchLocation, workSites }
   const [loadErr, setLoadErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [allSites, setAllSites] = useState(false);
 
   // A failed read is an error with Retry - it used to draw as On-Site with no
   // locations, a mode the person may not have (People review, 11/16/2026).
@@ -213,12 +217,12 @@ function GeofenceSection({ employee, toastOk, toastErr, children }) {
     try {
       const r = await api.setGeofence(employee.id, { work_site_ids: ids });
       setData(d => ({ ...(d || {}), geofence: r }));
-      const names = sites.filter(x => ids.includes(x.id)).map(x => x.name || 'Unnamed site');
-      toastOk(ids.length ? `${firstName}'s locations: ${names.join(', ')}. A punch at any company location still counts as on-site.` : `${firstName} may punch from any company location.`);
+      const names = sites.filter(x => ids.includes(x.id)).map(x => x.name || 'Unnamed location');
+      const said = names.length > 3 ? `${names.length} of ${sites.length}` : names.join(', ');
+      toastOk(ids.length ? `${firstName}'s locations: ${said}. A punch at any company location still counts as on-site.` : `${firstName} may punch from any company location.`);
     } catch (e) { toastErr(e?.message || 'Could not save the locations.'); }
     finally { setBusy(false); }
   };
-  const toggleSite = (sid) => saveSites(allowed.includes(sid) ? allowed.filter(x => x !== sid) : [...allowed, sid]);
 
   const choose = async (next) => {
     if (busy || !canEdit || next === mode) return;
@@ -262,19 +266,23 @@ function GeofenceSection({ employee, toastOk, toastErr, children }) {
                   <div className="pr-missing">No company location is placed on the map yet, so no punch can be judged on-site. Place them in Settings &gt; Locations.</div>
                 ) : (
                   <>
+                    {/* Picked in one go (Neil, 12/28/2026): the list stays open, and closing it saves once. */}
+                    {canEdit && (
+                      <div style={{ margin: '6px 0 4px' }}>
+                        <LocationsPicker options={sites} value={allowed} onCommit={saveSites} disabled={busy}
+                          label={`${firstName}'s locations`} placeholder="Any company location"
+                          text={mine.length ? `${mine.length} of ${sites.length} locations` : ''} />
+                      </div>
+                    )}
                     {mine.length === 0 && <div className="pr-missing">None picked, so any company location counts as on-site.</div>}
-                    {mine.map(st => (
+                    {(allSites ? mine : mine.slice(0, SITES_SHOWN)).map(st => (
                       <div key={st.id} className="pr-line">
                         <span style={{ flex: 1, minWidth: 0 }}>{st.name || 'Unnamed location'} <span style={{ color: 'var(--muted)' }}>- {st.radiusM} m fence</span></span>
-                        {canEdit && <button type="button" className="pr-quiet pr-line-act" disabled={busy} onClick={() => toggleSite(st.id)} aria-label={`Remove ${st.name || 'location'}`}>Remove</button>}
+                        {canEdit && <button type="button" className="pr-quiet pr-line-act" disabled={busy} onClick={() => saveSites(allowed.filter(x => x !== st.id))} aria-label={`Remove ${st.name || 'location'}`}>Remove</button>}
                       </div>
                     ))}
-                    {canEdit && sites.some(st => !allowed.includes(st.id)) && (
-                      <select className="form-input" aria-label="Add a location" disabled={busy} value="" onChange={ev => ev.target.value && toggleSite(ev.target.value)}
-                        style={{ marginTop: 10, maxWidth: 260, width: '100%', height: 34, padding: '0 10px', fontSize: 13 }}>
-                        <option value="">+ Add a Location...</option>
-                        {sites.filter(st => !allowed.includes(st.id)).map(st => <option key={st.id} value={st.id}>{st.name || 'Unnamed location'}</option>)}
-                      </select>
+                    {mine.length > SITES_SHOWN && (
+                      <button type="button" className="pr-quiet" style={{ marginTop: 8 }} aria-expanded={allSites} onClick={() => setAllSites(v => !v)}>{allSites ? 'Show Fewer' : `Show All ${mine.length}`}</button>
                     )}
                   </>
                 )}

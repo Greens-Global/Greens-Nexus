@@ -258,7 +258,7 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
   }, [setEntry]);
 
   // The tab you are on is always in view (phone review, 11/13/2026): a strip
-  // wider than the screen used to keep its start, so Exits, Runs or a
+  // wider than the screen used to keep its start, so Offboarding, Runs or a
   // Workforce Analytics tab sat past the right edge and nothing on screen
   // said where you were. Only the strip scrolls - never the page.
   const stripRef = useRef(null);

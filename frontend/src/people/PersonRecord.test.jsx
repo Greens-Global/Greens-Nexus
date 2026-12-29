@@ -93,9 +93,9 @@ describe('Person record - HR', () => {
     expect(await screen.findByText('Their performance is open to their reporting line and HR.')).toBeTruthy();
   }, 30000);
 
-  it("the module's top bar reads People, Time, Hiring, Incidents, Performance, Exits, Checklists, Analytics, Reports (Neil, 12/10/2026 and 12/23/2026)", async () => {
+  it("the module's top bar reads People, Time, Hiring, Incidents, Performance, Offboarding, Checklists, Analytics, Reports (Neil, 12/10/2026 and 12/23/2026)", async () => {
     await openLeo();
-    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Performance', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools'];
+    const order = ['People', 'Time', 'Hiring', 'Incidents', 'Performance', 'Offboarding', 'Checklists', 'Analytics', 'Reports', 'Tools'];
     const seen = screen.getAllByRole('button').map(b => b.textContent.trim()).filter(x => order.includes(x));
     expect([...new Set(seen)]).toEqual(order);
   }, 30000);

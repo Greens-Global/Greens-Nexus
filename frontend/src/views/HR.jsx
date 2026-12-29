@@ -5,7 +5,7 @@ import { SendHiringPacketModal, PacketSigner, PersonLifeEvents, PaperworkStatus,
 import PacketReview from '../components/PacketReview';
 import SendFederalFormMenu from '../components/SendFederalFormMenu';
 import OfferModal from '../components/OfferModal';
-import { PromoteModal, OffboardModal, RoleChangeModal, ChangeLastDayModal, SeparationPackageModal } from '../components/HrPersonActions';
+import { PromoteModal, OffboardModal, RoleChangeModal, ChangeLastDayModal, SeparationPackageModal, sayOffboarded } from '../components/HrPersonActions';
 import { ProbationCard } from '../components/HrProbation';
 import { StatusLabel } from '../components/StatusLabel';
 import PersonActions from '../components/PersonActions';
@@ -108,9 +108,9 @@ const HeadcountRequests = lazy(() => import('../components/hiring/HeadcountReque
 const PerformanceAdmin = lazy(() => import('../performance/PerformanceAdmin'));
 // A person's Performance on their profile (Oct 29 2026) - its own tab (Neil, 12/10/2026).
 const PersonPerformanceSection = lazy(() => import('../performance/PersonPerformanceSection'));
-// People Analytics and Exits (Oct 27 2026) load with their tab - their own chunks.
+// People Analytics and Offboarding (Oct 27 2026) load with their tab - their own chunks.
 const HrAnalytics = lazy(() => import('../components/HrAnalytics'));
-const ExitsTab = lazy(() => import('../components/ExitsTab'));
+const OffboardingTab = lazy(() => import('../components/OffboardingTab'));
 // Corrective Action (Neil, 12/07/2026): incident reports, HR's review and the notice.
 const IncidentsPage = lazy(() => import('../incidents/IncidentsPage'));
 // People > Reports (Neil, Teams 11/02/2026): Company Directory, Employees,
@@ -1298,14 +1298,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           // whole People page re-reads (tiles, lists, chips) right away.
           if (ev.applyStatus === 'applied') onEmployeeUpdated?.({ ...e, status: 'offboarded' });
           else onReload?.();
-          const m = ev.result?.m365 || {};
-          const extra = [m.signIn && `sign-in ${m.signIn}`, m.licenses && `license ${m.licenses}`, m.export && 'mailbox export started - download it from the Documents tab once it is ready', m.none && 'no Microsoft 365 account to block'].filter(Boolean).join(', ');
-          toastOk(ev.applyStatus === 'applied'
-            ? `${e.firstName} is offboarded${extra ? ` - ${extra}` : ''}.`
-            : `Offboarding scheduled - last day ${usDay(ev.effectiveDate)}, Nexus marks them Left the morning after.`);
-          // A Microsoft 365 problem is an error, never a success line - it is
-          // also kept on their exit for HR (People > Exits).
-          if (m.error) toastErr(`Microsoft 365 issue: ${m.error} - it is on their exit in People > Exits.`);
+          sayOffboarded(e, ev, toastOk, toastErr);
           if (ev.status === 'review') setReviewEvent(ev.id);
           else if (ev.senderPartyId) setSignParty(ev.senderPartyId);
         }} />}
@@ -1316,7 +1309,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           if (ev.applyStatus === 'applied') { onEmployeeUpdated?.({ ...e, status: 'offboarded', scheduledExit: null }); toastOk(`${e.firstName} is offboarded.`); }
           else { onReload?.(); toastOk(`Last day moved to ${usDay(ev.effectiveDate)} - the package was not sent again.`); }
           const m = ev.result?.m365 || {};
-          if (m.error) toastErr(`Microsoft 365 issue: ${m.error} - it is on their exit in People > Exits.`);
+          if (m.error) toastErr(`Microsoft 365 issue: ${m.error} - it is on their record in People > Offboarding.`);
         }} />}
       {packageOpen && <SeparationPackageModal employee={e} toastErr={toastErr}
         onClose={() => setPackageOpen(false)}
@@ -3968,7 +3961,7 @@ export default function HR({ activeSub, onSubChange }) {
   const { hrTeam, myLevel } = useRole();
   // People Analytics (Oct 27 2026) is HR's: the manager tier's /hr allowlist
   // does not open it either.
-  // A manager also sees Exits - their own people's, the tracker only (Neil, 11/14/2026).
+  // A manager also sees Offboarding - their own people's, the tracker only (Neil, 11/14/2026).
   // And Hiring in full (Pranshu, 12/08/2026) - auth.team_people_gate opens its routes.
   // Incidents (Corrective Action, 12/07/2026): a manager reports on their own
   // reporting line; HR sees every case in its companies (the server decides).
@@ -3976,7 +3969,7 @@ export default function HR({ activeSub, onSubChange }) {
   // A backup manager below the Manager tier stands in for People and Hiring (auth.stand_in);
   // the Time routes are the Manager tier's, so that tab is left out for them.
   // The top bar's order (Neil, 12/10/2026): People, Time, Hiring, Incidents,
-  // Exits, Checklists, Analytics, Reports - for HR and the manager tier alike
+  // Offboarding, Checklists, Analytics, Reports - for HR and the manager tier alike
   // (it replaces the 12/09/2026 manager order). Org Chart and Investor Chart
   // ride the People dropdown; Performance is its own tab after Incidents
   // (Neil, 12/23/2026).
@@ -4420,7 +4413,7 @@ export default function HR({ activeSub, onSubChange }) {
     // longer under the People dropdown.
   ].filter(t => SUBS.includes(t.key));
   // Drawn in SUBS order (Neil, 12/10/2026: People, Time, Hiring, Incidents,
-  // then Performance (12/23/2026), Exits, Checklists, Analytics, Reports).
+  // then Performance (12/23/2026), Offboarding, Checklists, Analytics, Reports).
   const FLAT_TABS = [
     // No icons on the People tabs (Neil, 12/28/2026: "I don't think we need the
     // icons for people and hiring and time especially on mobile it looks tacky").
@@ -4432,8 +4425,8 @@ export default function HR({ activeSub, onSubChange }) {
     { key: 'hr-hiring', label: 'Hiring' },
     // Corrective Action (Neil, 12/07/2026): incident reports and notices.
     { key: 'hr-incidents', label: 'Incidents' },
-    // Exits In Progress + the final settlement statement (Neil, Oct 27 2026).
-    { key: 'hr-exits', label: 'Exits' },
+    // Who is leaving and what is left for each (Exits until Neil, 12/28/2026); the route key stays.
+    { key: 'hr-exits', label: 'Offboarding' },
     { key: 'hr-checklists', label: 'Checklists' },
     // People Analytics (Neil, Oct 27 2026): the overview's headcount grown
     // into trends, attrition, tenure, absence and leave liability.
@@ -4525,7 +4518,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
 
       {/* One white sheet on the gray page (Neil, 12/28/2026) for the tabs that
-          are rows or facts: Tools, Analytics, Checklists, Incidents - as Exits
+          are rows or facts: Tools, Analytics, Checklists, Incidents - as Offboarding
           already was. Reports' table is a white surface of its own; the chart,
           Hiring's board, Time and Performance keep theirs until their own pass. */}
       {sub === 'hr-tools' && (
@@ -4580,7 +4573,7 @@ export default function HR({ activeSub, onSubChange }) {
 
       {sub === 'hr-exits' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
-          <ExitsTab toastOk={toastOk} toastErr={toastErr} />
+          <OffboardingTab employees={employees} entityName={entityName} onPeopleChanged={refreshPeople} toastOk={toastOk} toastErr={toastErr} />
         </Suspense>
       )}
       {sub === 'hr-incidents' && (
