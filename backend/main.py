@@ -6357,10 +6357,11 @@ app.add_middleware(
     # construction PDFs, timeclock CSV) read a null Content-Disposition and
     # saved as "download.xlsx" / "download" with the server's real filename
     # thrown away.
-    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held", "X-Nexus-Kept-In-File", "X-Nexus-Left-Out"],
+    expose_headers=["Content-Disposition", "X-Nexus-In-File", "X-Nexus-Held", "X-Nexus-Kept-In-File", "X-Nexus-Left-Out", "X-Ledger-Version"],
 )
 # Oct 24 (Neil, item 13): a table's own Sync (fresh=1) reads past the accounting cache.
 app.add_middleware(accounting.AccountingFreshReads)
+app.add_middleware(accounting.LedgerVersion)
 # Server-Timing (app time, SQL time and statement count) on every answer and a
 # [slow] log line past 2 s (11/05/2026, request_timing.py). Outermost on purpose.
 import request_timing  # noqa: E402

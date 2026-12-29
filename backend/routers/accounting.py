@@ -19,6 +19,7 @@ router = APIRouter(prefix="/accounting", tags=["Accounting"], dependencies=[Depe
 # by the query so a dashboard full of widgets costs one upstream call.
 import asyncio
 import contextvars
+import hashlib
 import json
 import os
 import re
@@ -170,6 +171,38 @@ def _asks_fresh(scope) -> bool:
     return any(v.lower() in ("1", "true") for v in vals)
 
 
+def start_sync() -> dict:
+    """Ask the accounting app to read Intacct now: {started}. Only the lines
+    changed since the last sync, and never two at once - its own rules."""
+    r = httpx.post(f"{_ACCT_BASE}/api/internal/sync-status", headers={"x-internal-api-key": _ACCT_KEY}, timeout=20)
+    if r.status_code != 202:
+        raise HTTPException(status_code=424, detail=f"Accounting service returned {r.status_code}")
+    return r.json()
+
+
+class LedgerVersion:
+    """Pure ASGI middleware (main.py): every accounting answer says which sync
+    of Intacct it was read from, so the browser knows when a report it already
+    has is still the same one (frontend/src/lib/ledgerKeep.js). Taken before
+    the answer is worked out: across a sync it says the older one."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or not scope.get("path", "").startswith(("/accounting", "/leasing")):
+            await self.app(scope, receive, send)
+            return
+        ver = acct_store.version()
+        mark = hashlib.sha256(ver.encode()).hexdigest()[:12].encode() if ver else b""
+
+        async def marked(message):
+            if mark and message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), (b"x-ledger-version", mark)]}
+            await send(message)
+        await self.app(scope, receive, marked)
+
+
 class AccountingFreshReads:
     """Pure ASGI middleware (main.py): marks a fresh=1 accounting read for _acct_get."""
 
@@ -181,6 +214,8 @@ class AccountingFreshReads:
             await self.app(scope, receive, send)
             return
         token = _ACCT_FRESH.set(True)
+        # A Refresh also asks for what changed in Intacct itself since the last sync.
+        await asyncio.to_thread(acct_store.want_sync)
         try:
             await self.app(scope, receive, send)
         finally:
@@ -218,7 +253,7 @@ async def _acct_get(path: str, params: dict) -> dict:
         kept = await acct_store.get(path, params)
         if kept:
             age, data = kept
-            if age >= acct_store.SOFT_SECONDS:
+            if age >= acct_store.soft_seconds(path, params):
                 acct_store.behind(key, lambda: read_live(path, params))
     if data is None:
         return await read_live(path, params)
@@ -243,14 +278,16 @@ def _drop_old_version() -> None:
 async def read_live(path: str, params: dict) -> dict:
     """Ask the accounting app, and keep the answer for every worker."""
     key = _key(path, params)
-    ver, now = acct_store.version(), time.monotonic()
+    ver, now, seen = acct_store.writing(), time.monotonic(), acct_store.changes(path, params)
     closed = closed_books.is_closed(path, params, now)
     data = await asyncio.to_thread(_acct_get_sync, path, {k: v for k, v in params.items() if v is not None})
+    acct_store.took(path, params, (time.monotonic() - now) * 1000)
     # Asked again: a period reopened while the read ran is not kept.
     if closed and closed_books.is_closed(path, params, time.monotonic()):
         await closed_books.put(key, data, now)
-    await acct_store.put(path, params, ver, data)
-    cache_put(_ACCT_CACHE, key, data, now, _ACCT_TTL, _ACCT_CACHE_MAX)
+    await acct_store.put(path, params, ver, data, seen)
+    if not acct_store.preparing():
+        cache_put(_ACCT_CACHE, key, data, now, _ACCT_TTL, _ACCT_CACHE_MAX)
     return data
 
 
