@@ -41,8 +41,9 @@ not repeated here.
 Waiting on the signature (Pranshu, 12/01/2026): `unsigned` is the ONE list of
 approved Time Sheets their employee has not signed - read by the employee's
 daily bell (sign_bell_for) and clock-in question (sign_waiting, on
-/timeclock/status), the manager's Daily Briefing line and, once HR may
-finalize one without the signature, HR's (daily_briefing._unsigned_rows).
+/timeclock/status) and, through `unsigned_by_reader`, by the manager's and
+HR's Daily Briefing item (daily_briefing._unsigned_rows) and priority notice
+(timesheet_alerts).
 Nothing here signs, finalizes or blocks a punch.
 
 `due_cached` keeps one person's answer for a minute (cache.timesheet_due,
@@ -269,11 +270,12 @@ def _days_since(iso: str) -> int:
     return max(0, (datetime.now(timezone.utc) - at).days)
 
 
-def unsigned(db: Session, employee: str = "") -> list:
+def unsigned(db: Session, employee: str = "", *, paper: bool = False) -> list:
     """Approved Time Sheets their employee has not signed, longest wait first
     (everyone's, or one person's). `days` = whole days since it went to them.
     A card HR corrected is left out: it is accepted by itself after the wait
-    (timesheet_review.accept_unsigned_corrections)."""
+    (timesheet_review.accept_unsigned_corrections). `paper`: also the ones
+    closed early to sign on paper, which HR finalizes."""
     tsr = _tsr()
     q = db.query(TimesheetReview).filter(TimesheetReview.status.in_(("signing", "approved")))
     if employee:
@@ -282,13 +284,95 @@ def unsigned(db: Session, employee: str = "") -> list:
     for r in q.all():
         if tsr.in_correction(r):
             continue
-        if tsr.closed_early_of(r).get("how") == "paper":
+        on_paper = tsr.closed_early_of(r).get("how") == "paper"
+        if on_paper and not paper:
             continue    # closed early to sign on paper: nothing to sign in Nexus (12/16/2026)
         since = tsr._waiting_since(r)
         out.append({"reviewId": r.id, "email": (r.employee_email or "").lower(), "start": r.period_start,
-                    "end": r.period_end, "payType": r.pay_type, "since": since, "days": _days_since(since),
+                    "end": r.period_end, "payType": r.pay_type, "since": since, "days": _days_since(since), "paper": on_paper,
                     "managerEmail": (r.manager_email or "").lower(), "approvedBy": (r.agreed_by or "").lower()})
     return sorted(out, key=lambda u: u["since"])
+
+
+def unsigned_by_reader(db: Session, *, reader: str = "", manager_days: int | None = None,
+                       now: datetime | None = None, paper: bool = False) -> dict:
+    """{reader's email: [their unsigned Time Sheets, longest wait first]} - ONE
+    rule for who is told that somebody else has not signed (Neil, 12/28/2026),
+    read by the Daily Briefing and the priority notice:
+
+      - the employee's manager, `manager_days` after the approval (default
+        UNSIGNED_WAIT_DAYS; the briefing asks from the day after). Not once
+        the employee left - only HR can finish that one;
+      - the company's HR contacts once they may finalize it without the
+        signature (UNSIGNED_WAIT_DAYS, at once for someone who left), else
+        the Super Administrators. `forHr` marks these.
+
+    Never the person's own. `reader`: only theirs."""
+    tsr, tc = _tsr(), _tc()
+    from hr_access import hr_contacts
+    reader = (reader or "").strip().lower()
+    manager_days = tsr.UNSIGNED_WAIT_DAYS if manager_days is None else manager_days
+    rows = unsigned(db, paper=paper)
+    people = {(e.work_email or "").lower(): e for e in db.query(NexusEmployee).filter(
+        NexusEmployee.work_email.in_({u["email"] for u in rows})).all()} if rows else {}
+    hr_of: dict = {}
+
+    def hr_for(company: str) -> list:
+        if company not in hr_of:
+            here = [e for e in hr_contacts(db, company) if not tsr._has_left(db, e)]
+            if not here:
+                from models import NexusRole
+                here = sorted({(r.email or "").strip().lower() for r in
+                               db.query(NexusRole).filter(NexusRole.role == "owner").all() if r.email})
+            hr_of[company] = here
+        return hr_of[company]
+
+    out: dict = {}
+    for u in rows:
+        em, emp = u["email"], people.get(u["email"])
+        if now is not None:
+            try:
+                at = datetime.fromisoformat((u["since"] or "").replace("Z", "+00:00"))
+                at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+                u = {**u, "days": max(0, (now - at).days)}
+            except ValueError:
+                pass
+        left = emp is not None and (emp.status or "active") not in ("active", "onboarding")
+        told: dict = {}
+        if not left and not u["paper"] and u["days"] >= manager_days:
+            mgr = u["managerEmail"]
+            if not mgr or tsr._has_left(db, mgr):
+                mgr = tsr.manager_of(db, em)
+            if mgr:
+                told[mgr] = False
+        if left or u["days"] >= tsr.UNSIGNED_WAIT_DAYS:
+            told.update({h: True for h in hr_for((emp.company if emp is not None else "") or "")})
+        told.pop(em, None)
+        if reader:
+            told = {r: v for r, v in told.items() if r == reader}
+        if not told or tc._finalized_row(db, em, u["start"], u["end"]):
+            continue
+        for r, for_hr in told.items():
+            out.setdefault(r, []).append({**u, "forHr": for_hr, "left": left})
+    return out
+
+
+def by_person(db: Session, rows: list) -> list:
+    """One reader's rows (unsigned_by_reader) as one entry a person, longest
+    wait first: {email, name, days, count, start, end, payType, since, left,
+    what} - `what` = the period, or how many and the oldest."""
+    tsr = _tsr()
+    people: dict = {}
+    for u in rows:
+        people.setdefault(u["email"], []).append(u)
+    out = []
+    for em, us in people.items():
+        u = us[0]
+        span = f"{tsr.us_date(u['start'])} - {tsr.us_date(u['end'])}"
+        out.append({**{k: u[k] for k in ("email", "days", "start", "end", "payType", "since", "left")},
+                    "name": tsr.display_name(db, em), "count": len(us),
+                    "what": span if len(us) == 1 else f"{len(us)} Time Sheets, the oldest {span}"})
+    return out
 
 
 def sign_waiting(db: Session, email: str) -> dict | None:

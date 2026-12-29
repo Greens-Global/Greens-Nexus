@@ -271,6 +271,13 @@ function Row({ row, color, first, reactions, onChanged }) {
             {row.title}
           </div>
           {row.detail && <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.45, marginTop: 3 }}>{row.detail}</div>}
+          {/* Who has not signed, a line each (Neil, 12/28/2026) - as in the email. */}
+          {row.people?.map((p) => (
+            <div key={`${p.name} ${p.text}`} data-person style={{ fontSize: 13, lineHeight: 1.45, marginTop: 3, overflowWrap: 'anywhere' }}>
+              <b>{p.name}</b> <span style={{ color: 'var(--muted)' }}>{p.text}</span>{' '}
+              <span style={{ fontWeight: 600, color: p.days >= 7 ? hsl('--color-red') : 'var(--muted)' }}>{p.days === 1 ? '1 day' : `${p.days} days`}</span>
+            </div>
+          ))}
         </div>
         {(row.taskId || row.path || row.decision || row.cta) && (
           <div className="mb-act">

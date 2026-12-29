@@ -22,14 +22,18 @@ thread) this scan keeps three kinds of priority notices current:
      0 = off) after the period ended goes to the approver's own manager,
      else the employee's company HR contact - never back to the approver.
      ref_id `period-stalled:{recipient}:{start}:{end}`.
-  3. SIGNATURE STALLED - an approved sheet the employee has not signed
+  3. NOT SIGNED - an approved sheet the employee has not signed
      UNSIGNED_WAIT_DAYS after it went to them (the same clock
-     finalize_unsigned_blocker uses, so the notice never arrives before HR
-     can act on it; someone who left is listed at once) goes to the company's
-     HR contact, else the Global Admins - the people who may Finalize
-     Without Employee Signature. ref_id `sign-stalled:{recipient}:{start}:{end}`.
+     finalize_unsigned_blocker uses, so HR's never arrives before they can
+     act on it; someone who left is HR's at once) goes to their MANAGER and
+     to the company's HR contacts, else the Super Administrators (Neil,
+     12/28/2026). Who hears is timesheet_due.unsigned_by_reader. ONE notice a
+     person for every closed period, ref_id `sign-stalled:{recipient}`, and it
+     comes back the next morning (MORNING_HOUR on the reader's clock) while
+     anything on it is unsigned: one that was opened or closed used to stay
+     gone for weeks with the sheets still not signed.
 
-Each is one rollup per recipient per period, rewritten in place
+The first two are one rollup per recipient per period. All are rewritten in place
 (notify_rollup.upsert_rollup, replace): it comes back to the top, unread,
 only when a NEW name joins it; a shrinking list is a quiet update. When a
 notice's list is empty it is resolved (actioned, priority 0) with a closing
@@ -43,6 +47,7 @@ Never imports routers.timeclock at module level (it is a large router).
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import or_
@@ -56,6 +61,7 @@ import job_switch
 CHECK_EVERY_SEC = 30 * 60
 DEFAULT_ESCALATE_DAYS = 2
 NAMES_SHOWN = 12
+MORNING_HOUR = 7            # when a notice about unsigned sheets comes back, on the reader's clock
 
 CLOSE, STALLED, UNSIGNED = "period-close", "period-stalled", "sign-stalled"
 _REVIEWER_ACTION = {"view": "hr", "sub": "hr-time"}   # Time Sheets to Review (People > Time only, Oct 22)
@@ -198,58 +204,85 @@ def _collect(db: Session, now_utc: datetime) -> dict:
                     add(STALLED, up, start, end, pay_type, name,
                         f"{name} (waiting on {tr.display_name(db, approvers[0])})", days=days)
 
-    # Signature stalled: straight from the reviews out for the employee's signature.
-    for r in (db.query(TimesheetReview)
-              .filter(TimesheetReview.status.in_(("approved", "signing")),
-                      TimesheetReview.period_end >= tr.REVIEW_LAUNCH).all()):
-        em = (r.employee_email or "").lower()
-        if _finalized_row(db, em, r.period_start, r.period_end):
-            continue
-        if tr.in_correction(r):
-            continue          # HR's correction is accepted on its own after the wait (_tick)
-        left = tr._has_left(db, em)
-        since = _parse(tr._waiting_since(r))
-        if not left and (since is None or now_utc < since + timedelta(days=tr.UNSIGNED_WAIT_DAYS)):
-            continue
-        hr = tr.hr_of(db, em)
-        recipients = [hr] if hr and hr != em else [a for a in admins if a != em]
-        name = tr.display_name(db, em)
-        for h in recipients:
-            add(UNSIGNED, h, r.period_start, r.period_end, r.pay_type or "hourly", name,
-                f"{name} (left the company)" if left else name)
+    # Not signed yet: ONE notice a reader, every closed period in it.
+    import timesheet_due
+    for reader, rows in timesheet_due.unsigned_by_reader(db, now=now_utc, paper=True).items():
+        want[f"{UNSIGNED}:{reader}"] = {"recipient": reader, "kind": UNSIGNED, "rows": rows,
+                                        "people": timesheet_due.by_person(db, rows)}
     return want
 
 
+def _unsigned_words(slot: dict) -> tuple:
+    people, hr = slot["people"], any(u["forHr"] for u in slot["rows"])
+    n = len(people)
+    who = f"{n} {'person' if n == 1 else 'people'}" if hr else f"{n} of your people"
+    lines = [f"{who} {'has' if n == 1 else 'have'} not signed a Time Sheet from a pay period that already closed."]
+    for p in people[:NAMES_SHOWN]:
+        ago = "today" if not p["days"] else "1 day ago" if p["days"] == 1 else f"{p['days']} days ago"
+        lines.append(f"{p['name']}{' (left the company)' if p['left'] else ''} - {p['what']}, approved {ago}")
+    if n > NAMES_SHOWN:
+        lines.append(f"and {n - NAMES_SHOWN} more")
+    lines.append("Remind them, or print it for them to sign on paper."
+                 + (" You can also use Finalize Without Employee Signature in People > Time > Payroll." if hr else ""))
+    return "Time Sheets Still Not Signed", "\n".join(lines)
+
+
 def _words(slot: dict) -> tuple:
-    import timesheet_review as tr
+    if slot["kind"] == UNSIGNED:
+        return _unsigned_words(slot)
     n, span = len(slot["names"]), _span(slot["start"], slot["end"])
     lines = _names(slot["lines"])
     if slot["kind"] == CLOSE:
         return ("Time Sheets to Approve",
                 f"The pay period {span} has closed. {_sheets(n)} {'is' if n == 1 else 'are'} waiting on "
                 f"your approval: {lines}.")
-    if slot["kind"] == STALLED:
-        return ("Time Sheet Approvals Overdue",
-                f"{_sheets(n)} for {span} {'is' if n == 1 else 'are'} still not approved more than "
-                f"{slot['days']} day{'s' if slot['days'] != 1 else ''} after the pay period ended: {lines}.")
-    return ("Time Sheets Waiting on Signatures",
-            f"{_sheets(n)} for {span} {'was' if n == 1 else 'were'} approved but not signed after "
-            f"{tr.UNSIGNED_WAIT_DAYS} days: {lines}. Remind them, or use Finalize Without Employee "
-            f"Signature in People > Time > Payroll.")
+    return ("Time Sheet Approvals Overdue",
+            f"{_sheets(n)} for {span} {'is' if n == 1 else 'are'} still not approved more than "
+            f"{slot['days']} day{'s' if slot['days'] != 1 else ''} after the pay period ended: {lines}.")
 
 
 def _action(slot: dict) -> dict:
     if slot["kind"] == CLOSE:
         return dict(_REVIEWER_ACTION)
+    if slot["kind"] == UNSIGNED:
+        # One Time Sheet opens itself; several open the Waiting on a Signature
+        # list. `sheets` is what the notice covers, read back by `scan`.
+        act = {**_REVIEWER_ACTION, "sheets": sorted(u["reviewId"] for u in slot["rows"])}
+        if len(slot["rows"]) == 1:
+            u = slot["rows"][0]
+            act.update(timecard=u["email"], start=u["start"], payType=u["payType"])
+        return act
     return {"view": "hr", "sub": "hr-time", "start": slot["start"], "payType": slot["payType"]}
 
 
 _CLOSED_WORDS = {
     CLOSE: ("Time Sheets Approved", "Every time sheet for {span} that was waiting on you is approved."),
     STALLED: ("Overdue Time Sheets Cleared", "Every overdue time sheet for {span} is now approved."),
-    UNSIGNED: ("Unsigned Time Sheets Cleared",
-               "Every time sheet for {span} that was waiting on a signature is signed or finalized."),
+    UNSIGNED: ("Unsigned Time Sheets Cleared", "Every Time Sheet that was waiting on a signature is signed or finalized."),
 }
+# HR's notices from before 12/28/2026 were one a period: their sheets are not signed, only listed elsewhere.
+_MOVED_WORDS = ("Unsigned Time Sheets Are in One Notice", "Every Time Sheet still waiting on a signature is now listed in one notice.")
+
+
+def _covers(row) -> set:
+    try:
+        return set(json.loads(row.action or "{}").get("sheets") or [])
+    except (ValueError, AttributeError):
+        return set()
+
+
+def _back_this_morning(db: Session, row, now_utc: datetime, zones) -> bool:
+    """The first scan of a new day, from MORNING_HOUR on the reader's clock.
+    The notice is raised again then even if it is still open, so its
+    created_at is always the day it was last shown and one closed today
+    returns tomorrow, not in half an hour."""
+    from zoneinfo import ZoneInfo
+    try:
+        zone = ZoneInfo(zones.get(row.recipient) or "America/Los_Angeles")
+    except Exception:   # noqa: BLE001 - an unknown zone reads as Pacific
+        zone = ZoneInfo("America/Los_Angeles")
+    shown, here = _parse(row.created_at), now_utc.astimezone(zone)
+    return shown is not None and here.hour >= MORNING_HOUR and shown.astimezone(zone).date() < here.date()
 
 
 def _emit_period_closed(db: Session, slot: dict, old, told: set) -> None:
@@ -277,16 +310,23 @@ def scan(db: Session, now_utc: datetime | None = None) -> dict:
     want = _collect(db, now_utc)
     stats = {"opened": 0, "updated": 0, "resolved": 0}
     closed_told: set = set()
+    import item_due
+    zones = item_due.Zones(db)
     for key, slot in want.items():
         title, body = _words(slot)
         old = (db.query(NexusNotification)
                .filter(NexusNotification.recipient == slot["recipient"], NexusNotification.ref_id == key,
                        NexusNotification.type == "custom_alert", NexusNotification.actioned == False)  # noqa: E712
                .first())
-        if old is not None and old.body == body and old.title == title:
+        if slot["kind"] == UNSIGNED:
+            # New: a sheet joined it, or it is a new morning and they still have not signed.
+            fresh = (old is None or bool({u["reviewId"] for u in slot["rows"]} - _covers(old))
+                     or _back_this_morning(db, old, now_utc, zones))
+        else:
+            # Back to the top, unread, only when someone new joined the list.
+            fresh = old is None or any(n not in (old.body or "") for n in slot["names"])
+        if old is not None and old.body == body and old.title == title and not (slot["kind"] == UNSIGNED and fresh):
             continue
-        # Back to the top, unread, only when someone new joined the list.
-        fresh = old is None or any(n not in (old.body or "") for n in slot["names"])
         if slot["kind"] == CLOSE:
             # Workflows (Oct 28 2026): `period.closed` once per person and
             # period - the first time an approver is told about it.
@@ -302,6 +342,12 @@ def scan(db: Session, now_utc: datetime | None = None) -> dict:
               .filter(or_(*prefixes), NexusNotification.type == "custom_alert",
                       NexusNotification.actioned == False).all()):  # noqa: E712
         if n.ref_id in want:
+            continue
+        if n.ref_id.startswith(f"{UNSIGNED}:"):
+            mine = f"{UNSIGNED}:{(n.recipient or '').lower()}"
+            title, line = _MOVED_WORDS if n.ref_id != mine and mine in want else _CLOSED_WORDS[UNSIGNED]
+            if resolve_rollup(db, recipient=n.recipient, key=n.ref_id, title=title, line=line):
+                stats["resolved"] += 1
             continue
         try:
             kind, recipient, start, end = _split_ref(n.ref_id)

@@ -1054,42 +1054,41 @@ def _timesheet_review_rows(db: Session, email: str) -> list:
 
 
 def _unsigned_rows(db: Session, email: str) -> list:
-    """Approved Time Sheets their employee has not signed (Neil, relayed by
-    Pranshu 12/01/2026: "manager should get to see which employee has still
-    not signed"). The manager sees each from the day after the approval; the
-    company's HR contact sees it instead once HR may finalize it without the
-    signature (timesheet_review.UNSIGNED_WAIT_DAYS), with the button to that
-    Time Sheet. One rule - timesheet_due.unsigned. Never the person's own:
-    theirs is the Sign Your Time Sheet row."""
+    """Approved Time Sheets their employee has not signed (Pranshu,
+    12/01/2026) as ONE item, a line a person (Neil, 12/28/2026: "notify them
+    to take action") - it was a row per Time Sheet, so one person filled
+    three. The manager's from the day after the approval, HR's once they may
+    finalize it without the signature: timesheet_due.unsigned_by_reader.
+    It stays every day until they sign."""
     email = (email or "").lower()
     try:
         import timesheet_due
         import timesheet_outcome
-        import timesheet_review as tsr
-        rows = []
-        for u in timesheet_due.unsigned(db):
-            if u["days"] < 1 or u["email"] == email:
-                continue
-            for_hr = u["days"] >= tsr.UNSIGNED_WAIT_DAYS and tsr.hr_of(db, u["email"]) == email
-            if not for_hr and (u["managerEmail"] or tsr.manager_of(db, u["email"])) != email:
-                continue
-            url = _timecard_url(u["email"], u["start"], u["payType"])
-            waited = "1 day" if u["days"] == 1 else f"{u['days']} days"
-            row = {"title": f"{tsr.display_name(db, u['email'])} Has Not Signed Their Time Sheet",
-                   "detail": f"{_fmt_date(u['start'])} - {_fmt_date(u['end'])} - approved {waited} ago, "
-                             "not final until they sign it",
-                   "url": url, "module": "timecard", **_since(u["since"])}
-            if for_hr:
-                row["detail"] += ". You can finalize it without their signature so it is filed."
-                row["cta"], row["urgency"] = ("Open Time Sheet", url), "overdue"
+        rows = timesheet_due.unsigned_by_reader(db, reader=email, manager_days=1).get(email) or []
+        rows = [u for u in rows if u["days"] >= 1]
+        if not rows:
+            return []
+        people = timesheet_due.by_person(db, rows)
+        lines = []
+        for p in people:
+            text = p["what"] + (" - left the company" if p["left"] else "")
             # Someone else enters their time, so the sign question after a
             # clock-in never reaches them (Neil, 12/13/2026).
-            own, others = timesheet_outcome._punch_makers(db, u["email"], u["start"], u["end"])
+            own, others = timesheet_outcome._punch_makers(db, p["email"], p["start"], p["end"])
             if others and not own:
-                row["detail"] += (". They do not clock in themselves, so the sign question never reaches them - "
-                                  "print it for them to sign on paper")
-            rows.append(row)
-        return rows
+                text += " - does not clock in, print it to sign"
+            lines.append({"name": p["name"], "text": text, "days": p["days"]})
+        n, first = len(people), people[0]
+        one = n == 1 and first["count"] == 1
+        url = (_timecard_url(first["email"], first["start"], first["payType"]) if one else f"{app_url()}/hr/hr-time")
+        title = (f"{first['name']} Has Not Signed Their Time Sheet{'' if one else 's'}" if n == 1
+                 else f"{n} People Have Not Signed Their Time Sheets")
+        detail = "From a pay period that already closed. Remind them, or print it to sign on paper."
+        if any(u["forHr"] for u in rows):
+            detail += " You can also finalize it without their signature."
+        return [{"title": title, "detail": detail, "people": lines, "url": url,
+                 "cta": ("Open Time Sheet" if one else "Open List", url),
+                 "module": "timecard", "urgency": "overdue", **_since(first["since"])}]
     except Exception as e:   # noqa: BLE001 - one section never costs the briefing
         print(f"[daily_briefing] unsigned time sheets skipped for {email}: {e}")
         return []
@@ -2018,6 +2017,18 @@ def _bundle_buttons(row: dict) -> list:
                              labels=("Approve All", "Reject All"))
 
 
+def _people_html(row: dict) -> str:
+    """The people inside one item, a line each: who, what, and how long."""
+    out = ""
+    for p in row.get("people") or []:
+        tone = "red" if p["days"] >= 7 else "amber" if p["days"] >= 3 else "gray"
+        out += (f"<div style='font-size:13px;line-height:1.5;color:{_BODY};margin-top:4px'>"
+                f"<span style='font-weight:600;color:{_INK}'>{escape(p['name'])}</span>&nbsp;&nbsp; "
+                f"{escape(p['text'])}&nbsp;&nbsp; <span style='color:{_STATE_INK[tone]};font-weight:600;"
+                f"white-space:nowrap'>{p['days']} day{'' if p['days'] == 1 else 's'}</span></div>")
+    return out
+
+
 def _sub_actions_html(row: dict) -> str:
     """The requests inside a bundled row, one line each with its own small
     Approve / Reject (Neil, Oct 26: individual decisions stay, beside the
@@ -2075,7 +2086,7 @@ def _row_state(row: dict) -> tuple:
         return "Due today", "amber"
     if row.get("overdue_count"):
         return f"{row['overdue_count']} overdue", "red"
-    if row.get("waiting_days"):
+    if row.get("waiting_days") and not row.get("people"):   # each person's line says it
         n = row["waiting_days"]
         return f"Waiting {n} day{'' if n == 1 else 's'}", ("red" if n >= 7 else "amber" if n >= 3 else "gray")
     return "", ""
@@ -2156,7 +2167,7 @@ def _item_row_html(row: dict, first: bool = False, *_legacy) -> str:
         title = f"<a href='{escape(row['url'])}' style='color:{_INK};text-decoration:none'>{title}</a>"
     item = (f"<td class='nx-td nx-item' style='{td}'>"
             f"<div style='font-size:14px;font-weight:600;color:{_INK};line-height:1.4'>{title}</div>"
-            f"{_detail_html(row)}{_sub_actions_html(row)}{_comments_html(row)}</td>")
+            f"{_detail_html(row)}{_people_html(row)}{_sub_actions_html(row)}{_comments_html(row)}</td>")
     return _row_wrap(item + _actions_cell_html(row, td.replace("padding:10px 0", "padding:10px 0 10px 12px")), first)
 
 
@@ -2581,6 +2592,8 @@ def _page_row(db: Session, row: dict, status_cache: dict) -> dict:
         # The row's one button (a Time Sheet to submit / sign / review).
         label, curl = row["cta"]
         out["cta"] = {"label": label, "path": curl[len(base):] if base and curl.startswith(base) else curl}
+    if row.get("people"):
+        out["people"] = row["people"]     # who has not signed: a line each
     if row.get("urgency"):
         out["urgency"] = row["urgency"]   # My Day: overdue / today, instead of reading the wording
     if row.get("action_kind"):
