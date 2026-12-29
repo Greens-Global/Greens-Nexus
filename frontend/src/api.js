@@ -1621,6 +1621,9 @@ export const api = {
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),
   provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data) }),
+  // What Microsoft 365 holds for a person, and joining their record to it (Neil, 12/28/2026).
+  getM365Account:    (empId, workEmail = '') => req(`/hr/employees/${empId}/m365-account${workEmail ? `?work_email=${encodeURIComponent(workEmail)}` : ''}`, { timeoutMs: 30000 }),
+  linkM365:          (empId, data = {}) => req(`/hr/employees/${empId}/link-m365`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 30000 }),
   syncM365Photos:    ()             => req('/hr/employees/sync-photos', { method: 'POST' }),
   syncM365TwoWay:       () => req('/hr/employees/sync-m365-two-way', { method: 'POST' }),
   syncM365TwoWayStatus: () => req('/hr/employees/sync-m365-two-way/status'),

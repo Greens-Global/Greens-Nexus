@@ -185,7 +185,8 @@ describe("a person's own page", () => {
     expect(screen.queryByRole('heading', { name: 'More Details' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Role History' })).toBeNull();
     expect(screen.queryByText('Active')).toBeNull();                   // no pill for the ordinary state
-    expect(screen.getByRole('button', { name: /^Actions/ }).className).toContain('secondary-btn');
+    // Green on the page too (Neil, 12/28/2026) - it was a quiet outline for round 1.
+    expect(screen.getByRole('button', { name: /^Actions/ }).className).toBe('primary-btn');
   }, 20000);
 });
 

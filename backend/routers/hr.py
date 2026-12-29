@@ -2906,6 +2906,22 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     upn = body.work_email.strip().lower()
     if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", upn):
         raise HTTPException(400, "work_email must be a valid address in your tenant domain")
+    # Provision only CREATES an account (Neil, 12/28/2026): never for a guest or
+    # someone who left, and never over an address Microsoft 365 already holds -
+    # that one is linked instead (m365_link.py). Asked before a run is recorded,
+    # so "already exists" no longer leaves a failed run behind.
+    import m365_link
+    if not m365_link.staff(emp):
+        raise HTTPException(400, "Provision creates a company Microsoft 365 account - it is for current staff, "
+                                 "not a guest, an outside record or someone who has left.")
+    try:
+        taken = m365_link.lookup(_graph_token(), upn)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was created. ({str(e)[:120]})")
+    if taken:
+        raise HTTPException(409, f"{upn} already has a Microsoft 365 account. Link it instead - Provision only creates new accounts.")
     usage_location = (body.usage_location or "").strip().upper()
     if not usage_location:
         from holiday_policies import person_country
@@ -3051,6 +3067,56 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
         "tempPassword": temp_password if user_id else None,
         "employee": _pay_view(_serialize(emp, db=db), user, db),
     }
+
+
+class LinkM365In(BaseModel):
+    work_email: Optional[str] = ""   # only for a record that has no work email yet
+
+
+@router.get("/employees/{eid}/m365-account")
+def m365_account(eid: str, work_email: str = "", user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """What Microsoft 365 holds for this person (Neil, 12/28/2026) - so their
+    page offers Provision only when there is no account to make it fail, and
+    Link when the account is already there. Reading only."""
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    import m365_link
+    try:
+        return m365_link.public(m365_link.account(db, emp, work_email=work_email), emp)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Microsoft 365 did not answer. ({str(e)[:120]})")
+
+
+@router.post("/employees/{eid}/link-m365")
+def link_m365(eid: str, body: LinkM365In = None, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """Join this record to the Microsoft 365 account at its work address. A
+    person's own press, never automatic: the link starts the two-way contact
+    sync, and the first pass runs here so the answer says what moved."""
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    import m365_link
+    try:
+        result = m365_link.link(db, emp, user["email"], (body.work_email if body else "") or "")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was linked. ({str(e)[:120]})")
+    import hr_checklists
+    hr_checklists.refresh_person(db, eid, user["email"].lower())
+    db.commit()
+    db.refresh(emp)
+    out = _pay_view(_serialize(emp, db=db), user, db)
+    out["m365Result"] = {**result, "writesEnabled": _entra_writes_enabled()}
+    return out
 
 
 @router.get("/employees/{eid}/provision/runs")
