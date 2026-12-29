@@ -287,6 +287,40 @@ def _tell_hr(db: Session, cand: models.HrCandidate, by: str) -> None:
                    ref_id=cand.id, requested_by=by, action=hiring_bell_action(db, email, cand))
 
 
+def waiting_counts(db: Session, cands: list) -> dict:
+    """{candidate id: how many still owe a Yes or No} for the board - what
+    `summary` counts for each, read together: the board asked a dozen
+    questions of the database for every card in Decision (12/28/2026)."""
+    if not cands:
+        return {}
+    ids = [c.id for c in cands]
+    rounds, moved, votes = {}, {}, {}
+    for iv in (db.query(models.HrInterview.candidate_id, models.HrInterview.interviewer_emails)
+               .filter(models.HrInterview.candidate_id.in_(ids), models.HrInterview.status != "canceled").all()):
+        rounds.setdefault(iv.candidate_id, []).extend((e or "").strip().lower() for e in iv.interviewer_emails or [])
+    for ev in (db.query(models.HrStageEvent).filter(models.HrStageEvent.candidate_id.in_(ids),
+                                                    models.HrStageEvent.to_stage == "decision",
+                                                    models.HrStageEvent.kind.in_(("", "vote")))
+               .order_by(models.HrStageEvent.created_at).all()):
+        if ev.kind == "vote":
+            votes.setdefault(ev.candidate_id, []).append(ev)
+        elif ev.from_stage != "decision":
+            moved[ev.candidate_id] = ev.created_at or ""
+    named = {e for es in rounds.values() for e in es} - {""}
+    here = {e for (e,) in db.query(models.NexusEmployee.work_email).filter(
+        models.NexusEmployee.work_email.in_(named), models.NexusEmployee.status.in_(("active", "onboarding")))} if named else set()
+    deciders, out = {}, {}
+    for c in cands:
+        key = (c.company or "", c.role_id or "", (c.department or "").strip().lower())
+        if key not in deciders:
+            deciders[key] = decider(db, c)
+        people = {e for e in rounds.get(c.id, []) if e in here} | ({deciders[key]} - {""})
+        said = {(ev.by_email or "").lower(): parse_vote(ev.note) for ev in votes.get(c.id, [])
+                if (ev.created_at or "") >= moved.get(c.id, "")}
+        out[c.id] = sum(1 for e in people | set(said) if not said.get(e))
+    return out
+
+
 def summary(db: Session, cand: models.HrCandidate) -> dict:
     """Who said what for the candidate card: each interviewer's latest vote,
     who has not answered, and the final call."""
@@ -297,6 +331,9 @@ def summary(db: Session, cand: models.HrCandidate) -> dict:
     since = ""
     entered = (db.query(models.HrStageEvent).filter(models.HrStageEvent.candidate_id == cand.id,
                                                     models.HrStageEvent.to_stage == "decision",
+                                                    # the move in, never a line written while there ("Interview
+                                                    # canceled"): that one hid every vote from before it
+                                                    models.HrStageEvent.from_stage != "decision",
                                                     models.HrStageEvent.kind == "")
                .order_by(models.HrStageEvent.created_at.desc()).first())
     if entered is not None:

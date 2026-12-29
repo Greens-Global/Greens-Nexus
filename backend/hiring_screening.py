@@ -278,6 +278,31 @@ def settle_asks(db: Session, cand_id: str, recipients=None) -> int:
                               title_prefixes=(SCREEN_ASK,))
 
 
+def reopen(db: Session, cand: models.HrCandidate, by: str) -> bool:
+    """Back in the pipeline (a rejected candidate reopened, or moved back
+    before the interview): the screening is owed again - unless a person did
+    it. Nexus closing it (close()) leaves no "completed this task" line, so a
+    task with neither that nor a comment was never screened. The caller commits."""
+    t = _task(db, cand)
+    if t is None or not t.completed:
+        return False
+    if (db.query(models.TaskActivity.id).filter(models.TaskActivity.entity_id == t.id, models.TaskActivity.type == "completed").first()
+            or db.query(models.TaskComment.id).filter(models.TaskComment.task_id == t.id).first()):
+        return False
+    day = interview_day(db, cand)
+    t.completed, t.completed_at, t.status, t.modified_at = False, "", "not_started", _now()
+    t.due_on = due_before(db, cand.company, day) if day else ""
+    from routers.hr import _hr_notify
+    name = f"{cand.first_name} {cand.last_name}".strip()
+    role = cand.role_title or cand.department or "a role"
+    for email in t.assignee_emails or []:
+        if _person(db, email):
+            _hr_notify(db, email, f"{SCREEN_ASK}{name} - {role}",
+                       f"{name} is back in the pipeline for {role} and was never screened. Read the resume and add your notes.",
+                       ref_id=cand.id, requested_by=by, action={"view": "tasks", "sub": "mine", "taskId": t.id})
+    return True
+
+
 def close(db: Session, cand: models.HrCandidate) -> None:
     """Rejected or hired: nothing left to screen. The caller commits."""
     settle_asks(db, cand.id)
