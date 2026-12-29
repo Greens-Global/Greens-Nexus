@@ -215,7 +215,9 @@ paths:
 - **Sick and Personal time never goes past the sick hours left (Neil,
   12/29/2026, `timeclock._guard_sick_left`).** Every way onto a Time Sheet
   asks it - an employee's request, its approval, a manager's add, edit, split,
-  Add Time and Add Time From Record - counting what is already on the open
+  Add Time, Add Time From Record, its Undo and a break change - counting what is already on the open
   period (`leave_balances.open_sick_hours`). A change that adds no sick time is
   never refused, so an overdrawn sheet can still be corrected. A new route that
-  writes punches calls it too. Not for India pay.
+  writes punches calls it too. Each year's sick time is its own: late December
+  entered in January is checked as the year stood before it expired. Not for
+  India pay.

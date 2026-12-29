@@ -415,6 +415,31 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(self.client.patch(f"/timeclock/punches/{out.json()['id']}", json={"at": _utc(f"{d2}T17:00")}).status_code, 200)
         self.assertEqual(self.client.patch(f"/timeclock/punches/{i.json()['id']}", json={"category": "Sick"}).status_code, 400)
 
+    def test_sick_time_is_checked_against_the_year_of_the_day(self):
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 20, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real = lb._today
+        try:
+            lb._today = lambda db, email: date(2026, 12, 29)
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-05"), 40)      # next year's own hours
+            # The year end expired what was left; late December is still open to correct.
+            lb.add_entry(self.db, A, "sick", -20, "expire", "2026-12-31", "", "system", ref_id="yearend:sick:2026-12-31")
+            self.db.commit()
+            lb._today = lambda db, email: date(2027, 1, 4)
+            self.assertEqual(lb.available(self.db, A, "sick", "2026-12-29"), 20)
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-04"), 40)
+        finally:
+            lb._today = real
+
+    def test_a_break_inside_a_sick_day_is_not_sick_time(self):
+        self._cutover()
+        for kind, hhmm, cat in (("in", "09:00", "Sick"), ("break_start", "12:00", ""), ("break_end", "13:00", ""), ("out", "17:00", "")):
+            self.db.add(models.TimePunch(id=f"b-{hhmm}", employee_email=A, kind=kind, at=f"2026-12-01T{hhmm}:00",
+                                         local_date="2026-12-01", category=cat, voided=0))
+        self.db.commit()
+        self.assertEqual(lb.open_sick_hours(self.db, A, "2026-12-01"), 7)
+
     def test_an_older_request_still_draws_by_its_type(self):
         self._cutover()
         self.db.add(models.TimeOffRequest(id="old", employee_email=A, type="personal", start_date="2026-10-26",

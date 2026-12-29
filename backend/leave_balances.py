@@ -889,11 +889,16 @@ def entry_dict(r) -> dict:
 def available(db: Session, email: str, bucket: str, day: str = "") -> float | None:
     """Hours left in one bucket, or None when balances aren't set up yet.
     Phase 1B: extra types (bereavement, floating_holiday, ...) are read from
-    the `extraTypes` list on the balance payload. Sick time for a `day` in a
-    year that has closed is that year's, not the new one's."""
-    today = _today(db, email)
-    closed = bucket == "sick" and day[:4].isdigit() and int(day[:4]) < today.year
-    b = balances(db, email, today=date(int(day[:4]), 12, 31) if closed else today)
+    the `extraTypes` list on the balance payload. Sick time for a `day` in
+    another year is that year's, not this one's: a closed year as it stood
+    before its own year end expired it, a later one as of that day."""
+    today, y, ref = _today(db, email), day[:4], ""
+    if bucket == "sick" and y.isdigit() and int(y) != today.year:
+        if int(y) < today.year:
+            import leave_year_end
+            ref = leave_year_end.ref_for("sick", f"{y}-12-31")
+        today = date(int(y), 12, 31) if ref else date.fromisoformat(day[:10])
+    b = balances(db, email, today=today, exclude_ref=ref)
     if not b.get("live"):
         return None
     if bucket in b:
@@ -916,15 +921,20 @@ def open_sick_hours(db: Session, email: str, day: str, extra=()) -> float:
     rows = [(p.at, p.kind != "out", p.kind, p.local_date, p.category)
             for p in timeclock._live_punches(db, email, f"{y}-01-01", f"{int(y) + 1}-01-01")]
     rows += [(p.at, p.kind != "out", p.kind, p.local_date, p.category) for p in extra]
-    total, start = 0.0, None
+    total, start, brk = 0.0, None, None
     for at, _, kind, ld, cat in sorted(rows, key=lambda r: (r[0] or "", r[1])):
         if kind == "in":
             counted = (timeclock._leave_class(cat) in ("sick", "personal") and ld[:4] == y and ld > (cut or "")
                        and not any(a <= ld <= b for a, b in finals))
-            start = timeclock._parse_iso(at[:19]) if counted else None
-        elif kind == "out" and start:
-            total += max(0.0, (timeclock._parse_iso(at[:19]) - start).total_seconds() / 3600)
-            start = None
+            start, brk = (timeclock._parse_iso(at[:19]) if counted else None), None
+        elif start and kind == "break_start":
+            brk = brk or timeclock._parse_iso(at[:19])
+        elif start and kind == "break_end" and brk:
+            total -= (timeclock._parse_iso(at[:19]) - brk).total_seconds() / 3600
+            brk = None
+        elif start and kind == "out":
+            total += max(0.0, ((brk or timeclock._parse_iso(at[:19])) - start).total_seconds() / 3600)
+            start = brk = None
     return round(total, 2)
 
 

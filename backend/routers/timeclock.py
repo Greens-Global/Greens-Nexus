@@ -14533,12 +14533,14 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
         else:
             import leave_balances
             out["payLine"] = leave_balances.split_words(leave_balances.split_of(r))
-        if getattr(r, "leave_kind", "") or "":
+        import bereavement
+        kind = getattr(r, "leave_kind", "") or ""
+        em = (r.employee_email or "").strip().lower()
+        hr = bool(kind) and priv.viewer != em and priv.is_hr_for(em)
+        # Not one key of a medical mark for a viewer who may not read it.
+        if kind and (kind != bereavement.FAMILY_MEDICAL or hr or priv.can_see(r)):
             # California protected leave (bereavement.py): the relative, the
             # day of the loss and the reasons only for who may read it.
-            import bereavement
-            em = (r.employee_email or "").strip().lower()
-            hr = priv.viewer != em and priv.is_hr_for(em)
             out.update(bereavement.serialize(r, priv.can_see(r) or hr, hr))
             out["canRefuse"] = bool(out.get("canDecide")) and bereavement.may_refuse(priv.db, r, priv.viewer)
             out["canAskProof"] = (hr and r.leave_kind == bereavement.BEREAVEMENT and r.status in ("pending", "approved")
@@ -15047,6 +15049,23 @@ def _guard_protected_refusal(db: Session, row, body, me: str) -> None:
         raise HTTPException(400, "Say why - the employee reads it.")
 
 
+def _tell_hr_medical(db: Session, row, actor: str, did: str, why: str) -> None:
+    """Neil, 12/29/2026: a manager may decline time marked as a serious health
+    condition, and HR must see that plainly - it stays across the top of HR's
+    screen until they open it. Nothing when HR did it themselves."""
+    import bereavement
+    import hr_access
+    if (row.leave_kind or "") != bereavement.FAMILY_MEDICAL or hr_access.is_hr_for(db, actor, row.employee_email):
+        return
+    who = _display_name(db, row.employee_email)
+    for rcp in _hr_level_recipients(db, row.employee_email, actor):
+        _hr_notify(db, rcp, f"HR Review Needed: Manager {did.title()} Medical Leave",
+                   f"{_display_name(db, actor)} {did} {who}'s time off {_when_of(row)}. {who} marked it as being "
+                   "for a serious health condition, theirs or a family member's, so the law may protect it. "
+                   f"Reason given: {why}. If the time should be allowed, use Mark Out to record it.",
+                   ref_id=row.id, requested_by=actor, action={"view": "hr", "sub": "hr-time-off"}, priority=1)
+
+
 @router.patch("/timeoff/{req_id}")
 def decide_timeoff(req_id: str, body: TimeOffDecision,
                    user: dict = Depends(require_approval_write), db: Session = Depends(get_db)):
@@ -15127,16 +15146,8 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
                ref_id=row.id, action={"view": "timeclock", "sub": ""})
     if body.status == "approved":
         _tell_reports_manager_off(db, row, "Your Manager Is Off", "is off")
-    elif row.leave_kind == bereavement.FAMILY_MEDICAL and not hr_access.is_hr_for(db, user["email"], row.employee_email):
-        # Neil, 12/29/2026: a manager may decline it, and HR must see that
-        # plainly - it stays across the top of HR's screen until they open it.
-        who = _display_name(db, row.employee_email)
-        for rcp in _hr_level_recipients(db, row.employee_email, user["email"]):
-            _hr_notify(db, rcp, "HR Review Needed: Manager Declined Medical Leave",
-                       f"{_display_name(db, user['email'])} declined {who}'s time off {_when_of(row)}. {who} marked it as being "
-                       "for a serious health condition, theirs or a family member's, so the law may protect it. "
-                       f"Reason given: {row.decide_note}. If the time should be allowed, use Mark Out to record it.",
-                       ref_id=row.id, requested_by=user["email"], action={"view": "hr", "sub": "hr-time-off"}, priority=1)
+    else:
+        _tell_hr_medical(db, row, user["email"], "declined", row.decide_note)
     db.commit()
     out = _ser_timeoff(row, priv=priv)
     out["conflicts"] = [_sched_dict(r, presets, effective=True, team_tz=team_tz) for r in conflicts]
@@ -15249,6 +15260,8 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
     today = _employee_today(db, em)
     if (row.end_date or row.start_date) < today:
         raise HTTPException(409, "This time off is already over.")
+    if row.leave_kind == bereavement.FAMILY_MEDICAL and not (body.reason or "").strip():
+        raise HTTPException(400, "Say why - the employee and HR read it.")
     started = bool(row.start_date) and row.start_date < today
     cut_from = today if started else row.start_date
     _guard_review(db, em, cut_from, me)
@@ -15265,6 +15278,8 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
     else:
         row.status = "cancelled"
         kept = ""
+    _tell_hr_medical(db, SimpleNamespace(id=row.id, employee_email=em, leave_kind=row.leave_kind, start_date=cut_from,
+                                         end_date=old_end, start_time=row.start_time, end_time=row.end_time), me, "canceled", reason)
     row.decided_at = _now_iso()
     row.decide_note = (f"Canceled by {manager}" + (f" ({canceled_span})" if started else "")
                        + (f": {reason}" if reason else ""))[:500]
@@ -15281,7 +15296,6 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
                        ref_id=row.id, action={"view": "hr", "sub": "hr-time"})
     # Their own reports hear about the canceled days only (a started leave's
     # row now ends yesterday).
-    from types import SimpleNamespace
     _tell_reports_manager_off(db, SimpleNamespace(id=row.id, employee_email=em, start_date=cut_from, end_date=old_end,
                                                   start_time="" if started else row.start_time,
                                                   end_time="" if started else row.end_time),
@@ -16818,6 +16832,7 @@ def duplicate_day_undo(batch_id: str, user: dict = Depends(require_team_write), 
         _guard_not_finalized(db, em, ds)
         timesheet_review.guard_edit(db, em, ds, user["email"], what="undid time added from a record")
     now = _now_iso()
+    _sick = {ds[:4]: (ds, _open_sick(db, em, ds)) for ds in days}
     for r in rows:
         r.voided = 1
         r.adjusted_by = user["email"]
@@ -16829,6 +16844,9 @@ def duplicate_day_undo(batch_id: str, user: dict = Depends(require_team_write), 
         r.adjusted_by = user["email"]
         r.adjusted_at = now
         r.adjust_note = "Restored by undo of Add Time From Record"
+    db.flush()
+    for _d, _was in _sick.values():
+        _guard_sick_left(db, em, _d, _was)
     if batch:
         batch.undone_by, batch.undone_at = user["email"], now
     dates = ", ".join(_us_day(d) for d in days)

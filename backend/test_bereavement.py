@@ -398,6 +398,25 @@ class BereavementTests(unittest.TestCase):
         self._as(OTHER)
         self.assertNotIn("family_medical", self.client.get("/timeclock/timeoff/calendar?month=2026-11").text)
 
+    def test_taking_back_approved_medical_time_tells_hr_too(self):
+        d = (date.today() + timedelta(days=20)).isoformat()
+        t = self._file(type_="personal", d0=d, d1=d, family_medical=True)
+        self.assertEqual(self._decide(MGR, t["id"]).status_code, 200)
+        url = f"/timeclock/timeoff/{t['id']}/manager-cancel"
+        self.assertEqual(self.client.post(url, json={}).status_code, 400)
+        r = self.client.post(url, json={"reason": "Short staffed"})
+        self.assertEqual(r.status_code, 200, r.text)
+        db = database.SessionLocal()
+        told = [(n.recipient, n.priority) for n in db.query(models.NexusNotification).all() if "Medical Leave" in n.title]
+        # Someone who may not read it is given no sign that a mark is there.
+        from routers.timeclock import _TimeoffPrivacy, _ser_timeoff
+        ser = _ser_timeoff(db.get(models.TimeOffRequest, t["id"]), priv=_TimeoffPrivacy(db, OTHER, {"email": OTHER, "level": 3}))
+        bells = [n.body or "" for n in db.query(models.NexusNotification).all() if "Medical Leave" not in n.title]
+        db.close()
+        self.assertEqual(told, [(HRC, 1)])
+        self.assertFalse({"leaveKind", "canRefuse", "canAskProof", "canMarkProof", "viewerIsHr"} & set(ser), ser)
+        self.assertFalse([b for b in bells if "protected" in b.lower()])
+
     def test_the_mark_is_for_california_employees(self):
         self.assertNotIn("leaveKind", self._file(who=TX, type_="personal", family_medical=True))
 

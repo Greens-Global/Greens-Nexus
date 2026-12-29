@@ -299,7 +299,7 @@ def bell_line(row) -> str:
     if not (getattr(row, "leave_kind", "") or ""):
         return ""
     if row.leave_kind == FAMILY_MEDICAL:
-        return " This request may be protected by law - ask HR before declining it."
+        return ""      # this bell also reaches people who may not read the mark
     if is_protected(row):
         return " California protects this leave - please acknowledge it; it can't be declined."
     return " Not protected by California law - see the request for why."

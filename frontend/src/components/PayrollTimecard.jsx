@@ -3145,8 +3145,6 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
           if (utcToInput(seg.in) !== inAt) await api.timeAdjustPunch(seg.inId, { at: inputToUtc(inAt) });
           // Reassign location (work site) on the in-punch if it changed.
           if (siteId !== (seg.workSiteId || '')) await api.timeAdjustPunch(seg.inId, { work_site_id: siteId });
-          // Job-costing category on the in-punch.
-          if (cat !== (seg.category || '')) await api.timeAdjustPunch(seg.inId, { category: cat });
         } else {
           // A new in-punch carries the category - so "Sick" / "Vacation" /
           // "Personal" entered for someone lands as paid leave in one save.
@@ -3161,10 +3159,18 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
       // Moving a whole shift later (9-5 -> 6-10 PM): saving the new in first
       // would sit it after the old out for a moment, which the server refuses
       // as a clock-out before a clock-in. Then the out goes first.
-      const outFirst = !!(seg?.outId && seg?.out && new Date(inAt) >= new Date(utcToInput(seg.out)));
+      // And a shift that ends earlier gets shorter first: Sick time is checked
+      // against the hours left at every step.
+      const oldIn = seg?.in && new Date(utcToInput(seg.in)), oldOut = seg?.out && new Date(utcToInput(seg.out));
+      const outFirst = !!(seg?.outId && oldOut && (new Date(inAt) >= oldOut || (oldIn && new Date(outAt) < oldOut && new Date(outAt) > oldIn)));
+      // The type goes in first when it stops being sick time, else last.
+      const saveCat = async () => { if (seg?.inId && cat !== (seg.category || '')) await api.timeAdjustPunch(seg.inId, { category: cat }); };
+      const wasSick = ['Sick', 'Personal'].includes(typeOfCategory(seg?.category));
       // An unticked missing punch is left out (an open shift stays open).
       const doIn = hasIn ? saveIn : async () => {}, doOut = hasOut ? saveOut : async () => {};
+      if (wasSick) await saveCat();
       if (outFirst) { await doOut(); await doIn(); } else { await doIn(); await doOut(); }
+      if (!wasSick) await saveCat();
       toastOk?.('Time sheet updated - original times stay on record.'); onDone();
     } catch (e) {
       if (newIn?.id) await api.timeAdjustPunch(newIn.id, { void: true }).catch(() => {});

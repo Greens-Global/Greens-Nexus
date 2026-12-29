@@ -875,7 +875,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       await api.timeOffCreate({ type: toType, start_date: toForm.start, end_date: toForm.end,
         start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential || !!toKind,
         ...(toKind ? { relationship: toKind === 'bereavement' ? toForm.relationship : '', loss_date: toForm.lossDate,
-          pay_with: toForm.payWith } : { pay_with: chosenPay(toPay, toForm.payWith)?.key || '', family_medical: !!toForm.familyMedical }) });
+          pay_with: toForm.payWith } : { pay_with: chosenPay(toPay, toForm.payWith)?.key || toForm.payWith || '', family_medical: !!toForm.familyMedical }) });
       toast(true, toKind ? 'Sent - your manager gets a notification to acknowledge it.' : 'Time-off request sent - your manager gets a notification.');
       setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '', familyMedical: false });
       api.timeOffMine().then(setTimeoff).catch(() => {});
