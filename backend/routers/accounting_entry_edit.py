@@ -40,6 +40,7 @@ are posted while assumptions.ENTRY_EDIT_BOOKS is on (Neil, 12/24/2026: it is).
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -535,6 +536,7 @@ async def cancel(draft_id: str, who: dict = Depends(caller)):
             if d.state == POSTING or (d.state == CHECK and not (d.plan or {}).get("checked")):
                 _no(409, "Check this entry in Intacct first: the last post was not confirmed.")
             d.state, d.open_key, d.updated_at = CANCELLED, None, _now()
+            bell_accounting.settle_entry_post(db, d.id)
             db.commit()
             return {"ok": True}
         finally:
@@ -666,11 +668,15 @@ async def review(draft_id: str, body: RevBody, who: dict = Depends(caller)):
 class PostBody(BaseModel):
     rev: int
     key: str
+    background: bool = False      # answer as soon as the entry is claimed; the screen reads /post-state
 
 
 @router.post("/{draft_id}/post")
 async def post(draft_id: str, body: PostBody, who: dict = Depends(caller)):
-    """Send what the review showed, once, and read it back."""
+    """Send what the review showed, once, and read it back. With `background`
+    the person is not kept waiting: the entry is claimed, the same work goes
+    on, and what came of it is read at /post-state - with a bell when it did
+    not go through (12/29/2026)."""
     reach, me = await _reach(who), who["email"]
     await asyncio.to_thread(_must_push, me)
 
@@ -684,7 +690,8 @@ async def post(draft_id: str, body: PostBody, who: dict = Depends(caller)):
             R = models.AccountingAmaLineReview
             if d.entry_no and db.query(R).filter(R.entry_no == d.entry_no, R.reclass_status == ama_review.PUSHING).count():
                 _no(409, "A change to a line of this entry is being pushed right now. Try again in a minute.")
-            d.state, d.lock_at, d.plan, d.problem = POSTING, _now(), {"at": _now()}, ""
+            d.state, d.lock_at, d.plan, d.problem = POSTING, _now(), {"at": _now(), "background": body.background}, ""
+            bell_accounting.settle_entry_post(db, d.id)
             c = _copy(db, d, me)
             db.commit()
             return c
@@ -696,7 +703,60 @@ async def post(draft_id: str, body: PostBody, who: dict = Depends(caller)):
     task = asyncio.create_task(_run(c, body.key, who, me))
     _running.add(task)
     task.add_done_callback(_running.discard)
+    if body.background:
+        return {"outcome": "posting", "error": "", "help": None, "version": "", "state": POSTING, "rev": c.rev, "entryNo": c.entry_no}
     return await asyncio.shield(task)
+
+
+@router.get("/{draft_id}/post-state")
+async def post_state(draft_id: str, who: dict = Depends(caller)):
+    """Where a post stands, from the draft alone: Intacct is not asked."""
+    reach = await _reach(who)
+
+    def work():
+        db = SessionLocal()
+        try:
+            d = _row(db, draft_id, reach, lock=True)
+            _settle_stale_post(d)
+            last = (d.plan or {}).get("result") or {}
+            out = {"outcome": POSTING if d.state == POSTING else "posted" if d.state == POSTED else "check" if d.state == CHECK else last.get("outcome") or "failed",
+                   "error": d.problem or "", "help": last.get("help"), "version": last.get("version") or "", "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
+            db.commit()
+            return out
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+def _ring(db: Session, d: models.AccountingEntryDraft, to: str, outcome: str, why: str) -> None:
+    """One bell for a post nobody waited for that did not go through."""
+    from auth import company_of
+    from routers.accounting_ask import NOTIFY_TYPE
+    name = d.entry_no or ((d.draft or {}).get("header") or {}).get("description") or "New Entry"
+    where = f"draft:{d.id}" if d.kind == "new" and (d.open_key or "").startswith("new:") else f"entry:{d.entry_id}~{d.entry_no}"
+    db.add(models.NexusNotification(
+        id=str(uuid.uuid4()), type=NOTIFY_TYPE, recipient=to, ref_id=d.id, item_name="",
+        title=f"{bell_accounting.ENTRY_POST} {name}{' - Check It In Intacct' if outcome == 'check' else ' Was Not Posted'}",
+        body=(why or "It did not go through.")[:500], requested_by=to,
+        action=json.dumps({"view": "accounting", "sub": f"manual-je:{where}", "label": "Open the Entry"}),
+        actioned=False, read_by="", company=company_of(to, db), created_at=_now()))
+
+
+def settle_stopped_posts() -> int:
+    """Posts whose server stopped before it wrote down what happened: each
+    becomes one to check, and the person who pressed Post is told."""
+    db = SessionLocal()
+    try:
+        D, n = models.AccountingEntryDraft, 0
+        for d in db.query(D).filter(D.state == POSTING).with_for_update().all():
+            _settle_stale_post(d)
+            if d.state == CHECK and d.lock_by:
+                _ring(db, d, d.lock_by, "check", d.problem)
+                n += 1
+        db.commit()
+        return n
+    finally:
+        db.close()
 
 
 async def _run(c: SimpleNamespace, key: str, who: dict, me: str) -> dict:
@@ -986,8 +1046,13 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
             d.state = CHECK
         else:
             d.state, d.plan = EDITING, {}
+        said = _help(res, c.base)
+        d.plan = {**(d.plan or {}), "result": {"outcome": out, "help": said, "version": vid}}
+        bell_accounting.settle_entry_post(db, d.id)
+        if was == POSTING and c.plan.get("background") and out not in ("posted", "dry_run"):
+            _ring(db, d, me, out, (said or {}).get("what") or res["error"])
         db.commit()
-        return {"outcome": out, "error": res["error"], "help": _help(res, c.base), "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
+        return {"outcome": out, "error": res["error"], "help": said, "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
     finally:
         db.close()
 

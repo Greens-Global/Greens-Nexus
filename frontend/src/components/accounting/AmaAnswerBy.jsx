@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { api } from '../../api';
+import { useRightAway } from './rightAway';
 import { formatDate } from '../../lib/datetime';
 import { PersonSelect as TaskPersonSelect } from '../../tasks/components';
 import { lineBody } from './AmaReclass';
@@ -48,25 +49,21 @@ export function answerSetText(r) {
 
 /** The cell: the picker (Nobody Yet clears it), then who set it and when. */
 export function AnswerByCell({ row, people, onSaved }) {
-  const [state, setState] = useState('');
+  const { value: shown, waiting, error: err, put } = useRightAway(row.answerBy || '', { fail: 'Could not save who should answer.', what: `Who should answer ${row.entryNo || 'the line'}` });
   const list = useMemo(() => {
     const out = (people || []).map((p) => ({ email: p.email, name: p.name || p.email }));
     return row.answerBy && !out.some((p) => p.email === row.answerBy) ? [{ email: row.answerBy, name: nameOf(row.answerByName, row.answerBy) }, ...out] : out;
   }, [people, row.answerBy, row.answerByName]);
   const pick = (email) => {
     const next = (email || '').toLowerCase();
-    if (next === (row.answerBy || '')) return;
-    setState('saving');
-    api.saveAskAnswerBy({ ...lineBody(row), person: next })
-      .then((rv) => { setState(''); onSaved?.(row, rv); })
-      .catch((e) => setState(`error:${e?.message || 'Could not save who should answer.'}`));
+    if (next === shown) return;
+    put(next, () => api.saveAskAnswerBy({ ...lineBody(row), person: next }).then((rv) => onSaved?.(row, rv)));
   };
-  const err = state.startsWith('error:') ? state.slice(6) : '';
-  const set = answerSetText(row);
+  const set = waiting ? '' : answerSetText(row);
   return (
     <span role="presentation" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}
-      style={{ display: 'grid', gap: 2, minWidth: 180, ...(state === 'saving' ? { opacity: 0.6 } : {}) }}>
-      <TaskPersonSelect people={list} value={row.answerBy || null} onChange={pick} placeholder="Nobody Yet" noneLabel="Nobody Yet"
+      style={{ display: 'grid', gap: 2, minWidth: 180 }}>
+      <TaskPersonSelect people={list} value={shown || null} onChange={pick} placeholder="Nobody Yet" noneLabel="Nobody Yet"
         ariaLabel={`Who should answer ${row.entryNo || row.accountNo || 'line'}`}
         style={{ ...control, height: 26, fontSize: 13, fontWeight: 400, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}) }} />
       {err ? <span role="alert" style={{ fontSize: 11, color: 'var(--bad-fg, #dc2626)', whiteSpace: 'normal' }}>{err}</span>

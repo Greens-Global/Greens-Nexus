@@ -62,7 +62,10 @@ const MJE_SORT = { col: 'date', dir: 'desc' };
 // under every heading - Amount compares (=, >, <, Between), the rest contain.
 const MJE_FILTERS = filterColumnsOf(MJE_COLUMNS);
 
-export default function ManualJournalEntries() {
+// `open` is where a bell about a post leads (accounting_entry_edit._ring):
+// `draft:<id>`, a new entry not in Intacct yet, or `entry:<id>~<number>`.
+export default function ManualJournalEntries({ open: lead = '' }) {
+  const [, kind, to] = /^(draft|entry):(.+)$/.exec(lead) || [];
   const [prefs] = useAccountingPrefs();
   const [config, setConfig] = useState(() => resolveConfig({ report: 'general-ledger', preset: MANUAL_JE_DEFAULT_PRESET }));
   const patch = (p) => setConfig((c) => resolveConfig({ ...c, ...p }));
@@ -74,7 +77,7 @@ export default function ManualJournalEntries() {
   const [q, setQ] = useState('');
   const [res, setRes] = useState({ key: '', data: null, error: '' });
   const [opening, setOpening] = useState('');
-  const [entry, setEntry] = useState(null);
+  const [entry, setEntry] = useState(() => (kind === 'entry' ? { id: to.split('~')[0], no: to.split('~')[1] || '' } : null));
 
   useEffect(() => {
     let alive = true;
@@ -190,7 +193,7 @@ export default function ManualJournalEntries() {
           <BarMore level={3}>
           <SyncButton onSync={ts.sync} busy={loading && !!data} syncedAt={ts.syncedAt} />
           </BarMore>
-          <NewEntryButton backTo="Manual Journal Entries" onPosted={ts.sync} />
+          <NewEntryButton backTo="Manual Journal Entries" onPosted={ts.sync} draftId={kind === 'draft' ? to : ''} />
         </div>
       </ControlBar>
 

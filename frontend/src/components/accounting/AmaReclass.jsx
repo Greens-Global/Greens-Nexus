@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Pencil, Send, Undo2, X } from 'lucide-react';
 import { api } from '../../api';
+import { useRightAway } from './rightAway';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { control } from './reportControls';
@@ -198,20 +199,17 @@ export function MemoCell({ row, onOpen }) {
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
   const [v, setV] = useState(row.note || '');
-  const [state, setState] = useState('');
+  const { error: err, clear, put } = useRightAway(row.note || '', { fail: 'Could not save the note.', what: `The note on ${row.entryNo || 'the line'}` });
   const save = () => {
-    if (v.trim() === (row.note || '').trim()) return;
-    setState('saving');
-    api.saveAskNote({ ...lineBody(row), note: v.trim() })
-      .then((rv) => { setState('saved'); onSaved?.(row, rv); })
-      .catch((e) => setState(`error:${e?.message || 'Could not save the note.'}`));
+    const note = v.trim();
+    if (note === (row.note || '').trim()) return;
+    put(note, () => api.saveAskNote({ ...lineBody(row), note }).then((rv) => onSaved?.(row, rv)));
   };
-  const err = state.startsWith('error:') ? state.slice(6) : '';
   return (
-    <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
+    <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); clear(); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
       aria-label={`Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
-      style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
+      style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}) }} />
   );
 }
 
@@ -261,13 +259,15 @@ export function cellEditable(rv, isBookkeeper) {
 export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAULT, skip, onSaved, onMore }) {
   const rv = row.reclass || null;
   const fresh = memoOnlyDone(rv);
-  const current = rv && !fresh && rv.toAccount ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null;
+  const kept = rv && !fresh && rv.toAccount ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null;
+  // The pick reads as made at once and is saved behind (rightAway.js).
+  const { value: current, waiting, error, clear, put } = useRightAway(kept, { fail: 'Could not save the GL account.', what: `The GL account of ${row.entryNo || 'the line'}` });
+  const latest = useRef(rv);
+  useEffect(() => { latest.current = rv; }, [rv]);
   const shownText = current ? `${current.id}${current.name ? ` ${current.name}` : ''}` : '';
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [box, setBox] = useState(null);
   const [at, setAt] = useState(null);
   // The chart is read the first time a cell opens, once for every cell.
@@ -300,7 +300,12 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
     setOpen(false);
     setQ('');
     if (current?.id === o.id) return;
-    const picks = fresh ? {} : picksOf(rv);
+    put({ id: o.id, name: o.name || '' }, () => send(o));
+  };
+  const send = (o) => {
+    const was = latest.current;                    // the line as the last pick left it
+    const blank = memoOnlyDone(was);
+    const picks = blank ? {} : picksOf(was);
     let party = { partyKind: '', partyId: '', partyName: '' };
     let fields = picks;
     if (reclassMode === 'new_entry') {
@@ -308,15 +313,10 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
       party = { partyKind: k, partyId: k ? picks[k].id : '', partyName: k ? picks[k].name : '' };
       fields = {};
     }
-    setBusy(true);
-    setError('');
-    api.proposeAskReclass({
+    return api.proposeAskReclass({
       ...lineBody(row), toAccount: o.id, toAccountTitle: o.name || '', ...party, fields,
-      memo: fresh ? '' : (rv?.reclassMemo || ''), newMemo: fresh ? '' : (rv?.newMemo || ''),
-    })
-      .then((next) => onSaved?.(row, next))
-      .catch((e) => setError(e?.message || 'Could not save the GL account.'))
-      .finally(() => setBusy(false));
+      memo: blank ? '' : (was?.reclassMemo || ''), newMemo: blank ? '' : (was?.newMemo || ''),
+    }).then((next) => { latest.current = next; onSaved?.(row, next); });
   };
   const keys = (e) => {
     e.stopPropagation();
@@ -325,7 +325,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
     else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[hi]) save(shown[hi]); }
     else if (e.key === 'Escape') { setOpen(false); setQ(''); e.currentTarget.blur(); }
   };
-  const label = rv?.status && !fresh ? reclassLabel(rv) : '';
+  const label = rv?.status && !fresh && !waiting ? reclassLabel(rv) : '';
   const tone = rv?.status === 'Sent Back' || rv?.status === CHECK ? 'var(--bad-fg, #dc2626)' : rv?.status === 'Pushed' ? 'var(--ok-fg, #15803d)' : 'var(--text-secondary)';
   const list = open && at && (
     <div role="listbox" data-gl-list aria-label="GL account choices" onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()}
@@ -347,12 +347,12 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
       <input ref={setBox} type="text" role="combobox" aria-expanded={!!open} aria-autocomplete="list" autoComplete="off" spellCheck={false}
         aria-activedescendant={open && shown[hi] ? `gl-${row.id}-${shown[hi].id}` : undefined}
         aria-label={`Pick GL Account for ${row.entryNo || row.accountNo || 'line'}`}
-        value={open ? q : shownText} placeholder="Type a GL number" disabled={busy}
+        value={open ? q : shownText} placeholder="Type a GL number"
         title={error || (current ? shownText : 'Type a GL number or name, then pick it from the list')}
         onFocus={() => { setQ(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onChange={(e) => { setQ(e.target.value); setOpen(true); setError(''); }} onKeyDown={keys}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); clear(); }} onKeyDown={keys}
         style={{ ...control, height: 26, fontSize: 13, flex: '1 1 auto', minWidth: 120, width: '100%',
-          ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null), ...(busy ? { opacity: 0.6 } : null) }} />
+          ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null) }} />
       {label && <span style={{ fontSize: 12, color: tone, whiteSpace: 'nowrap' }}>{label}</span>}
       {error && <span role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)', whiteSpace: 'nowrap' }} title={error}>Not Saved</span>}
       {onMore && (

@@ -87,7 +87,9 @@ export default function PfsNetWorth({ canEdit = false, onClose, onOpenFile }) {
     if (busy || !d) return;
     setBusy(true);
     const ids = d.files.filter((f) => (f.id === id ? on : f.inFamilyTotal)).map((f) => f.id);
-    try { await api.setPfsFamilyTotal(ids); await load(); } catch (e) { setState((s) => ({ ...s, error: e?.message || 'Could not save that.' })); }
+    // The tick shows at once; the family's total is the server's, read again after.
+    setState((s) => ({ ...s, data: { ...s.data, files: s.data.files.map((f) => (f.id === id ? { ...f, inFamilyTotal: on } : f)) } }));
+    try { await api.setPfsFamilyTotal(ids); await load(); } catch (e) { setState({ data: d, error: e?.message || 'Could not save that.' }); }
     setBusy(false);
   };
   const family = d ? familyWords(d.family) : '';

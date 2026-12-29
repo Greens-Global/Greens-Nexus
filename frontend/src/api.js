@@ -4568,7 +4568,9 @@ api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
 api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });
 api.cancelEntryEdit = (id) => entryEdit(id, '/cancel');
 api.reviewEntryEdit = (id, rev) => entryEdit(id, '/review', { rev }, { timeoutMs: 120_000 });
-api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key }, { timeoutMs: 180_000 });
+// Answers as soon as the entry is claimed (state 'posting'); entryPostState says what came of it (12/29/2026).
+api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key, background: true }, { timeoutMs: 180_000 });
+api.entryPostState = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/post-state`);
 api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 });
 api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
 api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });

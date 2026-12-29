@@ -466,8 +466,10 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const [sending, setSending] = useState(null);   // 'email' | 'egnyte' | 'share'
   const [sent, setSent] = useState(null);         // { text, url? }
   const deleteSaved = (r) => api.deleteAccountingSavedReport(r.id).then(loadSaved).catch((e) => { setSavedState({ loading: false, error: e?.message || 'Could not delete the report.' }); throw e; });
-  const shareSaved = (r, shared) => api.updateAccountingSavedReport(r.id, { shared }).then(loadSaved).catch((e) => { setSavedState({ loading: false, error: e?.message || 'Could not change sharing.' }); throw e; });
-  const renameSaved = (r, name) => api.updateAccountingSavedReport(r.id, { name }).then(loadSaved);
+  // A new name or a share shows in the list at once; refused, the list is read again.
+  const showSaved = (id, change) => setSaved((list) => list.map((x) => (x.id === id ? { ...x, ...change } : x)));
+  const shareSaved = (r, shared) => { showSaved(r.id, { shared }); return api.updateAccountingSavedReport(r.id, { shared }).then(loadSaved).catch((e) => { showSaved(r.id, { shared: r.shared }); setSavedState({ loading: false, error: e?.message || 'Could not change sharing.' }); throw e; }); };
+  const renameSaved = (r, name) => { showSaved(r.id, { name }); return api.updateAccountingSavedReport(r.id, { name }).then(loadSaved).catch((e) => { showSaved(r.id, { name: r.name }); throw e; }); };
 
   // The statement on screen as a PDF, laid out like a page of a package.
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -563,7 +565,29 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const [noteEdit, setNoteEdit] = useState(null);     // { code, text }
   const [noteRemove, setNoteRemove] = useState(null); // code waiting for Remove / Keep
   const [noteError, setNoteError] = useState(null);   // { code, text }
-  const [noteBusy, setNoteBusy] = useState('');       // code being saved
+  // An explanation or a review reads as made at once and is saved behind, one
+  // after the other (12/29/2026); refused, the line is back as it was and says why.
+  const noteLine = useRef(Promise.resolve());
+  const noteTurn = useRef({});                        // code -> its latest change
+  const fluxNow = useRef(fluxKey);
+  useEffect(() => { fluxNow.current = fluxKey; });
+  const keepNote = (code, next, work, fail, typed = null) => {
+    const was = fluxNotes[code];
+    const key = fluxKey;
+    const turn = (noteTurn.current[code] || 0) + 1;
+    noteTurn.current[code] = turn;
+    const mine = () => noteTurn.current[code] === turn && fluxNow.current?.entity === key.entity && fluxNow.current?.period === key.period;
+    setNoteError(null);
+    setFluxNotes((m) => ({ ...m, [code]: { ...fluxNoteOf(m[code]), ...next } }));
+    noteLine.current = noteLine.current.then(() => work({ entity: key.entity, period: key.period, accountNo: code }))
+      .then((n) => { if (mine()) setFluxNotes((m) => ({ ...m, [code]: n && typeof n === 'object' && 'closed' in n ? fluxNoteOf(n) : { ...fluxNoteOf(m[code]), ...(typed === null ? {} : { note: n?.note || '' }) } })); })
+      .catch((err) => {
+        if (!mine()) return;
+        setFluxNotes((m) => ({ ...m, [code]: was }));
+        setNoteError({ code, text: err?.message || fail });
+        if (typed) setNoteEdit((e) => e || { code, text: typed });      // what was typed is not lost
+      });
+  };
   useEffect(() => {
     if (!fluxKey) return undefined;
     let alive = true;
@@ -574,28 +598,18 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     return () => { alive = false; };
   }, [fluxKey?.entity, fluxKey?.period]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveNote = (code, text) => {
-    if (noteBusy || !fluxKey) return;
+    if (!fluxKey) return;
     const note = (text || '').trim();
     setNoteEdit(null);
     setNoteRemove(null);
     if (note === fluxNoteOf(fluxNotes[code]).note) return;
-    setNoteBusy(code);
-    setNoteError(null);
-    api.saveAccountingFluxNote({ entity: fluxKey.entity, period: fluxKey.period, accountNo: code, note })
-      .then((n) => setFluxNotes((m) => ({ ...m, [code]: n && typeof n === 'object' && 'closed' in n ? fluxNoteOf(n) : { ...fluxNoteOf(m[code]), note: n?.note || '' } })))
-      .catch((err) => setNoteError({ code, text: err?.message || 'Could not save the explanation.' }))
-      .finally(() => setNoteBusy(''));
+    keepNote(code, { note }, (at) => api.saveAccountingFluxNote({ ...at, note }), 'Could not save the explanation.', note);
   };
   // Charmi, 10/15: a written explanation answers the review; the reviewer
   // closes the line (and may reopen it). Kept in Nexus like the notes.
   const setReview = (code, closed) => {
-    if (noteBusy || !fluxKey) return;
-    setNoteBusy(code);
-    setNoteError(null);
-    api.saveAccountingFluxReview({ entity: fluxKey.entity, period: fluxKey.period, accountNo: code, closed })
-      .then((n) => setFluxNotes((m) => ({ ...m, [code]: fluxNoteOf(n) })))
-      .catch((err) => setNoteError({ code, text: err?.message || (closed ? 'Could not close the review.' : 'Could not reopen the review.') }))
-      .finally(() => setNoteBusy(''));
+    if (!fluxKey) return;
+    keepNote(code, closed ? { closed: true } : { closed: false, closedBy: '', closedAt: '' }, (at) => api.saveAccountingFluxReview({ ...at, closed }), closed ? 'Could not close the review.' : 'Could not reopen the review.');
   };
   // Kept between renders so the memoized flux rows redraw only when a note
   // changes (11/11/2026); saveNote and setReview read the report's current
@@ -603,7 +617,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
   const noteActs = useRef({ saveNote, setReview });
   useEffect(() => { noteActs.current = { saveNote, setReview }; });
   const noteProps = useMemo(() => ({
-    notes: fluxNotes, edit: noteEdit, remove: noteRemove, error: noteError, busy: noteBusy, canEdit,
+    notes: fluxNotes, edit: noteEdit, remove: noteRemove, error: noteError, canEdit,
     onEdit: (code) => { setNoteError(null); setNoteRemove(null); setNoteEdit({ code, text: fluxNoteOf(fluxNotes[code]).note }); },
     onReview: (...args) => noteActs.current.setReview(...args),
     onText: (text) => setNoteEdit((n) => (n ? { ...n, text } : n)),
@@ -611,7 +625,7 @@ export default function ReportsTab({ canEdit = true, search = null, searchText: 
     onSave: (...args) => noteActs.current.saveNote(...args),
     onAskRemove: (code) => { setNoteEdit(null); setNoteRemove(code); },
     onKeep: () => setNoteRemove(null),
-  }), [fluxNotes, noteEdit, noteRemove, noteError, noteBusy, canEdit]);
+  }), [fluxNotes, noteEdit, noteRemove, noteError, canEdit]);
   const showInactive = !!custom.showInactiveAccounts;
   // Cash Position only (12/09/2026): the accounts at zero fold away when asked - off by default.
   const hideZero = !!prefs.hideZeroCash;

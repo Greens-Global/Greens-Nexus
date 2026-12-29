@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Check, ChevronDown, CircleHelp, ExternalLink, FolderOpen, FolderUp, Home, Landmark, Mail, Pencil, Plus, RefreshCw, Tags, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
+import { useRightAway } from './rightAway';
 import Amount, { formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
 import { formatDate, formatDateTime } from '../../lib/datetime';
@@ -971,36 +972,36 @@ function NoteCell({ lease, canEdit, onSaved, monthNotes = '' }) {
   const note = lease.teamNote || { text: '' };
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(note.text || '');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const who = note.text ? `${note.byName || note.by}${note.at ? `, ${formatDateTime(note.at)}` : ''}` : '';
+  const { value: shown, waiting, error, clear, put } = useRightAway(note.text || '', { fail: 'Could not save the note.', what: `The note on ${lease.propertyName || 'the lease'}` });
+  const open = useRef(false);                      // Enter closes the box, and the box closing is also a blur
+  const who = shown && !waiting ? `${note.byName || note.by}${note.at ? `, ${formatDateTime(note.at)}` : ''}` : '';
   const save = () => {
-    if ((text || '').trim() === (note.text || '')) { setEditing(false); return; }
-    setBusy(true);
-    setError('');
-    api.setLeasingNote(lease.id, text)
-      .then((d) => { onSaved(lease.id, d); setEditing(false); })
-      .catch((e) => setError(e?.message || 'Could not save the note.'))
-      .finally(() => setBusy(false));
+    if (!open.current) return;
+    open.current = false;
+    setEditing(false);
+    const next = (text || '').trim();
+    if (next === shown) return;
+    // Refused: the box is back with what was typed, and says why.
+    put(next, () => api.setLeasingNote(lease.id, next).then((d) => onSaved(lease.id, d))).then((ok) => { if (!ok) { open.current = true; setEditing(true); } });
   };
   if (editing) {
     return (
-      <input type="text" value={text} autoFocus maxLength={1000} disabled={busy} aria-label={`Note on ${lease.propertyName}`} title={error || undefined}
+      <input type="text" value={text} autoFocus maxLength={1000} aria-label={`Note on ${lease.propertyName}`} title={error || undefined}
         onChange={(e) => setText(e.target.value)} onBlur={save}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { setText(note.text || ''); setEditing(false); } }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { open.current = false; clear(); setText(shown); setEditing(false); } }}
         style={{ ...control, height: 26, width: '100%', borderColor: error ? 'var(--bad-fg, #dc2626)' : undefined }} />
     );
   }
   const months = monthNotes
     ? <span data-testid="month-notes" style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12, color: 'var(--text-secondary)' }}>{monthNotes}</span>
     : null;
-  const body = note.text
-    ? <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{note.text}<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{who}</span>{months}</span>
+  const body = shown
+    ? <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shown}<span style={{ display: 'block', fontSize: 11, color: 'var(--text-muted)' }}>{who}</span>{months}</span>
     : months ? <span style={{ display: 'block', minWidth: 0 }}>{months}</span> : <span style={{ color: 'var(--text-muted)' }}>{canEdit ? 'Add a Note' : '-'}</span>;
-  const tip = [note.text ? `${note.text} - ${who}` : '', monthNotes].filter(Boolean).join('\n');
+  const tip = [shown ? `${shown}${who ? ` - ${who}` : ''}` : '', monthNotes].filter(Boolean).join('\n');
   if (!canEdit) return <span title={tip || undefined}>{body}</span>;
   return (
-    <button type="button" onClick={() => { setText(note.text || ''); setEditing(true); }} aria-label={note.text ? `Change the note on ${lease.propertyName}` : `Add a note on ${lease.propertyName}`} title={tip ? `${tip}${note.text ? '' : '\nClick to add a note'}` : 'Add a Note'}
+    <button type="button" onClick={() => { open.current = true; clear(); setText(shown); setEditing(true); }} aria-label={shown ? `Change the note on ${lease.propertyName}` : `Add a note on ${lease.propertyName}`} title={tip ? `${tip}${shown ? '' : '\nClick to add a note'}` : 'Add a Note'}
       style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontSize: 12, color: 'var(--text-primary)', cursor: 'text', textAlign: 'left', width: '100%', minWidth: 0 }}>
       {body}
     </button>
