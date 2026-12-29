@@ -112,7 +112,7 @@ paths:
   actions button should be green on the page here" - round 1 had made it a
   quiet outline; do not make it quiet again), what is not on file is ONE line a section (`ReadFacts`
   in `OverviewTab.jsx`), and More Details, Probation and Role History are
-  drawn only when they hold something. Phones keep their list and record (round 4).
+  drawn only when they hold something. A phone shows the same (round 4, below).
   `registerModel.test.js` and `HR.register.test.jsx` pin it.
 - **A person's tabs, round 2 (Neil, 12/27/2026).** ALL NINE TABS ALWAYS SHOW
   ("tab shouldn't show only when it holds something. It should always
@@ -157,6 +157,22 @@ paths:
   already was; Reports' table is a white surface of its own, and the chart,
   Hiring's board, Time and Performance keep theirs until their own pass.
   Phones keep their white card. `lib/whiteSheet.test.js` pins it.
+- **People on a phone is the same People (round 4, Neil 12/28/2026: "I'm
+  good with that").** The phone's list is the computer's: search, then the
+  SAME sentence (a phrase narrows the list) and the SAME rows (name, job, what
+  is going on in words) on one white sheet - never the Directory card, the
+  four filter boxes, the Current / Inactive tabs, an Active pill a row or a
+  paged table again. Company, Department and the More Details field sit
+  behind ONE Filter button (`pickers` in `views/HR.jsx`, one definition for
+  both), and the "..." menu (Export as CSV, Records Audit, Removed People) is
+  there too. A person opens on the same page as the computer's with ONE way
+  back (All People) and no pill for the ordinary state. `HR.phone.test.jsx`
+  pins it.
+- **No icons on the People module's tabs (Neil, 12/28/2026: "I don't think we
+  need the icons for people and hiring and time especially on mobile it looks
+  tacky").** People, Time, Hiring and the rest are words - on a phone's tab
+  strip, in the header and in More. The switch inside Time Off has none
+  either. The People dropdown's own menu rows keep theirs, like every menu.
 - **A person's tabs have room (Neil, 12/28/2026: "I don't like how tightly
   the tab titles are ... space this out reasonably").** On a computer the
   space beside each tab name follows the room the row has (`.pr-tab` in

@@ -20,16 +20,18 @@ export const TOB_CSS = `
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .tob {
   --tob-ink:#e8efea; --tob-dim:#9db0a6; --tob-faint:#6d8077; --tob-line:#27332d; --tob-paper:#121a16;
   --tob-card:#182219; --tob-accent:#4cc27e; --tob-wash:#1b3326; --tob-red:#ff8a80; --tob-amber:#e2b93b; } }
-.tob-shell { display:grid; grid-template-columns: 172px 1fr; gap: 20px; align-items: start; }
-.tob-rail { display:flex; flex-direction:column; gap:2px; position:sticky; top:12px; }
-.tob-rail button { display:flex; align-items:center; gap:9px; width:100%; padding:9px 12px; border:none; cursor:pointer;
-  background:none; border-radius:9px; font: 600 13px/1.3 inherit; font-family:inherit; color:var(--tob-dim); text-align:left;
-  position:relative; transition: background .14s ease-out, color .14s ease-out; }
-.tob-rail button[aria-selected="true"] { background:var(--tob-wash); color:var(--tob-accent); font-weight:700; }
-.tob-rail button[aria-selected="true"]::before { content:''; position:absolute; left:0; top:9px; bottom:9px; width:2.5px;
-  border-radius:4px; background:var(--tob-accent); }
-.tob-rail .tob-n { margin-left:auto; font-size:11px; font-weight:700; color:#fff; background:var(--tob-red);
-  border-radius:20px; padding:1px 7px; font-variant-numeric:tabular-nums; }
+.tob-shell { display:block; }
+/* The desk's pages (Requests, Calendar, Balances ...) are ONE switch on its
+   first line, the segmented one the rest of People uses (round 4, Neil
+   12/28/2026) - not a third menu down the side with a colored bar on the lit
+   item. No icons; a count is a plain number, red because it waits on you. */
+.tob-rail { display:inline-flex; flex-direction:row; gap:2px; padding:3px; margin:0 0 14px; max-width:100%; overflow-x:auto;
+  border-radius:10px; background:var(--wk-hover, rgba(0,0,0,.04)); border:1px solid var(--tob-line); }
+.tob-rail button { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border:none; cursor:pointer; white-space:nowrap;
+  background:none; border-radius:7px; font: 600 13px/1.3 inherit; font-family:inherit; color:var(--tob-dim);
+  transition: background .14s ease-out, color .14s ease-out; }
+.tob-rail button[aria-selected="true"] { background:var(--tob-card); color:var(--tob-ink); box-shadow:0 1px 2px rgba(0,0,0,.08); }
+.tob-rail .tob-n { font-size:13px; font-weight:700; color:var(--tob-red); font-variant-numeric:tabular-nums; }
 .tob-head h2 { margin:0; font-size:24px; font-weight:700; letter-spacing:-0.015em; }
 .tob-head p { margin:3px 0 0; font-size:13px; color:var(--tob-dim); }
 .tob-queue { background:var(--tob-card); border:1px solid var(--tob-line); border-radius:14px; margin-top:16px; overflow:hidden; }
@@ -82,9 +84,18 @@ export const TOB_CSS = `
 .tob-ledger { animation: tobFade .2s ease-out; }
 .tob .pr-sidebar { animation: tobFade .2s ease-out; }
 @media (prefers-reduced-motion: reduce) { .tob *, .tob *::before { animation:none !important; transition:none !important; } }
-@media (max-width: 900px) { .tob-shell { grid-template-columns: 1fr; }
-  .tob-rail { flex-direction:row; overflow-x:auto; position:static; }
-  .tob-rail button[aria-selected="true"]::before { display:none; } }
+/* On the page's white sheet the queue and the register are sections over
+   hairlines, never a box inside the sheet, and the register runs with the
+   page instead of scrolling inside it. A phone has no sheet and keeps its cards. */
+@media (min-width: 641px) {
+  .ta-sheet .tob-queue, .ta-sheet .tob-ledger { border:0; border-radius:0; background:none; max-height:none; overflow:visible; }
+  .ta-sheet .tob-queue { border-top:1px solid var(--tob-line); margin-top:18px; }
+  .ta-sheet .tob-q-head { padding:14px 0 8px; }
+  .ta-sheet .tob-q-head b { font-size:15px; }
+  .ta-sheet .tob-q-row { padding:11px 0; }
+  .ta-sheet .tob-grid { padding:9px 0; }
+  .ta-sheet .tob-lhead { position:static; }
+}
 /* Phones (phone review, 11/13/2026): the section rail is one row that
    scrolls sideways, the filter chips are thumb-sized, and the register is a
    list of small cards - no 760px table squeezed into 358px, no box that

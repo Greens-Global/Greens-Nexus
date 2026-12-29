@@ -2,7 +2,7 @@ import { SummaryLine } from '../people/SummaryLine';
 import FilterSelect from './filters/FilterSelect';
 import FilterCount from './filters/FilterCount';
 import { Fragment, useMemo, useRef, useState, lazy, Suspense } from 'react';
-import { CalendarOff, CalendarDays, Scale, Users, History as HistoryIcon, Inbox, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
+import { CalendarOff, Search, Plus, Lock, Check, X, Download } from 'lucide-react';
 import { formatDate } from '../lib/datetime';
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
@@ -144,12 +144,12 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
   };
 
   const sections = [
-    ['requests', 'Requests', Inbox, waiting.length],
-    ['calendar', 'Calendar', CalendarDays, 0],
+    ['requests', 'Requests', waiting.length],
+    ['calendar', 'Calendar', 0],
     ...(hrPanels && !hrTeam ? [
-      ['balances', 'Balances', Scale, 0],
-      ['delegations', 'Delegations', Users, 0],
-      ['history', 'History', HistoryIcon, 0],
+      ['balances', 'Balances', 0],
+      ['delegations', 'Delegations', 0],
+      ['history', 'History', 0],
     ] : []),
   ];
 
@@ -173,10 +173,10 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
   return (
     <div className="tob">
       <div className="tob-shell">
-        <nav className="tob-rail" role="tablist" aria-label="Time Off sections" aria-orientation="vertical">
-          {sections.map(([k, label, Icon, n]) => (
+        <nav className="tob-rail" role="tablist" aria-label="Time Off sections">
+          {sections.map(([k, label, n]) => (
             <button key={k} type="button" role="tab" aria-selected={section === k} onClick={() => openSection(k)}>
-              <Icon size={15} /> {label}
+              {label}
               {n > 0 && <span className="tob-n" title="Waiting on your decision">{n}</span>}
             </button>
           ))}
