@@ -18,7 +18,7 @@
 // live SPA's own bundled VITE_API_BASE, not guessed - if this ever needs
 // re-checking, grep the deployed index-*.js bundle on nexus.greensglobal.com
 // for "azurewebsites.net" rather than assuming the plain app-service name.
-const NEXUS_API_BASE = "https://greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net";
+const NEXUS_API_BASE = "https://greens-nexus-api-west.azurewebsites.net";
 const FETCH_TIMEOUT_MS = 12000;
 
 Office.onReady();
