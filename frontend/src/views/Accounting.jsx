@@ -6,6 +6,7 @@ import {
   ReceiptText, Scale, ShieldCheck, Shuffle, Split, Target, TrendingUp, Upload, UserPen, Users, Wallet, Wrench,
 } from 'lucide-react';
 import { api } from '../api';
+import { openTab } from '../lib/ledgerKeep';
 import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
@@ -406,6 +407,16 @@ export default function Accounting({ activeSub, onSubChange }) {
   const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (k === AMA_PUSH && leaves.includes('ama'));
   const sub = reachable(wanted) ? wanted : (tabs[0] ? firstOf(tabs[0]) : leaves[0]);
   useEffect(() => { if (access && sub !== activeSub) onSubChange?.(sub); }, [access, sub, activeSub, onSubChange]);
+  // The next tab starts loading when it is pointed at, a beat after the
+  // pointer settles (12/29/2026, lib/ledgerKeep.js). Named while drawing, so
+  // the reads the tab makes as it opens are already its own.
+  useMemo(() => openTab(sub), [sub]);
+  useEffect(() => {
+    let timer;
+    const point = (e) => { clearTimeout(timer); timer = setTimeout(() => api.readTabAhead?.(e.detail?.key), 80); };
+    window.addEventListener('nexus:tab-point', point);
+    return () => { clearTimeout(timer); window.removeEventListener('nexus:tab-point', point); openTab(''); };
+  }, []);
 
   // The ledger search, from any tab (Oct 6, Neil: "search bar should always
   // be on the top right in the entire accounting module"): one box, top
