@@ -11518,8 +11518,12 @@ def _fixed_card(db: Session, em: str, anchor: str) -> dict:
             if wm > 0 or has_open:
                 status = "holiday_half_worked"     # worked their half - full pay
             elif ds < today:
-                status = "holiday_half"; deduct = daily_d / 2.0   # day's over, no work at all
-                _missed(timeoff_by_day.get(ds, "holiday_half"), half=True)
+                status = "holiday_half"                           # day's over, no work at all
+                # Outside India a salary is never docked for a half-day holiday
+                # (Charmi, 12/28/2026: Valinda's Christmas Eve lost half a day).
+                if in_india:
+                    deduct = daily_d / 2.0
+                    _missed(timeoff_by_day.get(ds, "holiday_half"), half=True)
             elif ds > today:
                 status = "upcoming"
             else:   # today, in progress - never deduct before the day is over

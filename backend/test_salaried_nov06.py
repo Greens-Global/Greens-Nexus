@@ -13,6 +13,7 @@ Binds its own throwaway SQLite. Run ONE file per process:
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -194,6 +195,17 @@ class SalariedNov06(unittest.TestCase):
             db.close()
         day = self._days(US)["2026-09-09"]
         self.assertEqual((day["status"], day["deduct"]), ("vacation", 0.0))
+
+    # ── 12/28/2026: Valinda's Christmas Eve (a half-day holiday, no punches) ─
+    def test_us_salaried_half_day_holiday_is_not_docked(self):
+        half = {"2026-09-10": {"name": "Half Day", "type": "half_day"}}
+        with mock.patch("routers.timeclock._company_holidays_for_employee", return_value=half):
+            us, ind = self._card(US, "2026-09-15"), self._card(IN, "2026-09-15")
+        day = {d["date"]: d for d in us["fixedDays"]}["2026-09-10"]
+        self.assertEqual((day["status"], day["deduct"]), ("holiday_half", 0.0))
+        self.assertNotIn("holiday_half", [r["reason"] for r in us["totals"]["missedReasons"]])
+        self.assertGreater({d["date"]: d for d in ind["fixedDays"]}["2026-09-10"]["deduct"], 0)   # India unchanged
+        self.assertIn("holiday_half", [r["reason"] for r in ind["totals"]["missedReasons"]])
 
 
 if __name__ == "__main__":
