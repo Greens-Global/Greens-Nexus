@@ -20,6 +20,7 @@ export function PortfolioSummary({ rows, ctx, phone = false, onShow, onFix, onOp
   if (needs.passed) parts.push(<button key="p" type="button" className="pt-link is-red" onClick={() => onShow('passed')}>{needs.passed} {needs.passed === 1 ? 'date' : 'dates'} passed</button>);
   if (needs.noManager) parts.push(<button key="m" type="button" className="pt-link is-ink" onClick={() => onShow('no-manager')}>{needs.noManager} with no asset manager</button>);
   if (needs.mistyped) parts.push(<button key="t" type="button" className="pt-link is-live" onClick={() => onShow('mistyped')}>{needs.mistyped} {needs.mistyped === 1 ? 'date that looks' : 'dates that look'} mistyped</button>);
+  if (needs.sizes) parts.push(<button key="z" type="button" className="pt-link is-live" onClick={() => onShow('sizes')}>{needs.sizes} {needs.sizes === 1 ? 'size that looks' : 'sizes that look'} mistyped</button>);
   if (flagCount > 0 && onReviewFlags) parts.push(<button key="f" type="button" className="pt-link is-ink" onClick={onReviewFlags}>{flagCount} {flagCount === 1 ? 'field' : 'fields'} flagged for review</button>);
   if (ledgerCount > 0 && onLinkLedger) parts.push(<button key="l" type="button" className="pt-link is-ink" onClick={onLinkLedger}>{ledgerCount} with no ledger entity</button>);
   if (needs.items.length) parts.push(<button key="r" type="button" className="pt-link" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Review'}</button>);

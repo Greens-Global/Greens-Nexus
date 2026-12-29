@@ -24,7 +24,7 @@ import {
   Check, UserCog, Users, Laptop, Banknote, TrendingUp, Copy, Download, ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api';
-import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
+import { formatDate, formatDateTime, toDateInputValue, zonedInputValue, COMPANY_TIME_ZONE } from '../lib/datetime';
 import { dialog } from '../ui/dialog';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { usePeopleDirectory, useEntities } from '../lib/queries';
@@ -79,12 +79,15 @@ const inputStyle = { padding: '7px 10px', borderRadius: 6, border: '1px solid va
 const card = { background: 'var(--wk-card)', border: '1px solid var(--wk-line2)', borderRadius: 'var(--wk-r)', boxShadow: 'var(--wk-shadow)' };
 const ghostBtn = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 10px', borderRadius: 6, border: '1px solid var(--wk-line)', background: 'var(--wk-card)', color: 'var(--wk-ink)', fontSize: 13, fontWeight: 600, fontFamily: FONT, cursor: 'pointer' };
 
-// Whole days from today to an ISO date (local calendar, not UTC).
-function daysFromToday(iso) {
+// Whole days from today to an ISO date. "Today" is the checklist's own day -
+// Pacific, the day the server counts Overdue by (hr_checklists.py) - never the
+// viewer's: on a laptop in India "1 day late" showed hours before the count
+// called the step overdue (round 3, 12/28/2026).
+export function daysFromToday(iso, now = new Date()) {
   if (!iso) return null;
   const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
-  const t = new Date(); t.setHours(0, 0, 0, 0);
-  return Math.round((new Date(y, m - 1, d) - t) / 86400000);
+  const [ty, tm, td] = zonedInputValue(now, COMPANY_TIME_ZONE).slice(0, 10).split('-').map(Number);
+  return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / 86400000);
 }
 function relDue(days) {
   if (days === null) return '';

@@ -108,13 +108,135 @@ paths:
   the order it was sorted, keeping the tab. Everything in People opens a
   person through `openPerson(id, tab)` - never `setSelectedId` followed by a
   sub change. On that page: no Active pill (a state is said only when it is
-  not the ordinary one), Actions is a quiet menu so the one solid button is
-  the real next step, what is not on file is ONE line a section (`ReadFacts`
+  not the ordinary one), Actions is the GREEN button (Neil, 12/28/2026: "the
+  actions button should be green on the page here" - round 1 had made it a
+  quiet outline; do not make it quiet again), what is not on file is ONE line a section (`ReadFacts`
   in `OverviewTab.jsx`), and More Details, Probation and Role History are
-  drawn only when they hold something. The nine tabs are unchanged (round 2:
-  every tab in Overview's language, and Work Logs, Assets and Checklists only
-  when they hold something). Phones keep their list and record (round 4).
+  drawn only when they hold something. A phone shows the same (round 4, below).
   `registerModel.test.js` and `HR.register.test.jsx` pin it.
+- **A person's tabs, round 2 (Neil, 12/27/2026).** ALL NINE TABS ALWAYS SHOW
+  ("tab shouldn't show only when it holds something. It should always
+  show") - never hide Work Logs, Assets or Checklists when empty. A tab moves
+  into Overview's language one at a time, as Neil approves each: a title over
+  a hairline (`people/shared.jsx TabHead`), facts as a label over its value
+  with what is missing in ONE line (`ReadFacts`), no capital labels, pills or
+  boxes. PAY ("Pay changes are good go ahead", `PayTab.jsx`) says the pay as
+  a person would ("$24.50 an hour", cents when there are any); Pay History
+  is three columns (Pay, From, Changed By); the rules behind the pay stand
+  beside it (overtime rule, work state, full day hours, time tracking, the
+  meal waiver as a fact; Workers' Comp one line with How This Works a click
+  away); the paystub upload row opens from Upload. TIME & SCHEDULING
+  (`TimeTab.jsx`) leads with Where They Work - ONE three-way switch
+  (`Choice`: On-Site, Remote, Hybrid) and one sentence for the mode picked,
+  their locations as plain rows - then Schedule (the switch, usual hours and
+  shift teams together, one way into Shifts) and Time Clock, with Time Off
+  beside them; Mark Out is a plain button. Assets carries the same heading,
+  and the person's Performance tab does not repeat its own name.
+  DOCUMENTS (Neil, 12/28/2026: "Yes"): the FILES lead under one Documents
+  title whose line ends in See Their Papers, Send Federal Form and Upload
+  (Upload opens one row that names its boxes); a file is its name with its
+  kind, size and day in words, Delete (press and hold) quiet until the row
+  is touched; Certifications under them; Right to Work and Consents stand
+  BESIDE the files (`ComplianceTab.jsx`) - one "Nothing on file yet" line
+  each while empty, the consents as two sentences, the same six fields and
+  three tick boxes on Edit. ACCESS (`AccessTab.jsx`, the same screen
+  Settings > Roles & Access opens): the tier and each level are WORDS, never
+  a pill; same content, order and controls. Looks only: nothing stored and
+  nobody's reach changed. `tabsRoundTwo.test.jsx` and `AccessTab.test.jsx`
+  pin it.
+- **One white sheet on the gray page (Neil, 12/28/2026: "I liked how in the
+  previous version of people the background was more white ... The text
+  popped better and the gray was reserved for the background kind of to
+  create dimensionality").** The People list and a person's page each stand
+  on ONE white sheet (`.nx-sheet` in style.css: the card color and the
+  Dashboard cards' soft shadow) over the gray page - never text straight on
+  the gray, and never a card per section: inside the sheet sections stay
+  titles over hairlines. On the list the search, the pickers and the sentence
+  stay on the page above the sheet. The same sheet carries the People tabs
+  that are rows or facts - Tools, Analytics, Checklists, Incidents - as Offboarding
+  already was; Reports' table is a white surface of its own, and the chart,
+  Hiring's board, Time and Performance keep theirs until their own pass.
+  Phones keep their white card. `lib/whiteSheet.test.js` pins it.
+- **People on a phone is the same People (round 4, Neil 12/28/2026: "I'm
+  good with that").** The phone's list is the computer's: search, then the
+  SAME sentence (a phrase narrows the list) and the SAME rows (name, job, what
+  is going on in words) on one white sheet - never the Directory card, the
+  four filter boxes, the Current / Inactive tabs, an Active pill a row or a
+  paged table again. Company, Department and the More Details field sit
+  behind ONE Filter button (`pickers` in `views/HR.jsx`, one definition for
+  both), and the "..." menu (Export as CSV, Records Audit, Removed People) is
+  there too. A person opens on the same page as the computer's with ONE way
+  back (All People) and no pill for the ordinary state. `HR.phone.test.jsx`
+  pins it.
+- **No icons on the People module's tabs (Neil, 12/28/2026: "I don't think we
+  need the icons for people and hiring and time especially on mobile it looks
+  tacky").** People, Time, Hiring and the rest are words - on a phone's tab
+  strip, in the header and in More. The switch inside Time Off has none
+  either. The People dropdown's own menu rows keep theirs, like every menu.
+- **A person's tabs have room (Neil, 12/28/2026: "I don't like how tightly
+  the tab titles are ... space this out reasonably").** On a computer the
+  space beside each tab name follows the room the row has (`.pr-tab` in
+  style.css, a container query): 14px a side where all nine fit, closing to
+  the old 7px on a narrow window so the nine still fit wherever they did, and
+  the first tab starts at the page's edge in line with the name. Never a fixed
+  wide gap that pushes Documents off a laptop. Phones keep their size.
+- **Provision only creates; an account that exists is linked (Neil,
+  12/28/2026: "why does provision button come up if they are already
+  provisioned?").** Provision makes a NEW Microsoft 365 account, once. The
+  button used to stand on every record not LINKED to an account - guests and
+  people whose account was made in the Microsoft admin center included - and
+  three of its four production runs ended in "already exists". Now the
+  person's page asks the server what Microsoft holds
+  (`GET /hr/employees/{id}/m365-account`, `backend/m365_link.py`,
+  `people/MicrosoftAccount.jsx`): nothing at the address = Provision; a
+  person's account = "Link Microsoft Account"; a guest, an outside record,
+  someone who left or someone already linked = no button. Provision itself
+  refuses a guest or a leaver and looks the address up BEFORE it records a
+  run, answering 409 with the way to link. A LINK IS ALWAYS A PERSON'S PRESS
+  after a question that says what the first sync will move each way - never
+  automatic: linking starts the two-way contact sync of title, department,
+  phones and address, which is why the automatic link of 12/28/2026 was taken
+  out the same day (Pranshu), and Neil settled it the same day: "Keep it as a
+  press." Never link on add, on save or in a background pass. Nexus
+  does not show or change licenses on an existing account (Neil: no proposal
+  for that) - that stays in the Microsoft admin center.
+  `test_m365_link.py` and `MicrosoftAccount.test.jsx` pin it.
+- **The other People tabs, round 3 (Neil, 12/28/2026).** ONE sub-tab switch
+  in the module: the segmented `.wk-seg` (Offboarding, Analytics, Tools, and now
+  Hiring's Pipeline / Openings and Reports' three reports) - never a green
+  button pair or outlined pills. Incidents keeps its queue tabs (they work
+  like the Tickets desk's: a plain count, red when late). OFFBOARDING (it was Exits) is in
+  `hr.md`.
+  REPORTS has Title Case headings over a hairline on the white sheet, the
+  filters and Download CSV unchanged. INCIDENTS says its sentence and + New on
+  one line under the tabs. Analytics' note is a quiet line, never a boxed
+  strip. HIRING'S BOARD IS LEFT AS IT IS ("Ok" to changing only its switch):
+  the stage columns, the Hired / Rejected tiles and the card's one chip are
+  the board Neil approved 11/14/2026 and reviewed 12/28/2026 - a new look for
+  it is his to ask for. Checklists, Tools and the Organizational Chart were
+  not changed. `tabsRoundThree.test.jsx` pins it.
+- **Work Logs says what was closed that day (Neil, 12/27/2026: "on top of
+  their standard message show the tasks and tickets closed on that day ...
+  simply and in a good summary"; `backend/work_day.py`, read by `GET
+  /hr/employees/{id}/bod` as `closed`; `WorkLogsSection` in `views/HR.jsx`).**
+  Under a day's two posts: Closed That Day - tickets, then tasks, by name
+  (five, then Show All), the count in words beside the date, and the range
+  added up on the first line. A TASK is the person's when THEY ticked it
+  (its own "completed" activity line - never every assignee, so a Cubby
+  team's task counts for its finisher), on the day it was on THEIR clock,
+  only while it is still completed; a TICKET when they are its assignee and
+  it is resolved or closed. A thing is NAMED only where the reader could
+  open it (`_openable_tasks`, the ticket list's `ListScope`) - the rest are
+  counted; an Ask HR ticket is never there, not even counted. A day with
+  work closed and no message is on the list and says so. A read that fails
+  says so and keeps the posts. Tasks and tickets only - another kind of
+  work is Neil's call. `test_work_day.py` and `WorkLogs.test.jsx` pin it.
+- **Locations are picked in one go (Neil, 12/28/2026: "make that a multi-select
+  dropdown so we don't have to keep selecting"; `components/LocationsPicker.jsx`).**
+  ONE picker for a person's locations, on Time & Scheduling and in the offer: it
+  stays open, searches name and address, has Select All, and on the profile
+  saves ONCE when it closes - never a list that shuts after each pick, never a
+  save per tick. None picked still means any company location.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook

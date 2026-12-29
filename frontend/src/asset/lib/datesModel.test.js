@@ -83,7 +83,7 @@ describe('datesModel', () => {
     const passed = groups[0].rows;
     expect(passed.map((r) => r.kind)).toEqual(['insurance', 'tax']);
     expect(passed[0]).toMatchObject({ where: 'Property a', when: '08/04/2026', stands: '105 days ago', tone: 'red', action: 'Mark Renewed' });
-    expect(groups[1].rows[0]).toMatchObject({ stands: 'Check this date', action: '', tone: 'orange' });
+    expect(groups[1].rows[0]).toMatchObject({ stands: 'Check this date', action: '', tone: 'live' });
   });
 
   it('lists the assets missing a kind of date', () => {

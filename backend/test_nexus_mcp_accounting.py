@@ -97,7 +97,7 @@ def _fake(path, params):
                                       # Pay off the payroll journal: a bonus accrual and a contractor's fee, each booked to a person.
                                       _line(6, journal="GJ", description="Bonus accrual Q4 - Pat Private", employee_id="E77", employee_name="Pat Private"),
                                       _line(7, journal="APJ", vendor_name="Pat Private", employee_name="Pat Private")]
-        return {"ok": True, "rows": rows, "total": 40, "debit": 420.0, "credit": 0}
+        return {"ok": True, "rows": rows, "total": WORLD.get("total", 40), "debit": 420.0, "credit": 0}
     if path.endswith("/entry"):
         journal = {ENTRY: "APJ", PAY_ENTRY: "pyrj", BLIND_ENTRY: ""}[params["id"]]
         return {"ok": True, "entry": {"id": params["id"], "entry_no": "IA-9", "entry_date": "2026-11-03", "posted_at": "2026-11-04T08:00:00Z",
@@ -177,9 +177,9 @@ def test_the_tools_are_read_only_and_fit_the_servers_validator(monkeypatch):
     assert T.check_args("accounting_income_statement", ok) == ""
     assert T.check_args("accounting_income_statement", {"period": "last_quarter", "compare": "prior_year"}) == ""
     assert T.check_args("accounting_income_statement", {"from": "11/01/2026"}) and T.check_args("accounting_income_statement", {"period": "t12m"})
-    assert T.check_args("accounting_income_statement", {"employee": "E77"}) == "Unknown argument"
+    assert T.check_args("accounting_income_statement", {"employee": "E77"}).startswith("Unknown argument employee")
     assert T.check_args("accounting_account_lines", {}) and T.check_args("accounting_account_lines", {"account": "61000", "limit": 101})
-    assert T.check_args("accounting_account_lines", {"account": "61000", "employee": "E77"}) == "Unknown argument"
+    assert T.check_args("accounting_account_lines", {"account": "61000", "employee": "E77"}).startswith("Unknown argument employee")
     assert T.check_args("accounting_account_lines", {"account": "61000", "vendor": "V001", "journal": "APJ", "limit": 100, "offset": 0}) == ""
     assert T.check_args("accounting_spend_by_vendor", {"by": "employee"}) and T.check_args("accounting_spend_by_vendor", {"by": "department"}) == ""
     assert T.check_args("accounting_entry", {"id": "not-a-uuid"}) and T.check_args("accounting_balance_sheet", {"as_of": "2026-11-30"}) == ""
@@ -257,7 +257,7 @@ def test_the_income_statement_sections_subtotals_and_source():
     src = out["source"]
     assert src["nexus"] == "Accounting > Reports > Income Statement" and src["ledger"].startswith("Sage Intacct")
     assert src["period"] == {"from": "2026-11-01", "to": "2026-11-30"} and src["book"] == "cash" and src["entities"] == ["Every entity"]
-    assert src["ledgerReadAt"] == "2026-12-27T10:00:00Z" and src["readAt"] and "5 minutes" in src["kept"]
+    assert src["ledgerReadAt"] == "2026-12-27T10:00:00Z" and src["readAt"] and "next sync" in src["kept"]
     assert "employee" not in json.dumps(_asked("pnl"))
 
 
@@ -274,6 +274,7 @@ def test_the_income_statement_sections_subtotals_and_source():
 ])
 def test_vs_prior_period_is_the_screens_rule(args, cur, prior, mode):
     WORLD["cur_from"] = cur[0]
+    WORLD.update(lines=[_line(1)], total=1)     # nothing kept in Nexus behind the shorter ones
     out = _run("accounting_income_statement", compare="prior_period", **args)
     assert sorted((p["from"], p["to"]) for p in _asked("pnl")) == sorted([cur, prior])     # the report, and ONE more for the comparison
     assert out["compare"]["mode"] == mode and (out["compare"]["from"], out["compare"]["to"]) == prior
@@ -521,3 +522,90 @@ def test_numbers_split_by_dots_spaces_and_dashes_are_masked_too():
     assert AC._mask("SSN 123.45.6789") == "SSN [number hidden]"
     assert AC._mask("acct 0001 2345 6789 and 021-000-021") == "acct [number ending 6789] and [number hidden]"
     assert AC._mask("Invoice 4471 on 2026-11-03 for 1,250.00") == "Invoice 4471 on 2026-11-03 for 1,250.00"   # a date and an amount stay
+
+
+# ── A person's books, marked or not (Neil, 12/28/2026) ───────────────────────
+FAMILY = [{"code": "12000", "name": "Greens Global, Inc.", "parent_code": None},
+          {"code": "12001", "name": "Greens Global Annex", "parent_code": "12000"},
+          {"code": "91000", "name": "Pat & Sam Example", "parent_code": None},        # nobody has marked it
+          {"code": "91200", "name": "Payroll - PSE", "parent_code": "91000"},
+          {"code": "91201", "name": "Payroll - PE", "parent_code": "91200"},
+          {"code": "91300-1", "name": "1 Example Road", "parent_code": "91000"}]
+
+
+@pytest.fixture
+def family(monkeypatch):
+    monkeypatch.setitem(globals(), "ENTITIES", FAMILY)
+
+
+def test_a_familys_books_and_everything_under_them_stay_in_nexus_marked_or_not(family):
+    got = _run("accounting_entities")
+    assert [e["code"] for e in got["entities"]] == ["12000", "12001"] and got["notHere"].startswith("4 entities")
+    assert "Example" not in json.dumps(got) and "PSE" not in json.dumps(got)
+    for name, args in EVERY.items():
+        if name not in ("accounting_entities", "accounting_entry"):
+            for word in ("91000", "91200", "91201", "91300-1", "payroll - pe"):
+                assert _refused(name, **{**args, "entities": word}).detail == AC.PERSON_BOOKS, (name, word)
+    CALLS.clear()
+    out = _run("accounting_income_statement", period="last_month")
+    assert _asked("pnl")[-1]["locations"] == "12000,12001" and out["source"]["leftOut"] == AC.LEFT_OUT
+    WORLD["entry_lines"] = [{"gl_code": "60500", "location": "91201", "debit": 5, "credit": 0}, {"gl_code": "20000", "location": "12000", "debit": 0, "credit": 5}]
+    A._ACCT_CACHE.clear()
+    assert _refused("accounting_entry", id=ENTRY).detail == AC.NO_ENTRY
+
+
+def test_someone_limited_to_part_of_a_familys_books_reads_nothing_of_them(family):
+    with database.SessionLocal() as db:
+        db.query(m.NexusAccessScope).filter_by(email=LIM).update({"scope_id": "91200"})      # the person above is outside their access
+        db.commit()
+    assert _run("accounting_entities", _u(LIM))["entities"] == []
+    assert _refused("accounting_income_statement", _u(LIM)).detail == AC.PERSON_BOOKS
+
+
+def test_marking_it_a_company_opens_it_and_a_company_above_a_person_is_refused(family):
+    with database.SessionLocal() as db:
+        db.add(m.LegalEntity(code="91000", legal_name="Pat & Sam Example", entity_type="gp"))
+        db.commit()
+    assert "91201" in {e["code"] for e in _run("accounting_entities")["entities"]}
+    with database.SessionLocal() as db:                 # and now one of the company's own is marked as a person
+        db.add(m.LegalEntity(code="12001", legal_name="Annex", entity_type="individual"))
+        db.commit()
+    e = _refused("accounting_income_statement", entities="12000")
+    assert e.status_code == 403 and "has a person's books under it" in e.detail
+    _run("accounting_income_statement", period="last_month")
+    assert "12000" not in _asked("pnl")[-1]["locations"] and "12001" not in _asked("pnl")[-1]["locations"]
+
+
+def test_cash_reads_each_dollar_once(family):
+    """Each entity is read by itself and brings what is under it: a child beside its parent was counted twice."""
+    out = _run("accounting_cash_position", as_of="2026-11-30")
+    assert _asked("cash-position") == [{"asof": "2026-11-30", "location": "12000"}] and out["total"] == 100.25
+    CALLS.clear()
+    A._ACCT_CACHE.clear()
+    _run("accounting_cash_position", as_of="2026-11-30", entities="12001, 12000")
+    assert [c["location"] for c in _asked("cash-position")] == ["12000"]
+
+
+def test_a_short_period_never_gives_one_persons_pay_away():
+    day = {"from": "2026-11-02", "to": "2026-11-02"}
+    for name in ("accounting_income_statement", "accounting_trial_balance", "accounting_spend_by_vendor"):
+        e = _refused(name, **day)
+        assert (e.status_code, e.detail) == (422, AC.TOO_SHORT), name
+    assert not _asked("pnl") and not _asked("buckets") and not _asked("trial-balance")       # refused before the figure is read
+    # A month column cut to a few days, and the period beside it, are asked about too.
+    assert _refused("accounting_income_statement", by="month", **{"from": "2026-10-31", "to": "2026-11-30"}).detail == AC.TOO_SHORT
+    _run("accounting_income_statement", period="last_month", by="month")
+    WORLD["lines"] = [_line(1)]                                    # 40 lines and only one of them seen: not taken on trust
+    A._ACCT_CACHE.clear()
+    assert _refused("accounting_income_statement", **day).detail == AC.TOO_SHORT
+    WORLD["total"] = 1                                             # nothing kept back behind it: given
+    A._ACCT_CACHE.clear()
+    assert _run("accounting_income_statement", **day)["sections"]
+
+
+def test_a_name_reads_as_a_person_as_the_entities_screen_reads_it():
+    import legal_entities as L
+    assert [L.look_like_person(n) for n in ("Pat & Sam Example", "Pat Example", "Pat J. Example")] == ["joint", "individual", "individual"]
+    for n in ("Greens Global, Inc.", "Pat R. Example MD Inc.", "Greens Family Limited Partnership", "GVDC", "Test - India/US", "Oversite Inv1, LLC.",
+              "34 Example Place", "", None):
+        assert L.look_like_person(n) == "", n

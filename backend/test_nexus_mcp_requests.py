@@ -288,6 +288,13 @@ def test_request_purchase_previews_then_files_once_as_the_caller_and_bells_the_a
     assert _run("my_purchase_requests", _u(MIA, 3), state="all")["requests"] == []   # hers to decide in Nexus, not her own
 
 
+def test_the_expected_cost_is_read_as_text_or_as_a_number():
+    """12/28/2026: assistants send 1250 as a number as often as text."""
+    for asked, said in ((1250, "$1,250.00"), (1250.5, "$1,250.50"), ("$1,250.50", "$1,250.50")):
+        assert f"Expected cost: {said}." in _ask(item="Desk", why="New hire", expected_cost=asked)["wouldDo"], asked
+    assert "Expected cost" not in _ask(item="Desk", why="New hire")["wouldDo"]
+
+
 def test_a_vendor_typed_by_name_stays_a_typed_name_and_the_approver_is_one_the_form_offers():
     # Mia may pick vendors from the books in Nexus; from here a name is all there is.
     pv = _ask(_u(MIA, 3), item="Pallet jack", why="Dock", vendor="  Uline   Inc ", approver="max")

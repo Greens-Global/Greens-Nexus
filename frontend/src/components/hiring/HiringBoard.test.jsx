@@ -22,6 +22,7 @@ describe('nextStep', () => {
     expect(nextStep({ stage: 'decision', decisionWaiting: 2 }, NOW).text).toBe('Waiting On 2 Votes');
     expect(nextStep({ stage: 'decision', decisionWaiting: 0 }, NOW)).toMatchObject({ text: 'Ready To Decide', needsYou: true });
     expect(nextStep({ stage: 'offer', offerState: 'none' }, NOW)).toMatchObject({ text: 'No Offer Letter Set Up', tone: 'red' });
+    expect(nextStep({ stage: 'offer', offerState: 'expired' }, NOW)).toMatchObject({ text: 'Offer Expired', tone: 'red', needsYou: true });
     expect(nextStep({ stage: 'offer', offerState: 'out' }, NOW).text).toBe('Offer Letter Out');
     expect(nextStep({ stage: 'offer', offerState: 'signed' }, NOW).text).toBe('Offer Signed');
     expect(nextStep({ stage: 'hired' }, NOW)).toBeNull();

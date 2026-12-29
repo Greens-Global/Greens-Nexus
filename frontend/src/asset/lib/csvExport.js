@@ -2,13 +2,14 @@
 // the type scale (lib/typeScale.js) is for screens.
 // Asset export - CSV (flat "Section / Group / Field / Value" dump of everything related to an
 // asset) and a print-ready PDF/HTML report (property-oriented one-pager: status & alerts, key
-// spec sheets, and tables for warranties/inspections/documents/AHJ/utilities/vendors).
+// spec sheets, and tables for warranties/inspections/documents/agencies/utilities/vendors).
 //
 // Also home to the general-purpose CSV escape/parse helpers used by both export and CSV bulk
 // import (see AddAssetModal.jsx's "Import CSV" step).
 
 import { RECORD_TYPES } from './recordTypes.jsx';
 import { formatNumber, formatMoney, formatDate, daysUntil, currentUser, toNumber, acresOf } from './format.js';
+import { buildingSize } from './sizes.js';
 import { formatDateLong } from '../../lib/datetime';
 import { pushToast } from '../components/shared/ToastHost.jsx';
 
@@ -60,7 +61,7 @@ const EXPORT_COLLECTIONS = [
 
 /**
  * Build and download a flat CSV of everything tied to an asset: its Overview snapshot fields,
- * every related collection record (maintenance, warranties, inspections, documents, AHJ,
+ * every related collection record (maintenance, warranties, inspections, documents, agencies,
  * utilities, vendors, service, odometer, docs), plus permits and timeline. Every row carries a
  * Section column so the whole asset can be reconstructed/audited from one file.
  */
@@ -233,7 +234,7 @@ function devStageClass(devStage) {
 /**
  * Open a new tab with a print-ready one-page HTML report for a property asset (status/alerts,
  * key spec sheets, related-property rollup for assemblages, and tables for warranties,
- * inspections, documents, AHJ, utilities, vendors) and trigger the browser print dialog.
+ * inspections, documents, agencies, utilities, vendors) and trigger the browser print dialog.
  *
  * Note: this report is real-estate-oriented (NRSF, unit mix, zoning, CO, property tax) - it does
  * not currently branch for vehicle/equipment assets. The CSV export (exportAssetCsv) is the
@@ -246,7 +247,7 @@ export function exportAssetPdf(asset, store) {
   // member of the group and a combined-totals row.
   const groupMembers = asset.siteName ? store.properties.filter((p) => p.siteName === asset.siteName) : [asset];
   const totals = groupMembers.reduce((acc, p) => ({
-    nrsf: acc.nrsf + toNumber(p.nrsf),
+    nrsf: acc.nrsf + buildingSize(p).sf,
     units: acc.units + toNumber(p.unitsTotal),
     rv: acc.rv + toNumber(p.unitsRV),
     ac: acc.ac + acresOf(p.acreage, p.acreageUnit),
@@ -342,28 +343,28 @@ section{break-inside:avoid}
 <div class="r"><b>Greens</b><br>Asset Report<br>${escHtml(formatDateLong(new Date()))}<br>by ${escHtml(currentUser())}</div></div>
 
 <div class="metrics">
-${metricTile(formatNumber(asset.nrsf), 'NRSF')}${metricTile(toNumber(asset.unitsTotal) ? formatNumber(asset.unitsTotal) : '-', 'Units')}${metricTile(acresOf(asset.acreage, asset.acreageUnit) ? acresOf(asset.acreage, asset.acreageUnit).toFixed(2) + ' ac' : '-', 'Acreage')}${metricTile(escOrDash(asset.yearBuilt), 'Year built')}${metricTile(groupMembers.length > 1 ? groupMembers.length : '-', 'Linked')}${metricTile(statusClass, 'Status')}
+${metricTile(formatNumber(buildingSize(asset).sf), 'NRSF')}${metricTile(toNumber(asset.unitsTotal) ? formatNumber(asset.unitsTotal) : '-', 'Units')}${metricTile(acresOf(asset.acreage, asset.acreageUnit) ? acresOf(asset.acreage, asset.acreageUnit).toFixed(2) + ' ac' : '-', 'Acreage')}${metricTile(escOrDash(asset.yearBuilt), 'Year built')}${metricTile(groupMembers.length > 1 ? groupMembers.length : '-', 'Linked')}${metricTile(statusClass, 'Status')}
 </div>
 
 <h2>Status &amp; alerts</h2>
 ${alertsHtml}
 
 ${card(1, 'Identity & ownership', kvTable([['Operating entity', asset.entity, false], ['Parcel role', asset.parcelRole, false], ['Builder (GC)', asset.builder, false], ['Asset manager', asset.manager, false], ['County', asset.county, false], ['Legal description', asset.legalDesc, false]]))}
-${card(2, 'Building & site', kvTable([['Year built', asset.yearBuilt], ['Construction', asset.constructionType, false], ['Stories', asset.stories], ['NRSF', asset.nrsf ? formatNumber(asset.nrsf) : ''], ['GSF', asset.gsf ? formatNumber(asset.gsf) : ''], ['Acreage', acresOf(asset.acreage, asset.acreageUnit) ? acresOf(asset.acreage, asset.acreageUnit).toFixed(2) : ''], ['Zoning / land use', asset.zoning, false], ['Flood zone', asset.floodZone], ['Sprinklered', asset.sprinklered, false], ['Alarm monitored', asset.alarmMonitored, false], ['Development stage', asset.devStage, false]]))}
+${card(2, 'Building & site', kvTable([['Year built', asset.yearBuilt], ['Construction', asset.constructionType, false], ['Stories', asset.stories], ['NRSF', buildingSize(asset).sf ? formatNumber(buildingSize(asset).sf) : ''], ['GSF', asset.gsf ? formatNumber(asset.gsf) : ''], ['Acreage', acresOf(asset.acreage, asset.acreageUnit) ? acresOf(asset.acreage, asset.acreageUnit).toFixed(2) : ''], ['Zoning / land use', asset.zoning, false], ['Flood zone', asset.floodZone], ['Sprinklered', asset.sprinklered, false], ['Alarm monitored', asset.alarmMonitored, false], ['Development stage', asset.devStage, false]]))}
 ${card(3, 'Placed in service', kvTable([['Placed-in-service', formatDate(asset.placedInService)], ['CO number', asset.coNumber], ['CO date', formatDate(asset.coDate)]]))}
 ${card(4, 'Unit mix', kvTable([['Non-climate', asset.unitsNonClimate ? formatNumber(asset.unitsNonClimate) : ''], ['Climate-controlled', asset.unitsClimate ? formatNumber(asset.unitsClimate) : ''], ['Vehicle', asset.unitsRV ? formatNumber(asset.unitsRV) : ''], ['Total units', asset.unitsTotal ? formatNumber(asset.unitsTotal) : '']]))}
 ${card(5, 'Insurance', kvTable([['Carrier', asset.insCarrier, false], ['Policy #', asset.insPolicy], ['Expiration', formatDate(asset.insExpiration)], ['Agent / broker', [asset.insAgent, asset.insPhone].filter(Boolean).join(' · '), false]]))}
 ${card(6, 'Property tax', kvTable([['Tax account', asset.taxId], ['Annual tax', asset.taxAnnual ? formatMoney(asset.taxAnnual) : ''], ['Due dates', asset.taxDue, false]]))}
 ${groupMembers.length > 1 ? `<section class="card"><div class="card-h"><span>Related properties - ${escHtml(asset.siteName)}</span></div>
 <table class="data"><thead><tr><th>Property</th><th>APN</th><th>NRSF</th><th>Units</th><th>Acres</th></tr></thead><tbody>
-${groupMembers.map((p) => `<tr><td>${escHtml(p.name)}${p.id === asset.id ? ' (this property)' : ''}</td><td class="mono">${escOrDash(p.apn)}</td><td class="mono">${formatNumber(p.nrsf)}</td><td class="mono">${toNumber(p.unitsTotal) ? formatNumber(p.unitsTotal) : '-'}</td><td class="mono">${acresOf(p.acreage, p.acreageUnit) ? acresOf(p.acreage, p.acreageUnit).toFixed(2) : '-'}</td></tr>`).join('')}
+${groupMembers.map((p) => `<tr><td>${escHtml(p.name)}${p.id === asset.id ? ' (this property)' : ''}</td><td class="mono">${escOrDash(p.apn)}</td><td class="mono">${formatNumber(buildingSize(p).sf)}</td><td class="mono">${toNumber(p.unitsTotal) ? formatNumber(p.unitsTotal) : '-'}</td><td class="mono">${acresOf(p.acreage, p.acreageUnit) ? acresOf(p.acreage, p.acreageUnit).toFixed(2) : '-'}</td></tr>`).join('')}
 <tr style="font-weight:700;background:#f8fafc"><td>Combined</td><td>-</td><td class="mono">${formatNumber(totals.nrsf)}</td><td class="mono">${formatNumber(totals.units)}</td><td class="mono">${totals.ac.toFixed(2)}</td></tr>
 </tbody></table></section>` : ''}
 
 ${(() => { const t = dataTable('warranties', [['scope', 'Scope'], ['party', 'Party / contractor'], ['kind', 'Type'], ['expiration', 'Expires', 'date']], 'expiration', 'w'); return t ? `<h2>Warranties</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('inspections', [['type', 'Inspection'], ['frequency', 'Frequency'], ['vendor', 'Vendor'], ['nextDue', 'Next due', 'date']], 'nextDue', 'i'); return t ? `<h2>Inspections</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('documents', [['title', 'Document'], ['category', 'Category'], ['version', 'Version'], ['location', 'Egnyte location']]); return t ? `<h2>Plans &amp; Documents</h2>${t}` : ''; })()}
-${(() => { const t = dataTable('ahj', [['authority', 'Authority'], ['jurisdiction', 'Jurisdiction'], ['accountOrPermit', 'Account / permit'], ['renewalDate', 'Renewal', 'date']], 'renewalDate', 'r'); return t ? `<h2>Authorities Having Jurisdiction</h2>${t}` : ''; })()}
+${(() => { const t = dataTable('ahj', [['authority', 'Agency'], ['jurisdiction', 'Jurisdiction'], ['accountOrPermit', 'Account / permit'], ['renewalDate', 'Renewal', 'date']], 'renewalDate', 'r'); return t ? `<h2>Agencies</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('utilities', [['service', 'Service'], ['provider', 'Provider'], ['accountNumber', 'Account #'], ['meterNumber', 'Meter'], ['avgMonthly', 'Avg / mo']]); return t ? `<h2>Utilities</h2>${t}` : ''; })()}
 ${(() => { const t = dataTable('vendors', [['company', 'Vendor'], ['category', 'Category'], ['contractEnd', 'Contract end', 'date'], ['coiExpiration', 'COI', 'date']], 'coiExpiration', 'r'); return t ? `<h2>Vendors</h2>${t}` : ''; })()}
 

@@ -12,7 +12,7 @@ Print this page or keep it open. It is the course on one screen, for the moment 
 |---|---|
 | The property, its Needs Attention card | Asset Management > the property > Overview |
 | Preventive schedules | Maintenance > Preventive Maintenance > New Schedule |
-| Warranties, inspections, permits, AHJ, utilities, plans | Records (seven collections) |
+| Warranties, inspections, permits, agencies, utilities, plans | Records (seven collections) |
 | Who services this property | Records > Vendors |
 | A vendor's papers, and what Greens paid them | Accounting > Records > Vendors > Compliance / Ledger Lines |
 | A job's money, commitments, lien waivers | Construction > the job > Money |

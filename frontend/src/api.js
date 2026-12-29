@@ -1621,6 +1621,9 @@ export const api = {
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),
   provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data) }),
+  // What Microsoft 365 holds for a person, and joining their record to it (Neil, 12/28/2026).
+  getM365Account:    (empId, workEmail = '') => req(`/hr/employees/${empId}/m365-account${workEmail ? `?work_email=${encodeURIComponent(workEmail)}` : ''}`, { timeoutMs: 30000 }),
+  linkM365:          (empId, data = {}) => req(`/hr/employees/${empId}/link-m365`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 30000 }),
   syncM365Photos:    ()             => req('/hr/employees/sync-photos', { method: 'POST' }),
   syncM365TwoWay:       () => req('/hr/employees/sync-m365-two-way', { method: 'POST' }),
   syncM365TwoWayStatus: () => req('/hr/employees/sync-m365-two-way/status'),
@@ -2745,6 +2748,8 @@ export const api = {
   //    My Day reads getMyBriefing / actOnMyBriefing; My Time reads
   //    timeStatus / timeMy / timeMySchedule / timesheetReviewWaiting. ──
   getMyWork:            ()         => req(`/me/work?tz_offset_min=${new Date().getTimezoneOffset()}`),
+  // { kind: 'birthday' | 'holiday' | '', words, mark, confetti } - what today is to the caller (occasions.py).
+  getMyOccasion:        ()         => req(`/me/occasion?tz_offset_min=${new Date().getTimezoneOffset()}`),
   getMyTeamToday:       ()         => req(`/me/team/today?tz_offset_min=${new Date().getTimezoneOffset()}`),
   getMyTeamOverdue:     ()         => req('/me/team/overdue'),
   getAnnouncements:     ()         => req('/announcements'),
@@ -3456,11 +3461,10 @@ export const api = {
   paySalaryAdvance:         (id, body)  => req(`/salary-advances/${encodeURIComponent(id)}/paid`, { method: 'POST', body: JSON.stringify(body) }),
   moveSalaryAdvanceInstallment: (id, iid, body) => req(`/salary-advances/${encodeURIComponent(id)}/installments/${encodeURIComponent(iid)}/move`, { method: 'POST', body: JSON.stringify(body) }),
   setSalaryAdvanceSchedule: (id, body)  => req(`/salary-advances/${encodeURIComponent(id)}/schedule`, { method: 'PUT', body: JSON.stringify(body) }),
-  // People > Exits (Neil, Oct 27 2026): exits in progress and the final settlement statement.
+  // People > Offboarding (Exits until 12/28/2026): who is leaving, what is left, the final pay figures.
   exitStatements:           (includeClosed = false) => req(`/exit-statements${includeClosed ? '?include_closed=true' : ''}`),
   exitStatement:            (eid)       => req(`/exit-statements/${encodeURIComponent(eid)}`),
-  reviewExitStatement:      (eid, note = '') => req(`/exit-statements/${encodeURIComponent(eid)}/review`, { method: 'POST', body: JSON.stringify({ note }) }),
-  generateExitStatement:    (eid)       => req(`/exit-statements/${encodeURIComponent(eid)}/generate`, { method: 'POST' }),
+  generateExitStatement:    (eid, figures = '') => req(`/exit-statements/${encodeURIComponent(eid)}/generate`, { method: 'POST', body: JSON.stringify({ figures }) }),
   closeExitStatement:       (eid, note = '') => req(`/exit-statements/${encodeURIComponent(eid)}/close`, { method: 'POST', body: JSON.stringify({ note }) }),
 
   // Performance: goals and 1:1s (Neil, Oct 27 2026) - routers/performance.py.

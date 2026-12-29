@@ -7,18 +7,18 @@
 import { useMemo, useState } from 'react';
 import ProgressTrack from '../../../ui/ProgressTrack.jsx';
 import { permitValue, PERMIT_KEYS, parseStoredDate } from '../../lib/criticalItems.js';
+import { mergedPermits, permitOpen, permitOurs } from '../../lib/permits.js';
+import { phasedRows } from '../../lib/timelineFields.js';
 import { isoOf, plural } from '../../lib/datesModel.js';
 import { formatDate, daysUntil } from '../../lib/format.js';
 import { PIPELINE, pipelineStepOf } from '../../lib/tabSignals.js';
-import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, GroupRow, NameCell, Quiet, Faint, td, toneColor, photoOf } from './tabParts.jsx';
+import { C, Sentence, FirstLine, Toolbar, SearchBox, Segmented, FilterMenu, passesFilters, Table, RowButton, GroupRow, NameCell, Quiet, Faint, td, toneColor, } from './tabParts.jsx';
 
 const CLOSED = /^(closed|approved|permitted|issued|finaled|n\/a|na)\b/i;
 const text = (v) => String(v ?? '').trim();
 
-/** A permit is open unless its status says it is done (closed, approved, issued...). */
-export const permitOpen = (row) => !CLOSED.test(permitValue(row, PERMIT_KEYS.status));
-/** The ball is in our court: "Ball in whose Court" starts with "our". */
-export const permitOurs = (row) => /^our/i.test(permitValue(row, PERMIT_KEYS.court));
+// Open and Ours are lib/permits.js's rules, one answer for every screen.
+export { permitOpen, permitOurs };
 
 /** The development timeline's approvals: { done, na, total, required }. */
 export function approvalsOf(asset) {
@@ -52,7 +52,7 @@ function Expiration({ raw }) {
   if (!v || /^n\/?a$/i.test(v)) return <Faint>-</Faint>;
   const p = parseStoredDate(v);
   if (!p) return <span>{v}</span>;
-  if (p.suspect) return <span style={{ color: C.orange }} title={v}>Check this date</span>;
+  if (p.suspect) return <span style={{ color: C.live }} title={v}>Check this date</span>;
   const days = daysUntil(v);
   return <span style={{ color: days < 0 ? C.red : C.ink, fontVariantNumeric: 'tabular-nums' }}>{formatDate(isoOf(v))}</span>;
 }
@@ -88,8 +88,9 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
 
   const pipe = useMemo(() => (assets || []).filter((a) => a && !a.deleted && pipelineStepOf(a))
     .map((a) => {
-      const permits = a.permits || [];
-      return { a, step: pipelineStepOf(a), ap: approvalsOf(a), permits, open: permits.filter(permitOpen).length, ours: permits.filter((p) => permitOpen(p) && permitOurs(p)).length };
+      const merged = mergedPermits(a.permits);
+      const permits = merged.map((m) => m.row);
+      return { a, step: pipelineStepOf(a), ap: approvalsOf(a), permits, merged, open: permits.filter(permitOpen).length, ours: permits.filter((p) => permitOpen(p) && permitOurs(p)).length };
     })
     .sort((x, y) => nameOf(x.a).localeCompare(nameOf(y.a))), [assets]);
 
@@ -110,10 +111,10 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
 
   let body;
   if (mode === 'permits') {
-    const rows = inFilter.flatMap((r) => r.permits.map((p, i) => ({ r, p, i })))
+    const rows = inFilter.flatMap((r) => r.merged.map(({ row: p, index: i }) => ({ r, p, i })))
       .filter(({ r, p }) => hit(nameOf(r.a), ...Object.values(p)));
     body = rows.length ? (
-      <Table label="Permits" minWidth={900} head={[{ key: 'p', label: 'Property' }, { key: 't', label: 'Permit' }, { key: 'a', label: 'Agency' }, { key: 's', label: 'Status' }, { key: 'b', label: 'Ball in Court' }, { key: 'e', label: 'Expiration' }]}>
+      <Table label="Permits" minWidth={900} head={[{ key: 'p', label: 'Property' }, { key: 't', label: 'Permit' }, { key: 'a', label: 'Agency' }, { key: 's', label: 'Status' }, { key: 'b', label: 'Waiting On' }, { key: 'e', label: 'Expiration' }]}>
         <tbody>
           {rows.map(({ r, p, i }) => {
             const status = permitValue(p, PERMIT_KEYS.status);
@@ -127,7 +128,7 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
                 </td>
                 <td style={td}>{permitValue(p, PERMIT_KEYS.agency) || <Faint>-</Faint>}</td>
                 <td style={{ ...td, color: status ? toneColor(statusTone(status)) : C.faint, fontWeight: 500 }}>{status || 'No status'}</td>
-                <td style={td}>{permitOurs(p) && permitOpen(p) ? <span style={{ color: C.live, fontWeight: 600 }}>Ours</span> : court || <Faint>-</Faint>}</td>
+                <td style={td}>{permitOurs(p) && permitOpen(p) ? <span style={{ color: C.live, fontWeight: 600 }}>Us</span> : court || <Faint>-</Faint>}</td>
                 <td style={td}><Expiration raw={permitValue(p, PERMIT_KEYS.expiration)} /></td>
               </RowButton>
             );
@@ -136,7 +137,7 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
       </Table>
     ) : <Quiet>{q ? 'No permits match.' : 'No permits are on file for these properties.'}</Quiet>;
   } else if (mode === 'timelines') {
-    const rows = inFilter.flatMap((r) => (r.a.timeline || []).map((t, i) => ({ r, t, i })))
+    const rows = inFilter.flatMap((r) => phasedRows(r.a.timeline).map(({ row, index: i, phase }) => ({ r, t: { ...row, phase }, i })))
       .filter(({ t }) => !/^(complete|n\/?a)$/i.test(text(t.status)))
       .filter(({ r, t }) => hit(nameOf(r.a), t.phase, t.permit, t.agency, t.status));
     body = rows.length ? (
@@ -158,7 +159,7 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
   } else {
     const rows = inFilter.filter((r) => hit(nameOf(r.a), placeOf(r.a), r.a.manager, ...r.permits.flatMap((p) => Object.values(p))));
     body = rows.length ? (
-      <Table label="Pipeline" minWidth={1040} head={[{ key: 'p', label: 'Property', style: { width: '28%' } }, { key: 'a', label: 'Approvals', style: { width: 240 } }, { key: 'j', label: 'Construction' }, { key: 'pe', label: 'Permits' }, { key: 'b', label: 'Ball in Our Court' }, { key: 'm', label: 'Asset Manager' }]}>
+      <Table label="Pipeline" minWidth={1040} head={[{ key: 'p', label: 'Property', style: { width: '28%' } }, { key: 'a', label: 'Approvals', style: { width: 240 } }, { key: 'j', label: 'Construction' }, { key: 'pe', label: 'Permits' }, { key: 'b', label: 'Waiting on Us' }, { key: 'm', label: 'Asset Manager' }]}>
         {PIPELINE.map((step) => {
           const list = rows.filter((r) => r.step.key === step.key);
           if (!list.length) return null;
@@ -167,11 +168,11 @@ export function DevelopmentTab({ actions, assets, openAsset, metrics }) {
               <GroupRow cols={6} label={step.label} count={list.length} tone={step.tone} />
               {list.map((r) => (
                 <RowButton key={r.a.id} label={nameOf(r.a)} onOpen={() => openAsset?.(r.a.id, r.ap.total ? 'timeline' : 'property')}>
-                  <td style={td}><NameCell src={photoOf(r.a)} name={nameOf(r.a)} sub={placeOf(r.a)} /></td>
+                  <td style={td}><NameCell asset={r.a} name={nameOf(r.a)} sub={placeOf(r.a)} /></td>
                   <td style={td}><Approvals ap={r.ap} /></td>
                   <td style={td}><JobCell job={metrics?.[r.a.id]?.job} /></td>
-                  <td style={td}>{r.open ? <span>{r.open} open <span style={{ color: C.muted }}>of {r.permits.length}</span></span> : r.permits.length ? <span style={{ color: C.green }}>All closed</span> : <Faint>None</Faint>}</td>
-                  <td style={td}>{r.ours ? <span style={{ color: C.live, fontWeight: 600 }}>Ours{r.ours > 1 ? ` - ${r.ours}` : ''}</span> : <Faint>-</Faint>}</td>
+                  <td style={td}>{r.open ? <span>{r.open} open <span style={{ color: C.muted }}>of {r.permits.length} permits</span></span> : r.permits.length ? <span style={{ color: C.green }}>All closed</span> : <Faint />}</td>
+                  <td data-say="Waiting on us" style={td}>{r.ours ? <span style={{ color: C.live, fontWeight: 600 }}>{plural(r.ours, 'permit')}</span> : <Faint />}</td>
                   <td style={td}>{text(r.a.manager) || <Faint />}</td>
                 </RowButton>
               ))}

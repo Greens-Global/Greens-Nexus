@@ -92,8 +92,8 @@ def test_write_tools_need_the_switch_the_list_and_a_write_token(monkeypatch):
     reader = _hdr(can_write=False)
     writer = _hdr()
     assert "create_task" not in _names(reader) and "create_task" in _names(writer)
-    unknown = _rpc(reader, "tools/call", {"name": "create_my_task", "arguments": {"title": "x"}}).json()
-    assert unknown["error"]["code"] == -32602 and _count(m.Task) == 0             # unknown tool for a read token
+    err, said = _tool(reader, "create_my_task", title="x")                          # refused, and told how it is turned on
+    assert err and said == N.READ_ONLY and _count(m.Task) == 0
     monkeypatch.setenv("NEXUS_MCP_WRITE_USERS", BO)                                 # taken off the list: gone at once
     assert "create_task" not in _names(writer)
     assert client.post("/nexus-mcp/tokens", json={"can_write": True}).status_code == 403
@@ -298,7 +298,7 @@ def test_create_task_with_a_collaborator_by_name():
     hdr = _hdr()
     args = {"title": "Paint the fence", "assignee_emails": ["Priya Nair"], "collaborators": [BO]}
     pv = _tool(hdr, "create_task", **args)[1]
-    assert "assigned to priya@greensglobal.com" in pv["wouldDo"] and f"with {BO} as collaborators" in pv["wouldDo"]
+    assert "assigned to Priya Nair (priya@greensglobal.com)" in pv["wouldDo"] and f"({BO}) as collaborators" in pv["wouldDo"]
     tid = _tool(hdr, "create_task", **args, confirm=pv["confirm"])[1]["id"]
     got = _tool(hdr, "get_task", id=tid)[1]
     assert got["assignees"] == ["priya@greensglobal.com"] and BO in got["collaborators"]
@@ -918,3 +918,93 @@ def test_every_answer_says_where_it_came_from():
         assert not err and out["source"]["nexus"] == place and out["source"]["readAt"].endswith("Z"), (name, out)
     assert _tool(hdr, "search_tasks", query="gate")[1]["tasks"][0]["open"].endswith("/tasks/mine?task=t1")
     assert "source" not in _tool(hdr, "update_task", id="t1", priority="high")[1]                 # a preview is not an answer
+
+
+# ── What the review of 12/28/2026 found ──────────────────────────────────────
+def _broken(*a, **k):
+    raise RuntimeError("storage timed out")
+
+
+def test_a_reply_whose_picture_fails_is_sent_once(monkeypatch):
+    """The reply is out before its picture is stored. It used to read as failed, and the second try sent it again."""
+    _pictures(monkeypatch, [])
+    _add(m.TaskTicket(id="k1", code="000081", subject="Gate", requester_email=ANA, assignee_email=BO, status="open", created_at="2026-01-01"))
+    import task_files
+    monkeypatch.setattr(task_files, "data_url_to_storage", _broken)
+    hdr, args = _hdr(), dict(ticket_id="k1", text="On it", pictures=[PIC])
+    code = _tool(hdr, "reply_to_ticket", **args)[1]["confirm"]
+    err, done = _tool(hdr, "reply_to_ticket", **args, confirm=code)
+    assert not err and "1 could not be stored" in done["summary"], done
+    err, again = _tool(hdr, "reply_to_ticket", **args, confirm=code)
+    assert err and "already used" in again and _count(m.TaskComment, task_id="k1") == 1
+    args = dict(subject="Gate", description="Stuck", pictures=[PIC])
+    code = _tool(hdr, "file_ticket", **args)[1]["confirm"]
+    assert "1 could not be stored" in _tool(hdr, "file_ticket", **args, confirm=code)[1]["summary"] and _count(m.TaskTicket) == 2
+
+
+def test_a_change_that_was_made_is_never_said_to_have_failed(monkeypatch):
+    _add(m.TaskTicket(id="k1", code="000081", subject="Gate", requester_email=ANA, assignee_email=BO, status="open", created_at="2026-01-01"))
+    monkeypatch.setattr(W.P, "forget", _broken)                                     # anything at all after the change
+    hdr, args = _hdr(), dict(ticket_id="k1", text="On it")
+    code = _tool(hdr, "reply_to_ticket", **args)[1]["confirm"]
+    err, done = _tool(hdr, "reply_to_ticket", **args, confirm=code)
+    assert not err and done["done"] and "do not make it again" in done["summary"]
+    assert _tool(hdr, "reply_to_ticket", **args, confirm=code)[0] and _count(m.TaskComment, task_id="k1") == 1
+
+
+def test_a_task_comment_whose_picture_fails_stands_and_can_be_taken_back(monkeypatch):
+    _pictures(monkeypatch, [])
+    import routers.tasks as tasks_router
+    monkeypatch.setattr(tasks_router, "add_attachment", _broken)
+    _add(_task())
+    err, done = _tool(_hdr(), "add_task_comment", task_id="t1", text="See", pictures=[PIC])
+    assert not err and "1 could not be attached" in done["summary"] and _count(m.TaskComment) == 1
+    assert "comment removed" in _tool(_hdr(), "undo_last")[1]["summary"] and _count(m.TaskComment) == 0
+
+
+def test_a_change_never_writes_over_somebody_elses_edit():
+    _add(_task(description="<p>Old</p>"))
+    hdr = _hdr()
+
+    def bo_writes(text):
+        with database.SessionLocal() as db:
+            db.query(m.Task).filter_by(id="t1").update({"description": text})
+            db.commit()
+
+    def now():
+        with database.SessionLocal() as db:
+            return db.get(m.Task, "t1").description
+    pv = _tool(hdr, "update_task", id="t1", description="Mine")[1]
+    bo_writes("<p>Bo's long brief</p>")
+    err, new = _tool(hdr, "update_task", id="t1", description="Mine", confirm=pv["confirm"])
+    assert not err and new["preview"] and "Somebody changed this task" in new["note"] and "Bo's long brief" in new["wouldDo"]
+    assert now() == "<p>Bo's long brief</p>"
+    assert _tool(hdr, "update_task", id="t1", description="Mine", confirm=new["confirm"])[1]["done"] and "Mine" in now()
+    bo_writes("<p>Bo again</p>")                                                    # and undo leaves a later edit alone
+    err, why = _tool(hdr, "undo_last")
+    assert err and "changed that task since" in why and now() == "<p>Bo again</p>"
+
+
+def test_a_ticket_changed_meanwhile_is_previewed_again(explicit):
+    _add(m.TaskTicket(id="k1", code="41", subject="Jam", requester_email=ANA, status="open", priority="low", created_at="2026-01-01"))
+    hdr = _hdr()
+    pv = _tool(hdr, "update_ticket", id="k1", priority="high")[1]
+    with database.SessionLocal() as db:
+        db.query(m.TaskTicket).update({"priority": "urgent"})
+        db.commit()
+    new = _tool(hdr, "update_ticket", id="k1", priority="high", confirm=pv["confirm"])[1]
+    assert new["preview"] and "priority: urgent -> high" in new["wouldDo"]
+    assert _tool(hdr, "update_ticket", id="k1", priority="high", confirm=new["confirm"])[1]["done"]
+
+
+def test_a_project_is_named_by_its_name_and_a_wrong_one_is_refused():
+    _add(m.TaskProject(id="p1", name="Marketing", owner_email=ANA, created_at="2026-01-01"))
+    hdr = _hdr()
+    err, done = _tool(hdr, "create_my_task", title="Order signs", project_id="marketing", due_on="2027-01-04")
+    assert not err and "in Marketing, due 01/04/2027" in done["summary"]
+    assert _count(m.Task, project_id="p1") == 1
+    for tool, args in (("create_my_task", {}), ("create_task", {"assignee_emails": [BO]})):
+        err, why = _tool(hdr, tool, title="x", project_id="Nowhere", **args)
+        assert err and "No project of yours" in why
+    assert _tool(hdr, "import_tasks", rows=[{"title": "z"}], project_id="Nowhere")[0] and _count(m.Task) == 1
+    assert "to the project Marketing" in _tool(hdr, "import_tasks", rows=[{"title": "z"}], project="Marketing")[1]["wouldDo"]

@@ -1,5 +1,5 @@
 // Registry of every "collection" record type in the app (maintenance logs, service records,
-// warranties, inspections, documents, AHJ contacts, utilities, vendors, etc). Each entry drives:
+// warranties, inspections, documents, agency contacts, utilities, vendors, etc). Each entry drives:
 //   - the Add/Edit modal's form fields
 //   - the list-view table's columns
 //   - default sort order
@@ -234,7 +234,7 @@ export const RECORD_TYPES = {
     fields: [
       { k: 'type', label: 'Inspection Type', req: true, full: true },
       { k: 'frequency', label: 'Frequency', type: 'select', options: ['Monthly', 'Quarterly', 'Semi-annual', 'Annual', 'Every 3 years', 'Every 5 years', 'One-time'] },
-      { k: 'ahjRequired', label: 'AHJ Required', type: 'select', options: ['Yes', 'No'] },
+      { k: 'ahjRequired', label: 'Agency Required', type: 'select', options: ['Yes', 'No'] },
       { k: 'vendor', label: 'Vendor' },
       { k: 'vendorPhone', label: 'Vendor Phone' },
       { k: 'lastCompleted', label: 'Last Completed', type: 'date' },
@@ -243,7 +243,7 @@ export const RECORD_TYPES = {
       { k: 'notes', label: 'Notes', type: 'textarea', full: true },
     ],
     cols: [
-      { label: 'Inspection', main: (r) => r.type, sub: (r) => [r.frequency, r.ahjRequired === 'Yes' && 'AHJ required'].filter(Boolean).join(' · ') },
+      { label: 'Inspection', main: (r) => r.type, sub: (r) => [r.frequency, r.ahjRequired === 'Yes' && 'Agency required'].filter(Boolean).join(' · ') },
       { label: 'Vendor', main: (r) => r.vendor || '-', sub: (r) => r.vendorPhone || '' },
       { label: 'Last Done', mono: (r) => formatDate(r.lastCompleted) },
       { label: 'Next Due', mono: (r) => formatDate(r.nextDue) },
@@ -287,11 +287,11 @@ export const RECORD_TYPES = {
   },
 
   ahj: {
-    title: 'Authority',
-    plural: 'Authorities Having Jurisdiction',
-    empty: 'No authorities on file. Add fire marshal, building department, elevator program, appraisal district, and district operators.',
+    title: 'Agency',
+    plural: 'Agencies',
+    empty: 'No agencies on file. Add fire marshal, building department, elevator program, appraisal district, and district operators.',
     fields: [
-      { k: 'authority', label: 'Authority Type', req: true },
+      { k: 'authority', label: 'Agency Type', req: true },
       { k: 'jurisdiction', label: 'Jurisdiction / Agency', req: true },
       { k: 'contactName', label: 'Contact' },
       { k: 'title', label: 'Contact Title' },
@@ -303,7 +303,7 @@ export const RECORD_TYPES = {
       { k: 'notes', label: 'Notes', type: 'textarea', full: true },
     ],
     cols: [
-      { label: 'Authority', main: (r) => r.authority, sub: (r) => r.jurisdiction },
+      { label: 'Agency', main: (r) => r.authority, sub: (r) => r.jurisdiction },
       { label: 'Contact', main: (r) => r.contactName || '-', sub: (r) => [r.phone, r.email].filter(Boolean).join(' · ') },
       { label: 'Account / Permit', mono: (r) => r.accountOrPermit || '', empty: 'Not set' },
       { label: 'Renewal', chip: (r) => r.renewalDate ? renewalCellFromDate(r.renewalDate) : null },
@@ -313,7 +313,7 @@ export const RECORD_TYPES = {
       const lapsed = rows.filter((r) => daysUntil(r.renewalDate) != null && daysUntil(r.renewalDate) < 0).length;
       const soon = rows.filter((r) => { const d = daysUntil(r.renewalDate); return d != null && d >= 0 && d <= 60; }).length;
       return [
-        rows.length && plural(rows.length, 'authority', 'authorities') + ' on file',
+        rows.length && plural(rows.length, 'agency', 'agencies') + ' on file',
         lapsed && { text: `${lapsed} renewal${lapsed === 1 ? '' : 's'} lapsed`, tone: 'red' },
         soon && { text: `${soon} renewing in 60 days`, tone: 'orange' },
       ].filter(Boolean);
@@ -352,7 +352,7 @@ export const RECORD_TYPES = {
       const monthly = rows.reduce((sum, r) => sum + (parseFloat(String(r.avgMonthly || '').replace(/[^0-9.]/g, '')) || 0), 0);
       return [
         plural(rows.length, 'utility', 'utilities') + ' on file',
-        noAcct && { text: noAcct === rows.length ? (rows.length === 1 ? 'it has no account number' : 'none has an account number') : `${noAcct} without an account number`, tone: 'orange' },
+        noAcct && { text: noAcct === rows.length ? (rows.length === 1 ? 'it has no account number' : 'none has an account number') : `${noAcct} without an account number`, tone: 'mut' },
         monthly > 0 && `about ${formatMoney(monthly)} a month`,
       ].filter(Boolean);
     },

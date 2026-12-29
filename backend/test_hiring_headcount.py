@@ -237,6 +237,32 @@ class ApprovalChainTests(HeadcountCase):
             cache.settings_config.invalidate()
 
 
+class ReviewTests(HeadcountCase):
+    """The 12/28/2026 hiring review."""
+
+    def test_whoever_decided_has_no_ask_left_either(self):
+        rid = self._new(user=MGR, submit=True)["id"]
+        self._decide(rid, HEAD)
+        self.db.commit()
+        for who in (HEAD, BOSS):
+            asks = [n for n in self._bells(who["email"]) if n.title.startswith(hiring.APPROVE_ASK)]
+            self.assertTrue(asks and all(n.actioned and who["email"] in (n.closed_by or "") for n in asks), who["email"])
+
+    def test_every_hr_contact_of_a_company_with_two_may_approve(self):
+        self.db.query(models.HrEntity).filter_by(id=ENT).update({"hr_contact_email": f"someone@x.com, {HRC['email']}"})
+        self.db.commit()
+        rid = self._new(user=MGR, submit=True)["id"]
+        self._decide(rid, HEAD)
+        self.assertEqual(self._decide(rid, HRC)["status"], "approved")
+
+    def test_a_department_typed_over_a_role_without_one_is_kept(self):
+        self.db.add(models.NexusGroup(id="role-bare", name="Generalist", department="", is_job_role=1, company_id=ENT))
+        self.db.commit()
+        r = self._new(user=MGR, submit=False, role_id="role-bare", department="Operations")
+        r = hiring.update_headcount(r["id"], hiring.HeadcountIn(role_id="role-bare", department="Accounting"), user=MGR, db=self.db)
+        self.assertEqual(r["department"], "Accounting")
+
+
 class SalaryTests(HeadcountCase):
     def test_the_salary_range_is_for_pay_and_benefits_only(self):
         r = self._new(salary_min=60000, salary_max=75000)

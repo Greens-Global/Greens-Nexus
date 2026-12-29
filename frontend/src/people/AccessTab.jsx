@@ -26,10 +26,24 @@ import { capabilityText } from '../lib/moduleCapabilities';
 import { RoleChangeModal } from '../components/HrPersonActions';
 import { RoleChangeRequestCard, RoleHistory } from '../components/RoleChangeRequests';
 import { ExternalPersonSection } from '../views/ExternalUsersPanel';
-import { LevelPill, TierBadge, rolesForCompany } from '../views/RolesAccess';
+import { rolesForCompany } from '../views/RolesAccess';
+import './peopleRegister.css';
 
 const TIERS = Object.keys(ROLES);
-const head = { fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '22px 0 8px', display: 'flex', alignItems: 'center', gap: 8 };
+// Every section reads like the rest of a person's page (round 2, 12/27/2026):
+// a title over one hairline, what it holds quiet at the line's end. A tier and
+// a level are WORDS in the row's own line - never a pill.
+function Head({ title, meta, first = false, children }) {
+  return (
+    <div className="pr-ov-head pr-tab-head" style={{ marginTop: first ? 4 : 30 }}>
+      <h3>{title}</h3>
+      {meta != null && meta !== '' && <span className="pr-ov-meta">{meta}</span>}
+      {children}
+    </div>
+  );
+}
+const tierWord = (tier) => (ROLES[tier] || ROLES.employee).label;
+const LEVEL_INK = { full: { color: 'var(--ink)', fontWeight: 600 }, editor: { color: 'var(--ink)' }, viewer: { color: 'var(--muted)' } };
 const sub = { fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 };
 const rowLine = { display: 'flex', alignItems: 'center', gap: 10, padding: '9px 0', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' };
 const select = { padding: '7px 10px', fontSize: 13, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', fontFamily: 'Inter,sans-serif' };
@@ -165,20 +179,19 @@ export default function AccessTab({
           onRemoved={() => onRemoved?.()} />
       )}
 
-      <div style={{ ...head, marginTop: 4 }}>Job Role</div>
-      <div style={rowLine}>
-        {data.job_role
-          ? <><Shield size={14} style={{ color: 'var(--muted)' }} /><span style={{ fontWeight: 700, fontSize: 14 }}>{data.job_role.name}</span>
-            {data.job_role.company_id && <span style={sub}>{entityName(data.job_role.company_id)}</span>}<TierBadge tier={data.job_role.tier} /></>
-          : <span style={sub}>No job role yet.</span>}
-        <span style={{ flex: 1 }} />
-        <button type="button" className="secondary-btn" onClick={() => (onChangeRole ? onChangeRole() : setRoleOpen(true))}
-          title="The reason is kept in their role history"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-          <Shield size={13} /> {data.job_role ? 'Change Role' : 'Set Job Role'}
+      <Head title="Job Role" first>
+        <button type="button" className="pr-quiet" onClick={() => (onChangeRole ? onChangeRole() : setRoleOpen(true))}
+          title="The reason is kept in their role history">
+          <Shield size={13} aria-hidden="true" /> {data.job_role ? 'Change Role' : 'Set Job Role'}
         </button>
-      </div>
-      {data.job_role?.description && <div style={{ ...sub, marginTop: 6 }}>{data.job_role.description}</div>}
+      </Head>
+      {data.job_role ? (
+        <div style={{ fontSize: 14, lineHeight: 1.5 }}>
+          <span style={{ fontWeight: 600 }}>{data.job_role.name}</span>
+          <span style={{ color: 'var(--muted)' }}>{data.job_role.company_id ? ` - ${entityName(data.job_role.company_id)}` : ''} - {tierWord(data.job_role.tier)} tier</span>
+        </div>
+      ) : <div className="pr-missing">No job role yet.</div>}
+      {data.job_role?.description && <div style={{ ...sub, marginTop: 4 }}>{data.job_role.description}</div>}
       {showHistory && !isExternal && (
         <div style={{ marginTop: 12 }}>
           <RoleChangeRequestCard email={email} refreshKey={historyKey} toastOk={toastOk} toastErr={toastErr}
@@ -191,10 +204,10 @@ export default function AccessTab({
           tier choice would only mislead. */}
       {!isExternal && (
         <>
-          <div style={head}>Tier</div>
-          <div style={rowLine}>
-            <TierBadge tier={data.tier} />
-            {data.tier_pinned && <span style={{ fontSize: 12, color: 'var(--muted)' }}>Set for this person</span>}
+          <Head title="Tier" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{tierWord(data.tier)}</span>
+            {data.tier_pinned && <span style={{ fontSize: 13, color: 'var(--muted)' }}>- set for this person</span>}
             <span style={{ flex: 1 }} />
             {superAdmin && (
               <>
@@ -217,14 +230,14 @@ export default function AccessTab({
         </>
       )}
 
-      <div style={head}>Extra Groups <span style={{ fontWeight: 600, color: 'var(--muted)' }}>{(data.extra_groups || []).length}</span></div>
-      {(data.extra_groups || []).length === 0 && <div style={sub}>None - access comes from the job role.</div>}
+      <Head title="Extra Groups" meta={(data.extra_groups || []).length ? `${(data.extra_groups || []).length} on top of the job role` : ''} />
+      {(data.extra_groups || []).length === 0 && <div className="pr-missing">None - access comes from the job role.</div>}
       {(data.extra_groups || []).map((g) => (
-        <div key={g.id} style={rowLine}>
-          <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{g.name}</span>
-          <HoldButton size="sm" label="Remove" doneLabel="Removed" icon={X} ariaLabel={`Remove from ${g.name}`}
+        <div key={g.id} className="pr-line">
+          <span style={{ flex: 1 }}>{g.name}</span>
+          <span className="pr-line-act"><HoldButton size="sm" label="Remove" doneLabel="Removed" icon={X} ariaLabel={`Remove from ${g.name}`}
             onConfirm={() => removeGroup(g)} onDone={() => refresh()}
-            fallbackMessage={`Remove ${who} from "${g.name}"? They lose that extra access; their job-role baseline is untouched.`} />
+            fallbackMessage={`Remove ${who} from "${g.name}"? They lose that extra access; their job-role baseline is untouched.`} /></span>
         </div>
       ))}
       {addable.length > 0 && (
@@ -236,21 +249,21 @@ export default function AccessTab({
 
       {!isExternal ? (
         <>
-          <div style={head}>People Admin Companies <span style={{ fontWeight: 600, color: 'var(--muted)' }}>{hrScopes.length || 'All'}</span></div>
+          <Head title="People Admin Companies" meta={hrScopes.length ? `${hrScopes.length} only` : 'Every company'} />
           <div style={{ ...sub, marginBottom: 6 }}>With none set, an HR grant covers every company. Add companies to limit this person&apos;s People, Time and Leave administration to just those. Directory and task assignment stay company-wide.</div>
           {scopeList(hrScopes, addHrCo, setAddHrCo, 'hr', '')}
         </>
       ) : (
         <>
-          <div style={head}>Company Access <span style={{ fontWeight: 600, color: 'var(--muted)' }}>{companyScopes.length || 'All'}</span></div>
+          <Head title="Company Access" meta={companyScopes.length ? `${companyScopes.length} only` : 'Every company'} />
           <div style={{ ...sub, marginBottom: 6 }}>Limit this {identityType} user to specific companies. With none set, an external user sees nothing; a guest is unrestricted until you add a limit.</div>
           {scopeList(companyScopes, addCo, setAddCo, 'company', '')}
         </>
       )}
 
-      <div style={head}>What They Can Do <span style={{ fontWeight: 600, color: 'var(--muted)' }}>{(data.modules || []).length} modules</span></div>
+      <Head title="What They Can Do" meta={(data.modules || []).length ? `${(data.modules || []).length} modules - the job role plus any groups, the highest level in each` : ''} />
       {(data.modules || []).length === 0
-        ? <div style={sub}>Nothing yet - set a job role to give them their baseline.</div>
+        ? <div className="pr-missing">Nothing yet - set a job role to give them their baseline.</div>
         : data.modules.map((m) => {
           const mod = MODULES.find((x) => x.id === m.module);
           return (
@@ -259,12 +272,11 @@ export default function AccessTab({
                 <div style={{ fontWeight: 600, fontSize: 13 }}>{mod?.label || m.module}</div>
                 <div style={{ ...sub, fontSize: 12, marginTop: 2 }}>{capabilityText(m.module, m.level, mod?.label)}</div>
               </div>
-              <LevelPill level={m.level} title={`${mod?.label || m.module} · ${MODULE_LEVELS[m.level]?.label || m.level}`} />
-              <span style={{ fontSize: 12, color: 'var(--muted)', minWidth: 120, textAlign: 'right' }}>{m.manual ? `From ${m.source}` : 'From their job role'}</span>
+              <span style={{ fontSize: 13, minWidth: 60, ...(LEVEL_INK[m.level] || LEVEL_INK.editor) }} title={`${mod?.label || m.module} · ${MODULE_LEVELS[m.level]?.label || m.level}`}>{MODULE_LEVELS[m.level]?.label || m.level}</span>
+              <span style={{ fontSize: 12, color: 'var(--muted)', minWidth: 150, textAlign: 'right' }}>{m.manual ? `From ${m.source}` : 'From their job role'}</span>
             </div>
           );
         })}
-      <div style={{ ...sub, fontSize: 12, marginTop: 8 }}>Access is the job role plus any groups, taking the highest level per module.</div>
 
       {roleOpen && (
         <RoleChangeModal

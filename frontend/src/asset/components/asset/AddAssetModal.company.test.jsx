@@ -20,10 +20,10 @@ describe('AddAssetModal - Company', () => {
     const picker = document.querySelector('[data-field="companyId"]');
     expect([...picker.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Select…', 'Greens Storage', 'Greens Build']);
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave).not.toHaveBeenCalled();                 // Company is required when there is one to pick
     fireEvent.change(picker, { target: { value: 'c3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave.mock.calls[0][0].companyId).toBe('c3');
   });
 
@@ -32,7 +32,7 @@ describe('AddAssetModal - Company', () => {
     render(<AddAssetModal properties={[]} onSave={onSave} onClose={() => {}} companies={[{ id: 'c1', name: 'Greens Storage', assignable: true }]} />);
     expect(document.querySelector('[data-field="companyId"]').value).toBe('c1');
     fill();
-    fireEvent.click(screen.getByRole('button', { name: 'Create Asset' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Create / }));
     expect(onSave.mock.calls[0][0].companyId).toBe('c1');
   });
 });

@@ -79,7 +79,7 @@ When in doubt, ask up. A manager who asks about a large repair is doing the job;
 |---|---|
 | **Overview** | Details, company, Egnyte folder, the map point, and the **Needs Attention** card |
 | **Maintenance** | Preventive Maintenance schedules, the maintenance records, the open tickets on the property |
-| **Records** | Seven collections: Warranties, Inspections, Plans & Docs, Utilities, AHJ, Vendors, Permits |
+| **Records** | Seven collections: Warranties, Inspections, Plans & Docs, Utilities, Agencies, Vendors, Permits |
 | **Timeline** | Everything that happened, in order, with who did it |
 
 Two rules make the rest of this course work:

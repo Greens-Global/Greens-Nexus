@@ -45,7 +45,7 @@ describe('Properties tab', () => {
     expect(within(table).getByText('Temecula')).toBeTruthy();
     expect(within(table).queryByText('Ford Transit')).toBeNull();
     expect(within(table).queryByText('Georgetown Yard')).toBeNull();
-    expect(within(table).getByText('Not set')).toBeTruthy();
+    expect(within(table).queryByText('Not set')).toBeNull();
     // The parcel group's row shows the parcels' sum.
     const row = within(table).getByText('Georgetown').closest('tr');
     expect(within(row).getByText('2.00')).toBeTruthy();

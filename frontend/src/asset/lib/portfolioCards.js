@@ -18,6 +18,7 @@
 
 import { Warehouse, Truck, Store, Stethoscope, House, Building, Trees, Car, Wrench, Building2 } from 'lucide-react';
 import { toNumber, formatNumber, acresOf } from './format.js';
+import { buildingSize } from './sizes.js';
 import {
   categoryOf, assetTypeOf, assetRegionOf, cityRegion, assetRank, searchHaystack, stageColor,
   ASSET_CATEGORIES,
@@ -140,7 +141,7 @@ export function tileStats(asset) {
   const lotNum = toNumber(asset.acreage);
   const acres = lotNum ? (lotIsSF ? formatNumber(lotNum) : lotNum.toFixed(2)) : '-';
   const lotLabel = lotIsSF ? 'Lot SF' : 'Acres';
-  const nrsf = formatNumber(asset.nrsf);
+  const nrsf = formatNumber(buildingSize(asset).sf);
   const stories = asset.stories ? String(asset.stories) : '-';
   const built = asset.yearBuilt ? String(asset.yearBuilt) : '-';
   const storageUnits = toNumber(asset.unitsNonClimate) + toNumber(asset.unitsClimate);

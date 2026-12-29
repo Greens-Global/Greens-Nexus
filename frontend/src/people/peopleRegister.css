@@ -8,14 +8,14 @@
    words), so every row lines up under the headings. */
 .ppl-reg-head, .ppl-reg-row { display: flex; column-gap: 20px; align-items: center; width: 100%; box-sizing: border-box; padding: 0 6px; }
 .ppl-reg-head > span, .ppl-reg-row > span { min-width: 0; }
-.ppl-reg .c-name { flex: 1.5 1 220px; }
+.ppl-reg .c-name { flex: 1.4 1 204px; }
 .ppl-reg .c-department { flex: .8 1 96px; }
-.ppl-reg .c-company { flex: 1.5 1 160px; }
-.ppl-reg .c-manager { flex: 1 1 110px; }
+.ppl-reg .c-company { flex: 1.5 1 172px; }
+.ppl-reg .c-manager { flex: .9 1 104px; }
 .ppl-reg .c-location { flex: .8 1 96px; }
 .ppl-reg .c-started { flex: 0 0 92px; }
 .ppl-reg .c-extra { flex: .9 1 96px; }
-.ppl-reg .c-state { flex: 1.2 1 150px; }
+.ppl-reg .c-state { flex: 1.2 1 176px; }
 /* A narrow page drops the columns it has no room for, the least asked for
    first; the person's page still holds every one of them. */
 @container (max-width: 1040px) { .ppl-reg .c-location { display: none; } }
@@ -55,8 +55,9 @@
 .ppl-more:hover, .ppl-more[aria-expanded="true"] { color: var(--ink); }
 .ppl-sentence { margin: 2px 0 18px; padding: 0 6px; }
 
-/* A person's own page: the record takes the page, no box around it. */
-.pr-record.is-page { border: none !important; background: none !important; padding: 0 !important; }
+/* A person's own page: the record takes the page, on the page's one white
+   sheet (.nx-sheet, Neil 12/28/2026) - never a box per section. */
+.pr-record.is-page { border: none !important; border-radius: 16px !important; padding: 28px 32px 32px !important; }
 .pr-record.is-page .pr-page-name { font-size: var(--fs-page); font-weight: 700; letter-spacing: -.01em; }
 .ppl-walk { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: var(--fs-body); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ppl-walk button { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; background: none; border-radius: 6px; color: var(--muted); cursor: pointer; }
@@ -67,3 +68,54 @@
 /* A side column with nothing to say gives its width back to the facts. */
 .pr-record.is-page .pr-ov.has-rail:has(> .pr-ov-rail:empty) { grid-template-columns: minmax(0, 1fr); }
 .pr-record.is-page .pr-ov-rail:empty { display: none; }
+
+/* Round 2 (Neil, 12/27-28/2026): a person's tabs in Overview's language. */
+.pr-line { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-body); line-height: 1.45; min-width: 0; }
+.pr-line-sub { font-size: var(--fs-label); color: var(--muted); }
+/* A row's own action is quiet until the row is touched. */
+@media (hover: hover) { .pr-line .pr-line-act { opacity: 0; } .pr-line:hover .pr-line-act, .pr-line:focus-within .pr-line-act { opacity: 1; } }
+.pr-ov-rail .pr-facts { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.pr-ov-rail .pr-fact.is-2 { grid-column: auto; }
+.pr-table { width: 100%; border-collapse: collapse; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.pr-table th { text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--muted); padding: 0 16px 8px 0; border-bottom: 1px solid var(--border-hover, var(--line)); }
+.pr-table td { padding: 9px 16px 9px 0; border-bottom: 1px solid var(--line); }
+.pr-tab-col { display: block; }
+.pr-tab-col > .pr-tab-head:first-child { margin-top: 0 !important; }
+.pr-ov-rail .pr-tab-head h3 { font-size: var(--fs-read); }
+.pr-how { font-size: var(--fs-label); color: var(--muted); line-height: 1.5; margin-top: 8px; }
+.pr-how > summary { cursor: pointer; color: var(--muted); text-decoration: underline; text-decoration-color: var(--border-hover, var(--line)); text-underline-offset: 3px; list-style: none; display: inline-block; margin-bottom: 4px; }
+.pr-how > summary::-webkit-details-marker { display: none; }
+.pr-record.is-page .nx-set-row { padding-left: 0; padding-right: 0; }
+.pr-tab-head .secondary-btn { font-size: var(--fs-body); padding: 4px 10px; }
+.pr-doc-name { background: none; border: none; padding: 0; font: inherit; font-weight: 600; color: var(--ink); cursor: pointer; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+.pr-doc-name:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Work Logs: what was closed that day, under the day's two posts. */
+.pr-closed { margin-top: 14px; }
+.pr-closed-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: var(--fs-body); min-width: 0; }
+.pr-closed-row > svg { color: hsl(var(--color-green)); flex-shrink: 0; }
+.pr-closed-row .pr-doc-name { flex: 0 1 auto; min-width: 0; font-weight: 400; }
+.pr-closed-kind { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+
+/* A phone (round 4): the same sentence and the same rows. Name, then the job
+   and company on one line, then what is going on in words - no column heads,
+   the row is the whole width, on the page's one white sheet. */
+.ppl-phone-bar { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.ppl-phone-bar .search-bar { flex: 1 1 auto !important; width: auto !important; min-width: 0; }
+.ppl-phone-bar .secondary-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; font-size: var(--fs-body); }
+.ppl-phone-bar .ppl-more { height: 40px; width: 40px; }
+.ppl-phone-filters { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
+.ppl-phone-filters .ppl-bar-pick { width: 100%; }
+.ppl-phone-filters .form-input { width: 100%; height: 44px; font-size: 16px; /* type-ok: a phone's field, 16px so iOS does not zoom */ }
+@media (max-width: 640px) {
+  .ppl-sentence { margin: 0 0 14px; padding: 0 2px; }
+  .ppl-reg-wrap.nx-sheet.is-list { padding: 4px 14px 8px; border-radius: 14px; }
+  .ppl-reg-head { display: none; }
+  .ppl-reg-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-height: 0; padding: 12px 0; }
+  .ppl-reg-row > .c-state { padding-left: 46px; flex-direction: row; flex-wrap: wrap; column-gap: 8px; }
+  .ppl-reg-row > .c-state:empty { display: none; }
+  .ppl-reg-row > .c-department, .ppl-reg-row > .c-company, .ppl-reg-row > .c-manager, .ppl-reg-row > .c-location, .ppl-reg-row > .c-started, .ppl-reg-row > .c-extra { display: none; }
+}
+@media (max-width: 640px) {
+  .pr-record.is-page { padding: 18px 16px 22px !important; border-radius: 14px !important; }
+  .pr-record.is-page .pr-page-name { font-size: 20px; /* type-ok: a phone's page name, between section and page */ }
+}

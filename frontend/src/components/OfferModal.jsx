@@ -18,6 +18,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check, Info } from 'lucide-react';
 import { api } from '../api';
+import LocationsPicker from './LocationsPicker';
 import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
 import { jdTemplates } from '../lib/templateCategories';
 import { usePeopleDirectory } from '../lib/queries';
@@ -30,6 +31,7 @@ import WorksInSelect from './WorksInSelect';
 import { leadsFor } from './HiringSchedule';
 import { formatTimeIn, seasonZoneName, zonedInputToUtc } from '../lib/datetime';
 import { payFrequencyOptions } from '../lib/payFrequency';
+import { pacificToday } from '../lib/pacificToday';
 
 const OTHER_ROLE = '__other__';
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
@@ -165,7 +167,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   // role's own file when it has one, else its duties printed by the Job Description document.
   const pickedRole = roles.roles.find(r => r.id === roleId);
   // A start date already passed is hired on paper (Neil, 12/16/2026: "You need to be able to go backwards").
-  const today = new Date().toISOString().slice(0, 10);
+  const today = pacificToday();
   const backdated = !!f.start_date && f.start_date < today;
   // A role may send its offer with no job description (12/06/2026): nothing to pick, nothing to check.
   const jdOff = !isOther && pickedRole?.jdInOffer === false;
@@ -255,7 +257,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       !f.start_date && 'Pick the start date.',
       !f.offer_expires && 'Pick when the offer expires.',
       loc.kind === 'onsite' && !picked.length && (places.length
-        ? 'Tick where they will work - one location or several - or pick Remote or Hybrid.'
+        ? 'Pick where they will work - one location or several - or choose Remote or Hybrid.'
         : 'This company has no locations yet - pick Remote or Hybrid, or add its locations under Settings > Locations.'),
       f.offer_expires && f.start_date && f.offer_expires > f.start_date && !backdated && 'The offer has to expire on or before the start date.',
       f.offer_expires && f.offer_expires < today && 'The offer has to expire today or later.',
@@ -510,20 +512,14 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
             </select>
           </div>
           {loc.kind !== 'remote' && places.length > 0 && (
-            <div role="group" aria-label="Locations" style={{ marginTop: 8, maxHeight: 220, overflowY: 'auto', borderTop: '1px solid var(--line)', borderBottom: '1px solid var(--line)' }}>
-              {places.map((p, i) => (
-                <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 4px', fontSize: 13, cursor: 'pointer', borderTop: i ? '1px solid var(--line)' : 'none' }}>
-                  <input type="checkbox" checked={loc.at.includes(p.id)} style={{ accentColor: 'hsl(var(--color-green))', flex: 'none' }}
-                    onChange={e => setLoc(l => ({ ...l, at: e.target.checked ? [...l.at, p.id] : l.at.filter(x => x !== p.id) }))} />
-                  <span style={{ flex: 1, minWidth: 0 }}>{p.name}{p.address ? <span style={{ color: 'var(--muted)' }}> - {p.address}</span> : null}</span>
-                </label>
-              ))}
+            <div style={{ marginTop: 8 }}>
+              <LocationsPicker options={places} value={loc.at} onChange={at => setLoc(l => ({ ...l, at }))} />
             </div>
           )}
           <div style={hint}>{loc.kind === 'remote' ? 'Printed in the letter and shown in their emails as Remote.'
             : !places.length ? (loc.kind === 'hybrid' ? 'Printed in the letter and shown in their emails as Hybrid.' : 'This company has no locations in the location library yet.')
               : picked.length ? `Printed in the letter and shown in their emails as: ${workLocation}`
-                : loc.kind === 'hybrid' ? 'Tick the locations they come in to, or leave it as Hybrid.' : 'Tick one location, or several.'}{' '}<span>Once hired, this is their Work Mode and their own locations on Time &amp; Scheduling.</span></div></div>
+                : loc.kind === 'hybrid' ? 'Pick the locations they come in to, or leave it as Hybrid.' : 'Pick one location, or several.'}{' '}<span>Once hired, this is their Work Mode and their own locations on Time &amp; Scheduling.</span></div></div>
         <div>
           <label style={{ ...lbl, display: 'flex', alignItems: 'center', gap: 6 }} title={REPORTS_TO}>
             Manager <Info size={13} aria-label={REPORTS_TO} style={{ color: 'var(--muted)', cursor: 'help' }} />

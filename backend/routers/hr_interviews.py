@@ -29,6 +29,7 @@ the questionnaire + paste-transcript + AI flow works regardless.
 import json
 import os
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Union, List, Optional
@@ -508,6 +509,11 @@ def _cancel_round(db: Session, iv: HrInterview, cand: HrCandidate, by: str, note
     err = _graph_cancel_meeting(iv.organizer_email, iv.event_id)
     iv.status = "canceled"
     iv.updated_at = _now()
+    # Nothing left to look for in Teams either.
+    if iv.followup_status == "waiting":
+        iv.followup_status, iv.followup_next_at, iv.followup_note = "", "", ""
+    if iv.recording_status == "waiting":
+        iv.recording_status, iv.recording_next_at, iv.recording_note = "", "", ""
     settle_round_asks(db, iv)
     db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage,
                         to_stage=cand.stage, note=note + (f" - {err}" if err else ""),
@@ -613,6 +619,12 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
             iv.join_url = meeting["joinUrl"]
         except HTTPException as e:
             graph_error = str(e.detail)
+        except httpx.HTTPError as e:
+            graph_error = f"Microsoft did not answer ({type(e).__name__}) - check your calendar before trying again"
+    if replaced and graph_error:
+        # Withdrawing the old invite now would leave the candidate with a
+        # cancellation and nothing in its place (12/28/2026).
+        raise HTTPException(502, f"The new invite could not be sent, so nothing changed - the interview stays as it was. {graph_error}")
     record_note = ""
     if iv.join_url:
         # Record + transcribe from the first second, so nobody has to press
@@ -623,7 +635,9 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
 
     if replaced:
         _cancel_round(db, replaced, cand, user["email"], "Interview rescheduled")
-    cand.interview_at = at_iso
+    # The next round coming up, not the last one booked.
+    others = _next_interview_at(db, cand.id, skip_id=replaced.id if replaced else "")
+    cand.interview_at = min(at_iso, others) if others else at_iso
     cand.updated_at = _now()
     where = f" in person at {location}" if mode == "in_person" else " (virtual)"
     sent = (" - booked outside Nexus, no invite sent" if not body.send_invite
@@ -688,9 +702,12 @@ class InterviewPatch(BaseModel):
 @router.patch("/interviews/{iid}")
 def update_interview(iid: str, body: InterviewPatch, background: BackgroundTasks = None,
                      user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    iv = _iv_scoped(db.query(HrInterview).filter(HrInterview.id == iid).first(), user, db)
+    iv = _iv_scoped(db.query(HrInterview).filter(HrInterview.id == iid).with_for_update().first(), user, db)
     task = None
     if body.status in ("live", "completed") and body.status != iv.status:
+        # A screen left open must not bring back a round someone canceled or finished.
+        if iv.status not in (("scheduled",) if body.status == "live" else OPEN_ROUND):
+            raise HTTPException(409, f"This interview is already {iv.status} - reload to see it.")
         cand = db.query(HrCandidate).filter(HrCandidate.id == iv.candidate_id).first()
         if body.status == "completed":
             task = _complete_round(db, iv, cand, user["email"])
@@ -758,10 +775,11 @@ RECORDING_BACKOFF_MIN = (2, 5, 10, 15, 30, 30, 60, 60)    # Teams publishes a re
 _MAX_RECORDING_BYTES = 2 * 1024 * 1024 * 1024
 
 
-def _put_file(path: str, content: bytes, content_type: str) -> None:
+def _put_file(path: str, content, content_type: str) -> None:
     """Into the private hr-docs bucket (local files when storage is not
-    configured, like Nexus Sign). Raises on failure. Long timeout: a
-    recording is hundreds of MB."""
+    configured, like Nexus Sign). `content`: bytes, or an open file, which is
+    sent a piece at a time. Raises on failure. Long timeout: a recording is
+    hundreds of MB."""
     from routers import esign
     from routers.hr import _DOC_BUCKET, _SUPABASE_URL, _storage_headers
     if esign._storage_configured():
@@ -771,7 +789,7 @@ def _put_file(path: str, content: bytes, content_type: str) -> None:
         if not r.is_success:
             raise HTTPException(502, f"Storage refused the file ({r.status_code}): {r.text[:160]}")
         return
-    esign._storage_put(_DOC_BUCKET, path, content, content_type, upsert=True)
+    esign._storage_put(_DOC_BUCKET, path, content if isinstance(content, bytes) else content.read(), content_type, upsert=True)
 
 
 def _save_transcript_file(db: Session, iv: HrInterview) -> None:
@@ -806,22 +824,25 @@ def _fetch_recording(db: Session, iv: HrInterview) -> None:
     if not rows:
         raise HTTPException(404, "No recording yet - Teams publishes it a few minutes after the call ends.")
     rid = rows[-1]["id"]
-    with httpx.stream("GET", f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings/{rid}/content",
-                      headers=h, timeout=600, follow_redirects=True) as resp:
-        if not resp.is_success:
-            raise HTTPException(502, f"Could not download the recording ({resp.status_code})")
-        chunks, size = [], 0
-        for chunk in resp.iter_bytes():
-            size += len(chunk)
-            if size > _MAX_RECORDING_BYTES:
-                raise HTTPException(502, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
-            chunks.append(chunk)
-    blob = b"".join(chunks)
-    if not blob:
-        raise HTTPException(404, "The recording is still being processed - trying again later.")
     path = f"interviews/{iv.id}/recording.mp4"
-    _put_file(path, blob, "video/mp4")
-    iv.recording_path, iv.recording_size = path, len(blob)
+    # Through a file on disk, never held in memory: an hour of video is
+    # hundreds of MB, and this runs in the API's own process (12/28/2026).
+    with tempfile.TemporaryFile() as fh:
+        size = 0
+        with httpx.stream("GET", f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings/{rid}/content",
+                          headers=h, timeout=600, follow_redirects=True) as resp:
+            if not resp.is_success:
+                raise HTTPException(502, f"Could not download the recording ({resp.status_code})")
+            for chunk in resp.iter_bytes(1024 * 1024):
+                size += len(chunk)
+                if size > _MAX_RECORDING_BYTES:
+                    raise HTTPException(502, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
+                fh.write(chunk)
+        if not size:
+            raise HTTPException(404, "The recording is still being processed - trying again later.")
+        fh.seek(0)
+        _put_file(path, fh, "video/mp4")
+    iv.recording_path, iv.recording_size = path, size
     iv.updated_at = _now()
     _attach_to_employee(db, iv)
 
@@ -834,7 +855,8 @@ def _attach_to_employee(db: Session, iv: HrInterview) -> int:
     cand = db.query(HrCandidate).filter(HrCandidate.id == iv.candidate_id).first()
     if not cand or not cand.employee_id:
         return 0
-    day = (iv.at or iv.created_at or "")[:10]
+    import hiring_screening
+    day = hiring_screening.round_day(db, iv) or (iv.created_at or "")[:10]
     try:
         label = datetime.strptime(day, "%Y-%m-%d").strftime("%m/%d/%Y")
     except ValueError:
@@ -1155,6 +1177,12 @@ def recording_step(db: Session, iv: HrInterview) -> None:
             iv.recording_next_at = _when(RECORDING_BACKOFF_MIN[attempts - 1])
             return
         why = str(e.detail)
+        if e.status_code == 404 and iv.status in ("scheduled", "live", "canceled"):
+            # Nobody ended this round: a no-show, or it was held elsewhere. Said
+            # on the round, no bell - as the transcript's follow-up does.
+            iv.recording_status, iv.recording_next_at = "failed", ""
+            iv.recording_note = "No Teams recording - if the interview happened, click Pull Recording."
+            return
     except Exception as e:
         if not out_of_time:
             iv.recording_note = f"Teams did not answer ({type(e).__name__}) - trying again"

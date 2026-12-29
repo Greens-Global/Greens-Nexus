@@ -262,7 +262,7 @@ def test_dates_come_soonest_first_inside_the_window():
     wide = [(d["what"], d["days"]) for d in _run("property_dates", ANA, days=365)["dates"]]
     assert ("Vendor insurance certificate expiration", 90) in wide and ("Property tax due", 100) in wide
     assert ("Next service due", 150) in wide and not any(w == "Next service due" and n < 0 for w, n in wide)
-    assert ("Permit renewal due", 400) not in wide
+    assert ("Agency renewal due", 400) not in wide
     one = _run("property_dates", ANA, property="Truck 7", days=10)
     assert [(d["what"], d["days"]) for d in one["dates"]] == [("Registration expiration", -5)]
     assert len(_run("property_dates", ANA, limit=2)["dates"]) == 2
@@ -301,3 +301,12 @@ def test_a_call_reads_each_thing_once_however_many_assets_there_are():
     after = [count("find_properties", limit=50), count("property_dates", days=365), count("get_property", property="temecula")]
     event.remove(database.engine, "before_cursor_execute", note)
     assert before == after and max(after) <= 9, (before, after)
+
+
+def test_a_code_or_an_account_number_typed_in_a_note_never_leaves():
+    """12/28/2026: the fields were left out, but the same numbers typed in a note were not."""
+    _add(_rec("u9", "austin", "utilities", service="Water", provider="City Water",
+              notes="Gate code 8842#. Acct 88213-7, meter #55512. Bid 1,250,000 USD. Unit 1204 is 10x20, read 12/20/2026."))
+    note = _run("property_records", ANA, property="austin", collection="utilities")["rows"][0]["notes"]
+    assert not any(n in note for n in ("8842", "88213", "55512", "1,250,000"))
+    assert "Unit 1204 is 10x20, read 12/20/2026." in note

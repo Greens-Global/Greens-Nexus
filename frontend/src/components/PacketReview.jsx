@@ -199,6 +199,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     try {
       setData(await api.patchPacketValues(eventId, { inputs: { extra_docs: ids } }));
       setAdding(false);
+      setChecked(false);          // what goes out changed: it is checked again
       toastOk?.(ok);
     } catch (e) { toastErr?.(e?.message || 'Could not save the documents.'); }
     setBusy('');

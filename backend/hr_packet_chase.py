@@ -46,8 +46,8 @@ def _waiting_on_person(db, ev: HrLifeEvent):
         if ev.intake_expires_on and ev.intake_expires_on[:10] < _today():
             return None                                   # a dead link is HR's to send again
         return ("intake", None)
-    if ev.status != "sent" or not ev.sign_request_id:
-        return None
+    if ev.status != "sent" or not ev.sign_request_id or (ev.inputs or {}).get("in_person"):
+        return None                                       # signing on paper, face to face: never emailed a link
     from routers.esign import _its_their_turn
     req = db.query(HrSignRequest).filter(HrSignRequest.id == ev.sign_request_id).first()
     if req is None or req.status != "pending" or (req.expires_on and req.expires_on[:10] < _today()):

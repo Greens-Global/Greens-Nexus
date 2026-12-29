@@ -74,7 +74,7 @@ const SHOTS = {
             </K.Mark>
             <K.Col gap={5} style={{ flex: 1, paddingTop: 6 }}>
               <K.Words>Tuesday, December 22nd</K.Words>
-              <K.Title size={18}>Good Morning, Ana!</K.Title>
+              <K.Title size={18}>Good morning, Ana.</K.Title>
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>You have <b style={{ color: 'var(--ink)' }}>3 items</b> that need your attention today: 2 approvals and 1 to sign.</div>
             </K.Col>
           </K.Row>
@@ -96,7 +96,7 @@ const SHOTS = {
           <K.Row style={{ alignItems: 'flex-start' }}>
             <K.Col gap={4} style={{ flex: 1, alignItems: 'flex-start' }}>
               <K.Words>Tuesday, December 22nd</K.Words>
-              <K.Mark n={1} at="r" style={{ marginRight: 34 }}><K.Title size={18}>Good Morning, Ana!</K.Title></K.Mark>
+              <K.Mark n={1} at="r" style={{ marginRight: 34 }}><K.Title size={18}>Good morning, Ana.</K.Title></K.Mark>
               <div style={{ fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>You have <b style={{ color: 'var(--ink)' }}>3 items</b> that need your attention today: <span style={{ color: K.BRAND_INK, fontWeight: 600 }}>2 approvals</span> and <span style={{ color: K.BRAND_INK, fontWeight: 600 }}>1 to sign</span>.</div>
             </K.Col>
             <K.Col gap={8} style={{ alignItems: 'flex-end', flexShrink: 0 }}>
@@ -203,9 +203,9 @@ const SHOTS = {
     },
   },
   tasks: {
-    legend: ['Home - Tasks opens here', 'Click + Create Task under the tabs, then type the task the way you would say it', 'What Nexus understood - drop a chip with its x, then press Enter', '+ New - the full task form'],
+    legend: ['Overview - Tasks opens here', 'Click + Create Task under the tabs, then type the task the way you would say it', 'What Nexus understood - drop a chip with its x, then press Enter', '+ New - the full task form'],
     render: () => (
-      <K.Screen module="Tasks" tabs={[<K.Mark key="h" n={1}><K.Tab active>Home</K.Tab></K.Mark>, 'Tasks', 'Projects', 'Portfolios', 'Teams']}
+      <K.Screen module="Tasks" tabs={[<K.Mark key="h" n={1}><K.Tab active>Overview</K.Tab></K.Mark>, 'Tasks', 'Projects', 'Portfolios', 'Teams']}
         actions={<K.Mark n={4}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
         <K.Card>
           <K.Title style={{ marginBottom: 10 }}>Tasks</K.Title>
@@ -408,7 +408,7 @@ const SHOTS = {
       );
       return (
         <K.Screen module="People"
-          tabs={[<K.Mark key="p" n={1}><K.Tab active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab></K.Mark>, 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools']}
+          tabs={[<K.Mark key="p" n={1}><K.Tab active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab></K.Mark>, 'Time', 'Hiring', 'Incidents', 'Offboarding', 'Checklists', 'Analytics', 'Reports', 'Tools']}
           actions={<>
             <K.Mark n={2} at="l"><K.Words size={13}><b style={{ color: 'var(--ink)' }}>42 people</b> - 3 onboarding - 1 exit - 1 on probation</K.Words></K.Mark>
             <K.Mark n={3}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>
@@ -852,7 +852,7 @@ const SHOTS = {
         </K.Col>
       );
       return (
-        <K.Screen module="People" tabs={[<K.Tab key="p" active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab>, 'Time', 'Hiring', 'Incidents', 'Exits', 'Checklists', 'Analytics', 'Reports', 'Tools']}
+        <K.Screen module="People" tabs={[<K.Tab key="p" active>People <ChevronDown size={12} style={{ verticalAlign: -2 }} /></K.Tab>, 'Time', 'Hiring', 'Incidents', 'Offboarding', 'Checklists', 'Analytics', 'Reports', 'Tools']}
           actions={<K.Mark n={1}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
           <K.Sheet title="Add Person" foot={<><K.Btn>Cancel</K.Btn><K.Mark n={5}><K.Btn primary>Add Employee</K.Btn></K.Mark></>}>
             <K.Words tone="ink" size={13} strong>Who Are You Adding?</K.Words>
@@ -957,7 +957,7 @@ const SHOTS = {
   'tasks-full-task': {
     legend: [],
     render: () => (
-      <K.Screen module="Tasks" tabs={['Home', 'Tasks', 'Projects', 'Portfolios', 'Teams']} active="Home"
+      <K.Screen module="Tasks" tabs={['Overview', 'Tasks', 'Projects', 'Portfolios', 'Teams']} active="Overview"
         actions={<K.Mark n={1}><K.Btn primary icon={Plus}>New</K.Btn></K.Mark>}>
         <K.Sheet title="New Task" foot={<><K.Btn>Cancel</K.Btn><K.Mark n={5}><K.Btn primary>Create Task</K.Btn></K.Mark></>}>
           <K.Field n={2} label="Title *" value="Replace the gate keypad battery" />

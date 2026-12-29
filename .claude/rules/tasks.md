@@ -39,6 +39,14 @@ paths:
   understood show as removable chips BEFORE Enter (`TypedTaskChips.jsx`),
   and only a chip on screen is applied - nothing is set silently. My Day
   reads the date and priority only; the Create Task form keeps its own fields.
+  THE FIRST TAB IS NAMED OVERVIEW (Neil, 12/28/2026: "the home page of
+  tasks ... should also be renamed to Overview") - on the tab, the phone's
+  bottom bar, the tour, help and What's New; its key and address stay
+  `home`, and older notes here that say Home mean it. On a computer the page
+  is gray and every section stands on ONE white sheet (`.nx-sheet`; the
+  page was white from edge to edge) - the sentence and the page's buttons
+  stay on the page, never a card per section; a phone keeps its own page.
+  `lib/whiteSheet.test.js` pins both.
   Tasks Home: on a wide window the Updates card leads (left column, first
   in the DOM) and Tasks + Bookmarks stack on the right; a feed that loaded
   empty leaves Tasks on the left. A phone reads Updates, Waiting On Others,

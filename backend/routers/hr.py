@@ -1081,6 +1081,13 @@ def _may_skip(db: Session, user: dict, company: str) -> bool:
     return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(plain, db) >= auth._MODULE_LEVEL_RANK["editor"]
 
 
+def _may_edit_hiring(db: Session, user: dict) -> bool:
+    """Whether require_hr_write lets this caller through: the screens hide what
+    a People viewer (or an administrator's stand-in) would only be refused."""
+    import auth
+    return user.get("level", 0) >= auth._LEVELS["administrator"] or auth.people_level(user, db) >= auth._MODULE_LEVEL_RANK["editor"]
+
+
 def _ser_candidate(c: HrCandidate) -> dict:
     return {
         "expectedInterviewOn": c.expected_interview_on or "", "rejectedAt": c.rejected_at or "",
@@ -1312,40 +1319,45 @@ def list_candidates(user: dict = Depends(require_hr_read), db: Session = Depends
     offers: dict = {}
     if ids:
         stage_of = {c.id: c.stage for c in rows}
-        for ev in (db.query(HrStageEvent.candidate_id, HrStageEvent.to_stage, HrStageEvent.created_at)
+        # The move into the stage, never a line written while there ("Offer letter
+        # created"), which made a card that sat for weeks look fresh.
+        for ev in (db.query(HrStageEvent.candidate_id, HrStageEvent.from_stage, HrStageEvent.to_stage, HrStageEvent.created_at)
                    .filter(HrStageEvent.candidate_id.in_(ids), or_(HrStageEvent.kind == "", HrStageEvent.kind.is_(None)))
                    .order_by(HrStageEvent.created_at).all()):
-            if ev.to_stage == stage_of.get(ev.candidate_id) and (ev.created_at or "") > entered.get(ev.candidate_id, ""):
+            if ev.from_stage != ev.to_stage and ev.to_stage == stage_of.get(ev.candidate_id) and (ev.created_at or "") > entered.get(ev.candidate_id, ""):
                 entered[ev.candidate_id] = ev.created_at or ""
         offer_ids = [c.id for c in rows if c.stage == "offer"]
         if offer_ids:
             from hr_life_events import OPEN
             from models import HrLifeEvent
             for cid, status in (db.query(HrLifeEvent.candidate_id, HrLifeEvent.status)
-                                .filter(HrLifeEvent.candidate_id.in_(offer_ids), HrLifeEvent.kind == "offer").all()):
-                st = "signed" if status == "completed" else "out" if status in OPEN else ""
-                if st and offers.get(cid) != "signed":
+                                .filter(HrLifeEvent.candidate_id.in_(offer_ids), HrLifeEvent.kind == "offer")
+                                .order_by(HrLifeEvent.created_at).all()):
+                # The latest one says where it stands: expired, declined or voided is not "none set up".
+                st = "signed" if status == "completed" else "out" if status in OPEN else status
+                if offers.get(cid) != "signed":
                     offers[cid] = st
     out = []
     skip_by_company: dict = {}
+    import hiring_decision
     import hiring_in_people
+    try:
+        owed = hiring_decision.waiting_counts(db, [c for c in rows if c.stage == "decision"])
+    except Exception:   # noqa: BLE001 - a card chip never breaks the board
+        owed = {}
     in_people = hiring_in_people.people_for(db, rows, scope)
+    can_edit = _may_edit_hiring(db, user)
     for c in rows:
         d = _ser_candidate(c)
         d["inPeople"] = hiring_in_people.ser_person(in_people[c.id]) if c.id in in_people else None
         if c.company not in skip_by_company:
             skip_by_company[c.company] = _may_skip(db, user, c.company)
-        d["canSkip"] = skip_by_company[c.company]
+        d["canSkip"], d["canEdit"] = skip_by_company[c.company], can_edit
         d["stageSince"] = entered.get(c.id) or c.created_at or ""
         if c.stage == "offer":
             d["offerState"] = offers.get(c.id, "none")
         if c.stage == "decision":
-            try:
-                import hiring_decision
-                votes = hiring_decision.summary(db, c)["votes"]
-                d["decisionWaiting"] = sum(1 for v in votes if not v["vote"])
-            except Exception:   # noqa: BLE001 - a card chip never breaks the board
-                d["decisionWaiting"] = None
+            d["decisionWaiting"] = owed.get(c.id)
         d["interviewScore"] = round(best[c.id]) if c.id in best else None
         iv = rounds.get(c.id)
         d["interview"] = None if not iv else {
@@ -1754,6 +1766,9 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                 by_email=user["email"], created_at=now))
             row.stage = body.stage
             hiring_decision.close(db, row)           # left Decision - nothing left to decide
+            if body.stage in ("applied", "screening") and old_stage not in ("applied", "screening"):
+                import hiring_screening
+                hiring_screening.reopen(db, row, user["email"])       # owed again, unless someone did it
         if body.stage in ("rejected", "hired"):
             import hiring_screening
             hiring_screening.close(db, row)          # nothing left to screen
@@ -1765,6 +1780,12 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
             row.rejected_at = now
         elif row.rejected_at or row.inactive_at:
             row.rejected_at, row.inactive_at = "", ""     # reopened: back on the board
+        # Hired -> the candidate becomes an employee master record (onboarding).
+        # Before any invite is withdrawn: this may refuse (they are in People
+        # already), and a Teams cancellation cannot be taken back.
+        if body.stage == "hired" and not row.employee_id:
+            created_employee = create_employee_from_candidate(db, row, user["email"],
+                                                              worker_type=(body.worker_type or "").strip().lower())
         if body.stage in ("rejected", "applied", "screening", "hired"):
             # Rejected, hired by hand, or back before the interview: the rounds still
             # booked are withdrawn (the Teams invite too) - nobody turns up to a dead interview.
@@ -1776,10 +1797,6 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
                                                      HrInterview.status == "scheduled").all()):
                 _cancel_round(db, iv, row, user["email"], f"Interview canceled - {why}")
             row.interview_at = ""
-        # Hired -> the candidate becomes an employee master record (onboarding)
-        if body.stage == "hired" and not row.employee_id:
-            created_employee = create_employee_from_candidate(db, row, user["email"],
-                                                              worker_type=(body.worker_type or "").strip().lower())
         workflows.emit(db, "candidate.stage_changed", subject=row, actor=user["email"],
                        changes={"stage": (old_stage, row.stage)}, extra={"note": (body.stage_note or "").strip()})
 
@@ -1798,8 +1815,7 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         if body.stage == "offer":
             import hr_life_events as hle
             told = (row.created_by or "").lower() if (row.created_by or "").lower() != user["email"].lower() else ""
-            if hle.hr_contact(db, row.company) != told:
-                hle.tell_hr_offer(db, row, user["email"], "without an offer letter")
+            hle.tell_hr_offer(db, row, user["email"], "without an offer letter", told=told)
 
     # Interview scheduling: record + notify the candidate owner (the daily
     # reminder job pings again on the day itself).
@@ -1914,7 +1930,12 @@ def candidate_hired_as(cid: str, body: HiredAsIn, user: dict = Depends(require_h
 
 @router.delete("/candidates/{cid}")
 def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Session = Depends(get_db)):
-    _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).first(), hr_scope(user, db))
+    row = _cand_in_scope(db.query(HrCandidate).filter(HrCandidate.id == cid).with_for_update().first(), hr_scope(user, db))
+    if row is None:
+        raise HTTPException(404, "Candidate not found")
+    import hr_life_events as hle
+    if hle.active_hire_event(db, cid):
+        raise HTTPException(409, "Their offer letter or hiring packet is still open - void it first (on its card).")
     # Nobody owes a move on a candidate who is gone: the hiring team's asks
     # about them are settled (kept in the bell, never deleted).
     import bell_settle
@@ -1924,6 +1945,13 @@ def delete_candidate(cid: str, user: dict = Depends(require_hr_delete), db: Sess
     bell_settle.settle(db, ref_id=cid, types=("custom_alert",),
                        title_prefixes=(hiring_screening.SCREEN_ASK, hiring_decision.DECIDE_ASK,
                                        hiring_decision.FINAL_CALL, INTERVIEW_ASK))
+    hiring_screening.close(db, row)
+    hiring_decision.close(db, row)
+    from models import HrInterview
+    from routers.hr_interviews import _cancel_round
+    for iv in db.query(HrInterview).filter(HrInterview.candidate_id == cid, HrInterview.status == "scheduled").all():
+        _cancel_round(db, iv, row, user["email"], "Interview canceled - Candidate deleted")
+    db.flush()
     db.query(HrStageEvent).filter(HrStageEvent.candidate_id == cid).delete()
     db.query(HrCandidate).filter(HrCandidate.id == cid).delete()
     db.commit()
@@ -2878,6 +2906,22 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     upn = body.work_email.strip().lower()
     if not re.fullmatch(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", upn):
         raise HTTPException(400, "work_email must be a valid address in your tenant domain")
+    # Provision only CREATES an account (Neil, 12/28/2026): never for a guest or
+    # someone who left, and never over an address Microsoft 365 already holds -
+    # that one is linked instead (m365_link.py). Asked before a run is recorded,
+    # so "already exists" no longer leaves a failed run behind.
+    import m365_link
+    if not m365_link.staff(emp):
+        raise HTTPException(400, "Provision creates a company Microsoft 365 account - it is for current staff, "
+                                 "not a guest, an outside record or someone who has left.")
+    try:
+        taken = m365_link.lookup(_graph_token(), upn)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was created. ({str(e)[:120]})")
+    if taken:
+        raise HTTPException(409, f"{upn} already has a Microsoft 365 account. Link it instead - Provision only creates new accounts.")
     usage_location = (body.usage_location or "").strip().upper()
     if not usage_location:
         from holiday_policies import person_country
@@ -3023,6 +3067,56 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
         "tempPassword": temp_password if user_id else None,
         "employee": _pay_view(_serialize(emp, db=db), user, db),
     }
+
+
+class LinkM365In(BaseModel):
+    work_email: Optional[str] = ""   # only for a record that has no work email yet
+
+
+@router.get("/employees/{eid}/m365-account")
+def m365_account(eid: str, work_email: str = "", user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """What Microsoft 365 holds for this person (Neil, 12/28/2026) - so their
+    page offers Provision only when there is no account to make it fail, and
+    Link when the account is already there. Reading only."""
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    import m365_link
+    try:
+        return m365_link.public(m365_link.account(db, emp, work_email=work_email), emp)
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"Microsoft 365 did not answer. ({str(e)[:120]})")
+
+
+@router.post("/employees/{eid}/link-m365")
+def link_m365(eid: str, body: LinkM365In = None, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """Join this record to the Microsoft 365 account at its work address. A
+    person's own press, never automatic: the link starts the two-way contact
+    sync, and the first pass runs here so the answer says what moved."""
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    if not emp:
+        raise HTTPException(404, "Employee not found")
+    _assert_scope(emp, hr_scope(user, db))
+    import m365_link
+    try:
+        result = m365_link.link(db, emp, user["email"], (body.work_email if body else "") or "")
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was linked. ({str(e)[:120]})")
+    import hr_checklists
+    hr_checklists.refresh_person(db, eid, user["email"].lower())
+    db.commit()
+    db.refresh(emp)
+    out = _pay_view(_serialize(emp, db=db), user, db)
+    out["m365Result"] = {**result, "writesEnabled": _entra_writes_enabled()}
+    return out
 
 
 @router.get("/employees/{eid}/provision/runs")
@@ -6219,7 +6313,17 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
                 punch_out_at[day] = b["last_out"]
                 punch_tz[("eod", day)] = b["out_tz"]
 
-    return {"start": start_d, "end": end_d, "logs": [{
+    # What they closed on each of those days (Neil, 12/27/2026): one read for
+    # the range, named only where this reader could open it. A failure here
+    # never takes the posts with it.
+    import work_day
+    try:
+        closed = work_day.closed_by_day(db, user, email, start_d, end_d)
+    except Exception as e:
+        print(f"[work-logs] what {eid} closed could not be read: {type(e).__name__}: {e}")
+        db.rollback()
+        closed = None   # the screen says so; never an empty day
+    return {"start": start_d, "end": end_d, "closed": closed, "logs": [{
         "id": r.id, "kind": r.kind, "date": r.local_date,
         "message": r.message or "", "tasks": r.tasks or "", "at": r.created_at,
         "punchAt": (punch_in_at if r.kind == "bod" else punch_out_at).get(r.local_date, ""),
@@ -6312,7 +6416,7 @@ def get_geofence(eid: str, user: dict = Depends(require_hr_read), db: Session = 
     pinned = [i for i in allowed_site_ids(emp) if all(s.id != i for s in pool)]
     if pinned:
         pool += db.query(HrWorkSite).filter(HrWorkSite.id.in_(pinned)).all()
-    sites = [{"id": s.id, "name": s.name or "", "radiusM": int(s.radius_m or 150)}
+    sites = [{"id": s.id, "name": s.name or "", "address": s.address or "", "radiusM": int(s.radius_m or 150)}
              for s in pool if ((s.latitude or "") and (s.longitude or "")) or s.id in allowed_site_ids(emp)]
     return {"geofence": _geofence_payload(emp, db), "lastPunchLocation": last_loc, "workSites": sites}
 
@@ -6573,6 +6677,9 @@ def finish_shared_mailbox(db: Session, ev) -> bool:
         return False
     ev.inputs = {**{k: v for k, v in d.items() if k != "mailbox_release_error"},
                  "mailbox_released_at": datetime.now(timezone.utc).isoformat(), "mailbox_released": licenses}
+    # The checklist's License Removed step is this very job: ticked with it (12/28/2026).
+    db.flush()
+    xs.tick_step(db, emp, xs.LICENSE_STEP, True, "Nexus", "The mailbox is shared and the license was released")
     return True
 
 

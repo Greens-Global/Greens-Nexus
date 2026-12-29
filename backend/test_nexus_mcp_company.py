@@ -416,3 +416,75 @@ def test_a_signers_address_never_stands_in_for_their_name():
     assert row["waitingOn"] == ["a signer"] and row["stateLine"].startswith("Waiting on a signer")
     one = _run("sign_request", id="many")
     assert one["signerList"][0]["name"] == "a signer" and "tenant.example" not in json.dumps(one)
+
+
+# ── What the review found (12/28/2026) ───────────────────────────────────────
+def test_an_envelope_can_be_signed_through_the_whole_pacific_day(monkeypatch):
+    from routers import documents
+    from routers import esign as E
+    _envelope("last", "Rental Addendum", parties=(BO_NEXT,), expires_on="2026-12-28")
+    real = datetime
+
+    def at(*when):
+        class Then(real):
+            @classmethod
+            def now(cls, tz=None):
+                return real(*when, tzinfo=timezone.utc).astimezone(tz)
+        monkeypatch.setattr(documents, "datetime", Then)
+        monkeypatch.setattr(E, "datetime", Then)
+    at(2026, 12, 29, 2, 0)                                   # 6:00 PM in California, still 12/28
+    assert [r["id"] for r in _run("sign_requests", _u(BO), box="inbox")["requests"]] == ["last"]
+    with database.SessionLocal() as db:
+        assert [r["requestId"] for r in E.my_signatures(user=_u(BO), db=db)] == ["last"]          # as the Inbox says
+    at(2026, 12, 29, 9, 0)                                   # 1:00 AM on 12/29
+    assert _run("sign_requests", _u(BO), box="inbox")["requests"] == []
+
+
+def test_a_policy_to_sign_is_named_unless_something_else_makes_it_hrs():
+    """kb_policy_sign files every policy as an employment document: the class alone does not hide it."""
+    bo = (("Bo Brand", BO, 1, "notified", None),)
+    _envelope("pol", "Visitor Policy v2", kind="kb_policy", parties=bo, document_class="employment")
+    _envelope("pol-pay", "Bonus Policy v1", kind="kb_policy", parties=bo, document_class="employment", prints_pay=1)
+    _envelope("pol-cand", "Offer Policy v1", kind="kb_policy", parties=bo, document_class="employment", candidate_id="c1")
+    out = _run("sign_requests", _u(BO), box="inbox")
+    assert [r["name"] for r in out["requests"]] == ["Visitor Policy v2"]
+    assert out["notNamed"] == [{"kind": "HR documents", "count": 2}]
+    assert _run("sign_request", _u(BO), id="pol")["name"] == "Visitor Policy v2"
+    assert _refused("sign_request", _u(BO), id="pol-pay").status_code == 403
+
+
+def test_a_list_reads_only_its_state_and_never_the_large_columns():
+    from sqlalchemy import event
+    _lease()
+    _envelope("done", "Old Lease", status="completed", certificate_html="<p>cert</p>", parties=(JORDAN,))
+    sent = []
+
+    def note(conn, cursor, statement, params, *rest):
+        sent.append((statement, params))
+    event.listen(database.engine, "before_cursor_execute", note)
+    try:
+        for user in (_u(SAM), _u(HRR)):
+            sent.clear()
+            assert [r["id"] for r in _run("sign_requests", user)["requests"]] == ["lease"]
+            asked = [(q, p) for q, p in sent if "FROM hr_sign_requests" in q or "FROM hr_sign_parties" in q]
+            assert len(asked) == 2 and "pending" in asked[0][1] and "done" not in asked[1][1]
+            for column in ("certificate_html", "body_snapshot", "certificate_snapshot", "signature_data", "field_values"):
+                assert not any(column in q for q, _ in asked), column
+    finally:
+        event.remove(database.engine, "before_cursor_execute", note)
+
+
+def test_whats_new_says_when_a_module_search_stopped_and_knows_a_module_by_its_name(monkeypatch):
+    for i in range(6):
+        _update(f"u{i}", hours=i + 1)
+    _update("wd", hours=8, module="", mapModules=[{"key": "myhr", "files": 5}, {"key": "tickets", "files": 1}])
+    for asked in ("Workday", "myhr"):
+        assert [u["id"] for u in _run("whats_new", module=asked)["updates"]] == ["wd"], asked
+    assert _run("whats_new", module="Workday")["updates"][0]["place"] == "Workday"
+    full = _run("whats_new", module="Tickets")
+    assert full["total"] == 6 and "more" not in full and full["summary"].startswith("6 updates")
+    monkeypatch.setattr(C, "LOAD_MAX", 3)
+    cut = _run("whats_new", module="Tickets")
+    assert cut["total"] == 3 and cut["more"] is True and cut["summary"].startswith("At least 3 updates")
+    assert "newest 3 updates" in cut["note"]
+    assert _run("whats_new")["total"] == 7 and "more" not in _run("whats_new")           # the whole count is never cut

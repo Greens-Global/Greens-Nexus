@@ -11,14 +11,18 @@ describe('FleetTab', () => {
   it('lists vehicles and equipment with the odometer, last service and dates', () => {
     const openAsset = vi.fn();
     render(<FleetTab store={STORE} assets={ASSETS} openAsset={openAsset} />);
-    expect(screen.getByText('1 vehicle and 1 piece of equipment - 1 in service, 1 in repair.')).toBeTruthy();
+    expect(screen.getByText('1 vehicle and 1 piece of equipment - 1 in service, 1 in repair')).toBeTruthy();
     expect(screen.getByText('Ford · Expedition · White')).toBeTruthy();
     expect(screen.getByText('12,478 mi')).toBeTruthy();
     expect(screen.getByText('120 hrs')).toBeTruthy();
     expect(screen.getByText('07/04/2026')).toBeTruthy();
     expect(screen.getByText('12/14/2026')).toBeTruthy();
     expect(screen.getByText('01/02/2026').style.color).toContain('--color-red');
-    expect(screen.getAllByText('No date').length).toBe(1);
+    // Two lists, and nothing on file is a dash - never an orange "No date".
+    expect(screen.getByRole('table', { name: 'Vehicles' })).toBeTruthy();
+    expect(screen.getByRole('table', { name: 'Heavy Equipment' })).toBeTruthy();
+    expect(screen.queryByText('No date')).toBeNull();
+    expect(screen.queryByText('Not set')).toBeNull();
     fireEvent.click(screen.getByText('Ford Expedition Tremor'));
     expect(openAsset).toHaveBeenCalledWith('v1');
   });

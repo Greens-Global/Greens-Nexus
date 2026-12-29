@@ -154,6 +154,22 @@ def test_protected_leave_and_a_day_that_has_passed_are_requested_in_nexus():
     assert not _requests()
 
 
+def test_a_day_has_passed_by_the_persons_own_clock(monkeypatch):
+    """12/28/2026: 9:30 AM on 01/05 in India is still 01/04 in California, so an India yesterday went through."""
+    import item_due
+    from datetime import date, datetime, timezone
+    now, real = datetime(2027, 1, 5, 4, 0, tzinfo=timezone.utc), item_due.local_today
+    monkeypatch.setattr(item_due, "local_today", lambda tz="", n=None: real(tz, now))
+    monkeypatch.setattr(H, "today", lambda: date(2027, 1, 4))
+    with database.SessionLocal() as db:
+        db.query(m.NexusEmployee).filter(m.NexusEmployee.work_email == BO).update({"company": "in"})
+        db.add(m.NexusSetting(key="shift_requests_config:in", value=json.dumps({"timeZone": "Asia/Kolkata"})))
+        db.commit()
+    code, said = _refused(BO, type="sick", start="2027-01-04")
+    assert code == 422 and "Mon 01/04/2027 has passed" in said
+    assert _ask(BO, type="sick", start="2027-01-05")["preview"] and _ask(ANA, type="sick", start="2027-01-04")["preview"]
+
+
 def test_self_service_off_refuses_and_hides_the_tools(monkeypatch):
     assert _refused(CAL, type="vacation", start=DAY) == (403, TO.OFF)
     names = TO.READS | TO.WRITES | {"my_work"}

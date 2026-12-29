@@ -18,6 +18,7 @@ ai_switch.apply()
 # can open a client (dev_guard.py). Production is never touched.
 import dev_guard  # noqa: E402
 dev_guard.install()
+import deploy_order  # noqa: E402 - which commit this server runs (GET /version)
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -1841,6 +1842,8 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN prepayment JSON",
             "ALTER TABLE accounting_loan_settings ADD COLUMN credit_limit FLOAT",
             "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
+            # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
+            "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4436,6 +4439,8 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS prepayment JSON",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
+        # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
+        "ALTER TABLE nexus_mcp_grants ADD COLUMN IF NOT EXISTS prev_refresh_hash VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -6517,7 +6522,9 @@ def health_leader():
 def version():
     # `dev` / `copiedAt` (Neil, 12/18/2026): the browser's "You Are in Dev" bar
     # asks here, so only the dev API can make it show (dev_guard.here).
-    return {"version": "2.0.0", "auth": "token-based", **dev_guard.here()}
+    # `commit`: what this server runs. The next deploy reads it, so an older version
+    # never replaces a newer one (deploy_order.py, 12/28/2026).
+    return {"version": "2.0.0", "auth": "token-based", "commit": deploy_order.commit(), **dev_guard.here()}
 
 
 app.include_router(tasks.router)

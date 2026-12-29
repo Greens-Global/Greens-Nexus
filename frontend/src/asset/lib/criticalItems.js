@@ -1,5 +1,5 @@
 // Critical-dates scanner: walks every asset (property/vehicle/equipment) and every related
-// collection record (warranties, inspections, vendors, AHJ/permits, maintenance, service) and
+// collection record (warranties, inspections, vendors, agencies/permits, maintenance, service) and
 // flattens every date-bearing field found into one list, each entry annotated with `days` - the
 // signed day-count from today (negative = overdue, 0 = due today, positive = due in N days). This
 // powers the "Critical Items" alert widget (Tier-3 critical-date alert engine) and the
@@ -15,6 +15,8 @@ import { daysUntil } from './format.js';
 import { snapMap } from './assetMetrics.js';
 import { inferAssetKind } from './vehicleFields.js';
 import { nextService } from './nextService.js';
+import { permitValue, PERMIT_KEYS, PERMIT_DONE } from './permitKeys.js';
+import { mergedPermits } from './permits.js';
 
 /**
  * One flat list entry:
@@ -22,7 +24,7 @@ import { nextService } from './nextService.js';
  *     id    - the owning asset's id (property/vehicle/equipment)
  *     name  - the owning asset's display name (siteName, falling back to name)
  *     cat   - category, e.g. "Insurance" | "Property Tax" | "Loan" | "Registration" | "Service" |
- *             "Warranty" | "Inspection" | "Contract" | "COI" | "Permit / AHJ" | "Maintenance"
+ *             "Warranty" | "Inspection" | "Contract" | "COI" | "Agency" | "Maintenance"
  *     label - human label for the specific date, e.g. "Policy Expiration" (Title Case: it is a status word)
  *     detail- extra context (vendor/company/scope/type name), may be ''
  *     date  - the raw date value this entry was computed from
@@ -51,7 +53,7 @@ export const CRITICAL_ITEM_TAB = {
   Inspection: 'inspections',
   Contract: 'vendors',
   COI: 'vendors',
-  'Permit / AHJ': 'ahj',
+  'Agency': 'ahj',
   Permit: 'permit',
   Maintenance: 'maintenance',
 };
@@ -78,6 +80,7 @@ export function parseStoredDate(v) {
 
 /** True for a value shaped like a date that cannot be right (see parseStoredDate). */
 export function isSuspectDate(v) {
+  if (/^\d{5,}-\d{1,2}-\d{1,2}/.test(String(v ?? '').trim())) return true;   // a year typed with an extra digit (20004-10-20)
   const p = parseStoredDate(v);
   return !!(p && p.suspect);
 }
@@ -87,21 +90,12 @@ export function splitDates(v) {
   return String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
 }
 
-/** The first value of a permit row whose key matches (permit rows have no fixed schema). */
-export function permitValue(row, pattern) {
-  const key = Object.keys(row || {}).find((k) => pattern.test(k));
-  return key ? String(row[key] ?? '').trim() : '';
-}
-export const PERMIT_KEYS = {
-  type: /^(permit\s*\/\s*approval(\s*type)?|permit type|type)$/i,
-  number: /^permit\s*(no|number|#)\.?$/i,
-  agency: /^(?!.*contact).*(jurisdiction|agency)/i,   // never "Agency Contact" (12/27/2026)
-  status: /^(permit\s*)?status$/i,
-  court: /ball in/i,
-  expiration: /expir/i,
-};
-/** A permit status that means the permit is done - its expiration is history, not work. */
-export const PERMIT_DONE = /clos|final|expir|void|withdr|cancel|revok|supersed|^n\/?a$|not\s*req|complete/i;
+export { permitValue, PERMIT_KEYS, PERMIT_DONE };
+
+/** One thing to do is counted once (12/27/2026): the parcels of one property carry the same tax
+ *  or insurance date, and marking it is one job, not twenty-five. `lead` is the property the
+ *  asset belongs to; a record's or a permit's date is always its own. */
+export const dateOnceKey = (x, lead = x.id) => (x.recordId ? `${x.id}~${x.kind}~${x.recordId}` : `${lead}~${x.kind}~${x.date}`);
 
 /**
  * Scans the full store (all assets + all collections) for date fields relevant to compliance/
@@ -165,7 +159,8 @@ export function collectCriticalDates(store) {
       // Only a permit that is still live can need renewing: a closed, finaled,
       // void or already-expired permit is history, and so is an expiration more
       // than a year gone (the matrix keeps permits from 2013) - neither is work.
-      (p.permits || []).forEach((row, i) => {
+      // A permit entered twice is one permit (lib/permits.js).
+      mergedPermits(p.permits).forEach(({ row, index: i }) => {
         if (PERMIT_DONE.test(permitValue(row, PERMIT_KEYS.status))) return;
         const exp = permitValue(row, PERMIT_KEYS.expiration);
         const d = daysUntil(exp);
@@ -199,7 +194,7 @@ export function collectCriticalDates(store) {
     push(x.propertyId, 'COI', 'Insurance Cert Expiration', x.coiExpiration, x.company || x.category, rec('coi', x));
   });
   (store.ahj || []).forEach((x) =>
-    push(x.propertyId, 'Permit / AHJ', 'Renewal Due', x.renewalDate, x.authority || x.jurisdiction, rec('ahj', x))
+    push(x.propertyId, 'Agency', 'Agency Renewal Due', x.renewalDate, x.authority || x.jurisdiction, rec('ahj', x))
   );
   (store.maintenance || []).forEach((x) =>
     push(x.propertyId, 'Maintenance', 'Follow-up Due', x.nextDue, x.system || x.description, rec('maintenance', x))

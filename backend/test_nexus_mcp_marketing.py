@@ -183,7 +183,7 @@ def test_guests_never_and_losing_access_counts_at_the_next_call():
 def test_a_read_only_connection_cannot_reply():
     hdr = _connect(AMY, can_write=False)
     assert M.READS <= _names(hdr) and not _names(hdr) & M.WRITES
-    assert _rpc(hdr, "tools/call", {"name": "reply_to_review", "arguments": {"id": "r1", "text": "x"}}).json()["error"]["code"] == -32602
+    assert _tool(hdr, "reply_to_review", id="r1", text="x") == (True, N.READ_ONLY) and not _on_google("r1")
 
 
 # ── reading ──────────────────────────────────────────────────────────────────
@@ -204,7 +204,8 @@ def test_the_numbers_are_the_persons_locations_only():
     assert amy["reviews"]["reviews"] == 4 and neil["reviews"]["reviews"] == 5
     assert "Medi-Center" not in json.dumps(amy) and neil["reviews"]["newInDates"] == 4
     assert "not connected" in neil["googleAds"]
-    assert _tool(_connect(AMY), "marketing_numbers", start="12/01/2026")[0]
+    assert _tool(_connect(AMY), "marketing_numbers", start="Dec 1")[0]
+    assert _tool(_connect(AMY), "marketing_numbers", start="12/01/2026")[1]["start"] == "2026-12-01"      # nexus_mcp_args.tidy
 
 
 # ── replying ─────────────────────────────────────────────────────────────────
@@ -262,6 +263,35 @@ def test_undo_takes_a_new_reply_off_unless_somebody_changed_it():
         gbp.reply(db, "r1", "Better words", NEIL)
     err, why = _tool(hdr, "undo_last")
     assert err and "left as it is" in why and _on_google("r1") == "Better words" and _row("r1").replied_via == ""
+
+
+def test_undo_reads_google_first(monkeypatch):
+    """12/28/2026: Nexus's copy can be half an hour old, so a reply reworded on Google itself was taken off."""
+    hdr, name = _connect(AMY), "accounts/1/locations/1/reviews/r1"
+    _go(hdr, "reply_to_review", id="r1", text="Thank you!")
+    _put("tok", name, "Better words, typed on Google")                       # Nexus has not synced since
+    err, why = _tool(hdr, "undo_last")
+    assert err and "left as it is" in why and _on_google("r1") == "Better words, typed on Google"
+    assert _row("r1").reply_text == "Better words, typed on Google" and not _row("r1").replied_by
+    # Google cannot be read: nothing is taken off, and it says so.
+    _go(hdr, "reply_to_review", id="r2", text="Thanks, Ray!")
+    live = gbp_client.get_review
+
+    def down(t, n):
+        raise gbp_client.GbpError("Google did not answer.", 503)
+    monkeypatch.setattr(gbp_client, "get_review", down)
+    err, why = _tool(hdr, "undo_last")
+    assert err and "Google could not be read just now, so nothing was taken back" in why and _on_google("r2") == "Thanks, Ray!"
+    monkeypatch.setattr(gbp_client, "get_review", live)
+    assert _tool(hdr, "undo_last")[1]["done"] and not _on_google("r2")       # and the undo is still there to use
+
+
+def test_undo_of_several_leaves_the_one_changed_on_google():
+    hdr = _connect(AMY)
+    _go(hdr, "reply_to_reviews", replies=[{"id": "r1", "text": "Thanks!"}, {"id": "r2", "text": "Thanks, Ray!"}])
+    _put("tok", "accounts/1/locations/1/reviews/r2", "Reworded")
+    out = _tool(hdr, "undo_last")[1]
+    assert out["done"] and "(1 left as they are)" in out["summary"] and not _on_google("r1") and _on_google("r2") == "Reworded"
 
 
 def test_several_at_once_only_for_three_stars_and_up_with_no_reply():

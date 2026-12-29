@@ -9,7 +9,7 @@ import { searchSuggestions } from '../../lib/portfolioQuery.js';
  * The one search box (Neil, 11/17/2026). As you type, a menu: Filter By (the phrase read by
  * rules - "stabilized in TX over 3 acres", "no manager", "tax due in december" - and every
  * facet value whose name holds the words), Properties (name or address), Inside Records
- * (utilities, AHJ, permits, vendors, a VIN or plate). Nothing applies until it is picked:
+ * (utilities, agencies, permits, vendors, a VIN or plate). Nothing applies until it is picked:
  * Enter picks the highlighted row, else the top Filter By; with no suggestion Enter searches
  * the words. Up / Down move, Escape closes.
  */

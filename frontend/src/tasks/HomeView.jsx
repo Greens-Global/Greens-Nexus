@@ -815,8 +815,9 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
     </>
   );
 
+  const onSheet = !isMobile;
   return (
-    <div className="nx-page" style={{ padding: '24px 32px 76px', fontFamily: FONT, color: NX.ink, height: '100%', overflow: 'auto', background: NX.surface }}>
+    <div className="nx-page" style={{ padding: '24px 32px 76px', fontFamily: FONT, color: NX.ink, height: '100%', overflow: 'auto', background: onSheet ? 'transparent' : NX.surface }}>
       {/* Phones: the page runs edge to edge (style.css), so the words keep
           their own margin now that no card carries one. */}
       <div style={isMobile ? { padding: '0 16px' } : undefined}>
@@ -853,6 +854,11 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
           visit by the feed's first answer (`lead`). Stacked on a narrow
           window - Tasks, Updates, Bookmarks; on a phone Updates leads, then
           Waiting On Others, Tasks and Bookmarks (Neil, 12/12/2026). */}
+      {/* One white sheet on the gray page (Neil, 12/28/2026: the page was white
+          from edge to edge, with nothing standing forward of it). The sentence
+          and the page's buttons stay on the page; every section is on the one
+          sheet - never a card per section. A phone keeps its own page. */}
+      <div className={onSheet ? 'nx-sheet' : undefined} data-home-sheet={onSheet ? '' : undefined} style={onSheet ? { marginTop: 4 } : undefined}>
       <div ref={coreRef} data-home-core={coreWide ? 'wide' : 'stacked'} data-home-core-lead={updatesLead ? 'updates' : 'tasks'}
         style={coreWide ? {
           display: 'grid', columnGap: 56, rowGap: SECTION_GAP, marginBottom: SECTION_GAP,
@@ -922,7 +928,8 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
         onDragOver={customizing ? (e) => e.preventDefault() : undefined}
         onDrop={customizing ? (e) => { e.preventDefault(); if (dragKey) { reorder(dragKey, null); } setDragKey(null); setOverKey(null); } : undefined}
         style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))',
+          /* On the sheet a column may be a little narrower, so three still fit at 1440. */
+          display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(min(${onSheet ? 300 : 340}px, 100%), 1fr))`,
           columnGap: 48,
           ...(autofit && !isMobile ? { gridAutoRows: 8, rowGap: 0 } : { rowGap: isMobile ? 36 : SECTION_GAP, alignItems: 'start' }),
         }}>
@@ -960,6 +967,7 @@ export default function HomeView({ onNavigate, actions, ownsBar = false, onManag
             {renderWidget(key)}
           </MasonryCell>
         ))}
+      </div>
       </div>
       </div>
       {openId && <TaskDetailDrawer taskId={openId} onClose={() => setOpenId(null)}

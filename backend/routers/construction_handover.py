@@ -804,6 +804,12 @@ def add_closeout_record(job_id: str, body: RecordBody, user: dict = Depends(get_
         raise HTTPException(422, "A warranty needs its end date.")
     R = models.ConstructionCloseoutRecord
     rid = (body.id or "").strip()
+    if body.kind == "permit" and not (rid and db.get(R, rid)):
+        # One permit, one row (Neil, 12/27/2026: "it should say this already exists").
+        import construction_permits
+        why = construction_permits.already(db, user, p, body.number or "")
+        if why:
+            raise HTTPException(409, why)
     if rid:
         if not _ID.match(rid):
             raise HTTPException(422, "A record id is 8 to 64 letters, digits, '.', '_', ':' or '-'.")
@@ -845,6 +851,12 @@ def update_closeout_record(record_id: str, body: RecordBody, user: dict = Depend
     r, p = _record(db, record_id, user)
     if (r.written or {}).get("asset"):
         raise HTTPException(409, "This record is already in Asset Management - change it there.")
+    if r.kind == "permit" and body.number is not None:
+        import construction_permits
+        if construction_permits.number_key(body.number) != construction_permits.number_key(r.number):
+            why = construction_permits.already(db, user, p, body.number, skip=r.id)
+            if why:
+                raise HTTPException(409, why)
     was = r.result or ""
     days = {k: getattr(r, k) or "" for k in _DATE_LABELS}
     _apply_record(db, user, p, r, body.model_dump(exclude_unset=True))

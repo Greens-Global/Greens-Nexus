@@ -10,7 +10,6 @@ import { EditLine, RowButtons } from './EditLine';
 import { Target, Plus, Archive, Award, Pencil, ArrowUpRight, Check, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { Modal, DateField, PersonSelect, PersonMultiSelect, usePeople } from '../tasks/components';
-import { StatusLabel } from '../components/StatusLabel';
 import { LoadingState, ErrorBanner } from '../components/AsyncState';
 import { formatDate, formatDateTime, toDateInputValue } from '../lib/datetime';
 import ProgressTrack, { clampProgress, dueTrackState } from '../ui/ProgressTrack';
@@ -41,9 +40,12 @@ export function ProgressBar({ value = 0, label, status, dueOn, overdue = false }
   );
 }
 
+// A goal's status is a word in its color - never a pill (Neil, 12/28/2026,
+// round 3 of the People pass: "Okay" to words over hairlines here and in
+// Workday). The color is mixed toward the ink so it reads on the page.
 export function GoalStatus({ status, size = 'sm' }) {
   const m = GOAL_STATUS[status] || { label: status || '-', color: '#64748b' };
-  return <StatusLabel label={m.label} color={m.color} size={size} />;
+  return <span className="nx-perf-word" data-goal-status={status} style={{ '--c': m.color, fontSize: size === 'md' ? 14 : 13 }}>{m.label}</span>;
 }
 
 // One goal on one line (Oct 29 2026): what and whose on the left, the
@@ -72,13 +74,13 @@ export function GoalRow({ goal: g, onOpen, onApprove, showOwner = false }) {
             overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: 5 }}>{measureText(g)}</span>
           <ProgressBar value={g.progress} status={g.status} dueOn={g.dueOn} label={`${g.title} progress`} />
         </span>
-        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {g.proposed && <StatusLabel label="Proposed" color="#64748b" size="sm" />}
+        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap', justifyContent: 'flex-end', fontSize: 13 }}>
+          {g.proposed && <span style={{ color: 'var(--muted)' }}>Proposed -</span>}
           <GoalStatus status={g.status} />
         </span>
       </button>
       {g.canApprove && onApprove && (
-        <div style={{ padding: '0 14px 12px' }}>
+        <div style={{ padding: '0 6px 12px' }}>
           <button type="button" className="primary-btn" onClick={() => onApprove(g)} style={{ ...TAP, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Check size={14} /> Approve
           </button>
@@ -424,7 +426,7 @@ export function GoalDetailModal({ goalId, ctx, parents = [], onClose, onChanged,
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: '1 0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <GoalStatus status={g.status} size="md" />
-            {g.proposed && <StatusLabel label="Proposed" color="#64748b" size="md" />}
+            {g.proposed && <span style={{ fontSize: 14, color: 'var(--muted)' }}>Proposed -</span>}
             <span style={muted}>{[g.level !== 'personal' ? `${LEVEL_LABEL[g.level]} Goal` : '', g.ownerName, g.dueOn ? `Due ${formatDate(g.dueOn)}` : ''].filter(Boolean).join(' · ')}</span>
           </div>
           {g.proposed && <div style={muted}>{g.canApprove ? 'Proposed - approve it so it counts as agreed.' : 'Proposed - waiting for your manager to approve it.'}</div>}

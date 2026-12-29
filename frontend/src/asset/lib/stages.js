@@ -29,3 +29,6 @@ export function baseStage(stage) {
 
 /** Stage filter dropdown options (base stages only - no "Stabilized - X" sub-status variants). */
 export const STAGE_FILTER_OPTIONS = ['In Escrow', 'Entitlement', 'Construction Drawings', 'Construction', 'Lease-Up', 'Stabilized', 'On Hold'];
+
+/** A stage in a list: "Stabilized - Renovation" says its working half ("Renovation"). */
+export const stageWords = (stage) => String(stage || '').trim().replace(/^Stabili[sz]ed\s*[-–—]+\s*/i, '');
