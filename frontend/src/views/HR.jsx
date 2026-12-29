@@ -1200,7 +1200,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
         <button title={teamView ? fullName(e) : 'View or change profile photo'} disabled={teamView} onClick={() => setPhotoOpen(true)}
           style={{ position: 'relative', cursor: teamView ? 'default' : 'pointer', flexShrink: 0, background: 'none', border: 'none', padding: 0 }}>
-          <Avatar e={e} size={page ? 64 : 56} card={false} />
+          <Avatar e={e} size={page && !isMobile ? 64 : 52} card={false} />
           {!teamView && (
             <span style={{ position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: '50%', background: 'var(--card)', color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)' }}>
               <Camera size={11} />
@@ -4711,7 +4711,7 @@ export default function HR({ activeSub, onSubChange }) {
         <LetterRequestsPanel toastOk={toastOk} toastErr={toastErr} />
         {/* The People summary sentence (on a computer it leads the actions
             row). A phone with a record open shows the record, not the line. */}
-        {!hrTeam && isMobile && !selected && <PeopleStatCards employees={employees} externals={extEmployees} loading={loading} isMobile={isMobile}
+        {false && !hrTeam && isMobile && !selected && <PeopleStatCards employees={employees} externals={extEmployees} loading={loading} isMobile={isMobile}
           onStatusFilter={s => { clearDirectoryFilters(); setStatusF(s); setSelectedId(null); }}
           onJumpToDirectory={() => { clearDirectoryFilters(); setListTab('active'); setSelectedId(null); setStatusF('All'); }}
           onGoExits={() => onSubChange?.('hr-exits')}
@@ -4724,7 +4724,7 @@ export default function HR({ activeSub, onSubChange }) {
           </div>
         )}
 
-        {!isMobile ? (selected ? (
+        {(!isMobile || !selected) ? (selected ? (
           /* A person's own page (Neil, 12/27/2026): the whole width, the
              header's Back line to the list, and a walker through the list
              they were opened from - the tab stays as the person changes. */
@@ -4747,6 +4747,7 @@ export default function HR({ activeSub, onSubChange }) {
              tabs. The probation phrases after "on probation" (Neil's lenses
              of Oct 29 2026) are said while one of them is on. */
           <>
+            {isMobile && <div className="ppl-phone-search">{searchBox}</div>}
             <SummaryLine label="People" className="ppl-sentence" parts={showingDeleted ? [
               { key: 'del', words: <span className="nx-sum-lead">{deletedLoading ? <CountSkeleton width="1.2em" /> : filtered.length} {plural(filtered.length, 'person', 'people')} removed from Nexus</span> },
               { key: 'back', onClick: () => setLens('all'), words: 'Back to People' },
@@ -4791,11 +4792,7 @@ export default function HR({ activeSub, onSubChange }) {
           /* Phones keep the focused full-screen profile with an explicit way
              back; desktop now shows the profile IN PLACE beside the list. */
           <>
-          <button onClick={() => setSelectedId(null)} className="secondary-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginBottom: 12 }}>
-            <ChevronLeft size={14} /> Back to Directory
-          </button>
-          <EmployeeDetail key={selected.id} e={selected} employees={[...employees, ...extEmployees]} isMobile={isMobile} teamView={hrTeam}
+          <EmployeeDetail key={selected.id} e={selected} employees={[...employees, ...extEmployees]} isMobile={isMobile} teamView={hrTeam} page
             companyName={entityName(selected.company)} canSeeComp={canSeeComp} isAdmin={isAdmin}
             initialTab={openTab} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
             toastOk={toastOk} toastErr={toastErr} onEmployeeUpdated={onSaved} onRemoved={onRemovedFromNexus} onRestored={onRestoredToNexus}

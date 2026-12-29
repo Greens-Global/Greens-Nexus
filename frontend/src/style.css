@@ -13105,3 +13105,29 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
 .nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }
+
+/* People > Time, round 4 sketch: the Action Log as rows on the page's sheet. */
+.ta-lead { margin: 0 0 14px; font-size: var(--fs-read); color: var(--ink); }
+.ta-person { padding: 12px 0 10px; border-bottom: 1px solid var(--line); }
+.ta-person:first-of-type { border-top: 1px solid var(--line); }
+.ta-who { gap: 12px !important; }
+.ta-who .pr-quiet { font-size: var(--fs-label); }
+.ta-say { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+.ta-say.is-bad { color: hsl(var(--color-red)); font-weight: 600; }
+.ta-say.is-warn { color: var(--dk-amber-ink, #b45309); font-weight: 600; }
+@media (max-width: 640px) { .nx-sheet.ta-sheet { background: none; box-shadow: none; padding: 0; border-radius: 0; } }
+@media (min-width: 901px) {
+  .ta-sheet .tob-shell { display: block; }
+  .ta-sheet .tob-rail { flex-direction: row; position: static; display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--mist); border: 1px solid var(--line); margin-bottom: 14px; }
+  .ta-sheet .tob-rail button { width: auto; padding: 6px 12px; border-radius: 7px; }
+  .ta-sheet .tob-rail button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  .ta-sheet .tob-rail button[aria-selected="true"]::before { display: none; }
+  .ta-sheet .tob-rail .tob-n { margin-left: 2px; background: none; color: var(--tob-red); padding: 0; font-size: 13px; }
+  .ta-sheet .tob-queue, .ta-sheet .tob-ledger { border: 0; border-radius: 0; background: none; max-height: none; overflow: visible; }
+  .ta-sheet .tob-queue { border-top: 1px solid var(--line); margin-top: 18px; }
+  .ta-sheet .tob-q-head { padding: 14px 0 8px; }
+  .ta-sheet .tob-q-head b { font-size: 15px; }
+  .ta-sheet .tob-q-row { padding: 11px 0; }
+  .ta-sheet .tob-grid { padding: 9px 0; }
+  .ta-sheet .tob-lhead { position: static; }
+}

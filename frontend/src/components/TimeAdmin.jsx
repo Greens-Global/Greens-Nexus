@@ -573,7 +573,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 transition: 'color .12s, border-color .12s' }}>
               <Icon size={15} /> {label}
               {badge > 0 && (
-                <span title={waiting ? 'Waiting on you' : undefined} style={{ background: waiting ? 'var(--wk-red)' : on ? 'var(--wk-brand)' : 'var(--wk-faint)', color: '#fff', borderRadius: 20, fontSize: 11, fontWeight: 700, padding: '1px 7px', lineHeight: 1.4 }}>{badge}</span>
+                <span title={waiting ? 'Waiting on you' : undefined} className="ta-count" style={{ color: waiting ? 'var(--wk-red)' : 'var(--muted)', fontSize: 13, fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{badge}</span>
               )}
             </button>
           );
@@ -600,6 +600,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           information is already there"). Timesheets submitted to me and not
           decided yet (Sep 29) - shown on Payroll only, but kept mounted so
           the tab badge stays current from any tab. */}
+      <div className={view === 'payroll' ? undefined : 'nx-sheet ta-sheet'}>
       <div style={view === 'payroll' ? undefined : { display: 'none' }}>
         {/* No "Payroll" title or line under it: the tab already says it and
             its badge carries the count (12/09/2026) - the period line leads. */}
@@ -813,14 +814,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
              exBlocking ? `${exBlocking} missing ${exBlocking === 1 ? 'punch' : 'punches'} to chase` : ''].filter(Boolean).join(' and ') + '.'
           : 'Punch-fix requests and missing punches, person by person.';
         return (
-          <div className="tob-head" style={{ marginBottom: 14 }}>
-            <h2>Action Log</h2>
-            <p>{line}</p>
-          </div>
+          <p className="ta-lead">{line}</p>
         );
       })()}
       {view === 'actions' && (() => {
         const q = reqSearch.trim().toLowerCase();
+        void Inbox; void AlertTriangle;
         const kindRank = { in: 0, break_start: 1, break_end: 2, out: 3 };
         const people = new Map();
         const slot = (email, name, dept) => {
@@ -1002,8 +1001,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
               const ids = g.reqs.map(r => r.id);
               const gSel = ids.filter(id => selReqs.has(id)).length;
               return (
-                <div key={g.email || g.name} style={{ background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 14, marginBottom: 8, overflow: 'hidden', boxShadow: 'var(--wk-shadow)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', borderBottom: '1px solid var(--line)', flexWrap: 'wrap' }}>
+                <div key={g.email || g.name} className="ta-person">
+                  <div className="ta-who" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                     {ids.length > 0 && cb(gSel === ids.length, on => toggle(ids, on), `Select every request from ${g.name}`)}
                     <Avatar email={g.email} name={g.name} size={32} />
                     {/* A 180px basis: on a phone the name keeps the first line and the
@@ -1014,12 +1013,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                         {g.dept || 'No department'} · {g.email}
                       </div>
                     </div>
-                    {g.rows.length > 0 && <span style={pill('var(--wk-brand-tint, rgba(43,69,225,0.08))', 'var(--wk-brand, #2b45e1)')}><Inbox size={11} /> {g.rows.length} Request{g.rows.length === 1 ? '' : 's'}</span>}
-                    {g.blocking > 0 && actKind !== 'requests' && <span style={pill('rgba(220,38,38,0.08)', 'hsl(var(--color-red))')}><AlertTriangle size={11} /> {g.blocking} Missing</span>}
+                    {g.rows.length > 1 && <span className="ta-say">{g.rows.length} requests</span>}
+                    {g.blocking > 0 && actKind !== 'requests' && <span className="ta-say is-bad">{g.blocking} missing</span>}
                     {g.email && !isMe(g.email) && (
-                      <a className="secondary-btn" href={actionLogTeamsUrl(g, r => `${fmtAt(r.at, r.timeZone) || 'No time'}: ${verb(r)}${r.reason ? ` ("${r.reason}")` : ''}`)}
+                      <a className="pr-quiet" href={actionLogTeamsUrl(g, r => `${fmtAt(r.at, r.timeZone) || 'No time'}: ${verb(r)}${r.reason ? ` ("${r.reason}")` : ''}`)}
                         target="_blank" rel="noreferrer" title={`Message ${g.name} in Teams - a summary of what is listed here is typed in for you to check before you send it`}
-                        style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5, textDecoration: 'none' }}>
+                        style={{ textDecoration: 'none' }}>
                         <MessageSquare size={12} /> Teams
                       </a>
                     )}
@@ -1040,8 +1039,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                       </button>
                     )}
                     {g.email && (
-                      <button className="secondary-btn" onClick={() => openTimecard(g.email, '', '')}
-                        style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <button className="pr-quiet" onClick={() => openTimecard(g.email, '', '')}>
                         <Pencil size={12} /> Open Time Sheet
                       </button>
                     )}
@@ -1050,11 +1048,10 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                     const focused = rowIds.includes(focusReq);
                     const rowSel = rowIds.some(id => selReqs.has(id));
                     return (
-                    <div key={r.id} id={`punch-req-${r.id}`} data-req-ids={rowIds.join(' ')} className={rowSel || focused ? undefined : 'nx-needs-you--row'} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', borderTop: i ? '1px solid var(--line)' : 'none', flexWrap: 'wrap',
+                    <div key={r.id} id={`punch-req-${r.id}`} data-req-ids={rowIds.join(' ')} className={rowSel || focused ? undefined : 'nx-needs-you--row'} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0 7px 42px', flexWrap: 'wrap',
                       background: rowSel || focused ? 'var(--wk-brand-tint, rgba(43,69,225,0.06))' : 'transparent',
                       boxShadow: focused ? 'inset 3px 0 0 var(--wk-brand, #2b45e1)' : 'none' }}>
                       {cb(rowSel, on => toggle(rowIds, on), `Select request from ${g.name}`)}
-                      <span style={pill('var(--wk-hover)', 'var(--ink)')}>Request</span>
                       <div style={{ flex: 1, minWidth: 240, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
                         <span title={yourTime(r.at, r.timeZone)} style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{r.fixText ? formatDate(r.localDate) : fmtAt(r.at, r.timeZone) || 'No time'}</span>
                         <span style={{ fontSize: 13, color: 'var(--ink)' }}>{verb(r)}</span>
@@ -1078,19 +1075,19 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                             .map(t => <option key={t} value={t}>{t}</option>)}
                         </select>
                       )}
-                      <button className="secondary-btn" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'rejected')}
-                        style={{ fontSize: 12, color: 'hsl(var(--color-red))' }}>Reject</button>
-                      <button className="primary-btn" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'approved')}
-                        style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <button className="pr-quiet" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'rejected')}
+                        style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }}>Reject</button>
+                      <button className="secondary-btn" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'approved')}
+                        style={{ fontSize: 13, padding: '5px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                         <CheckCircle size={13} /> Approve
                       </button>
                     </div>
                     );
                   })}
                   {g.missing.map((e, i) => (
-                    <div key={`m${e.date}-${e.type}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 14px', borderTop: (i || g.rows.length) ? '1px solid var(--line)' : 'none', fontSize: 13, flexWrap: 'wrap' }}>
+                    <div key={`m${e.date}-${e.type}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0 7px 42px', fontSize: 13, flexWrap: 'wrap' }}>
                       <span title={e.blocking ? 'Blocks sign-off until fixed' : 'Worth a look - does not block sign-off'}
-                        style={pill(e.blocking ? 'rgba(220,38,38,0.08)' : 'rgba(180,83,9,0.1)', e.blocking ? 'hsl(var(--color-red))' : '#b45309')}>
+                        className={e.blocking ? 'ta-say is-bad' : 'ta-say is-warn'}>
                         {e.blocking ? 'Missing' : 'Check'}
                       </span>
                       <span style={{ fontWeight: 800, width: 92, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{formatDate(e.date)}</span>
@@ -1290,6 +1287,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       {addGuard.confirming && (
         <UnsavedChangesPrompt onKeepEditing={addGuard.keepEditing} onDiscard={() => setAddFor(null)} onSave={addGuard.saveAndClose} saving={addGuard.saving || busy} />
       )}
+      </div>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { SummaryLine } from '../people/SummaryLine';
 import FilterSelect from './filters/FilterSelect';
 import FilterCount from './filters/FilterCount';
 import { Fragment, useMemo, useRef, useState, lazy, Suspense } from 'react';
@@ -290,11 +291,11 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
               )}
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 4, margin: '16px 2px 0', flexWrap: 'wrap' }}>
-                {TIMEOFF_FILTERS.filter(([k]) => k !== 'cancelled' || counts.cancelled > 0 || filter === 'cancelled').map(([k, label]) => (
-                  <button key={k} type="button" className="tob-chip" aria-pressed={filter === k} onClick={() => setFilter(k)}>
-                    {label} ({counts[k]})
-                  </button>
-                ))}
+                <SummaryLine label="Requests" style={{ margin: 0 }} parts={TIMEOFF_FILTERS.filter(([k]) => k === 'all' || counts[k] > 0 || filter === k).map(([k, label]) => ({
+                  key: k, pressed: filter === k, onClick: () => setFilter(k === filter ? 'all' : k),
+                  tone: k === 'pending' && counts[k] > 0 ? 'warn' : undefined,
+                  words: k === 'all' ? <span className="nx-sum-lead">{counts.all} {counts.all === 1 ? 'request' : 'requests'}</span> : `${counts[k]} ${label.toLowerCase()}`,
+                }))} />
                 <button type="button" className="tob-chip" style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5 }}
                   title="Download what the table shows as a spreadsheet"
                   onClick={() => downloadCsv(csvName('Time Off', filter === 'all' ? '' : filter, todayIso),
