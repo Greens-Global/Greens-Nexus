@@ -136,19 +136,16 @@ export default function PeopleReports({ employees, externals, entities }) {
 
   return (
     <div>
-      {/* Which report - a segmented strip, same grammar as the Time tab's inner lists. */}
-      <div className="scroll-tabs" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-        {REPORTS.map(r => (
-          <button key={r.key} onClick={() => setReport(r.key)}
-            style={{ padding: '7px 14px', borderRadius: 20, fontSize: 13, fontWeight: 700, fontFamily: 'Inter,sans-serif',
-              border: `1px solid ${report === r.key ? 'var(--pine)' : 'var(--line)'}`, cursor: 'pointer', whiteSpace: 'nowrap',
-              background: report === r.key ? 'hsla(var(--color-green),0.08)' : 'var(--card)',
-              color: report === r.key ? 'var(--ink)' : 'var(--muted)' }}>
-            {r.label}
-          </button>
-        ))}
+      {/* Which report - the one switch every People tab uses (round 3), with
+          what the report is said beside it. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div className="wk-seg" role="group" aria-label="Report">
+          {REPORTS.map(r => (
+            <button key={r.key} type="button" className={report === r.key ? 'on' : undefined} aria-pressed={report === r.key} onClick={() => setReport(r.key)}>{r.label}</button>
+          ))}
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--muted)', flex: 1, minWidth: 200 }}>{def.hint}</div>
       </div>
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 10 }}>{def.hint}</div>
 
       {/* Filters (Neil asked for them by name) + the export of exactly what shows. */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
@@ -179,14 +176,13 @@ export default function PeopleReports({ employees, externals, entities }) {
         </button>
       </div>
 
-      <div style={{ border: '1px solid var(--line)', borderRadius: 12, overflow: 'auto', background: 'var(--card)' }}>
+      <div style={{ overflow: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, minWidth: 760 }}>
           <thead>
             <tr>
               {def.columns.map(c => (
-                <th key={c.label} style={{ textAlign: 'left', padding: '9px 12px', fontSize: 11, fontWeight: 700,
-                  color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.04em',
-                  background: 'var(--mist)', borderBottom: '1px solid var(--line)', whiteSpace: 'nowrap' }}>{c.label}</th>
+                <th key={c.label} style={{ textAlign: 'left', padding: '0 12px 8px 0', fontSize: 12, fontWeight: 600,
+                  color: 'var(--muted)', borderBottom: '1px solid var(--border-hover, var(--line))', whiteSpace: 'nowrap' }}>{c.label}</th>
               ))}
             </tr>
           </thead>
@@ -199,7 +195,7 @@ export default function PeopleReports({ employees, externals, entities }) {
             {rows.map(e => (
               <tr key={e.id}>
                 {def.columns.map(c => (
-                  <td key={c.label} style={{ padding: '8px 12px', borderBottom: '1px solid var(--line)',
+                  <td key={c.label} style={{ padding: '9px 12px 9px 0', borderBottom: '1px solid var(--line)',
                     color: 'var(--ink)', whiteSpace: 'nowrap', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                     {c.value(e, ctx) || <span style={{ color: 'var(--muted)' }}>-</span>}
                   </td>

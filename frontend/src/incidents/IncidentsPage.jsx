@@ -88,24 +88,29 @@ export default function IncidentsPage({ openId = '', personId = '', onOpened, to
 
   return (
     <div className="nx-inc">
+      {/* One line under the tabs (round 3): the sentence, ending in + New. */}
       <ModuleActions>
-        <NewButton testId="incident-new" title="Report an incident"
-          items={[{ key: 'incident', label: 'Incident', hint: 'Attendance, conduct or performance', Icon: FilePlus }]}
-          onPick={() => setForm({})} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, order: 0 }}>
+          <p className="nx-inc-lead" style={{ margin: 0, flex: 1, minWidth: 0 }}>
+            {!data ? '' : <>
+              {mine ? <strong>{mine} waiting on you. </strong> : null}
+              {sentence ? `${sentence[0].toUpperCase()}${sentence.slice(1)}.` : rows.length ? 'Nothing is waiting.' : 'No incidents yet.'}
+              {person && (
+                <span className="is-quiet">
+                  {' '}Showing {personName || 'one person'}.{' '}
+                  <button type="button" className="link-btn" style={{ marginTop: 0, color: 'var(--wk-brand-ink)' }} onClick={() => setPerson('')}>Show Everyone</button>
+                </span>
+              )}
+            </>}
+          </p>
+          <NewButton testId="incident-new" title="Report an incident"
+            items={[{ key: 'incident', label: 'Incident', hint: 'Attendance, conduct or performance', Icon: FilePlus }]}
+            onPick={() => setForm({})} />
+        </div>
       </ModuleActions>
 
       {err ? <div style={ERR}>{err}</div> : !data ? <LoadingState label="Loading incidents" /> : (
         <>
-          <p className="nx-inc-lead">
-            {mine ? <strong>{mine} waiting on you. </strong> : null}
-            {sentence ? `${sentence[0].toUpperCase()}${sentence.slice(1)}.` : rows.length ? 'Nothing is waiting.' : ''}
-            {person && (
-              <span className="is-quiet">
-                {' '}Showing {personName || 'one person'}.{' '}
-                <button type="button" className="link-btn" style={{ marginTop: 0, color: 'var(--wk-brand-ink)' }} onClick={() => setPerson('')}>Show Everyone</button>
-              </span>
-            )}
-          </p>
           <div className="nx-inc-bar">
             <QueueBar rows={rows} queue={active} onPick={setQueue} />
             <div className="nx-inc-search">

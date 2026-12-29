@@ -31,6 +31,7 @@ import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
 import { formatDistance, metersToFeet, feetToMeters } from '../lib/distance';
 import { dialog } from '../ui/dialog';
+import MicrosoftAccountButton, { startLink } from '../people/MicrosoftAccount';
 import { askWorkerType } from '../components/hiring/askWorkerType';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
 import { usePeopleDirectory, usePeopleDirectoryWithExternal } from '../lib/queries';
@@ -566,7 +567,7 @@ export function workEmailFor(e, domain) {
   return name ? `${name}@${domain}` : '';
 }
 
-function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
+function ProvisionModal({ employee: e, onClose, onDone, onLink, toastErr }) {
   // first.last@ the company's own work email domain (Settings > Companies), until HR types another.
   const [typed, setTyped] = useState(e.workEmail || null);
   const [domain, setDomain] = useState(null);         // null = still reading; '' = the company has none set
@@ -581,6 +582,9 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
   const [picked, setPicked] = useState(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
+  // The address typed already has an account (the server's 409): said under
+  // the field with the way out, never as a failed run (Neil, 12/28/2026).
+  const [taken, setTaken] = useState(null);   // { email, words }
   useEffect(() => {
     api.getProvisionSkus().then(rows => {
       setSkus(rows);
@@ -598,8 +602,21 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
       const res = await api.provisionEmployee(e.id, { work_email: email.trim(), license_sku_ids: [...picked] });
       setResult(res);
       onDone(res.employee);
-    } catch (err) { toastErr(err?.message || 'Provisioning failed.'); }
+    } catch (err) {
+      if (err?.status === 409) setTaken({ email: email.trim().toLowerCase(), words: err.message });
+      else toastErr(err?.message || 'Provisioning failed.');
+    }
     setBusy(false);
+  }
+  // Link is offered for the person's own address: the one on their record, or
+  // the one typed when the record has none yet.
+  const canLinkTaken = !!taken && !!onLink && (!e.workEmail || e.workEmail.trim().toLowerCase() === taken.email);
+  async function linkTaken() {
+    if (busy) return;
+    setBusy(true);
+    const linked = await onLink(taken.email);
+    setBusy(false);
+    if (linked) onClose();
   }
 
   return (
@@ -618,10 +635,23 @@ function ProvisionModal({ employee: e, onClose, onDone, toastErr }) {
               in two separate emails. Ignite stays a manual checklist item for now.
             </p>
             <label style={FL} htmlFor="prov-email">WORK EMAIL (becomes their sign-in) *</label>
-            <input id="prov-email" className="form-input" style={{ width: '100%' }} value={email} onChange={ev => setTyped(ev.target.value)} placeholder="first.last@company.com" />
-            <div style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 14px' }}>
-              {domain === '' && !e.workEmail ? 'Their company has no work email domain yet - type the full address, or set it once under Settings > Companies > Profile.' : 'Change it if someone already has this address.'}
-            </div>
+            <input id="prov-email" className="form-input" style={{ width: '100%' }} value={email} onChange={ev => { setTyped(ev.target.value); setTaken(null); }} placeholder="first.last@company.com" />
+            {taken ? (
+              <div role="alert" data-prov-taken="" style={{ fontSize: 13, color: 'hsl(var(--color-red))', margin: '6px 0 14px', lineHeight: 1.5 }}>
+                {canLinkTaken
+                  ? `${taken.email} already has a Microsoft 365 account, so there is nothing to create. `
+                  : `${taken.email} already has a Microsoft 365 account. Type a different address for ${e.firstName || 'them'}. `}
+                {canLinkTaken && (
+                  <div style={{ marginTop: 8 }}>
+                    <button type="button" className="secondary-btn" onClick={linkTaken} disabled={busy} style={{ fontSize: 13, padding: '5px 12px' }}>Link Their Microsoft Account</button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div style={{ fontSize: 12, color: 'var(--muted)', margin: '4px 0 14px' }}>
+                {domain === '' && !e.workEmail ? 'Their company has no work email domain yet - type the full address, or set it once under Settings > Companies > Profile.' : 'Change it if someone already has this address.'}
+              </div>
+            )}
             <label style={FL}>LICENSES{picked.size > 0 ? ` (${picked.size} selected)` : ' - none selected: no mailbox'}</label>
             {skus === null ? <Spinner size={16} /> : (
               <div className="nx-fill" style={{ border: '1px solid var(--line)', borderRadius: 10, overflowY: 'auto' }}>
@@ -1213,12 +1243,11 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               <RotateCcw size={13} /> {restoreBusy ? 'Restoring…' : 'Restore to Nexus'}
             </button>
           )}
-          {!isRemoved && !teamView && !e.m365Id && (
-            <button className="primary-btn is-midnight" title="Create their Microsoft 365 account" onClick={() => setProvisionOpen(true)} style={HEAD_BTN}>
-              <CheckCircle size={13} /> Provision
-            </button>
-          )}
-          {actions.length > 0 && <ActionsMenu items={actions} quiet={page} />}
+          {/* Provision only where there is no account to make; an account made
+              outside Nexus is linked instead (Neil, 12/28/2026, people/MicrosoftAccount.jsx). */}
+          <MicrosoftAccountButton e={e} canEdit={canEdit} onProvision={() => setProvisionOpen(true)}
+            onLinked={onEmployeeUpdated} toastOk={toastOk} toastErr={toastErr} style={HEAD_BTN} />
+          {actions.length > 0 && <ActionsMenu items={actions} />}
         </div>
       </div>
       {isRemoved && (
@@ -1419,6 +1448,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
       {provisionOpen && (
         <ProvisionModal employee={e} toastErr={toastErr}
           onClose={() => setProvisionOpen(false)}
+          onLink={workEmail => startLink(e, { workEmail, onLinked: onEmployeeUpdated, toastOk, toastErr })}
           onDone={updated => { onEmployeeUpdated(updated); toastOk(`${fullName(e)} provisioned.`); }} />
       )}
       {statusOpen && (
@@ -1433,7 +1463,10 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
 // ones that cannot be taken back last and in red. `null` is a divider.
 // The buttons in a person's header stand at one height.
 const HEAD_BTN = { height: 36, padding: '0 14px', borderRadius: 8, fontSize: 13, boxSizing: 'border-box', flex: 'none' };
-function ActionsMenu({ items, quiet = false, label = 'Actions', icon = null }) {
+// The person's Actions menu is the green button on their page and in the side
+// panel alike (Neil, 12/28/2026: "the actions button should be green on the
+// page here") - it was a quiet outline on the page for round 1.
+function ActionsMenu({ items, label = 'Actions', icon = null }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
@@ -1449,7 +1482,7 @@ function ActionsMenu({ items, quiet = false, label = 'Actions', icon = null }) {
       {icon ? (
         <button type="button" className="ppl-more" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>{icon}</button>
       ) : (
-        <button type="button" className={quiet ? 'secondary-btn' : 'primary-btn'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} style={HEAD_BTN}>
+        <button type="button" className="primary-btn" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} style={HEAD_BTN}>
           {label} <ChevronDown size={15} />
         </button>
       )}
@@ -1574,10 +1607,10 @@ export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSe
   // The openings still taking candidates, with how many are on the board for each.
   const activeOpenings = openings.filter(o => ['draft', 'open', 'paused'].includes(o.status) || o.id === openingFilter);
   const viewTabs = (
-    <div className="scroll-tabs" role="tablist" aria-label="Hiring" style={{ display: 'flex', gap: 4 }}>
-      {[['pipeline', 'Pipeline'], ['openings', `Openings${activeOpenings.length ? ` (${activeOpenings.length})` : ''}`], ...(hcMeta.showTab ? [['headcount', 'Headcount']] : [])].map(([k, label]) => (
+    <div className="wk-seg" role="tablist" aria-label="Hiring">
+      {[['pipeline', 'Pipeline'], ['openings', `Openings${activeOpenings.length ? ` ${activeOpenings.length}` : ''}`], ...(hcMeta.showTab ? [['headcount', 'Headcount']] : [])].map(([k, label]) => (
         <button key={k} type="button" role="tab" aria-selected={hView === k} onClick={() => { setHView(k); setOpeningFocus(''); if (k === 'pipeline') { refreshBoard(); loadOpenings(); } }}
-          className={hView === k ? 'primary-btn' : 'secondary-btn'} style={{ fontSize: 13, padding: '5px 12px' }}>{label}</button>
+          className={hView === k ? 'on' : undefined}>{label}</button>
       ))}
     </div>
   );
@@ -4651,7 +4684,7 @@ export default function HR({ activeSub, onSubChange }) {
 
       {sub === 'hr-reports' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
-          <PeopleReports employees={employees} externals={extEmployees} entities={entities} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><PeopleReports employees={employees} externals={extEmployees} entities={entities} /></div>
         </Suspense>
       )}
 
@@ -4668,7 +4701,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
       {sub === 'hr-performance' && (
         <Suspense fallback={<SkeletonBlocks count={2} height={140} />}>
-          <PerformanceAdmin toastOk={toastOk} toastErr={toastErr} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><PerformanceAdmin toastOk={toastOk} toastErr={toastErr} /></div>
         </Suspense>
       )}
 

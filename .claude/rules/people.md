@@ -108,8 +108,9 @@ paths:
   the order it was sorted, keeping the tab. Everything in People opens a
   person through `openPerson(id, tab)` - never `setSelectedId` followed by a
   sub change. On that page: no Active pill (a state is said only when it is
-  not the ordinary one), Actions is a quiet menu so the one solid button is
-  the real next step, what is not on file is ONE line a section (`ReadFacts`
+  not the ordinary one), Actions is the GREEN button (Neil, 12/28/2026: "the
+  actions button should be green on the page here" - round 1 had made it a
+  quiet outline; do not make it quiet again), what is not on file is ONE line a section (`ReadFacts`
   in `OverviewTab.jsx`), and More Details, Probation and Role History are
   drawn only when they hold something. Phones keep their list and record (round 4).
   `registerModel.test.js` and `HR.register.test.jsx` pin it.
@@ -156,6 +157,50 @@ paths:
   already was; Reports' table is a white surface of its own, and the chart,
   Hiring's board, Time and Performance keep theirs until their own pass.
   Phones keep their white card. `lib/whiteSheet.test.js` pins it.
+- **A person's tabs have room (Neil, 12/28/2026: "I don't like how tightly
+  the tab titles are ... space this out reasonably").** On a computer the
+  space beside each tab name follows the room the row has (`.pr-tab` in
+  style.css, a container query): 14px a side where all nine fit, closing to
+  the old 7px on a narrow window so the nine still fit wherever they did, and
+  the first tab starts at the page's edge in line with the name. Never a fixed
+  wide gap that pushes Documents off a laptop. Phones keep their size.
+- **Provision only creates; an account that exists is linked (Neil,
+  12/28/2026: "why does provision button come up if they are already
+  provisioned?").** Provision makes a NEW Microsoft 365 account, once. The
+  button used to stand on every record not LINKED to an account - guests and
+  people whose account was made in the Microsoft admin center included - and
+  three of its four production runs ended in "already exists". Now the
+  person's page asks the server what Microsoft holds
+  (`GET /hr/employees/{id}/m365-account`, `backend/m365_link.py`,
+  `people/MicrosoftAccount.jsx`): nothing at the address = Provision; a
+  person's account = "Link Microsoft Account"; a guest, an outside record,
+  someone who left or someone already linked = no button. Provision itself
+  refuses a guest or a leaver and looks the address up BEFORE it records a
+  run, answering 409 with the way to link. A LINK IS ALWAYS A PERSON'S PRESS
+  after a question that says what the first sync will move each way - never
+  automatic: linking starts the two-way contact sync of title, department,
+  phones and address, which is why the automatic link of 12/28/2026 was taken
+  out the same day (Pranshu), and Neil settled it the same day: "Keep it as a
+  press." Never link on add, on save or in a background pass. Nexus
+  does not show or change licenses on an existing account (Neil: no proposal
+  for that) - that stays in the Microsoft admin center.
+  `test_m365_link.py` and `MicrosoftAccount.test.jsx` pin it.
+- **The other People tabs, round 3 (Neil, 12/28/2026).** ONE sub-tab switch
+  in the module: the segmented `.wk-seg` (Exits, Analytics, Tools, and now
+  Hiring's Pipeline / Openings and Reports' three reports) - never a green
+  button pair or outlined pills. Incidents keeps its queue tabs (they work
+  like the Tickets desk's: a plain count, red when late). EXITS says where an
+  exit stands in WORDS on the row's own line, the server's labels as written
+  and parted by hyphens - what is done quiet, what is open in the ink, what
+  waits on someone in its warning color - over hairlines, no inner box.
+  REPORTS has Title Case headings over a hairline on the white sheet, the
+  filters and Download CSV unchanged. INCIDENTS says its sentence and + New on
+  one line under the tabs. Analytics' note is a quiet line, never a boxed
+  strip. HIRING'S BOARD IS LEFT AS IT IS ("Ok" to changing only its switch):
+  the stage columns, the Hired / Rejected tiles and the card's one chip are
+  the board Neil approved 11/14/2026 and reviewed 12/28/2026 - a new look for
+  it is his to ask for. Checklists, Tools and the Organizational Chart were
+  not changed. `tabsRoundThree.test.jsx` pins it.
 - **Work Logs says what was closed that day (Neil, 12/27/2026: "on top of
   their standard message show the tasks and tickets closed on that day ...
   simply and in a good summary"; `backend/work_day.py`, read by `GET

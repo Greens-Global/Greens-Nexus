@@ -97,11 +97,21 @@ const Warn = ({ children }) => (
 );
 
 /** The "Where It Stands" line: one chip per part of the exit. */
+// Said in words (round 3, 12/28/2026 - the 11/17 rule: no pill around a
+// state): what is done is quiet, what is still open reads in the ink, and
+// what waits on someone keeps its warning color. The words are the server's
+// own, as written - a label may carry a name ("Waiting On Erin").
+const WORD_INK = { done: 'var(--muted)', neutral: 'var(--ink)' };
 function Chips({ chips = [], only }) {
   const shown = only ? chips.filter((c) => c.key === only) : chips;
   return (
-    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minWidth: 0 }}>
-      {shown.map((c) => <StatusLabel key={c.key} label={c.label} color={TONE[c.tone] || TONE.neutral} size="sm" />)}
+    <span data-exit-words style={{ minWidth: 0, fontSize: 13, lineHeight: 1.5 }}>
+      {shown.map((c, i) => (
+        <span key={c.key}>
+          {i > 0 && <span aria-hidden="true" style={{ color: 'var(--muted)' }}> - </span>}
+          <span style={{ color: WORD_INK[c.tone] || TONE[c.tone] || 'var(--ink)', fontWeight: c.tone === 'warn' ? 600 : 400, whiteSpace: 'nowrap' }}>{c.label}</span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -415,7 +425,7 @@ function ExitSheet({ exit, today, onClose, onChanged, toastOk, toastErr }) {
 }
 
 /** One exit on the list: the person, the last day, where it stands. */
-function TrackerRow({ r, today, phone, first, onOpen }) {
+function TrackerRow({ r, today, phone, onOpen }) {
   const when = whenWords(r.lastDay, today);
   const lastDay = (
     <span style={{ fontSize: 13, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
@@ -442,7 +452,7 @@ function TrackerRow({ r, today, phone, first, onOpen }) {
   return (
     <button type="button" onClick={onOpen} data-exit-row
       style={{ ...base, display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, alignItems: 'center',
-        padding: '12px 14px', borderTop: first ? 'none' : '1px solid var(--line)' }}>
+        padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
       {who}
       {lastDay}
       <Chips chips={r.chips} />
@@ -464,7 +474,7 @@ export default function ExitsTab({ toastOk, toastErr }) {
   useEffect(() => { load(); }, [load]);
   const shown = (rows || []).filter((r) => (seg === 'closed' ? r.closed : !r.closed));
   return (
-    <div className={phone ? undefined : 'dash-card'} data-exits-tab>
+    <div className={phone ? undefined : 'nx-sheet'} data-exits-tab>
       {/* The tab is named in the module bar (Neil, 11/06/2026) - no second title here. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="wk-seg" role="group" aria-label="Exits">
@@ -488,11 +498,11 @@ export default function ExitsTab({ toastOk, toastErr }) {
               {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} phone onOpen={() => setOpen(r)} />)}
             </div>
           ) : (
-            <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, padding: '8px 14px', background: 'var(--mist)', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
+            <div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, padding: '0 0 8px', borderBottom: '1px solid var(--border-hover, var(--line))', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
                 <span>Person</span><span>Last Day</span><span>Where It Stands</span>
               </div>
-              {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} first={false} onOpen={() => setOpen(r)} />)}
+              {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} onOpen={() => setOpen(r)} />)}
             </div>
           )}
       {open && <ExitSheet exit={open} today={today} onClose={() => setOpen(null)} onChanged={load} toastOk={toastOk} toastErr={toastErr} />}

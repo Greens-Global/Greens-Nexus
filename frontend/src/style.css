@@ -8985,8 +8985,8 @@ body:has(.nx-set-shell) { overflow-x: clip; }
 .hra-legend-btn b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .hra-person { width: 100%; border: none; background: none; cursor: pointer; font-family: inherit; align-items: center; }
 .hra-person:hover { background: var(--wk-hover); }
-.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;
-  color: var(--muted); background: var(--card); border: 1px dashed var(--line); }
+/* A quiet line, never a boxed strip (round 3, the 11/17 rule). */
+.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 13px; line-height: 1.5; color: var(--muted); margin-bottom: 14px; }
 .hra-note > svg { flex-shrink: 0; margin-top: 2px; }
 @media (max-width: 640px) {
   .hra-bars { gap: 2px; }
@@ -9233,18 +9233,24 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
 /* Performance, flat (Oct 29 2026): goals are rows in one hairline list, not a
    box each; the progress has its own column so the bars line up; a team row
    bands and lights on hover; figures are counts with a dot, hairlines between. */
-.nx-perf-list { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
-.nx-perf-list > .nx-perf-row + .nx-perf-row { border-top: 1px solid var(--line); }
+/* Rows over hairlines, no box round the list (round 3, 12/28/2026). */
+.nx-perf-list { border-top: 1px solid var(--line); }
+.nx-perf-list > .nx-perf-row { border-bottom: 1px solid var(--line); }
+.nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 82%, var(--ink)); font-weight: 600; white-space: nowrap; }
+[data-theme="dark"] .nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 60%, #fff); }
 .nx-perf-row { transition: background .12s; }
 .nx-perf-row:hover { background: color-mix(in srgb, var(--card), var(--ink) 3%); }
-.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 240px) minmax(96px, auto); gap: 8px 18px; align-items: center;
-  width: 100%; min-height: 56px; padding: 11px 14px; border: none; background: transparent; text-align: left; cursor: pointer;
+/* The title takes the larger share, so a goal's name still reads in a narrow
+   column (a person's page); the bar is capped and right-aligned so the bars
+   line up down a wide list. */
+.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(110px, 1fr) minmax(96px, auto); gap: 8px 18px; align-items: center;
+  width: 100%; min-height: 56px; padding: 11px 6px; border: none; background: transparent; text-align: left; cursor: pointer;
   font-family: inherit; color: var(--ink); }
 .nx-perf-goal:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
-.nx-perf-prog { display: block; min-width: 0; }
+.nx-perf-prog { display: block; min-width: 0; width: 100%; max-width: 240px; justify-self: end; }
 @media (max-width: 640px) {
   .nx-perf-goal { grid-template-columns: minmax(0, 1fr) auto; }
-  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; }
+  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; max-width: none; }
 }
 .nx-perf-trow { background: transparent; transition: background .12s; }
 .nx-perf-trow:nth-of-type(even) { background: color-mix(in srgb, var(--card), var(--ink) 2%); }
@@ -11068,10 +11074,21 @@ a[data-type="recordLink"][data-ref]:hover { background: var(--wk-hover); }
 .pr-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 18px; }
 .pr-tab { padding: 8px 12px; font-size: 13px; font-weight: 500; font-family: inherit; color: var(--muted); background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap; }
 .pr-tab[aria-current="page"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--wk-brand, var(--pine)); }
-/* Larger on a computer (Neil, 12/24/2026). The sides give up what the words
-   take, so all nine still fit wherever they did at 13px. A phone keeps its
-   size: larger, the third tab ends at the edge and hides that there are more. */
-@media (min-width: 901px) { .pr-tab { font-size: var(--fs-title); padding: 8px 7px; } }
+/* Larger on a computer (Neil, 12/24/2026), and spaced out (Neil, 12/28/2026:
+   "I don't like how tightly the tab titles are ... space this out
+   reasonably"). The space beside each word follows the room the row has: 14px
+   a side where all nine fit with it, closing to the old 7px on a narrow
+   window so the nine still fit wherever they did. The first tab starts at the
+   page's edge, in line with the name and the sections below. A phone keeps
+   its size: larger, the third tab ends at the edge and hides that there are more. */
+@media (min-width: 901px) {
+  .pr-tabs { container-type: inline-size; }
+  .pr-tab { font-size: var(--fs-title); padding: 8px 7px; }
+  @supports (width: 1cqw) {
+    .pr-tab { padding-inline: clamp(7px, calc((100cqw - 690px) / 18), 14px); }
+  }
+  .pr-tab:first-child { padding-left: 0; }
+}
 .pr-h3 { margin: 26px 0 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .pr-status-btn { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; }
 /* Overview, one page (Neil, 12/16/2026: "still disjointed"). The facts on

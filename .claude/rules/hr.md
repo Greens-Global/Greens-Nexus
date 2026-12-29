@@ -115,7 +115,10 @@ paths:
   pass). What a person does sticks: a step handed over in Tasks
   (`task_reassigned`), one unticked after Nexus ticked it (`signal_off`).
   Paper from before someone last left never ticks a rehire's steps
-  (`evidence_since`). A checklist's day is Pacific, never UTC.
+  (`evidence_since`). A checklist's day is Pacific, never UTC -
+  and never the viewer's own: the screen's "1 day late" counts from the same
+  Pacific day the server counts Overdue by (`HrChecklists.daysFromToday`,
+  12/28/2026).
   HR cancels one itself (Neil, 12/24/2026: "so we don't have to go to the
   codebase"): Cancel on each row of People > Checklists and on the person's
   Checklists tab. Its tasks go to the Recycle Bin (`bin_tasks`) - never marked
