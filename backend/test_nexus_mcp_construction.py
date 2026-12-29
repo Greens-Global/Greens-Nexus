@@ -96,7 +96,7 @@ def _seed_job_a():
          m.TaskSection(id="sec-s", project_id="tp-a", name="Schedule", position=0),
          m.TaskSection(id="sec-p", project_id="tp-a", name="Punch", position=1),
          m.TaskCustomStatus(id=ver, label="Verified", project_ids=["tp-a"]),
-         m.Task(id="t-open", title="Fix the latch", project_id="tp-a", section_id="sec-p", assignee_email=CREW,
+         m.Task(id="t-open", code="TASK-31", title="Fix the latch", project_id="tp-a", section_id="sec-p", assignee_email=CREW,
                 assignee_emails=[CREW], due_on=_iso(2), created_by=MGR_A, deleted_at=""),
          m.Task(id="t-done", title="Touch up paint", project_id="tp-a", section_id="sec-p", completed=True,
                 status="completed", created_by=MGR_A, deleted_at=""),
@@ -255,14 +255,18 @@ def test_one_job_reads_its_overview_moves_counts_subs_and_newest_logs():
     assert [lg["date"] for lg in _run("construction_job", WORKER2, job="pa")["newestDailyLogs"]] == [_iso(-1), _iso(-3)]
 
 
-def test_the_punch_list_reads_states_people_and_the_subs_name():
+def test_the_punch_list_reads_states_people_and_the_subs_name(monkeypatch):
+    monkeypatch.setenv("NEXUS_APP_URL", "https://nexus.test")
     _seed_job_a()
     out = _run("construction_punch", WORKER, job="pa")
     assert out["counts"] == {"open": 1, "done": 1, "verified": 1, "total": 3} and out["total"] == 3
     assert out["items"] == [
-        {"title": "Fix the latch", "state": "open", "assignedTo": ["Cruz Person"], "sub": "Acme Plumbing", "dueOn": _iso(2)},
-        {"title": "Touch up paint", "state": "done", "assignedTo": [], "sub": X.NO_NAME, "dueOn": ""},
-        {"title": "Caulk window", "state": "verified", "assignedTo": [], "sub": "", "dueOn": ""}]
+        {"id": "t-open", "code": "TASK-31", "title": "Fix the latch", "state": "open", "assignedTo": ["Cruz Person"],
+         "sub": "Acme Plumbing", "dueOn": _iso(2), "open": "https://nexus.test/tasks/mine?task=t-open"},
+        {"id": "t-done", "code": "", "title": "Touch up paint", "state": "done", "assignedTo": [], "sub": X.NO_NAME, "dueOn": "",
+         "open": "https://nexus.test/tasks/mine?task=t-done"},
+        {"id": "t-ver", "code": "", "title": "Caulk window", "state": "verified", "assignedTo": [], "sub": "", "dueOn": "",
+         "open": "https://nexus.test/tasks/mine?task=t-ver"}]
     assert [i["title"] for i in _run("construction_punch", WORKER, job="pa", state="done")["items"]] == ["Touch up paint"]
     assert [i["title"] for i in _run("construction_punch", WORKER, job="pa", state="verified")["items"]] == ["Caulk window"]
     page = _run("construction_punch", WORKER, job="pa", limit=1, offset=1)
@@ -307,6 +311,7 @@ def test_no_money_file_link_code_or_vendor_id_ever_leaves():
         outs = [_run("construction_jobs", user, status="all", limit=50), _run("construction_job", user, job="pa"),
                 _run("construction_punch", user, job="pa", limit=50), _run("construction_inspections", user, job="pa"),
                 _run("construction_daily_logs", user, job="pa", limit=30)]
+        assert all(i.pop("open").endswith(f"/tasks/mine?task={i['id']}") for i in outs[2]["items"])   # the item's own page in Nexus
         text = json.dumps(outs)
         for bad in NEVER:
             assert bad not in text, bad
@@ -315,3 +320,26 @@ def test_no_money_file_link_code_or_vendor_id_ever_leaves():
             assert f'"{word}' not in text and f'{word}"' not in text, word
     refused = json.dumps([_refused("construction_job", MANAGER_A, job="temecula"), _refused("construction_job", MANAGER_B, job="pa")])
     assert not any(bad in refused for bad in NEVER)
+
+
+# ── What the review found (12/28/2026) ───────────────────────────────────────
+def test_what_people_typed_is_scrubbed_everywhere_it_leaves():
+    _seed_job_a()
+    typed = "CO 3 at $48,500. Gate code 4411#, call Pat 949-555-0199 pat@sub.test, see https://x.test/a"
+    _add(m.ConstructionDailyLog(id="log-9", project_id="pa", log_date=_iso(-2), author_email=CREW, status="submitted",
+                                notes_raw=typed + " - 6 pours on 12/20/2026", weather="Sunny", created_at=_now(), deleted_at=""),
+         m.ConstructionActivity(id="act-9", project_id="pa", entity_kind="project", entity_id="pa", type="target_moved",
+                                actor_email=MGR_A, at=_now(), before={}, after={"reason": "Owner added 125,000 dollars of scope"}),
+         m.ConstructionCloseoutRecord(id="r-9", project_id="pa", kind="permit", title="Permit, fee $912", notes=typed,
+                                      due_on=_iso(9), created_at=_now(), deleted_at=""),
+         m.Task(id="t-9", title="Pay Bo $300 for the latch", project_id="tp-a", section_id="sec-p", created_by=MGR_A, deleted_at=""))
+    with database.SessionLocal() as db:
+        db.get(m.ConstructionProject, "pa").description = typed
+        db.commit()
+    outs = [_run("construction_job", WORKER, job="pa"), _run("construction_punch", WORKER, job="pa"),
+            _run("construction_inspections", WORKER, job="pa"), _run("construction_daily_logs", WORKER, job="pa")]
+    for out in outs:
+        text = json.dumps(out)
+        assert not any(bad in text for bad in ("$", "4411", "555-0199", "@", "x.test", "125,000")), text
+        assert "left out)" in text
+    assert "6 pours on 12/20/2026" in json.dumps(outs[3])                # a date and a quantity stay

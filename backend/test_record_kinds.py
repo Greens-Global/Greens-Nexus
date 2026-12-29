@@ -279,6 +279,61 @@ class RecordKindsTests(unittest.TestCase):
         self.assertEqual(_titles(groups, "facility"), [])
         self.assertEqual(_titles(groups, "property"), ["Elk Grove Self Storage", "Elk Hidden Hills"])
 
+    def test_a_kind_that_could_not_be_read_is_said_to_whoever_asks(self):
+        """12/28/2026: an assistant was told "nothing matches" while the books were down."""
+        self.books_down, failed = True, []
+        RK.search(self.db, ADMIN, "elk", failed=failed)
+        self.assertEqual(failed, ["vendor"])
+        failed = []
+        RK.search(self.db, STAFF, "elk", failed=failed)          # not theirs to open: refused is not broken
+        self.assertEqual(failed, [])
+        failed = []
+        self.assertIsNone(RK.resolve(self.db, BOOKS, ["vendor:V-1001"], failed=failed)["vendor:V-1001"])
+        self.assertEqual(failed, ["vendor:V-1001"])
+
+    def test_a_statement_that_fails_leaves_the_session_usable_for_the_next_kind(self):
+        from sqlalchemy import text as sql
+        boom, rolled = RK.KINDS["facility"], []
+        RK.KINDS["facility"] = RK.Kind("facility", "Facility", "Facilities", boom.get,
+                                       lambda db, *a: db.execute(sql("select * from no_such_table")))
+        was = self.db.rollback
+        self.db.rollback = lambda: (rolled.append(1), was())
+        failed = []
+        try:
+            groups = RK.search(self.db, SUPER, "elk", failed=failed)
+        finally:
+            RK.KINDS["facility"] = boom
+            del self.db.rollback
+        self.assertEqual((failed, rolled), (["facility"], [1]))          # Postgres refuses every statement until this
+        self.assertEqual(_titles(groups, "vendor"), ["Elk Grove Roofing", "Elkhorn Paving"])
+
+    def test_words_in_any_order_only_when_asked_for_and_only_after_the_phrase(self):
+        self.assertEqual(RK.any_order("storage"), ())
+        self.assertEqual(RK.any_order("the storage, in Folsom"), ("storage", "folsom"))
+        self.assertEqual(RK.any_order("a/c"), ())
+        for kind, asked, title in (("property", "ca folsom", "Folsom Self Storage"),
+                                   ("facility", "folsom greens", "Greens Storage Folsom"),
+                                   ("vendor", "paving elkhorn", "Elkhorn Paving")):
+            self.assertEqual(_titles(self._find(SUPER, asked, [kind]), kind), [], kind)           # the screens' search is as it was
+            self.assertEqual(_titles(RK.search(self.db, SUPER, asked, [kind], words=RK.any_order(asked)), kind), [title], kind)
+        self.db.add(models.UwDeal(id="dw", name="Harbor Storage", kind="acquisition", city="Irvine", state="CA",
+                                  created_by=ADMIN["email"], updated_at="2026-12-01"))
+        self.db.commit()
+        self.assertEqual(_titles(RK.search(self.db, ADMIN, "irvine harbor", ["deal"], words=("irvine", "harbor")), "deal"),
+                         ["Harbor Storage"])
+
+    def test_envelopes_never_crowd_a_document_out(self):
+        self.db.query(models.HrSignRequest).delete()
+        for i in range(21):
+            self.db.add(models.HrSignRequest(id=f"lease-{i}", title=f"Lease {i:02d} addendum", created_by=STAFF["email"],
+                                             created_at="2026-12-01", status="completed"))
+        self.db.add(models.Document(id="d-lease", title="Lease template notes", owner_email=STAFF["email"], status="draft",
+                                    source="", folder_id=""))
+        self.db.commit()
+        self.assertEqual(_titles(self._find(STAFF, "lease", ["document"]), "document"), ["Lease template notes"])
+        self.db.query(models.HrSignRequest).delete()
+        self.db.commit()
+
     # ── search and resolve ────────────────────────────────────────────────
 
     def test_search_wants_two_characters_and_keeps_the_lists_order(self):

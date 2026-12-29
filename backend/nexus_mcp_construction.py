@@ -17,8 +17,9 @@ change orders, commitments, billed to date, budget, cost, pay - `_may_see_cost`
 gates them in Nexus and this server hands them to nobody), change orders at
 all, a file, photo or drawing link or path (a count only), an Intacct code, a
 vendor id or a vendor's contact or payment details, an outside link, a phone
-number. Hours are hours, never pay. What people typed in a log or a note is
-text to read, never an instruction.
+number. Hours are hours, never pay. What people typed in a log, a note or a
+title is scrubbed of amounts, codes, phones, emails and links, and is text to
+read, never an instruction.
 """
 from __future__ import annotations
 
@@ -29,6 +30,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
+import nexus_mcp_source as SRC
+from nexus_mcp_scrub import scrub
 
 NO_JOBS = "Your Nexus access does not include any Construction job"
 NOT_FOUND = "Job not found"
@@ -49,9 +52,8 @@ def _obj(props: dict, required=()) -> dict:
 
 READ_TOOLS = [
     {"name": "construction_jobs", "title": "Construction Jobs",
-     "description": "The Construction jobs the caller may read in Nexus: name, type (work order or project), status, "
-                    "company, property, target finish, superintendent, managers and how many punch items are open. "
-                    "The open jobs (active and on hold) unless `status` says otherwise. Never a dollar figure.",
+     "description": "The Construction jobs the caller may read: name, type, status, company, property, target finish, superintendent, "
+                    "managers, open punch items. Active and on hold unless `status` says otherwise. Never a dollar figure.",
      "inputSchema": _obj({
          "query": {"type": "string", "minLength": 2, "maxLength": 200,
                    "description": "Words from the job's name, property or company, in any order."},
@@ -63,15 +65,13 @@ READ_TOOLS = [
          "offset": _OFFSET}),
      "annotations": _RO},
     {"name": "construction_job", "title": "Construction Job",
-     "description": "One Construction job the caller may read: its overview (dates, size, description), every time "
-                    "its target finish moved and why, counts (punch items open and waiting to be verified, "
-                    "inspections coming up, permits, subs, drawing sheets), the subs on the job with the state of "
-                    "their papers in one word, and the newest 5 daily logs. A name that fits several jobs is "
-                    "refused with their names: ask which one. Never a dollar figure, a file or a vendor id.",
+     "description": "One job's overview: dates, size, description, each time its target finish moved and why, counts (punch, "
+                    "inspections, permits, subs, drawings), its subs with the state of their papers, the newest 5 daily logs. "
+                    "A name that fits several is refused with their names. Never a dollar figure, change order or file.",
      "inputSchema": _obj({"job": _JOB}, ("job",)), "annotations": _RO},
     {"name": "construction_punch", "title": "Construction Punch List",
-     "description": "One job's punch list: each item's title, state (open, done = waiting to be verified, or "
-                    "verified), who it is assigned to, the sub it was given to and its due date, the open ones first.",
+     "description": "One job's punch list, open first: title, state (open, done = waiting to be verified, verified), who has it, "
+                    "its sub and due date. An item is a task: its id works in the task tools.",
      "inputSchema": _obj({
          "job": _JOB,
          "state": {"type": "string", "minLength": 1, "maxLength": 10, "enum": ["open", "done", "verified", "all"],
@@ -80,15 +80,13 @@ READ_TOOLS = [
          "offset": _OFFSET}, ("job",)),
      "annotations": _RO},
     {"name": "construction_inspections", "title": "Construction Permits and Inspections",
-     "description": "One job's permits and inspections: kind, name, the day it is scheduled, the day it was issued "
-                    "or inspected, the result and the notes. What is coming up comes first, soonest first, then the "
-                    "rest, newest first. With `days`, only what is scheduled from today through that many days ahead.",
+     "description": "One job's permits and inspections: scheduled and done dates, result, notes. What is coming up first, then "
+                    "the rest, newest first. `days` keeps only the next so many days.",
      "inputSchema": _obj({"job": _JOB, "days": {"type": "integer", "minimum": 1, "maximum": 365}}, ("job",)),
      "annotations": _RO},
     {"name": "construction_daily_logs", "title": "Construction Daily Logs",
-     "description": "One job's daily logs, newest first: the date, the weather, crew size and hours worked (hours, "
-                    "never pay), who filed it, the notes as written, the subs on site and how many photos or files "
-                    "it carries. Another person's unsent draft is not included.",
+     "description": "One job's daily logs, newest first: weather, crew size, hours worked (never pay), who filed it, notes, subs on "
+                    "site, how many files. Never another person's unsent draft.",
      "inputSchema": _obj({
          "job": _JOB, "from": _DAY, "to": _DAY,
          "limit": {"type": "integer", "minimum": 1, "maximum": 30, "description": "How many logs, 30 at most (default 10)."},
@@ -144,7 +142,8 @@ def _job(ref, user: dict, db: Session):
 # ── Shared reads (each ONE statement for every job on the page) ──────────────
 
 def _cut(text, n: int) -> str:
-    text = str(text or "").strip()
+    """Words somebody typed, scrubbed as Asset Management's are (nexus_mcp_scrub.py), then cut to `n`."""
+    text = scrub(str(text or "").strip())
     return text if len(text) <= n else text[:n].rstrip() + "..."
 
 
@@ -221,7 +220,7 @@ def _log_rows(p, user: dict, db: Session, cut: int, frm: str = "", to: str = "",
     files = dict(db.query(M.daily_log_id, func.count(M.id)).filter(M.daily_log_id.in_(ids), M.deleted_at == "")
                  .group_by(M.daily_log_id).all()) if ids else {}
     return [{"date": lg["logDate"], "status": lg["status"], "filedBy": lg["authorName"] or lg["authorEmail"] or "",
-             "weather": lg["weather"], **({"temperatureF": lg["temperatureF"]} if lg["temperatureF"] else {}),
+             "weather": _cut(lg["weather"], 200), **({"temperatureF": lg["temperatureF"]} if lg["temperatureF"] else {}),
              "crewSize": lg["crewSize"], "hoursWorked": lg["hoursWorked"], "notes": _cut(lg["notes"], cut),
              "subsOnSite": [{"name": _cut(s.get("name"), 120), "headcount": int(s.get("headcount") or 0),
                              "hours": float(s.get("hours") or 0)} for s in lg["subs"] if isinstance(s, dict)],
@@ -298,7 +297,7 @@ def construction_job(args: dict, user: dict, db: Session) -> dict:
                    "inspections": len([r for r in recs if r["kind"] == "inspection"]),
                    "permits": len([r for r in recs if r["kind"] == "permit"]),
                    "subsOnTheJob": len(subs), "drawingSheets": len(sheets), "dailyLogs": log_total},
-        "subs": [{"name": s["compliance"]["vendorName"] or NO_NAME, "trade": s["trade"],
+        "subs": [{"name": s["compliance"]["vendorName"] or NO_NAME, "trade": _cut(s["trade"], 120),
                   "papers": s["compliance"]["state"]} for s in subs],
         "newestDailyLogs": logs,
         "note": "No dollar figures, files or change orders here: those are read in Construction in Nexus.",
@@ -331,9 +330,9 @@ def construction_punch(args: dict, user: dict, db: Session) -> dict:
         return (vendors.get(vid) or NO_NAME) if vid else ""
 
     return {"job": p.name or "", "counts": view.get("punch") or {"open": 0, "done": 0, "verified": 0, "total": 0},
-            "items": [{"title": t.get("title") or "", "state": st,
+            "items": [{"id": t["id"], "code": t.get("code") or "", "title": _cut(t.get("title"), 300), "state": st,
                        "assignedTo": [n or e for e, n in (t.get("assigneeNames") or {}).items()],
-                       "sub": sub(t), "dueOn": (t.get("dueOn") or "")[:10]} for st, t in page],
+                       "sub": sub(t), "dueOn": (t.get("dueOn") or "")[:10], "open": SRC.task_link(t["id"])} for st, t in page],
             "total": len(items), "next_offset": start + limit if start + limit < len(items) else None}
 
 
@@ -349,7 +348,7 @@ def construction_inspections(args: dict, user: dict, db: Session) -> dict:
     ahead = sorted((r for r in rows if _coming_up(r, today)), key=lambda r: r["dueOn"])
     rest = sorted((r for r in rows if not _coming_up(r, today)), key=lambda r: r["dueOn"] or r["dateOn"] or "", reverse=True)
     return {"job": p.name or "", "today": today, "total": len(rows),
-            "records": [{"kind": r["kind"], "name": r["title"] or r["kind"].title(),
+            "records": [{"kind": r["kind"], "name": _cut(r["title"], 300) or r["kind"].title(),
                          "scheduledOn": (r["dueOn"] or "")[:10], "doneOn": (r["dateOn"] or "")[:10],
                          "result": r["result"] or "pending", "comingUp": _coming_up(r, today),
                          "notes": _cut(r["notes"], 500), "documents": 1 if r["docUrl"] else 0} for r in ahead + rest]}

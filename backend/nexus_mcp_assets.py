@@ -25,6 +25,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
+from nexus_mcp_scrub import scrub
 
 NO_ASSETS = "Your Nexus access does not include Asset Management"
 NOT_FOUND = "Property not found"          # the same words whether it exists or not
@@ -80,12 +81,6 @@ _P_NUM = re.compile(r"(?i)^permit\s*(no|number|#)\.?$")
 _P_STATUS = re.compile(r"(?i)^(permit\s*)?status$")
 _P_EXP = re.compile(r"(?i)expir")
 _P_DONE = re.compile(r"(?i)clos|final|expir|void|withdr|cancel|revok|supersed|^n/?a$|not\s*req|complete")
-# People type anything into a note: what must never leave is taken out of the words too.
-_SCRUB = ((re.compile(r"(?i)\b(?:https?://|www\.)\S+|\bdata:\S+"), "(link left out)"),
-          (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "(email left out)"),
-          (re.compile(r"\$\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:k|m|mm|million)\b)?", re.I), "(amount left out)"),
-          (re.compile(r"\(?\b\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}\b"), "(phone left out)"))
-
 _RO = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
 _REF = {"type": "string", "minLength": 1, "maxLength": 120,
         "description": "The asset's id, or its name (part of the name is enough when only one fits)."}
@@ -101,9 +96,8 @@ def _tool(name: str, title: str, description: str, props: dict, required: tuple 
 
 READ_TOOLS = [
     _tool("find_properties", "Find Properties",
-          "The properties, vehicles and heavy equipment the caller may see in Asset Management: name, kind, type, stage, "
-          "address, company and asset manager. Narrow by words in any order (name, street, city, state, county, asset "
-          "manager), kind, state or stage. Never a dollar figure.",
+          "Properties, vehicles and heavy equipment the caller may see in Asset Management: name, kind, type, stage, address, "
+          "company, asset manager. Never a dollar figure.",
           {"query": {"type": "string", "minLength": 0, "maxLength": 200, "description": "Words to look for, in any order."},
            "kind": {"type": "string", "minLength": 1, "maxLength": 20, "enum": ["property", "vehicle", "equipment"]},
            "state": {"type": "string", "minLength": 0, "maxLength": 40, "description": "A state, as \"CA\" or \"California\"."},
@@ -111,25 +105,21 @@ READ_TOOLS = [
                      "description": "A stage, like \"Stabilized\" or \"Construction\" (a vehicle's is its status, like \"In Service\")."},
            "limit": {**_LIMIT, "description": f"How many rows, {PAGE_MAX} at most (default 10)."}, "offset": _OFFSET}),
     _tool("get_property", "Get Property",
-          "One asset from Asset Management, by id or by name: its address, type, stage, company, asset manager and the "
-          "descriptive facts on its record (size, units, year built, zoning, a vehicle's make, plate and VIN), how many "
-          "rows each of its record collections holds, and the Cubby facility and work sites it is connected to. A name "
-          "that fits more than one is refused with the list. Never a dollar figure, a file, a code or an account number.",
+          "One asset by id or name: address, type, stage, company, asset manager, its descriptive facts (size, units, zoning, a "
+          "vehicle's make, plate, VIN), how many rows each record collection holds and what it is connected to. A name that "
+          "fits several is refused with the list. Never a dollar figure, file, code or account number.",
           {"property": _REF}, ("property",)),
     _tool("property_records", "Property Records",
-          "One record collection of one asset: its rows with their dates, names, statuses and notes. Collections: "
-          "maintenance, documents, warranties, inspections, utilities, ahj (agencies), vendors, permits and timeline "
-          "for a property; vservice (service log), odometer and vdocs (documents) for a vehicle or equipment. Never a "
-          "cost, a file, an account number or a contact's phone or email. Maintenance done through a ticket is read "
-          "with search_tickets.",
+          "One record collection of one asset, row by row. A property has maintenance, documents, warranties, inspections, "
+          "utilities, ahj (agencies), vendors, permits, timeline; a vehicle or equipment has vservice (service log), "
+          "odometer, vdocs. Never a cost, file, account number or contact. Maintenance done through a ticket: search_tickets.",
           {"property": _REF, "collection": {"type": "string", "minLength": 1, "maxLength": 20, "enum": COLLECTIONS},
            "limit": {**_LIMIT, "description": f"How many rows, {PAGE_MAX} at most (default 20)."}, "offset": _OFFSET},
           ("property", "collection")),
     _tool("property_dates", "Property Dates",
-          "The dates coming up or already past across the assets the caller may see, or for one asset: insurance and "
-          "registration expirations, property tax due dates, permit expirations, warranties, inspections, vendor "
-          "contracts and insurance certificates, agency renewals, maintenance follow-ups and next service. Everything "
-          f"past due plus what falls within `days` days (60 unless given, {DAYS_MAX} at most), soonest first.",
+          "Dates coming up, then past due, for one asset or all: insurance, registration, property tax, permits, warranties, "
+          "inspections, vendor contracts and certificates, agency renewals, maintenance, service, loan maturity. Everything past due plus the "
+          f"next `days` days (default 60, {DAYS_MAX} at most).",
           {"property": {**_REF, "minLength": 0, "description": _REF["description"] + " Leave out for every asset."},
            "days": {"type": "integer", "minimum": 1, "maximum": DAYS_MAX},
            "limit": {**_LIMIT, "description": f"How many rows, {PAGE_MAX} at most (default {PAGE_MAX})."}, "offset": _OFFSET}),
@@ -198,8 +188,7 @@ def _clean(v, cap: int = TEXT_MAX, ident: bool = False):
     days = [_day(x) for x in text.split(",")] if text else []
     if days and all(days):
         return ", ".join(d.isoformat() for d in days)
-    for pattern, word in (_SCRUB[:-1] if ident else _SCRUB):
-        text = pattern.sub(word, text)
+    text = scrub(text, ident=ident)            # people type anything into a note (nexus_mcp_scrub.py)
     return (text if len(text) <= cap else text[:cap] + " ... (cut)") or None
 
 

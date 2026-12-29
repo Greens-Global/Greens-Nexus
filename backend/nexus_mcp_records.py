@@ -5,12 +5,13 @@ to the mcp so we can back validate any mess ups"; docs/Nexus-MCP.md).
 
 READ ONLY. Nothing here has an access rule of its own - each tool calls the
 function the screen calls, as the caller, at every call:
-  search_nexus   the header search's sources: routers.records.search_records
-                 (the ONE list, record_kinds.py) for the kinds it finds, and
-                 for the rest each module's own search - tasks.search_everything,
-                 tickets.search_tickets, kb.search, notes.search_notes,
-                 construction_jobs.search_jobs
-  resolve_refs   routers.records.resolve_records
+  search_nexus   the header search's sources: record_kinds.search (the ONE
+                 list) for the kinds it finds, and for the rest each module's
+                 own search - tasks.search_everything, tickets.search_tickets,
+                 kb.search, notes.search_notes, construction_jobs.search_jobs.
+                 A kind that holds no such phrase is asked for the words in any
+                 order (12/28/2026), through that module's same access rule
+  resolve_refs   record_kinds.resolve
   find_vendors   routers.vendor_book.find (who may: vendor_book.may_pick)
   get_vendor     accounting_partners.partner_record (the vendor record screen:
                  the Accounting door and the caller's entity access), the
@@ -21,7 +22,9 @@ Every answer carries `source`, every row its `ref` (`<kind>:<id>`) and, where
 the record has an address of its own, `open`.
 
 Never from here, on purpose: an Ask HR ticket (not even the caller's own - the
-header search finds those, this server never does); a figure on a deal or an
+header search finds those, this server never does); an HR paper in the
+Documents library, for anyone without HR access (`_hr_papers`; Neil,
+12/28/2026: "if they have access to HR they should see it"); a figure on a deal or an
 investment; more of a person than name, work email and job title; and of a
 vendor never a bank, ACH, routing or account number, a tax id, a 1099 amount,
 a balance, a payment, a ticket's maintenance cost or any other dollar figure.
@@ -69,6 +72,14 @@ _ADDRESS = {"note": ("dashboard", "notes:{}"), "job": ("construction", "project:
             "deal": ("underwriting", "d:{}"), "investment": ("investor-relations", "investor-funds~{}")}
 PAPERS = {"ok": "current", "expiring": "expiring", "expired": "expired", "missing": "nothing on file"}
 NOT_THERE = "Not found, or not yours to open."
+# A file that is there but not this caller's says so, so a mistake can be put right (Neil, 12/28/2026) - by
+# its id only, never with its title, its owner or that it is HR's. A SEARCH never hints that something matched:
+# it carries HR_LEFT_OUT for everyone without HR access, the same words whether or not anything did.
+NO_ACCESS = "You do not have access to this file. If that looks wrong, ask a Nexus administrator to check your access."
+IN_HR_RECORDS = "This file is not read through an assistant. Open it in Nexus, in Documents > HR Records."
+HR_LEFT_OUT = ("HR documents are not searched for you: that takes HR access. If you should have it, ask a Nexus "
+               "administrator.")
+NOT_READ = "Could not be read just now. Try again shortly."          # its system did not answer (the books are down)
 NO_VENDORS = "Looking up vendors is for managers, the service desk, Asset Management editors and Accounting."
 BOOKS_DOWN = "The accounting app did not answer"
 RECORD_DOWN = (f"{BOOKS_DOWN} (424), so the vendor's status, address and contact could not be read. "
@@ -83,15 +94,13 @@ def _tool(name: str, title: str, description: str, required: list, props: dict) 
 
 READ_TOOLS = [
     _tool("search_nexus", "Search Nexus",
-          "One search across Nexus, as the search box in the header: tasks, tickets, Knowledge Base pages, notes, "
-          "construction jobs, properties, facilities, people, documents, vendors, Underwriting deals and Investor "
-          "Relations investments - each only what the caller may open in its own module. Results come grouped by "
-          "kind; every row has its ref (kind:id), a title, one short line and, where the record has an address, a "
-          "link that opens it. Read one in full with the tool its group names in `readWith` - get_task, get_ticket, "
-          "get_kb_page, get_note, get_property, construction_job or get_vendor take the part of the ref after the "
-          "colon, find_people the person's email. Open tasks only (search_tasks finds finished ones). "
-          "Never an Ask HR ticket; a person is a name, work email and job title; a deal or an investment never "
-          "carries a figure. `couldNotSearch` names a kind that could not be searched just now.",
+          "Search all of Nexus at once - start here when you do not know where something lives. Finds open tasks, tickets, Knowledge "
+          "Base pages, notes, jobs, properties, facilities, people, documents, vendors, Underwriting deals and investments the "
+          "caller may open, grouped by kind. Each row has its ref (kind:id); read one with the tool in the group's `readWith`, "
+          "giving it the part after the colon (find_people takes the email). `more` = a group has further matches: narrow the "
+          "words or `kinds`. `couldNotSearch` = not searched just now, so never say it is not there. Never an Ask HR "
+          "ticket or a deal's figures; an HR paper only for someone with HR access "
+          "(`notIncluded` says when those are left out).",
           ["query"], {"query": _QUERY,
                       "kinds": {"type": "string", "minLength": 0, "maxLength": 200,
                                 "description": "Leave out to search everything, or name kinds, comma-separated: "
@@ -99,25 +108,18 @@ READ_TOOLS = [
                       "limit": {**_LIMIT, "description": "Rows for each kind, 20 at most (default 10). Places, people, "
                                                          f"documents, vendors and deals give {record_kinds.MAX_FIND} each at most."}}),
     _tool("resolve_refs", "Resolve Record References",
-          "Name the records behind references like task:abc or property:xyz (kind:id, the form every Nexus tool "
-          "hands back as `ref`): each one's title, one short line and its link, as it is now. A reference that does "
-          "not exist and one the caller may not open come back the same way, in `notFound`. Never an Ask HR ticket.",
+          "The title, one line and link of records named by reference (kind:id, like task:abc). One that does not exist or "
+          "that the caller may not open comes back in `notFound`; a file with `noAccess` is there but not theirs: pass its note on.",
           ["refs"], {"refs": {"type": "string", "minLength": 3, "maxLength": 2400,
                               "description": f"References, comma-separated, {REFS_MAX} at most."}}),
     _tool("find_vendors", "Find Vendors",
-          "Vendors from the books (Intacct's, the list the vendor picker offers) by name or id: the vendor id, the "
-          "name, active or not, and the state of its papers in words (current, expiring, expired, nothing on file) "
-          "with what is wrong. For managers, the service desk, Asset Management editors and Accounting. Never a "
-          "contact, a payment detail or a dollar figure; get_vendor reads one vendor in full.",
+          "Vendors from the books (Intacct) by name or id: vendor id, name, active or not, and the state of its papers (current, "
+          "expiring, expired, nothing on file). Never a contact or a dollar figure; get_vendor reads one.",
           ["query"], {"query": _QUERY, "limit": {**_LIMIT, "description": "How many, 20 at most (default 10)."}}),
     _tool("get_vendor", "Get Vendor",
-          "One vendor, by id (from find_vendors) or by its exact name: name, active or not, its papers (insurance, "
-          "workers comp and license expiry, W-9 on file, for whoever keeps its papers; the state in words for "
-          "everyone else) and where it has worked - tickets, construction jobs and properties, each only what the "
-          "caller may open. Someone with Accounting access also gets what the vendor record in Accounting shows "
-          "them: status, terms, business address and business contact. Never bank or payment details, a tax id, "
-          "1099 amounts, balances, payment history or any dollar figure (spend by vendor is an Accounting report). "
-          "A name that fits several vendors is refused with their ids.",
+          "One vendor, by id or exact name: active or not, its papers, and the tickets, jobs and properties it worked on that the "
+          "caller may open. With Accounting access also status, terms, business address and contact. Never bank details, a tax "
+          "id, balances, payments or any dollar figure (spend: accounting_spend_by_vendor).",
           [], {"id": {"type": "string", "minLength": 1, "maxLength": 60, "description": "The vendor id, from find_vendors."},
                "name": {"type": "string", "minLength": 2, "maxLength": 200, "description": "The vendor's exact name, when the id is not known."}}),
 ]
@@ -219,6 +221,10 @@ def _tasks(q, limit, user, db) -> dict:
     import nexus_mcp_tools as T
     from routers import tasks
     got = tasks.search_everything(q=q, limit=limit, user=T._tasks_user(user, db), db=db)
+    if not got["tasks"] and record_kinds.any_order(q):        # search_tasks' own read: the words in any order
+        got = T._search_tasks({"query": " ".join(record_kinds.any_order(q)), "limit": limit}, user, db)
+        return {"task": ([_row("task", t["id"], t["title"], t.get("projectName") or "", code=t.get("code"))
+                          for t in got["tasks"]], got["total"])}
     return {"task": ([_row("task", t["id"], t["title"], _join(f"in {t['parentTitle']}" if t.get("parentTitle") else "",
                                                              t.get("projectName")), code=t.get("code"))
                       for t in got["tasks"]], (got.get("totals") or {}).get("tasks"))}
@@ -227,6 +233,14 @@ def _tasks(q, limit, user, db) -> dict:
 def _jobs(q, limit, user, db) -> dict:
     from routers import construction_jobs
     got = construction_jobs.search_jobs(q=q, limit=limit, user=dict(user), db=db)
+    words = record_kinds.any_order(q)
+    if words and not got["jobs"]:
+        from routers import construction
+        hits = sorted((p for p in construction._visible_projects(db, dict(user))
+                       if all(w in f"{p.name or ''} {p.code or ''} {p.address or ''} {p.phase or ''}".lower() for w in words)),
+                      key=lambda p: (p.name or "").lower())
+        got = {"total": len(hits), "jobs": [{"id": p.id, "name": p.name, "code": p.code or "", "address": p.address or "",
+                                             "status": p.status or "active"} for p in hits[:limit]]}
     return {"job": ([_row("job", j["id"], j["name"], _join(j.get("code"), j.get("address")), status=j.get("status"))
                      for j in got["jobs"]], got.get("total"))}
 
@@ -237,7 +251,20 @@ def _kb(q, limit, user, db) -> dict:
     got = kb.search(q=q, type="", collection="", department="", limit=limit, log=False, user=dict(user), db=db)
     return {"kb": ([_row("kb", p["id"], p["title"], _join(p.get("type_label"), p.get("code"),
                                                          " / ".join(c.get("name") or "" for c in p.get("collection") or [])))
-                    for p in got["results"]], None)}
+                    for p in got["results"]], None)}       # its own search already ranks by word, not by phrase
+
+
+def _tickets_any_order(words, limit, user, db) -> list:
+    """The tickets whose subject and number hold every word, by the ticket
+    list's own rule (tickets.ListScope): one read, never an Ask HR ticket."""
+    import ticket_confidential
+    from routers import tickets
+    t_, scope = models.TaskTicket, tickets.ListScope(db, dict(user))
+    rows = (scope.apply(db.query(t_)).filter(record_kinds._like_all(words, t_.subject, t_.code))
+            .order_by(t_.created_at.desc()).limit(200).all())
+    rows = [t for t in rows if not ticket_confidential.is_confidential(t) and scope.admits(t)]
+    return [{"id": t.id, "code": t.code or "", "subject": t.subject or "", "status": t.status or "",
+             "view": "tickets" if scope.desk else "support"} for t in rows[:limit]]
 
 
 def _tickets(q, limit, user, db) -> dict:
@@ -247,27 +274,73 @@ def _tickets(q, limit, user, db) -> dict:
     # before the cut, and _ordinary_tickets is the backstop should the flag go.
     got = [t for t in tickets.search_tickets(q=q, limit=LIMIT_MAX, header=True, user=dict(user), db=db)["tickets"]
            if not t.get("confidential")]
+    if not got and record_kinds.any_order(q):
+        got = _tickets_any_order(record_kinds.any_order(q), LIMIT_MAX, user, db)
     plain = _ordinary_tickets(db, [t["id"] for t in got])
     return {"ticket": ([_row("ticket", t["id"], t["subject"], desk=t.get("view") == "tickets", code=t.get("code"),
                              status=t.get("status")) for t in got if t["id"] in plain][:limit], None)}
 
 
 def _notes(q, limit, user, db) -> dict:
-    from routers import notes
-    got = notes.search_notes(q=q, limit=limit, user=dict(user), db=db)["notes"]
+    from nexus_mcp_everyday import note_hits
+    got = note_hits(q, limit, user, db)
     return {"note": ([_row("note", n["id"], n["title"] or "Untitled",
                            _join("Board" if n["kind"] == "board" else "Note", "" if n["mine"] else "Shared With You"))
                       for n in got], None)}
 
 
-def _found(q, kinds, limit, user, db) -> dict:
-    from routers import records
+def _hr_reader(user: dict, db: Session) -> bool:
+    from routers.hr import require_hr_read
+    try:
+        require_hr_read(user=dict(user), db=db)
+        return True
+    except HTTPException:
+        return False
+
+
+def _hr_papers(db: Session, user: dict, ids: list) -> set:
+    """Of these document ids, the HR papers this caller is not named: about an
+    employee, a candidate or a life event, or sent in an envelope Nexus Sign
+    would only count here (nexus_mcp_company._kept_back). None for someone HR's
+    own door lets in (require_hr_read, as documents.document_library asks it) -
+    Neil, 12/28/2026: "It should be based on the users access and if they have
+    access to HR they should see it". The app's own search is unchanged."""
+    from nexus_mcp_company import _kept_back
+    if not ids or _hr_reader(user, db):
+        return set()
+    D, R = models.Document, models.HrSignRequest
+    out, sent = set(), {}
+    for i in range(0, len(ids), 500):
+        for did, emp, cand, event, rid in (db.query(D.id, D.employee_id, D.candidate_id, D.life_event_id, D.sign_request_id)
+                                           .filter(D.id.in_(ids[i:i + 500])).all()):
+            if emp or cand or event:
+                out.add(did)
+            elif rid:
+                sent.setdefault(rid, set()).add(did)
+    rids = list(sent)
+    for i in range(0, len(rids), 500):
+        for rid, kind, pay, emp, cand, cls in (db.query(R.id, R.link_kind, R.prints_pay, R.employee_id, R.candidate_id,
+                                                        R.document_class).filter(R.id.in_(rids[i:i + 500])).all()):
+            if _kept_back({"kind": kind or "", "printsPay": bool(pay), "employeeId": emp, "candidateId": cand, "docClass": cls}):
+                out |= sent[rid]
+    return out
+
+
+def _documents(q, limit, user, db) -> dict:
+    # Asked for all of them: the HR papers this caller is not named come out before the cut, so they never crowd out one that is.
+    rows = record_kinds.KINDS["document"].find(db, dict(user), q, 100_000, record_kinds.any_order(q))
+    hr = _hr_papers(db, user, [r["id"] for r in rows])
+    rows = [r for r in rows if r["id"] not in hr]
+    return {"document": ([_listed("document", r, user, db, {}) for r in rows[:limit]], len(rows))}
+
+
+def _found(q, kinds, limit, user, db, failed) -> dict:
     titles: dict = {}
-    groups = records.search_records(q=q, kinds=",".join(kinds), limit=limit, user=dict(user), db=db)["groups"]
+    groups = record_kinds.search(db, dict(user), q, kinds, limit, words=record_kinds.any_order(q), failed=failed)
     return {g["kind"]: ([_listed(g["kind"], r, user, db, titles) for r in g["rows"]], None) for g in groups}
 
 
-_SOURCES = {"note": _notes, "task": _tasks, "job": _jobs, "kb": _kb, "ticket": _tickets}
+_SOURCES = {"note": _notes, "task": _tasks, "job": _jobs, "kb": _kb, "ticket": _tickets, "document": _documents}
 
 
 def _ask(kinds: list, fn, failed: list, db: Session) -> dict:
@@ -286,6 +359,10 @@ def _ask(kinds: list, fn, failed: list, db: Session) -> dict:
     return {}
 
 
+def _cap(kind: str, limit: int) -> int:
+    return limit if kind in _SOURCES else min(limit, record_kinds.MAX_FIND)
+
+
 def search_nexus(args: dict, user: dict, db: Session) -> dict:
     q = " ".join((args.get("query") or "").split())
     asked = [k.strip().lower() for k in (args.get("kinds") or "").split(",") if k.strip()]
@@ -300,41 +377,53 @@ def search_nexus(args: dict, user: dict, db: Session) -> dict:
             got.update(_ask([k], lambda fn=_SOURCES[k]: fn(q, limit, user, db), failed, db))
     listed = [k for k in want if k not in _SOURCES]
     if listed:                     # ONE call for every kind the list finds
-        got.update(_ask(listed, lambda: _found(q, listed, limit, user, db), failed, db))
+        got.update(_ask(listed, lambda: _found(q, listed, limit, user, db, failed), failed, db))
     groups = []
     for k in want:
         rows, total = got.get(k) or ([], None)
         if rows:
             groups.append({"kind": k, "label": record_kinds.KINDS[k].plural, "in": PLACE[k],
                            **({"readWith": READ_WITH[k]} if k in READ_WITH else {}), "rows": rows,
-                           **({"total": total} if total and total > len(rows) else {})})
+                           **({"total": total} if total and total > len(rows) else {}),
+                           # A group cut at its cap says so (12/28/2026): there may be others.
+                           **({"more": True} if (total > len(rows) if total is not None else len(rows) >= _cap(k, limit)) else {})})
     out = {"query": q, "groups": groups}
     if failed:
         out["couldNotSearch"] = [{"kind": k, "label": record_kinds.KINDS[k].plural} for k in want if k in failed]
         out["note"] = "Some of Nexus could not be searched just now, so this is not everything. Try those kinds again."
     elif not groups:
         out["note"] = "Nothing you can open in Nexus matches that."
+    if "document" in want and not _hr_reader(user, db):
+        out["notIncluded"] = HR_LEFT_OUT          # always the same words: never a sign that something matched
     return {**out, "source": SRC.where("The search box in the Nexus header", query=q, kinds=want)}
 
 
 # ── resolve_refs ─────────────────────────────────────────────────────────────
 def resolve_refs(args: dict, user: dict, db: Session) -> dict:
-    from routers import records
     refs = list(dict.fromkeys(r.strip() for r in (args.get("refs") or "").split(",") if r.strip()))
     if not refs:
         raise HTTPException(422, "Give at least one reference, like task:abc123.")
     if len(refs) > REFS_MAX:
         raise HTTPException(422, f"{REFS_MAX} references at most in one call.")
-    got = records.resolve_records(refs=",".join(refs), user=dict(user), db=db)["records"]
+    down: list = []
+    got = record_kinds.resolve(db, dict(user), refs, failed=down)
     tickets = [row["id"] for row in got.values() if row and row["kind"] == "ticket"]
     plain = _ordinary_tickets(db, tickets)       # the list names a caller's own Ask HR ticket; this server never does
+    hr = _hr_papers(db, user, [row["id"] for row in got.values() if row and row["kind"] == "document"])
     desk = bool(plain) and _on_desk(user, db)
+    unseen = [r.partition(":")[2] for r in refs if r.startswith("document:") and (not got.get(r) or got[r]["id"] in hr)]
+    there = ({f"document:{i}": src or "" for i, src in db.query(models.Document.id, models.Document.source)
+              .filter(models.Document.id.in_(unseen)).all()} if unseen else {})
+    packets = any(there.values()) and _hr_reader(user, db)        # HR reads those on its own screen: no access is not the reason
     titles: dict = {}
     named, missing = [], []
     for ref in refs:
         row = got.get(ref)
-        if not row or (row["kind"] == "ticket" and row["id"] not in plain):
-            missing.append({"ref": ref, "note": NOT_THERE})
+        if not row or (row["kind"] == "ticket" and row["id"] not in plain) or (row["kind"] == "document" and row["id"] in hr):
+            missing.append({"ref": ref, "note": NOT_READ} if ref in down else
+                           {"ref": ref, "note": IN_HR_RECORDS} if packets and there.get(ref) else
+                           {"ref": ref, "noAccess": True, "note": NO_ACCESS} if ref in there else
+                           {"ref": ref, "note": NOT_THERE})
             continue
         kind = row["kind"]
         named.append({**_listed(kind, row, user, db, titles, desk), "kind": record_kinds.KINDS[kind].label,
@@ -461,6 +550,10 @@ def get_vendor(args: dict, user: dict, db: Session) -> dict:
     if vid and not vendor_book._ID.match(vid):
         raise HTTPException(404, "Vendor not found")
     found, down = _books(vid or name)
+    if vid and down:              # the entity wall is asked of the books: with them down it holds, it never drops (12/28/2026)
+        from routers import accounting
+        if accounting.allowed_entities(dict(user), db) is not None:
+            raise HTTPException(424, f"{BOOKS_DOWN}, so whether this vendor is yours to open could not be checked. Try again shortly.")
     if vid and any(str(r["id"]) == vid for r in found) and not any(str(r["id"]) == vid for r in _walled(found, user, db)):
         raise HTTPException(404, "Vendor not found")          # a walled entity's vendor: not there, by any id
     found = _walled(found, user, db)

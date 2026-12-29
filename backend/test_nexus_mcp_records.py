@@ -255,11 +255,10 @@ def test_one_source_failing_is_named_and_the_rest_still_answer(monkeypatch):
                           "document": ["document:doc1"]}
     assert "fire" not in json.dumps(out)
     # The one list failing names every kind it finds; the modules' own searches still answer.
-    from routers import records
-    monkeypatch.setattr(records, "search_records", broken)
+    monkeypatch.setattr(R.record_kinds, "search", lambda *a, **kw: broken())
     out = _run("search_nexus", query="gate")
-    assert {c["kind"] for c in out["couldNotSearch"]} == {"note"} | {k for k in R.SEARCHED if k not in R._OWN}
-    assert _refs(out) == {"task": ["task:t1"], "kb": ["kb:d1"], "ticket": ["ticket:k1"]}
+    assert {c["kind"] for c in out["couldNotSearch"]} == {"note"} | {k for k in R.SEARCHED if k not in R._SOURCES}
+    assert _refs(out) == {"task": ["task:t1"], "kb": ["kb:d1"], "ticket": ["ticket:k1"], "document": ["document:doc1"]}
 
 
 def test_resolve_refs_names_what_the_caller_may_open_and_says_the_same_for_the_rest():
@@ -396,3 +395,142 @@ def test_get_vendor_still_answers_papers_and_work_when_the_accounting_app_is_dow
     assert [t["ref"] for t in _run("get_vendor", _u(MEL, 3), id="V-100")["work"]["tickets"]] == ["ticket:w1"]
     e = _refused("get_vendor", _u(MEL, 3), name="Acme Plumbing")             # a name needs the books
     assert e.status_code == 424 and "id" in e.detail
+
+
+# ── What the review found (12/28/2026) ───────────────────────────────────────
+def test_an_hr_paper_is_found_only_by_someone_with_hr_access():
+    """Neil, 12/28/2026: "if they have access to HR they should see it" - by HR's own door, and nobody else is told."""
+    def doc(did, title, **kw):
+        return m.Document(id=did, title=title, owner_email=ANA, status="draft", source="", **kw)
+
+    def env(rid, **kw):
+        return m.HrSignRequest(id=rid, title="x", created_by=ANA, created_at="2026-12-01", status="pending", **kw)
+    _add(doc("h1", "Agreement about Cy", employee_id="c"), doc("h2", "Agreement for a hire", candidate_id="cand"),
+         doc("h3", "Agreement of a move", life_event_id="ev"), doc("h4", "Agreement sent to HR", sign_request_id="e1"),
+         doc("h5", "Agreement with pay", sign_request_id="e2"), doc("ok1", "Agreement - Unit B12", sign_request_id="e3"),
+         doc("ok2", "Agreement draft"),
+         env("e1", document_class="employment"), env("e2", prints_pay=1), env("e3", document_class="lease"))
+    for who in (_u(ANA), _u(BO), _u(MEL, 3)):              # its owner and an employee, and a manager without HR
+        assert _refs(_run("search_nexus", who, query="agreement"))["document"] == ["document:ok1", "document:ok2"]
+        got = _run("resolve_refs", who, refs="document:h1,document:h2,document:h3,document:h4,document:h5,document:ok1,document:no")
+        assert [r["ref"] for r in got["records"]] == ["document:ok1"]
+        # Each says it is there and not theirs, so a mistake can be granted - never what it is (Neil, 12/28/2026).
+        assert got["notFound"] == [{"ref": f"document:h{i}", "noAccess": True, "note": R.NO_ACCESS} for i in range(1, 6)] + [
+            {"ref": "document:no", "note": R.NOT_THERE}]
+    GRANTS[DEE] = {"hr": 1}                    # an HR reader: every one the library lists her, by both tools
+    every = ["document:h1", "document:h2", "document:h3", "document:h4", "document:h5", "document:ok1", "document:ok2"]
+    assert sorted(_refs(_run("search_nexus", _u(DEE), query="agreement"))["document"]) == every
+    got = _run("resolve_refs", _u(DEE), refs=",".join(every))
+    assert [r["ref"] for r in got["records"]] == every and got["notFound"] == []
+    assert "notIncluded" not in _run("search_nexus", _u(DEE), query="agreement")
+    # A hiring packet's own document is not the library's: HR's screens alone, whoever asks.
+    _add(m.Document(id="pk", title="Agreement packet", owner_email=ANA, status="draft", source="hr-packet", employee_id="c"))
+    assert "document:pk" not in _refs(_run("search_nexus", _u(DEE), query="agreement"))["document"]
+    assert _run("resolve_refs", _u(DEE), refs="document:pk")["notFound"] == [
+        {"ref": "document:pk", "note": R.IN_HR_RECORDS}]
+    assert _run("resolve_refs", _u(BO), refs="document:pk")["notFound"][0]["note"] == R.NO_ACCESS
+    with database.SessionLocal() as db:        # the app's own search is as it was
+        assert len(R.record_kinds.search(db, _u(ANA), "agreement", ["document"], 8)[0]["rows"]) == 7
+
+
+def test_a_search_never_hints_that_a_hidden_file_matched():
+    def asked(**more):
+        out = _run("search_nexus", _u(BO), query="separation agreement cy", **more)
+        out["source"].pop("readAt")
+        return out
+    before, narrow = asked(), asked(kinds="document")
+    _add(m.Document(id="sep", title="Separation Agreement Cy", owner_email=ANA, status="draft", source="", employee_id="c"))
+    assert before == asked() and narrow == asked(kinds="document")              # word for word, with and without a match
+    assert before["notIncluded"] == narrow["notIncluded"] == R.HR_LEFT_OUT and before["groups"] == []
+    assert "notIncluded" not in asked(kinds="ticket")                           # documents were not asked for
+
+
+def test_only_a_file_says_it_is_there_and_not_yours():
+    _seed()
+    _add(m.DocFolder(id="fp", key="personal", name="Personal", owner_email=ANA),
+         m.Document(id="mine", title="Ana's own draft", owner_email=ANA, status="draft", source="", folder_id="fp"))
+    got = _run("resolve_refs", _u(BO), refs="document:mine,document:gone,note:n1,ticket:k2,task:nope,deal:u1")
+    assert got["records"] == [] and "Ana" not in json.dumps(got)
+    assert got["notFound"] == [{"ref": "document:mine", "noAccess": True, "note": R.NO_ACCESS}] + [
+        {"ref": r, "note": R.NOT_THERE} for r in ("document:gone", "note:n1", "ticket:k2", "task:nope", "deal:u1")]
+
+
+def test_books_that_are_down_are_named_never_passed_off_as_nothing_found():
+    BOOKS["down"] = True
+    out = _run("search_nexus", _u(DEE), query="acme")
+    assert out["couldNotSearch"] == [{"kind": "vendor", "label": "Vendors"}] and "not everything" in out["note"]
+    assert _run("resolve_refs", _u(DEE), refs="vendor:V-100,task:nope")["notFound"] == [
+        {"ref": "vendor:V-100", "note": R.NOT_READ}, {"ref": "task:nope", "note": R.NOT_THERE}]
+    # Someone who may not open vendors is told nothing about the books.
+    assert "couldNotSearch" not in _run("search_nexus", _u(ANA), query="acme")
+    assert _run("resolve_refs", _u(ANA), refs="vendor:V-100")["notFound"] == [{"ref": "vendor:V-100", "note": R.NOT_THERE}]
+
+
+def test_words_are_found_in_any_order_when_no_record_holds_the_phrase():
+    _add(m.Task(id="w1", code="TASK-7", title="Water heater at Riverside", assignee_email=ANA, assignee_emails=[ANA],
+                created_by=ANA, created_at="2026-01-01"),
+         m.Task(id="w2", code="TASK-8", title="Riverside water heater secret", access_level="private", assignee_email=BO,
+                assignee_emails=[BO], created_by=BO, created_at="2026-01-01"),
+         m.TaskTicket(id="wk", code="000077", subject="Water heater leaking at Riverside", requester_email=ANA, status="open",
+                      created_at="2026-01-01"),
+         m.TaskTicket(id="wb", code="000078", subject="Heater, water, Riverside - Bo's", requester_email=BO, status="open",
+                      created_at="2026-01-01"),
+         m.TaskTicket(id="wh", code="000079", subject="Water heater pay Riverside", requester_email=ANA, status="open",
+                      confidential_desk="hr", created_at="2026-01-01"),
+         m.ConstructionProject(id="wj", name="Riverside heater and water lines", status="active", archived=False, deleted_at="",
+                               manager_emails=[ANA], worker_emails=[], executive_emails=[]),
+         m.Document(id="wd", title="Heater manual: water, Riverside", owner_email=ANA, status="draft", source=""))
+    _note(ANA, "Heater for Riverside water", "wn")
+    asked = "the riverside water heater"
+    out = _run("search_nexus", query=asked)
+    assert _refs(out) == {"note": ["note:wn"], "task": ["task:w1"], "job": ["job:wj"], "ticket": ["ticket:wk"],
+                          "document": ["document:wd"]}
+    assert "pay" not in json.dumps(out) and "secret" not in json.dumps(out) and "Bo's" not in json.dumps(out)
+    assert _run("search_nexus", query="riverside water boiler")["groups"] == []
+    vendors = _run("search_nexus", _u(DEE), query="plumbing acme", kinds="vendor")["groups"]
+    assert [r["ref"] for r in vendors[0]["rows"]] == ["vendor:V-100"]
+    assert [r["ref"] for r in _run("search_nexus", query="gateson cy", kinds="person")["groups"][0]["rows"]] == ["person:c"]
+
+
+def test_a_group_cut_at_its_cap_says_there_is_more():
+    _add(*[m.Document(id=f"m{i:02d}", title=f"Meadow {i:02d}", owner_email=ANA, status="draft", source="") for i in range(12)],
+         *[m.NexusEmployee(id=f"z{i}", first_name="Meadow", last_name=f"P{i}", work_email=f"meadow{i}@greensglobal.com",
+                           status="active") for i in range(9)])
+    cache.people_directory.invalidate()
+    by = {g["kind"]: g for g in _run("search_nexus", query="meadow", limit=20)["groups"]}
+    assert len(by["person"]["rows"]) == 8 and by["person"]["more"] is True          # its own cap of 8, whatever was asked
+    assert len(by["document"]["rows"]) == 12 and "more" not in by["document"]
+    few = _run("search_nexus", query="meadow", kinds="document", limit=5)["groups"][0]
+    assert few["more"] is True and few["total"] == 12 and len(few["rows"]) == 5
+
+
+def test_a_vendors_entity_wall_holds_while_the_books_are_down():
+    _add(m.NexusAccessScope(id="s1", email=DEE, module_id="accounting", scope_type="ledger", scope_id="100"))
+    _papers("V-300", vendor_name="Family Trust Roofing")
+    BOOKS["down"] = True
+    e = _refused("get_vendor", _u(DEE), id="V-300")
+    assert e.status_code == 424 and "Family" not in e.detail
+    assert _run("get_vendor", _u(MEL, 3), id="V-300")["name"] == "Family Trust Roofing"      # nobody walls Mel: as before
+
+
+def test_a_search_and_a_resolve_read_the_properties_once_however_many_match():
+    from sqlalchemy import event
+    sent = []
+
+    def note(conn, cursor, statement, *rest):
+        sent.append(statement)
+    event.listen(database.engine, "before_cursor_execute", note)
+
+    def count(tool, **args):
+        sent.clear()
+        _run(tool, _u(MEL, 4), **args)
+        return len(sent)
+    try:
+        _add(*[m.PropertyAsset(id=f"p{i}", name=f"Storage {i}", payload={"name": f"Storage {i}"}) for i in range(1)])
+        one = count("search_nexus", query="storage", kinds="property"), count("resolve_refs", refs="property:p0")
+        _add(*[m.PropertyAsset(id=f"p{i}", name=f"Storage {i}", payload={"name": f"Storage {i}"}) for i in range(1, 8)])
+        eight = (count("search_nexus", query="storage", kinds="property"),
+                 count("resolve_refs", refs=",".join(f"property:p{i}" for i in range(8))))
+    finally:
+        event.remove(database.engine, "before_cursor_execute", note)
+    assert eight[0] <= one[0] and eight[1] <= one[1] and max(one) <= 8, (one, eight)

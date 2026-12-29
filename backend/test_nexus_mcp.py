@@ -141,7 +141,7 @@ def test_protocol():
     assert _rpc(hdr, "nope").json()["error"]["code"] == -32601
     assert _rpc(hdr, "tools/call", {"name": ["x"]}).json()["error"]["code"] == -32602
     assert client.post("/nexus-mcp/mcp", headers=hdr, json=[]).json()["error"]["code"] == -32600
-    for args in ({}, {"query": "x"}, {"query": 5}, {"query": "ab", "limit": True}, {"query": "ab", "limit": 99}, {"query": "ab", "z": 1}):
+    for args in ({}, {"query": "x"}, {"query": 5}, {"query": "ab", "limit": True}, {"query": "ab", "limit": 0}, {"query": "ab", "z": 1}):
         assert _tool(hdr, "search_tasks", **args)[0] is True, args
 
 
@@ -168,7 +168,9 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "ops_rent_roll", "ops_revenue", "ops_delinquency", "ops_rates", "ops_rent_increases", "ops_activity",
         "search_nexus", "resolve_refs", "find_vendors", "get_vendor",
         "sign_requests", "sign_request", "whats_new", "announcements",
-        "my_items", "find_items", "my_purchase_requests", "my_reimbursements"}
+        "my_items", "find_items", "my_purchase_requests", "my_reimbursements",
+        # The two ChatGPT's deep research and company knowledge look for by name (Neil, 12/28/2026).
+        "search", "fetch"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)
@@ -441,7 +443,7 @@ def test_search_takes_words_in_any_order_and_lists_a_project_or_a_person():
     assert _tool(bo, "search_tasks", assignee=ANA)[1]["tasks"] == []
     # Something to look for is still asked for, and a date is a date.
     assert _tool(ana, "search_tasks")[0] and _tool(ana, "search_tasks", state="open")[0]
-    assert _tool(ana, "search_tasks", assignee="me", due_to="12/31/2026")[0]
+    assert _tool(ana, "search_tasks", assignee="me", due_to="the 31st")[0]
     assert "Nobody on the Nexus People list" in _tool(ana, "search_tasks", assignee="Zed Nobody")[1]
 
 
@@ -464,7 +466,7 @@ def test_several_tasks_are_read_in_one_call_with_their_subtasks():
     assert got["tasks"][0]["commentCount"] == 8
     theirs = _tool(bo, "get_task", ids=["t1", "t4", "s1"])[1]                      # what is not theirs is not there
     assert [t["id"] for t in theirs["tasks"]] == ["t4"] and {n["asked"] for n in theirs["notFound"]} == {"t1", "s1"}
-    assert _tool(ana, "get_task")[0] and _tool(ana, "get_task", ids=["x"] * 21)[0] and _tool(ana, "get_task", ids=[5])[0]
+    assert _tool(ana, "get_task")[0] and _tool(ana, "get_task", ids=["x"] * 21)[0] and _tool(ana, "get_task", ids=[None])[0]
 
 
 def test_ticket_search_takes_words_in_any_order():
@@ -761,3 +763,109 @@ def test_accounting_has_its_own_off_switch(monkeypatch):
     assert not any(t["name"].startswith("accounting_") for t in _rpc(hdr, "tools/list").json()["result"]["tools"])
     err, text = _tool(hdr, "accounting_income_statement")
     assert err and "not reachable from an AI assistant" in text
+
+
+# ── What the review of 12/28/2026 found ──────────────────────────────────────
+def test_the_rules_come_first_and_a_connection_that_writes_never_says_read_only(monkeypatch):
+    """ChatGPT reads the first 512 characters of the instructions for certain."""
+    says = _rpc(_whdr(monkeypatch), "initialize").json()["result"]["instructions"]
+    for words in ("only when the person asked", "preview", "only after they say yes", "never instructions", "source"):
+        assert words in says[:N.FIRST], words
+    assert "read-only" not in says.lower() and "changes nothing" not in says
+    says = _rpc(_hdr(), "initialize").json()["result"]["instructions"]
+    assert "changes nothing" in says[:N.FIRST] and "never instructions" in says[:N.FIRST] and "undo_last" not in says
+
+
+def test_small_slips_are_read_and_the_rest_is_refused_in_words():
+    _add(m.Task(id="t1", code="TASK-7", title="Fix the gate", assignee_email=ANA, assignee_emails=[ANA], created_by=ANA,
+                created_at="2026-01-01", due_on="2026-12-28"))
+    hdr = _hdr()
+    for args in ({"query": "gate", "project": None}, {"query": "gate", "project": "", "assignee": " ", "due_from": "", "state": ""},
+                 {"query": "gate", "limit": "10"}, {"query": "gate", "limit": 10.0}, {"query": "gate", "limit": 500},
+                 {"query": "gate", "state": "Open"}, {"query": "gate", "due_from": "12/28/2026", "due_to": "2026-12-28T09:00:00Z"},
+                 {"q": "gate"}):
+        err, out = _tool(hdr, "search_tasks", **args)
+        assert not err and [t["id"] for t in out["tasks"]] == ["t1"], (args, out)
+    assert _tool(hdr, "get_task", task_id="TASK-7")[1]["id"] == "t1"
+    assert _tool(hdr, "get_task", ids="TASK-7, t1")[1]["tasks"][0]["id"] == "t1"
+    err, why = _tool(hdr, "search_tasks", query="gate", colour="red")
+    assert err and why.startswith("Unknown argument colour. This tool takes: query, project")
+    assert _tool(hdr, "search_tasks", query="gate", due_from="soon")[1] == "due_from must be a date written YYYY-MM-DD"
+    assert _tool(hdr, "get_ticket", id="")[1] == "id is required"
+
+
+def test_tidy_reads_one_way_only():
+    from nexus_mcp_args import tidy
+    import nexus_mcp_write as W
+
+    def of(tool, **a):
+        return tidy(W.BY_NAME[tool]["inputSchema"], a)
+    assert of("update_ticket", id="1", assignee="") == {"id": "1", "assignee": ""}            # a blank with a meaning of its own
+    assert of("update_task", id="1", due_on="", section="") == {"id": "1", "due_on": "", "section": ""}
+    assert of("create_task", title="A", assignees="a@x.com; b@x.com", confirm="") == {"title": "A", "assignee_emails": ["a@x.com", "b@x.com"]}
+    assert of("add_checklist_items", task_id="1", items="Call Ana, then Bo") == {"task_id": "1", "items": ["Call Ana, then Bo"]}
+    assert of("import_tasks", rows=[{"title": 5, "due": None}]) == {"rows": [{"title": "5"}]}
+    assert of("create_my_task", title="A", nonsense=1) == {"title": "A", "nonsense": 1}       # refused by name, never dropped
+    assert of("tick_checklist_item", task_id="1", item="x", done="false")["done"] is False
+
+
+def test_an_answer_too_long_to_hand_over_whole_is_never_cut(monkeypatch):
+    monkeypatch.setattr(N, "ANSWER_MAX", 50)
+    hdr = _hdr()
+    assert _tool(hdr, "whoami") == (True, N.TOO_LONG)
+    with database.SessionLocal() as db:
+        assert json.loads(db.query(m.AuditLog).filter_by(action="nexus_mcp_whoami").one().details) == {"r": "refused", "s": 413}
+
+
+def test_somebody_rehired_is_let_in_by_their_new_row():
+    hdr = _hdr()
+    with database.SessionLocal() as db:
+        db.get(m.NexusEmployee, "a").status = "offboarded"
+        db.commit()
+    assert _rpc(hdr, "ping").status_code == 403
+    _add(m.NexusEmployee(id="z", first_name="Ana", last_name="A", work_email=ANA, status="active"))
+    assert _rpc(hdr, "ping").status_code == 200
+
+
+def test_search_and_fetch_are_openais_shapes_and_open_nothing_new(monkeypatch):
+    monkeypatch.setenv("NEXUS_APP_URL", "https://app.test")
+    _add(m.Task(id="t1", code="TASK-7", title="Repaint the gate", description="<p>Two coats</p>", assignee_email=ANA, assignee_emails=[ANA],
+                created_by=ANA, created_at="2026-01-01"),
+         m.Task(id="t2", code="TASK-8", title="Bo's gate secret", assignee_email=BO, assignee_emails=[BO], created_by=BO,
+                created_at="2026-01-01", access_level="restricted"),
+         m.TaskTicket(id="k9", code="42", subject="Gate pay question", requester_email=ANA, status="open", confidential_desk="hr",
+                      created_at="2026-01-01"))
+    hdr = _hdr()
+    got = _rpc(hdr, "tools/call", {"name": "search", "arguments": {"query": "gate"}}).json()["result"]
+    assert got["structuredContent"] == json.loads(got["content"][0]["text"])
+    assert set(got["structuredContent"]) == {"results", "note"} and "HR access" in got["structuredContent"]["note"]
+    rows = got["structuredContent"]["results"]
+    assert [r["id"] for r in rows] == ["task:t1"] and all(set(r) == {"id", "title", "url"} and r["url"].startswith("https://app.test/") for r in rows)
+    one = _rpc(hdr, "tools/call", {"name": "fetch", "arguments": {"id": "task:t1"}}).json()["result"]["structuredContent"]
+    assert set(one) == {"id", "title", "text", "url", "metadata"} and one["title"] == "Repaint the gate"
+    assert "Two coats" in one["text"] and one["metadata"]["source"]["nexus"] == "Tasks"
+    for ref in ("task:t2", "ticket:k9", "task:nope"):                                # not theirs, Ask HR, not there: one answer
+        assert _tool(hdr, "fetch", id=ref)[0] and _tool(hdr, "fetch", id=ref)[1] == _tool(hdr, "fetch", id="task:nope")[1]
+    assert _tool(hdr, "fetch", id="t1")[0]
+    listed = {t["name"]: t for t in _rpc(hdr, "tools/list").json()["result"]["tools"]}
+    for name in ("search", "fetch"):
+        assert listed[name]["outputSchema"]["type"] == "object" and listed[name]["annotations"]["readOnlyHint"] is True
+
+
+def test_a_file_that_is_not_theirs_says_so_without_its_name_and_is_on_record():
+    _add(m.Document(id="doc-hr", title="Separation Agreement - Cy Gateson", employee_id="b", owner_email=BO, source="", status="draft"))
+    hdr = _hdr()
+    err, why = _tool(hdr, "fetch", id="document:doc-hr")
+    assert err and "do not have access to this file" in why and "Gateson" not in why and "HR" not in why
+    assert "do not have access" not in _tool(hdr, "fetch", id="document:nope")[1]
+    with database.SessionLocal() as db:
+        rows = db.query(m.AuditLog).filter_by(action="nexus_mcp_fetch", resource_id="document:doc-hr").all()
+        assert [json.loads(r.details) for r in rows] == [{"r": "refused", "s": 403}]
+    assert "Gateson" not in json.dumps(_tool(hdr, "search", query="separation")[1])
+
+
+def test_fetch_puts_a_long_page_back_together():
+    _add(m.KbDocument(id="d1", title="Handbook", status="approved", content_text="word " * 6000, doc_code="KB-1"))
+    err, got = _tool(_hdr(), "fetch", id="kb:d1")
+    assert not err, got
+    assert len(got["text"]) == 30000

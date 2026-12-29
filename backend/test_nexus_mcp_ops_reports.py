@@ -258,6 +258,45 @@ def test_rent_roll_adds_up_by_unit_type_and_facility():
     assert all("unitTypes" not in f for f in by_facility["facilities"]) and by_facility["all"] == got["all"]
 
 
+def test_occupancy_leaves_mailboxes_out_as_the_screen_does():
+    """12/28/2026: ten empty mailboxes read Temecula as 23% full instead of 75%."""
+    before = _run("ops_rent_roll")
+    with database.SessionLocal() as db:
+        for i in range(10):
+            rr = _rr(f"MB{i}", "RENTED" if i == 0 else "VACANT", "cust_1" if i == 0 else "", "Pat Doe" if i == 0 else "",
+                     500 if i == 0 else 0, street=500, w=0, d=3, group="0' x 3' mailbox")
+            db.add(m.CubbyUnit(id=f"f1:MB{i}", facility_id="f1", unit_id=f"MB{i}", unit_name=f"MB{i}", status=rr["status"],
+                               customer_id=rr["customerId"], data={"rentRoll": rr, "unit": {"unitId": f"MB{i}", "name": f"MB{i}"}}))
+        db.commit()
+    cubby.forget()
+    got = _run("ops_rent_roll")
+    tem, was = got["facilities"][1], before["facilities"][1]
+    assert tem["total"]["occupancyPct"] == was["total"]["occupancyPct"] == 75.0
+    assert got["all"]["occupancyPct"] == before["all"]["occupancyPct"] == 80.0
+    assert tem["total"]["mailboxes"] == got["all"]["mailboxes"] == {"units": 10, "rented": 1} and "mailboxes" not in was["total"]
+    box = next(t for t in tem["unitTypes"] if t.get("kind") == "mailbox")
+    assert (box["units"], box["occupancyPct"]) == (10, 10.0) and sum("kind" in t for t in tem["unitTypes"]) == 1
+    # The screen's own headline, and the month end ops_revenue gives.
+    with database.SessionLocal() as db:
+        ids = [f.facility_id for f in db.query(m.CubbyFacility).filter(m.CubbyFacility.facility_id != "f3")]
+    head = {s["label"]: s["value"] for s in ops_reports.run("occupancy-statistics", facility_ids=ids)["summary"]}
+    assert head["Unit Occupancy"] == got["all"]["occupancyPct"]
+    assert _run("ops_revenue", months=1, facility="Temecula")["facilities"][0]["months"][0]["occupancyPct"] == 75.0
+
+
+def test_months_beside_from_counts_on_from_it():
+    """12/28/2026: `from` with `months` answered for every month since `from`."""
+    def ym(d):
+        return d.isoformat()[:7]
+    back = (PREV - timedelta(days=1)).replace(day=1)              # two months ago
+    for tool in ("ops_revenue", "ops_activity"):
+        got = _run(tool, **{"from": ym(back), "months": 2})
+        assert (got["from"], got["to"]) == (back.isoformat(), (THIS - timedelta(days=1)).isoformat()), tool
+        assert _run(tool, **{"to": ym(PREV), "months": 2})["from"] == back.isoformat()
+        assert _run(tool, **{"from": ym(back), "months": 9})["to"] == TODAY.isoformat()          # never past today
+        assert _refused(tool, MIA, **{"from": ym(back), "to": ym(PREV), "months": 2}) == (422, "Give two of from, to and months, not all three.")
+
+
 def test_revenue_by_month_adds_up_to_the_payments():
     got = _run("ops_revenue", months=2)
     assert (got["from"], got["to"]) == (PREV.isoformat(), TODAY.isoformat())

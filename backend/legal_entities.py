@@ -138,6 +138,28 @@ def is_person(entity_type: str) -> bool:
     return (entity_type or "") in PERSON_TYPES
 
 
+# The words only a company's name carries, and what a person's looks like without them -
+# frontend/src/components/accounting/entities/entityWords.js `lookLikePerson`, word for word.
+_COMPANY_WORDS = re.compile(
+    r"\b(llc|l\.?l\.?c|inc|incorporated|corp|corporation|co|company|lp|l\.?p|llp|gp|ltd|limited|pvt|private|plc|trust|fund|"
+    r"partners|partnership|holdings|group|capital|investments?|inv\d*|properties|services?|management|consulting|real estate|"
+    r"bank|md|dds|pc|pa|associates|foundation|ventures|enterprises?|global)\b", re.I)
+_COUPLE = re.compile(r"[A-Z][a-z'-]+\s*(?:&|and)\s*[A-Z][a-z'-]+\s+[A-Z][A-Za-z'-]+(?:\s+[A-Z][A-Za-z'-]+)?")
+_NAME_WORD = re.compile(r"[A-Z][a-z'-]+|[A-Z]\.")
+
+
+def look_like_person(name: str) -> str:
+    """'joint', 'individual' or '' - what a name in the books reads as. The Entities
+    screen only OFFERS it; an AI assistant is kept away from it (nexus_mcp_accounting)."""
+    n = re.sub(r"\.\s*$", "", str(name or "")).strip()
+    if not n or re.search(r"[\d(),/]", n) or _COMPANY_WORDS.search(n):
+        return ""
+    if _COUPLE.fullmatch(n):
+        return "joint"
+    words = n.split()
+    return "individual" if 2 <= len(words) <= 4 and all(_NAME_WORD.fullmatch(w) for w in words) else ""
+
+
 def people_count_ok(entity_type: str, n: int) -> bool:
     """One person for an individual, at most two for a couple."""
     return n <= (1 if entity_type == "individual" else 2 if entity_type == "joint" else 20)

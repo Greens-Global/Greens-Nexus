@@ -11051,6 +11051,7 @@ class NexusMcpGrant(Base):
     expires_at   = Column(String, default="")
     last_used_at = Column(String, default="")
     revoked_at   = Column(String, default="")
+    prev_refresh_hash = Column(String, default="")   # the one before it, good for two minutes: its answer can be lost on the way (12/28/2026)
 
 
 class ReviewBonusMention(Base):

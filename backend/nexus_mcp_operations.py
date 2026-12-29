@@ -35,11 +35,10 @@ DAYS_MAX = 90
 
 READ_TOOLS = [{
     "name": "facility_numbers", "title": "Facility Numbers",
-    "description": "For the storage facilities the caller may see in Operations: units in total, rented, vacant and "
-                   "unavailable, how full each is (by units and by square feet), tenants past due (a count), the "
-                   "share of renters on autopay, the change in rented units and the move-ins and move-outs over the "
-                   f"last `days` days (30 unless given, {DAYS_MAX} at most). Counts and percents only: never a tenant, "
-                   "a unit, a balance or a rent figure.",
+    "description": "Counts for the caller's storage facilities: units rented, vacant and unavailable, occupancy, tenants "
+                   "past due, autopay share, and the change in rented units, move-ins and move-outs over the last "
+                   f"`days` days (30 unless given, {DAYS_MAX} at most). Never a tenant, a balance or a dollar "
+                   "(ops_rent_roll and ops_revenue give dollars by facility).",
     "inputSchema": {"type": "object", "additionalProperties": False, "required": [], "properties": {
         "facility": {"type": "string", "minLength": 0, "maxLength": 120,
                      "description": "A facility's name, like \"Temecula\" (part of it is enough). Leave out for all of the caller's."},
