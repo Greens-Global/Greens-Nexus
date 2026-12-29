@@ -171,7 +171,7 @@ function HeaderStrip({ entry, measured = false }) {
       return (
         <button key={key} type="button" tabIndex={probe ? -1 : undefined}
           className={`hdr-tab${!probe && entry.active === key ? ' active' : ''}`}
-          aria-current={!probe && entry.active === key ? 'page' : undefined}
+          aria-current={!probe && entry.active === key ? 'page' : undefined} onMouseEnter={probe ? undefined : () => pointAt(key)}
           onClick={probe ? undefined : () => pick(key)}>
           {Icon && <Icon size={16} strokeWidth={2} />}
           <span>{label}</span>
@@ -192,7 +192,7 @@ function HeaderStrip({ entry, measured = false }) {
       ) : (
         <button key={key} type="button"
           className={`hdr-tab${entry.active === key ? ' active' : ''}`}
-          aria-current={entry.active === key ? 'page' : undefined}
+          aria-current={entry.active === key ? 'page' : undefined} onMouseEnter={() => pointAt(key)}
           onClick={() => pick(key)}>
           {Icon && <Icon size={16} strokeWidth={2} />}
           <span>{label}</span>
@@ -411,7 +411,7 @@ function MenuRows({ items, active, onPick }) {
       onOpen={() => { keep(); setFlyout(it.key); }} onClose={() => { keep(); setFlyout((k) => (k === it.key ? null : k)); }} />
   ) : (
     <button key={it.key} type="button" role="menuitem" aria-current={it.key === active ? 'page' : undefined}
-      onMouseEnter={() => (flyout ? closeSoon() : null)} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
+      onMouseEnter={() => { pointAt(it.key); if (flyout) closeSoon(); }} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
       {it.Icon ? <it.Icon size={15} /> : null}
       <span style={{ flex: 1 }}>{it.label}</span>
       {/* hint: a muted code after the name (Accounting's journals, 11/11/2026). */}
@@ -421,6 +421,9 @@ function MenuRows({ items, active, onPick }) {
     </button>
   )));
 }
+
+/** Somebody points at a tab: a module that can read ahead listens (Accounting, lib/ledgerKeep.js). */
+const pointAt = (key) => window.dispatchEvent(new CustomEvent('nexus:tab-point', { detail: { key } }));
 
 function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep }) {
   const row = useRef(null);
