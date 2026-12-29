@@ -2092,11 +2092,17 @@ def federal_kinds_for(db: Session, ev, setting: HrPacketSetting) -> list:
     if ev.kind != "hire":
         return []
     return federal_kinds(setting, hle.country_of(db, ev.entity_id or ""),
-                         hle.worker_type_of((ev.inputs or {}).get("employment_type")))
+                         hle.worker_type_of((ev.inputs or {}).get("employment_type")),
+                         (ev.inputs or {}).get("country") or "")
 
 
-def federal_kinds(setting: Optional[HrPacketSetting], company_country: str, worker_type: str) -> list:
-    if not federal_applies(company_country, worker_type):
+def federal_kinds(setting: Optional[HrPacketSetting], company_country: str, worker_type: str,
+                  hire_country: str = "") -> list:
+    """`hire_country`: where this person works - the offer's country, else the
+    packet's own, else the company's. A US company's employee in India signs no
+    W-4 and no I-9 (12/28/2026)."""
+    works_in = hire_country or getattr(setting, "country", "") or company_country
+    if not federal_applies(company_country, worker_type) or not federal_applies(works_in, worker_type):
         return []
     return clean_federal_forms([*(getattr(setting, "federal_forms", None) or []), *FEDERAL_ALWAYS])
 

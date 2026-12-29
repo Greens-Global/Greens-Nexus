@@ -27,7 +27,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from models import HrLifeEvent, NexusEmployee
+from models import HrLifeEvent, HrSignParty, NexusEmployee
 
 # People who started before this were hired on paper, before Nexus sent
 # packets - never flagged as missing. A person HR marks as on file
@@ -37,13 +37,18 @@ ON_THEM = ("intake", "sent", "declined", "expired")
 _HERE = ("active", "onboarding")
 
 
-def _of(events: list, emp) -> Optional[dict]:
+def _of(events: list, emp, signed: frozenset = frozenset()) -> Optional[dict]:
     hires = [e for e in events if e.kind == "hire"]
     live = next((e for e in hires if e.status != "voided"), None)
     offer_signed = any(e.kind == "offer" and e.status == "completed" for e in events)
     if live is not None:
         if live.status == "completed":
             return None
+        if live.id in signed:
+            # They did their part: what is left is the company's signature (or
+            # HR's to send again). Never "you can't be paid until you sign".
+            return {"status": "awaiting_sender" if live.status == "sent" else live.status, "onThem": False,
+                    "eventId": live.id}
         return {"status": live.status, "onThem": live.status in ON_THEM, "eventId": live.id}
     if hires and offer_signed:
         return {"status": "voided", "onThem": False, "eventId": hires[0].id}
@@ -71,9 +76,16 @@ def state_map(db: Session, employees: list) -> dict:
             .order_by(HrLifeEvent.created_at.desc()).all())
     for r in rows:
         by_emp.setdefault(r.employee_id, []).append(r)
+    # Whose packet they have signed themselves, the rest still to come.
+    out_now = {r.sign_request_id: r for r in rows if r.kind == "hire" and r.sign_request_id
+               and r.status in ("sent", "declined", "expired")}
+    signed = frozenset(
+        out_now[p.request_id].id for p in db.query(HrSignParty.request_id, HrSignParty.email)
+        .filter(HrSignParty.request_id.in_(list(out_now)), HrSignParty.status == "signed").all()
+        if (p.email or "").lower() == (out_now[p.request_id].subject_email or "").lower()) if out_now else frozenset()
     out = {}
     for e in here:
-        st = _of(by_emp.get(e.id, []), e)
+        st = _of(by_emp.get(e.id, []), e, signed)
         if st:
             out[e.id] = st
     return out

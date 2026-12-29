@@ -80,6 +80,21 @@ paths:
   onto the record that exists; HR for the company confirms, nothing moves by
   itself, never a second person. A Teams interview's invite says it is recorded
   and transcribed (`hr_interviews.RECORDING_NOTICE`) - counsel reviews the words.
+- **Hiring that nobody is moving is said (hiring review, Neil, 12/28/2026).**
+  Hiring Steps Waiting (`hiring_stalled.py`) is the ONE daily notice: besides a
+  packet's steps it names a candidate in Decision with no final call (a "Decide
+  on" task completed without a Yes or No used to leave them there unseen), a call
+  nobody acted on, an offer that ended, and someone already in People - never
+  someone who left. "No concerns" is neither Yes nor No (`_NOT_A_VOTE`). An
+  interview reminder reads the ROUNDS, on the reader's clock, a day ahead
+  (`reminders.interview_reminders`); a day in hiring is Pacific or the
+  organizer's (`hiring_screening.today_here`, `round_day`), never the UTC day. A
+  reschedule whose new invite fails changes nothing; a Teams cancellation goes
+  last, after everything that may refuse. A company may have several HR contacts
+  (`hr_access.hr_contacts`) - never compare the raw field. The hire's own country
+  decides the W-4 and I-9. An email says a signed copy is attached only when it
+  is. The screens hide what a People viewer would be refused (`canEdit` from the
+  server), never a client-side guess.
 - **Checklists reach everyone and have one owner (Neil, 12/21/2026,
   `hr_checklists.py`, `components/HrChecklists.jsx`).** Onboarding starts from
   Hiring AND when someone is added in People (`start_when_added`: ours, with a

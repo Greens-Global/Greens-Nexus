@@ -1406,7 +1406,7 @@ function ActionsMenu({ items, quiet = false, label = 'Actions', icon = null }) {
 
 // ── Hiring pipeline (Phase 2) ─────────────────────────────────────────────────
 
-function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSignature, onOpenPerson, openId = '', onOpened }) {
+export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSignature, onOpenPerson, openId = '', onOpened }) {
   const [candidates, setCandidates] = useState(null);
   // AI scoring is off unless switched on for the server (ai_switch): no score
   // chips, Leaderboard or Final Round while it is.
@@ -1448,10 +1448,10 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
   // Headcount Requests are off per company until Settings turns them on (Neil,
   // Oct 30 2026): no Headcount tab without any, and where they are off HR
   // starts openings by hand (directOpeningCompanies).
-  const [hcMeta, setHcMeta] = useState({ showTab: false, directOpeningCompanies: [] });
+  const [hcMeta, setHcMeta] = useState({ showTab: false, directOpeningCompanies: [], canEdit: true });
   useEffect(() => {
     Promise.resolve().then(() => api.headcountMeta())
-      .then(m => setHcMeta({ showTab: !!m?.showTab, directOpeningCompanies: m?.directOpeningCompanies || [] })).catch(() => {});
+      .then(m => setHcMeta({ showTab: !!m?.showTab, directOpeningCompanies: m?.directOpeningCompanies || [], canEdit: m?.canEditHiring !== false })).catch(() => {});
   }, []);
   // Roles typed in as Other on Add Candidate that have no hiring packet yet
   // (Neil, Oct 12) - the Packets button carries the count until each has one.
@@ -1480,15 +1480,20 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
       if (updated.createdEmployee) onEmployeeCreated(updated.createdEmployee);
     } else if (stage === 'rejected') toastOk(`${candName(c)} marked rejected.`);
     else toastOk(`${candName(c)} → ${STAGE_META[stage].label}.`);
+    refreshBoard();          // the chip: a round this move withdrew, days in the new stage, votes still owed
   }
   // `extra`: { skip_to: true } from the card's Skip To (HR++, 12/16/2026).
+  // Answers whether it moved, so the card keeps a typed note when it did not.
   async function moveStage(c, stage, note, extra = {}) {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true);
+    let moved = false;
     try {
       afterMove(c, stage, await api.updateCandidate(c.id, { stage, stage_note: note || '', ...extra }));
+      moved = true;
     } catch (err) { toastErr(err?.message || 'Could not update stage.'); }
     setBusy(false);
+    return moved;
   }
 
   if (loadErr) return <ErrorBanner message="Couldn't load candidates right now." onRetry={loadCandidates} />;
@@ -1539,12 +1544,13 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
       return;
     }
     if (c.stage === 'rejected') {
-      if (await dialog.confirm(`Reopen ${candName(c)} in ${STAGE_META[stage].label}?`, { title: 'Reopen', confirmText: 'Reopen' })) {
-        moveStage(c, stage === 'screening' ? 'screening' : 'applied', 'Reopened');
-      }
+      // A rejected candidate starts again: Screening or Applied, wherever the card was dropped.
+      const back = stage === 'screening' ? 'screening' : 'applied';
+      if (await dialog.confirm(`Reopen ${candName(c)} in ${STAGE_META[back].label}?`, { title: 'Reopen', confirmText: 'Reopen' })) moveStage(c, back, 'Reopened');
       return;
     }
     if (stage === 'hired') {      // by hand from any open stage (Neil, 12/15/2026)
+      if (!c.canSkip) { toastErr('Only HR can mark someone hired by hand.'); return; }
       markHiredByHand(c);
       return;
     }
@@ -1593,7 +1599,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
     </span>
   ) : null);
   const card = c => (
-    <CandidateCard key={c.id} c={c} draggable={!isMobile && c.stage !== 'hired'} onOpen={setDetail} scoreChip={scoreChip(c)} />
+    <CandidateCard key={c.id} c={c} draggable={!isMobile && c.stage !== 'hired' && c.canEdit !== false} onOpen={setDetail} scoreChip={scoreChip(c)} />
   );
   const shown = candidates.filter(c => !openingFilter || c.openingId === openingFilter);
   const summary = boardSummary(shown);
@@ -1625,7 +1631,7 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
             </button>
           )}
           {/* "+ New", the one create button across Nexus (Neil, 11/13/2026). */}
-          <NewButton items={[{ key: 'candidate', label: 'Candidate' }]} onPick={() => setAddOpen(true)} />
+          {hcMeta.canEdit && <NewButton items={[{ key: 'candidate', label: 'Candidate' }]} onPick={() => setAddOpen(true)} />}
         </div>
       </div>
 
@@ -1748,7 +1754,8 @@ function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSi
         onScheduled={() => { setScheduling(null); setPacketRefresh(n => n + 1); refreshBoard(); }} />}
       {editing && <CandidateFormModal candidate={editing} emailOnly={editEmailOnly} onClose={() => setEditing(null)} toastErr={toastErr}
         onSaved={u => {
-          setCandidates(prev => prev.map(x => x.id === u.id ? u : x)); setDetail(d => d && d.id === u.id ? u : d); toastOk(`${candName(u)} updated.`);
+          setCandidates(prev => prev.map(x => x.id === u.id ? { ...x, ...u } : x)); setDetail(d => d && d.id === u.id ? { ...d, ...u } : d); toastOk(`${candName(u)} updated.`);
+          refreshBoard();
           // The open card reloads: the "Details changed" note, and who makes the final call if the role moved.
           setPacketRefresh(n => n + 1);
         }} />}

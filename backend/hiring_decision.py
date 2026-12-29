@@ -18,17 +18,23 @@ rejects.
 """
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
 import models
-from hiring_screening import _person, department_head
+from hiring_screening import _person, department_head, today_here
 
 # "yes", "Yes - strong", "no.", "hire", "reject", a thumbs emoji...
 _YES = re.compile(r"^\s*(?:yes|yep|hire|approve|approved|thumbs up|\U0001F44D)(?![a-z])", re.I)
 _NO = re.compile(r"^\s*(?:no|nope|reject|rejected|pass|thumbs down|\U0001F44E)(?![a-z])", re.I)
+
+# "No concerns - hire her" starts with No and means yes: said this way it is
+# neither, and they still owe a plain Yes or No (12/28/2026).
+_NOT_A_VOTE = re.compile(r"^\s*no\s+(?:real\s+|major\s+|other\s+|further\s+)?(?:concerns?|issues?|problems?|objections?|"
+                         r"red\s+flags?|doubts?|reservations?|hesitations?|complaints?|worries|questions?|notes?|"
+                         r"comments?|changes?|opinion|preference|idea|brainer)\b", re.I)
 
 # The two asks this step rings, ref_id = the candidate (bell_checks/hiring.py):
 # "Decide on <name>" to the interviewers and the decider, settled once their
@@ -44,6 +50,8 @@ def _now() -> str:
 
 def parse_vote(text: str) -> str:
     """'yes' | 'no' | '' from the start of a comment."""
+    if _NOT_A_VOTE.match(text or ""):
+        return ""
     if _YES.match(text or ""):
         return "yes"
     if _NO.match(text or ""):
@@ -79,7 +87,7 @@ def decider(db: Session, cand: models.HrCandidate) -> str:
 def _next_workday(db: Session, company: str) -> str:
     import hr_checklists as hc
     hol = hc._holidays(db, company or "")
-    d = date.today() + timedelta(days=1)
+    d = today_here() + timedelta(days=1)
     guard = 0
     while not hc._workday(d, hol) and guard < 14:
         d += timedelta(days=1)
@@ -263,11 +271,17 @@ def _tell_hr(db: Session, cand: models.HrCandidate, by: str) -> None:
     name = f"{cand.first_name} {cand.last_name}".strip()
     verdict = "Hire" if cand.decision == "hire" else "Reject"
     nxt = "make the offer" if cand.decision == "hire" else "reject them on their card"
-    to = {(cand.created_by or "").lower()}
-    ent = db.query(models.HrEntity).filter(models.HrEntity.id == cand.company).first() if cand.company else None
-    if ent is not None:
-        to.add((ent.hr_contact_email or "").lower())
-    for email in to - {"", by}:
+    from hiring_screening import hr_contacts_here
+    contacts = set(hr_contacts_here(db, cand.company or ""))      # the field may hold several emails
+    owner = (cand.created_by or "").strip().lower()
+    left = _person(db, owner) is None and db.query(models.NexusEmployee.id).filter(
+        models.NexusEmployee.work_email == owner).first() is not None
+    to = contacts | ({owner} if owner and not left else set())
+    if not to:
+        # Someone from the careers page at a company with no HR contact: never nobody.
+        import hr_checklists as hc
+        to = set(hc.global_admins(db))
+    for email in sorted(to - {"", by}):
         _hr_notify(db, email, f"{FINAL_CALL}{name}: {verdict}",
                    f"{_name(db, by)} decided: {verdict}. Open {name} in Hiring and {nxt}.",
                    ref_id=cand.id, requested_by=by, action=hiring_bell_action(db, email, cand))

@@ -134,6 +134,44 @@ def _notify(
     return True
 
 
+def interview_reminders(db, now: datetime = None) -> int:
+    """Every booked round in the next 24 hours, to whoever added the candidate
+    (else who booked it), on THEIR clock. This pass runs once a day at 6 AM
+    Pacific, so an interview before the next one - tomorrow in India - is said
+    now. It used to print UTC ("7:30 AM" for 1:00 PM in India), hours after
+    the interview was over, and only for the last round booked (12/28/2026)."""
+    from zoneinfo import ZoneInfo
+    import item_due
+    from models import HrInterview
+    now = now or datetime.now(timezone.utc)
+    zones, n = item_due.Zones(db), 0
+    rows = (db.query(HrInterview, HrCandidate).join(HrCandidate, HrCandidate.id == HrInterview.candidate_id)
+            .filter(HrInterview.status == "scheduled", HrInterview.at >= now.strftime("%Y-%m-%d"),
+                    HrInterview.at < (now + timedelta(days=2)).strftime("%Y-%m-%d"),
+                    HrCandidate.stage.notin_(("hired", "rejected"))).order_by(HrInterview.at).all())
+    for iv, c in rows:
+        try:
+            at = datetime.fromisoformat(iv.at.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        if not now < at <= now + timedelta(days=1):
+            continue
+        to = (c.created_by or iv.organizer_email or "").strip().lower()
+        try:
+            zone = ZoneInfo(zones.get(to) or "America/Los_Angeles")
+        except Exception:   # noqa: BLE001 - an unknown zone reads as Pacific
+            zone = ZoneInfo("America/Los_Angeles")
+        there = at.astimezone(zone)
+        day = "Today" if there.date() == now.astimezone(zone).date() else "Tomorrow"
+        name = f"{c.first_name} {c.last_name}".strip()
+        clock = f"{there:%I:%M %p}".lstrip("0") + f" {there.tzname() or ''}".rstrip()
+        n += _notify(db, "hr_interview", to, f"Interview {day} - {name}",
+                     f"{name} ({c.role_title or 'candidate'}) - interview on {there:%m/%d/%Y} at {clock}.",
+                     ref_id=iv.id, action={"view": "hr", "sub": f"hr-hiring-{c.id}"}, requested_by=name)
+    return n
+
+
 def _ever_sent(db, ntype: str, ref_id: str, recipient: str) -> bool:
     """Like _already_sent but across all days - for alerts that should fire at
     most once ever per ref (e.g. one overtime ping per person per week)."""
@@ -647,28 +685,8 @@ def run_daily_scan() -> int:
                         action={**act, "expires": doc.expires_on[:10]},
                     )
 
-        # 5. Interviews today (candidate owner)
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        for c in db.query(HrCandidate).filter(HrCandidate.interview_at != "").all():
-            if (c.interview_at or "")[:10] == today and c.stage not in (
-                "hired",
-                "rejected",
-            ):
-                cand = f"{c.first_name} {c.last_name}".strip()
-                try:
-                    t = datetime.fromisoformat(c.interview_at).strftime("%I:%M %p").lstrip("0")
-                except ValueError:
-                    t = c.interview_at
-                sent += _notify(
-                    db,
-                    "hr_interview",
-                    c.created_by,
-                    "Interview Today",
-                    f"{cand} ({c.role_title or 'candidate'}) - interview at {t}.",
-                    ref_id=c.id,
-                    action={"view": "hr", "sub": "hr-hiring"},
-                    requested_by=cand,
-                )
+        # 5. Interviews coming up (candidate owner)
+        sent += interview_reminders(db)
 
         # 6. Pending e-sign requests close to their expiry date (sender)
         for req in (

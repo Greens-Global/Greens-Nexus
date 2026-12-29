@@ -508,6 +508,11 @@ def _cancel_round(db: Session, iv: HrInterview, cand: HrCandidate, by: str, note
     err = _graph_cancel_meeting(iv.organizer_email, iv.event_id)
     iv.status = "canceled"
     iv.updated_at = _now()
+    # Nothing left to look for in Teams either.
+    if iv.followup_status == "waiting":
+        iv.followup_status, iv.followup_next_at, iv.followup_note = "", "", ""
+    if iv.recording_status == "waiting":
+        iv.recording_status, iv.recording_next_at, iv.recording_note = "", "", ""
     settle_round_asks(db, iv)
     db.add(HrStageEvent(id=str(uuid.uuid4()), candidate_id=cand.id, from_stage=cand.stage,
                         to_stage=cand.stage, note=note + (f" - {err}" if err else ""),
@@ -613,6 +618,12 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
             iv.join_url = meeting["joinUrl"]
         except HTTPException as e:
             graph_error = str(e.detail)
+        except httpx.HTTPError as e:
+            graph_error = f"Microsoft did not answer ({type(e).__name__}) - check your calendar before trying again"
+    if replaced and graph_error:
+        # Withdrawing the old invite now would leave the candidate with a
+        # cancellation and nothing in its place (12/28/2026).
+        raise HTTPException(502, f"The new invite could not be sent, so nothing changed - the interview stays as it was. {graph_error}")
     record_note = ""
     if iv.join_url:
         # Record + transcribe from the first second, so nobody has to press
@@ -623,7 +634,9 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
 
     if replaced:
         _cancel_round(db, replaced, cand, user["email"], "Interview rescheduled")
-    cand.interview_at = at_iso
+    # The next round coming up, not the last one booked.
+    others = _next_interview_at(db, cand.id, skip_id=replaced.id if replaced else "")
+    cand.interview_at = min(at_iso, others) if others else at_iso
     cand.updated_at = _now()
     where = f" in person at {location}" if mode == "in_person" else " (virtual)"
     sent = (" - booked outside Nexus, no invite sent" if not body.send_invite
@@ -688,9 +701,12 @@ class InterviewPatch(BaseModel):
 @router.patch("/interviews/{iid}")
 def update_interview(iid: str, body: InterviewPatch, background: BackgroundTasks = None,
                      user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    iv = _iv_scoped(db.query(HrInterview).filter(HrInterview.id == iid).first(), user, db)
+    iv = _iv_scoped(db.query(HrInterview).filter(HrInterview.id == iid).with_for_update().first(), user, db)
     task = None
     if body.status in ("live", "completed") and body.status != iv.status:
+        # A screen left open must not bring back a round someone canceled or finished.
+        if iv.status not in (("scheduled",) if body.status == "live" else OPEN_ROUND):
+            raise HTTPException(409, f"This interview is already {iv.status} - reload to see it.")
         cand = db.query(HrCandidate).filter(HrCandidate.id == iv.candidate_id).first()
         if body.status == "completed":
             task = _complete_round(db, iv, cand, user["email"])
@@ -834,7 +850,8 @@ def _attach_to_employee(db: Session, iv: HrInterview) -> int:
     cand = db.query(HrCandidate).filter(HrCandidate.id == iv.candidate_id).first()
     if not cand or not cand.employee_id:
         return 0
-    day = (iv.at or iv.created_at or "")[:10]
+    import hiring_screening
+    day = hiring_screening.round_day(db, iv) or (iv.created_at or "")[:10]
     try:
         label = datetime.strptime(day, "%Y-%m-%d").strftime("%m/%d/%Y")
     except ValueError:
@@ -1155,6 +1172,12 @@ def recording_step(db: Session, iv: HrInterview) -> None:
             iv.recording_next_at = _when(RECORDING_BACKOFF_MIN[attempts - 1])
             return
         why = str(e.detail)
+        if e.status_code == 404 and iv.status in ("scheduled", "live", "canceled"):
+            # Nobody ended this round: a no-show, or it was held elsewhere. Said
+            # on the round, no bell - as the transcript's follow-up does.
+            iv.recording_status, iv.recording_next_at = "failed", ""
+            iv.recording_note = "No Teams recording - if the interview happened, click Pull Recording."
+            return
     except Exception as e:
         if not out_of_time:
             iv.recording_note = f"Teams did not answer ({type(e).__name__}) - trying again"

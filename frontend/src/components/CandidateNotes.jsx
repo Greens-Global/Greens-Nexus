@@ -62,7 +62,7 @@ export default function CandidateNotes({ candidateId, refreshKey, draft, onDraft
   const shown = [...(rows || [])].reverse();
   const groups = [];
   shown.forEach(e => {
-    const day = (e.createdAt || '').slice(0, 10);
+    const day = e.createdAt ? formatDate(e.createdAt) : '';      // the reader's own day, as the time beside it is
     const g = groups[groups.length - 1];
     if (g && g.day === day) g.items.push(e); else groups.push({ day, items: [e] });
   });
@@ -88,7 +88,7 @@ export default function CandidateNotes({ candidateId, refreshKey, draft, onDraft
           {groups.map(g => (
             <div key={g.day}>
               <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--muted)', margin: '10px 0 6px' }}>
-                {g.day ? formatDate(g.day) : ''}
+                {g.day}
               </div>
               {g.items.map((e, i) => {
                 const head = what(e);

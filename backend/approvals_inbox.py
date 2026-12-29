@@ -2243,7 +2243,7 @@ def _interviews_to_give(db: Session, user: dict, ctx: dict) -> list:
     out = []
     for iv in rows:
         c = cands.get(iv.candidate_id)
-        if c is None:
+        if c is None or (c.stage or "") in ("hired", "rejected"):      # nobody left to interview, as the bell's check
             continue
         name = f"{c.first_name or ''} {c.last_name or ''}".strip() or "Candidate"
         day = _us_day(iv.at)

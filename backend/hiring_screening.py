@@ -96,6 +96,26 @@ def screeners(db: Session, cand: models.HrCandidate) -> list:
     return out
 
 
+def today_here() -> date:
+    """Today where the company works (Pacific), never the server's UTC day."""
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo("America/Los_Angeles")).date()
+
+
+def round_day(db: Session, iv: models.HrInterview) -> str:
+    """The day (YYYY-MM-DD) an interview is on, on its organizer's clock: `at`
+    is UTC, where 5 PM Pacific is already tomorrow."""
+    from zoneinfo import ZoneInfo
+
+    import item_due
+    try:
+        at = datetime.fromisoformat((iv.at or "").replace("Z", "+00:00"))
+        at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        return at.astimezone(ZoneInfo(item_due.zone_for(db, iv.organizer_email or "") or "America/Los_Angeles")).date().isoformat()
+    except Exception:   # noqa: BLE001 - an unreadable time or zone falls back to the day as stored
+        return (iv.at or "")[:10]
+
+
 def due_before(db: Session, company: str, day: str) -> str:
     """The business day before `day` (YYYY-MM-DD) - never before today."""
     import hr_checklists as hc
@@ -109,7 +129,7 @@ def due_before(db: Session, company: str, day: str) -> str:
     while not hc._workday(d, hol) and guard < 14:
         d -= timedelta(days=1)
         guard += 1
-    return max(d, date.today()).isoformat()
+    return max(d, today_here()).isoformat()
 
 
 def interview_day(db: Session, cand: models.HrCandidate) -> str:
@@ -119,7 +139,7 @@ def interview_day(db: Session, cand: models.HrCandidate) -> str:
           .filter(models.HrInterview.candidate_id == cand.id, models.HrInterview.status.in_(("scheduled", "live")))
           .order_by(models.HrInterview.at).first())
     if iv is not None and iv.at:
-        return iv.at[:10]
+        return round_day(db, iv)
     return (cand.expected_interview_on or "")[:10]
 
 
@@ -143,13 +163,14 @@ def start(db: Session, cand: models.HrCandidate, by: str, bells: bool = True) ->
     name = f"{cand.first_name} {cand.last_name}".strip()
     role = cand.role_title or cand.department or "a role"
     expected = interview_day(db, cand)
+    from task_due import us_date
     now = _now()
     task = models.Task(
         id=str(uuid.uuid4()), code=_next_code(db), company_id=cand.company or "",
         title=f"Screen {name} - {role}",
         description=(f"{name} applied for {role}. Their resume is attached. Read it and write your screening notes as "
                      f"comments on this task - they go straight onto the candidate's notes in Hiring" +
-                     (f" - before the interview (expected {expected})" if expected else "") + ". "
+                     (f" - before the interview (expected {us_date(expected)})" if expected else "") + ". "
                      f"Mark this task complete when you have screened them."),
         type="task", status="not_started", priority="medium", position=datetime.now().timestamp(),
         assignee_email="", assignee_emails=[], owner_email=(by or "").lower(), follower_emails=[],
@@ -170,12 +191,11 @@ def start(db: Session, cand: models.HrCandidate, by: str, bells: bool = True) ->
             attach_resume(db, cand, cand.resume_url.rsplit("/", 1)[-1].split("-", 1)[-1], got.content,
                           "application/octet-stream", by)
     from routers.hr import _hr_notify
-    from task_due import us_date
     for email in (who if bells else []):
         _hr_notify(db, email, f"{SCREEN_ASK}{name} - {role}",
                    f"A new candidate for {role}. Read the resume and add your notes before the interview"
                    + (f" - screening is due {us_date(task.due_on)}" if task.due_on else "") + ".",
-                   ref_id=cand.id, requested_by=by, action={"view": "hr", "sub": "hr-hiring"})
+                   ref_id=cand.id, requested_by=by, action={"view": "tasks", "sub": "mine", "taskId": task.id})
     return task
 
 
