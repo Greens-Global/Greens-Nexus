@@ -279,8 +279,26 @@ GUIDANCE = {
               "Document only what you saw at work. Off-duty cannabis use cannot be the basis for discipline in California."],
 }
 
-ITEMS = ATTENDANCE + CONDUCT
+# "Other" closes every category (Charmi, 12/29/2026). It says nothing by itself,
+# so its description is required and printed beside it on the notice.
+OTHER = [
+    ("attendance", "Other Attendance Issue", ""),
+    ("cash", "Other Cash Issue", ""),
+    ("customers", "Other Customer Issue", ""),
+    ("coworkers", "Other Coworker Issue", ""),
+    ("directions", "Other Instruction Issue", ""),
+    ("duties", "Other Duty Issue", ""),
+    ("honesty", "Other Honesty Issue", "An honesty question - HR handles it."),
+    ("technology", "Other Technology Issue", ""),
+    ("fitness", "Other Fitness Issue", "Fitness for duty - HR handles it. Document only what you saw at work."),
+]
+
+ITEMS = ATTENDANCE + CONDUCT + [it for c, label, hold in OTHER for it in _conduct(c, [(f"{c}_other", label, hold)], [])]
 ITEM = {it["code"]: it for it in ITEMS}
+for _it in ITEMS:
+    if _it["code"].endswith("_other") and not any(f["key"] == "description" for f in _it["fields"]):
+        _it["fields"].insert(0, _t("description", "Description, in a few words", required=True))
+GUIDANCE["fitness_other"] = GUIDANCE["unfit"]
 for _code, _steps in GUIDANCE.items():
     ITEM[_code]["guidance"] = _steps
 
@@ -368,8 +386,20 @@ ACKNOWLEDGMENT = ("My signature confirms that I received this notice and that it
                   "kept with this notice in my personnel file.")
 
 
+# A contractor gets the same notice in a contractor's words (Pranshu, 12/29/2026).
+CONTRACTOR_CONSEQUENCE = ("If the expectations above are not met, further action may follow, up to and including "
+                          "the end of the contract.")
+CONTRACTOR_ACKNOWLEDGMENT = ACKNOWLEDGMENT.replace("my personnel file", "my contractor file")
+
+
 def item_label(code: str) -> str:
     return ITEM.get(code, {}).get("label") or code
+
+
+def item_words(code: str, details) -> str:
+    """The label, with the description beside an "Other" item."""
+    said = str((details or {}).get("description") or "").strip() if code.endswith("_other") else ""
+    return f"{item_label(code)} ({said.rstrip('.')})" if said else item_label(code)
 
 
 def public() -> dict:

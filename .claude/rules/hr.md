@@ -237,8 +237,13 @@ paths:
   screening question, and a Final Written Warning, a suspension or a
   termination (`HR_FIRST_LEVELS`); HR does the protected-reason check, then
   hands it back to the manager to issue; a suspension or termination also
-  needs a Super Administrator. Employees only (never a contractor). The
-  notice is delivered the manager's way each time: Nexus Sign (link_kind
+  needs a Super Administrator. Employees AND contractors (Pranshu, 12/29/2026,
+  after the call with Charmi - it replaces "employees only"; guests and
+  externals stay refused): a contractor's notice is titled "Notice" in a
+  contractor's words (`is_contractor`) with no wage notes. The report picks
+  the kind of issue, then what happened; every kind ends in an "Other" whose
+  description is required and printed. Continue opens on the finished notice.
+  The notice is delivered the manager's way each time: Nexus Sign (link_kind
   `corrective_action`, the employee signs FIRST, then the manager; kept out of
   the broad envelope lists like a performance review) or printed (Print and
   Download PDF any time; record Signed or Refused to Sign - a witness is

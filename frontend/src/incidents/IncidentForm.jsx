@@ -58,26 +58,35 @@ function DetailInput({ f, value, onChange }) {
   return <input className="form-input" value={value ?? ''} onChange={(e) => onChange(e.target.value)} aria-label={f.label} />;
 }
 
-function ItemBlock({ catalog, row, onChange, onRemove, lockCategory, related, error, detailsError, detailsName }) {
+// Two short steps (Charmi, 12/29/2026: one list of 73 was too long): the kind
+// of issue, then what happened. A related item stays in the main one's kind.
+function ItemBlock({ catalog, row, onChange, onCategory, onRemove, lockCategory, related, error, detailsError, detailsName }) {
   const item = catalog.items.find((i) => i.code === row.code);
-  const items = catalog.items.filter((i) => !lockCategory || i.category === lockCategory);
+  const [kind, setKind] = useState('');
+  const category = lockCategory || item?.category || kind;
   return (
     <div style={{ padding: '10px 0', ...(related ? HAIR : {}) }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
-        <Field label={related ? 'Related item' : 'What happened'} style={{ flex: 1, marginBottom: 8 }} error={error} name={related ? undefined : 'item'}>
-          <select className="form-select" value={row.code} onChange={(e) => onChange({ code: e.target.value, details: {} })}
-            aria-label={related ? 'Related item' : 'What happened'}>
-            <option value="">Pick an item</option>
-            {catalog.categories.map((c) => {
-              const its = items.filter((i) => i.category === c.key);
-              return its.length ? (
-                <optgroup key={c.key} label={c.label}>
-                  {its.map((i) => <option key={i.code} value={i.code}>{i.label}</option>)}
-                </optgroup>
-              ) : null;
-            })}
-          </select>
-        </Field>
+        <div className="nx-inc-pick">
+          {!related && (
+            <Field label="Kind of issue" style={{ marginBottom: 8 }} error={category ? '' : error} name={category ? undefined : 'item'}>
+              <select className="form-select" value={category} aria-label="Kind of issue"
+                onChange={(e) => { setKind(e.target.value); onCategory(); }}>
+                <option value="">Pick one</option>
+                {catalog.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+              </select>
+            </Field>
+          )}
+          {category && (
+            <Field label={related ? 'Related item' : 'What happened'} style={{ marginBottom: 8 }} error={error} name={related ? undefined : 'item'}>
+              <select className="form-select" value={row.code} onChange={(e) => onChange({ code: e.target.value, details: {} })}
+                aria-label={related ? 'Related item' : 'What happened'}>
+                <option value="">Pick one</option>
+                {catalog.items.filter((i) => i.category === category).map((i) => <option key={i.code} value={i.code}>{i.label}</option>)}
+              </select>
+            </Field>
+          )}
+        </div>
         {onRemove && (
           <button type="button" className="secondary-btn" aria-label="Remove this item" onClick={onRemove} style={{ marginBottom: 8, padding: '7px 9px' }}>
             <X size={14} />
@@ -270,9 +279,11 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
       .then((r) => { if (live) setSug(r); }).catch(() => { if (live) setSug(null); });
     return () => { live = false; };
   }, [form.employeeId, primary?.category, form.incidentDate, id]);
-  // What is expected starts from the category's own words; the follow-up from the level.
+  // What is expected starts from the category's own words (and follows a change of category until
+  // someone edits them); the follow-up from the level.
   useEffect(() => {
-    if (category?.expect && !form.expectations) setForm((f) => (f.expectations ? f : { ...f, expectations: category.expect }));
+    if (!category?.expect) return;
+    setForm((f) => (!f.expectations || catalog.categories.some((c) => c.expect === f.expectations) ? { ...f, expectations: category.expect } : f));
   }, [category?.key]);   // eslint-disable-line react-hooks/exhaustive-deps
   const pickLevel = (key) => {
     const lv = catalog.levels.find((l) => l.key === key);
@@ -412,6 +423,7 @@ export default function IncidentForm({ existing, prefill, onClose, onSaved, toas
             <section className="nx-inc-sec" data-section="what">
               <h3>What Happened</h3>
               <ItemBlock catalog={catalog} row={form.items[0]} error={errs.item} detailsName="details:0" detailsError={errs['details:0']}
+                onCategory={() => set({ items: [{ code: '', details: {} }] })}
                 onChange={(row) => set({ items: [row, ...form.items.slice(1)] })} />
               {form.items.slice(1).map((row, i) => (
                 <ItemBlock key={i} related catalog={catalog} row={row} lockCategory={primary?.category}

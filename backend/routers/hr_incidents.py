@@ -103,7 +103,8 @@ def notice_pdf(iid: str, user: dict = Depends(get_current_user), db: Session = D
     if not (r.deliver or r.hr):
         raise HTTPException(404, "Incident not found")
     pdf, _ = hi.notice_pdf(db, inc, n, for_sign=False)
-    name = f"Corrective Action Notice {inc.case_no} {inc.employee_name}".replace('"', "").strip()
+    title = "Notice" if hi.is_contractor(db, inc) else "Corrective Action Notice"
+    name = f"{title} {inc.case_no} {inc.employee_name}".replace('"', "").strip()
     return Response(content=pdf, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}.pdf"',
                              "Cache-Control": "no-store"})

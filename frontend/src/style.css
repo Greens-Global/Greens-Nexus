@@ -12514,6 +12514,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-inc-field .nx-inc-err > svg { flex-shrink: 0; margin-top: 1px; }
 .nx-inc-field.is-bad .form-input, .nx-inc-field.is-bad .form-select { border-color: hsl(var(--color-red)); }
 .nx-inc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: 20px; }
+.nx-inc-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); column-gap: 20px; }
 .nx-inc-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .nx-inc-seg > button { background: none; border: 0; padding: 7px 18px; cursor: pointer; font: inherit; font-size: var(--fs-body);
   font-weight: 500; color: var(--ink); min-width: 62px; transition: background-color .15s; }

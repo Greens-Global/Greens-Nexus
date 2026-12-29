@@ -35,8 +35,9 @@ Who: the reporter writes it; HR is hr_access.is_hr_for_company for the
 employee's company (never on your own record); the manager line is the
 employee's reporting line (routers.timeclock._reporting_line - manager, their
 manager and up, and the backup manager). A case the caller has no part in is
-"not found". Employees only: contractors, externals and guests are refused
-(a contractor's issue is a contract performance notice).
+"not found". Employees and contractors (Pranshu, 12/29/2026); externals and
+guests are refused. A contractor's notice is titled "Notice" and worded for a
+contract, and carries no wage notes.
 
 Delivering the notice, the manager's choice each time:
   * Nexus Sign (optional): the employee signs FIRST, then the manager
@@ -114,6 +115,13 @@ def today_for(db: Session, company_id: str = "") -> str:
         return datetime.now(timezone.utc).date().isoformat()
 
 
+def latest_today() -> str:
+    """The date it already is somewhere: 9 AM in India is still yesterday at a
+    California company, and that report is not "in the future". The screen's
+    date box stops at the reader's own today."""
+    return (datetime.now(timezone.utc) + timedelta(hours=14)).date().isoformat()
+
+
 def business_days_after(a: str, b: str) -> int:
     """Working days (Mon-Fri) after day a, up to and including day b."""
     try:
@@ -158,14 +166,19 @@ def ineligible(emp) -> str:
     """R1: why this person cannot have an incident report ('' = they can)."""
     if emp is None:
         return "Pick someone from People."
-    if (emp.employment_type or "") == "contractor" or (emp.identity_type or "internal") != "internal":
-        return ("Incident reports are for employees only. For a contractor, use a contract performance "
-                "notice.")
+    if (emp.identity_type or "internal") != "internal":
+        return "Incident reports are for employees and contractors, not for guests or outside users."
     if (getattr(emp, "deleted_at", "") or "") or (emp.status or "") == "offboarded":
         return "This person has left."
     if not _low(emp.work_email):
         return "This person has no work email in People yet."
     return ""
+
+
+def is_contractor(db: Session, inc: models.HrIncident) -> bool:
+    # shortcut: read from People today, so a notice reprinted after a contractor is hired says "Employee";
+    # keep it on the case if that ever matters (the signed copy in Nexus Sign never changes).
+    return (getattr(_emp(db, inc.employee_id), "employment_type", "") or "") == "contractor"
 
 
 # ── Who may see and do what ────────────────────────────────────────────────
@@ -245,9 +258,7 @@ def may_report_on(db: Session, user: dict, emp, roster=None) -> bool:
 
 
 def people_for(db: Session, user: dict) -> list:
-    """The people the caller may write a report about, for the New Incident
-    picker. A contractor is listed with the reason it cannot go ahead (R1),
-    so the screen can say so instead of the person simply missing."""
+    """The people the caller may write a report about, for the New Incident picker."""
     import backup_manager
     import work_state
     roster = backup_manager.roster(db)
@@ -269,7 +280,8 @@ def people_for(db: Session, user: dict) -> list:
         out.append({"id": e.id, "name": name, "email": _low(e.work_email), "jobTitle": e.job_title or "",
                     "site": e.location or "", "state": st, "managerEmail": _low(e.manager_email),
                     "managerName": name_of(db, e.manager_email) if e.manager_email else "",
-                    "startDate": e.start_date or "", "blocked": ineligible(e)})
+                    "startDate": e.start_date or "", "blocked": ineligible(e),
+                    "contractor": (e.employment_type or "") == "contractor"})
     out.sort(key=lambda p: p["name"].lower())
     return out
 
@@ -596,10 +608,9 @@ def check_report(db: Session, inc: models.HrIncident) -> tuple:
     why = ineligible(emp)
     if why:
         problems.append(_p("employee", why))
-    tday = today_for(db, inc.company_id)
     if not inc.incident_date:
         problems.append(_p("incidentDate", "Pick the incident date."))
-    elif inc.incident_date > tday:
+    elif inc.incident_date > latest_today():
         problems.append(_p("incidentDate", "The incident date cannot be in the future."))
     if inc.discovered_date and inc.incident_date and inc.discovered_date < inc.incident_date:
         problems.append(_p("discoveredDate", "The date discovered cannot be before the incident date."))
@@ -1038,8 +1049,8 @@ def approve(db: Session, user: dict, inc: models.HrIncident, ok: bool, note: str
 
 def default_summary(db: Session, inc: models.HrIncident) -> str:
     items = items_of(db, inc.id)
-    what = cat.item_label(inc.item_code)
-    rel = [cat.item_label(i.item_code).lower() for i in items[1:]]
+    what = cat.item_words(inc.item_code, items[0].details if items else None)
+    rel = [cat.item_words(i.item_code, i.details).lower() for i in items[1:]]
     when = us_date(inc.incident_date)
     lead = f"{what} on {when}" + (f", with {' and '.join(rel)}" if rel else "") + "."
     return f"{lead} {(inc.facts or '').strip()}".strip()
@@ -1085,7 +1096,7 @@ def save_notice(db: Session, user: dict, inc: models.HrIncident, body: dict) -> 
         em = _low(body.get("issuerEmail"))
         if em:
             who = _emp_by_email(db, em)
-            if who is None or ineligible(who) and (who.employment_type or "") != "contractor":
+            if who is None or ineligible(who):
                 raise HTTPException(422, "The person delivering the notice must be on the People list.")
             if em == _low(inc.employee_email):
                 raise HTTPException(422, "The employee cannot deliver their own notice.")
@@ -1172,7 +1183,8 @@ def _send_for_signature(db: Session, inc: models.HrIncident, n: models.HrCorrect
     from routers import esign
     pdf, spots = notice_pdf(db, inc, n, for_sign=True)
     title_name = inc.employee_name or name_of(db, inc.employee_email)
-    safe_name = esign._safe_filename(f"Corrective Action {title_name} {inc.case_no}")
+    lead = "Notice" if is_contractor(db, inc) else "Corrective Action"
+    safe_name = esign._safe_filename(f"{lead} {title_name} {inc.case_no}")
     path = f"esign/{uuid.uuid4()}/{safe_name}.pdf"
     up = esign._storage_put(esign._DOC_BUCKET, path, pdf, "application/pdf")
     if not up.is_success:
@@ -1229,7 +1241,7 @@ def record_result(db: Session, user: dict, inc: models.HrIncident, body: dict) -
         raise HTTPException(409, "The notice is not out for a signature.")
     result = (body.get("result") or "").strip()
     on = _day(body.get("on"), "date") or today_for(db, inc.company_id)
-    if on > today_for(db, inc.company_id):
+    if on > latest_today():
         raise HTTPException(422, "The date cannot be in the future.")
     statement = (body.get("statement") or "").strip()[:4000]
     url = (body.get("fileUrl") or "").strip()
@@ -1536,6 +1548,8 @@ CA_ONLY = ("meal", "rest", "reporting")
 
 
 def pay_notes(db: Session, inc: models.HrIncident) -> list:
+    if is_contractor(db, inc):          # meal, rest and overtime premiums are an employee's
+        return []
     out = []
     ca = (inc.jurisdiction or "") == "CA"
     for i in items_of(db, inc.id):
@@ -1877,7 +1891,10 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
     buf = io.BytesIO()
     W, H = letter
     c = canvas.Canvas(buf, pagesize=letter)
-    c.setTitle(f"Corrective Action Notice {inc.case_no}")
+    contractor = is_contractor(db, inc)
+    title = "Notice" if contractor else "Corrective Action Notice"
+    person = "Contractor" if contractor else "Employee"
+    c.setTitle(f"{title} {inc.case_no}")
     ink, muted, hair = HexColor("#111827"), HexColor("#6b7280"), HexColor("#d1d5db")
     m = 54
     st = {"y": H - m, "page": 0}
@@ -1887,7 +1904,7 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
     def footer():
         c.setFont("Helvetica", 7.5)
         c.setFillColor(muted)
-        c.drawString(m, 30, f"Confidential - Personnel Record - {inc.case_no}")
+        c.drawString(m, 30, f"Confidential - {'Contractor' if contractor else 'Personnel'} Record - {inc.case_no}")
         c.drawRightString(W - m, 30, f"Page {st['page'] + 1}")
         c.setFillColor(ink)
 
@@ -1929,16 +1946,18 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
     # Title block
     if company:
         text(company, "Helvetica", 9.5, 22, color=muted)
-    text("Corrective Action Notice", "Helvetica-Bold", 18, 22)
+    text(title, "Helvetica-Bold", 18, 22)
     issued_on = us_date(n.meeting_date) or us_date(today_for(db, inc.company_id))
     text(f"{level}  -  {inc.case_no}  -  {issued_on}", "Helvetica", 10, 14, color=muted)
     space(6)
     rule()
     # Who and what, two columns of label / value
-    pairs = [("Employee", inc.employee_name), ("Job Title", inc.job_title or "-"),
+    items = items_of(db, inc.id)
+    issue_words = cat.item_words(inc.item_code, items[0].details if items else None)
+    pairs = [(person, inc.employee_name), ("Job Title", inc.job_title or "-"),
              ("Work Site", inc.site or "-"), ("Supervisor", name_of(db, inc.manager_email) if inc.manager_email else "-"),
              ("Incident Date", us_date(inc.incident_date)),
-             ("Type of Issue", f"{cat.CATEGORY.get(inc.category, {}).get('label', '')} - {cat.item_label(inc.item_code)}")]
+             ("Type of Issue", f"{cat.CATEGORY.get(inc.category, {}).get('label', '')} - {issue_words}")]
     col = (W - 2 * m) / 2
     for i in range(0, len(pairs), 2):
         need(28)
@@ -1949,7 +1968,7 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
             c.setFillColor(muted)
             c.drawString(x, y, lbl)
             c.setFillColor(ink)
-            c.setFont("Helvetica-Bold" if lbl == "Employee" else "Helvetica", 10)
+            c.setFont("Helvetica-Bold" if lbl == person else "Helvetica", 10)
             for k, ln in enumerate(simpleSplit(val or "-", "Helvetica", 10, col - 12)[:2]):
                 c.drawString(x, y - 12 - k * 12, ln)
         st["y"] -= 30
@@ -1991,9 +2010,9 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
         space(2)
         text(f"Follow-up review on or about {us_date(n.follow_up_date)}.", "Helvetica-Bold", 10)
     space(2)
-    text(cat.CONSEQUENCE, size=10)
+    text(cat.CONTRACTOR_CONSEQUENCE if contractor else cat.CONSEQUENCE, size=10)
     # Comments
-    heading("Employee Comments (Optional)")
+    heading(f"{person} Comments (Optional)")
     spots: dict = {}
     box_h = 60
     need(box_h + 14)
@@ -2011,7 +2030,7 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
     # Acknowledgment and signatures - kept together on one page
     need(130 if for_sign else 200)
     text("Acknowledgment", "Helvetica-Bold", 11, 15)
-    text(cat.ACKNOWLEDGMENT, size=9.5, gap=12.5)
+    text(cat.CONTRACTOR_ACKNOWLEDGMENT if contractor else cat.ACKNOWLEDGMENT, size=9.5, gap=12.5)
     space(18)
 
     def sign_row(label: str, who: str, role: str):
@@ -2032,13 +2051,13 @@ def notice_pdf(db: Session, inc: models.HrIncident, n: models.HrCorrectiveNotice
                        "date": (dx0 / W, (H - (base + 0.028 * H)) / H, (W - m - dx0) / W, 0.028 * H / H)}
         st["y"] = base - 34
 
-    sign_row("Employee signature", inc.employee_name, "employee")
+    sign_row(f"{person} signature", inc.employee_name, "employee")
     issuer = n.issuer_email or inc.reported_by
     sign_row("Issued by", name_of(db, issuer), "issuer")
     if not for_sign:
         need(64)
-        text("If the employee declines to sign", "Helvetica-Bold", 10, 14)
-        text("The employee was given this notice and declined to sign it. Witness:", size=9.5, gap=12.5)
+        text(f"If the {person.lower()} declines to sign", "Helvetica-Bold", 10, 14)
+        text(f"The {person.lower()} was given this notice and declined to sign it. Witness:", size=9.5, gap=12.5)
         space(18)
         sign_row("Witness signature", "", "witness")
     footer()

@@ -52,7 +52,7 @@ function Row({ r, onOpen }) {
       </span>
       <span className="nx-inc-cell">
         <span className="nx-inc-l1 is-strong" style={{ color: TONE[r.state.tone] }}>{r.state.text}</span>
-        {r.waitsOnMe && <span className="nx-inc-l2 is-mine">Waiting on you: {r.waitsOnMe.toLowerCase()}</span>}
+        {r.waitsOnMe && <span className="nx-inc-l2 is-mine">Waiting on you: {r.waitsOnMe.charAt(0).toLowerCase() + r.waitsOnMe.slice(1)}</span>}
       </span>
       <ChevronRight size={16} aria-hidden="true" className="nx-inc-go" />
     </button>

@@ -132,7 +132,7 @@ export function PersonPicker({ people, value, onChange }) {
                   <span className="nx-inc-l1 is-strong">{p.name}</span>
                   {line(p) && <span className="nx-inc-l2">{line(p)}</span>}
                 </span>
-                {p.blocked && <span className="nx-inc-l2" style={{ flexShrink: 0 }}>Contractor</span>}
+                {p.contractor && <span className="nx-inc-l2" style={{ flexShrink: 0 }}>Contractor</span>}
               </button>
             ))}
           </div>

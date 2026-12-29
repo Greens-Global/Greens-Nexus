@@ -2,7 +2,7 @@
 routers/hr_incidents.py end to end, on a throwaway database with the REAL
 Nexus Sign engine (consent, one-time code, sealing).
 
-  * employees only (a contractor is refused with the reason); nobody
+  * employees and contractors, never a guest; nobody
     reports on themselves; only HR and the manager line may report;
   * the manager's Continue checks the report AND the level (the suggestion,
     a reason to pick another), then makes the notice Ready to Issue - nothing
@@ -182,15 +182,33 @@ class CatalogTests(unittest.TestCase):
         # Neil, 12/07/2026: a Final Written Warning goes to HR first.
         self.assertEqual(set(cat.HR_FIRST_LEVELS), {"final", "suspension", "termination"})
 
+    def test_every_category_ends_in_an_other_that_must_be_described(self):
+        for key in cat.CATEGORY:
+            others = [i for i in cat.ITEMS if i["code"] == f"{key}_other"]
+            self.assertEqual(len(others), 1, key)
+            self.assertTrue([f for f in others[0]["fields"] if f["key"] == "description" and f["required"]], key)
+            self.assertEqual([i["code"] for i in cat.ITEMS if i["category"] == key][-1], f"{key}_other")
+        # What always goes to HR first in a category still does when it is an "Other".
+        self.assertTrue(cat.ITEM["honesty_other"]["hold"] and cat.ITEM["fitness_other"]["hold"])
+        self.assertEqual(cat.item_words("cash_other", {"description": "Safe left open."}),
+                         "Other Cash Issue (Safe left open)")
+        self.assertEqual(cat.item_words("dress_other", {}), "Other Dress Issue")
+
     def test_label_words_are_found_whole(self):
         self.assertEqual(cat.labels_in("She has a bad attitude and is always late"), ["attitude", "always"])
         self.assertEqual(cat.labels_in("Arrived at 8:47 AM; attitudes aside"), [])
 
 
 class ManagerTests(Case):
-    def test_employees_only_and_never_yourself(self):
-        e = self.refused(lambda: self.draft(emp="id-Cal"), 409)
-        self.assertIn("contract performance notice", e.detail)
+    def test_who_can_be_reported_and_never_yourself(self):
+        cal = self.db.get(models.NexusEmployee, "id-Cal")
+        self.assertEqual(self.draft(emp="id-Cal")["status"], "draft")            # a contractor
+        cal.identity_type = "guest"
+        self.db.commit()
+        self.assertIn("guests", self.refused(lambda: self.draft(emp="id-Cal"), 409).detail)
+        self.assertNotIn(CON, {p["email"] for p in api.people(U(MGR), self.db)})
+        cal.identity_type = "internal"
+        self.db.commit()
         self.refused(lambda: self.draft(who=EMP, emp="id-Maria"), 403)           # yourself
         self.refused(lambda: self.draft(who=PEER), 403)                          # a coworker
         self.refused(lambda: self.draft(who=FARHR), 403)                         # HR for another company
@@ -198,7 +216,8 @@ class ManagerTests(Case):
         self.assertEqual(self.draft(who=BOSS)["status"], "draft")                # the line above the manager
         people = {p["email"]: p for p in api.people(U(MGR), self.db)}
         self.assertIn(EMP, people)
-        self.assertIn("contract performance notice", people[CON]["blocked"])
+        self.assertEqual((people[CON]["blocked"], people[CON]["contractor"], people[EMP]["contractor"]),
+                         ("", True, False))
         self.assertNotIn(MGR, people)
 
     def test_a_draft_is_the_writers_alone(self):
@@ -286,6 +305,12 @@ class ManagerTests(Case):
         self.refused(lambda: self.get(c["id"], EMP))                             # never the employee
         self.refused(lambda: self.get(c["id"], PEER))
         self.assertEqual(self.get(c["id"], BOSS)["caseNo"], c["caseNo"])         # the line sees it
+
+    def test_today_in_india_is_not_the_future(self):
+        ahead = hi.latest_today()
+        self.assertEqual(self.continued(incidentDate=ahead, discussedDate=ahead)["status"], "decided")
+        d = self.draft(incidentDate=(date.fromisoformat(ahead) + timedelta(days=1)).isoformat())
+        self.assertIn("future", self.refused(lambda: api.submit(d["id"], U(MGR), self.db), 422).detail["message"])
 
     def test_late_is_marked(self):
         old = (date.fromisoformat(today()) - timedelta(days=10)).isoformat()
@@ -381,6 +406,43 @@ class LadderTests(Case):
 
 
 class NoticeTests(Case):
+    def words(self, iid, for_sign=False):
+        import io
+        from pypdf import PdfReader
+        self.db.expire_all()
+        inc = self.db.get(models.HrIncident, iid)
+        pdf, _ = hi.notice_pdf(self.db, inc, hi.notice_of(self.db, iid), for_sign=for_sign)
+        return " ".join(" ".join(p.extract_text() for p in PdfReader(io.BytesIO(pdf)).pages).split())
+
+    def test_a_contractors_notice_is_a_notice_in_a_contractors_words(self):
+        c = self.continued(emp="id-Cal")
+        self.assertEqual(c["payNotes"], [])
+        for for_sign in (False, True):
+            text = self.words(c["id"], for_sign)
+            self.assertIn("the end of the contract", text)
+            self.assertIn("Contractor signature", text)
+            for word in ("Corrective Action Notice", "Employee", "employee", "employment", "Personnel", "personnel"):
+                self.assertNotIn(word, text)
+        name = api.notice_pdf(c["id"], U(MGR), self.db).headers["content-disposition"]
+        self.assertIn('filename="Notice ', name)
+        out = api.issue(c["id"], api.IssueIn(mode="sign"), _Req(), U(MGR), self.db)
+        parties = sorted(self.db.query(models.HrSignParty).filter_by(request_id=out["notice"]["signRequestId"]).all(),
+                         key=lambda p: p.ordinal)
+        self.assertEqual([p.email for p in parties], [CON, MGR])                 # the person first
+        for p in parties:
+            self.sign(p)
+        self.db.expire_all()
+        self.assertEqual(self.get(c["id"], HR)["status"], "acknowledged")
+
+    def test_an_employees_notice_is_unchanged_and_an_other_prints_its_description(self):
+        bad = self.draft(items=[{"code": "attendance_other", "details": {}}])
+        self.assertIn("Description, in a few words", self.refused(lambda: api.submit(bad["id"], U(MGR), self.db), 422).detail["message"])
+        c = self.continued(items=[{"code": "attendance_other", "details": {"description": "Swapped a shift alone"}}])
+        text = self.words(c["id"])
+        for part in ("Corrective Action Notice", "Employee signature", "termination of employment", "personnel file"):
+            self.assertIn(part, text)
+        self.assertEqual(text.count("Other Attendance Issue (Swapped a shift alone)"), 2)   # the type and what happened
+
     def test_paper_refusal_needs_a_witness_and_the_pdf_carries_nothing_of_hrs(self):
         c = self.continued(screenNote="")
         api.save_review(c["id"], api.ReviewIn(notes="SECRET-HR-NOTE"), U(HR), self.db)

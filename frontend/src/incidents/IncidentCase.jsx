@@ -16,10 +16,14 @@
 // happened and a ladder of the stages the case passes through; short facts
 // sit side by side instead of one long label column; sections are divided by
 // a hairline. Every action and rule is as it was.
+//
+// 12/29/2026: Continue lands on the finished notice itself - the pages, with
+// the one next step over them - and Edit the Notice opens the fields.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Paperclip, PenLine, Printer, Send } from 'lucide-react';
 import { api } from '../api';
 import { Avatar, Modal, DateField } from '../tasks/components';
+import { PdfDoc } from '../components/esign/PdfDoc';
 import { SkeletonBlocks } from '../components/AsyncState';
 import HoldButton, { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
@@ -215,8 +219,24 @@ function HrReview({ c, catalog, act, busy }) {
 
 // ── The notice ───────────────────────────────────────────────────────────────
 
+// The notice as it prints. Drawn as pictures, so a phone shows it too.
+function NoticePages({ id }) {
+  const [file, setFile] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.incidentNoticePdf(id).then((r) => { if (live) setFile(r.blob); })
+      .catch((e) => { if (live) setErr(e?.message || 'Could not draw the notice. You can still download it.'); });
+    return () => { live = false; };
+  }, [id]);
+  if (err) return <div style={ERR}>{err}</div>;
+  return file ? <PdfDoc file={file} labels={false} maxWidth={760} /> : <SkeletonBlocks count={3} height={90} />;
+}
+
 function NoticeSection({ c, act, busy, toastErr }) {
   const n = c.notice;
+  // A suspension with no days yet cannot go out, so it opens on the fields.
+  const [editing, setEditing] = useState(!c.can.issue || (n.level === 'suspension' && !(n.suspensionFrom && n.suspensionTo)));
   const [form, setForm] = useState({ summary: n.summary, expectations: n.expectations, followUpDate: n.followUpDate,
     suspensionFrom: n.suspensionFrom, suspensionTo: n.suspensionTo });
   const [dirty, setDirty] = useState(false);
@@ -269,7 +289,26 @@ function NoticeSection({ c, act, busy, toastErr }) {
   return (
     <section aria-label="Notice" className="nx-inc-sec">
       <h3>Notice - {n.levelLabel}</h3>
-      {c.can.editNotice ? (
+      {c.can.issue && !editing ? (
+        <>
+          <div style={{ ...BODY, marginBottom: 12, maxWidth: '82ch' }}>
+            The notice is ready. Meet with {name} and go over it, then send it: {name} signs first, then {n.issuerName ? `${first(n.issuerName)} countersigns` : 'you countersign'}.
+            To sign on paper instead, print it.
+          </div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 16 }}>
+            <span style={HINT}>Meeting date</span>
+            <div style={{ width: 170 }}><DateField value={meeting} onChange={setMeeting} max={todayIso()} /></div>
+            <Btn primary icon={Send} disabled={busy} onClick={() => act('issue', () => api.incidentIssue(c.id, 'sign', meeting), `Sent to ${name} in Nexus Sign.`)}>Send in Nexus Sign</Btn>
+            <Btn icon={Printer} disabled={busy} onClick={async () => {
+              if (await act('issue', () => api.incidentIssue(c.id, 'paper', meeting), 'Marked as printed. Record the signature after the meeting.')) pdf('print');
+            }}>Print for Signature</Btn>
+            {c.can.editNotice && <Btn icon={PenLine} disabled={busy} onClick={() => setEditing(true)}>Edit the Notice</Btn>}
+          </div>
+          <NoticePages key={[n.summary, n.expectations, n.followUpDate, n.suspensionFrom, n.suspensionTo].join('|')} id={c.id} />
+          <div style={{ ...HINT, margin: '10px 0' }}>This is the paper copy. The lines for a refusal and a witness are left off the one sent in Nexus Sign.</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{printButtons}</div>
+        </>
+      ) : c.can.editNotice ? (
         <>
           <div style={{ ...HINT, marginBottom: 8 }}>What {name} receives. Keep it to dated facts and clear expectations - none of HR's review is printed.</div>
           <label style={{ display: 'block', marginBottom: 10 }}>
@@ -300,7 +339,8 @@ function NoticeSection({ c, act, busy, toastErr }) {
           </div>
           <div style={{ ...HINT, marginBottom: 10 }}>Delivered and countersigned by {n.issuerName || 'the reporter'}.</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Btn primary disabled={busy || !dirty} onClick={() => act('notice', () => api.incidentNotice(c.id, form), 'Notice saved.').then((ok) => ok && setDirty(false))}>Save Notice</Btn>
+            <Btn primary disabled={busy || !dirty} onClick={() => act('notice', () => api.incidentNotice(c.id, form), 'Notice saved.').then((ok) => { if (ok) { setDirty(false); setEditing(!c.can.issue); } })}>Save Notice</Btn>
+            {!dirty && c.can.issue && <Btn onClick={() => setEditing(false)}>Back to the Notice</Btn>}
             {dirty && <Btn disabled={busy} onClick={() => { setForm({ summary: n.summary, expectations: n.expectations, followUpDate: n.followUpDate, suspensionFrom: n.suspensionFrom, suspensionTo: n.suspensionTo }); setDirty(false); }}>Discard Changes</Btn>}
             {!dirty && printButtons}
           </div>
@@ -315,24 +355,6 @@ function NoticeSection({ c, act, busy, toastErr }) {
           </div>
           {!c.can.issue && c.status === 'decided' && <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>{printButtons}</div>}
         </>
-      )}
-
-      {c.can.issue && !dirty && (
-        <div style={{ marginTop: 18 }}>
-          <span style={LABEL}>Deliver it</span>
-          <div style={{ ...HINT, marginBottom: 8 }}>
-            Meet with {name} first and go over it together. Then send it in Nexus Sign - {name} signs first, then {n.issuerName ? first(n.issuerName) : 'you'} countersign{n.issuerName ? 's' : ''} -
-            or print it and sign it together on paper.
-          </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={HINT}>Meeting date</span>
-            <div style={{ width: 170 }}><DateField value={meeting} onChange={setMeeting} max={todayIso()} /></div>
-            <Btn primary icon={Send} disabled={busy} onClick={() => act('issue', () => api.incidentIssue(c.id, 'sign', meeting), `Sent to ${name} in Nexus Sign.`)}>Send in Nexus Sign</Btn>
-            <Btn icon={Printer} disabled={busy} onClick={async () => {
-              if (await act('issue', () => api.incidentIssue(c.id, 'paper', meeting), 'Marked as printed. Record the signature after the meeting.')) pdf('print');
-            }}>Print for Signature</Btn>
-          </div>
-        </div>
       )}
 
       {c.status === 'issued' && (

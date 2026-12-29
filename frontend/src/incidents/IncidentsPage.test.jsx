@@ -10,6 +10,7 @@ const list = vi.fn();
 const one = vi.fn();
 const create = vi.fn();
 const submit = vi.fn();
+const noticePdf = vi.fn();
 const catalog = {
   categories: [{ key: 'attendance', label: 'Attendance and Timekeeping', group: 'attendance', expect: 'Arrive on time.', needsEvidence: false },
     { key: 'coworkers', label: 'Behavior With Coworkers', group: 'conduct', expect: 'Be respectful.', needsEvidence: true }],
@@ -30,12 +31,13 @@ vi.mock('../api', () => ({
     incidentCatalog: () => Promise.resolve(catalog),
     incidentPeople: () => Promise.resolve([{ id: 'e1', name: 'Maria Delgado', email: 'maria@x.com', jobTitle: 'Site Manager', site: 'GS Temecula', state: 'CA', blocked: '' }]),
     incidentSuggest: () => Promise.resolve({ priors: [], suggested: 'coaching' }),
-    incidentNoticePdf: vi.fn(),
+    incidentNoticePdf: (...a) => noticePdf(...a),
     incidentIssue: vi.fn(),
     incidentCreate: (...a) => create(...a),
     incidentSubmit: (...a) => submit(...a),
   },
 }));
+vi.mock('../components/esign/PdfDoc', () => ({ PdfDoc: () => <div>the notice pages</div> }));
 vi.mock('../components/ModuleTabs', () => ({ ModuleActions: ({ children }) => <div>{children}</div> }));
 
 const { default: IncidentsPage } = await import('./IncidentsPage');
@@ -70,6 +72,7 @@ describe('HR > Incidents', () => {
   beforeEach(() => {
     list.mockReset().mockResolvedValue({ rows: [row], hr: false, today: '2026-12-07' });
     one.mockReset().mockResolvedValue(theCase);
+    noticePdf.mockReset().mockResolvedValue({ blob: new Blob(['x']), filename: 'n.pdf' });
   });
 
   it('lists the case with where it stands, in words', async () => {
@@ -90,6 +93,35 @@ describe('HR > Incidents', () => {
     expect(screen.getByText('Print for Signature')).toBeTruthy();
     expect(screen.getByText('Back to Draft')).toBeTruthy();
     expect(screen.queryByText('HR Review')).toBeNull();
+    // It opens on the finished notice; the fields are one click away, and back.
+    expect(await screen.findByText('the notice pages')).toBeTruthy();
+    expect(screen.queryByLabelText('What is expected')).toBeNull();
+    fireEvent.click(screen.getByText('Edit the Notice'));
+    expect(screen.getByLabelText('What is expected')).toBeTruthy();
+    expect(screen.queryByText('Send in Nexus Sign')).toBeNull();
+    fireEvent.click(screen.getByText('Back to the Notice'));
+    expect(screen.getByText('Send in Nexus Sign')).toBeTruthy();
+  });
+
+  // Charmi, 12/29/2026: 73 items in one list was too long.
+  it('asks for the kind of issue, then what happened in it, and the expectations follow the kind', async () => {
+    render(<IncidentsPage />);
+    await screen.findByText('Maria Delgado');
+    fireEvent.click(screen.getByTestId('incident-new'));
+    const kind = await screen.findByLabelText('Kind of issue');
+    expect(screen.queryByLabelText('What happened')).toBeNull();
+    fireEvent.change(kind, { target: { value: 'attendance' } });
+    const names = () => [...screen.getByLabelText('What happened').options].map((o) => o.textContent);
+    expect(names()).toEqual(['Pick one', 'Late Arrival']);
+    fireEvent.change(screen.getByLabelText('What happened'), { target: { value: 'late_arrival' } });
+    await waitFor(() => expect(screen.getByLabelText('What is expected').value).toBe('Arrive on time.'));
+    fireEvent.click(screen.getByText('Add a Related Item'));
+    expect(screen.getByLabelText('Related item')).toBeTruthy();
+    // Another kind starts over: the old item and its related one are gone.
+    fireEvent.change(screen.getByLabelText('Kind of issue'), { target: { value: 'coworkers' } });
+    expect(names()).toEqual(['Pick one', 'Possible Harassment']);
+    expect(screen.getByLabelText('What happened').value).toBe('');
+    expect(screen.queryByLabelText('Related item')).toBeNull();
   });
 
   it('the sheet says when a case goes to HR first', async () => {
