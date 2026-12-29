@@ -339,8 +339,10 @@ class UnsignedTests(_Case):
         with self._waited(1):
             [row] = daily_briefing._unsigned_rows(self.db, BOSS)
             self.assertEqual(row["title"], "Pat Due Has Not Signed Their Time Sheet")
-            self.assertIn("11/01/2026 - 11/14/2026 - approved 1 day ago", row["detail"])
-            self.assertNotIn("cta", row)
+            self.assertEqual(row["people"], [{"name": "Pat Due", "text": "11/01/2026 - 11/14/2026", "days": 1}])
+            self.assertEqual((row["cta"][0], row["urgency"]), ("Open Time Sheet", "overdue"))
+            self.assertIn("timecard=", row["cta"][1])
+            self.assertNotIn("finalize", row["detail"])
             self.assertEqual(daily_briefing._unsigned_rows(self.db, self.HR), [])    # HR waits its 3 days
             self.assertEqual(daily_briefing._unsigned_rows(self.db, EMP), [])        # never the person's own
         with self._waited(tsr.UNSIGNED_WAIT_DAYS):
@@ -348,6 +350,40 @@ class UnsignedTests(_Case):
             self.assertIn("finalize it without their signature", row["detail"])
             self.assertEqual(row["cta"][0], "Open Time Sheet")
             self.assertEqual(len(daily_briefing._unsigned_rows(self.db, BOSS)), 1)   # the manager still sees it
+
+    def test_several_are_one_item_with_a_line_a_person(self):
+        self._approved()
+        for i, (em, start, end) in enumerate((("lee.due@greensglobal.com", "2026-10-18", "2026-10-31"),
+                                              ("lee.due@greensglobal.com", "2026-11-01", "2026-11-14"))):
+            self.db.add(models.TimesheetReview(id=f"more{i}", employee_email=em, period_start=start, period_end=end, pay_type="hourly",
+                                               status="signing", manager_email=BOSS, rounds=[], agreed_at=f"2026-11-0{i + 1}T00:00:00+00:00",
+                                               created_at="2026-11-01", closed_early={}))
+        self.db.commit()
+        with self._waited(9):
+            rows = daily_briefing._unsigned_rows(self.db, BOSS)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["title"], rows[0]["cta"][0]), ("2 People Have Not Signed Their Time Sheets", "Open List"))
+        self.assertIn("2 Time Sheets, the oldest 10/18/2026 - 10/31/2026", [p["text"] for p in rows[0]["people"]])
+        daily_briefing.stamp_waiting(rows, "2026-12-01")
+        html = daily_briefing._item_row_html(rows[0])
+        self.assertEqual(html.count("9 days"), 2)            # each person's own wait, never a second one over them
+        self.assertNotIn("Waiting", html)
+        self.assertEqual(len(daily_briefing._page_row(self.db, rows[0], {})["people"]), 2)
+        import briefing_card
+        self.assertIn("**Pat Due**", str(briefing_card._row({}, rows[0], True)))
+
+    def test_your_own_time_sheet_stays_above_the_people_who_have_not_signed(self):
+        self._approved()
+        with self._waited(30):
+            team = daily_briefing._unsigned_rows(self.db, BOSS)
+        own = {"title": "Submit Your Time Sheet", "module": "timecard", "since": "2026-11-15T00:00:00",
+               "cta": ("Review and Submit", daily_briefing._own_sheet_url("2026-11-01", "hourly", submit=True))}
+        sign = {"title": "Sign Your Time Sheet", "module": "timecard", "since": "2026-11-16T00:00:00",
+                "cta": ("Sign Time Sheet", "https://x/workday/sign:p1")}
+        rows = team + [{"title": "Review Lee's Time Sheet", "module": "timecard", "cta": ("Review Time Sheet", "https://x/hr/hr-time")}, own, sign]
+        daily_briefing.stamp_waiting(rows, "2026-12-29")
+        [(_, _, got)] = daily_briefing._group_by_module(rows)
+        self.assertEqual([r["title"] for r in got], ["Submit Your Time Sheet", "Sign Your Time Sheet", "Pat Due Has Not Signed Their Time Sheet", "Review Lee's Time Sheet"])
 
     def test_signed_it_is_off_every_list(self):
         r = self._approved()
