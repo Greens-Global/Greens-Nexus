@@ -21,7 +21,10 @@
 // SPA fallback apply as before). Same backend choice as functions/api.
 
 const DEV_ORIGIN  = 'https://greens-nexus-api-dev-a6fad4brawevg8de.westus2-01.azurewebsites.net';
-const PROD_ORIGIN = 'https://greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01.azurewebsites.net';
+// Azure West US, beside the database (12/28/2026: 3 ms a statement, 27 ms from
+// West US 2). The West US 2 app stays up for links already sent out; to go
+// back, put greens-nexus-api-ejfxdjcbevfxb2ht.westus2-01 here again.
+const PROD_ORIGIN = 'https://greens-nexus-api-west.azurewebsites.net';
 const SEGMENT = /^[A-Za-z0-9-]{1,80}$/;
 const TIMEOUT_MS = 2500;
 
