@@ -175,6 +175,127 @@ class DecisionFollowTests(Case):
         self.assertIn(t.id, self._bells("Screen %")[0].action)
 
 
+class ReopenTests(Case):
+    """Back in the pipeline: the screening is owed again, unless someone did it."""
+    def _rejected(self):
+        cid = self._add(role_id="role-analyst")["id"]
+        self._move(cid, "rejected", stage_note="Not now")
+        t = self._screen(cid)
+        self.assertTrue(t.completed)
+        return cid, t
+
+    def _screen(self, cid):
+        self.db.expire_all()
+        return hs._task(self.db, self._stage(cid))
+
+    def test_a_screening_nobody_did_opens_again_with_a_bell(self):
+        cid, t = self._rejected()
+        self.db.query(models.NexusNotification).delete()
+        self.db.commit()
+        self._move(cid, "applied", stage_note="Reopened")
+        t = self._screen(cid)
+        self.assertEqual((t.completed, t.completed_at, t.status), (False, "", "not_started"))
+        self.assertEqual({n.recipient for n in self._bells("Screen%")}, {e.lower() for e in t.assignee_emails})
+
+    def test_one_a_person_completed_or_wrote_on_stays_done(self):
+        for row in (lambda t: models.TaskActivity(id="act1", entity_id=t.id, type="completed", actor_email=HEAD, at="2026-12-01T00:00:00"),
+                    lambda t: models.TaskComment(id="com1", task_id=t.id, author_email=HEAD, body="Strong resume")):
+            cid, t = self._rejected()
+            self.db.add(row(t))
+            self.db.commit()
+            self._move(cid, "applied", stage_note="Reopened")
+            self.assertTrue(self._screen(cid).completed)
+
+
+class BoardReadTests(Case):
+    def _event(self, cid, at, frm, to, kind="", by=OWNER, note=""):
+        self.db.add(models.HrStageEvent(id=f"{cid[:8]}{at}{by}{kind}", candidate_id=cid, from_stage=frm, to_stage=to,
+                                        created_at=at, kind=kind, by_email=by, note=note))
+
+    def test_the_board_counts_answers_as_the_card_does_in_one_pass(self):
+        ids = [self._decision() for _ in range(4)]
+        for m in (models.HrStageEvent, models.HrInterview):
+            self.db.query(m).delete()
+        for n, cid in enumerate(ids):
+            self._event(cid, "2026-12-01T00:00:00", "interview", "decision")
+            self.db.add(models.HrInterview(id=f"iv{n}", candidate_id=cid, status="canceled" if n == 3 else "completed",
+                                           at="2026-11-30T00:00:00Z", interviewer_emails=[NEIL, "gone@greensglobal.com"]))
+        self._event(ids[1], "2026-12-02T00:00:00", "decision", "decision", "vote", HEAD, "Yes, hire her")
+        # A line written while they wait never hides an answer given before it.
+        self._event(ids[1], "2026-12-03T00:00:00", "decision", "decision", note="Interview canceled")
+        # Back for another round: the first answers are the old round's.
+        self._event(ids[2], "2026-12-02T00:00:00", "decision", "decision", "vote", HEAD, "Yes, hire her")
+        self._event(ids[2], "2026-12-05T00:00:00", "interview", "decision")
+        self.db.commit()
+        cands = [self._stage(c) for c in ids]
+        want = {c.id: sum(1 for v in hd.summary(self.db, c)["votes"] if not v["vote"]) for c in cands}
+        self.assertEqual(hd.waiting_counts(self.db, cands), want)
+        self.assertEqual(want[ids[1]], want[ids[0]] - 1)
+        self.assertEqual(want[ids[2]], want[ids[0]])
+        self.assertEqual(hd.waiting_counts(self.db, []), {})
+
+        # More cards of one role ask the database nothing more.
+        from sqlalchemy import event
+        asked = []
+        hook = lambda *a: asked.append(a[2])  # noqa: E731
+        event.listen(self.db.get_bind(), "before_cursor_execute", hook)
+        try:
+            hd.waiting_counts(self.db, cands[:1])
+            one, asked[:] = len(asked), []
+            hd.waiting_counts(self.db, cands)
+        finally:
+            event.remove(self.db.get_bind(), "before_cursor_execute", hook)
+        self.assertEqual(len(asked), one)
+
+    def test_a_card_that_sat_is_not_fresh_because_a_line_was_written(self):
+        cid = self._decision()
+        self.db.query(models.HrStageEvent).delete()
+        self._event(cid, "2026-11-01T00:00:00", "interview", "decision")
+        self._event(cid, "2026-12-20T00:00:00", "decision", "decision", note="Offer letter created")
+        self.db.commit()
+        row = next(c for c in hr.list_candidates(user=HR_USER, db=self.db) if c["id"] == cid)
+        self.assertEqual(row["stageSince"], "2026-11-01T00:00:00")
+
+
+class RecordingUploadTests(unittest.TestCase):
+    def test_a_recording_is_sent_from_the_file_whole_with_its_length(self):
+        import hashlib
+        import os
+        import tempfile
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from unittest import mock
+
+        from routers import esign
+        got = {}
+
+        class Storage(BaseHTTPRequestHandler):
+            def do_POST(self):
+                size = int(self.headers["Content-Length"])
+                got.update(size=size, chunked=self.headers.get("Transfer-Encoding"), type=self.headers["Content-Type"],
+                           sha=hashlib.sha256(self.rfile.read(size)).hexdigest())
+                self.send_response(200)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), Storage)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        blob = os.urandom(3 * 1024 * 1024 + 7)
+        try:
+            with tempfile.TemporaryFile() as fh, mock.patch.object(esign, "_storage_configured", lambda: True), \
+                    mock.patch.object(hr, "_storage_headers", dict), \
+                    mock.patch.object(hr, "_SUPABASE_URL", f"http://127.0.0.1:{srv.server_port}"):
+                fh.write(blob)
+                fh.seek(0)
+                hi._put_file("interviews/x/recording.mp4", fh, "video/mp4")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(got, {"size": len(blob), "chunked": None, "type": "video/mp4", "sha": hashlib.sha256(blob).hexdigest()})
+
+
 class StalledTests(Case):
     def setUp(self):
         super().setUp()

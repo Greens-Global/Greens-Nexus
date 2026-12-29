@@ -29,6 +29,7 @@ the questionnaire + paste-transcript + AI flow works regardless.
 import json
 import os
 import re
+import tempfile
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Union, List, Optional
@@ -774,10 +775,11 @@ RECORDING_BACKOFF_MIN = (2, 5, 10, 15, 30, 30, 60, 60)    # Teams publishes a re
 _MAX_RECORDING_BYTES = 2 * 1024 * 1024 * 1024
 
 
-def _put_file(path: str, content: bytes, content_type: str) -> None:
+def _put_file(path: str, content, content_type: str) -> None:
     """Into the private hr-docs bucket (local files when storage is not
-    configured, like Nexus Sign). Raises on failure. Long timeout: a
-    recording is hundreds of MB."""
+    configured, like Nexus Sign). `content`: bytes, or an open file, which is
+    sent a piece at a time. Raises on failure. Long timeout: a recording is
+    hundreds of MB."""
     from routers import esign
     from routers.hr import _DOC_BUCKET, _SUPABASE_URL, _storage_headers
     if esign._storage_configured():
@@ -787,7 +789,7 @@ def _put_file(path: str, content: bytes, content_type: str) -> None:
         if not r.is_success:
             raise HTTPException(502, f"Storage refused the file ({r.status_code}): {r.text[:160]}")
         return
-    esign._storage_put(_DOC_BUCKET, path, content, content_type, upsert=True)
+    esign._storage_put(_DOC_BUCKET, path, content if isinstance(content, bytes) else content.read(), content_type, upsert=True)
 
 
 def _save_transcript_file(db: Session, iv: HrInterview) -> None:
@@ -822,22 +824,25 @@ def _fetch_recording(db: Session, iv: HrInterview) -> None:
     if not rows:
         raise HTTPException(404, "No recording yet - Teams publishes it a few minutes after the call ends.")
     rid = rows[-1]["id"]
-    with httpx.stream("GET", f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings/{rid}/content",
-                      headers=h, timeout=600, follow_redirects=True) as resp:
-        if not resp.is_success:
-            raise HTTPException(502, f"Could not download the recording ({resp.status_code})")
-        chunks, size = [], 0
-        for chunk in resp.iter_bytes():
-            size += len(chunk)
-            if size > _MAX_RECORDING_BYTES:
-                raise HTTPException(502, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
-            chunks.append(chunk)
-    blob = b"".join(chunks)
-    if not blob:
-        raise HTTPException(404, "The recording is still being processed - trying again later.")
     path = f"interviews/{iv.id}/recording.mp4"
-    _put_file(path, blob, "video/mp4")
-    iv.recording_path, iv.recording_size = path, len(blob)
+    # Through a file on disk, never held in memory: an hour of video is
+    # hundreds of MB, and this runs in the API's own process (12/28/2026).
+    with tempfile.TemporaryFile() as fh:
+        size = 0
+        with httpx.stream("GET", f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings/{rid}/content",
+                          headers=h, timeout=600, follow_redirects=True) as resp:
+            if not resp.is_success:
+                raise HTTPException(502, f"Could not download the recording ({resp.status_code})")
+            for chunk in resp.iter_bytes(1024 * 1024):
+                size += len(chunk)
+                if size > _MAX_RECORDING_BYTES:
+                    raise HTTPException(502, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
+                fh.write(chunk)
+        if not size:
+            raise HTTPException(404, "The recording is still being processed - trying again later.")
+        fh.seek(0)
+        _put_file(path, fh, "video/mp4")
+    iv.recording_path, iv.recording_size = path, size
     iv.updated_at = _now()
     _attach_to_employee(db, iv)
 

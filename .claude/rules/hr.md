@@ -94,7 +94,10 @@ paths:
   (`hr_access.hr_contacts`) - never compare the raw field. The hire's own country
   decides the W-4 and I-9. An email says a signed copy is attached only when it
   is. The screens hide what a People viewer would be refused (`canEdit` from the
-  server), never a client-side guess.
+  server), never a client-side guess. A reopened candidate's screening opens
+  again unless a person completed it or wrote on it (`hiring_screening.reopen`).
+  The board counts answers together (`hiring_decision.waiting_counts`, the same
+  count as `summary`); a recording goes through a file on disk, never memory.
 - **Checklists reach everyone and have one owner (Neil, 12/21/2026,
   `hr_checklists.py`, `components/HrChecklists.jsx`).** Onboarding starts from
   Hiring AND when someone is added in People (`start_when_added`: ours, with a
