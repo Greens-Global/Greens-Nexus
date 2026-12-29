@@ -15,7 +15,8 @@ This module answers the real question for one person:
 A link is always a person's own press, never a pass that runs by itself: the
 link also starts the two-way contact sync of their title, department, phones
 and address (m365_profile_sync), which is why the automatic link of
-12/28/2026 was taken out the same day (Pranshu). `preview` says what that
+12/28/2026 was taken out the same day (Pranshu) - and Neil, asked, said
+"Keep it as a press." `preview` says what that
 first sync will move each way, so whoever links sees it before they press.
 
 Everything here calls Microsoft Graph: call it from a sync route (FastAPI

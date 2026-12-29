@@ -180,7 +180,8 @@ paths:
   after a question that says what the first sync will move each way - never
   automatic: linking starts the two-way contact sync of title, department,
   phones and address, which is why the automatic link of 12/28/2026 was taken
-  out the same day (Pranshu); whether it comes back is Neil's to say. Nexus
+  out the same day (Pranshu), and Neil settled it the same day: "Keep it as a
+  press." Never link on add, on save or in a background pass. Nexus
   does not show or change licenses on an existing account (Neil: no proposal
   for that) - that stays in the Microsoft admin center.
   `test_m365_link.py` and `MicrosoftAccount.test.jsx` pin it.
