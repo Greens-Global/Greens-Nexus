@@ -1053,6 +1053,9 @@ class NexusEmployee(Base):
     # defines in Settings > People & Access (EmployeeCustomField). Never in
     # hr._serialize - hr_custom_fields.py filters HR Only values per caller.
     custom_fields            = Column(JSON, default=dict)
+    # California vacation 2027 (ca_vacation.py): dated answers payroll and HR
+    # give - exempt, full-time, in California - as the record knows only today.
+    vacation_class           = Column(JSON, default=list)
     # Probation (Neil, Oct 27 2026, hr_probation.py): status, start / end
     # dates, a per-person length, the manager's recommendation, the decision,
     # the letter and the history. {} = Not Tracked. New hires get it
@@ -7900,6 +7903,7 @@ class LeaveLedgerEntry(Base):
     effective_date = Column(String, default="")           # YYYY-MM-DD
     ref_id         = Column(String, default="", index=True)  # the finalize row (TimeApproval.id) for accrual / used
     note           = Column(String, default="")
+    sealed         = Column(Integer, default=0)           # 1 = the database refuses an edit or a delete (ca_vacation.py)
     created_by     = Column(String, default="")
     created_at     = Column(String, default="")
 
@@ -11963,3 +11967,35 @@ class AccountingAmaPushJob(Base):
     results     = Column(JSON, default=list)                       # one per entry, as the screen reads it
     worker      = Column(String, default="")
     tries       = Column(Integer, default=0)
+
+
+class VacationWaiver(Base):
+    """California vacation (ca_vacation.py): HR keeps someone earning past the
+    cap while the company cannot give them time off. Active on any day of a pay
+    period = the whole period. New table - create_all builds it; RLS line in
+    main.py."""
+    __tablename__ = "vacation_waivers"
+    id             = Column(String, primary_key=True)             # uuid
+    employee_email = Column(String, nullable=False, index=True)
+    starts_on      = Column(String, default="")                   # YYYY-MM-DD
+    ends_on        = Column(String, default="")                   # '' = still on
+    reason         = Column(String, default="")
+    offered_dates  = Column(String, default="")                   # the time off offered when it ended
+    created_by     = Column(String, default="")
+    created_at     = Column(String, default="")
+    ended_by       = Column(String, default="")
+    ended_at       = Column(String, default="")
+
+
+class VacationPeriodHours(Base):
+    """The regular and vacation minutes of one finalized pay period, read from
+    the Time Sheet once per finalize (`source` = the finalize rows) so a
+    recalculation does not price every card again. ca_vacation.py. New table -
+    create_all builds it; RLS line in main.py."""
+    __tablename__ = "vacation_period_hours"
+    id             = Column(String, primary_key=True)             # <email>:<period start>
+    employee_email = Column(String, nullable=False, index=True)
+    period_start   = Column(String, default="")
+    source         = Column(String, default="")
+    days           = Column(JSON, default=dict)                   # {day: [regular minutes paid, vacation minutes]}
+    updated_at     = Column(String, default="")
