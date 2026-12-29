@@ -1844,6 +1844,8 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
             # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
             "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
+            # The phone's location permission per ping (iPhone app, 12/30/2026) - see the Postgres list.
+            "ALTER TABLE track_pings ADD COLUMN permission VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4441,6 +4443,9 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
         # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
         "ALTER TABLE nexus_mcp_grants ADD COLUMN IF NOT EXISTS prev_refresh_hash VARCHAR DEFAULT ''",
+        # The phone's location permission per ping, for the crew map's "Location limited"
+        # (iPhone app, 12/30/2026). models.TrackPing.permission.
+        "ALTER TABLE track_pings ADD COLUMN IF NOT EXISTS permission VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
