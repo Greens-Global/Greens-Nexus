@@ -46,7 +46,8 @@ is retried like any failure.
 The event: subject "Shift · 7:00 AM - 3:30 PM · GSV" (the label, else the
 shift type), start and end in the shift's own zone (an overnight shift ends
 the next day), showAs per the company setting (free by default), no reminder,
-a text body with the team, the site and a link to My Shifts, category
+a text body with the team, the site and a link to My Shifts, the location
+(where the shift is worked, jobsites.ShiftPlaces - Sagar, 12/30/2026), category
 "Nexus Shift", transactionId = the shift id so a retried create cannot make
 two events. Pay never appears; a person's calendar only ever carries their own
 shifts.
@@ -253,9 +254,13 @@ def shift_zone(shift, preset, team_tz: str) -> str:
             or team_tz or _DEFAULT_TZ)
 
 
-def event_payload(shift, preset, tz: str, show_as: str, group_name: str = "", site_name: str = "") -> dict:
+def event_payload(shift, preset, tz: str, show_as: str, group_name: str = "", site_name: str = "",
+                  location: str = "") -> dict:
     """The Graph event body for one shift. Deterministic: the sync hashes
-    it to know whether Outlook already has this version."""
+    it to know whether Outlook already has this version. `location` is where
+    it is worked ("<place>, <address>", jobsites.ShiftPlaces.location); a
+    shift with no known place has no location key at all, so its hash - and
+    the event already on the calendar - stay as they were."""
     s, e = bounds(shift.work_date, shift.start_hhmm or "09:00", shift.end_hhmm or "17:00")
     lines = [f"{_t12(shift.start_hhmm)} - {_t12(shift.end_hhmm)} on {_us(shift.work_date)}"]
     if group_name:
@@ -263,14 +268,17 @@ def event_payload(shift, preset, tz: str, show_as: str, group_name: str = "", si
     if site_name:
         lines.append(f"Site: {site_name}")
     lines.append(f"My Shifts: {app_url()}/shifts/mine")
-    return {"subject": subject_for(shift.start_hhmm, shift.end_hhmm, title_of(shift, preset)),
-            "start": {"dateTime": s.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": tz},
-            "end": {"dateTime": e.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": tz},
-            "showAs": show_as if show_as in ("free", "busy") else "free",
-            "isReminderOn": False,
-            "body": {"contentType": "text", "content": "\n".join(lines)},
-            "categories": [CATEGORY],
-            "transactionId": shift.id}
+    out = {"subject": subject_for(shift.start_hhmm, shift.end_hhmm, title_of(shift, preset)),
+           "start": {"dateTime": s.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": tz},
+           "end": {"dateTime": e.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": tz},
+           "showAs": show_as if show_as in ("free", "busy") else "free",
+           "isReminderOn": False,
+           "body": {"contentType": "text", "content": "\n".join(lines)},
+           "categories": [CATEGORY],
+           "transactionId": shift.id}
+    if location:
+        out["location"] = {"displayName": location}
+    return out
 
 
 def _hash(payload: dict, upn: str) -> str:
@@ -341,6 +349,7 @@ class _Ctx:
         self._presets = None
         self._groups = None
         self._sites = None
+        self._places = None
 
     def employee(self, email: str):
         if self._emp is None:
@@ -382,6 +391,17 @@ class _Ctx:
             self._sites = {s.id: s for s in self.db.query(models.HrWorkSite).all()}
         s = self._sites.get(sid)
         return (s.name or "") if s is not None else ""
+
+
+    def location(self, shift) -> str:
+        """Where the shift is worked, for the event's location (Sagar,
+        12/30/2026): its jobsite, else the team's site."""
+        if self._places is None:
+            import jobsites
+            if self._groups is None:
+                self.group_name("")
+            self._places = jobsites.ShiftPlaces(self.db, groups=self._groups.values())
+        return self._places.location(getattr(shift, "jobsite", "") or "", getattr(shift, "group_id", "") or "")
 
 
 def _is_live(shift, email: str) -> bool:
@@ -440,7 +460,8 @@ def _sync_row(db: Session, e, ctx: _Ctx, graph, now: datetime, out: dict) -> Non
     payload = event_payload(shift, preset, shift_zone(shift, preset, cfg.get("timeZone") or _DEFAULT_TZ),
                             cfg.get("outlookShowAs") or "free",
                             ctx.group_name(getattr(shift, "group_id", "") or ""),
-                            ctx.site_name(getattr(shift, "group_id", "") or ""))
+                            ctx.site_name(getattr(shift, "group_id", "") or ""),
+                            ctx.location(shift))
     h = _hash(payload, upn)
     if e.event_id and h == e.synced_hash:
         e.state, e.last_error, e.updated_at = "ok", "", stamp
@@ -448,6 +469,8 @@ def _sync_row(db: Session, e, ctx: _Ctx, graph, now: datetime, out: dict) -> Non
         return
     if e.event_id:
         body = {k: v for k, v in payload.items() if k != "transactionId"}
+        # A place that went away is cleared on the event, not left behind.
+        body.setdefault("location", {"displayName": ""})
         status, data = graph("PATCH", f"/users/{upn}/events/{e.event_id}", body)
         _check(status, data, "update")
         if status == 404:
