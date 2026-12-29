@@ -1,9 +1,10 @@
 // Core formatting/parsing helpers used throughout the app.
 import { formatDate as usFormatDate } from '../../lib/datetime';
 
-/** Parse a possibly-formatted number ("$1,234.56", "12%", "") into a plain float. 0 on failure. */
+/** The first number in a value ("$1,234.56", "12%", "145,000 SF, plus 30,689 SF of parking")
+ *  as a plain float; 0 when there is none. Never every digit run together. */
 export function toNumber(v) {
-  const n = parseFloat(String(v ?? '').replace(/[^0-9.]/g, ''));
+  const n = parseFloat((/\d[\d,]*(?:\.\d+)?|\.\d+/.exec(String(v ?? '')) || [''])[0].replace(/,/g, ''));
   return isNaN(n) ? 0 : n;
 }
 
@@ -31,6 +32,7 @@ export function formatMoney(v) {
  *  Accepts "YYYY-MM-DD" or full ISO. Delegates to the canonical US formatter. */
 export function formatDate(v) {
   if (!v) return '-';
+  if (/^\d{5,}-/.test(String(v))) return String(v);   // a mistyped year ("20004-10-20") is shown as typed
   return usFormatDate(String(v).slice(0, 10), String(v));
 }
 
@@ -53,6 +55,10 @@ export function daysUntil(v) {
 /** Format a value according to a PT-style field `type` (money/date/pct/num), else pass through. */
 export function formatFieldValue(v, type) {
   if (v == null || String(v).trim() === '') return '';
+  if ((type === 'money' || type === 'num') && /^[$\s]*0+(\.0+)?$/.test(String(v))) return type === 'money' ? '$0' : '0';   // a typed zero is an answer
+  // An amount typed with words, a percent or another currency ("₹2,247,114", "$46,453.16 (2023
+  // tax year)") is shown as typed - never turned into a dollar figure it is not.
+  if ((type === 'money' || type === 'num') && /[a-z%₹€£]/i.test(String(v))) return String(v).trim();
   if (type === 'money') return formatMoney(v);
   if (type === 'date') return formatDate(v);
   if (type === 'pct') { const s = String(v).trim(); return /%/.test(s) ? s : s + '%'; }

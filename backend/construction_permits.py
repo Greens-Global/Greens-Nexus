@@ -84,8 +84,73 @@ def columns(rows: list) -> dict:
 
 
 def number_key(v) -> str:
-    """A permit number as it is compared: letters and digits only."""
-    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+    """A permit number as it is compared: letters and digits only. Words with
+    no digit in them ("N/A", "TBD") are not a number and match nothing."""
+    k = re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+    return k if re.search(r"\d", k) else ""
+
+
+def numbers(rows: list) -> dict:
+    """{number key: [row]}: the permit rows that carry a number, by it."""
+    out: dict = {}
+    for x in rows or []:
+        if isinstance(x, dict):
+            n = number_key(x.get(columns([x])["number"]))
+            if n:
+                out.setdefault(n, []).append(x)
+    return out
+
+
+def _says(row: dict) -> str:
+    """One permit in words: "South Patio, Issued, expires 02/02/2027"."""
+    cols = columns([row])
+    end = _iso(row.get(cols["expiration"]))
+    return ", ".join(x for x in (str(row.get(cols["type"]) or "").strip(), str(row.get(cols["status"]) or "").strip(),
+                                 f"expires {_us(end)}" if end else "") if x)
+
+
+def newly_doubled(before: list, after: list) -> str:
+    """The permit a save would put on a property a second time, as typed; ""
+    when it would not. Only a NEW double is caught: a list that already holds
+    one can still be saved (Neil, 12/27/2026: "it should say this already
+    exists")."""
+    had = numbers(before)
+    for n, rows in numbers(after).items():
+        if len(rows) > max(1, len(had.get(n, []))):
+            return str(rows[-1].get(columns([rows[-1]])["number"]) or "").strip()
+    return ""
+
+
+def already(db, user: dict, job, number: str, skip: str = "") -> str:
+    """Why this permit may not be added to (or renumbered on) `job`: what is
+    already there, in words. "" when it may. The property's own permit is no
+    reason on an add - the job takes that row on (own_twin) - so the caller
+    passes `skip` only when a record already on the job changes its number."""
+    n = number_key(number)
+    if not n:
+        return ""
+    C, P = models.ConstructionCloseoutRecord, models.ConstructionProject
+    typed = str(number or "").strip()
+    for x in db.query(C).filter(C.project_id == job.id, C.kind == "permit", C.deleted_at == "").all():
+        if x.id != skip and number_key(x.number) == n:
+            words = ", ".join(w for w in ((x.title or "").strip(), status_words(x),
+                                          f"expires {_us(x.end_on)}" if (x.end_on or "").strip() else "") if w)
+            return f"Permit {typed} is already on this job: {words}. Edit that one instead."
+    pid = (job.property_id or "").strip()
+    prop = db.get(models.PropertyAsset, pid) if pid else None
+    rows = [x for x in numbers((prop.payload or {}).get("permits") or []).get(n, [])
+            if x.get("id") != f"cx-{skip}"] if prop is not None else []
+    for x in rows:
+        if str(x.get("id") or "").startswith("cx-"):
+            rec = db.get(C, str(x["id"])[3:])
+            other = db.get(P, rec.project_id) if rec is not None else None
+            from routers.construction import _may_read
+            where = f"the job {other.name}" if other is not None and _may_read(db, user, other) else "another job"
+            return f"Permit {typed} is already on this property, on {where}: {_says(x)}."
+    if rows and (skip or len(rows) > 1):
+        return (f"Permit {typed} is already on this property: {_says(rows[0])}." if skip else
+                f"Permit {typed} is on this property's list {len(rows)} times. Remove the extra one in Asset Management first.")
+    return ""
 
 
 def _iso(v) -> str:
@@ -209,8 +274,8 @@ def _mark(r, mark: dict) -> None:
     r.written = w
 
 
-INSPECTION_FIELDS = {"type": "Inspection", "vendor": "Authority / Vendor", "lastCompleted": "Last Completed",
-                     "nextDue": "Next Due", "notes": "Notes", "ahjRequired": "AHJ Required"}
+INSPECTION_FIELDS = {"type": "Inspection", "vendor": "Agency / Vendor", "lastCompleted": "Last Completed",
+                     "nextDue": "Next Due", "notes": "Notes", "ahjRequired": "Agency Required"}
 
 
 def _inspection_ops(db, pa, job, r, remove: bool):

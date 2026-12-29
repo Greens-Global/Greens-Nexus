@@ -11,6 +11,8 @@
 // Also home to the Manage page's Data Completeness filter helpers: stageColor, assetTypeOf,
 // assetRegionOf, categoryOf, cityRegion, searchHaystack.
 
+import { buildingSize } from './sizes.js';
+import { mergedPermits } from './permits.js';
 import { daysUntil, formatDate, normLabel, toNumber, acresOf } from './format.js';
 import { inferAssetKind, ASSET_SCHEMAS } from './vehicleFields.js';
 import { baseStage } from './stages.js';
@@ -25,7 +27,7 @@ import { nextService } from './nextService.js';
  *   parcels   - same as assets today (kept distinct in case parcel grouping diverges later)
  *   warr      - warranties still active (expiration is today or in the future; expired excluded)
  *   insp      - inspections due within 60 days (includes overdue, since there's no lower bound)
- *   exp       - items expiring soon across warranties/vendors/AHJ (0–90 days out, inclusive)
+ *   exp       - items expiring soon across warranties/vendors/agencies (0–90 days out, inclusive)
  *   nrsf      - portfolio total building SF (sum of properties[].nrsf)
  *   units     - portfolio total unit count (sum of properties[].unitsTotal)
  *   acreage   - portfolio total acreage (sum of properties[].acreage)
@@ -55,7 +57,7 @@ export function portfolioStats(store) {
     warr: activeWarranties,
     insp: inspectionsDueSoon,
     exp: expiringSoon,
-    nrsf: sumField('nrsf'),
+    nrsf: store.properties.reduce((sum, p) => sum + buildingSize(p).sf, 0),
     units: sumField('unitsTotal'),
     // Not sumField('acreage') - a property entered in SF must convert to acres first, or its
     // raw square-footage number would blow up the portfolio total.
@@ -236,7 +238,7 @@ export function assetSignals(asset, store) {
       : { l: 'Inspections', v: 'Current', t: 'ok' }
   );
 
-  const permits = asset.permits || [];
+  const permits = mergedPermits(asset.permits).map((m) => m.row);
   // "In process" detection is a loose regex over the whole permit record's JSON - catches any
   // status-like field (whatever it's called) containing one of these words, rather than relying
   // on a single known status field name/shape.

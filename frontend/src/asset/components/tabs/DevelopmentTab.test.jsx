@@ -15,7 +15,7 @@ describe('DevelopmentTab', () => {
     expect(screen.getByText('Entitlement')).toBeTruthy();
     expect(screen.getByText('Renovation')).toBeTruthy();
     expect(screen.getByText('1 of 2 approvals')).toBeTruthy();
-    expect(screen.getByText('Ours')).toBeTruthy();
+    expect(screen.getByText('1 permit')).toBeTruthy();
     expect(screen.getByText('No timeline')).toBeTruthy();
     fireEvent.click(screen.getByText('Greens Storage, Temecula'));
     expect(openAsset).toHaveBeenCalledWith('tem', 'timeline');
@@ -36,6 +36,7 @@ describe('DevelopmentTab', () => {
     expect(permitOpen({ 'Permit Status': 'N/A' })).toBe(false);
     expect(permitOpen({ 'Permit Status': 'Under Review' })).toBe(true);
     expect(permitOurs({ 'Ball in whose Court': 'Ours' })).toBe(true);
+    expect(permitOurs({ 'Ball in whose Court': 'Greens Global' })).toBe(true);   // how 14 of 18 are written
     expect(permitOurs({ 'Ball in whose Court': 'City' })).toBe(false);
     expect(approvalsOf(ASSETS[1])).toEqual({ done: 1, na: 1, total: 3, required: 2 });
   });

@@ -29,11 +29,11 @@ const distText = (m) => formatDistance(m);   // miles / feet (lib/distance.js)
 // permission). `searchFor` - an address typed instead of a link - offers
 // "Find It in Google Maps", so a typed address turns into a link in two
 // clicks (Neil, 12/02/2026: Google Maps is the first and best way in).
-export default function WorkSiteLinkPanel({ link, point, savedPoint, onResolved, resolve: read = api.resolveWorkSiteLink, what = 'building', searchFor = '' }) {
+export default function WorkSiteLinkPanel({ foldHelp = false, link, point, savedPoint, onResolved, resolve: read = api.resolveWorkSiteLink, what = 'building', searchFor = '' }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [help, setHelp] = useState(!link);
+  const [help, setHelp] = useState(!link && !foldHelp);
 
   async function resolve(value) {
     const v = (value ?? text).trim();

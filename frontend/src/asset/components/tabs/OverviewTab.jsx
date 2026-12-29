@@ -12,6 +12,8 @@ import { SkeletonBlocks } from '../../../components/AsyncState';
 import { useTableValue } from '../../../tasks/tableCols.jsx';
 import { collectDates, bucketOf, kindLabel, actionFor, markItems, assetNoun, plural } from '../../lib/datesModel.js';
 import { permitValue, PERMIT_KEYS } from '../../lib/criticalItems.js';
+import { mergedPermits } from '../../lib/permits.js';
+import { badSizes } from '../../lib/sizes.js';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { formatDate } from '../../lib/format.js';
 import { useMaintenancePortfolio } from '../../lib/tabSignals.js';
@@ -71,7 +73,7 @@ function dateRows(items, byId, group) {
       where: list.length === 1 ? x.assetName : assetNoun(list, byId),
       when: fix ? x.date : group === 'overdue' ? overdueWords(x.days) : soonWords(x.days),
       whenSub: fix ? '' : formatDate(x.iso),
-      tone: fix ? 'orange' : group === 'overdue' ? 'red' : x.days <= 1 ? 'live' : 'ink',
+      tone: fix ? 'live' : group === 'overdue' ? 'red' : x.days <= 1 ? 'live' : 'ink',
       items: list,
       sort: fix ? 0 : x.days,
       kind: fix ? 'fix' : 'date',
@@ -101,7 +103,7 @@ export function buildWorklist({ assets, store, maintenance, everyone }) {
   // is overdue; an open one with the ball in our court is open work.
   const datedPermits = new Set(items.filter((x) => x.kind === 'permit' && bucketOf(x) === 'passed').map((x) => `${x.id}~${x.recordId}`));
   live.filter((a) => inferAssetKind(a) === 'property').forEach((a) => {
-    (a.permits || []).forEach((p, i) => {
+    mergedPermits(a.permits).forEach(({ row: p, index: i }) => {
       const type = permitValue(p, PERMIT_KEYS.type) || permitValue(p, PERMIT_KEYS.number) || 'Permit';
       const open = { id: a.id, view: 'permit', item: String(i) };
       if (/expired/i.test(permitValue(p, PERMIT_KEYS.status)) && !datedPermits.has(`${a.id}~${i}`)) {
@@ -124,10 +126,21 @@ export function buildWorklist({ assets, store, maintenance, everyone }) {
     }
   });
 
-  // Fields someone flagged for review.
-  live.forEach((a) => (a.reviewFlags || []).forEach((f, i) => {
-    groups.fix.push({ key: `flag~${a.id}~${i}`, what: `${f.f || 'A field'} flagged for review`, detail: f.reason || '', where: nameOf(a), when: f.user ? `By ${f.user}` : '', tone: 'quiet', sort: 1, kind: 'review', open: { id: a.id, view: 'property', item: '' } });
+  // A size that cannot be right (lib/sizes.js) - it is left out of every total until it is fixed.
+  live.forEach((a) => badSizes(a).forEach((x) => {
+    groups.fix.push({ key: `size~${a.id}~${x.field}`, what: `${x.what} looks mistyped`, detail: x.raw, where: nameOf(a), when: '', tone: 'quiet', sort: 0.5, kind: 'size', open: { id: a.id, view: 'property', item: '' } });
   }));
+
+  // Fields someone flagged for review: one row per asset, naming them.
+  live.forEach((a) => {
+    const flags = a.reviewFlags || [];
+    if (!flags.length) return;
+    const who = [...new Set(flags.map((f) => f.user).filter(Boolean))];
+    const names = flags.map((f) => f.f || 'A field');
+    groups.fix.push({ key: `flag~${a.id}`, what: flags.length === 1 ? `${names[0]} flagged for review` : `${flags.length} fields flagged for review`,
+      detail: flags.length === 1 ? flags[0].reason || '' : `${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`,
+      where: nameOf(a), when: who.length ? `By ${who.join(', ')}` : '', tone: 'quiet', sort: 1, kind: 'review', open: { id: a.id, view: 'property', item: '' } });
+  });
 
   if (everyone) {
     const noManager = live.filter((a) => inferAssetKind(a) === 'property' && !(a.parentId && byId[a.parentId]) && !String(a.manager || '').trim());
@@ -150,17 +163,15 @@ export function nextDateLine(assets, store) {
   return `Next: ${kindLabel(first.kind).toLowerCase()} on ${formatDate(first.iso)} at ${same.length === 1 ? first.assetName : assetNoun(same, byId)}`;
 }
 
-const rowStyle = { display: 'flex', alignItems: 'baseline', gap: 16, flexWrap: 'wrap', padding: '11px 0', borderBottom: `1px solid ${C.line}`, fontSize: 13 };
-
 function Row({ r, depth = 0, expanded, onToggle, actions }) {
   const many = r.items && r.items.length > 1;
   return (
-    <div data-row={r.kind} style={{ ...rowStyle, paddingLeft: depth ? 22 : 0 }}>
-      <div style={{ flex: '2 1 220px', minWidth: 0 }}>
+    <div data-row={r.kind} className={`am-work${depth ? ' is-child' : ''}`}>
+      <div className="am-work-what">
         <span style={{ fontWeight: depth ? 400 : 600, color: depth ? C.muted : C.ink }}>{r.what}</span>
         {r.detail && <span style={{ color: C.muted }}>{` - ${r.detail}`}</span>}
       </div>
-      <div style={{ flex: '2 1 200px', minWidth: 0, color: C.ink }}>
+      <div className="am-work-where">
         {many ? (
           <button type="button" onClick={onToggle} aria-expanded={expanded}
             style={{ border: 'none', background: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, color: C.ink, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -168,11 +179,11 @@ function Row({ r, depth = 0, expanded, onToggle, actions }) {
           </button>
         ) : r.where}
       </div>
-      <div style={{ flex: '1 1 150px', minWidth: 0, color: toneColor(r.tone), fontWeight: r.tone === 'red' || r.tone === 'live' ? 600 : 400 }}>
+      <div className="am-work-when" style={{ color: toneColor(r.tone), fontWeight: r.tone === 'red' || r.tone === 'live' ? 600 : 400 }}>
         {r.when}
         {r.whenSub && <span style={{ color: C.muted, fontWeight: 400 }}>{` · ${r.whenSub}`}</span>}
       </div>
-      <div style={{ flex: '0 0 auto', marginLeft: 'auto', display: 'inline-flex', gap: 14 }}>{actions}</div>
+      <div className="am-work-acts">{actions}</div>
     </div>
   );
 }
@@ -213,8 +224,9 @@ export function OverviewTab({ actions, store, assets, openAsset, goTab, session,
       );
     }
     if (r.kind === 'fix') {
-      return (item || list.length === 1) ? <LinkButton tone="orange" onClick={() => go({ id: list[0].id, view: list[0].tab, item: list[0].recordId })}>Fix</LinkButton> : null;
+      return (item || list.length === 1) ? <LinkButton onClick={() => go({ id: list[0].id, view: list[0].tab, item: list[0].recordId })}>Fix</LinkButton> : null;
     }
+    if (r.kind === 'size') return <LinkButton onClick={() => go(r.open)}>Fix</LinkButton>;
     if (r.kind === 'review') return <LinkButton onClick={() => go(r.open)}>Review</LinkButton>;
     if (r.kind === 'assign') return <LinkButton onClick={() => goTab?.('properties', { preset: 'no-manager' })}>Assign</LinkButton>;
     return <LinkButton onClick={() => go(r.open)}>Open</LinkButton>;

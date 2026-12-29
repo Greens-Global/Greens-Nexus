@@ -7,7 +7,7 @@
 // outside 1900-2100, a day that does not exist) is never passed or due - it sits in its own
 // "Check These Dates" group.
 
-import { collectCriticalDates, parseStoredDate, splitDates, CRITICAL_ITEM_TAB } from './criticalItems.js';
+import { collectCriticalDates, parseStoredDate, splitDates, CRITICAL_ITEM_TAB, dateOnceKey } from './criticalItems.js';
 import { inferAssetKind } from './vehicleFields.js';
 import { snapMap } from './assetMetrics.js';
 import { formatDate } from './format.js';
@@ -23,7 +23,7 @@ export const DATE_KINDS = {
   inspection: { label: 'Inspection due' },
   contract: { label: 'Contract end' },
   coi: { label: 'Vendor insurance certificate' },
-  ahj: { label: 'Permit renewal' },
+  ahj: { label: 'Agency renewal' },
   permit: { label: 'Permit expiration' },
   maintenance: { label: 'Maintenance follow-up' },
 };
@@ -44,9 +44,15 @@ export { plural };
 /** The asset noun for a count: "properties", "vehicles", else "assets". */
 export function assetNoun(items, assetsById = {}) {
   const kinds = new Set(items.map((x) => inferAssetKind(assetsById[x.id] || {})));
-  const n = new Set(items.map((x) => x.id)).size;
+  // A property and its parcels are one place: named or counted once.
+  const leads = [...new Set(items.map((x) => x.lead || x.id))];
+  const n = leads.length;
   // One asset (two permits at one site the same day): name it, never "1 property".
-  if (n === 1) return items[0].assetName || assetsById[items[0].id]?.name || plural(1, 'asset');
+  if (n === 1) {
+    const lead = assetsById[leads[0]];
+    const one = new Set(items.map((x) => x.id)).size === 1;
+    return (one ? items[0].assetName : lead?.siteName || lead?.name) || items[0].assetName || plural(1, 'asset');
+  }
   if (kinds.size === 1 && kinds.has('property')) return plural(n, 'property', 'properties');
   if (kinds.size === 1 && kinds.has('vehicle')) return plural(n, 'vehicle');
   if (kinds.size === 1 && kinds.has('equipment')) return plural(n, 'piece of equipment', 'pieces of equipment');
@@ -64,10 +70,15 @@ export function isoOf(raw) {
  *  to the assets the screen shows. */
 export function collectDates(store, assets) {
   const ids = assets ? new Set(assets.map((a) => a.id)) : null;
+  const byId = new Map((assets || store.properties || []).map((a) => [a.id, a]));
+  const leadOf = (id) => { const p = byId.get(id)?.parentId; return p && byId.has(p) ? p : id; };
   return collectCriticalDates(store)
     .filter((x) => !ids || ids.has(x.id))
-    .map((x) => ({ ...x, iso: isoOf(x.date), tab: CRITICAL_ITEM_TAB[x.cat] || 'property', key: `${x.id}~${x.kind}~${x.recordId}~${x.part}~${x.date}` }));
+    .map((x) => ({ ...x, lead: leadOf(x.id), iso: isoOf(x.date), tab: CRITICAL_ITEM_TAB[x.cat] || 'property', key: `${x.id}~${x.kind}~${x.recordId}~${x.part}~${x.date}` }));
 }
+
+/** How many things these dates are: one property's parcels sharing a date count once. */
+export const countOnce = (items) => new Set(items.map((x) => dateOnceKey(x, x.lead))).size;
 
 /** Which bucket an item is in: passed | next90 | year | later | suspect. "This Year" is the
  *  coming twelve months, so it never runs dry in November. */
@@ -92,12 +103,19 @@ export function itemsForMode(items, mode) {
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
-/** "In 23 days" / "Today" / "Tomorrow" / "Yesterday" / "105 days ago". */
+/** A long wait in words a person can use: "188 days", "over 3 years" - never "1298 days". */
+export function longDays(n) {
+  if (n < 365) return `${n} ${n === 1 ? 'day' : 'days'}`;
+  const y = Math.floor(n / 365);
+  return `over ${y} ${y === 1 ? 'year' : 'years'}`;
+}
+
+/** "In 23 days" / "Today" / "Tomorrow" / "Yesterday" / "40 days ago" / "over 2 years ago". */
 export function relativeDays(days) {
   if (days === 0) return 'Today';
   if (days === 1) return 'Tomorrow';
   if (days === -1) return 'Yesterday';
-  return days > 0 ? `In ${days} days` : `${-days} days ago`;
+  return days > 0 ? `In ${days} days` : `${longDays(-days).replace(/^o/, 'O')} ago`;
 }
 
 /** The tone of a date's words: red passed, live within 30 days, else quiet. */
@@ -121,7 +139,7 @@ function makeRow(kind, items, assetsById) {
   let stands;
   if (items[0].suspect) stands = 'Check this date';
   else if (lo === hi) stands = relativeDays(lo);
-  else if (hi < 0) stands = `${-hi} to ${-lo} days ago`;
+  else if (hi < 0) stands = -lo < 365 ? `${-hi} to ${-lo} days ago` : `Oldest ${longDays(-lo)} ago`;
   else if (lo > 0) stands = `In ${lo} to ${hi} days`;
   else stands = `${relativeDays(lo)} to ${relativeDays(hi).toLowerCase()}`;
   return {
@@ -133,7 +151,7 @@ function makeRow(kind, items, assetsById) {
     where: items.length === 1 ? items[0].assetName : assetNoun(items, assetsById),
     when,
     stands,
-    tone: items[0].suspect ? 'orange' : toneOfDays(lo),
+    tone: items[0].suspect ? 'live' : toneOfDays(lo),
     action: items.every((x) => actionFor(x)) ? actionFor(items[0]) : '',
     minDays: items[0].suspect ? Infinity : lo,
   };
@@ -177,9 +195,12 @@ export function groupDates(items, assetsById = {}) {
 export function missingByKind(assets) {
   const live = (assets || []).filter((a) => !a.deleted);
   const has = (v) => splitDates(v).length > 0;
+  // A parcel is insured with its lead property, so it is not asked for a policy of its own.
+  const ids = new Set(live.map((a) => a.id));
+  const insured = (a) => !!(a.parentId && ids.has(a.parentId));
   const lists = [
     ['tax', live.filter((a) => inferAssetKind(a) === 'property' && !has(a.taxDue || snapMap(a)['due dates']))],
-    ['insurance', live.filter((a) => !has(a.insExpiration || snapMap(a)['policy expiration']))],
+    ['insurance', live.filter((a) => !insured(a) && !has(a.insExpiration || snapMap(a)['policy expiration']))],
     ['registration', live.filter((a) => inferAssetKind(a) === 'vehicle' && !has(a.regExpiration || snapMap(a)['registration expiration']))],
   ];
   return lists.filter(([, list]) => list.length).map(([kind, list]) => ({ kind, label: DATE_KINDS[kind].missing, assets: list }));
@@ -270,8 +291,8 @@ export function datesSummary(items, assets) {
   const live = (assets || []).filter((a) => !a.deleted);
   const missingIns = missingByKind(live).find((m) => m.kind === 'insurance');
   return {
-    passed: items.filter((x) => bucketOf(x) === 'passed').length,
-    due90: items.filter((x) => bucketOf(x) === 'next90').length,
+    passed: countOnce(items.filter((x) => bucketOf(x) === 'passed')),
+    due90: countOnce(items.filter((x) => bucketOf(x) === 'next90')),
     suspect: items.filter((x) => x.suspect).length,
     withInsurance: live.length - (missingIns ? missingIns.assets.length : 0),
     assets: live.length,

@@ -999,7 +999,11 @@ def _apply_changes(ch: Changes, db: Session, user, job_property: str = ""):
             if not str(row.get(_COMPANY_KEY) or "").strip():
                 row[_COMPANY_KEY] = filled
         payload = _strip_rev(row)
-        why = (_check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
+        import construction_permits
+        twice = construction_permits.newly_doubled(((existing.payload or {}) if existing is not None else {}).get("permits") or [],
+                                                   payload.get("permits") or [])
+        why = (((422, f"Permit {twice} is already on this property. Open that one and change it instead.") if twice else None)
+               or _check_company(db, company_scope, existing, payload) or _check_egnyte_folder(existing, payload, may_repin)
                or place_from_link(payload, (existing.payload or {}) if existing is not None else None)
                or place_links.check_row(db, places, pid, existing, payload))
         if why:

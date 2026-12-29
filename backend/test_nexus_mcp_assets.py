@@ -262,7 +262,7 @@ def test_dates_come_soonest_first_inside_the_window():
     wide = [(d["what"], d["days"]) for d in _run("property_dates", ANA, days=365)["dates"]]
     assert ("Vendor insurance certificate expiration", 90) in wide and ("Property tax due", 100) in wide
     assert ("Next service due", 150) in wide and not any(w == "Next service due" and n < 0 for w, n in wide)
-    assert ("Permit renewal due", 400) not in wide
+    assert ("Agency renewal due", 400) not in wide
     one = _run("property_dates", ANA, property="Truck 7", days=10)
     assert [(d["what"], d["days"]) for d in one["dates"]] == [("Registration expiration", -5)]
     assert len(_run("property_dates", ANA, limit=2)["dates"]) == 2

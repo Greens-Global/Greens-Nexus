@@ -6,6 +6,7 @@ import { PT } from '../../lib/propertyFields.js';
 import { inferAssetKind } from '../../lib/vehicleFields.js';
 import { normLabel, formatFieldValue } from '../../lib/format.js';
 import { STAGE_FORM, baseStage } from '../../lib/stages.js';
+import { isSuspectDate } from '../../lib/criticalItems.js';
 import { editGuard } from '../../lib/editGuard.js';
 import { deriveType } from '../../lib/portfolioCards.js';
 import { ContactCell } from '../shared/ContactCell.jsx';
@@ -29,8 +30,10 @@ const sectionHead = { display: 'flex', alignItems: 'baseline', gap: 10, marginBo
 const sectionTitle = { margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' };
 // Shown in the title band above the details, so read mode does not repeat them.
 const IN_TITLE_BAND = new Set(['Project Name', 'Development Stage']);
-// A long "Not filled" list names this many, then "and N more".
-const MISSING_SHOWN = 8;
+// A "Not filled" line names this many; a longer list is a count (the names on hover).
+const MISSING_SHOWN = 3;
+// Edit mode: these take the whole row, every other field shares it with a second one.
+const WIDE = new Set(['maplink', 'egnyte', 'worksites', 'dates']);
 // Fields that are a pick from a list, not typed words: nothing to flag on them.
 const PICKED = new Set(['company', 'egnyte', 'facility', 'worksites']);
 // A connection only some properties have (One Place, 12/05/2026): empty, it is
@@ -56,9 +59,10 @@ const listWords = (items) => (items.length <= 1 ? items.join('') : `${items.slic
  * is responsible for mapping label -> the right storage location (top-level field vs. snapshot
  * value), same asymmetry as the read path above.
  *
- * The read look (Neil, 11/17/2026): no card per section - each section is a title, a "7 of 8
- * filled" count, its FILLED fields as label / value pairs in two columns, then one line
- * "Not filled: a, b. Fill In". A section with nothing filled folds into the one "Nothing
+ * The read look (Neil, 11/17/2026; tightened 12/27/2026): no card per section - each section is
+ * a title, its FILLED fields as label / value pairs in as many columns as fit, then one line
+ * "Not filled: a, b. Fill In" (a count when there are many - how complete the record is stays
+ * in the rail's Key Details alone). A section with nothing filled folds into the one "Nothing
  * Recorded Yet" row at the end. An operating property (Stabilized) reads its fields under
  * Location, Site and Building and Ownership and Team (`displaySections` - display only; a
  * field's storage group `g` stays the flag key). Edit mode is the full form, every field, with
@@ -129,7 +133,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
   const [headerOff, setHeaderOff] = useState(false);
   useEffect(() => {
     if (!editing) { setHeaderOff(false); return undefined; }
-    const head = document.querySelector('.nexus-asset-root .asset-head');
+    const head = document.querySelector('.nexus-asset-root .at-band');
     if (!head || typeof IntersectionObserver === 'undefined') { setHeaderOff(true); return undefined; }
     const io = new IntersectionObserver(([en]) => setHeaderOff(!en.isIntersecting), { threshold: 0 });
     io.observe(head);
@@ -368,7 +372,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
     // Read mode: the filled fields, plus any empty one that is flagged or deep-linked.
     const shown = countable.filter((f) => hasValue(f) || (onFlag && flagMap.has(f.flagKey)) || revealed.has(lc(f)) || (highlightField && lc(f) === highlightField));
     const missing = countable.filter((f) => !shown.includes(f));
-    return { sec, si, all, countable, shown, missing, filled: countable.filter(hasValue).length };
+    return { sec, si, all, countable, shown, missing };
   });
 
   if (editing) {
@@ -399,14 +403,15 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
           {prepared.map(({ sec, si, all }) => (
             <section key={'sec' + si} id={'gt-sec' + si} aria-labelledby={'gt-sec' + si + '-h'} style={{ padding: si ? '22px 0' : '0 0 22px', borderTop: si ? '1px solid var(--border-color)' : 'none', scrollMarginTop: 108 }}>
               <div style={sectionHead}><h3 id={'gt-sec' + si + '-h'} style={sectionTitle}>{sec.title}</h3></div>
-              {all.map((f, fi) => (
-                <div key={f.l} className="gt-frow gt-editing" data-fl={String(f.l).toLowerCase()}
-                  style={{ display: 'grid', gridTemplateColumns: 'minmax(150px,34%) 1fr 44px', gap: 16, alignItems: 'center', padding: '7px 0', borderTop: fi ? '1px solid var(--border-color)' : 'none', scrollMarginTop: 80 }}>
-                  <span style={{ ...labelStyle, fontSize: 13 }}>{f.l}</span>
-                  {renderEditInput(f)}
-                  {flagButton(f, f.g || sec.title)}
-                </div>
-              ))}
+              <div className="gt-edit-grid">
+                {all.map((f) => (
+                  <div key={f.l} className={`gt-frow gt-editing${WIDE.has(f.t) || f.l === 'Google Maps Link' ? ' is-wide' : ''}`} data-fl={String(f.l).toLowerCase()} style={{ scrollMarginTop: 80 }}>
+                    <span className="gt-edit-label">{f.l}</span>
+                    {flagButton(f, f.g || sec.title)}
+                    <div className="gt-edit-box">{renderEditInput(f)}</div>
+                  </div>
+                ))}
+              </div>
             </section>
           ))}
           {flagMenuNode()}
@@ -430,22 +435,19 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
         </div>
       )}
 
-      {told.map(({ sec, si, countable, shown, missing, filled }, ti) => (
+      {told.map(({ sec, si, shown, missing }, ti) => (
         <section key={'sec' + si} id={'gt-sec' + si} aria-labelledby={'gt-sec' + si + '-h'}
           style={{ padding: ti ? '22px 0' : '0 0 22px', borderTop: ti ? '1px solid var(--border-color)' : 'none', scrollMarginTop: 108 }}>
           <div style={sectionHead}>
             <h3 id={'gt-sec' + si + '-h'} style={sectionTitle}>{sec.title}</h3>
-            <span title="Fields with a value" style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-secondary)', fontVariantNumeric: 'tabular-nums' }}>
-              {filled} of {countable.length} filled
-            </span>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', columnGap: 40, rowGap: 12 }}>
+          <div className="gt-read-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 200px), 1fr))', columnGap: 28, rowGap: 14 }}>
             {shown.map((f) => {
               const isHighlighted = highlightField && String(f.l).toLowerCase() === highlightField;
               const empty = String(f.value ?? '').trim() === '';
               return (
                 <div key={f.l} className="gt-frow" data-fl={String(f.l).toLowerCase()}
-                  style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 6, alignItems: 'start', scrollMarginTop: 80, borderRadius: 6, margin: '-3px -6px', padding: '3px 6px', transition: 'background-color .3s',
+                  style={{ ...(String(f.value ?? '').length > 60 ? { gridColumn: '1 / -1' } : null), display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', columnGap: 6, alignItems: 'start', alignContent: 'start', scrollMarginTop: 80, borderRadius: 6, margin: '-3px -6px', padding: '3px 6px', transition: 'background-color .3s',
                     background: isHighlighted ? 'hsla(var(--color-gold), 0.16)' : 'transparent' }}>
                   <span style={{ ...labelStyle, gridColumn: 1, gridRow: 1 }}>{f.l}</span>
                   <span style={{ gridColumn: 1, gridRow: 2, minWidth: 0 }}>
@@ -453,6 +455,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
                       ? <span style={{ fontSize: 13, color: 'var(--text-primary)', wordBreak: 'break-word' }}>{f.value}</span>
                       : f.contact && !empty
                         ? <ContactCell name={f.value} label={f.l} contacts={asset.contacts} onSave={onSaveContact} people={isManagerLabel(f.l) ? people : null} />
+                        : f.t === 'date' && isSuspectDate(f.raw) ? <span style={{ fontSize: 13, color: 'var(--wk-live-ink)' }}>{f.value} - check this date</span>
                         : empty
                           ? <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Not filled</span>
                           : <span style={{ fontSize: 13, color: 'var(--text-primary)', wordBreak: 'break-word', fontVariantNumeric: 'tabular-nums' }}>{f.unitLabel ? `${f.value} ${String(f.unitRaw || '').toLowerCase() === 'sf' ? 'sf' : 'acres'}` : f.value}</span>}
@@ -464,8 +467,9 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
           </div>
           {missing.length > 0 && (
             <p style={{ margin: '14px 0 0', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-              Not filled: {missing.slice(0, MISSING_SHOWN).map((f) => (f.t === 'egnyte' ? `${f.l} (matched by name)` : f.l)).join(', ')}
-              {missing.length > MISSING_SHOWN ? ` and ${missing.length - MISSING_SHOWN} more` : ''}.{' '}
+              {missing.length > MISSING_SHOWN
+                ? <span title={missing.map((f) => f.l).join(', ')}>{missing.length} not filled.</span>
+                : <>Not filled: {missing.map((f) => (f.t === 'egnyte' ? `${f.l} (matched by name)` : f.l)).join(', ')}.</>}{' '}
               <button type="button" onClick={() => fillIn(missing[0].l)} style={linkBtn} aria-label={`Fill in ${sec.title}`}>Fill In</button>
             </p>
           )}
@@ -571,8 +575,14 @@ function buildSections(asset, isProperty, editing) {
     if (field.type === 'egnyte') return egnyteFolderOf(asset);
     if (field.type === 'facility') return facilityIdOf(asset);
     if (field.type === 'worksites') return joinIds(siteIdsOf(asset));
-    if (field.key && asset[field.key] != null && String(asset[field.key]).trim() !== '') return String(asset[field.key]);
     const v = snapshotValues[normLabel(field.label)];
+    // A building size is the words typed for it: the number kept beside them was once every
+    // digit run together, and showing that here would save it over the words.
+    if ((field.key === 'nrsf' || field.key === 'gsf') && v !== undefined && String(v).trim() !== '') return String(v);
+    // A bare 0 on the row is the default of a field nobody typed (a tax of 0 hid the 38,601 on
+    // file): the words on file win over it, and with none the field is empty.
+    if (field.key && asset[field.key] === 0) return v !== undefined ? v : '';
+    if (field.key && asset[field.key] != null && String(asset[field.key]).trim() !== '') return String(asset[field.key]);
     return v !== undefined && v !== '' ? v : '';
   };
   // A dev-only field/group is decluttered from the VIEW of a Stabilized property, but only when

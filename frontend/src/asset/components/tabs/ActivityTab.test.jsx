@@ -23,6 +23,7 @@ describe('ActivityTab', () => {
     render(<ActivityTab logs={STORE.logs} assets={ASSETS} onGoTo={onGoTo} onUndo={onUndo} canUndo={() => true} />);
     fireEvent.change(screen.getByRole('combobox', { name: 'Person' }), { target: { value: 'pranshu pandey' } });
     expect(screen.queryByText('Added')).toBeNull();
+    fireEvent.click(screen.getByText('Edited'));   // the line opens to what changed
     fireEvent.click(screen.getByText(/Go To/));
     expect(onGoTo).toHaveBeenCalledWith(STORE.logs[0]);
     fireEvent.click(screen.getByTitle('Undo this change'));

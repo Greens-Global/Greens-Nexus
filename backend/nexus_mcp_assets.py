@@ -68,7 +68,7 @@ RECORD_DATES = {
     "inspections": (("nextDue", "Inspection due", ("type",)),),
     "vendors": (("contractEnd", "Contract end", ("company", "category")),
                 ("coiExpiration", "Vendor insurance certificate expiration", ("company", "category"))),
-    "ahj": (("renewalDate", "Permit renewal due", ("authority", "jurisdiction")),),
+    "ahj": (("renewalDate", "Agency renewal due", ("authority", "jurisdiction")),),
     "maintenance": (("nextDue", "Maintenance follow-up due", ("system", "description")),),
 }
 DATED = (*RECORD_DATES, "vservice")       # the service log feeds Next Service Due
@@ -118,7 +118,7 @@ READ_TOOLS = [
           {"property": _REF}, ("property",)),
     _tool("property_records", "Property Records",
           "One record collection of one asset: its rows with their dates, names, statuses and notes. Collections: "
-          "maintenance, documents, warranties, inspections, utilities, ahj (authorities), vendors, permits and timeline "
+          "maintenance, documents, warranties, inspections, utilities, ahj (agencies), vendors, permits and timeline "
           "for a property; vservice (service log), odometer and vdocs (documents) for a vehicle or equipment. Never a "
           "cost, a file, an account number or a contact's phone or email. Maintenance done through a ticket is read "
           "with search_tickets.",
@@ -128,7 +128,7 @@ READ_TOOLS = [
     _tool("property_dates", "Property Dates",
           "The dates coming up or already past across the assets the caller may see, or for one asset: insurance and "
           "registration expirations, property tax due dates, permit expirations, warranties, inspections, vendor "
-          "contracts and insurance certificates, permit renewals, maintenance follow-ups and next service. Everything "
+          "contracts and insurance certificates, agency renewals, maintenance follow-ups and next service. Everything "
           f"past due plus what falls within `days` days (60 unless given, {DAYS_MAX} at most), soonest first.",
           {"property": {**_REF, "minLength": 0, "description": _REF["description"] + " Leave out for every asset."},
            "days": {"type": "integer", "minimum": 1, "maximum": DAYS_MAX},
