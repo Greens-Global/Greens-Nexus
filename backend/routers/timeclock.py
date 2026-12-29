@@ -4710,7 +4710,7 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
         # credit sick pay"). Only once balances are set up (leave_balances.py).
         import leave_balances
         _bucket = leave_balances.bucket_of(category)
-        _have = leave_balances.available(db, email, _bucket) if _bucket else None
+        _have = leave_balances.available(db, email, _bucket, local_date) if _bucket else None
         if _have is not None and _have <= 0:
             raise HTTPException(400, f"You have no paid {_bucket} time available, so this can't be marked "
                                      f"{category}. Choose Regular, or ask HR about your balance.")
@@ -14686,6 +14686,8 @@ def _leave_balance_note(db: Session, email: str, row) -> str:
         have = float(b[bucket]["available"]) - float(b[bucket]["upcoming"])
         need = leave_balances.request_hours(row, float(b["policy"].get("hoursPerDay") or 8), db)
         left = have - need
+        if bucket == "sick":
+            have, left = leave_balances.sick_fit(db, b, row)
         tail = f"{left:g} h after this" if left >= 0 else f"{-left:g} h more than they have - the rest would be unpaid"
         return f" {bucket.title()} balance: {have:g} h, {tail}."
     except Exception:  # noqa: BLE001 - a balance problem never blocks a request

@@ -178,10 +178,18 @@ def cutover(db: Session, company_id: str = "") -> str:
 
 
 def cutover_for(db: Session, email: str, emp=None) -> str:
-    """The start date that applies to one person: their company's."""
+    """The start date that applies to one person: their company's. A company
+    with none (nor the organization) never hides a balance the person already
+    has: their own opening balance's date counts (12/29/2026: a move to a
+    company with no start date blanked the mover's balance)."""
     if emp is None:
         emp = employee(db, email)
-    return cutover(db, (getattr(emp, "company", "") or "") if emp else "")
+    return cutover(db, (getattr(emp, "company", "") or "") if emp else "") or opening_day(_rows(db, email))
+
+
+def opening_day(rows: list) -> str:
+    """The day of a person's first imported opening balance ('' = none)."""
+    return min((d for d in (_valid_day(r.effective_date) for r in rows if r.kind == "opening") if d), default="")
 
 
 def company_cutovers(db: Session) -> dict:
@@ -532,6 +540,37 @@ def request_hours(r, hours_per_day: float, db: Session | None = None) -> float:
     return n * hours_per_day
 
 
+def _hours_by_year(r, hours_per_day: float, db: Session) -> dict:
+    """{year: hours} of a request, so each day is charged to its own year."""
+    from types import SimpleNamespace
+    first, last = (r.start_date or "")[:10], (r.end_date or r.start_date or "")[:10]
+    if not first[:4].isdigit() or not last[:4].isdigit():
+        return {}
+    return {y: request_hours(SimpleNamespace(
+                employee_email=r.employee_email, start_time=r.start_time, end_time=r.end_time,
+                start_date=max(first, f"{y}-01-01"), end_date=min(last, f"{y}-12-31")), hours_per_day, db)
+            for y in range(int(first[:4]), int(last[:4]) + 1)}
+
+
+def sick_fit(db: Session, b: dict, r) -> tuple[float, float]:
+    """(hours the request can draw on, hours left after it - negative is what
+    it is short). Sick time is one calendar year's (Neil, 12/29/2026): a 2027
+    day is checked against 2027's hours and never against what 2026 has left."""
+    sick, this_year = b["sick"], int(b["sick"]["expiresOn"][:4])
+    have, lefts = 0.0, []
+    for y, need in _hours_by_year(r, float(b["policy"].get("hoursPerDay") or 8), db).items():
+        if not need:
+            continue
+        if y <= this_year:
+            room = float(sick["available"]) - float(sick["upcoming"])
+        else:
+            room = float(sick["nextYearHours"]) - float((sick["later"].get(str(y)) or {}).get("upcoming") or 0)
+        have += room
+        lefts.append(room - need)
+    short = sum(x for x in lefts if x < 0)
+    return have, short or min(lefts, default=have)
+
+
 def _after_cut(r, cut: str) -> bool:
     """Does a ledger row count on top of the opening import? The opening is
     what QuickBooks had left at the END of the cutover day, so a pay period's
@@ -634,6 +673,7 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     # today on, and pending requests.
     upcoming = {"vacation": 0.0, "sick": 0.0}
     pending = {"vacation": 0.0, "sick": 0.0}
+    later: dict = {}      # sick booked in a later year: {"2027": {upcoming, pending}}
     hpd = float(pol.get("hoursPerDay") or 8)
     for r in (db.query(models.TimeOffRequest)
               .filter(models.TimeOffRequest.employee_email == email,
@@ -647,6 +687,16 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         import bereavement
         b = bucket_of(bereavement.draw_type(r), pol)
         if b not in upcoming:
+            continue
+        if b == "sick":
+            # Use it or lose it: a day next year comes out of next year's
+            # hours, never this year's (Neil, 12/29/2026).
+            for y, h in _hours_by_year(r, hpd, db).items():
+                if y == today.year:
+                    (upcoming if r.status == "approved" else pending)[b] += h
+                elif y > today.year and h:
+                    row = later.setdefault(str(y), {"upcoming": 0.0, "pending": 0.0})
+                    row["upcoming" if r.status == "approved" else "pending"] += h
             continue
         (upcoming if r.status == "approved" else pending)[b] += request_hours(r, hpd, db)
 
@@ -667,6 +717,11 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     out["sick"] = {
         "method": sp.get("method", "none"), "available": round(sick_total, 2),
         "upcoming": round(upcoming["sick"], 2), "pending": round(pending["sick"], 2),
+        "later": later,
+        # shortcut: next year's yearly grant only; add the carryover if a
+        # company ever turns Carry on for sick time.
+        "nextYearHours": (float(sp.get("hours") or 0)
+                          if eligible_on and eligible_on <= f"{today.year + 1}-12-31" else 0.0),
         "grant": sick_grant, "eligibleOn": eligible_on,
         "eligible": bool(eligible and sp.get("method") == "lump" and eligible_on and eligible_on <= today.isoformat()
                          and (float(sp.get("hours") or 0) > 0 or sick_total > 0)),
@@ -740,11 +795,14 @@ def entry_dict(r) -> dict:
             "at": r.created_at or "", "refId": r.ref_id or ""}
 
 
-def available(db: Session, email: str, bucket: str) -> float | None:
+def available(db: Session, email: str, bucket: str, day: str = "") -> float | None:
     """Hours left in one bucket, or None when balances aren't set up yet.
     Phase 1B: extra types (bereavement, floating_holiday, ...) are read from
-    the `extraTypes` list on the balance payload."""
-    b = balances(db, email)
+    the `extraTypes` list on the balance payload. Sick time for a `day` in a
+    year that has closed is that year's, not the new one's."""
+    today = _today(db, email)
+    closed = bucket == "sick" and day[:4].isdigit() and int(day[:4]) < today.year
+    b = balances(db, email, today=date(int(day[:4]), 12, 31) if closed else today)
     if not b.get("live"):
         return None
     if bucket in b:
