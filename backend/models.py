@@ -11997,5 +11997,5 @@ class VacationPeriodHours(Base):
     employee_email = Column(String, nullable=False, index=True)
     period_start   = Column(String, default="")
     source         = Column(String, default="")
-    days           = Column(JSON, default=dict)                   # {day: [regular minutes paid, vacation minutes]}
+    days           = Column(JSON, default=dict)                   # {day: [regular minutes worked, vacation minutes]}
     updated_at     = Column(String, default="")

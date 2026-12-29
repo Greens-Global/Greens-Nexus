@@ -424,31 +424,79 @@ def save_ca_vacation(body: dict, user: dict = Depends(get_current_user), db: Ses
     return {"policies": rows}
 
 
-class VacationClassIn(BaseModel):
+class ExemptIn(BaseModel):
     email: str
     exempt: bool
     from_date: str = ""          # '' = since always
     note: str
 
 
-@router.put("/ca-vacation/exempt")
-def set_exempt(body: VacationClassIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Payroll's exempt answer for one person, from a date. HR only, with a
-    reason; earlier answers are kept."""
-    me, email = _me(user), (body.email or "").strip().lower()
+class ScheduleIn(BaseModel):
+    email: str
+    forty_hours: bool
+    from_date: str = ""          # '' = since always
+    note: str
+
+
+class AddedHoursIn(BaseModel):
+    email: str
+    date: str
+    hours: float
+    note: str
+
+
+def _ca_person(db: Session, me: str, body, day: str):
+    """The person HR is answering for, locked. HR only, always with a reason."""
+    email = (body.email or "").strip().lower()
     _require_manage(db, me, email)
-    emp = lb.employee(db, email)
+    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).with_for_update().first()
     if emp is None:
         raise HTTPException(404, "Person not found")
-    if body.from_date and not lb._valid_day(body.from_date):
+    if day and not lb._valid_day(day):
         raise HTTPException(400, "Pick a valid date.")
     if not body.note.strip():
         raise HTTPException(400, "Add a note saying why.")
-    ca_vacation.set_class(emp, "exempt", body.exempt, lb._valid_day(body.from_date), me, body.note.strip())
+    return emp
+
+
+def _ca_saved(db: Session, emp, me: str) -> dict:
     db.flush()
-    ca_vacation.sync(db, email, me)
+    ca_vacation.sync(db, emp.work_email, me)
     db.commit()
-    return {"email": email, "exempt": body.exempt, "history": emp.vacation_class}
+    return {"email": emp.work_email, "history": emp.vacation_class}
+
+
+@router.put("/ca-vacation/schedule")
+def set_forty_hours(body: ScheduleIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Is this person regularly scheduled 40 hours a week? Full Time means yes
+    until HR says otherwise here."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.from_date)
+    ca_vacation.set_schedule(db, emp, body.forty_hours, lb._valid_day(body.from_date), me, body.note.strip())
+    return _ca_saved(db, emp, me)
+
+
+@router.post("/ca-vacation/hours")
+def add_counted_hours(body: AddedHoursIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Count hours of leave the law requires as worked (organ or bone marrow
+    donor leave). A negative number corrects an earlier one."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.date)
+    try:
+        ca_vacation.add_hours(db, emp, lb._valid_day(body.date), body.hours, me, body.note.strip())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _ca_saved(db, emp, me)
+
+
+@router.put("/ca-vacation/exempt")
+def set_exempt(body: ExemptIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Payroll's exempt answer for one person, from a date. HR only, with a
+    reason; earlier answers are kept."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.from_date)
+    ca_vacation.set_class(emp, "exempt", body.exempt, lb._valid_day(body.from_date), me, body.note.strip())
+    return _ca_saved(db, emp, me)
 
 
 # ── Year end (Neil, Oct 27 2026 - leave_year_end.py) ────────────────────────

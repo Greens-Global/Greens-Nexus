@@ -1,6 +1,6 @@
 """California vacation 2027 (Neil, 12/29/2026) - ca_vacation.py.
 
-Neil's 27 tests, each through the real path: punches, the Time Sheet, HR's
+Neil's 28 tests (his correction of the same day: hours WORKED earn), each through the real path: punches, the Time Sheet, HR's
 finalize row, the ledger. Prints expected and actual:
     python -m pytest test_ca_vacation.py -q -s
 Binds its own throwaway SQLite. Run ONE file per process.
@@ -11,6 +11,7 @@ import unittest
 import uuid
 from datetime import date, datetime, timedelta
 from fractions import Fraction
+from unittest.mock import patch
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -59,7 +60,7 @@ class Base(unittest.TestCase):
         main._run_migrations()
         self.db = db = database.SessionLocal()
         for m in (models.TimePunch, models.PayrollRate, models.PayrollRateHistory, models.TimeApproval,
-                  models.NexusSetting, models.TimeOffRequest, models.VacationWaiver, models.VacationPeriodHours,
+                  models.NexusSetting, models.TimeOffRequest, models.HrCompanyHoliday, models.VacationWaiver, models.VacationPeriodHours,
                   models.HrLifeEvent, models.NexusRole):
             db.query(m).delete(synchronize_session=False)
         db.query(models.NexusEmployee).execution_options(include_deleted=True).delete(synchronize_session=False)
@@ -145,7 +146,7 @@ class Base(unittest.TestCase):
 
 
 class NeilsTests(Base):
-    """The 27, by number."""
+    """The 28, by number."""
 
     def one(self, no, what, expected, level, opening=0.0, vacation=0, ot=0, exempt=False):
         self.person(level, opening=opening, exempt=exempt)
@@ -188,9 +189,9 @@ class NeilsTests(Base):
     def test_11(self): self.many(11, "C", HIRED["C"], "180.0000")
     def test_12(self): self.one(12, "A, close to cap", "60.0000", "A", 59)
     def test_13(self): self.one(13, "B, at cap", "120.0000", "B", 120)
-    def test_14(self): self.one(14, "B, at cap, uses 8 hours", "115.0769", "B", 120, vacation=8)
+    def test_14(self): self.one(14, "B, at cap, uses 8 vacation hours, works 72", "114.7692", "B", 120, vacation=8)
     def test_15(self): self.one(15, "B, over cap at launch", "150.0000", "B", 150)
-    def test_16(self): self.one(16, "B, over cap at launch, uses 40 hours", "113.0769", "B", 150, vacation=40)
+    def test_16(self): self.one(16, "B, over cap at launch, uses 40, works 40", "111.5385", "B", 150, vacation=40)
 
     def test_17_and_18(self):
         self.person("B", opening=120)
@@ -250,6 +251,18 @@ class NeilsTests(Base):
         self.sync()
         self.check(25, "B, exempt, half the period unpaid leave", "1.5385")
 
+    def test_28(self):
+        """The holiday is on the company calendar and not worked."""
+        self.person("B", company="co1")
+        wk = [d(0, i) for i in range(14) if d(0, i).weekday() < 5]
+        for day in wk[2:]:
+            self.punch(day, 8)
+        self.punch(wk[0], 8, "Sick Day")
+        self.db.add(models.HrCompanyHoliday(id="hol", date=wk[1].isoformat(), name="Holiday", company_id="co1"))
+        self.finalize()
+        self.sync()
+        self.check(28, "B, works 64, plus 8 holiday and 8 sick hours", "2.4615")
+
     def test_26(self):
         self.person("B", opening=115)
         self.work(days=5)
@@ -265,7 +278,7 @@ class NeilsTests(Base):
 
 
 class RuleTests(Base):
-    """The rules around the 27."""
+    """The rules around the 28."""
     effective = "2027-02-01"
 
     def rows(self):
@@ -323,7 +336,7 @@ class RuleTests(Base):
         self.sync()
         sick = self.db.query(models.LeaveLedgerEntry).filter_by(employee_email=E, bucket="sick").one()
         self.assertEqual((sick.hours, sick.sealed), (-8.0, 0))
-        self.assertAlmostEqual(self.balance(), 8 * 80 / 2080, 6)      # sick hours are regular hours paid
+        self.assertEqual(self.balance(), 0)      # sick hours are not worked, so they earn nothing
 
     def test_running_again_adds_nothing(self):
         self.person("B", opening=10)
@@ -348,7 +361,7 @@ class RuleTests(Base):
         self.finalize()
         before = [r.id for r in self.rows()]
         self.sync(1)
-        self.assertAlmostEqual(self.balance(), 112 + 2 * 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 112 + (72 + 80) * 80 / 2080, 6)
         self.assertEqual([r.id for r in self.rows()][:len(before)], before)
 
     def test_a_corrected_hire_date(self):
@@ -391,6 +404,59 @@ class RuleTests(Base):
         self.assertEqual(self.st()["missing"], "exempt")
         r = [p for p in cav.readiness(self.db) if p["email"] == E][0]
         self.assertEqual(r["missing"], ["exempt"])
+
+    def test_an_overtime_rule_that_would_count_overtime_is_listed(self):
+        self.person("B")
+        self.db.query(models.PayrollRate).one().overtime_rule = "none"
+        self.db.commit()
+        r = [p for p in cav.readiness(self.db) if p["email"] == E][0]
+        self.assertEqual(r["missing"], ["overtimeRule"])
+
+    def test_a_salaried_non_exempt_person_earns_on_regular_hours_only(self):
+        self.person("B", exempt=True)
+        self.emp.vacation_class = []
+        cav.set_class(self.emp, "exempt", False, "", BOSS, "payroll")
+        self.work(ot=15)
+        self.sync()
+        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+
+    def test_hr_adds_hours_for_leave_the_law_counts(self):
+        self.person("B")
+        self.work(days=9)
+        self.sync()
+        body = {"email": E, "date": d(0, 12).isoformat(), "hours": 8, "note": "bone marrow donor"}
+        with patch.object(lb, "_today", lambda *_a, **_k: d(1)):
+            for bad in ({"note": " "}, {"hours": 80}, {"date": "2027-01-15"}, {"date": "soon"}):
+                self.assertEqual(self.client.post("/leave-balances/ca-vacation/hours", json={**body, **bad}).status_code, 400, bad)
+            self.assertAlmostEqual(self.balance(), 72 * 80 / 2080, 6)
+            ok = self.client.post("/leave-balances/ca-vacation/hours", json=body)
+            self.assertEqual(ok.status_code, 200, ok.text)
+            self.db.expire_all()
+            self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+            self.client.post("/leave-balances/ca-vacation/hours", json={**body, "hours": -8, "note": "wrong person"})
+            self.db.expire_all()
+            self.assertAlmostEqual(self.balance(), 72 * 80 / 2080, 6)
+            self.client.put("/leave-balances/ca-vacation/exempt", json={"email": E, "exempt": True, "note": "payroll"})
+            self.assertEqual(self.client.post("/leave-balances/ca-vacation/hours", json=body).status_code, 400)
+
+    def test_the_forty_hour_schedule_decides(self):
+        """Full Time means 40 hours until HR says otherwise, from a date."""
+        self.person("B")
+        self.work()
+        self.work(1)
+        body = {"email": E, "forty_hours": False, "from_date": d(1).isoformat(), "note": "32 hours a week"}
+        with patch.object(lb, "_today", lambda *_a, **_k: d(2)):
+            self.assertEqual(self.client.put("/leave-balances/ca-vacation/schedule", json=body).status_code, 200)
+        self.db.expire_all()
+        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+
+    def test_part_time_on_the_record_but_scheduled_forty(self):
+        self.person("B", employment_type="part_time")
+        cav.set_schedule(self.db, self.emp, True, "", BOSS, "works 40")
+        self.work()
+        self.sync()
+        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertIn(E, [p["email"] for p in cav.readiness(self.db)])
 
     def test_an_exempt_person_never_goes_below_zero(self):
         self.person("first", exempt=True)

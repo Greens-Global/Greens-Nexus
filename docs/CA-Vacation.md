@@ -2,7 +2,7 @@
 
 Neil, 12/29/2026: "we should do this as of 2027 as it relates to californian
 employees only". Code: `backend/ca_vacation.py`. Tests: `backend/test_ca_vacation.py`
-(Neil's 27, printed with expected and actual: `python -m pytest test_ca_vacation.py -q -s`).
+(Neil's 28, printed with expected and actual: `python -m pytest test_ca_vacation.py -q -s`).
 
 **It is OFF until a policy is saved** (`PUT /leave-balances/ca-vacation`, Super
 Administrator only, always a future date). Turning it on in production needs
@@ -10,12 +10,15 @@ Neil's written approval.
 
 ## Who
 
-Full-time California employees with a hire date, a balance start date and a
+California employees regularly scheduled 40 hours a week, with a hire date, a balance start date and a
 vacation policy earned per hour. California is the handbook's rule
 (`employee_handbook.applies`): the State on the People record first. Sick time,
 India and other states stay on `leave_balances.py`.
 
-`nexus_employees.vacation_class` keeps dated answers for exempt, full-time and
+Nexus keeps no weekly hours, so Full Time on the People record means a 40-hour
+schedule until HR records otherwise (`PUT /leave-balances/ca-vacation/schedule`).
+
+`nexus_employees.vacation_class` keeps dated answers for exempt, 40 hours and
 California, because the People record only knows today. Exempt is payroll's
 answer, set by HR with a reason. A salary with no answer earns nothing and is
 listed as missing: salaried is not the same as exempt.
@@ -23,7 +26,7 @@ listed as missing: salaried is not the same as exempt.
 ## Calculation, per 14-day pay period
 
     exempt earned  = annual hours / 26 x the part of the period paid (weekdays)
-    others earned  = regular hours paid x annual hours / 2080
+    others earned  = regular hours worked x annual hours / 2080
     after use      = opening - used
     credited       = earned while a waiver is active, else min(earned, max(0, cap - after use))
     closing        = after use + credited
@@ -32,7 +35,11 @@ Years 1-2: 40 h a year, cap 60, warning 50. Years 3-4: 80 / 120 / 100. From 5:
 120 / 180 / 150. The first year earns nothing. In the period of an anniversary
 each day earns at its own rate and the new cap covers the whole period.
 
-Regular hours paid include sick, vacation and paid holidays, never overtime.
+Regular hours worked (Neil's correction, 12/29/2026) are non-overtime hours
+actually worked. Overtime, double time, paid vacation, holidays, sick time,
+unpaid time and payouts earn nothing. HR adds hours for leave the law counts,
+such as organ or bone marrow donor leave, one day at a time with a reason
+(`POST /leave-balances/ca-vacation/hours`). Exempt people are not affected.
 
 ## The ledger
 

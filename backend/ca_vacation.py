@@ -1,7 +1,7 @@
 """California vacation, 2027 policy (Neil, 12/29/2026: "as it relates to
 californian employees only"). docs/CA-Vacation.md is the whole policy.
 
-Full-time California employees only. Sick time, India and every other state
+California employees regularly scheduled 40 hours a week only. Sick time, India and every other state
 stay on leave_balances.py exactly as they were, and so does California until
 the first effective date saved in "leave.caVacation" - with nothing saved,
 nothing here runs.
@@ -13,8 +13,10 @@ recalculated from its period forward by running the same thing again, and no
 row is ever edited or deleted: rows written here are `sealed`, which the
 database itself refuses to change (main.py, leave_ledger_sealed_*).
 
-  - Hourly and salaried non-exempt: earned on the regular hours paid, once
-    HR finalizes the Time Sheet. An unlocked one keeps what it posted until it
+  - Hourly and salaried non-exempt: earned on the regular hours WORKED
+    (Neil's correction, 12/29/2026: never overtime, vacation, holidays or sick
+    time), plus hours HR adds for leave the law counts, once HR finalizes the
+    Time Sheet. An unlocked one keeps what it posted until it
     is finalized again.
   - Exempt: earned by the pay period whatever the hours, posted when the
     period ends. Vacation used is what is on the Time Sheet or, as most have
@@ -120,8 +122,11 @@ def cap_of(cfg: dict, level: dict) -> Fraction:
 
 # ── Who it covers ───────────────────────────────────────────────────────────
 # NexusEmployee.vacation_class is a dated list, because the record itself only
-# knows today: {"k": "exempt" | "eligible" | "ca", "from": day ('' = always),
-# "v": bool, "by", "at", "note"}.
+# knows today: {"k": "exempt" | "eligible" | "ca" | "40h", "from": day ('' =
+# always), "v": bool, "by", "at", "note"}. "40h" is HR's answer to "regularly
+# scheduled 40 hours a week?"; with none, Full Time on the record means yes, as
+# Nexus keeps no weekly hours. {"k": "hours", "v": 8} adds hours worked on one
+# day, for leave the law counts (organ or bone marrow donor leave).
 
 def is_ca(db: Session, emp) -> bool:
     """A California employee - the handbook's rule, the one everyone knows."""
@@ -129,8 +134,10 @@ def is_ca(db: Session, emp) -> bool:
     return employee_handbook.applies(db, emp)
 
 
-def _eligible_now(db: Session, emp) -> bool:
-    if (emp.employment_type or "full_time") != "full_time" or lb.benefit_exempt(emp):
+def _eligible_now(db: Session, emp, day: str) -> bool:
+    said = _value_on(emp.vacation_class or [], "40h", day)
+    full = (emp.employment_type or "full_time") == "full_time" if said is None else said
+    if not full or emp.employment_type == "contractor" or lb.benefit_exempt(emp):
         return False
     return (lb.policy_for(db, emp.work_email, emp).get("vacation") or {}).get("method") == "per_hour"
 
@@ -149,11 +156,37 @@ def set_class(emp, k: str, v: bool, from_day: str, by: str, note: str = "") -> N
                                                         "at": lb._now(), "note": (note or "")[:300]}]
 
 
+def set_schedule(db: Session, emp, forty: bool, from_day: str, by: str, note: str) -> None:
+    """HR's answer on the 40-hour schedule, and what it makes of them."""
+    if from_day and _value_on(emp.vacation_class or [], "eligible", from_day) is None:
+        set_class(emp, "eligible", _eligible_now(db, emp, from_day), "", "system")   # the days before keep theirs
+    set_class(emp, "40h", forty, from_day, by, note)
+    set_class(emp, "eligible", _eligible_now(db, emp, from_day), from_day, by, note)
+
+
+def added_hours(log: list, day: str) -> Fraction:
+    """Hours HR added to one day for leave the law counts as worked."""
+    return sum((_f(e.get("v")) for e in log or [] if e.get("k") == "hours" and e.get("from") == day), Fraction(0))
+
+
+def add_hours(db: Session, emp, day: str, hours: float, by: str, note: str) -> None:
+    """Count `hours` as worked on a day; a negative number corrects. Raises
+    ValueError with words for HR."""
+    log = emp.vacation_class or []
+    if not governed(db, emp.work_email, emp)(day):
+        raise ValueError("The California vacation policy does not cover this person on that day.")
+    if _value_on(log, "exempt", day):
+        raise ValueError("An exempt person earns a fixed amount each pay period, so hours are not added.")
+    if not hours or not 0 <= added_hours(log, day) + _f(hours) <= 12:
+        raise ValueError("Enter the regular hours for that one day, up to 12.")
+    emp.vacation_class = [*log, {"k": "hours", "from": day, "v": hours, "by": by, "at": lb._now(), "note": note[:300]}]
+
+
 def _track(db: Session, emp, today: str) -> None:
     """Keep today's answers: the first says "since always", a change starts
     today (HR can date it back)."""
     log = emp.vacation_class or []
-    for k, now in (("ca", is_ca(db, emp)), ("eligible", _eligible_now(db, emp))):
+    for k, now in (("ca", is_ca(db, emp)), ("eligible", _eligible_now(db, emp, today))):
         was = _value_on(log, k, today)
         if was is None or was != now:
             set_class(emp, k, now, "" if was is None else today, "system")
@@ -196,7 +229,7 @@ def payout(hours, rate) -> Decimal:
     return (Decimal(x.numerator) / Decimal(x.denominator)).quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
-# ── What was paid ───────────────────────────────────────────────────────────
+# ── What was worked ───────────────────────────────────────────────────────────
 
 def _finals(db: Session, email: str, since: str) -> list:
     return (db.query(models.TimeApproval)
@@ -204,10 +237,10 @@ def _finals(db: Session, email: str, since: str) -> list:
                     models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= since).all())
 
 
-def _paid_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept: dict, fixed: bool) -> dict | None:
-    """{day: [regular minutes paid, vacation minutes]} of a finalized period,
-    or None while any of it is not finalized. Regular = worked at straight
-    time, sick, personal, vacation and paid holidays; never overtime. Read
+def _worked_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept: dict, fixed: bool) -> dict | None:
+    """{day: [regular minutes worked, vacation minutes]} of a finalized period,
+    or None while any of it is not finalized. Worked at straight time only:
+    never overtime, sick, personal, vacation or a holiday not worked. Read
     from the card once per finalize, then kept: a finalized card is locked."""
     mine = [r for r in finals if r.period_start <= pe and r.period_end >= ps]
     d, end = date.fromisoformat(ps), date.fromisoformat(pe)
@@ -222,14 +255,7 @@ def _paid_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept: d
     from routers import timeclock as tc
     days = {}
     for x in tc._compute_timecard(db, email, ps, pe, round_min=0 if fixed else None).get("days") or []:
-        leave = (x.get("sickMin") or 0) + (x.get("personalMin") or 0) + (x.get("vacationMin") or 0)
-        days[x["date"]] = [(x.get("regMin") or 0) + leave + (x.get("holidayMin") or 0), x.get("vacationMin") or 0]
-    if fixed:      # a salary pays the company holidays the hourly card leaves unpaid
-        for ds, h in tc._company_holidays_for_employee(db, email, ps, pe).items():
-            if ps <= ds <= pe and date.fromisoformat(ds).weekday() < 5:
-                full = 240 if h.get("type") == "half_day" else 480
-                cur = days.setdefault(ds, [0, 0])
-                cur[0] = min(480, cur[0] + full) if cur[0] < 480 else cur[0]
+        days[x["date"]] = [x.get("regMin") or 0, x.get("vacationMin") or 0]
     if row is None:
         row = kept[ps] = models.VacationPeriodHours(id=f"{email}:{ps}", employee_email=email, period_start=ps)
         db.add(row)
@@ -274,7 +300,7 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
     if not cut or today.isoformat() < cfgs[0]["effectiveDate"]:
         return None
     start, log, on = lb._start(emp), emp.vacation_class or [], governed(db, email, emp)
-    eligible_now = _eligible_now(db, emp)
+    eligible_now = _eligible_now(db, emp, today.isoformat())
     rows = [r for r in lb._rows(db, email) if r.bucket == "vacation" and lb._after_cut(r, cut)]
     # A final payout closes the account: someone hired again starts after it.
     paid_out = max((r.effective_date for r in rows if r.kind == "payout"), default="")
@@ -325,7 +351,7 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
                 exempt = {d: bool(v) for d, v in exempt.items()}
             if None in exempt.values():
                 p["pending"] = out["missing"] = "exempt"
-            hours = None if p["pending"] else _paid_hours(db, email, ps, pe, finals, kept, fixed)
+            hours = None if p["pending"] else _worked_hours(db, email, ps, pe, finals, kept, fixed)
             if not p["pending"] and hours is None and not all(exempt.values()):
                 p["pending"] = "timesheet"
             if not p["pending"]:
@@ -343,7 +369,8 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
                             p["earned"] += annual / _f(c["payPeriodsPerYear"]) / weekdays
                     else:
                         p["used"] += Fraction(vac, 60)
-                        p["earned"] += Fraction(reg, 60) * annual / _f(c["annualRegularHours"])
+                        regular_hours_worked = Fraction(reg, 60) + added_hours(log, ds)
+                        p["earned"] += regular_hours_worked * annual / _f(c["annualRegularHours"])
                 if all(exempt.values()):     # an exempt person never goes below zero
                     p["used"] = min(p["used"], max(Fraction(0), balance + p["earned"]))
         if p["pending"]:                     # not finalized (again) yet: what it posted stands
@@ -409,16 +436,18 @@ def sync(db: Session, email: str, by: str = "system", today: date | None = None)
 
 
 def readiness(db: Session) -> list:
-    """US full-time staff and what still stops the policy for each: no hire
-    date, not known to be in California, no exempt answer for a salary, no
-    balance start date."""
+    """US staff on a 40-hour schedule and what still stops the policy for each: no hire
+    date, not known to be in California, no exempt answer for a salary, an
+    overtime rule that would count daily overtime as regular hours, no balance
+    start date."""
     import ca_breaks
     import leave_year_end
     from routers import timeclock as tc
     out = []
+    rules = {(e or "").lower(): r or "ca" for e, r in db.query(models.PayrollRate.employee_email, models.PayrollRate.overtime_rule).all()}
     for emp in leave_year_end.people(db):
         em = (emp.work_email or "").lower()
-        if (emp.employment_type or "") != "full_time" or ca_breaks.country_of(db, em, emp) not in ("", "US", "USA"):
+        if not _eligible_now(db, emp, "9999-12-31") or ca_breaks.country_of(db, em, emp) not in ("", "US", "USA"):
             continue
         fixed, ca = tc._pay_type(db, em) == "fixed", is_ca(db, emp)
         exempt = _value_on(emp.vacation_class or [], "exempt", "9999-12-31")
@@ -426,6 +455,7 @@ def readiness(db: Session) -> list:
                     "company": emp.company or "", "california": ca, "salaried": fixed, "exempt": exempt if fixed else False,
                     "missing": [k for k, bad in (("hireDate", lb._start(emp) is None), ("california", not ca),
                                                  ("exempt", fixed and exempt is None),
+                                                 ("overtimeRule", not (fixed and exempt is not False) and rules.get(em, "ca") != "ca"),
                                                  ("startDate", not lb.cutover_for(db, em, emp))) if bad]})
     return out
 
