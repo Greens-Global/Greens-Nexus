@@ -59,6 +59,16 @@ class ClientIpTests(unittest.TestCase):
                   "CF-Connecting-IP": WORKER})
         self.assertEqual(client_ip(r), VISITOR)
 
+    def test_through_the_old_address_the_forwarder_is_not_the_caller(self):
+        hops = {"X-Forwarded-For": f"{SPOOF}, {VISITOR}:51234, 20.1.2.3:443"}
+        with mock.patch.dict(os.environ, {"NEXUS_FORWARDER_SECRET": "s3cret"}):
+            self.assertEqual(client_ip(_req({**hops, "X-Nexus-Forwarder": "s3cret"})), VISITOR)
+            self.assertEqual(client_ip(_req({**hops, "X-Nexus-Forwarder": "guess"})), "20.1.2.3")
+            self.assertEqual(client_ip(_req(hops)), "20.1.2.3")
+            only = {"X-Forwarded-For": f"{VISITOR}:1", "X-Nexus-Forwarder": "s3cret"}
+            self.assertEqual(client_ip(_req(only)), VISITOR)
+        self.assertEqual(client_ip(_req({**hops, "X-Nexus-Forwarder": ""})), "20.1.2.3")   # no secret set
+
     def test_every_hop_cloudflare_falls_back_to_the_first(self):
         self.assertEqual(client_ip(_req({"X-Forwarded-For": CF_EDGE})), CF_EDGE)
 
