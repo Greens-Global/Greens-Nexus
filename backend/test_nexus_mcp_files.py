@@ -358,3 +358,34 @@ def test_the_tools_are_read_only_and_their_schemas_are_ones_the_server_checks():
     read = next(t for t in NF.READ_TOOLS if t["name"] == "read_ticket_file")["inputSchema"]
     assert read["required"] == ["id", "file_id"] and read["properties"]["page"] == {**read["properties"]["page"], "minimum": 1, "maximum": 2000}
     assert read["properties"]["offset"]["minimum"] == 0
+
+
+# -- what the review found (12/28/2026) --------------------------------------------
+
+def test_a_part_scanned_pdf_names_its_pages_with_no_words_and_a_long_workbook_its_sheets():
+    from openpyxl import Workbook
+    from pypdf import PdfReader, PdfWriter
+    words = "The term of this lease is five years from the start date, and rent is due on the first."
+    out = PdfWriter()
+    for part in (_pdf(words, words), _png(fmt="PDF"), _pdf(words)):
+        for page in PdfReader(io.BytesIO(part)).pages:
+            out.add_page(page)
+    mixed = io.BytesIO()
+    out.write(mixed)
+    wb = Workbook()
+    wb.active.title = "S1"
+    for n in range(2, 23):
+        wb.create_sheet(f"S{n}")
+    book = io.BytesIO()
+    wb.save(book)
+    _task_world()
+    _add(_file("m1", "t1", "Mixed.pdf", "tasks/t1/mixed.pdf", mixed.getvalue()),
+         _file("m2", "t1", "Book.xlsx", "tasks/t1/book.xlsx", book.getvalue()))
+    got = _run("read_task_file", id="t1", file_id="m1")
+    assert got["pagesWithNoWords"] == [3] and "page" in got["note"] and "page=3" in got["text"] and got["text"].count(words) == 3
+    import nexus_mcp_tools as T
+    assert isinstance(_run("read_task_file", id="t1", file_id="m1", page=3), T.Picture)
+    sheets = _run("read_task_file", id="t1", file_id="m2")
+    assert sheets["sheetsNotRead"] == ["S21", "S22"] and "not read: S21, S22" in sheets["text"] and sheets["pages"] == 20
+    plain = _run("read_task_file", id="t1", file_id="a2")
+    assert "note" not in plain and "pagesWithNoWords" not in plain

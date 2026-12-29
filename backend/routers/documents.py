@@ -483,7 +483,9 @@ def _envelope_status(req: HrSignRequest) -> str:
             datetime.strptime(day, "%Y-%m-%d")
         except ValueError:
             return req.status
-        if day < datetime.now(timezone.utc).strftime("%Y-%m-%d"):
+        # The Pacific day, as _check_expiry keeps it: a signer has the whole of that day (12/28/2026).
+        from zoneinfo import ZoneInfo
+        if day < datetime.now(ZoneInfo("America/Los_Angeles")).strftime("%Y-%m-%d"):
             return "expired"
     return req.status
 

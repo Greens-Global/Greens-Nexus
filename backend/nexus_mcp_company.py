@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 import models
 import nexus_mcp_source as S
@@ -57,34 +57,30 @@ def _tool(name: str, title: str, description: str, required: list, properties: d
 
 READ_TOOLS = [
     _tool("sign_requests", "Nexus Sign Requests",
-          "The caller's Nexus Sign envelopes. box `sent` (the default) is Sent Requests: what they sent or may see there; "
-          "`inbox` is what waits on their own signature. Each row says its state and WHOSE TURN IT IS AND FOR HOW LONG "
-          "(\"Waiting on Jordan Avery, 4 days\"), signed out of total signers, sent and expiration dates. state: out (the "
-          "default), completed, declined, expired, voided, all. HR documents, Time Sheets and performance reviews are "
-          "counted, never named - they are read and signed in Nexus. Sends, reminds, voids and signs nothing.", [],
+          "Nexus Sign envelopes. box `sent` (default): what the caller sent or may see; `inbox`: what waits on their own "
+          "signature. Each row says its state and whose turn it is and for how long, signed of total, sent and expiration "
+          "dates. state: out (default), completed, declined, expired, voided, all. HR documents, Time Sheets and reviews are "
+          "counted, never named. Never sends, reminds, voids or signs.", [],
           {"box": {"type": "string", "minLength": 1, "maxLength": 10, "enum": ["sent", "inbox"]},
            "state": {"type": "string", "minLength": 1, "maxLength": 12, "enum": ["out", "completed", "declined", "expired", "voided", "all"]},
            "query": {"type": "string", "minLength": 2, "maxLength": 120, "description": "Words in the envelope's name."},
            "limit": {"type": "integer", "minimum": 1, "maximum": 50},
            "offset": {"type": "integer", "minimum": 0, "maximum": 10000}}),
     _tool("sign_request", "Nexus Sign Request",
-          "One Nexus Sign envelope the caller may open, by its id from sign_requests: its name and state, each signer's "
-          "name, order and signed-on or waiting-since, and the trail (sent, viewed, signed, reminded, declined, expiration "
-          "changed) with times. Never what was written in a field, the document, a signing link or an access code.", ["id"],
+          "One envelope by its id from sign_requests: each signer's name, order and state, and the trail with times. Never "
+          "what was written in a field, the document, a signing link or an access code.", ["id"],
           {"id": {"type": "string", "minLength": 1, "maxLength": 80}}),
     _tool("whats_new", "What's New",
-          "The updates released to Nexus in the last `days` days (7 unless given, 90 at most) as What's New > Latest lists "
-          "them to the caller: title, kind, one line of what it is, where it landed, the date, who built it and the pull "
-          "request number, with one sentence of counts. Never a draft or an update waiting to be published.", [],
+          "Updates released to Nexus in the last `days` days (default 7), newest first: title, kind, one line, where it landed, "
+          "date, builders and pull request, with counts. Never a draft.", [],
           {"days": {"type": "integer", "minimum": 1, "maximum": 90},
            "kind": {"type": "string", "minLength": 1, "maxLength": 12, "enum": ["all", "new_feature", "improvement", "bug_fix"]},
            "module": {"type": "string", "minLength": 2, "maxLength": 60, "description": "A module's name, like \"Tasks\"."},
            "limit": {"type": "integer", "minimum": 1, "maximum": 50}}),
     _tool("announcements", "Announcements",
-          "The company announcements the caller sees on the Dashboard: title, text, when and by whom, pinned or not, "
-          f"whether it asks to be acknowledged and whether the caller has. state `current` (the default: pinned, posted in "
-          f"the last {CURRENT_DAYS} days, or still asking the caller) or `all`. Never who else has acknowledged, never a "
-          "file's link. Marks nothing read and acknowledges nothing.", [],
+          "The company announcements the caller sees: title, text, when, by whom, pinned, and whether they still need to "
+          f"acknowledge it. state `current` (default: pinned, the last {CURRENT_DAYS} days, or still asking the caller) or "
+          "`all`. Never who else acknowledged, never a file. Acknowledges nothing.", [],
           {"state": {"type": "string", "minLength": 1, "maxLength": 10, "enum": ["current", "all"]},
            "limit": {"type": "integer", "minimum": 1, "maximum": 20}}),
 ]
@@ -117,6 +113,8 @@ def _kept_back(d: dict) -> str:
     kind = (d.get("kind") or "").strip()
     if kind in ("timesheet", "perf_review"):
         return kind
+    if kind == "kb_policy" and not (d.get("printsPay") or d.get("candidateId") or d.get("employeeId")):
+        return ""             # a policy to sign is named, though it is filed as an employment document (12/28/2026)
     # An envelope ABOUT an employee or a candidate, or filed as an employment document, is HR's whatever
     # door it was sent through - a separation agreement sent from the ordinary Send wizard carries no kind.
     if (kind in HR_KINDS or d.get("printsPay") or d.get("candidateId") or d.get("employeeId")
@@ -204,12 +202,21 @@ def _row(d: dict, now: datetime, me: str) -> dict:
 
 def _parties_of(db: Session, ids: list) -> dict:
     P, by = models.HrSignParty, {}
-    for p in (db.query(P).filter(P.request_id.in_(ids)).order_by(P.ordinal).all() if ids else []):
-        by.setdefault(p.request_id, []).append(p)
+    light = [defer(c) for c in (P.signature_data, P.field_values, P.draft_values)]      # a drawn signature is a picture
+    for i in range(0, len(ids), 500):
+        for p in db.query(P).options(*light).filter(P.request_id.in_(ids[i:i + 500])).order_by(P.ordinal).all():
+            by.setdefault(p.request_id, []).append(p)
     return by
 
 
-def _sent(user: dict, db: Session) -> list:
+def _light(db: Session):
+    """Envelopes without the columns a list never reads: the document's text and fields, the certificate."""
+    R = models.HrSignRequest
+    return db.query(R).options(*[defer(c) for c in (R.body_snapshot, R.fields, R.documents, R.certificate_html,
+                                                    R.certificate_snapshot)])
+
+
+def _sent(user: dict, db: Session, want: str = "all") -> list:
     """Sent Requests as the screen lists it to this person. An HR reader: the
     rows `/esign/requests` lists (never a Time Sheet, a review or a corrective
     action), read here because that route also expires what has lapsed. Anyone
@@ -218,13 +225,15 @@ def _sent(user: dict, db: Session) -> list:
     for a sender."""
     from routers import esign as E
     from routers.hr import require_hr_read
-    R = models.HrSignRequest
+    R, q = models.HrSignRequest, _light(db)
+    if want != "all":         # only the state asked for: a lapsed envelope is still stored as pending
+        q = q.filter(R.status.in_(("pending", "expired") if want == "expired" else (_STATES[want],)))
     try:
         require_hr_read(user=dict(user), db=db)
-        rows = db.query(R).filter(or_(R.link_kind.is_(None),
-                                      R.link_kind.notin_(("timesheet", "perf_review", "corrective_action")))).all()
+        rows = q.filter(or_(R.link_kind.is_(None),
+                            R.link_kind.notin_(("timesheet", "perf_review", "corrective_action")))).all()
     except HTTPException:
-        rows = db.query(R).filter(func.lower(R.created_by) == user["email"].lower()).all()
+        rows = q.filter(func.lower(R.created_by) == user["email"].lower()).all()
     by = _parties_of(db, [r.id for r in rows])
     return [_ser(E, r, by.get(r.id, [])) for r in rows]
 
@@ -238,7 +247,7 @@ def _inbox(user: dict, db: Session) -> list:
     mine = [p for p in db.query(P).filter(func.lower(P.email) == me, P.status.in_(["waiting", "notified", "viewed"])).all()
             if E._role_of(p) in E._ACTING_ROLES and (p.auth_method or "") != "saved_signature"]
     ids = [p.request_id for p in mine]
-    reqs = {r.id: r for r in db.query(R).filter(R.id.in_(ids)).all()} if ids else {}
+    reqs = {r.id: r for r in _light(db).filter(R.id.in_(ids)).all()} if ids else {}
     by = _parties_of(db, ids)
     out = []
     for p in mine:
@@ -254,7 +263,7 @@ def sign_requests(args: dict, user: dict, db: Session) -> dict:
     limit, offset = int(args.get("limit") or 10), int(args.get("offset") or 0)
     words = (args.get("query") or "").casefold().split()
     now, me = datetime.now(timezone.utc), user["email"].lower()
-    envs = (_inbox if box == "inbox" else _sent)(user, db)
+    envs = _inbox(user, db) if box == "inbox" else _sent(user, db, want)
     if want != "all":
         envs = [d for d in envs if d.get("status") == _STATES[want]]
     kept = Counter(k for k in map(_kept_back, envs) if k)        # counted before `query`: a search never probes their names
@@ -346,16 +355,32 @@ def sign_request(args: dict, user: dict, db: Session) -> dict:
 
 
 # ── What's New ───────────────────────────────────────────────────────────────
-def _place(d: dict) -> str:
-    """Where an update landed: its own module words, else the module most of
-    its files are in, else Across Nexus (the order of lib/changelogPlaces.js
-    `placeOf`; the page names inside a module are the browser's)."""
-    said = str(d.get("module") or "").strip()
-    if said:
-        return said[:80]
+def _touched(d: dict) -> list:
+    """The modules an update's files are in, by key, the most files first."""
     mods = sorted((m for m in d.get("mapModules") or [] if isinstance(m, dict) and m.get("key")),
                   key=lambda m: -(m.get("files") or 0))
-    return str(mods[0]["key"]).replace("-", " ").title() if mods else "Across Nexus"
+    return [str(m["key"]) for m in mods]
+
+
+def _place(d: dict) -> str:
+    """Where an update landed: its own module words, else the module most of
+    its files are in, by its left menu name, else Across Nexus (the order of
+    lib/changelogPlaces.js `placeOf`; the page names inside a module are the
+    browser's)."""
+    from nexus_mcp_everyday import MENU
+    said, keys = str(d.get("module") or "").strip(), _touched(d)
+    if said:
+        return said[:80]
+    return (MENU.get(keys[0]) or keys[0].replace("-", " ").title()) if keys else "Across Nexus"
+
+
+def _about_module(d: dict, words: str) -> bool:
+    """Does the update concern the module `words` names ("Workday", "myhr")? Its own words, else the
+    module most of its files are in - by its name or its key, as nexus_status takes one."""
+    from nexus_mcp_everyday import module_said
+    if words in _place(d).casefold():
+        return True
+    return not str(d.get("module") or "").strip() and module_said(words, _touched(d)[:1])
 
 
 def whats_new(args: dict, user: dict, db: Session) -> dict:
@@ -373,8 +398,11 @@ def whats_new(args: dict, user: dict, db: Session) -> dict:
     E = models.TaskChangelogEntry
     ids = [r["id"] for r in (rows[:LOAD_MAX] if words else rows[:limit])]
     full = {e.id: TC.changelog_entry_to_dict(e) for e in db.query(E).filter(E.id.in_(ids)).all()} if ids else {}   # ONE read
+    cut = bool(words) and len(rows) > LOAD_MAX
+    if cut:
+        read_to = rows[LOAD_MAX - 1]["at"]
     if words:
-        rows = [r for r in rows if r["id"] in full and words in _place(full[r["id"]]).casefold()]
+        rows = [r for r in rows if r["id"] in full and _about_module(full[r["id"]], words)]
     counts = Counter(r["type"] for r in rows)
     many = {t: (one, more) for t, one, more in TC._CATEGORY_WORDS}
     parts = [f"{n} {many.get(t, ('Other Update', 'Other Updates'))[0 if n == 1 else 1]}" for t, n in counts.most_common()]
@@ -390,7 +418,11 @@ def whats_new(args: dict, user: dict, db: Session) -> dict:
             row["pr"] = d["prNumber"]
         out.append(row)
     return {"days": days, "total": len(rows), "updates": out,
-            "summary": f"{len(rows)} update{'' if len(rows) == 1 else 's'} in the last {days} day{'' if days == 1 else 's'}"
+            **({"more": True, "note": f"Only the newest {LOAD_MAX} updates were read for that module, back to {_iso(read_to)[:10]}: "
+                                       "there may be older ones. Ask for fewer days, or leave the module out for the whole count."}
+               if cut else {}),
+            "summary": f"{'At least ' if cut else ''}{len(rows)} update{'' if len(rows) == 1 else 's'} in the last "
+                       f"{days} day{'' if days == 1 else 's'}"
                        + (" - " + ", ".join(parts) if parts else ""),
             "source": S.where("What's New > Latest", days=days, kind=kind, module=args.get("module") or "",
                               open=S.link("whats-new"))}

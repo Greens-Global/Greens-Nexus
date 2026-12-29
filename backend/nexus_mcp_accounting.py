@@ -42,12 +42,17 @@ NO_ACCOUNTING = "Your Nexus access does not include Accounting"
 PAYROLL_WORDS = "Payroll lines are read in Nexus"
 PERSON_LINE = "A line booked to a person is read in Nexus"
 PERSON_BOOKS = "A person's own books are read in Nexus, never through an AI assistant"
+LEFT_OUT = "People's own books are left out, so this is less than Reports shows for All Entities"
 MEMBER_WORDS = "A member's capital account is read in Nexus, in Investor Relations"
 NO_ENTRY = "No entry you may read has that id"
 DOWN = "Accounting could not be read just now, so there is no figure to give. Try again shortly."
 LEDGER = "Sage Intacct, read through Nexus Accounting"
-KEPT = "Nexus keeps an accounting read for up to 5 minutes, as the Reports screen does"
+KEPT = "Nexus keeps an accounting read until the ledger's next sync, as the Reports screen does; ledgerReadAt says when it was read"
 LINES_MAX, PAGE = 100, 25
+# Under this many days a statement can be one person's pay with the shown lines taken off it (Neil, 12/28/2026).
+WHOLE_DAYS, SCAN_LINES = 28, 1000
+TOO_SHORT = ("That period is short enough that a person's pay could be worked out from it: some of its lines are read only in "
+             "Nexus. Ask for a whole month or longer, or open it in Accounting > Reports.")
 PL = (("revenue", "Revenue"), ("cogs", "Cost of Sales"), ("expense", "Operating Expenses"),
       ("other_income", "Other Income"), ("other_expense", "Other Expenses"))     # reportModel.js SECTIONS, the screen's words
 BS = (("asset", "Assets"), ("liability", "Liabilities"), ("equity", "Equity"))
@@ -57,7 +62,7 @@ ADDED = ("Account amounts are the ledger's own. Section totals, Gross Profit, Op
 
 _DAY = {"type": "string", "minLength": 10, "maxLength": 10, "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "a date as YYYY-MM-DD"}
 _ENT = {"type": "string", "minLength": 1, "maxLength": 400,
-        "description": "Entity codes or names from accounting_entities, separated by commas. Leave out for every entity the caller may read."}
+        "description": "Entity codes or names from accounting_entities, separated by commas. Leave out for all the caller may read."}
 _BOOK = {"type": "string", "minLength": 1, "maxLength": 24, "description": "accrual (when left out), cash, or a book key from accounting_entities"}
 _PERIOD = {"type": "string", "minLength": 3, "maxLength": 12, "enum": ["this_month", "last_month", "this_quarter", "last_quarter", "ytd", "last_year"],
            "description": "A named period on the Pacific calendar, instead of from and to. Year to date when nothing is given."}
@@ -67,7 +72,7 @@ _CODE = {"type": "string", "minLength": 1, "maxLength": 40, "pattern": r"^[A-Za-
 
 
 def _tool(name: str, title: str, description: str, properties: dict, required=()) -> dict:
-    return {"name": name, "title": title, "description": description + " Read only. The answer names its source in Nexus.",
+    return {"name": name, "title": title, "description": description,
             "inputSchema": {"type": "object", "additionalProperties": False, "required": list(required), "properties": properties},
             "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}
 
@@ -124,17 +129,65 @@ def _door(user: dict, db: Session) -> dict:
 
 def _scope(user: dict, db: Session) -> dict:
     """The grant, then the entities the caller is limited to - the routes' own
-    `entity_scope`. `mcp_people` rides along for `_place`: the entities that are
-    a PERSON (Accounting > Entities: Individual, Married Couple). Their books
-    are a personal financial statement in all but name, and those never leave
-    Nexus - so they are left out of every read here until Neil says otherwise."""
-    import legal_entities
+    `entity_scope`. `mcp_types` rides along for `_family`: what each entity
+    was marked as in Accounting > Entities ('' = nobody has said)."""
     import models
     from routers import accounting as A
     scope = A.entity_scope(user=_door(user, db), db=db)
     L = models.LegalEntity
-    scope["mcp_people"] = {c for (c,) in db.query(L.code).filter(L.entity_type.in_(legal_entities.PERSON_TYPES)).all()}
+    scope["mcp_types"] = dict(db.query(L.code, L.entity_type).all())
     return scope
+
+
+def _tree(rows: list) -> dict:
+    """{code: the entity above it} - the parent the books keep, else Intacct's "15001-1" child-code convention."""
+    codes = {str(e.get("code")) for e in rows if e.get("code")}
+    out = {}
+    for c in codes:
+        up = c.rsplit("-", 1)[0] if "-" in c else ""
+        out[c] = up if up in codes else ""
+    for e in rows:
+        up = str(e.get("parent_code") or "")
+        if e.get("code") and up in codes and up != str(e["code"]):
+            out[str(e["code"])] = up
+    return out
+
+
+def _above(code: str, tree: dict) -> list:
+    out: list = []
+    while (code := tree.get(code) or "") and code not in out:
+        out.append(code)
+    return out
+
+
+async def _family(A, scope: dict) -> tuple:
+    """(the entities that are a person's books, {company: above one of them}, the tree).
+
+    A person's books are a personal financial statement in all but name, and those
+    never leave Nexus. Until 12/28/2026 only an entity MARKED Individual or Married
+    Couple was left out - production had marked none, and what sits under one (their
+    payroll, their house) came through. Now (Neil, 12/28/2026): marked or not. An
+    entity marked as a person, or one at the top of the books whose name reads as a
+    person's and that nobody marked a company, with EVERYTHING under it. Read from
+    the whole list, never the caller's part of it: the person may be outside that."""
+    import legal_entities
+    if "mcp_family" in scope:
+        return scope["mcp_family"]
+    rows = (await A._acct_get("/api/internal/reports/locations", {})).get("entities") or []
+    tree, types = _tree(rows), scope.get("mcp_types") or {}
+    names = {str(e.get("code")): str(e.get("name") or "") for e in rows if e.get("code")}
+
+    def person(c: str) -> bool:
+        if types.get(c):
+            return legal_entities.is_person(types[c])
+        return not tree.get(c) and bool(legal_entities.look_like_person(names.get(c, "")))
+    heads = {c for c in {*tree, *types} if person(c)}
+    family = {c for c in {*tree, *heads} if c in heads or heads & set(_above(c, tree))}
+    over: set = set()
+    for c in heads:
+        over |= {a for a in _above(c, tree) if a not in family}
+    scope["mcp_family"] = (family, over, tree)
+    return scope["mcp_family"]
 
 
 def _member_family(number, section: str = "equity", title: str = "") -> str:
@@ -197,11 +250,12 @@ async def _place(A, scope: dict, asked) -> tuple:
     it goes to the route as it is, so `_limit` refuses it in its own words."""
     everyone = {str(e.get("code")): str(e.get("name") or "")
                 for e in (await A.report_locations(scope=scope)).get("entities") or [] if e.get("code")}
-    people = scope.get("mcp_people") or set()
-    listed = {c: n for c, n in everyone.items() if c not in people}
+    family, over, _ = await _family(A, scope)
+    people = family & set(everyone)
+    listed = {c: n for c, n in everyone.items() if c not in family}
     codes: list = []
     for word in A._csv(asked):
-        if word in people or any(n.casefold() == word.casefold() for c, n in everyone.items() if c in people):
+        if word in people or any(everyone[c].casefold() == word.casefold() for c in people):
             raise HTTPException(403, PERSON_BOOKS)
         w = word.casefold()
         hits = [word] if word in listed else ([c for c, n in listed.items() if n.casefold() == w]
@@ -210,11 +264,14 @@ async def _place(A, scope: dict, asked) -> tuple:
             raise HTTPException(404, f"More than one entity matches {word!r}: " + ", ".join(f"{c} {listed[c]}" for c in hits[:8]))
         if not hits and (scope["allowed"] is None or not re.fullmatch(r"[A-Za-z0-9._-]{1,24}", word)):
             raise HTTPException(404, f"No entity you may read matches {word!r}. accounting_entities lists them.")
+        if hits and hits[0] in over:            # an entity brings everything under it along
+            raise HTTPException(403, f"{hits[0]} has a person's books under it. {PERSON_BOOKS}. Ask for the companies under it by code.")
         codes += [c for c in (hits or [word]) if c not in codes]
-    if not codes and people & set(everyone):
-        codes = sorted(listed)                  # "everything I may read" never takes a person's books along
+    if not codes and (people or over & set(everyone)):
+        codes = sorted(set(listed) - over)      # "everything I may read" never takes a person's books along
         if not codes:
             raise HTTPException(403, PERSON_BOOKS)
+        scope["mcp_left"] = LEFT_OUT
     shown = codes or (sorted(scope["allowed"]) if scope["allowed"] is not None else [])
     names = [f"{c} {listed.get(c) or ''}".strip() for c in shown] or ["Every entity"]
     return (codes[0] if len(codes) == 1 else None), (",".join(codes) if len(codes) > 1 else None), names
@@ -273,6 +330,30 @@ def _period(args: dict) -> tuple:
     return {"this_month": (_first(d.year, d.month), _last(d.year, d.month)), "last_month": (_first(d.year, d.month - 1), _last(d.year, d.month - 1)),
             "this_quarter": (_first(d.year, q), _last(d.year, q + 2)), "last_quarter": (_first(d.year, q - 3), _last(d.year, q - 1)),
             "last_year": (date(d.year - 1, 1, 1), date(d.year - 1, 12, 31))}.get(name, (date(d.year, 1, 1), d)) + (name or "ytd",)
+
+
+def _short(f: date, t: date, by: str = "total") -> list:
+    """The stretches of a report short enough to be one person's pay: the period itself, or a month column cut to a few days."""
+    t = min(t, _today())
+    spans = [(f, t)]
+    if by == "month":
+        spans, a = [], f
+        while a <= t:
+            b = min(_last(a.year, a.month), t)
+            spans.append((a, b))
+            a = b + timedelta(days=1)
+    return [(a, b) for a, b in spans if a <= b and (b - a).days + 1 < WHOLE_DAYS]
+
+
+def _whole_enough(scope: dict, args: dict, book: str, spans: list) -> None:
+    """Refuse a short report when lines behind it are kept in Nexus (pay, a line booked to a person): less the
+    lines accounting_account_lines shows, its figure would be theirs. More lines than one read holds = the same."""
+    for a, b in dict.fromkeys(spans):
+        _, data = _read(scope, args, lambda A, at, a=a, b=b: A.search_ledger(
+            q=None, from_=a.isoformat(), to=b.isoformat(), min_=None, max_=None, book=book, offset=0, limit=SCAN_LINES, **at))
+        rows = data.get("rows") or []
+        if int(data.get("total") or 0) > len(rows) or any(not x.get("journal") or _payroll(x.get("journal")) or _named_person(x) for x in rows):
+            raise HTTPException(422, TOO_SHORT)
 
 
 def _year_back(d: date) -> date:
@@ -343,8 +424,9 @@ def _sections(data: dict) -> dict:
     return {str(s.get("key") or ""): s.get("accounts") or [] for s in data.get("sections") or []}
 
 
-def _source(nexus: str, names: list, data: dict, **more) -> dict:
-    return SRC.where(nexus, ledger=LEDGER, entities=names, ledgerReadAt=(data or {}).get("generated_at"), kept=KEPT, **more)
+def _source(scope: dict, nexus: str, names: list, data: dict, **more) -> dict:
+    return SRC.where(nexus, ledger=LEDGER, entities=names, leftOut=scope.get("mcp_left"),
+                     ledgerReadAt=(data or {}).get("generated_at"), kept=KEPT, **more)
 
 
 # ── The tools ────────────────────────────────────────────────────────────────
@@ -353,13 +435,14 @@ def entities(args: dict, user: dict, db: Session) -> dict:
     from routers import accounting as A
 
     async def go():
-        return await A.report_locations(scope=scope), await A.list_books(scope=scope), await A.my_entity_access(scope=scope)
-    places, books, access = _wait(go())
-    people = scope.get("mcp_people") or set()
+        return (await A.report_locations(scope=scope), await A.list_books(scope=scope), await A.my_entity_access(scope=scope),
+                await _family(A, scope))
+    places, books, access, (family, _, _) = _wait(go())
+    people = family & {str(e.get("code")) for e in places.get("entities") or []}
     return {"entities": [{"code": e.get("code"), "name": e.get("name") or "", **({"parent": e["parent_code"]} if e.get("parent_code") else {})}
                          for e in places.get("entities") or [] if e.get("code") and str(e.get("code")) not in people],
-            **({"notHere": f"{len(people)} entit{'y is a person' if len(people) == 1 else 'ies are people'}: {PERSON_BOOKS.lower()}."}
-               if people & {str(e.get("code")) for e in places.get("entities") or []} else {}),
+            **({"notHere": f"{len(people)} entit{'y is' if len(people) == 1 else 'ies are'} a person's own books, or under them: "
+                           f"{PERSON_BOOKS[0].lower()}{PERSON_BOOKS[1:]}."} if people else {}),
             "books": [{"key": b["key"], "name": b["label"], "kind": b["kind"]} for b in books.get("books") or []]
             or [{"key": "accrual", "name": "Accrual", "kind": "standard"}, {"key": "cash", "name": "Cash", "kind": "standard"}],
             "access": {"limited": access["limited"], "entities": access["entities"]},
@@ -375,6 +458,7 @@ def income_statement(args: dict, user: dict, db: Session) -> dict:
     if by != "total" and mode != "none":
         raise HTTPException(400, "A comparison reads as one total. Ask for compare, or for by month or entity - not both.")
     prior = prior_range(f, t, preset, mode) if mode != "none" else None
+    _whole_enough(scope, args, book, _short(f, t, by) + (_short(*prior[:2]) if prior else []))
     if by == "total":               # one read of the statement, and one more for the period beside it
         names, got = _read(scope, args, lambda A, at: asyncio.gather(*[A.report_pnl(from_=a.isoformat(), to=b.isoformat(), book=book, **at)
                                                                        for a, b in [(f, t)] + ([prior[:2]] if prior else [])]))
@@ -412,7 +496,7 @@ def income_statement(args: dict, user: dict, db: Session) -> dict:
                           **({"note": "A year to date is compared with the same days a year before, as on the screen."} if prior[2] != mode else {})}
     if by == "total" and got[0].get("totals"):
         out["accountingAppTotals"] = got[0]["totals"]     # the app's own, beside the ones added up here
-    out["source"] = _source("Accounting > Reports > Income Statement" + ("" if by == "total" else f" (Columns: By {by.title()})"), names, got[0],
+    out["source"] = _source(scope, "Accounting > Reports > Income Statement" + ("" if by == "total" else f" (Columns: By {by.title()})"), names, got[0],
                             period={"from": f.isoformat(), "to": t.isoformat()}, book=book, compare=out.get("compare"))
     return out
 
@@ -430,13 +514,14 @@ def balance_sheet(args: dict, user: dict, db: Session) -> dict:
             **({"accountingAppTotals": data["totals"]} if data.get("totals") else {}),
             "workedOut": "Balances are the ledger's own, signed as the accounting app gives them. Each section total is added up here, "
                          "and so are the members' capital accounts, which leave as one line a kind.",
-            "source": _source("Accounting > Reports > Balance Sheet", names, data, period={"asOf": asof}, book=book)}
+            "source": _source(scope, "Accounting > Reports > Balance Sheet", names, data, period={"asOf": asof}, book=book)}
 
 
 def trial_balance(args: dict, user: dict, db: Session) -> dict:
     scope = _scope(user, db)
     f, t, _ = _period(args)
     book = args.get("book") or "accrual"
+    _whole_enough(scope, args, book, _short(f, t))
     names, data = _read(scope, args, lambda A, at: A.report_trial_balance(from_=f.isoformat(), to=t.isoformat(), book=book, **at))
     rows = [{"number": str(r.get("account_no") or ""), "name": r.get("title") or "", "section": r.get("section") or "",
              "opening": r.get("opening") or 0, "debit": r.get("debit") or 0, "credit": r.get("credit") or 0, "closing": r.get("closing") or 0}
@@ -446,20 +531,29 @@ def trial_balance(args: dict, user: dict, db: Session) -> dict:
             "accounts": sorted(rows, key=lambda r: r["number"]), **({"totals": data["totals"]} if data.get("totals") else {}),
             "note": "Opening is the balance before the period, closing the balance at its end; debits are positive. Only the members' "
                     "capital accounts are added up here: they leave as one line a kind.",
-            "source": _source("Accounting > Reports > Trial Balance", names, data, period={"from": f.isoformat(), "to": t.isoformat()}, book=book)}
+            "source": _source(scope, "Accounting > Reports > Trial Balance", names, data, period={"from": f.isoformat(), "to": t.isoformat()}, book=book)}
 
 
 def cash_position(args: dict, user: dict, db: Session) -> dict:
     scope = _scope(user, db)
     asof = (_iso(args["as_of"], "as_of") if args.get("as_of") else _today()).isoformat()
-    names, data = _read(scope, args, lambda A, at: A.report_cash_position(asof=asof, **at))
+    def read(A, at):
+        # Several entities are read one by one and added up, and each brings what is under it: one whose
+        # parent is read too would be counted twice (12/28/2026).
+        tree = scope["mcp_family"][2]
+        codes = A._csv(at["locations"]) or ([] if at["location"] else sorted(scope["allowed"] or []))
+        tops = [c for c in codes if not set(_above(c, tree)) & set(codes)]
+        if codes:
+            at = {**at, "location": tops[0] if len(tops) == 1 else None, "locations": ",".join(tops) if len(tops) > 1 else None}
+        return A.report_cash_position(asof=asof, **at)
+    names, data = _read(scope, args, read)
     return {"report": "Cash Position", "asOf": asof, "total": data.get("total"),
             "accounts": [{"number": str(a.get("gl_code") or ""), "name": _mask(a.get("account_name")), "balance": a.get("balance"),
                           **({"lastActivity": str(a["last_activity"])[:10]} if a.get("last_activity") else {})} for a in data.get("accounts") or []],
             **({"note": data["note"]} if data.get("note") else {}),
             **({"workedOut": "Several entities are read one by one and added up account by account, as the screen's route does."}
                if data.get("locations") else {}),
-            "source": _source("Accounting > Reports > Cash Position", names, data, period={"asOf": asof})}
+            "source": _source(scope, "Accounting > Reports > Cash Position", names, data, period={"asOf": asof})}
 
 
 _SSN = re.compile(r"(?<!\d)\d{3}[-. ]\d{2}[-. ]\d{4}(?!\d)")
@@ -512,7 +606,8 @@ def account_lines(args: dict, user: dict, db: Session) -> dict:
                     "customerId": x.get("customer_id"), "customer": x.get("customer_name"), "department": x.get("department"),
                     "departmentName": x.get("department_name"), "debit": x.get("debit") or 0, "credit": x.get("credit") or 0})
              # No journal named = it cannot be told from payroll. Booked to a person = pay, whatever the journal.
-             for x in raw if x.get("journal") and not _payroll(x.get("journal")) and not _named_person(x)]
+             for x in raw if x.get("journal") and not _payroll(x.get("journal")) and not _named_person(x)
+             and str(x.get("location") or "") not in scope["mcp_family"][0]]
     debit, credit = _r2(sum(x["debit"] for x in lines)), _r2(sum(x["credit"] for x in lines))
     # The ledger's own sums cover every line of the result, the ones left out included - so they are never
     # given: a hidden line's amount would be the difference. What is added up is what is shown.
@@ -525,7 +620,7 @@ def account_lines(args: dict, user: dict, db: Session) -> dict:
     if len(raw) != len(lines):
         out["leftOut"] = {"lines": len(raw) - len(lines),
                           "why": f"On the payroll journal, on no named journal, or booked to a person. {PAYROLL_WORDS}. They are in no sum here."}
-    out["source"] = _source(f"Accounting > Reports > General Ledger, account {args['account']} (or any report figure's ledger lines)", names, data,
+    out["source"] = _source(scope, f"Accounting > Reports > General Ledger, account {args['account']} (or any report figure's ledger lines)", names, data,
                             period={"from": f.isoformat(), "to": t.isoformat()}, book=book,
                             filters=_some({k: args.get(k) for k in ("vendor", "customer", "department", "journal")}))
     return out
@@ -536,6 +631,7 @@ def spend_by(args: dict, user: dict, db: Session) -> dict:
     f, t, _ = _period(args)
     by, book = args.get("by") or "vendor", args.get("book") or "accrual"
     limit, offset = int(args.get("limit") or PAGE), int(args.get("offset") or 0)
+    _whole_enough(scope, args, book, _short(f, t))
     names, data = _read(scope, args, lambda A, at: A.report_buckets(to=t.isoformat(), from_=f.isoformat(), by=by, book=book, **at))
     labels, found = data.get("labels") or {}, {}
     for r in data.get("rows") or []:            # vendorSpend.js spendLayout: spend accounts only, debits less credits
@@ -553,7 +649,7 @@ def spend_by(args: dict, user: dict, db: Session) -> dict:
             "rows": rows[offset:offset + limit],
             "workedOut": "Spend is the cost of sales and expense accounts, debits less credits, added up here per " + by + " from the ledger's sums per "
                          "account - as the Spend by Vendor screen does. accounting_account_lines opens the lines behind any account.",
-            "source": _source("Accounting > Reports > Spend by Vendor" if by == "vendor" else f"Accounting > Reports > Income Statement (Columns: By {by.title()})",
+            "source": _source(scope, "Accounting > Reports > Spend by Vendor" if by == "vendor" else f"Accounting > Reports > Income Statement (Columns: By {by.title()})",
                               names, data, period={"from": f.isoformat(), "to": t.isoformat()}, book=book)}
 
 
@@ -569,7 +665,7 @@ def entry(args: dict, user: dict, db: Session) -> dict:
     head, extra = data.get("entry") or {}, [g for g in data.get("intacct") or [] if isinstance(g, dict)]
     if not data.get("lines"):
         raise HTTPException(404, NO_ENTRY)
-    people = scope.get("mcp_people") or set()
+    people = _wait(_family(A, scope))[0]
     if any(str(x.get("location") or "") in people for x in data["lines"]):
         raise HTTPException(404, NO_ENTRY)
     journal = next((g.get("journal") for g in extra if g.get("journal")), "") or head.get("journal") or ""
@@ -597,7 +693,7 @@ def entry(args: dict, user: dict, db: Session) -> dict:
                             "doc": next((g.get("doc") for g in extra if g.get("doc")), "")}),
             "lines": lines, "debit": _r2(sum(x["debit"] for x in lines)), "credit": _r2(sum(x["credit"] for x in lines)),
             "workedOut": "debit and credit are the lines added up here. The Employee column is never given.",
-            "source": _source(f"Accounting > any report's ledger lines > Entry {head.get('entry_no') or args['id']}",
+            "source": _source(scope, f"Accounting > any report's ledger lines > Entry {head.get('entry_no') or args['id']}",
                               sorted({str(x.get("entityName") or x.get("entity") or "") for x in lines} - {""}), data, period={"date": day}, journal=journal)}
 
 

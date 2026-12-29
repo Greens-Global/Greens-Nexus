@@ -148,9 +148,15 @@ paths:
   bell, one a day from the day after the approval (`sign_bell_for`; any
   review round ends it - `_round`); the question right AFTER a clock-in
   lands (`signWaiting` on `/timeclock/status`, Sign Now / Later - never
-  before the punch, never a blocked punch); the manager's Daily Briefing
-  line per person; and, from `UNSIGNED_WAIT_DAYS` on, the HR contact's, with
-  the button to that Time Sheet. Nothing signs or finalizes by code: HR's
+  before the punch, never a blocked punch); and, for everyone else,
+  `unsigned_by_reader` - ONE rule for who is told (Neil, 12/28/2026: "it
+  should notify them to take action"): the manager in the Daily Briefing from
+  the day after the approval, the manager AND the company's HR contacts by
+  priority notice from `UNSIGNED_WAIT_DAYS`, HR alone for someone who left.
+  The briefing shows one item with a line a person; the notice
+  (`timesheet_alerts.py`, ref `sign-stalled:<reader>`) is one a reader for
+  every closed period, and comes back at 7 AM on the reader's clock while
+  anything on it is unsigned, closed or not. Nothing signs or finalizes by code: HR's
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
 - **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,

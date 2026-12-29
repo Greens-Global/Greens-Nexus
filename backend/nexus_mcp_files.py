@@ -68,23 +68,19 @@ def _schema(ref: str, read: bool) -> dict:
 
 
 _TASK_REF, _TICKET_REF = "The task's id, or the code people say (TASK-147).", "The ticket's id, or its number (000081, or just 81)."
-_LIST = ("its id, name, kind (pdf, spreadsheet, document, picture, link or other), size, who added it and when. A web "
-         "link somebody attached comes with its address; a stored file never does - read it with ")
-_READ = ("as text: a PDF page by page, a spreadsheet sheet by sheet, a Word file as its words - "
-         f"{TEXT_MAX:,} characters a part, and next_offset reads on. A scan or a picture has no words: pass page (1, "
-         f"then 2, 3 ...) to get that page as an image. {DATA}")
+_LIST = "id, name, kind, size, who added it and when. A web link gives its address; a file is read with "
+_READ = (f"as text, {TEXT_MAX:,} characters a part (next_offset reads on). A scan or a picture has no words: pass page to get "
+         f"that page as an image. {DATA}")
 READ_TOOLS = [
     {"name": "task_files", "title": "Task Files", "annotations": _RO, "inputSchema": _schema(_TASK_REF, False),
-     "description": "The files attached to one task the caller may open, the current version of each: " + _LIST
-                    + "read_task_file."},
+     "description": "The files on one task, the current version of each: " + _LIST + "read_task_file."},
     {"name": "read_task_file", "title": "Read Task File", "annotations": _RO, "inputSchema": _schema(_TASK_REF, True),
-     "description": "What one file attached to a task says, " + _READ},
+     "description": "What one file on a task says (PDF, spreadsheet, Word), " + _READ},
     {"name": "ticket_files", "title": "Ticket Files", "annotations": _RO, "inputSchema": _schema(_TICKET_REF, False),
-     "description": "The files on one ticket the caller is on or works: " + _LIST + "read_ticket_file. Only the files "
-                    "everyone on the ticket sees: what the desk keeps with its internal notes, a maintenance invoice "
-                    "and Ask HR tickets stay in Nexus."},
+     "description": "The files everyone on one ticket sees: " + _LIST + "read_ticket_file. Never an internal note's, a "
+                    "maintenance invoice or an Ask HR ticket's."},
     {"name": "read_ticket_file", "title": "Read Ticket File", "annotations": _RO, "inputSchema": _schema(_TICKET_REF, True),
-     "description": "What one file on a ticket says, " + _READ},
+     "description": "What one file on a ticket says (PDF, spreadsheet, Word), " + _READ},
 ]
 READS = {t["name"] for t in READ_TOOLS}
 
@@ -305,7 +301,14 @@ def _read(owner: str, files: list, args: dict):
         return {**out, "note": "Nexus cannot turn this kind of file into words."}
     start = int(args.get("offset") or 0)
     end = start + TEXT_MAX
-    return {**out, "text": got["text"][start:end], "next_offset": end if end < len(got["text"]) else None}
+    out.update(text=got["text"][start:end], next_offset=end if end < len(got["text"]) else None)
+    if got.get("blank"):                       # part scan, part words: said up front, not on page 40 (12/28/2026)
+        out.update(pagesWithNoWords=got["blank"][:100], note="Some pages have no words (a scan, a picture or an empty page). "
+                                                             "Pass page to get one of them as an image.")
+    if got.get("left_out"):
+        out.update(sheetsNotRead=got["left_out"][:100], note=f"Only the first {R.SHEETS_MAX} sheets of this workbook are "
+                                                             "read here. Open it in Nexus for the rest.")
+    return out
 
 
 # ── The tools ─────────────────────────────────────────────────────────────────

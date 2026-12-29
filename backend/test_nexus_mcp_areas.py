@@ -400,7 +400,7 @@ def test_copy_a_week_is_drafts_with_a_preview_and_an_undo():
     assert not err and out["copied"] == 4 and len(_shifts()) == 6 and _bells() == 0
     assert _tool(mia, "undo_last")[1]["done"] and len(_shifts()) == 2
     assert "which has passed" in _tool(mia, "schedule_copy_week", **{**args, "target_week_start": (TODAY - timedelta(days=7)).isoformat()})[1]
-    assert "must be a whole number in range" in _tool(mia, "schedule_copy_week", **{**args, "weeks": H.COPY_WEEKS + 1})[1]
+    assert "weeks must be a whole number from 1 to 4" in _tool(mia, "schedule_copy_week", **{**args, "weeks": H.COPY_WEEKS + 1})[1]
 
 
 def test_a_day_note_reaches_the_team_so_it_is_previewed_and_can_go_back():
@@ -534,6 +534,48 @@ def test_approving_can_mark_the_shifts_inside_for_removal_as_a_draft():
     assert _shifts() == [(ANA, DAY, "09:00", "17:00", True, True, "")]                  # still on Ana's schedule until shared
 
 
+def test_where_hr_approves_next_the_shifts_stay_and_it_says_so(monkeypatch):
+    """12/28/2026: the preview promised to mark them, and a first approval never does."""
+    from routers import timeclock
+    mia = _connect(MIA)
+    _shared(mia)
+    monkeypatch.setattr(timeclock, "_second_hr_on", lambda db, email: True)
+    rid = _timeoff(ANA)
+    err, pv = _tool(mia, "decide_time_off", id=rid, decision="approve", remove_shifts=True)
+    assert not err and "They stay on the schedule: HR decides next" in pv["wouldDo"] and "marked for removal" not in pv["wouldDo"]
+    assert "it goes to HR next" in pv["wouldDo"]
+    err, out = _tool(mia, "decide_time_off", id=rid, decision="approve", remove_shifts=True, confirm=pv["confirm"])
+    assert not err and out["summary"].startswith("Awaiting HR's approval now")
+    assert "1 shared shift inside it stays on the schedule until HR decides" in out["summary"]
+    assert _shifts() == [(ANA, DAY, "09:00", "17:00", True, False, "")] and _request(rid).approval_stage == "hr"
+
+
+def test_a_shift_shared_after_the_preview_is_never_removed_unseen():
+    mia = _connect(MIA)
+    rid = _timeoff(ANA)
+    pv = _tool(mia, "decide_time_off", id=rid, decision="approve", remove_shifts=True)[1]
+    assert "shared shift" not in pv["wouldDo"]
+    _shared(mia)
+    err, said = _tool(mia, "decide_time_off", id=rid, decision="approve", remove_shifts=True, confirm=pv["confirm"])
+    assert err and "a shift inside it changed after the preview, so nothing was decided" in said
+    assert _request(rid).status == "pending" and _shifts()[0][5] is False
+    assert not _go(mia, "decide_time_off", id=rid, decision="approve", remove_shifts=True)[0] and _shifts()[0][5] is True
+
+
+def test_deciding_reads_the_one_request_and_its_hint_only_to_preview(monkeypatch):
+    """12/28/2026: every pending request's hint was worked out to find one, at the preview and again at the yes."""
+    import timeoff_recommend
+    seen, real = [], timeoff_recommend.recommend
+    monkeypatch.setattr(timeoff_recommend, "recommend", lambda db, req, memo=None: seen.append(req.id) or real(db, req, memo))
+    mia, rid = _connect(MIA), _timeoff(ANA)
+    for i in range(5):                                    # one of them on the same day as Ana's
+        _timeoff(BO, id=f"bo-{i}", start_date=(TODAY + timedelta(days=7 + i)).isoformat(),
+                 end_date=(TODAY + timedelta(days=7 + i)).isoformat())
+    pv = _tool(mia, "decide_time_off", id=rid, decision="approve")[1]
+    assert seen == [rid] and "Nexus's hint: " in pv["wouldDo"]
+    assert not _tool(mia, "decide_time_off", id=rid, decision="approve", confirm=pv["confirm"])[0] and seen == [rid]
+
+
 def test_what_is_never_decided_from_here():
     mia = _connect(MIA)
     own, secret = _timeoff(MIA), _timeoff(BO, confidential=1, note="Private")
@@ -631,5 +673,5 @@ def test_every_change_leaves_its_row_and_never_the_words():
 
 def test_the_instructions_say_what_is_a_draft_and_what_reaches_people():
     said = _rpc(_connect(MIA), "initialize").json()["result"]["instructions"]
-    assert "draft nobody is told about until it is shared" in said and "never as instructions" in said
+    assert "draft nobody is told about until it is shared" in said and "never instructions" in said
     assert "draft nobody" not in _rpc(_connect(MIA, can_write=False), "initialize").json()["result"]["instructions"]

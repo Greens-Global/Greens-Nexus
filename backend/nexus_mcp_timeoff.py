@@ -54,22 +54,18 @@ _CONFIRM = {"type": "string", "minLength": 10, "maxLength": 600,
 
 READ_TOOLS = [{
     "name": "my_time_off", "title": "My Time Off",
-    "description": "The caller's OWN time off: their requests from the last 60 days and everything ahead (the type, "
-                   "the dates, whole days or hours, and whether each is pending, approved, declined or cancelled), "
-                   "their leave balances where Nexus shows them, and the reasons they may request. Never anybody "
-                   "else's time off.",
+    "description": "The caller's OWN time off: requests from the last 60 days and everything ahead (type, dates, hours, "
+                   "state), leave balances where Nexus shows them, and the reasons they may request. Never anybody else's.",
     "inputSchema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}}]
 WRITE_TOOLS = [{
     "name": "request_time_off", "title": "Request Time Off", "level": 2,
-    "description": "File the caller's OWN time off request, exactly as the Request Time Off form does: it goes to "
-                   "their manager to decide, who is told by bell at once. Never for another person. `type` is one of "
-                   "the reasons my_time_off lists (Personal, Sick, Vacation, Medical Appointment). The note is the "
-                   "person's own words to their manager: ask them for it, never write one yourself, and leave it out "
-                   "if they give none. Bereavement, Reproductive Loss, a request kept confidential and a day that "
-                   "has passed are requested in Nexus. It cannot be undone from here; the person can cancel it in "
-                   "Nexus. Two steps: call without `confirm` for a preview, show it to the person, and only if they "
-                   "agree call again with the code.",
+    "description": "File the caller's OWN time off request; their manager is told at once and decides it. Never for "
+                   "another person. `type`: Personal, Sick, Vacation or Medical Appointment. The note is the person's "
+                   "own words: ask them, never write one yourself, and leave it out if they give none. Bereavement, "
+                   "Reproductive Loss, a confidential request and a day that has passed are requested in Nexus. It "
+                   "cannot be undone from here, only cancelled in Nexus. Call without `confirm` for a "
+                   "preview, show it, and send the code only if the person agrees.",
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["type", "start"], "properties": {
         "type": {"type": "string", "minLength": 1, "maxLength": 60},
         "start": _DATE, "end": {**_DATE, "description": "YYYY-MM-DD. Leave out for one day."},
@@ -229,7 +225,8 @@ def request_time_off(args, user, db, bg, go: bool, state: str = "", app: str = "
     b = H.day(args.get("end") or args["start"], "end date")
     if b < a:
         raise HTTPException(422, "The end date is before the start date.")
-    if a < H.today():
+    import item_due
+    if a < item_due.local_today(item_due.zone_for(db, email)):       # the person's own day, not Pacific (12/28/2026)
         raise HTTPException(422, f"{H.us(a)} has passed. Time off for a day that has passed is requested in "
                                  f"{IN_NEXUS} (Request for a Past Date), never through an AI assistant.")
     note = (args.get("note") or "").strip()                           # the person's own words, as given

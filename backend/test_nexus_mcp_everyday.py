@@ -273,3 +273,29 @@ def test_a_board_never_hands_over_its_drawing():
     assert out["kind"] == "board" and out["title"] == "Site sketch" and out["text"] == "" and out["next_offset"] is None
     assert "drawing" in out["note"] and "SECRETSHAPE" not in json.dumps(out) and "elements" not in json.dumps(out)
     assert _run("find_notes", query="site sketch")["notes"][0]["kind"] == "board"
+
+
+# ── What the review found (12/28/2026) ───────────────────────────────────────
+def test_find_notes_finds_every_word_however_many_notes_hold_one():
+    rows = []
+    for i in range(25):
+        rows += [N._new_note(ANA, title=f"{w} {i:02d}", day="2026-12-01") for w in ("Budget", "Riverside")]
+    hit = N._new_note(ANA, title="Zoning call", day="2026-12-01")
+    hit.text = "met at riverside about the gate and the budget"
+    theirs = N._new_note(BO, title="Riverside budget of Bo", day="2026-12-01")
+    _add(*rows, hit, theirs)
+    out = _run("find_notes", query="budget riverside")
+    assert [n["title"] for n in out["notes"]] == ["Zoning call"] and "riverside" in out["notes"][0]["snippet"]
+    assert "more" not in out and _run("find_notes", query="budget", limit=5)["more"] is True
+
+
+def test_nexus_status_knows_a_module_by_its_menu_name():
+    _post(title="Punches are slow", impact="slow", modules=["myhr"], body="Looking.")
+    for asked in ("Workday", "myhr"):
+        out = _run("nexus_status", module=asked)
+        assert [p["title"] for p in out["posts"]] == ["Punches are slow"] and out["posts"][0]["modules"] == ["Workday"], asked
+    for other in ("Security", "IT", "Operations"):
+        assert _run("nexus_status", module=other)["posts"] == [], other
+    # A short name is that name alone: "it" is inside Security.
+    assert E.module_said("IT", ["it"]) and not E.module_said("Security", ["it"]) and not E.module_said("Operations", ["ops"])
+    assert E.module_said("Construction", ["ops"]) and E.module_said("ops", ["operations"])
