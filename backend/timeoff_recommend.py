@@ -171,6 +171,8 @@ def _balance(db: Session, req, days: list, memo: Memo | None = None) -> tuple[bo
     pols = memo.pols()
     pol = leave_balances.policy_for(db, email, emp=memo.emp(email), pols=pols)
     import bereavement
+    if leave_balances.split_of(req):
+        return None, ""       # paid only with hours the person had when they asked
     bucket = leave_balances.bucket_of(bereavement.draw_type(req), pol)
     if not bucket:
         return None, ""
@@ -266,13 +268,17 @@ def recommend(db: Session, req, memo: Memo | None = None) -> dict:
     (a Memo) is shared across a list so the settings, policies and each
     person's balances are read once."""
     memo = memo or Memo(db)
-    if (getattr(req, "leave_kind", "") or ""):
+    import bereavement
+    kind = getattr(req, "leave_kind", "") or ""
+    if kind and kind != bereavement.FAMILY_MEDICAL:
         return _protected(db, req, memo)
     cfg = memo.settings(req.employee_email or "")
     notice_days = int(cfg.get("timeOffNoticeDays", 7) or 0)
     short_days = int(cfg.get("timeOffShortDays", 3) or 1)
     days = working_days(db, req, memo)
     fine, look = [], []
+    if kind:
+        look.append("May be protected family or medical leave - HR reviews it.")
     ok, why = _balance(db, req, days, memo)
     if ok is not None:
         (fine if ok else look).append(why)

@@ -429,7 +429,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       if (protectedKind && !note.trim()) { toastErr('Say why - the employee reads it.'); return; }
     }
     try {
-      const out = row?.awaitingHr || (protectedKind && status === 'rejected')
+      const out = row?.awaitingHr || (protectedKind && status === 'rejected' && (row.leaveKind !== 'family_medical' || row.viewerIsHr))
         ? await api.timeOffHrDecide(id, { status, note: note || '' })
         : await api.timeOffDecide(id, { status, note: note || '' });
       toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.'
