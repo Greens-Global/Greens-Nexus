@@ -114,7 +114,7 @@ const PerformanceAdmin = lazy(() => import('../performance/PerformanceAdmin'));
 const PersonPerformanceSection = lazy(() => import('../performance/PersonPerformanceSection'));
 // People Analytics and Exits (Oct 27 2026) load with their tab - their own chunks.
 const HrAnalytics = lazy(() => import('../components/HrAnalytics'));
-const ExitsTab = lazy(() => import('../components/ExitsTab'));
+const ExitsTab = lazy(() => import('../components/OffboardingTab'));
 // Corrective Action (Neil, 12/07/2026): incident reports, HR's review and the notice.
 const IncidentsPage = lazy(() => import('../incidents/IncidentsPage'));
 // People > Reports (Neil, Teams 11/02/2026): Company Directory, Employees,
@@ -4511,7 +4511,7 @@ export default function HR({ activeSub, onSubChange }) {
     // Corrective Action (Neil, 12/07/2026): incident reports and notices.
     { key: 'hr-incidents', label: 'Incidents', Icon: FileWarning },
     // Exits In Progress + the final settlement statement (Neil, Oct 27 2026).
-    { key: 'hr-exits', label: 'Exits', Icon: LogOut },
+    { key: 'hr-exits', label: 'Offboarding', Icon: LogOut },
     { key: 'hr-checklists', label: 'Checklists', Icon: ListChecks },
     // People Analytics (Neil, Oct 27 2026): the overview's headcount grown
     // into trends, attrition, tenure, absence and leave liability.
