@@ -1,0 +1,47 @@
+name: Deploy order proof (temporary)
+on:
+  push:
+    branches: ["claude/sharp-turing-qqyc8e"]
+permissions:
+  contents: read
+jobs:
+  one:
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-order-proof
+      cancel-in-progress: false
+      queue: max
+    timeout-minutes: 5
+    steps:
+      - run: sleep 15
+  ask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 backend/deploy_order.py stamp && cat backend/deployed_commit.json
+      - name: The dev server does not say yet
+        id: order
+        working-directory: backend
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 deploy_order.py may-go "https://greens-nexus-api-dev-a6fad4brawevg8de.westus2-01.azurewebsites.net"
+      - if: steps.order.outputs.go != 'true'
+        run: exit 1
+      - name: A newer version is live
+        id: newer
+        working-directory: backend
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/live && printf '{"commit":"%s"}' "$GITHUB_SHA" > /tmp/live/version
+          (cd /tmp/live && python3 -m http.server 8099 >/dev/null 2>&1 &) ; sleep 2
+          GITHUB_SHA=a006135382c0238412301f0692f05ea9f478cfc1 python3 deploy_order.py may-go "http://127.0.0.1:8099"
+      - if: steps.newer.outputs.go != 'false'
+        run: exit 1
+      - name: The server says it runs this one
+        working-directory: backend
+        run: python3 deploy_order.py wait-live "http://127.0.0.1:8099" 1
