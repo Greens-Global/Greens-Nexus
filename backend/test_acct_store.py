@@ -123,12 +123,128 @@ class StoreTests(unittest.TestCase):
         finally:
             accounting._ACCT_FRESH.reset(token)
 
-    def test_searches_entries_and_shared_tables_are_never_kept(self):
+    def test_searches_and_entries_are_never_kept(self):
         store.set_version("A")
         for path in ("/api/internal/search", "/api/internal/entry", "/api/internal/sync-status"):
             self.get({"q": "x"}, path)
-        asyncio.run(dash._get("tables", {"period": "2026-12"}))
+        self.assertFalse(store.keeps(store.PARTNERS, {"kind": "vendor", "search": "x"}))
+        self.assertTrue(store.keeps(store.PARTNERS, {"kind": "vendor", "search": None}))
         self.assertEqual([n for n in os.listdir(_TMP) if n.endswith(".z")], [])
+
+    def test_the_teams_own_tables_are_shared_until_somebody_changes_them(self):
+        store.set_version("A")
+        ask = lambda: asyncio.run(dash._get("tables", {"period": "2026-12"}))["n"]      # noqa: E731
+        self.assertEqual(ask(), 1)
+        self._other_worker()
+        self.assertEqual(ask(), 1)
+        store.forget("tables")                  # another worker's write: this one's memory is not read either
+        self.assertEqual(ask(), 2)
+
+    def test_a_read_begun_before_a_change_is_not_kept_after_it(self):
+        store.set_version("A")
+        real = dash._get_sync
+
+        def slow(params):
+            store.forget("tables")
+            return real(params)
+        dash._get_sync = slow
+        asyncio.run(dash._get("tables", {"period": "2026-12"}))
+        dash._get_sync = real
+        self.assertEqual(asyncio.run(dash._get("tables", {"period": "2026-12"}))["n"], 2)
+
+    def _next_minute(self):
+        at = int(time.time() - store.POLL_SECONDS - 1)
+        store._write(store._p("version.json"), b'{"v": "A", "at": %d}' % at)
+        store._seen = (0.0, {})
+
+    def test_everyone_keeps_the_last_figures_until_the_new_ones_are_ready(self):
+        store.set_version("A")
+        self.get()
+        self._next_minute()
+        seen = []
+
+        async def status():
+            return {"last_success_at": "B", "partners_synced_at": "P"}
+
+        async def read(path, params):
+            await accounting.read_live(path, params)
+            self._other_worker()
+            seen.append((store.version(), (await store.get(path, params))[1]["n"]))
+            # what somebody opens meanwhile is answered from the last ledger
+            seen.append((await asyncio.create_task(accounting._acct_get(PNL, Q)))["n"])
+        store._days = lambda: [date(2026, 12, 28)]
+        self.assertTrue(asyncio.run(store.tick(status, read)))
+        self.assertEqual(seen, [("A", 1), 1])
+        self.assertEqual((store.version(), self.get(), len(self.calls)), ("B", 2, 2))
+        self.assertEqual(store.sync_status()["partners_synced_at"], "P")
+
+    def test_a_refresh_or_a_push_asks_intacct_once_and_again_when_one_was_under_way(self):
+        store.set_version("A")
+        asked, says = [], [{"started": False}, {"started": True}]
+
+        async def status():
+            return {"last_success_at": "A"}
+
+        async def start():
+            asked.append(1)
+            return says.pop(0)
+
+        def tick():
+            asyncio.run(store.tick(status, accounting.read_live, start))
+        tick()
+        self.assertEqual(len(asked), 0)          # nobody asked
+        store.want_sync()
+        tick()
+        tick()
+        self.assertEqual(len(asked), 1)          # one a minute at most
+        gap, store.SYNC_GAP = store.SYNC_GAP, 0
+        try:
+            tick()
+            tick()
+        finally:
+            store.SYNC_GAP = gap
+        self.assertEqual(len(asked), 2)          # the first had one under way; the second took it
+
+    def test_an_accounting_service_that_cannot_be_asked_changes_nothing(self):
+        store.set_version("A")
+
+        async def status():
+            return {"last_success_at": "A"}
+
+        async def start():
+            raise RuntimeError("405")
+        store.want_sync()
+        asyncio.run(store.tick(status, accounting.read_live, start))
+        self.assertEqual(store.version(), "A")
+        self.assertLessEqual(store._wanted(), store._read_json(store._p("asked.json"))["for"])
+
+    def test_every_accounting_answer_says_which_ledger_it_is_from(self):
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+
+        def mark(path):
+            sent = []
+
+            async def send(m):
+                sent.append(m)
+            asyncio.run(accounting.LedgerVersion(app)({"type": "http", "path": path}, None, send))
+            return dict(sent[0]["headers"]).get(b"x-ledger-version")
+        self.assertIsNone(mark("/accounting/mre"))
+        store.set_version("A")
+        a = mark("/accounting/mre")
+        store.set_version("B")
+        self.assertTrue(a and a != mark("/leasing/rent-roll"))
+        self.assertIsNone(mark("/tasks"))
+
+    def test_the_slowest_is_prepared_first_and_a_screens_own_reads_are_left_out(self):
+        store.set_version("A")
+        slow, quick = {**Q, "location": "1"}, {**Q, "location": "2"}
+        for q, ms in ((quick, 200), (slow, 4000)):
+            store.note(PNL, q)
+            store.took(PNL, q, ms)
+        with store.quiet():
+            store.note(PNL, {**Q, "location": "3"})
+        self.assertEqual([p["location"] for _path, p in store.to_warm(store._used(), [date(2026, 12, 28)])], ["1", "2"])
 
     def test_the_dashboard_shares_too_and_a_change_forgets(self):
         store.set_version("A")
@@ -177,8 +293,8 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(store._claim())
         store._release()
         line = '["%s", {"to": "{today}"}]' % PNL
-        self.assertEqual(len(store.to_warm({line: int(time.time())}, [date(2026, 12, 28)])), 1)
-        self.assertEqual(store.to_warm({line: int(time.time() - store.IDLE_SECONDS - 5)}, [date(2026, 12, 28)]), [])
+        self.assertEqual(len(store.to_warm({line: [int(time.time()), 0]}, [date(2026, 12, 28)])), 1)
+        self.assertEqual(store.to_warm({line: [int(time.time() - store.IDLE_SECONDS - 5), 0]}, [date(2026, 12, 28)]), [])
 
 
 if __name__ == "__main__":

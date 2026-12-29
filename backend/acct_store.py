@@ -12,9 +12,17 @@ of the server's workers used to forget it after 5 minutes and work it out again
 - ONE COPY FOR EVERY WORKER, as files in the server's own temporary folder.
   Never the Nexus database, never the shared /home drive; a new deploy starts
   with an empty folder.
-- AFTER EACH SYNC the reads people really use are done ahead (warm). What is
-  remembered for that is the question (path, dates, entity codes), never a
-  figure. A date that means "today" or "this year" moves with the calendar.
+- AFTER EACH SYNC the reads people really use are done ahead (warm), the ones
+  that take longest first. What is remembered for that is the question (path,
+  dates, entity codes) and how long it took, never a figure. A date that means
+  "today" or "this year" moves with the calendar.
+- THE SCREENS MOVE TO A NEW LEDGER TOGETHER (12/29/2026): while the new
+  answers are prepared everyone keeps reading the last ones, then the version
+  changes. Before, it changed first, and whoever opened Accounting in that
+  half minute waited for every read.
+- A read that is one of a hundred behind one screen (the Income Roll's
+  payments, which keep a copy of their own) is `quiet`: it is not remembered,
+  or it would push the reports people wait for off the list.
 
 A version that is not known, or not heard of for TRUST_SECONDS, keeps nothing:
 reads then behave as they did before. Who may read what is decided in the
@@ -22,6 +30,7 @@ routes, before any of this (accounting._limit).
 """
 import asyncio
 import calendar
+import contextvars
 import hashlib
 import json
 import logging
@@ -30,6 +39,7 @@ import re
 import tempfile
 import time
 import zlib
+from contextlib import contextmanager
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -43,16 +53,23 @@ _R = "/api/internal/reports/"
 PATHS = {f"{_R}{p}" for p in ("pnl", "trial-balance", "buckets", "balance-sheet", "cash-position", "by-customer",
                               "party-months", "dimensions", "locations")} | {
     "/api/internal/accounts", "/api/internal/journals", "/api/internal/books"}
-# The dashboard's ledger reads; its shared tables (`tables`) change with a click and are never kept.
+# The dashboard's reads. `tables` is what the team clicks (close ticks, notes,
+# views): kept for minutes, not until the next sync, and forgotten by a write.
 DASH = "/api/internal/dashboard"
-DASH_OPS = {"monthly", "cash-entities", "budget", "noi", "entities", "recon-accounts"}
+SHARED = "tables"
+# The vendor and customer list (1.5 MB, two seconds): its own copy moves with the sync too.
+PARTNERS = "/api/internal/partners"
+DASH_OPS = {"monthly", "cash-entities", "budget", "noi", "entities", "recon-accounts", SHARED}
 
 SOFT_SECONDS = 300.0
 TRUST_SECONDS = 600.0           # the version was last confirmed longer ago than this: keep nothing
 POLL_SECONDS = 60.0
 MAX_FILES = 600
-WARM_MAX = 40
-WARM_AT_ONCE = 2
+WARM_MAX = 120
+WARM_AT_ONCE = 3
+WARM_SECONDS = 90.0             # preparing stops here: what is left is read when asked for
+SHARED_SOFT = 10.0              # the team's own tables: read again behind the answer after this
+SHARED_KEEP = 600.0
 USED_SECONDS = 3 * 24 * 3600    # a read nobody asked for in three days is not prepared
 IDLE_SECONDS = 12 * 3600        # nobody in Accounting for half a day: prepare nothing
 
@@ -60,9 +77,13 @@ _seen: tuple[float, dict] = (0.0, {})
 _noted: dict[str, float] = {}
 _behind: set[str] = set()
 _tasks: set[asyncio.Task] = set()
+_preparing: contextvars.ContextVar[str] = contextvars.ContextVar("acct_store_preparing", default="")
+_quiet: contextvars.ContextVar[bool] = contextvars.ContextVar("acct_store_quiet", default=False)
 
 
 def keeps(path: str, params: dict) -> bool:
+    if path == PARTNERS:            # the whole list only - never what somebody searched for
+        return {k for k, v in params.items() if v not in (None, "")} == {"kind"}
     return path in PATHS or (path == DASH and params.get("op") in DASH_OPS)
 
 
@@ -99,6 +120,74 @@ def version() -> str:
     return str(v.get("v") or "") if now - float(v.get("at") or 0) < TRUST_SECONDS else ""
 
 
+def sync_status() -> dict:
+    """The accounting app's sync-status as the last tick read it, {} when that is too long ago."""
+    d = _read_json(_p("status.json"))
+    return d.get("status") or {} if time.time() - float(d.get("at") or 0) < TRUST_SECONDS else {}
+
+
+# ── Read Intacct now ─────────────────────────────────────────────────────────
+# The accounting app reads Intacct every half hour. A change made in between
+# (Urmi, 12/29/2026: a memo changed in Intacct, "still not on Nexus") is asked
+# for when Nexus itself has just written to Intacct, or somebody pressed
+# Refresh. Any worker leaves the ask; the one that keeps the version sends it.
+SYNC_GAP = 60.0
+
+
+def want_sync() -> None:
+    try:
+        _write(_p("wanted"), b"1")
+    except OSError:
+        pass
+
+
+def _wanted() -> float:
+    try:
+        return os.path.getmtime(_p("wanted"))
+    except OSError:
+        return 0.0
+
+
+async def _ask_for_sync(start) -> bool:
+    """Send a waiting ask, one a minute at most. An ask made while a sync was
+    already under way stays: that one may have read past the change."""
+    wanted, asked = _wanted(), _read_json(_p("asked.json"))
+    if not wanted or wanted <= float(asked.get("for") or 0) or time.time() - float(asked.get("at") or 0) < SYNC_GAP:
+        return False
+    try:
+        started = bool((await start()).get("started"))
+    except Exception as e:  # noqa: BLE001 - the half-hourly sync still comes
+        log.info("accounting sync not asked for: %s", e)
+        started = True      # not tried again until somebody asks again
+    await asyncio.to_thread(_write, _p("asked.json"), json.dumps({"at": time.time(), "for": wanted if started else asked.get("for") or 0}).encode())
+    return started
+
+
+def _poll_seconds() -> float:
+    """The version is looked for sooner for a few minutes after a sync was asked for."""
+    return 15.0 if time.time() - float(_read_json(_p("asked.json")).get("at") or 0) < 300 else POLL_SECONDS
+
+
+def preparing() -> bool:
+    """This read is done ahead for the next version: nobody is shown it yet."""
+    return bool(_preparing.get())
+
+
+def writing() -> str:
+    """The version an answer read now belongs to."""
+    return _preparing.get() or version()
+
+
+@contextmanager
+def quiet():
+    """Reads inside are not remembered as something to prepare."""
+    token = _quiet.set(True)
+    try:
+        yield
+    finally:
+        _quiet.reset(token)
+
+
 def set_version(v: str) -> bool:
     """Confirm the version. True when it is a new one."""
     global _seen
@@ -111,27 +200,38 @@ def set_version(v: str) -> bool:
 
 # ── The answers ─────────────────────────────────────────────────────────────
 
-def _file(path: str, params: dict) -> str:
-    slug = params["op"] if path == DASH else path.rsplit("/", 1)[-1]
-    asked = json.dumps([path, sorted((k, str(v)) for k, v in params.items() if v is not None)])
+def _slug(path: str, params: dict) -> str:
+    return params["op"] if path == DASH else path.rsplit("/", 1)[-1]
+
+
+def soft_seconds(path: str, params: dict) -> float:
+    """An answer older than this is handed out and read again behind."""
+    return SHARED_SOFT if path == DASH and params.get("op") == SHARED else SOFT_SECONDS
+
+
+def _file(path: str, params: dict, ver: str) -> str:
+    """One file for a question AND a version: preparing the next never touches the one being read."""
+    slug = _slug(path, params)
+    asked = json.dumps([ver, path, sorted((k, str(v)) for k, v in params.items() if v is not None)])
     return _p(f"{slug}-{hashlib.sha256(asked.encode()).hexdigest()[:40]}.z")
 
 
 def _get(path: str, params: dict, ver: str):
     try:
-        with open(_file(path, params), "rb") as f:
+        with open(_file(path, params, ver), "rb") as f:
             head, _, blob = f.read().partition(b"\n")
         meta = json.loads(head)
-        if meta["v"] != ver:
+        age = time.time() - meta["at"]
+        if meta["v"] != ver or (_slug(path, params) == SHARED and age >= SHARED_KEEP):
             return None
-        return time.time() - meta["at"], json.loads(zlib.decompress(blob))
+        return age, json.loads(zlib.decompress(blob))
     except (OSError, ValueError, KeyError, zlib.error):
         return None
 
 
 def _put(path: str, params: dict, ver: str, data: dict) -> None:
     head = json.dumps({"v": ver, "at": time.time()}).encode()
-    _write(_file(path, params), head + b"\n" + zlib.compress(json.dumps(data).encode(), 1))
+    _write(_file(path, params, ver), head + b"\n" + zlib.compress(json.dumps(data).encode(), 1))
 
 
 async def get(path: str, params: dict):
@@ -142,9 +242,19 @@ async def get(path: str, params: dict):
     return await asyncio.to_thread(_get, path, params, ver)
 
 
-async def put(path: str, params: dict, ver: str, data: dict) -> None:
-    """Keep an answer read under `ver` - unless a sync finished meanwhile."""
-    if not ver or ver != version() or not keeps(path, params):
+def changes(path: str, params: dict) -> str:
+    """Moves each time something this read shows is changed from Nexus (forget)."""
+    try:
+        with open(_p(f"{_slug(path, params)}.changed"), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+async def put(path: str, params: dict, ver: str, data: dict, seen: str = "") -> None:
+    """Keep an answer read under `ver` - unless a sync finished meanwhile, or
+    (`seen` = changes() before the read) someone changed what it shows."""
+    if not ver or ver != writing() or not keeps(path, params) or seen != changes(path, params):
         return
     try:
         await asyncio.to_thread(_put, path, params, ver, data)
@@ -155,6 +265,8 @@ async def put(path: str, params: dict, ver: str, data: dict) -> None:
 def forget(*slugs: str) -> None:
     """Drop every kept answer of these kinds: something they show was changed from Nexus."""
     try:
+        for slug in slugs:              # first: a read already on its way is then not kept
+            _write(_p(f"{slug}.changed"), str(time.time_ns()).encode())
         for name in os.listdir(DIR):
             if name.endswith(".z") and name.rsplit("-", 1)[0] in slugs:
                 os.remove(_p(name))
@@ -251,26 +363,41 @@ def fill(template: dict, d: date) -> dict:
 
 def note(path: str, params: dict) -> None:
     """Somebody asked this. One line in a log the preparing worker folds in."""
-    if not keeps(path, params):
+    if _quiet.get() or not keeps(path, params):
         return
-    line = json.dumps([path, as_template(params, _days())], sort_keys=True)
+    line = _line(path, params)
     now = time.time()
     if now - _noted.get(line, 0) < 600:
         return
     if len(_noted) > 2000:
         _noted.clear()
     _noted[line] = now
+    _log_used(str(int(now)), line)
+
+
+def _line(path: str, params: dict) -> str:
+    return json.dumps([path, as_template(params, _days())], sort_keys=True)
+
+
+def _log_used(what: str, line: str) -> None:
     try:
         os.makedirs(DIR, mode=0o700, exist_ok=True)
         with open(_p("used.log"), "a", encoding="utf-8") as f:
-            f.write(f"{int(now)}\t{line}\n")
+            f.write(f"{what}\t{line}\n")
     except OSError:
         pass
 
 
-def _used() -> dict[str, int]:
-    """{question: when last asked}, the log folded into the kept list."""
-    used = {k: int(v) for k, v in _read_json(USED_FILE).items()}
+def took(path: str, params: dict, ms: float) -> None:
+    """How long the accounting app needed for it: the slowest are prepared first."""
+    if not _quiet.get() and keeps(path, params):
+        _log_used(f"ms{int(ms)}", _line(path, params))
+
+
+def _used() -> dict[str, list]:
+    """{question: [when last asked, how long it takes in ms]}, the log folded
+    into the kept list. (A list kept before 12/29/2026 has the time only.)"""
+    used = {k: [int(v[0]), int(v[1])] if isinstance(v, list) else [int(v), 0] for k, v in _read_json(USED_FILE).items()}
     taken = _p("used.taken")
     try:
         os.replace(_p("used.log"), taken)
@@ -278,11 +405,13 @@ def _used() -> dict[str, int]:
             for row in f:
                 at, _, line = row.rstrip("\n").partition("\t")
                 if at.isdigit() and line:
-                    used[line] = max(used.get(line, 0), int(at))
+                    used.setdefault(line, [0, 0])[0] = max(used.get(line, [0, 0])[0], int(at))
+                elif at.startswith("ms") and at[2:].isdigit() and line in used:
+                    used[line][1] = int(at[2:])
     except OSError:
         pass
     now = time.time()
-    used = dict(sorted(((k, v) for k, v in used.items() if now - v < USED_SECONDS), key=lambda x: -x[1])[:400])
+    used = dict(sorted(((k, v) for k, v in used.items() if now - v[0] < USED_SECONDS), key=lambda x: -x[1][0])[:400])
     try:
         _write(USED_FILE, json.dumps(used).encode())
     except OSError:
@@ -290,11 +419,14 @@ def _used() -> dict[str, int]:
     return used
 
 
-def to_warm(used: dict[str, int], days: list[date]) -> list[tuple[str, dict]]:
-    if not used or time.time() - max(used.values()) > IDLE_SECONDS:
+def to_warm(used: dict[str, list], days: list[date]) -> list[tuple[str, dict]]:
+    """The reads asked for last, the slowest of them first. One nobody has
+    timed yet counts as a second."""
+    if not used or time.time() - max(v[0] for v in used.values()) > IDLE_SECONDS:
         return []
     out, seen = [], set()
-    for line in sorted(used, key=used.get, reverse=True)[:WARM_MAX]:
+    last = sorted(used, key=lambda k: used[k][0], reverse=True)[:WARM_MAX]
+    for line in sorted(last, key=lambda k: used[k][1] or 1000, reverse=True):
         path, template = json.loads(line)
         for d in days:
             params = fill(template, d)
@@ -306,13 +438,16 @@ def to_warm(used: dict[str, int], days: list[date]) -> list[tuple[str, dict]]:
 
 
 async def warm(read) -> int:
-    """Do the reads people use, newest first, two at a time. `read(path, params)` keeps its own answer."""
+    """Do the reads people use, a few at a time, for WARM_SECONDS at most.
+    `read(path, params)` keeps its own answer."""
     todo = to_warm(await asyncio.to_thread(_used), _days())
-    gate, done = asyncio.Semaphore(WARM_AT_ONCE), 0
+    gate, done, until = asyncio.Semaphore(WARM_AT_ONCE), 0, time.monotonic() + WARM_SECONDS
 
     async def one(path, params):
         nonlocal done
         async with gate:
+            if time.monotonic() >= until:
+                return
             try:
                 await read(path, params)
                 done += 1
@@ -346,20 +481,38 @@ def _release() -> None:
         pass
 
 
-async def tick(status, read) -> bool:
-    """Ask for the version when it is due; on a new one, drop the old answers
-    and prepare the new. `status()` is the accounting app's sync-status."""
-    if time.time() - float(_read_json(_p("version.json")).get("at") or 0) < POLL_SECONDS:
+async def tick(status, read, start=None) -> bool:
+    """Ask for the version when it is due; on a new one, prepare its answers,
+    then move everyone to it and drop the old ones. `status()` is the
+    accounting app's sync-status."""
+    asking = start is not None and _wanted() > float(_read_json(_p("asked.json")).get("for") or 0)
+    if not asking and time.time() - float(_read_json(_p("version.json")).get("at") or 0) < _poll_seconds():
         return False
     if not await asyncio.to_thread(_claim):
         return False
     try:
-        ver = str((await status()).get("last_success_at") or "")
-        if not ver or not await asyncio.to_thread(set_version, ver):
-            return False
-        await asyncio.to_thread(_prune, ver)
+        if start is not None:
+            await _ask_for_sync(start)
+        said = await status()
+        await asyncio.to_thread(_write, _p("status.json"), json.dumps({"at": time.time(), "status": said}).encode())
+        ver = str(said.get("last_success_at") or "")
+        now = version()
+        if not ver or now == ver or not now:
+            # Nothing new - or nothing known, and then there is nothing to keep showing.
+            if not ver or not await asyncio.to_thread(set_version, ver):
+                return False
+            now = ""
+        else:
+            await asyncio.to_thread(set_version, now)      # still what everyone reads, for as long as this takes
         started = time.monotonic()
-        n = await warm(read)
+        token = _preparing.set(ver)
+        try:
+            n = await warm(read)
+        finally:
+            _preparing.reset(token)
+        if now:
+            await asyncio.to_thread(set_version, ver)
+        await asyncio.to_thread(_prune, ver)
         print(f"[acct-timing] prepared n={n} ms={(time.monotonic() - started) * 1000:.0f}", flush=True)
         return True
     finally:
@@ -369,18 +522,26 @@ async def tick(status, read) -> bool:
 async def loop() -> None:
     """Runs in every worker; the lock lets one do the work. Per server, not
     the leader's job (leader.py is one worker across every server)."""
-    from routers import accounting, accounting_dashboard
+    from routers import accounting, accounting_dashboard, accounting_partners
     if not accounting._ACCT_BASE or not accounting._ACCT_KEY:
         return
 
     async def status():
         return await asyncio.to_thread(accounting._acct_get_sync, "/api/internal/sync-status", {})
 
+    async def start():
+        return await asyncio.to_thread(accounting.start_sync)
+
     async def read(path, params):
-        await (accounting_dashboard.read_live(params) if path == DASH else accounting.read_live(path, params))
+        if path == DASH:
+            await accounting_dashboard.read_live(params)
+        elif path == PARTNERS:
+            await accounting_partners.read_live(params)
+        else:
+            await accounting.read_live(path, params)
     while True:
         try:
-            await tick(status, read)
+            await tick(status, read, start)
         except Exception as e:  # noqa: BLE001 - reports then read live
             log.warning("accounting version not read: %s", e)
         await asyncio.sleep(20)

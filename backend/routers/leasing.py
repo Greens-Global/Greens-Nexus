@@ -54,6 +54,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+import acct_store
 import models
 from auth import require_module_grant
 from database import SessionLocal
@@ -74,6 +75,7 @@ STATUSES = ("active", "ended", "vacant")
 INCOME_TYPES = ("lease", "interest", "loan_payment", "other", "cam")
 DEFAULT_INCOME_ACCOUNTS = ["41101"]
 _PAID_WITHIN = 0.5   # dollars: a payment this close to what was expected is paid in full
+_READS_BEHIND = 3     # and when nobody is waiting: a refresh behind the answer leaves the ledger to the people using it
 _READS_AT_ONCE = 16  # per-entity ledger reads in flight at once (see _receipts)
 # 11/25/2026 (Priyanka, Urmi, Charmi: "MRI has not been working for any of
 # us"): the 11/19 untagged-rent reads took one load from ~40 ledger reads to
@@ -912,7 +914,7 @@ def rent_roll(leases: list[dict], months: dict, receipts: dict, year: int, today
                         "receivedToDate": _r2(sum(t["received"] for t in totals))}}
 
 
-async def _receipts(scope: dict, leases: list[dict], year: int, every: Optional[list] = None, untagged: bool = True) -> dict:
+async def _receipts(scope: dict, leases: list[dict], year: int, every: Optional[list] = None, untagged: bool = True, at_once: int = _READS_AT_ONCE) -> dict:
     """What each tenant posted to the leases' income accounts, month by month.
 
     Oct 23 (Urmi, MRI item 24): a lease reads what was posted AT ITS ENTITY
@@ -928,7 +930,7 @@ async def _receipts(scope: dict, leases: list[dict], year: int, every: Optional[
     out: dict = {}
     if not leases:
         return out
-    gate = asyncio.Semaphore(_READS_AT_ONCE)
+    gate = asyncio.Semaphore(at_once)
 
     async def entity_read(code: str, cust: str) -> dict:
         location, _ = await accounting._limit(scope, code, None)    # 403 for an entity outside the caller's reach
@@ -1108,8 +1110,11 @@ _refreshing: set = set()
 _tasks: set = set()     # held so a running refresh is not garbage-collected
 
 
-async def _read_and_keep(year: int, every: list[dict], sig: str) -> tuple[dict, float]:
-    receipts = await _receipts(_UNLIMITED, every, year)
+async def _read_and_keep(year: int, every: list[dict], sig: str, at_once: int = _READS_AT_ONCE) -> tuple[dict, float]:
+    # A hundred small reads that end in ONE kept copy: not remembered as
+    # reports to prepare, or they push the real ones off that list.
+    with acct_store.quiet():
+        receipts = await _receipts(_UNLIMITED, every, year, at_once=at_once)
     at = await asyncio.to_thread(_kept_write, year, sig, receipts)
     return receipts, at
 
@@ -1120,7 +1125,7 @@ async def _refresh_later(year: int, every: list[dict], sig: str) -> None:
     _refreshing.add(year)
     try:
         if await asyncio.to_thread(_claim_refresh, year):
-            await _read_and_keep(year, every, sig)
+            await _read_and_keep(year, every, sig, _READS_BEHIND)
     except Exception:  # noqa: BLE001 - the kept copy stays; the next open tries again
         pass
     finally:

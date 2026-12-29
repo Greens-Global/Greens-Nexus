@@ -55,6 +55,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import acct_store
 import ama_push_help
 import ama_review
 import entry_edit
@@ -976,6 +977,8 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
             vid = _version(db, c, res, me).id
         d.review_key, d.updated_at, d.problem = "", _now(), res["error"][:2000]
         d.entry_key, d.entry_no = c.entry_key, c.entry_no          # a new entry has its Intacct number from here on
+        if out in ("posted", "check"):
+            acct_store.want_sync()      # the reports read it now, not at the half hour
         if out == "posted":
             d.state, d.open_key, d.lock_by, d.lock_at, d.lock_id = POSTED, None, "", "", ""
             _settle_ama(db, c, me, ledger, ama)

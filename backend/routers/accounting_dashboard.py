@@ -105,7 +105,8 @@ def fresh_caller(fresh: bool = False, user: dict = Depends(get_current_user)) ->
 async def _get(op: str, params: dict, fresh_by: str | None = None) -> dict:
     _require_configured()
     clean = {"op": op, **{k: v for k, v in params.items() if v not in (None, "")}}
-    key = "&".join(f"{k}={v}" for k, v in sorted(clean.items()))
+    key = _mem_key(clean)
+    _drop_old_version()
     hit = _CACHE.get(key)
     now = time.monotonic()
     if hit and now - hit[0] < _TTL.get(op, 60.0) and not (fresh_by and _take_fresh(fresh_by, key, now)):
@@ -116,19 +117,43 @@ async def _get(op: str, params: dict, fresh_by: str | None = None) -> dict:
         kept = await acct_store.get(_PATH, clean)
         if kept:
             age, data = kept
-            if age >= acct_store.SOFT_SECONDS:
+            if age >= acct_store.soft_seconds(_PATH, clean):
                 acct_store.behind(key, lambda: read_live(clean))
             _CACHE[key] = (now, data)
             return data
     return await read_live(clean)
 
 
+def _mem_key(clean: dict) -> str:
+    """The question, and for what the team clicks when it last changed: a tick
+    made through one worker is not read back from another's older memory."""
+    asked = "&".join(f"{k}={v}" for k, v in sorted(clean.items()))
+    changed = acct_store.changes(_PATH, clean) if clean["op"] in _CLICKED else ""
+    return f"{asked}&~={changed}" if changed else asked
+
+
+_CLICKED = ("tables", "entities", "budget")
+_SEEN_VERSION = ""
+
+
+def _drop_old_version() -> None:
+    """A sync finished: what this worker holds in memory is the ledger before it."""
+    global _SEEN_VERSION
+    ver = acct_store.version()
+    if ver and ver != _SEEN_VERSION:
+        if _SEEN_VERSION:
+            _CACHE.clear()
+        _SEEN_VERSION = ver
+
+
 async def read_live(clean: dict) -> dict:
     """Ask the accounting app, and keep the answer for every worker."""
-    ver, now = acct_store.version(), time.monotonic()
+    ver, now, seen = acct_store.writing(), time.monotonic(), acct_store.changes(_PATH, clean)
     data = await asyncio.to_thread(_get_sync, clean)
-    await acct_store.put(_PATH, clean, ver, data)
-    _CACHE["&".join(f"{k}={v}" for k, v in sorted(clean.items()))] = (now, data)
+    acct_store.took(_PATH, clean, (time.monotonic() - now) * 1000)
+    await acct_store.put(_PATH, clean, ver, data, seen)
+    if not acct_store.preparing() and seen == acct_store.changes(_PATH, clean):
+        _CACHE[_mem_key(clean)] = (now, data)
     return data
 
 
@@ -210,8 +235,8 @@ async def action(body: Action, user: dict = Depends(get_current_user), db: Sessi
     _require_configured()
     payload = {**body.payload, "op": body.op, "by": await asyncio.to_thread(_display_name, db, user["email"])}
     data = await asyncio.to_thread(_post_sync, payload)
-    # The next read must see this write.
-    for k in [k for k in _CACHE if k.startswith("op=tables") or k.startswith("op=entities")]:
+    # The next read must see this write (forgotten first: a read on its way is then not kept).
+    await asyncio.to_thread(acct_store.forget, "entities", "tables")
+    for k in [k for k in _CACHE if "op=tables" in k.split("&") or "op=entities" in k.split("&")]:
         _CACHE.pop(k, None)
-    await asyncio.to_thread(acct_store.forget, "entities")
     return data

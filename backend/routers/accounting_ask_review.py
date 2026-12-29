@@ -49,6 +49,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import acct_store
 import ama_push_help
 import ama_review
 import bell_settle
@@ -1183,6 +1184,8 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
         out = []
         for res in results:
             entry, why = res["entry"], ama_push_help.sentence(_result(res)["help"])
+            if live and res["outcome"] in ("edited", "unconfirmed"):
+                acct_store.want_sync()      # the reports read it now, not at the half hour
             if res["outcome"] != "not_tried":
                 _log(db, by=me, preview_id=preview_id, review_ids=[rv["id"] for rv in res["rvs"]], entry_key=entry["key"], entry_no=entry.get("entryNo") or "",
                      mode="live" if live else "dry_run", source="intacct" if use_intacct else "ledger", before=res.get("before") or {},
