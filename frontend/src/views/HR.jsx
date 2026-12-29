@@ -1574,10 +1574,10 @@ export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSe
   // The openings still taking candidates, with how many are on the board for each.
   const activeOpenings = openings.filter(o => ['draft', 'open', 'paused'].includes(o.status) || o.id === openingFilter);
   const viewTabs = (
-    <div className="scroll-tabs" role="tablist" aria-label="Hiring" style={{ display: 'flex', gap: 4 }}>
-      {[['pipeline', 'Pipeline'], ['openings', `Openings${activeOpenings.length ? ` (${activeOpenings.length})` : ''}`], ...(hcMeta.showTab ? [['headcount', 'Headcount']] : [])].map(([k, label]) => (
+    <div className="wk-seg" role="tablist" aria-label="Hiring">
+      {[['pipeline', 'Pipeline'], ['openings', `Openings${activeOpenings.length ? ` ${activeOpenings.length}` : ''}`], ...(hcMeta.showTab ? [['headcount', 'Headcount']] : [])].map(([k, label]) => (
         <button key={k} type="button" role="tab" aria-selected={hView === k} onClick={() => { setHView(k); setOpeningFocus(''); if (k === 'pipeline') { refreshBoard(); loadOpenings(); } }}
-          className={hView === k ? 'primary-btn' : 'secondary-btn'} style={{ fontSize: 13, padding: '5px 12px' }}>{label}</button>
+          className={hView === k ? 'on' : undefined}>{label}</button>
       ))}
     </div>
   );
@@ -4651,7 +4651,7 @@ export default function HR({ activeSub, onSubChange }) {
 
       {sub === 'hr-reports' && (
         <Suspense fallback={<SkeletonBlocks count={3} height={60} />}>
-          <PeopleReports employees={employees} externals={extEmployees} entities={entities} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><PeopleReports employees={employees} externals={extEmployees} entities={entities} /></div>
         </Suspense>
       )}
 
@@ -4668,7 +4668,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
       {sub === 'hr-performance' && (
         <Suspense fallback={<SkeletonBlocks count={2} height={140} />}>
-          <PerformanceAdmin toastOk={toastOk} toastErr={toastErr} />
+          <div className={isMobile ? undefined : 'nx-sheet'}><PerformanceAdmin toastOk={toastOk} toastErr={toastErr} /></div>
         </Suspense>
       )}
 

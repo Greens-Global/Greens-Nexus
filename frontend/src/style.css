@@ -8985,8 +8985,8 @@ body:has(.nx-set-shell) { overflow-x: clip; }
 .hra-legend-btn b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .hra-person { width: 100%; border: none; background: none; cursor: pointer; font-family: inherit; align-items: center; }
 .hra-person:hover { background: var(--wk-hover); }
-.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 10px 14px; border-radius: 12px; font-size: 13px; line-height: 1.5;
-  color: var(--muted); background: var(--card); border: 1px dashed var(--line); }
+/* A quiet line, never a boxed strip (round 3, the 11/17 rule). */
+.hra-note { display: flex; align-items: flex-start; gap: 8px; padding: 0; font-size: 13px; line-height: 1.5; color: var(--muted); margin-bottom: 14px; }
 .hra-note > svg { flex-shrink: 0; margin-top: 2px; }
 @media (max-width: 640px) {
   .hra-bars { gap: 2px; }

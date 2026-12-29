@@ -97,11 +97,20 @@ const Warn = ({ children }) => (
 );
 
 /** The "Where It Stands" line: one chip per part of the exit. */
+// Said in words (round 3, the 11/17 rule: no pill around a state): what is
+// done is quiet, what waits on someone carries its color.
+const WORD_INK = { done: 'var(--muted)', neutral: 'var(--ink)' };
+const sentence = (label) => label.charAt(0) + label.slice(1).toLowerCase();
 function Chips({ chips = [], only }) {
   const shown = only ? chips.filter((c) => c.key === only) : chips;
   return (
-    <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', minWidth: 0 }}>
-      {shown.map((c) => <StatusLabel key={c.key} label={c.label} color={TONE[c.tone] || TONE.neutral} size="sm" />)}
+    <span data-exit-words style={{ minWidth: 0, fontSize: 13, lineHeight: 1.5 }}>
+      {shown.map((c, i) => (
+        <span key={c.key}>
+          {i > 0 && <span aria-hidden="true" style={{ color: 'var(--muted)' }}> - </span>}
+          <span style={{ color: WORD_INK[c.tone] || TONE[c.tone] || 'var(--ink)', fontWeight: c.tone === 'warn' ? 600 : 400, whiteSpace: 'nowrap' }}>{only ? c.label : (i === 0 ? sentence(c.label) : c.label.toLowerCase())}</span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -442,7 +451,7 @@ function TrackerRow({ r, today, phone, first, onOpen }) {
   return (
     <button type="button" onClick={onOpen} data-exit-row
       style={{ ...base, display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, alignItems: 'center',
-        padding: '12px 14px', borderTop: first ? 'none' : '1px solid var(--line)' }}>
+        padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
       {who}
       {lastDay}
       <Chips chips={r.chips} />
@@ -464,7 +473,7 @@ export default function ExitsTab({ toastOk, toastErr }) {
   useEffect(() => { load(); }, [load]);
   const shown = (rows || []).filter((r) => (seg === 'closed' ? r.closed : !r.closed));
   return (
-    <div className={phone ? undefined : 'dash-card'} data-exits-tab>
+    <div className={phone ? undefined : 'nx-sheet'} data-exits-tab>
       {/* The tab is named in the module bar (Neil, 11/06/2026) - no second title here. */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
         <div className="wk-seg" role="group" aria-label="Exits">
@@ -488,8 +497,8 @@ export default function ExitsTab({ toastOk, toastErr }) {
               {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} phone onOpen={() => setOpen(r)} />)}
             </div>
           ) : (
-            <div style={{ border: '1px solid var(--line)', borderRadius: 10, overflow: 'hidden' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, padding: '8px 14px', background: 'var(--mist)', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
+            <div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, padding: '0 0 8px', borderBottom: '1px solid var(--border-hover, var(--line))', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
                 <span>Person</span><span>Last Day</span><span>Where It Stands</span>
               </div>
               {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} first={false} onOpen={() => setOpen(r)} />)}
