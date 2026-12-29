@@ -5799,6 +5799,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] recurring stale check skipped: {e}")
         try:
+            # Pushes to Intacct pressed on a server that then stopped are
+            # finished by this one (ama_push_queue.py). Never on a laptop.
+            from leader import is_deployed_worker
+            if is_deployed_worker():
+                from ama_push_queue import push_queue_loop
+                _tasks.append(_a.create_task(push_queue_loop()))
+        except Exception as e:
+            print(f"[startup] push queue skipped: {e}")
+        try:
             # Pay period close alerts (Oct 19 2026): every half hour, in a
             # thread - one notice per approver per closed period listing the
             # Time Sheets waiting on them, escalation when approval or the

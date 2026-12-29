@@ -12,7 +12,7 @@ import LoadingButton from '../../ui/LoadingButton';
 import { dialog } from '../../ui/dialog';
 import { SkeletonBlocks } from '../AsyncState';
 import { AnswerByCell } from './AmaAnswerBy';
-import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushHelp, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
+import { AWAITING, CHECK, NoteCell, OtherSideCell, PreviewTable, PushHelp, PushProgress, PushResult, amaSheetWidth, holdPush, reclassLabel } from './AmaReclass';
 import AskAccountantDialog, { PersonSelect, amountText, defaultAccountant, lineFromEntry } from './AskAccountantDialog';
 import { EntryGrid, EntryHead, entryFacts } from './EntryGrid';
 import EntryStatus, { useEntryStatus } from './EntryStatus';
@@ -158,12 +158,13 @@ export function ChangeBar({ edit: all, only = null, isBookkeeper, live, lead = '
 
 function Outcome({ edit }) {
   const [box, setBox] = useState(null);
-  const shown = !!(edit.error || edit.result || edit.previews.length);
+  const shown = !!(edit.error || edit.pushing || edit.result || edit.previews.length);
   // What came back is brought into view: a long entry ends below the fold.
   useEffect(() => { if (box && shown) box.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [box, shown, edit.previews, edit.result, edit.error]);
   return (
     <div ref={setBox}>
       {edit.error && <p role="alert" className="ama-note is-bad">{edit.error}</p>}
+      {edit.pushing > 0 && <div className="ama-note"><PushProgress busy progress={{ done: 0, total: edit.pushing }} /></div>}
       {edit.result && <div className="ama-note"><PushResult result={edit.result} /></div>}
       {!edit.dirty && edit.previews.map((p, i) => <div key={p.previewId || i} style={{ marginTop: 12 }}><PreviewTable preview={p} /></div>)}
     </div>

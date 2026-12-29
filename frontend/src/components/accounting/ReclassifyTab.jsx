@@ -6,7 +6,8 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { LINE_FIELDS, PushProgress, PushResult, SearchPick, holdPush, usePushNow } from './AmaReclass';
+import { LINE_FIELDS, PushProgress, PushResult, PushesUnderWay, SearchPick, holdPush } from './AmaReclass';
+import { usePushNow } from './pushJobs';
 import { DateField } from '../../tasks/components';
 import EntryDetail from './EntryDetail';
 import HoldButton, { HOLD_MAJOR_MS } from '../../ui/HoldButton';
@@ -163,11 +164,8 @@ export default function ReclassifyTab() {
     }).catch((e) => setStageError(e?.message || 'Could not get the change ready.')).finally(() => setStaging(false));
   };
   const pushNow = () => (live ? holdPush(picked.length, stage) : stage());
-  const afterPush = () => {
-    setPicked([]); setTo(NO_CHANGE);
-    if (editing) setEditing(null); else loadLines(0);
-    loadAccounts();
-  };
+  const afterSent = () => { setPicked([]); setTo(NO_CHANGE); if (editing) setEditing(null); };
+  const afterPush = () => { if (!editing && account) loadLines(0); loadAccounts(); };
   const startEdit = (batch) => api.getReclassifyLinesNow(batch.id).then((d) => {
     setHistory(false);
     setEditing({ batch: d.batch, lines: d.lines || [], missing: d.missing || [] });
@@ -200,6 +198,7 @@ export default function ReclassifyTab() {
         </div>
       </ControlBar>
 
+      {!push && <PushesUnderWay onDone={afterPush} />}
       {editing && (
         <div style={{ fontSize: 13, display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', padding: '0 2px' }}>
           <strong>Editing batch {editing.batch.ref}</strong>
@@ -312,7 +311,7 @@ export default function ReclassifyTab() {
       )}
       {entry && <EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />}
 
-      {push && <PushSheet push={push} limit={limit} live={live} onClose={() => setPush(null)} onPushed={afterPush} />}
+      {push && <PushSheet push={push} limit={limit} live={live} onClose={() => setPush(null)} onSent={afterSent} onPushed={afterPush} />}
       {history && (
         <HistorySheet onClose={() => setHistory(false)} onEdit={startEdit}
           onPush={(b, ids) => { setHistory(false); setPush({ ids, title: `Push Batch ${b.ref}`, sub: `${b.change}.` }); }} />
@@ -341,14 +340,16 @@ function Sheet({ label, title, sub, children, footer, onClose }) {
 }
 
 /** ONE press (Neil, 12/23/2026: "fold into push"): every staged line is
- *  read from Intacct, checked and pushed in the same step, PUSH_NOW_EACH at a
- *  time, the count moving as they land. A line held for a reason stays
- *  waiting with the reason; the others still go. */
-export function PushSheet({ push, limit, live, onClose, onPushed }) {
+ *  read from Intacct, checked and pushed in the same step. The press is
+ *  answered at once and the sheet may be closed: the count moves here, or on
+ *  the page behind it. A line held for a reason stays waiting with the
+ *  reason; the others still go. */
+export function PushSheet({ push, limit, live, onClose, onSent, onPushed }) {
   const flow = usePushNow(() => onPushed?.());
   const ids = push.ids.slice(0, Math.max(1, limit || push.ids.length));
-  const go = () => flow.run(ids);
-  const finished = !!flow.result && !flow.busy;
+  const [sent, setSent] = useState(false);
+  const go = () => flow.run(ids).then((job) => { if (job) { setSent(true); onSent?.(); } return job; });
+  const finished = sent && !flow.busy;
   // From the change bar the hold was already given: the push starts at once.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if (push.auto) go(); }, []);
@@ -359,10 +360,10 @@ export function PushSheet({ push, limit, live, onClose, onPushed }) {
         {live ? '' : ' The Intacct push is switched off on this server - a push only records what it would send.'}</>}
       footer={<>
         <button type="button" className="secondary-btn" onClick={onClose} style={small}>{finished ? 'Done' : 'Close'}</button>
-        {!finished && (
-          <button type="button" className="primary-btn" disabled={flow.busy || !ids.length}
+        {!sent && (
+          <button type="button" className="primary-btn" disabled={flow.starting || !ids.length}
             onClick={() => (live ? holdPush(ids.length, go) : go())} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Send size={13} aria-hidden="true" /> {flow.busy ? `Pushing ${flow.progress?.done || 0} of ${ids.length}...` : `${live ? 'Push To Intacct' : 'Record Dry Run'} (${ids.length})`}
+            <Send size={13} aria-hidden="true" /> {live ? 'Push To Intacct' : 'Record Dry Run'} ({ids.length})
           </button>
         )}
       </>}>

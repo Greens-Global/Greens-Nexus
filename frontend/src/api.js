@@ -2750,8 +2750,10 @@ export const api = {
   // CR-13 rework (Neil, 23 Oct): the push edits the original Intacct entry -
   // a preview first, then the push of exactly that preview, and its log.
   previewAskPush:      (ids)      => req('/accounting/ask/reviews/preview', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 120_000 }),
-  pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
-  pushAskNow:          (ids)      => req('/accounting/ask/reviews/push-now', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 300_000 }),
+  // A push finishes behind the press (backend/ama_push_queue.py): this answers at once with its job, components/accounting/pushJobs.js asks how far it is.
+  startAskPush:        ({ ids, previewId = '' }) => req(`/accounting/ask/reviews/${previewId ? 'push' : 'push-now'}`, { method: 'POST', body: JSON.stringify({ ids, background: true, ...(previewId ? { previewId } : {}) }) }),
+  getAskPushJobs:      ()         => req('/accounting/ask/push-jobs'),
+  seenAskPushJob:      (id)       => req(`/accounting/ask/push-jobs/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
   markAskChecked:      (id)       => req(`/accounting/ask/reviews/${id}/checked`, { method: 'POST' }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
@@ -3742,7 +3744,7 @@ export const api = {
   getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
   // Reclassify Transactions (Neil, 12/18/2026; routers/accounting_reclassify.py):
   // any account's lines, many at once, through AMA's own preview and push
-  // (previewAskPush / pushAskBatch).
+  // (previewAskPush / startAskPush).
   getReclassifyAccounts: (p = {}) => req(`/accounting/reclassify/accounts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v))}`, { timeoutMs: 60_000 }),
   getReclassifyLines:  (p = {}) => req(`/accounting/reclassify/lines?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`, { timeoutMs: 60_000 }),
   stageReclassify:     (body) => req('/accounting/reclassify/stage', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
