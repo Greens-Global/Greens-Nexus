@@ -80,6 +80,7 @@ describe('RoleHiringDocs - the job description sheet', () => {
   it('links any template from Change', async () => {
     render(<Host start={base} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('radio', { name: /A Template From Documents/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Use Site Manager Job description' }));
     await waitFor(() => expect(updateJobRole).toHaveBeenCalledWith('jr-site', { jd_template_id: 't-jd-site' }));
   });
@@ -87,7 +88,7 @@ describe('RoleHiringDocs - the job description sheet', () => {
   it('saves typed duties with the one Save row', async () => {
     render(<Host start={base} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
-    fireEvent.click(screen.getByRole('radio', { name: /Type the Duties/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Paste or Type It/ }));
     fireEvent.change(screen.getByLabelText('Job Description (Duties)'), { target: { value: 'Runs the site.' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(updateJobRole).toHaveBeenCalledWith('jr-site', { job_description: 'Runs the site.' }));

@@ -1391,7 +1391,8 @@ def review_out(db: Session, ev, user: dict, *, can_see_pay: bool) -> dict:
              "workStart": d.get("work_start", ""), "workEnd": d.get("work_end", ""),
              "workDays": list(d.get("work_days") or []), "timingsText": d.get("timings_text", ""),
              "schedule": timings(d).get("work_schedule", ""), "jdTemplateId": d.get("jd_template_id", ""),
-             "jdName": jd.name if jd else "",
+             "jdName": jd.name if jd else ("Typed on the role" if d.get("jd_in_offer") and d.get("role_description")
+                                           and offer_has_jd(d) and not d.get("role_jd_file") else ""),
              # The role's job description file, when it goes out after the offer letter (Neil, 11/03/2026).
              "jdFile": ((d.get("role_jd_file") or {}).get("name") or "") if d.get("jd_in_offer") else "",
              "jdInOffer": bool(d.get("jd_in_offer")), "effectiveDate": d.get("effective_date", ""),
@@ -1698,7 +1699,9 @@ def offer_with_jd(ev, rendered: list) -> list:
         return hit
     # b"" = the role took the job description off its offer: nothing to fetch or fold.
     jd_pdf, jd_fields = (offer_jd_pdf(ev) if offer_has_jd(d) else b""), []
-    if jd_pdf is None:
+    if jd_pdf is None and not d.get("jd_template_id") and d.get("role_description"):
+        jd_pdf = duties_pdf(d.get("job_title", ""), d["role_description"])
+    elif jd_pdf is None:
         hit = take(d.get("jd_template_id"))
         if hit is None:
             raise hle.PacketError("The job description is missing from this offer - click Edit and pick it again.", 409)
@@ -1716,18 +1719,48 @@ def offer_with_jd(ev, rendered: list) -> list:
     return [(row, e, pdf, fields)] + rest
 
 
+_BULLET = re.compile(r"^(?:[-*\u2022\u00b7\u25cf\u25aa\u25e6\u2013\uf0b7]|o(?=\t))\s*(?=\S)")
+MAX_HEADING = 60
+
+
+def duties_lines(duties: str) -> list:
+    """[(kind, words)] of a job description pasted from Word or an email: a
+    bullet's sign or tab, and a short line of its own with no full stop
+    before more text, say what each line is. No line is ever dropped."""
+    lines = [x.strip() for x in (duties or "").splitlines()]
+    out = []
+    for i, line in enumerate(lines):
+        if not line:
+            if out and out[-1][0] != "space":
+                out.append(("space", ""))
+        elif _BULLET.match(line):
+            out.append(("bullet", _BULLET.sub("", line)))
+        elif (len(line) <= MAX_HEADING and line[-1] not in ".,;!?" and any(lines[i + 1:])
+              and not re.match(r"^\d+[.)]", line) and (":" not in line[:-1])
+              and (line.endswith(":") or not out or out[-1][0] == "space" or line.isupper())):
+            out.append(("heading", line))
+        else:
+            out.append(("text", line))
+    return out
+
+
 def duties_pdf(job_title: str, duties: str) -> bytes:
-    """A role's typed duties as plain Job Description pages - for a promotion,
-    which has no Job Description document to print them through."""
+    """A role's typed or pasted duties as Job Description pages of their own -
+    after a promotion letter, or an offer with no Job Description document."""
     import io
     from xml.sax.saxutils import escape
     from reportlab.lib.pagesizes import LETTER
-    from reportlab.lib.styles import getSampleStyleSheet
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
-    st = getSampleStyleSheet()
-    flow = [Paragraph(escape(f"Job Description - {job_title}" if job_title else "Job Description"), st["Title"]),
-            Spacer(1, 12)]
-    flow += [Paragraph(escape(line), st["BodyText"]) if line.strip() else Spacer(1, 8) for line in duties.splitlines()]
+    base = getSampleStyleSheet()["BodyText"]
+    body = ParagraphStyle("jd", parent=base, fontSize=10.5, leading=15, spaceBefore=0, spaceAfter=4)
+    styles = {"text": body, "bullet": ParagraphStyle("jdb", parent=body, leftIndent=18, bulletIndent=6),
+              "heading": ParagraphStyle("jdh", parent=body, fontName="Helvetica-Bold", fontSize=12, leading=16, spaceBefore=8, keepWithNext=1)}
+    title = ParagraphStyle("jdt", parent=body, fontName="Helvetica-Bold", fontSize=18, leading=23, spaceAfter=12)
+    flow = [Paragraph(escape(f"Job Description - {job_title}" if job_title else "Job Description"), title)]
+    for kind, words in duties_lines(duties):
+        flow.append(Spacer(1, 6) if kind == "space" else
+                    Paragraph(escape(words), styles[kind], bulletText="\u2022" if kind == "bullet" else None))
     buf = io.BytesIO()
     SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=72, rightMargin=72, topMargin=72, bottomMargin=72).build(flow)
     return buf.getvalue()
@@ -3048,6 +3081,14 @@ def readiness(db: Session, setting: HrPacketSetting) -> list:
                           "Printed where the templates say {{salary}}" if prints else
                           "The pay entered when the packet starts is not printed anywhere - put the Salary variable "
                           "where the pay goes in a template.",
+                          severity="warn", fix={"kind": "template", "templateId": snaps[0].tpl.id}))
+    # The date a raise or new role starts is what the profile uses: the letter has to say it (12/29/2026).
+    if setting.event == "promotion" and snaps:
+        dated = "effective_date" in snaps[0].tokens
+        out.append(_check("datePrints", dated, "The Letter Says The Effective Date",
+                          "Printed from the date HR enters" if dated else
+                          "The profile changes on the effective date HR enters, but the letter does not say that date - "
+                          "put the Effective Date variable in it.",
                           severity="warn", fix={"kind": "template", "templateId": snaps[0].tpl.id}))
     # 7. Every variable has a source.
     missing = unfilled_variables(setting, snaps)

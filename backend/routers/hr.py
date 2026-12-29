@@ -1213,7 +1213,9 @@ def hiring_options(company_id: str = "", all_roles: bool = False,
                        "offerDocs": _offer_docs_of(db, r),
                        # False when the role took the job description off its offer (12/06/2026).
                        "jdInOffer": _offer_has_jd(r),
-                       "hasDuties": bool((r.job_description or r.description or "").strip())}
+                       "hasDuties": bool((r.job_description or r.description or "").strip()),
+                       # Pasted or typed on the role itself: it prints on its own, with no document picked (12/29/2026).
+                       "pastedDuties": bool((r.job_description or "").strip())}
                       for r in roles],
             "departments": depts, "departmentLeads": leads, "sources": list(HIRING_SOURCES),
             "addresses": _interview_addresses(db, company_id),

@@ -12,12 +12,13 @@ const getAddedWording = vi.fn(() => Promise.resolve({ title: 'Addendum', content
 const saveAddedWording = vi.fn(() => Promise.resolve({ documents: [] }));
 vi.mock('../../api', () => ({ api: { getOwnWording: (...a) => getOwnWording(...a), saveOwnWording: (...a) => saveOwnWording(...a),
   getAddedWording: (...a) => getAddedWording(...a), saveAddedWording: (...a) => saveAddedWording(...a) } }));
+let typedContent;
 // The editor, reduced to what this screen gives it: where it loads and saves, and Close.
 vi.mock('../DocumentBuilder', () => ({ default: ({ kind, kindApi, docId, onClose }) => (
   <div data-kind={kind}>
     <button onClick={() => kindApi.get(docId)}>load</button>
     <button onClick={() => kindApi.update(docId, { content: { pages: ['as opened'] } })}>opening report</button>
-    <button onClick={() => kindApi.update(docId, { content: { pages: ['typed'] } })}>autosave</button>
+    <button onClick={() => kindApi.update(docId, { content: typedContent })}>autosave</button>
     <button onClick={() => kindApi.update(docId, { name: 'x' })}>rename</button>
     <button onClick={kindApi.save}>{kindApi.saveLabel}</button>
     <button onClick={onClose}>close</button>
@@ -32,6 +33,7 @@ const mount = (p = {}) => {
 };
 
 describe('OwnWordingBuilder', () => {
+  beforeEach(() => { typedContent = { pages: ['typed'] }; });
   beforeEach(() => { getOwnWording.mockClear(); saveOwnWording.mockClear(); saveOwnWording.mockImplementation(() => Promise.resolve({ documents: [] })); });
 
   it('opens the offer\'s own copy in the Documents editor; nothing changed closes with nothing saved', async () => {
@@ -116,5 +118,39 @@ describe('OwnWordingBuilder', () => {
     await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
     expect(saveAddedWording).toHaveBeenCalledWith('ev1', 't-add', { pages: ['typed'] });
     expect(saveOwnWording).not.toHaveBeenCalled();
+  });
+// Edit Letter (12/29/2026): the same editor on the letter itself.
+  const page = (...content) => ({ pages: [{ id: 'p', json: { type: 'doc', content: [{ type: 'paragraph', content }] } }] });
+  const PAY = { type: 'mergeField', attrs: { token: 'salary' } };
+  const openLetter = async () => {
+    const read = vi.fn(() => Promise.resolve({ name: 'Raise Letter', content: page({ type: 'text', text: 'New pay ' }, PAY), version: 3, parts: [{ label: 'pay', tokens: ['salary'] }] }));
+    const write = vi.fn(() => Promise.resolve({ version: 4 }));
+    const p = mount({ letter: { read, write } });
+    fireEvent.click(screen.getByText('load'));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await Promise.resolve();
+    fireEvent.click(screen.getByText('opening report'));
+    return { p, write };
+  };
+
+  it('Edit Letter says at once when the pay was taken out, and never saves it that way', async () => {
+    const { write } = await openLetter();
+    fireEvent.click(screen.getByText('autosave'));                 // "typed": no pay in it
+    expect((await screen.findByRole('alert')).textContent).toContain('The pay was taken out.');
+    fireEvent.click(screen.getByText('Save Letter'));
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('Edit Letter asks once about an amount typed by hand, then saves it', async () => {
+    const { p, write } = await openLetter();
+    typedContent = page({ type: 'text', text: 'New pay ' }, PAY, { type: 'text', text: ' and a $500 bonus.' });
+    fireEvent.click(screen.getByText('autosave'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByText('Save Letter'));
+    expect((await screen.findByRole('alert')).textContent).toContain('You typed "$500". It prints exactly as typed for everyone and does not change the profile.');
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Save Anyway'));
+    await waitFor(() => expect(p.onSaved).toHaveBeenCalled());
+    expect(write).toHaveBeenCalledTimes(1);
   });
 });

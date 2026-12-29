@@ -11,6 +11,9 @@ import { formatDate } from '../../lib/datetime';
 import { dialog } from '../../ui/dialog';
 import { Spinner } from '../AsyncState';
 import SaveRow from '../SaveRow';
+import { PdfPreview } from '../DocumentSidePanel';
+import { isJdDoc } from '../../lib/templateCategories';
+import { useIsMobile } from '../../lib/useIsMobile';
 import { Modal } from '../../tasks/components';
 import { TemplateList, rowStyle, muted, smallBtn } from './TemplatePicker';
 
@@ -102,15 +105,18 @@ function JdFile({ role, onSaved, toastOk, toastErr }) {
 
 
 const SOURCES = [
+  ['typed', 'Paste or Type It', 'Copy it from Word or an email. It prints on its own pages after the offer or promotion letter'],
   ['template', 'A Template From Documents', 'Linked, not copied: each new offer prints its published wording as it stands that day'],
   ['file', 'Upload a File', 'A PDF, or a Word file turned into one exactly as it looks'],
-  ['typed', 'Type the Duties', 'Printed by the Job Description document wherever it uses Role Description'],
 ];
 
 export default function JobDescriptionSheet({ role, templates, onSaved, toastOk, toastErr, onClose }) {
-  const [mode, setMode] = useState(() => jdSource(role) || 'template');   // nothing yet: start on a template
+  const [mode, setMode] = useState(() => jdSource(role) || 'typed');   // nothing yet: start on the paste box (Charmi, 12/28/2026)
   const [duties, setDuties] = useState(role.job_description || '');
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
+  const isMobile = useIsMobile();   // a phone's browser cannot draw a PDF in a page
+  const listed = (role.offer_docs || []).map((d) => (templates || []).find((t) => t.id === d.templateId)).find(isJdDoc);
   const [sources, setSources] = useState([]);
   useEffect(() => { api.getJdSources().then((r) => setSources(Array.isArray(r) ? r : [])).catch(() => setSources([])); }, []);
   const dirty = duties !== (role.job_description || '');
@@ -163,7 +169,7 @@ export default function JobDescriptionSheet({ role, templates, onSaved, toastOk,
       const saved = await api.copyRoleJd(role.id, id);
       onSaved?.(saved);
       setDuties(saved.job_description || '');
-      setMode(jdSource(saved) || 'template');
+      setMode(jdSource(saved) || 'typed');
       toastOk(`Copied the job description from ${sourceLabel(src)}.`);
     } catch (e) { toastErr(e?.message || 'Could not copy the job description.'); }
     setBusy(false);
@@ -225,8 +231,22 @@ export default function JobDescriptionSheet({ role, templates, onSaved, toastOk,
         {mode === 'file' && <JdFile role={role} onSaved={fileSaved} toastOk={toastOk} toastErr={toastErr} />}
         {mode === 'typed' && (
           <>
-            <textarea aria-label="Job Description (Duties)" className="form-input" rows={10} style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-              value={duties} onChange={(e) => setDuties(e.target.value)} placeholder={`What a ${role.name} does - duties, responsibilities, requirements.`} />
+            <textarea aria-label="Job Description (Duties)" className="form-input" rows={16} style={{ width: '100%', flexShrink: 0, resize: 'vertical', fontFamily: 'inherit' }}
+              value={duties} onChange={(e) => setDuties(e.target.value)} placeholder={`Paste the ${role.name} job description here.`} />
+            <div style={hint}>Headings and bullet points are kept. Nexus fills nothing in here - the name, pay and dates are in the letter.</div>
+            {listed && <div style={{ ...hint, color: 'var(--ink)' }}>This role already sends &quot;{listed.name}&quot; with its offer, so that goes out instead of this text. Remove it from The Offer list to send this one.</div>}
+            {duties.trim() && !isMobile && (
+              <button type="button" className="secondary-btn" onClick={() => setShown(true)} style={{ ...iconBtn, marginTop: 10, alignSelf: 'flex-start' }}>
+                <Eye size={13} /> See How It Prints
+              </button>
+            )}
+            {shown && (
+              <Modal title={`${role.name} - Job Description`} onClose={() => setShown(false)}>
+                <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column' }}>
+                  <PdfPreview label={`Preview of ${role.name} - Job Description`} load={() => api.previewRoleJd(role.id, duties)} />
+                </div>
+              </Modal>
+            )}
             <SaveRow dirty={dirty} busy={busy} onSave={saveDuties} onDiscard={() => setDuties(role.job_description || '')} />
           </>
         )}

@@ -114,7 +114,7 @@ export default function RoleHiringDocs({ role, roles = [], onSaved, toastOk, toa
   const jdLine = () => {
     if (src === 'file') return <div style={muted}>Uploaded file, {role.jd_file.pages} {role.jd_file.pages === 1 ? 'page' : 'pages'}</div>;
     if (src === 'template') return <TemplateMeta t={jdTpl} />;
-    if (src === 'typed') return <div style={muted}>Typed duties, printed by the Job Description document</div>;
+    if (src === 'typed') return <div style={muted}>Pasted or typed, printed after the letter</div>;
     return <div style={{ ...muted, color: '#a16207' }}>Not set yet - click Change to pick a template, upload a file or type the duties.</div>;
   };
   const jdTitle = src === 'file' ? role.jd_file.name : src === 'template' ? role.jd_template.name : '';

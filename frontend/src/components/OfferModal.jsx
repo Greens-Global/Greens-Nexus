@@ -20,7 +20,7 @@ import { FileSignature, AlertTriangle, CheckCircle, ArrowRight, ArrowLeft, Check
 import { api } from '../api';
 import LocationsPicker from './LocationsPicker';
 import { WantedDocsList, namedDocs } from './hiring/WantedDocs';
-import { jdTemplates } from '../lib/templateCategories';
+import { isJdDoc, jdTemplates } from '../lib/templateCategories';
 import { usePeopleDirectory } from '../lib/queries';
 import { Spinner } from './AsyncState';
 import PersonSearchSelect from './PersonSearchSelect';
@@ -179,7 +179,13 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
   const typedJds = jds.filter(t => t.category === 'job_description');
   const autoJd = typedJds.length === 1 ? typedJds[0].id
     : (pickedRole && jds.find(t => roleKey(t.name) === roleKey(pickedRole.name))?.id) || '';
-  const jdId = roleJd || jdChoice || autoJd;
+  // A job description pasted on the role prints on its own pages - unless a document made to print it is there (12/29/2026).
+  const pasted = isOther ? !!newDuties.trim() : !!pickedRole?.pastedDuties;
+  const printsDuties = (id) => !!jds.find(t => t.id === id)?.tokens?.includes('role_description');
+  // A job description document already in the role's list goes out once, in its place - never beside the pasted text.
+  const listedJd = (pickedRole?.offerDocs || []).find(d => d.templateId && (!d.country || d.country === who.country) && (!d.region || d.region === who.region)
+    && isJdDoc(jds.find(t => t.id === d.templateId)))?.templateId || '';
+  const jdId = roleJd || jdChoice || listedJd || (pasted && !printsDuties(autoJd) ? '' : autoJd);
   const noDuties = isOther ? !newDuties.trim() : !!pickedRole && !pickedRole.hasDuties && !roleJd;
   // Which letter - re-read whenever HR changes who they are hiring or where.
   useEffect(() => {
@@ -264,7 +270,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
       fromKind === 'other' && !f.from_other && 'Pick who the offer comes from.',
       !f.backup_manager_email && 'Pick the backup manager - who covers when the manager is out.',
       f.backup_manager_email && f.backup_manager_email === f.manager_email && 'The backup manager has to be someone other than the manager.',
-      !jdOff && !jdFile && !jdId && 'Pick the Job Description document.',
+      !jdOff && !jdFile && !jdId && !pasted && 'Pick the Job Description document.',
       !jdOff && !jdFile && noDuties && (isOther ? 'Type the new role\'s duties.' : `${pickedRole?.name || 'This role'} has no job description yet - add it under Settings > People & Access > Roles.`),
     ],
     questions: questions.filter(q => q.required && !(q.pay && !canSeePay) && !String(answers[q.token] || '').trim()).map(q => `Answer ${q.label}.`),
@@ -448,12 +454,13 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
         ) : (
           <div><label style={lbl} htmlFor="of-jd">Job Description</label>
             <select id="of-jd" className="form-input" style={{ width: '100%' }} value={jdId} onChange={e => setJdChoice(e.target.value)} disabled={!!roleJd}>
-              <option value="">- pick the job description -</option>
+              <option value="">{pasted ? 'As written on the role' : '- pick the job description -'}</option>
               {jdOptions.map(t => <option key={t.id} value={t.id}>{t.name}{t.publishedVersion ? '' : ' (Not Published)'}</option>)}
             </select>
             <div style={hint}>{roleJd ? `${roleName}'s own, from Documents. It goes out after the offer letter.`
               : jdId && !jdChoice ? `Filled in for ${roleName}. It goes out after the offer letter.`
-                : `It prints ${roleName}'s duties and goes out after the offer letter.`}</div></div>
+                : !jdId && pasted ? `${roleName}'s job description, on its own pages after the offer letter.`
+                  : `It prints ${roleName}'s duties and goes out after the offer letter.`}</div></div>
         )}
         {alsoWithOffer.length > 0 && <div style={hint}>Also with the offer, from {roleName}&apos;s documents: {alsoWithOffer.join(', ')}.</div>}
         {isOther && !jdOff && (
@@ -465,7 +472,7 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
           </>
         )}
         {!jdOff && !jdFile && !isOther && pickedRole && !pickedRole.hasDuties && !roleJd && (
-          <Warn>{pickedRole.name} has no job description yet - type its duties or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
+          <Warn>{pickedRole.name} has no job description yet - paste it or upload a file under Settings &gt; People &amp; Access &gt; Roles.</Warn>
         )}
 
         <div style={lbl}>Documents We Need From Them</div>

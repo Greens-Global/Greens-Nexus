@@ -8,6 +8,7 @@ paths:
   - "backend/routers/hire_documents.py"
   - "backend/routers/hiring.py"
   - "backend/offer_letter.py"
+  - "backend/letter_parts.py"
   - "backend/federal_forms/**"
   - "backend/bereavement.py"
   - "backend/employee_handbook.py"
@@ -249,3 +250,15 @@ paths:
   on dev and prod at release; the routes are on `auth.TEAM_ALLOWED_HR_ROUTES`
   (each checks its own reach). Counsel reviews the notice before the first
   production notice.
+- **The letter and the profile say the same (Pranshu, 12/29/2026,
+  `letter_parts.py`, `components/hiring/EditLetter.jsx`):** a profile changes
+  only from HR's form, never from a letter's text; the letter prints the same
+  values. Edit Letter (Hiring Documents, `PUT /documents/templates/{id}/letter`)
+  saves and publishes an offer or promotion letter in one step and refuses one
+  that lost its name, role, date or pay variable or a signature spot; a letter
+  reworded for one person follows the same rule. An amount or date typed by
+  hand is asked about. Never add a reader that takes pay or dates out of a
+  letter's words, or detects variables in a pasted finished letter (Pranshu
+  agreed it is not reliable). `test_edit_letter.py` signs a raise and a
+  promotion and compares letter, form and profile. A job description pasted on
+  the role prints on its own pages (`duties_pdf`), with no document to pick.

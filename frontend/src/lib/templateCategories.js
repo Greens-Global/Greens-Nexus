@@ -28,6 +28,9 @@ export function categoryFromName(typed, known = TEMPLATE_CATEGORIES) {
   return hit ? hit[0] : name;
 }
 
+// A document that IS a job description, by its category or its name ("JD - Site Manager").
+export const isJdDoc = t => t?.category === 'job_description' || /^\s*JD\b|job description/i.test(t?.name || '');
+
 // Any template may be a role's job description (Pranshu, 12/06/2026) - every
 // active one but forms and letterheads, a Job Description one first.
 export const jdTemplates = list => (list || []).filter(t => t.docType !== 'form' && t.category !== 'letterhead')

@@ -4974,6 +4974,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] offer letter skipped: {e}")
         try:
+            import letter_parts   # the raise letter prints the effective date HR enters (Pranshu, 12/29/2026)
+            res = letter_parts.apply_once(db)
+            if res is not None:
+                print(f"[startup] raise letter date - changed: {', '.join(res['changed']) or 'none'}; left for HR: {', '.join(res['left']) or 'none'}")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] raise letter date skipped: {e}")
+        try:
             import india_packet   # Exhibit A of the India packet on the role's own terms (Neil, 12/24/2026)
             res = india_packet.apply_once(db)
             if res is not None:

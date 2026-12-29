@@ -828,6 +828,35 @@ class RoleJdFromDocumentsTests(OfferCase):
 
 
 
+class PastedJobDescriptionTests(OfferCase):
+    """A job description pasted on the role (Pranshu, 12/29/2026) goes after the
+    letter on its own pages - no Job Description document to pick."""
+
+    def test_it_prints_after_the_letter_and_is_named_on_the_review(self):
+        import base64
+        import io
+        from pypdf import PdfReader
+        db = database.SessionLocal()
+        db.add(models.NexusGroup(id="jr-pasted", name="Analyst", is_job_role=1, company_id=CO, department="Accounting",
+                                 job_description="What You Will Do:\n- Close the month"))
+        db.commit()
+        db.close()
+        body = {"inputs": {"worker_type": "employee", "employment_type": "full_time", "job_title": "Analyst", "role_id": "jr-pasted",
+                           "start_date": "2030-11-02", "offer_expires": "2030-10-28", "manager_email": MGR, "backup_manager_email": HR,
+                           "work_location": "Irvine, CA", "merge": {"probation_period": "90 days"}, "jd_template_id": ""},
+                "pay": {"base": 85000, "payBasis": "salary", "frequency": "annual", "currency": "USD"}}
+        r = self.client.post("/hr/candidates/cand-1/offer/preview", json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        pages = [p.extract_text() for p in PdfReader(io.BytesIO(base64.b64decode(r.json()["pdf"]))).pages]
+        self.assertIn("we offer you", pages[0])
+        self.assertIn("Close the month", pages[-1])
+        r = self._offer(role_id="jr-pasted", jd_template_id="", new_role_duties="")
+        self.assertEqual(r.status_code, 200, r.text)
+        eid = r.json()["id"]
+        self.assertEqual(self._review(eid)["offer"]["jdName"], "Typed on the role")
+        self._send_and_sign(eid)
+
+
 class HrHearsAndOwnWordingTests(OfferCase):
     """Neil and Charmi, 12/09/2026: the manager makes the offer and HR takes
     it from there - so HR is told, and gets the signed copy; and a job

@@ -590,6 +590,20 @@ def view_jd_file(jr_id: str, user: dict = Depends(require_administrator), db: Se
                     headers={"Content-Disposition": 'inline; filename="job-description.pdf"'})
 
 
+class JdPreviewIn(BaseModel):
+    job_description: str
+
+
+@router.post("/{jr_id}/jd-preview")
+def preview_duties(jr_id: str, body: JdPreviewIn, user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
+    """What pasted duties look like after the offer letter. Nothing is saved."""
+    from hr_packet_docs import duties_pdf
+    jr = _role_for_edit(db, user, jr_id)
+    if not body.job_description.strip():
+        raise HTTPException(400, "Paste or type the job description first.")
+    return Response(content=duties_pdf(jr.name or "", body.job_description[:20000]), media_type="application/pdf")
+
+
 @router.put("/{jr_id}")
 def update_job_role(jr_id: str, body: JobRoleUpdate, user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
     jr = db.query(NexusGroup).filter(NexusGroup.id == jr_id, NexusGroup.is_job_role == 1).first()  # noqa: E712

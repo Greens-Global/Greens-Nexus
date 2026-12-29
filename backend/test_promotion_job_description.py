@@ -85,6 +85,18 @@ class FoldTests(unittest.TestCase):
         self.assertIn("Runs the site.", pages[1])
         self.assertIn("Job Description - Site Manager", pages[1])
 
+    def test_a_pasted_job_description_keeps_its_headings_and_bullets_and_every_line(self):
+        text = "Site Manager\n\nWhat You Will Do:\n\u2022\tOpen the store\no\tCheck the gate\n- Walk units <daily> & log\n\nPAY\n1. Weekly report\nReports to the Area Manager."
+        self.assertEqual(hpd.duties_lines(text), [
+            ("heading", "Site Manager"), ("space", ""), ("heading", "What You Will Do:"), ("bullet", "Open the store"),
+            ("bullet", "Check the gate"), ("bullet", "Walk units <daily> & log"), ("space", ""), ("heading", "PAY"),
+            ("text", "1. Weekly report"), ("text", "Reports to the Area Manager.")])
+        printed = " ".join(text_of(hpd.duties_pdf("Site Manager", text)))
+        for words in ("Open the store", "Walk units <daily> & log", "Weekly report"):
+            self.assertIn(words, printed)
+        self.assertEqual(hpd.duties_lines("Runs the site - all of it.\n-5 is a number"),
+                         [("text", "Runs the site - all of it."), ("bullet", "5 is a number")])
+
     def test_no_job_description_sends_the_letter_alone(self):
         rendered = letter()
         self.assertIs(hpd.promotion_with_jd(ev(), rendered), rendered)

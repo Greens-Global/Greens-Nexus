@@ -36,6 +36,7 @@ import PacketCoverage from './PacketCoverage';
 import { DocumentsPacketEditor, packetCopy } from './DocumentsPacketEditor';
 import { readinessSummary } from '../lib/packetFlow';
 import PacketReview, { savePrintCopy } from './PacketReview';
+import EditLetter from './hiring/EditLetter';
 import FolderPickModal from '../egnyte/EgnyteFolderPick';
 
 const ENABLED_EVENTS = ['offer', 'hire', 'promotion', 'separation'];
@@ -154,7 +155,10 @@ const IconBtn = ({ title, onClick, disabled, danger, children }) => (
   </button>
 );
 
-function PacketRow({ row, onEdit, onDuplicate, onRemoved, toastErr, companyName }) {
+// The packets whose first document is a letter HR rewords (Pranshu, 12/29/2026).
+const LETTER_EVENTS = ['offer', 'promotion'];
+
+function PacketRow({ row, onEdit, onEditLetter, onDuplicate, onRemoved, toastErr, companyName }) {
   const [busy, setBusy] = useState(false);
   const [mail, setMail] = useState(null);
   const docs = [...(row.documents || []), ...(row.hasLetter ? ['Typed letter'] : [])];
@@ -195,6 +199,9 @@ function PacketRow({ row, onEdit, onDuplicate, onRemoved, toastErr, companyName 
         <td style={{ ...TD, color: 'var(--muted)' }}>{row.effectiveSubfolder || row.egnyteSubfolder || '-'}</td>
         <td style={{ ...TD, whiteSpace: 'nowrap', textAlign: 'right' }}>
           <span style={{ display: 'inline-flex', gap: 6 }}>
+            {LETTER_EVENTS.includes(row.event) && row.engine === 'documents' && row.docTemplateIds?.[0] && (
+              <button type="button" className="secondary-btn" onClick={() => onEditLetter(row.docTemplateIds[0])} style={{ fontSize: 13 }}>Edit Letter</button>
+            )}
             <IconBtn title="Preview Email" onClick={() => setMail({ event: row.event, entityId: row.entityId, templateId: row.templateId, note: row.emailMessage })}><Send size={13} /></IconBtn>
             <IconBtn title="Edit" onClick={onEdit}><FileSignature size={13} /></IconBtn>
             {row.engine === 'documents' && <IconBtn title="Duplicate" onClick={onDuplicate}><Copy size={13} /></IconBtn>}
@@ -224,6 +231,9 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
   const [tab, setTab] = useState('overview');
   const [editing, setEditing] = useState(null);     // { event, row | null }
   const [coverKey, setCoverKey] = useState(0);
+  const [letterId, setLetterId] = useState('');     // the letter open in Edit Letter
+  // Asked first: a letter that cannot be edited here (a PDF, changes waiting in Documents) says why, not a blank editor.
+  const openLetter = (id) => api.getLetter(id).then(() => setLetterId(id)).catch(e => toastErr(e?.message || 'Could not open the letter.'));
   const load = () => {
     setCoverKey(k => k + 1);
     return api.getPackets().then(setData).catch(e => { toastErr(e?.message || 'Could not load packets.'); if (!inline) onClose(); else setData({ events: [], settings: [] }); });
@@ -363,7 +373,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
                 </thead>
                 <tbody>
                   {rows.map(r => (
-                    <PacketRow key={r.id} row={r} toastErr={toastErr} onEdit={() => setEditing({ event: ev, row: r })}
+                    <PacketRow key={r.id} row={r} toastErr={toastErr} onEdit={() => setEditing({ event: ev, row: r })} onEditLetter={openLetter}
                       onDuplicate={() => setEditing({ event: ev, row: null, seed: packetCopy(r), companyId: r.entityId || '' })}
                       companyName={all ? entityName(r.entityId) : undefined}
                       onRemoved={() => { load(); toastOk('Packet removed.'); }} />
@@ -381,6 +391,7 @@ export function PacketsModal({ onClose, toastOk = () => {}, toastErr = () => {},
           </>
         )}
       </div>
+      {letterId && <EditLetter templateId={letterId} toastOk={toastOk} onClose={() => setLetterId('')} onSaved={() => { setLetterId(''); load(); }} />}
       {editing && (editing.row ? editing.row.engine === 'documents' : true) && (
         <DocumentsPacketEditor packet={editing.row || editing.seed || null} event={editing.event.key} eventLabel={editing.event.label}
           catalog={data} companies={entities} onRefreshCatalog={refreshCatalog}

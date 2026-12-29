@@ -238,6 +238,28 @@ describe('OfferModal - the job description after the letter', () => {
     expect(startOffer.mock.calls[0][1].inputs.jd_template_id).toBe('');
   });
 
+  it('a job description pasted on the role goes out with nothing to pick, not the one document that is not made to print it', async () => {
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], pastedDuties: true }] });
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
+    await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(screen.getByLabelText('Job Description').value).toBe('');
+    expect(screen.getByText(/Analyst's job description, on its own pages after the offer letter/)).toBeTruthy();
+  });
+
+  it('a JD document already in the role\'s list is the job description, so it never prints beside the pasted text', async () => {
+    getDocTemplates.mockResolvedValueOnce([{ id: 'jd-other', name: 'JD - Other', category: 'company' }, { id: 'jd-an', name: 'JD - Analyst II', category: 'company' }]);
+    hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], pastedDuties: true, offerDocs: [{ kind: 'jd' }, { kind: 'doc', templateId: 'jd-other', country: 'IN' }, { kind: 'doc', templateId: 'jd-an' }] }] });
+    render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Employee' }));
+    await waitFor(() => expect(screen.getByText('US Employee Offer')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Continue').closest('button')).not.toBeDisabled());
+    next();
+    expect(screen.getByLabelText('Job Description').value).toBe('jd-an');
+  });
+
   it('will not go on for a role with no job description', async () => {
     hiringOptions.mockResolvedValueOnce({ ...plainOptions, roles: [{ ...plainOptions.roles[0], hasDuties: false }] });
     render(<OfferModal candidate={cand} canSeePay={false} onClose={() => {}} onStarted={() => {}} toastErr={() => {}} />);

@@ -1642,8 +1642,7 @@ def _build_offer(db: Session, user: dict, cid: str, inputs: dict, pay: Optional[
     # The job description goes out WITH the offer, after the letter (Neil,
     # 11/03/2026) - so never without one.
     if hpd.offer_has_jd(d) and not d.get("role_jd_file") and not d.get("role_jd_template"):
-        if not opts["jd_template_id"]:
-            raise PacketError("Pick the Job Description document - it is printed after the offer letter.")
+        # With no document to print them through, the duties print as pages of their own (12/29/2026).
         if not d.get("role_description"):
             raise PacketError(f'{d["job_title"] or "This role"} has no job description yet - type its duties or upload '
                               f"a file under Settings > People & Access > Roles, then make the offer.")
@@ -2412,7 +2411,10 @@ def own_wording_read(db: Session, ev: HrLifeEvent, document_id: str) -> dict:
     from models import Document
     entry, _hpd = _own_wording_row(db, ev, document_id)
     row = db.query(Document).filter(Document.id == document_id).first()
+    import letter_parts
     return {"title": entry.get("title", ""), "content": (row.content if row is not None else {}) or {},
+            # The letter itself keeps what must match the profile (12/29/2026); its other documents may drop anything.
+            "parts": letter_parts.parts_of(letter_parts.tokens_of(row.content)) if row is not None and entry is ev.documents[0] else [],
             "reworded": entry.get("templateId") in ((ev.inputs or {}).get("own_wording") or {}),
             "editable": ev.status == "review"}
 
@@ -2536,6 +2538,11 @@ def own_wording_save(db: Session, ev: HrLifeEvent, user: dict, document_id: str,
         was = set(hpd.signed_snaps(setting, snaps)[0].signature_roles) if snaps else set()
         if set(signature_roles(clean)) != was:
             raise PacketError("Keep the signature spot as it is - who signs this document is set on the template.")
+        if snaps and entry is ev.documents[0]:
+            import letter_parts
+            gone = letter_parts.dropped(snaps[0].tokens, letter_parts.tokens_of(clean))
+            if gone:
+                raise PacketError(letter_parts.refusal(gone))
         own[tid] = clean
     ev.inputs = {**(ev.inputs or {}), "own_wording": own}      # reassigned, never mutated in place (JSON column)
     db.flush()

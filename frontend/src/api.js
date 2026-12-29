@@ -1058,6 +1058,7 @@ export const api = {
   uploadRoleJdFile:  (id, file)          => { const fd = new FormData(); fd.append('file', file); return req(`/jobroles/${id}/jd-file`, { method: 'POST', body: fd, timeoutMs: 180_000 }); },
   removeRoleJdFile:  (id)                => req(`/jobroles/${id}/jd-file`, { method: 'DELETE' }),
   roleJdFilePdf:     (id)                => reqBlob(`/jobroles/${id}/jd-file`),
+  previewRoleJd:     (id, text)          => reqBlob(`/jobroles/${id}/jd-preview`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_description: text }) }),
   getJdSources:      ()                  => req('/jobroles/jd-sources'),
   copyRoleJd:        (id, fromId)        => req(`/jobroles/${id}/jd-copy`, { method: 'POST', body: JSON.stringify({ from_role_id: fromId }) }),
   deleteJobRole:     (id)                => req(`/jobroles/${id}`, { method: 'DELETE' }),
@@ -2791,6 +2792,9 @@ export const api = {
   documentSigningPdf: (id) => req(`/documents/${id}/signing-pdf`),
   // Release a template's current wording to the HR packets that use it.
   publishDocTemplate: (id, note = '') => req(`/documents/templates/${id}/publish`, { method: 'POST', body: JSON.stringify({ note }) }),
+  // Edit Letter (12/29/2026): the words of an offer or raise letter, saved and live in one step.
+  getLetter:          (id) => req(`/documents/templates/${id}/letter`),
+  saveLetter:         (id, content, version) => req(`/documents/templates/${id}/letter`, { method: 'PUT', body: JSON.stringify({ content, version }) }),
   // ── HR packets built from Documents (Oct 14) ───────────────────────────────
   saveDocumentsPacket: (data) => req('/hr/packets/documents', { method: 'PUT', body: JSON.stringify(data) }),
   // Who holds each signing role today for a company (the editor's "today: ...").

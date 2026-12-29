@@ -1935,6 +1935,64 @@ def publish_template(tid: str, body: PublishIn, user: dict = Depends(get_current
     return _ser_template(row)
 
 
+# ── Edit Letter (Pranshu, 12/29/2026) ────────────────────────────────────────
+# HR changes the words of an offer or raise letter and saves: one step, live for
+# the next letter. What must match the profile stays in it (letter_parts).
+
+class LetterIn(BaseModel):
+    content: dict
+    version: int
+
+
+def _letter_row(db: Session, tid: str, user: dict, lock: bool = False) -> DocTemplate:
+    row = (db.query(DocTemplate).filter(DocTemplate.id == tid).with_for_update().first() if lock
+           else _get_template(db, tid))
+    if not row:
+        raise HTTPException(404, "Template not found")
+    _require_template_manager(db, user, row.department)
+    if row.status != "active":
+        raise HTTPException(409, f'"{row.name}" is not in use - open it in Documents > Templates.')
+    if pdf_templates.is_pdf(row.content):
+        raise HTTPException(409, "This letter is a PDF, so its words cannot be edited here - change its fields in "
+                                 "Documents > Templates.")
+    if _has_unpublished_changes(row):
+        raise HTTPException(409, f'"{row.name}" has changes in Documents > Templates that are not published yet - '
+                                 "publish or undo them there first.")
+    return row
+
+
+@router.get("/templates/{tid}/letter")
+def read_letter(tid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import letter_parts
+    row = _letter_row(db, tid, user)
+    return {"name": row.name, "content": row.content or {}, "version": row.version or 1,
+            "parts": letter_parts.parts_of(_template_tokens(row))}
+
+
+@router.put("/templates/{tid}/letter")
+def save_letter(tid: str, body: LetterIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import letter_parts
+    row = _letter_row(db, tid, user, lock=True)
+    if body.version != (row.version or 1):
+        raise HTTPException(409, "Someone else changed this letter after you opened it - close it and open it again.")
+    content = as_pages(body.content)
+    if pdf_templates.is_pdf(content):
+        raise HTTPException(400, "That is not a letter.")
+    gone = letter_parts.dropped(_template_tokens(row), letter_parts.tokens_of(content))
+    if gone:
+        raise HTTPException(400, letter_parts.refusal(gone))
+    if signature_roles(content) != signature_roles(row.content):
+        raise HTTPException(400, "Keep the signature spots as they are - who signs is set on the packet.")
+    if not row.published_version:            # live since before Publish: what it said until now stays in its history
+        _publish(db, row, row.updated_by or user["email"], "Released as it stood before this edit")
+        db.flush()
+    row.content, row.version = content, (row.version or 1) + 1
+    row.updated_by, row.updated_at = user["email"], _now_iso()
+    _publish(db, row, user["email"], "Edit Letter")
+    db.commit()
+    return {"version": row.version}
+
+
 @router.get("/templates/{tid}/preview")
 def preview_template(tid: str, plain: int = 0, user: dict = Depends(get_current_user),
                      db: Session = Depends(get_db)):
