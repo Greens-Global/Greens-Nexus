@@ -35,6 +35,11 @@ it the caller is the direct peer: the last X-Forwarded-For hop, which Azure's
 front end wrote, else the socket. NEXUS_EDGE_SECRET unset keeps the old rule
 (logged once) so nothing changes before the secret is configured on both sides.
 
+The old address (12/29/2026, docs/West-US-Move.md): greens-nexus-api only passes
+requests on (infra/old-address-forwarder), so Azure appends THAT server as the
+last hop. A request carrying X-Nexus-Forwarder with NEXUS_FORWARDER_SECRET has
+that one hop taken off, and every rule above then reads what the old server saw.
+
 rate_key() is what the per-IP limiters count on: an IPv6 address is keyed on
 its /64 (one subscriber's whole allocation), so rotating through the 2^64
 addresses a home line gets does not buy a fresh bucket each time.
@@ -45,6 +50,7 @@ import os
 from functools import lru_cache
 
 EDGE_HEADER = "x-nexus-edge"
+FORWARDER_HEADER = "x-nexus-forwarder"
 _warned = {"unset": False}
 
 _CLOUDFLARE_DEFAULT = (
@@ -106,11 +112,20 @@ def _edge_trusted(request) -> bool:
     return bool(got) and hmac.compare_digest(got.encode(), secret.encode())
 
 
+def _from_old_address(request) -> bool:
+    """Did our own forwarder at the old address send this on? No secret = no."""
+    secret = os.getenv("NEXUS_FORWARDER_SECRET", "").strip()
+    got = (request.headers.get(FORWARDER_HEADER) or "").strip()
+    return bool(secret and got) and hmac.compare_digest(got.encode(), secret.encode())
+
+
 def client_ip(request) -> str:
     """The best address we can vouch for (see the module docstring)."""
     hops = [strip_port(h) for h in (request.headers.get("x-forwarded-for") or "").split(",") if h.strip()]
     if not hops:
         return request.client.host if request.client else ""
+    if len(hops) > 1 and _from_old_address(request):
+        hops = hops[:-1]                          # the forwarder itself
     if _edge_trusted(request) is False:
         # Not from our edge: only the hop Azure's front end appended is ours.
         return hops[-1]
