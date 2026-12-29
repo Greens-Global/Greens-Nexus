@@ -17,21 +17,17 @@ const Flame = ({ x, y, s = 1 }) => (
   <g transform={`translate(${x} ${y}) scale(${s})`}><path className="gm-flicker gm-gold" d="M0 0C-3 0-3.6-2.6-2.6-4.4C-1.8-5.8-.4-6.6 0-9C2-7 3.4-5 3.2-3C3-1 1.8 0 0 0Z" /></g>
 );
 
+// No ground line under it: beside the headline it read as a stray underline (Neil, 12/29/2026).
 function Sun({ p }) {
-  const clip = useId();
-  const x = 10.5 + 11 * p, y = 25 - 13.5 * Math.sin(Math.PI * p);
-  return (<>
-    <clipPath id={clip}><rect x="-4" y="-4" width="40" height="28.6" /></clipPath>
-    <g clipPath={`url(#${clip})`}>
-      <g className="gm-rise">
-        <g transform={`translate(${x} ${y})`}>
-          <circle r="4.9" className="gm-gold" />
-          {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <path key={a} className="gm-gold-line" d="M7.2 0H9" transform={`rotate(${a})`} />)}
-        </g>
+  const x = 10.5 + 11 * p, y = 21.5 - 10 * Math.sin(Math.PI * p);
+  return (
+    <g className="gm-rise">
+      <g transform={`translate(${x} ${y})`}>
+        <circle r="4.9" className="gm-gold" />
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <path key={a} className="gm-gold-line" d="M7.2 0H9" transform={`rotate(${a})`} />)}
       </g>
     </g>
-    <path className="gm-ground" d="M2.5 26.4H29.5" />
-  </>);
+  );
 }
 
 // The lit part of the disc: half a circle on the bright side, closed by the
