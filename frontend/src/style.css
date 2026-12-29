@@ -5219,7 +5219,35 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 /* The headline (Neil, 12/28/2026: "Working late, Neil."): the sky mark, the
    words, then the name a beat behind. Held, not hidden, while the time clock
    answers, so nothing under it moves. */
-.dk-sky { width: .92em; height: .92em; margin-right: .36em; vertical-align: -.1em; color: var(--wk-brand-ink); flex-shrink: 0; }
+.dk-sky { width: 1.3em; height: 1.3em; margin: -.2em .3em -.2em 0; vertical-align: -.23em; overflow: visible; flex-shrink: 0; }
+/* Greeting marks (GreetingMark.jsx): three colors and one motion each, played once. */
+.dk-sky { --gm-green: var(--wk-brand-ink); --gm-gold: #e8b53a; --gm-night: #16305c; --gm-cream: #f7ecd0; --gm-dim: rgba(22, 48, 92, .13); }
+[data-theme="dark"] .dk-sky { --gm-night: #1b2233; --gm-cream: #f3e4bd; --gm-dim: rgba(255, 255, 255, .13); }
+.dk-sky .gm-green { fill: var(--gm-green); } .dk-sky .gm-gold { fill: var(--gm-gold); } .dk-sky .gm-night { fill: var(--gm-night); }
+.dk-sky .gm-crater { fill: #b9862b; opacity: .38; }
+.dk-sky .gm-cream { fill: var(--gm-cream); } .dk-sky .gm-dim { fill: var(--gm-dim); }
+.dk-sky [class*="-line"], .dk-sky .gm-ground, .dk-sky .gm-bark { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.dk-sky .gm-green-line { stroke: var(--gm-green); } .dk-sky .gm-gold-line { stroke: var(--gm-gold); }
+.dk-sky .gm-white-line { stroke: #fff; } .dk-sky .gm-night-line { stroke: var(--gm-night); }
+.dk-sky .gm-ground { stroke: var(--gm-green); } .dk-sky .gm-bark { stroke: #b98a3a; stroke-width: 2.6; }
+.dk-sky .gm-number { fill: currentColor; font-weight: 800; letter-spacing: -.04em; }
+.dk-sky .gm-rise { animation: gmRise .9s cubic-bezier(.16,1,.3,1) both .1s; }
+.dk-sky .gm-twinkle { transform-box: fill-box; transform-origin: center; animation: gmTwinkle .7s cubic-bezier(.34,1.56,.64,1) both; animation-delay: var(--d, 0ms); }
+.dk-sky .gm-flicker { transform-box: fill-box; transform-origin: 50% 100%; animation: gmFlicker 1.6s ease-in-out both .15s; }
+.dk-sky .gm-burst { stroke-dasharray: 1; animation: gmDraw .6s cubic-bezier(.16,1,.3,1) both .1s; }
+.dk-sky .gm-draw { stroke-dasharray: 1; animation: gmDraw .55s ease-out both; animation-delay: var(--d, 0ms); }
+.dk-sky .gm-sway { transform-box: fill-box; transform-origin: 50% 100%; animation: gmSway 1.5s ease-in-out both; }
+.dk-sky .gm-fly { animation: gmFly .9s cubic-bezier(.16,1,.3,1) both; }
+.dk-sky .gm-hand { transform-origin: 16px 16px; animation: gmHand 1s cubic-bezier(.65,0,.35,1) both .2s; }
+.dk-say.is-waiting .dk-sky * { animation: none; }
+@keyframes gmRise { from { transform: translateY(9px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gmTwinkle { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes gmFlicker { 0% { transform: scale(.1); } 25% { transform: scale(1.12, 1.18) skewX(4deg); } 45% { transform: scale(.94, .9) skewX(-4deg); } 65% { transform: scale(1.04, 1.1) skewX(3deg); } 82% { transform: scale(.98, .96); } 100% { transform: none; } }
+@keyframes gmDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes gmSway { 0% { transform: rotate(-9deg); } 35% { transform: rotate(6deg); } 65% { transform: rotate(-3deg); } 100% { transform: none; } }
+@keyframes gmFly { from { transform: translate(-16px, 12px) scale(.7); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes gmHand { from { transform: rotate(-30deg); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dk-sky * { animation: none !important; } }
 .dk-say.is-waiting { opacity: 0; }
 .dk-say .dk-hi, .dk-say .dk-hi-name { animation: dkSay .5s cubic-bezier(.16,1,.3,1) both; }
 .dk-say .dk-hi-name { animation-delay: .14s; }

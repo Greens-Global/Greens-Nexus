@@ -341,10 +341,11 @@ def group_items(items: list, today: str) -> dict:
 
 @router.get("/me/occasion")
 def my_occasion(tz_offset_min: int = 0, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """What today is to the caller, for the Dashboard's greeting: their
-    birthday, a holiday or nothing (occasions.py). Their own local day."""
+    """What today is to the caller, for the Dashboard's greeting: a birthday, a
+    holiday, their time off, what they finished (occasions.py). Their own
+    local day."""
     import occasions
-    return occasions.today(db, user, datetime.strptime(local_today(tz_offset_min), "%Y-%m-%d").date())
+    return occasions.today(db, user, datetime.strptime(local_today(tz_offset_min), "%Y-%m-%d").date(), tz_offset_min)
 
 
 @router.get("/me/work")

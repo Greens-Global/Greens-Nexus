@@ -130,10 +130,11 @@ describe('DeskHome greeting (Neil, 11/04/2026)', () => {
   it('a birthday or a holiday takes the headline, with an exclamation point', async () => {
     const { queryClient } = await import('../lib/queryClient');
     queryClient.clear();
-    apiMock.getMyOccasion.mockResolvedValueOnce({ kind: 'holiday', words: 'Merry Christmas Eve', mark: 'tree', confetti: false });
+    apiMock.getMyOccasion.mockResolvedValueOnce({ kind: 'holiday', words: 'Merry Christmas Eve', mark: 'tree', note: 'Enjoy it.', confetti: false });
     render(<DeskHome notifications={[]} />);
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Merry Christmas Eve, Neil!'));
-    expect(document.querySelector('.dk-sky.lucide-tree-pine')).toBeTruthy();
+    expect(document.querySelector('.dk-sky[data-mark="tree"]')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.dk-head-sub').textContent).toMatch(/^Enjoy it\. /), { timeout: 2000 });   // the reason, before the count
     queryClient.clear();
   });
 

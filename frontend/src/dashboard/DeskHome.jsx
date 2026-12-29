@@ -15,7 +15,7 @@ Jul 28); craft bar monday.com.
 import { Fragment, Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMsal } from '@azure/msal-react';
 import {
-  ArrowUpRight, Cake, CheckCircle2, CheckSquare, ChevronRight, Flame, Ghost, House, Leaf, Moon, PartyPopper, Sparkles, TreePine,
+  ArrowUpRight, CheckCircle2, CheckSquare, ChevronRight, House,
 } from 'lucide-react';
 import { useRole } from '../contexts/RoleContext';
 import { api } from '../api';
@@ -23,11 +23,12 @@ import { myTasksFootnote, MY_TASKS_RULE } from './myTasksCount';
 import { useTimeStatus } from '../lib/useTimeStatus';
 import { useIsMobile } from '../lib/useIsMobile';
 import HomeTimeClock from './HomeTimeClock.jsx';
-import { useWorldClockPicks, headerClocks } from '../lib/worldClockZones';
+import { useWorldClockPicks, headerClocks, LOCAL_TZ, canonicalTz } from '../lib/worldClockZones';
 import { formatDate, formatDayLong, formatTimeIn, formatWeekday, toDateInputValue } from '../lib/datetime';
 import { useQuery } from '@tanstack/react-query';
 import { queryClient } from '../lib/queryClient';
-import { homeMoment, lineFor, skyFor, openVisit, firstToday } from './homeGreeting';
+import { homeMoment, headline, openVisit, firstToday, clearedJustNow } from './homeGreeting';
+import GreetingMark from './GreetingMark.jsx';
 import { burstConfetti } from '../ui/Confetti';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
@@ -144,30 +145,6 @@ function Stat({ i, label, value, sub, tip, chip, Icon, onGo, links = [], failed 
   );
 }
 
-// The sky over the headline: the sun coming up, high, going down, then the
-// moon. One color, drawn at the headline's own height.
-const RAYS = [0, 45, 90, 135, 180, 225, 270, 315];
-function SkyMark({ sky }) {
-  const low = sky === 'dawn' || sky === 'dusk';
-  return (
-    <svg className="dk-sky" data-sky={sky} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-      {sky === 'night' ? (
-        <path d="M20.2 14.6A8.6 8.6 0 0 1 9.4 3.8a8.6 8.6 0 1 0 10.8 10.8Z" fill="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
-      ) : low ? (<>
-        <path d="M7 16.5a5 5 0 0 1 10 0Z" fill="currentColor" stroke="none" />
-        {[180, 225, 270, 315, 360].map((a) => <path key={a} d="M20 16.5h2.2" transform={`rotate(${a} 12 16.5)`} />)}
-        {sky === 'dusk' ? <path d="M6 21h12" /> : <path d="M2 21h20" />}
-      </>) : (<>
-        <circle cx="12" cy="12" r="4.8" fill="currentColor" stroke="none" />
-        {RAYS.map((a) => <path key={a} d="M20 12h2.2" transform={`rotate(${a} 12 12)`} />)}
-      </>)}
-    </svg>
-  );
-}
-
-// On a birthday or a holiday the day's own picture stands where the sky does.
-const DAY_MARK = { cake: Cake, tree: TreePine, party: PartyPopper, leaf: Leaf, ghost: Ghost, flame: Flame, moon: Moon, spark: Sparkles };
-
 // The headline waits this long for the time clock's answer before it speaks,
 // so it does not say one thing and then another.
 const GREETING_WAIT_MS = 800;
@@ -227,10 +204,8 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
   }, []);
   // Acting as someone, this browser's visits are not theirs.
   const seenEmail = actingAs ? '' : accounts[0]?.username || '';
-  const [visit, setVisit] = useState({ turn: 0, daysAway: 0 });
-  useEffect(() => { setVisit(openVisit(seenEmail)); }, [seenEmail]);
-  // The desk is read once, when the headline speaks: clearing the last
-  // approval must not change the words over it.
+  const [visit, setVisit] = useState({ turn: 0, daysAway: 0, trip: '' });
+  useEffect(() => { setVisit(openVisit(seenEmail, new Date(), { zone: LOCAL_TZ, home: canonicalTz(myHomeZone) || '' })); }, [seenEmail, myHomeZone]);
   const today = toDateInputValue(now);
   const occasionQ = useQuery({
     queryKey: ['my-occasion', today, actingAs?.targetEmail || ''],
@@ -239,12 +214,17 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
   }, queryClient);
   const occasion = occasionQ.data || null;
   const speak = ((loaded || failed) && desk != null && !occasionQ.isPending) || waited;
+  // The desk is read once, when the headline speaks, so a new approval does
+  // not reword it - but clearing the last thing does (Nothing waiting).
   const [deskThen, setDeskThen] = useState(null);
-  useLayoutEffect(() => { if (speak) setDeskThen((d) => d || desk || {}); }, [speak, desk]);
+  useLayoutEffect(() => {
+    if (!speak) return;
+    const cleared = !!desk && !!seenEmail && clearedJustNow(seenEmail, desk.waiting);
+    setDeskThen((d) => (cleared ? (d?.cleared ? d : { ...desk, cleared }) : d && !d.cleared ? d : desk || d || {}));
+  }, [speak, desk, seenEmail]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const moment = useMemo(() => homeMoment({ now, status, daysAway: visit.daysAway, desk: deskThen, occasion }), [minute, status, visit, deskThen, occasion]);
-  const phrase = lineFor(moment, visit.turn);
-  const DayMark = DAY_MARK[moment.mark];
+  const moment = useMemo(() => homeMoment({ now, status, visit, desk: deskThen, occasion }), [minute, status, visit, deskThen, occasion]);
+  const { phrase, note, mark, years, festive, hush } = headline(moment, visit.turn);
   const h1Ref = useRef(null);
   // On a phone the line shares its row with the clock: one too long for the
   // room (a holiday) is set just small enough to fit, never cut with "...".
@@ -264,7 +244,7 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
     fit();
     return () => ro.disconnect();
   }, [phrase]);
-  const celebrate = speak && !!moment.festive && !!occasion?.confetti && !!seenEmail;
+  const celebrate = speak && festive && !!occasion?.confetti && !!seenEmail;
   useEffect(() => {
     if (!celebrate || !firstToday(seenEmail)) return;
     burstConfetti(h1Ref.current?.getBoundingClientRect());
@@ -280,11 +260,11 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
         <div className="dk-head-date">{dateLine}</div>
         {/* Two lines on a phone (the name level with the controls), one on a computer. */}
         <h1 ref={h1Ref} key={phrase} className={speak ? 'dk-say' : 'dk-say is-waiting'}>
-          <span className="dk-hi">{DayMark ? <DayMark className="dk-sky" aria-hidden="true" strokeWidth={2.4} /> : <SkyMark sky={skyFor(now)} />}{phrase},</span> <span className="dk-hi-name">{firstName}{moment.festive ? '!' : '.'}</span>
+          <span className="dk-hi"><GreetingMark mark={mark} years={years} now={now} />{phrase},</span> <span className="dk-hi-name">{firstName}{festive ? '!' : '.'}</span>
         </h1>
         {/* The summary; on a phone the home clocks sit at the top right
             (style.css), so nothing else rides here. */}
-        <div className="dk-head-sub">{summary}</div>
+        <div className="dk-head-sub">{speak && note ? <span className="dk-note">{note} </span> : null}{hush ? null : summary}</div>
       </div>
       <div className="dk-head-right">
         {/* The viewer's own time, as big as the greeting, on the row ABOVE the
