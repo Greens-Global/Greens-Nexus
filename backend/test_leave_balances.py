@@ -346,6 +346,12 @@ class LeaveBalanceTests(unittest.TestCase):
             self.assertEqual((r.status_code, r.json()["payLine"]), (200, "4h 00m sick, 12h 00m vacation"))
             b = lb.balances(self.db, A)
             self.assertEqual((b["sick"]["pending"], b["vacation"]["pending"]), (4, 12))
+            real_pol, lb.policy_for = lb.policy_for, lambda *a, _p=lb.policy_for, **k: {**_p(*a, **k), "extraTypes": [
+                {"id": "x", "name": "Sick Extra", "method": "none", "drawFromReasons": ["sick"]}]}
+            try:
+                self.assertEqual([x["pending"] for x in lb.balances(self.db, A).get("extraTypes", [])], [0])
+            finally:
+                lb.policy_for = real_pol
             # The four sick hours are spoken for: the next one is unpaid by
             # default, and vacation is offered but never taken.
             r = self._ask(start_date="2026-11-10", end_date="2026-11-10")

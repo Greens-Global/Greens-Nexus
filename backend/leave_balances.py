@@ -853,6 +853,8 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
                               models.TimeOffRequest.status.in_(["approved", "pending"]),
                               models.TimeOffRequest.end_date >= today.isoformat()).all()):
                 import bereavement
+                if split_of(r):
+                    continue   # its hours are booked above, by the split
                 rt = (bereavement.draw_type(r) or "").strip().lower()
                 if any(x and x in rt for x in reasons):
                     hrs = request_hours(r, hpd, db)

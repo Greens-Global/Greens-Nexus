@@ -524,7 +524,7 @@ def _protected_fact(t: dict) -> str:
     if not t.get("leaveKind"):
         return ""
     if t["leaveKind"] == "family_medical":
-        return "HR decides - the employee says it is for a serious health condition, theirs or a family member's"
+        return "Only HR can decline it - the employee says it is for a serious health condition, theirs or a family member's"
     if t.get("protected"):
         return "Yes - California law protects it; it can't be declined"
     why = " ".join(t.get("protectedWhy") or [])
