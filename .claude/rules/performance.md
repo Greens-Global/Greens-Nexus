@@ -34,6 +34,17 @@ paths:
   person (not an outside guest) worked it, never on an Ask HR ticket
   (`kudosOffered` is the rule). It opens the ordinary `GiveKudosModal` with
   the assignee picked; no prompt, no bell, no second kudos path.
+- **Goals read in words (Neil, 12/28/2026, round 3 of the People pass).** A
+  goal's status is a WORD in its color (`Goals.jsx GoalStatus`,
+  `.nx-perf-word`), with "Proposed -" said before it - never a pill - and the
+  goal list is rows over hairlines with no box round it, in Workday >
+  Performance, on a person's page and in People > Performance alike (one
+  `GoalList`). People > Performance (`PerformanceAdmin.jsx`, HR's page) is one
+  white sheet whose five sections are each a title over a hairline
+  (`lib.section` / `sectionHD`) - never a card with an icon chip - and the
+  goal counts are ONE sentence beside the company picker whose phrases narrow
+  Everyone's Goals; a count of zero is not said. It replaced the five boxed
+  counts of 10/29/2026. `PerformanceTab.test.jsx` pins it.
 - **Where Workday and Performance put things (Neil, 12/16/2026).** Workday >
   Overview on a computer: the face card leads the left column ("put the face
   card in the top left where Time Off is"), Time Off right under it, then My

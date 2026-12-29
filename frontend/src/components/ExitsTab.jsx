@@ -97,10 +97,11 @@ const Warn = ({ children }) => (
 );
 
 /** The "Where It Stands" line: one chip per part of the exit. */
-// Said in words (round 3, the 11/17 rule: no pill around a state): what is
-// done is quiet, what waits on someone carries its color.
+// Said in words (round 3, 12/28/2026 - the 11/17 rule: no pill around a
+// state): what is done is quiet, what is still open reads in the ink, and
+// what waits on someone keeps its warning color. The words are the server's
+// own, as written - a label may carry a name ("Waiting On Erin").
 const WORD_INK = { done: 'var(--muted)', neutral: 'var(--ink)' };
-const sentence = (label) => label.charAt(0) + label.slice(1).toLowerCase();
 function Chips({ chips = [], only }) {
   const shown = only ? chips.filter((c) => c.key === only) : chips;
   return (
@@ -108,7 +109,7 @@ function Chips({ chips = [], only }) {
       {shown.map((c, i) => (
         <span key={c.key}>
           {i > 0 && <span aria-hidden="true" style={{ color: 'var(--muted)' }}> - </span>}
-          <span style={{ color: WORD_INK[c.tone] || TONE[c.tone] || 'var(--ink)', fontWeight: c.tone === 'warn' ? 600 : 400, whiteSpace: 'nowrap' }}>{only ? c.label : (i === 0 ? sentence(c.label) : c.label.toLowerCase())}</span>
+          <span style={{ color: WORD_INK[c.tone] || TONE[c.tone] || 'var(--ink)', fontWeight: c.tone === 'warn' ? 600 : 400, whiteSpace: 'nowrap' }}>{c.label}</span>
         </span>
       ))}
     </span>
@@ -424,7 +425,7 @@ function ExitSheet({ exit, today, onClose, onChanged, toastOk, toastErr }) {
 }
 
 /** One exit on the list: the person, the last day, where it stands. */
-function TrackerRow({ r, today, phone, first, onOpen }) {
+function TrackerRow({ r, today, phone, onOpen }) {
   const when = whenWords(r.lastDay, today);
   const lastDay = (
     <span style={{ fontSize: 13, color: 'var(--ink)', whiteSpace: 'nowrap' }}>
@@ -501,7 +502,7 @@ export default function ExitsTab({ toastOk, toastErr }) {
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.1fr) 130px minmax(0, 3fr)', gap: 16, padding: '0 0 8px', borderBottom: '1px solid var(--border-hover, var(--line))', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>
                 <span>Person</span><span>Last Day</span><span>Where It Stands</span>
               </div>
-              {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} first={false} onOpen={() => setOpen(r)} />)}
+              {shown.map((r) => <TrackerRow key={r.employeeId} r={r} today={today} onOpen={() => setOpen(r)} />)}
             </div>
           )}
       {open && <ExitSheet exit={open} today={today} onClose={() => setOpen(null)} onChanged={load} toastOk={toastOk} toastErr={toastErr} />}

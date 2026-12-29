@@ -156,6 +156,22 @@ paths:
   already was; Reports' table is a white surface of its own, and the chart,
   Hiring's board, Time and Performance keep theirs until their own pass.
   Phones keep their white card. `lib/whiteSheet.test.js` pins it.
+- **The other People tabs, round 3 (Neil, 12/28/2026).** ONE sub-tab switch
+  in the module: the segmented `.wk-seg` (Exits, Analytics, Tools, and now
+  Hiring's Pipeline / Openings and Reports' three reports) - never a green
+  button pair or outlined pills. Incidents keeps its queue tabs (they work
+  like the Tickets desk's: a plain count, red when late). EXITS says where an
+  exit stands in WORDS on the row's own line, the server's labels as written
+  and parted by hyphens - what is done quiet, what is open in the ink, what
+  waits on someone in its warning color - over hairlines, no inner box.
+  REPORTS has Title Case headings over a hairline on the white sheet, the
+  filters and Download CSV unchanged. INCIDENTS says its sentence and + New on
+  one line under the tabs. Analytics' note is a quiet line, never a boxed
+  strip. HIRING'S BOARD IS LEFT AS IT IS ("Ok" to changing only its switch):
+  the stage columns, the Hired / Rejected tiles and the card's one chip are
+  the board Neil approved 11/14/2026 and reviewed 12/28/2026 - a new look for
+  it is his to ask for. Checklists, Tools and the Organizational Chart were
+  not changed. `tabsRoundThree.test.jsx` pins it.
 - **Work Logs says what was closed that day (Neil, 12/27/2026: "on top of
   their standard message show the tasks and tickets closed on that day ...
   simply and in a good summary"; `backend/work_day.py`, read by `GET

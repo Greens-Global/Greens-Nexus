@@ -9233,18 +9233,24 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
 /* Performance, flat (Oct 29 2026): goals are rows in one hairline list, not a
    box each; the progress has its own column so the bars line up; a team row
    bands and lights on hover; figures are counts with a dot, hairlines between. */
-.nx-perf-list { border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
-.nx-perf-list > .nx-perf-row + .nx-perf-row { border-top: 1px solid var(--line); }
+/* Rows over hairlines, no box round the list (round 3, 12/28/2026). */
+.nx-perf-list { border-top: 1px solid var(--line); }
+.nx-perf-list > .nx-perf-row { border-bottom: 1px solid var(--line); }
+.nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 82%, var(--ink)); font-weight: 600; white-space: nowrap; }
+[data-theme="dark"] .nx-perf-word { color: color-mix(in srgb, var(--c, #64748b) 60%, #fff); }
 .nx-perf-row { transition: background .12s; }
 .nx-perf-row:hover { background: color-mix(in srgb, var(--card), var(--ink) 3%); }
-.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 240px) minmax(96px, auto); gap: 8px 18px; align-items: center;
-  width: 100%; min-height: 56px; padding: 11px 14px; border: none; background: transparent; text-align: left; cursor: pointer;
+/* The title takes the larger share, so a goal's name still reads in a narrow
+   column (a person's page); the bar is capped and right-aligned so the bars
+   line up down a wide list. */
+.nx-perf-goal { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(110px, 1fr) minmax(96px, auto); gap: 8px 18px; align-items: center;
+  width: 100%; min-height: 56px; padding: 11px 6px; border: none; background: transparent; text-align: left; cursor: pointer;
   font-family: inherit; color: var(--ink); }
 .nx-perf-goal:focus-visible { outline: 2px solid var(--wk-brand); outline-offset: -2px; }
-.nx-perf-prog { display: block; min-width: 0; }
+.nx-perf-prog { display: block; min-width: 0; width: 100%; max-width: 240px; justify-self: end; }
 @media (max-width: 640px) {
   .nx-perf-goal { grid-template-columns: minmax(0, 1fr) auto; }
-  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; }
+  .nx-perf-goal .nx-perf-prog { grid-column: 1 / -1; grid-row: 2; max-width: none; }
 }
 .nx-perf-trow { background: transparent; transition: background .12s; }
 .nx-perf-trow:nth-of-type(even) { background: color-mix(in srgb, var(--card), var(--ink) 2%); }

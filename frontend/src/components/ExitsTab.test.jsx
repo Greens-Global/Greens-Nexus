@@ -81,6 +81,18 @@ describe('ExitsTab', () => {
     await waitFor(() => expect(review).toHaveBeenCalledWith('e1'));
   });
 
+  it('says where an exit stands in words, never pills (round 3, 12/28/2026)', async () => {
+    const { container } = render(<ExitsTab toastOk={vi.fn()} toastErr={vi.fn()} />);
+    await screen.findByText('Erin Test');
+    const words = container.querySelector('[data-exit-row] [data-exit-words]');
+    // The server's own words, as written, parted by hyphens.
+    expect(words.textContent).toBe('Waiting On Erin - Checklist 1/2 - 1 To Return - Access Ends 11/01 - 2 Need A Manager - Settlement Open');
+    expect(container.querySelector('[data-exit-row] .nx-label')).toBeNull();
+    // What waits on someone keeps its weight; what is only a fact does not.
+    expect(screen.getByText('Waiting On Erin').style.fontWeight).toBe('600');
+    expect(screen.getByText('Settlement Open').style.fontWeight).toBe('400');
+  });
+
   it('hides money and the sign-off without the pay grant', async () => {
     one.mockResolvedValue({ statement: statement(false), tracker: exit, checklist: statement(false).checklist, review: review0, canSeeMoney: false });
     render(<ExitsTab />);
