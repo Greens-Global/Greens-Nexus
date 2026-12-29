@@ -36,7 +36,15 @@ const STATUS = {
 // backend/bereavement.py): one quiet line of words under the request - who
 // died and when (for those who may read it), and whether the law protects it.
 function ProtectedLine({ r }) {
-  if (!r.leaveKind) return null;
+  if (!r.leaveKind || r.leaveKind === 'family_medical') {
+    if (!r.payLine && !r.leaveKind) return null;
+    return (
+      <div style={{ fontSize: 12, color: 'var(--tob-dim)', marginTop: 2 }}>
+        {r.payLine}{r.payLine && r.leaveKind ? ' · ' : ''}
+        {r.leaveKind && <span style={{ color: 'var(--tob-amber)', fontWeight: 600 }}>May be protected family or medical leave - only HR can decline it</span>}
+      </div>
+    );
+  }
   const parts = [];
   if (r.relationshipLabel) parts.push(r.relationshipLabel);
   if (r.lossDate) parts.push(`loss on ${formatDate(r.lossDate)}`);

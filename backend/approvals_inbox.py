@@ -523,6 +523,8 @@ def _us_date(iso: str) -> str:
 def _protected_fact(t: dict) -> str:
     if not t.get("leaveKind"):
         return ""
+    if t["leaveKind"] == "family_medical":
+        return "HR decides - the employee says it is for a serious health condition, theirs or a family member's"
     if t.get("protected"):
         return "Yes - California law protects it; it can't be declined"
     why = " ".join(t.get("protectedWhy") or [])
@@ -530,7 +532,9 @@ def _protected_fact(t: dict) -> str:
 
 
 def _pay_with_fact(t: dict) -> str:
-    if not t.get("leaveKind"):
+    if t.get("payLine"):
+        return t["payLine"]
+    if (t.get("leaveKind") or "family_medical") == "family_medical":
         return ""
     return {"vacation": "Their own Vacation hours", "sick": "Their own Sick hours"}.get(t.get("payWith") or "", "Unpaid")
 
@@ -545,7 +549,7 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     title = f"Time Off - {span}" + (f" ({_plural(days, 'day')})" if days > 1 else "")
     kind = (t.get("type") or "time off").replace("_", " ").title()
     note = "" if t.get("redacted") else _short(t.get("note") or "")
-    detail = f"{kind}{' - ' + note if note else ''}"
+    detail = f"{kind}{' - ' + t['payLine'] if t.get('payLine') else ''}{' - ' + note if note else ''}"
     if inside:
         detail = f"{detail} - {_plural(len(inside), 'shared shift')} inside"
     if kind_key == "time_off_hr":

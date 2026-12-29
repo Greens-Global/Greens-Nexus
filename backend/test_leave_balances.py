@@ -325,6 +325,55 @@ class LeaveBalanceTests(unittest.TestCase):
         finally:
             lb._today = real
 
+    def _ask(self, who=A, **kw):
+        os.environ["NEXUS_DEV_EMAIL"] = who
+        try:
+            return self.client.post("/timeclock/timeoff", json={"type": "personal", "note": "", **kw})
+        finally:
+            os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+
+    def test_the_employee_picks_how_personal_time_is_paid(self):
+        """Neil, 12/29/2026: sick first, unpaid when it runs out, and vacation
+        only when the person asks for it."""
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 4, "opening", CUT, "", HR_EMAIL)
+        lb.add_entry(self.db, A, "vacation", 20, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real, lb._today = lb._today, lambda db, email: TODAY
+        try:
+            day = {"start_date": "2026-11-03", "end_date": "2026-11-04"}      # 16 h
+            r = self._ask(**day, pay_with="sick_vacation")
+            self.assertEqual((r.status_code, r.json()["payLine"]), (200, "4h 00m sick, 12h 00m vacation"))
+            b = lb.balances(self.db, A)
+            self.assertEqual((b["sick"]["pending"], b["vacation"]["pending"]), (4, 12))
+            # The four sick hours are spoken for: the next one is unpaid by
+            # default, and vacation is offered but never taken.
+            r = self._ask(start_date="2026-11-10", end_date="2026-11-10")
+            self.assertEqual((r.status_code, r.json()["payLine"]), (200, "8h 00m unpaid"))
+            self.assertEqual(lb.balances(self.db, A)["vacation"]["pending"], 12)
+            r = self._ask(start_date="2026-11-12", end_date="2026-11-12", pay_with="sick")
+            self.assertEqual(r.status_code, 400)
+            # 2027 has its own hours; a request over New Year cannot use sick time.
+            r = self._ask(start_date="2027-02-02", end_date="2027-02-02")
+            self.assertEqual(r.json()["payLine"], "8h 00m sick")
+            self.assertEqual(lb.balances(self.db, A)["sick"]["later"]["2027"]["pending"], 8)
+            os.environ["NEXUS_DEV_EMAIL"] = A
+            o = self.client.get("/timeclock/timeoff/pay-options?type=personal&start=2026-12-30&end=2027-01-05").json()
+            self.assertEqual((o["crossesYear"], [x["key"] for x in o["options"]]), (True, ["vacation", "unpaid"]))
+            self.assertEqual(o["suggested"], "unpaid")
+            self.assertEqual(self.client.get("/timeclock/timeoff/pay-options?type=vacation&start=2026-12-01&end=2026-12-01").json(),
+                             {"options": []})
+        finally:
+            lb._today = real
+            os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+
+    def test_an_older_request_still_draws_by_its_type(self):
+        self._cutover()
+        self.db.add(models.TimeOffRequest(id="old", employee_email=A, type="personal", start_date="2026-10-26",
+                                          end_date="2026-10-26", status="approved", created_at="2026-10-01T00:00:00"))
+        self.db.commit()
+        self.assertEqual(lb.balances(self.db, A, today=TODAY)["sick"]["upcoming"], 8)
+
     def test_adjust_an_extra_type_bucket(self):
         """Phase 1D: HR's Adjust accepts an extra type's bucket; an unknown
         bucket stays refused."""

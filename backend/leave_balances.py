@@ -571,6 +571,83 @@ def sick_fit(db: Session, b: dict, r) -> tuple[float, float]:
     return have, short or min(lefts, default=have)
 
 
+PAY_LABELS = {"sick": "My Sick Hours", "sick_vacation": "My Sick Hours, Then Vacation",
+              "vacation": "My Vacation Hours", "unpaid": "Unpaid"}
+
+
+def split_of(r) -> dict | None:
+    """The hours a request was filed to be paid with, None on an older one."""
+    try:
+        return json.loads(getattr(r, "pay_split", "") or "") or None
+    except ValueError:
+        return None
+
+
+def split_words(split: dict | None) -> str:
+    """'4h 00m sick, 12h 00m unpaid'."""
+    out = []
+    for k in ("sick", "vacation", "unpaid"):
+        m = round(float((split or {}).get(k) or 0) * 60)
+        if m:
+            out.append(f"{m // 60}h {m % 60:02d}m {k}")
+    return ", ".join(out)
+
+
+def pay_options(db: Session, email: str, r) -> dict | None:
+    """How personal or sick time may be paid (Neil, 12/29/2026): the EMPLOYEE
+    picks sick, vacation or unpaid. Sick is suggested while there is some and
+    unpaid once there is none - vacation is only ever used because the person
+    asked for it and the request was approved, never by default. None = there
+    is nothing to pick (vacation, protected leave, no balance, India pay)."""
+    import india_contractor_pay
+    b = balances(db, email)
+    if not b.get("live") or b.get("benefitExempt"):
+        return None
+    if bucket_of(r.type, policy_for(db, email, employee(db, email))) != "sick":
+        return None
+    if india_contractor_pay.works_in_india(db, email):
+        return None
+    years = {y: h for y, h in _hours_by_year(r, float(b["policy"].get("hoursPerDay") or 8), db).items() if h}
+    if not years:
+        return None
+    need, year, crosses = sum(years.values()), max(years), len(years) > 1
+    sick, vac = b["sick"], b["vacation"]
+    # Pending requests hold their hours too: two asks never share the same four.
+    if year <= int(sick["expiresOn"][:4]):
+        room = sick["available"] - sick["upcoming"] - sick["pending"]
+    else:
+        booked = sick["later"].get(str(year)) or {}
+        room = sick["nextYearHours"] - booked.get("upcoming", 0) - booked.get("pending", 0)
+    room, vac_left = max(0.0, room), max(0.0, vac["available"] - vac["upcoming"] - vac["pending"])
+    s = 0.0 if crosses else min(need, room)
+    splits = []
+    if s:
+        splits.append(("sick", s, 0.0))
+        if s < need and vac_left:
+            splits.append(("sick_vacation", s, min(vac_left, need - s)))
+    if vac_left:
+        splits.append(("vacation", 0.0, min(vac_left, need)))
+    splits.append(("unpaid", 0.0, 0.0))
+    return {"needed": round(need, 2), "year": year, "sickLeft": round(room, 2), "vacationLeft": round(vac_left, 2),
+            # Sick time is one year's, so a request over New Year cannot use it.
+            "crossesYear": crosses, "suggested": splits[0][0] if s else "unpaid",
+            "options": [{"key": k, "label": PAY_LABELS[k],
+                         "split": {"sick": round(a, 2), "vacation": round(v, 2), "unpaid": round(need - a - v, 2)}}
+                        for k, a, v in splits]}
+
+
+def set_pay(db: Session, email: str, r, choice: str = "") -> None:
+    """Fix how a new request is paid. ValueError when the choice is not (or no
+    longer) one the person has."""
+    opts = pay_options(db, email, r)
+    if opts is None:
+        return
+    pick = next((o for o in opts["options"] if o["key"] == (choice or opts["suggested"])), None)
+    if pick is None:
+        raise ValueError("Your balance does not cover that choice. Pick how these days are paid again.")
+    r.pay_with, r.pay_split = pick["key"], json.dumps(pick["split"])
+
+
 def _after_cut(r, cut: str) -> bool:
     """Does a ledger row count on top of the opening import? The opening is
     what QuickBooks had left at the END of the cutover day, so a pay period's
@@ -685,6 +762,18 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         # Bereavement / Reproductive Loss draws only the Vacation or Sick
         # hours the person chose (bereavement.draw_type); unpaid draws none.
         import bereavement
+        split = split_of(r)
+        if split:
+            # Only the hours the person chose to be paid with are booked.
+            dest = upcoming if r.status == "approved" else pending
+            dest["vacation"] += float(split.get("vacation") or 0)
+            y, h = int(r.start_date[:4]), float(split.get("sick") or 0)
+            if y == today.year:
+                dest["sick"] += h
+            elif y > today.year and h:
+                row = later.setdefault(str(y), {"upcoming": 0.0, "pending": 0.0})
+                row["upcoming" if r.status == "approved" else "pending"] += h
+            continue
         b = bucket_of(bereavement.draw_type(r), pol)
         if b not in upcoming:
             continue

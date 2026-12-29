@@ -4712,6 +4712,9 @@ def create_punch_request(body: PunchRequestIn, user: dict = Depends(get_current_
         _bucket = leave_balances.bucket_of(category)
         _have = leave_balances.available(db, email, _bucket, local_date) if _bucket else None
         if _have is not None and _have <= 0:
+            if _bucket == "sick":
+                raise HTTPException(400, f"You have no paid sick time available, so this can't be marked {category}. Leave it "
+                                         "unpaid, or choose Vacation to ask to use your vacation hours.")
             raise HTTPException(400, f"You have no paid {_bucket} time available, so this can't be marked "
                                      f"{category}. Choose Regular, or ask HR about your balance.")
     req = PunchRequest(id=str(uuid.uuid4()), employee_email=email, employee_name=name,
@@ -14481,6 +14484,9 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
             out["own"] = True
         if not priv.can_see(r):
             out.update(note="", decideNote="", firstNote="", redacted=True)
+        else:
+            import leave_balances
+            out["payLine"] = leave_balances.split_words(leave_balances.split_of(r))
         if getattr(r, "leave_kind", "") or "":
             # California protected leave (bereavement.py): the relative, the
             # day of the loss and the reasons only for who may read it.
@@ -14492,7 +14498,7 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
             out["canAskProof"] = (hr and r.leave_kind == bereavement.BEREAVEMENT and r.status in ("pending", "approved")
                                   and not (r.proof_asked_at or ""))
             out["canMarkProof"] = hr and bool(r.proof_asked_at or "") and not (r.proof_received_at or "")
-    elif getattr(r, "leave_kind", "") or "":
+    elif (getattr(r, "leave_kind", "") or "") not in ("", "family_medical"):
         out.update(leaveKind=r.leave_kind, protected=bool(r.protected))
     if out.get("protected") and r.status == "approved":
         out["statusLabel"] = "Acknowledged"     # protected leave is acknowledged, not approved
@@ -14588,6 +14594,9 @@ class TimeOffIn(BaseModel):
     relationship: Optional[str] = ""       # bereavement.RELATIONSHIPS key
     loss_date: Optional[str] = ""          # YYYY-MM-DD, the day of the loss
     pay_with: Optional[str] = ""           # '' (unpaid) | vacation | sick - the employee's choice
+    # On personal / sick time pay_with is a leave_balances.pay_options key, ''
+    # = what Nexus suggests (sick while there is some, else unpaid).
+    family_medical: Optional[bool] = False   # the employee's own mark, never asked for (bereavement.FAMILY_MEDICAL)
 
 
 def _protected_kind(db: Session, body, email: str, on_behalf: bool = False) -> str:
@@ -14624,6 +14633,32 @@ def _apply_protected(db: Session, row, body, kind: str, email: str) -> None:
         exclude_id=row.id))
 
 
+def _apply_pay(db: Session, row, body, email: str) -> None:
+    """How an ordinary request is paid, and the employee's own mark that it is
+    for a serious health condition (Neil, 12/29/2026)."""
+    import bereavement
+    import leave_balances
+    try:
+        leave_balances.set_pay(db, email, row, (body.pay_with or "").strip().lower())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if body.family_medical and bereavement.offered(db, email):
+        row.leave_kind = bereavement.FAMILY_MEDICAL
+        row.confidential = 1
+
+
+@router.get("/timeoff/pay-options")
+def timeoff_pay_options(type: str, start: str, end: str, start_time: str = "", end_time: str = "",
+                        user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """What the request form offers under Pay With, for the caller only."""
+    import leave_balances
+    if _parse_day(end, "end date") < _parse_day(start, "start date"):
+        raise HTTPException(400, "End date is before the start date")
+    return leave_balances.pay_options(db, user["email"], SimpleNamespace(
+        type=type, employee_email=user["email"], start_date=start, end_date=end,
+        start_time=start_time, end_time=end_time)) or {"options": []}
+
+
 @router.post("/timeoff")
 def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                     db: Session = Depends(get_db)):
@@ -14653,6 +14688,8 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                          confidential=1 if body.confidential else 0)
     if protected:
         _apply_protected(db, row, body, protected, user["email"])
+    else:
+        _apply_pay(db, row, body, user["email"])
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"])
     who = _display_name(db, user["email"])
@@ -14677,6 +14714,9 @@ def _leave_balance_note(db: Session, email: str, row) -> str:
     try:
         import leave_balances
         import bereavement
+        split = leave_balances.split_of(row)
+        if split and not _is_confidential(row):
+            return f" Paid with: {leave_balances.split_words(split)}."
         bucket = leave_balances.bucket_of(bereavement.draw_type(row))
         if not bucket or _is_confidential(row):
             return ""
@@ -14758,6 +14798,8 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
                          requested_by=user["email"], confidential=1 if body.confidential else 0)
     if protected:
         _apply_protected(db, row, body, protected, target)
+    else:
+        _apply_pay(db, row, body, target)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"], extra={"onBehalf": True})
     filer = _display_name(db, user["email"])

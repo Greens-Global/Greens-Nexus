@@ -360,6 +360,38 @@ class BereavementTests(unittest.TestCase):
         self.assertEqual(bv.draw_type(row), "Bereavement")      # unpaid: no US bucket by that name
 
     # ── the arithmetic ──
+    def test_a_serious_health_condition_is_approved_by_either_and_declined_by_hr_only(self):
+        """Neil, 12/29/2026: the manager and HR both handle it; CFRA may apply,
+        so a manager cannot turn it down. It is the employee's own mark."""
+        t = self._file(type_="personal", family_medical=True)
+        self.assertEqual((t["leaveKind"], t["confidential"], t["type"]), ("family_medical", True, "personal"))
+        import approvals_inbox
+        from routers.timeclock import _TimeoffPrivacy, _ser_timeoff
+        db = database.SessionLocal()
+        for who, may in ((MGR, False), (HRC, True)):
+            ser = _ser_timeoff(db.get(models.TimeOffRequest, t["id"]), priv=_TimeoffPrivacy(db, who, {"email": who, "level": 3}))
+            keys = [a["key"] for a in approvals_inbox._time_off_row("time_off", ser)["actions"]]
+            self.assertEqual(("approve" in keys, "reject" in keys), (True, may), who)
+        db.close()
+        r = self._decide(MGR, t["id"], "rejected", "too busy")
+        self.assertEqual(r.status_code, 403)
+        self.assertIn("only HR can decline", r.json()["detail"])
+        self.assertEqual(self._decide(MGR, t["id"]).status_code, 200)
+        again = self._file(type_="personal", d0="2026-11-10", d1="2026-11-10", family_medical=True)
+        self._as(HRC)
+        r = self.client.post(f"/timeclock/timeoff/{again['id']}/hr-decision", json={"status": "rejected", "note": "Not covered"})
+        self.assertEqual(r.status_code, 200, r.text)
+        # The bell never says it is medical, and a teammate sees nothing of it.
+        db = database.SessionLocal()
+        bells = [n.body or "" for n in db.query(models.NexusNotification).all()]
+        db.close()
+        self.assertFalse([b for b in bells if "health" in b.lower() or "medical" in b.lower()])
+        self._as(OTHER)
+        self.assertNotIn("family_medical", self.client.get("/timeclock/timeoff/calendar?month=2026-11").text)
+
+    def test_the_mark_is_for_california_employees(self):
+        self.assertNotIn("leaveKind", self._file(who=TX, type_="personal", family_medical=True))
+
     def test_add_months_and_day_count(self):
         self.assertEqual(bv.add_months(date(2026, 11, 30), 3), date(2027, 2, 28))
         self.assertEqual(bv.add_months(date(2026, 10, 15), 3), date(2027, 1, 15))
