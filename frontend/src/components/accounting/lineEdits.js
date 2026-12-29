@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { AWAITING, CHECK, FIELD_LABEL, LINE_FIELDS, idName, lineBody, memoOnlyDone, picksOf, reclassLabel, inIntacct } from './AmaReclass';
+import { putAway, waitForPush } from './pushJobs';
 
 // The changes to a journal entry's lines (Neil, 12/22/2026: "How do I see
 // original and the change?" and "When the journal entry opens it should be
@@ -114,6 +115,7 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
   const [error, setError] = useState('');
   const [previews, setPreviews] = useState([]);
   const [result, setResult] = useState(null);
+  const [pushing, setPushing] = useState(0);             // lines on their way to Intacct
   const reviews = useMemo(() => ({ ...(given || {}), ...mine }), [given, mine]);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -211,27 +213,23 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
   });
   const pushable = previews.filter((p) => p.previewId);
   const pushCount = pushable.reduce((n, p) => n + (p.pushIds || p.ids).length, 0);
-  /** Send exactly what the preview showed. Several card charges go one after another, each read again first. */
+  /** Send exactly what the preview showed. Several card charges are each read again and sent on their own.
+   *  Answered at once: the lines read Pushing, and what Intacct said comes back to the list even if this is closed. */
   const push = () => run('push', async () => {
     if (!pushable.length) return null;
-    const out = { results: [], reviews: [] };
-    const each = pushable.length > 1;
-    for (const p of pushable) {
-      try {
-        const r = each ? await api.pushAskNow(p.pushIds || p.ids) : await api.pushAskBatch(p.previewId, p.pushIds || p.ids);
-        out.results.push(...(r.results || []));
-        out.reviews.push(...(r.reviews || (r.review ? [r.review] : [])));
-      } catch (e) {
-        const entry = (p.entries || [])[0] || {};
-        out.results.push({ key: `${entry.key || 'entry'}:${p.ids[0]}`, entryNo: entry.entryNo || '', outcome: 'failed', error: e?.message || 'the push did not go through' });
-      }
-    }
-    if (alive.current) { setPreviews([]); setResult(out); }
-    for (const rv of out.reviews) {
+    const ids = pushable.flatMap((p) => p.pushIds || p.ids);
+    const { job } = await api.startAskPush(pushable.length > 1 ? { ids } : { ids, previewId: pushable[0].previewId });
+    const tell = (list) => list.forEach((rv) => {
       const key = lines.find((l) => reviews[l.key]?.id === rv.id || l.key === rv.lineId)?.key;
       if (key) { keep(key, rv); onSaved?.(key, rv); }
-    }
-    return out;
+    });
+    if (alive.current) { setPreviews([]); setPushing(ids.length); }
+    tell(Object.values(reviews).filter((rv) => rv && ids.includes(rv.id)).map((rv) => ({ ...rv, status: 'Pushing' })));
+    waitForPush(job.id).then((end) => {
+      tell(end.reviews || []);
+      if (alive.current) { setPushing(0); setResult(end); putAway(end); }
+    });
+    return job;
   });
   const sendBack = (key, note) => run('back', async () => {
     const rv = await api.sendBackAskReclass(reviews[key].id, note);
@@ -258,7 +256,7 @@ export function useLineEdits({ lines, reviews: given, isBookkeeper = false, onSa
     return { dirty, waitingCount: readyIds({}, only).length, pushCount, busy, push, save: () => save(only), preview: () => preview(only), discard: () => discard(only) };
   };
   return {
-    drafts, reviews, busy, error, previews, result, pushCount, dirtyKeys, setField, discard, save, preview, push, sendBack, markChecked, changesOn, scope, clear: reset,
+    drafts, reviews, busy, error, previews, result, pushing, pushCount, dirtyKeys, setField, discard, save, preview, push, sendBack, markChecked, changesOn, scope, clear: reset,
     dirty: dirtyKeys.length > 0, waitingCount: readyIds().length,
     state: (line, field) => fieldState(line, reviews[line.key], drafts[line.key], field),
     locked: (line) => lockedWhy(line, reviews[line.key], { isBookkeeper }),

@@ -23,7 +23,9 @@ vi.mock('../../api', () => ({
     getAskPushHistory: vi.fn(),
     undoAskPush: vi.fn(),
     editAskPush: vi.fn(),
-    pushAskNow: vi.fn(),
+    startAskPush: vi.fn(),
+    getAskPushJobs: vi.fn(async () => ({ jobs: [] })),
+    seenAskPushJob: vi.fn(async () => ({})),
     markAskChecked: vi.fn(),
     getAskGlAccounts: vi.fn(async () => ({ accounts: [{ code: '61000', title: 'Repairs' }, { code: '40100', title: 'Rental Income' }] })),
     getAccountingDimensionValues: vi.fn(async () => ({ values: [] })),
@@ -33,6 +35,18 @@ vi.mock('../../api', () => ({
 }));
 
 import { api } from '../../api';
+
+/** A push as the server answers it: the job at once, the end when it is asked for. */
+const pushEnds = (end) => {
+  const jobs = [];
+  api.startAskPush.mockImplementation(async ({ ids }) => {
+    const e = typeof end === 'function' ? end(ids) : end;
+    const job = { id: `job-${jobs.length + 1}`, state: 'queued', total: ids.length, done: 0, reviewIds: ids, doneIds: [], results: [], reviews: [] };
+    jobs.push({ ...job, state: 'done', done: ids.length, doneIds: ids, reviews: [], ...e });
+    return { job };
+  });
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs }));
+};
 import AmaPushPage, { entityFamily, heldReasons } from './AmaPushPage';
 
 const historyRow = (over = {}) => ({
@@ -44,6 +58,7 @@ const historyRow = (over = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs: [] }));
   held.length = 0;
   window.history.replaceState(null, '', '/accounting/ama-push');
   api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 2, live: true, mode: 'edit_original', rows: [ready('rv-1'), ready('rv-2', { entityCode: '56000' }), ready('rv-3')] });
@@ -69,7 +84,7 @@ describe('AmaPushPage - Ready', () => {
   });
 
   it('Select All ticks no more than one push takes, and ONE press reads, checks and pushes', async () => {
-    api.pushAskNow.mockResolvedValue({ results: [{ key: '5001', entryNo: 'IA-rv-1', outcome: 'edited', error: '' },
+    pushEnds({ results: [{ key: '5001', entryNo: 'IA-rv-1', outcome: 'edited', error: '' },
       { key: '5002', entryNo: 'IA-rv-2', outcome: 'held', error: 'The entry is in a closed period.' }],
     reviews: [{ id: 'rv-1', status: 'Pushed' }, { id: 'rv-2', status: 'Awaiting Bookkeeper' }] });
     render(<AmaPushPage />);
@@ -80,22 +95,53 @@ describe('AmaPushPage - Ready', () => {
     expect(screen.getByLabelText('Pick entry IA-rv-3').disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Preview Change' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(2\)/ }));
-    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-1', 'rv-2']));
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['rv-1', 'rv-2'] }));
     expect(held[0].hold).toBe(true);
     expect(await screen.findByText(/Held - nothing was sent\. The entry is in a closed period/)).toBeTruthy();
   });
 
-  it('sends a big push ten lines a call', async () => {
+  it('sends a big push in one press', async () => {
     const rows = Array.from({ length: 23 }, (_, i) => ready(`rv-${i}`));
     api.getAskPushReady.mockResolvedValue({ mayPush: true, limit: 200, live: true, rows });
-    api.pushAskNow.mockImplementation(async (ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
+    pushEnds((ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
     render(<AmaPushPage />);
     await screen.findByText('IA-rv-1');
     fireEvent.click(screen.getByLabelText('Select All - up to 200'));
     fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(23\)/ }));
-    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledTimes(3));
-    expect(api.pushAskNow.mock.calls.map((c) => c[0].length)).toEqual([10, 10, 3]);
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledTimes(1));
+    expect(api.startAskPush.mock.calls[0][0].ids.length).toBe(23);
     expect(await screen.findByText(/23 of 23 entries went through/)).toBeTruthy();
+  });
+
+  it('answers the press at once: the line reads Pushing, the rest can be ticked, and Pushed waits for Intacct', async () => {
+    let state = 'queued';
+    const job = () => ({ id: 'j1', state, total: 1, done: state === 'done' ? 1 : 0, reviewIds: ['rv-1'], doneIds: state === 'done' ? ['rv-1'] : [], results: state === 'done' ? [{ key: '1', entryNo: 'IA-rv-1', outcome: 'failed', error: 'Department is required' }] : [], reviews: [] });
+    api.startAskPush.mockImplementation(async () => ({ job: job() }));
+    api.getAskPushJobs.mockImplementation(async () => ({ jobs: api.startAskPush.mock.calls.length ? [job()] : [] }));
+    render(<AmaPushPage />);
+    fireEvent.click(await screen.findByLabelText('Pick entry IA-rv-1'));
+    fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(1\)/ }));
+    expect(await screen.findByText('Pushing to Intacct')).toBeTruthy();
+    expect(screen.getByText('Pushing 0 of 1 line.')).toBeTruthy();
+    expect(screen.getByLabelText('Pick entry IA-rv-1').disabled).toBe(true);
+    expect(screen.queryByText(/Edited in Intacct/)).toBeNull();
+    fireEvent.click(screen.getByLabelText('Pick entry IA-rv-2'));
+    expect(screen.getByRole('button', { name: /Push To Intacct \(1\)/ }).disabled).toBe(false);
+    state = 'done';
+    expect(await screen.findByText(/Department is required/, {}, { timeout: 3000 })).toBeTruthy();
+    expect(screen.queryByText('Pushing to Intacct')).toBeNull();
+    expect(api.seenAskPushJob).toHaveBeenCalledWith('j1');
+  });
+
+  it('picks up a push pressed earlier, and one the server refused says nothing was sent', async () => {
+    api.getAskPushJobs.mockImplementation(async () => ({ jobs: [{ id: 'j0', state: 'running', total: 40, done: 12, reviewIds: ['rv-2'], doneIds: [], results: [] }] }));
+    api.startAskPush.mockRejectedValue(new Error('This line is being pushed.'));
+    render(<AmaPushPage />);
+    expect(await screen.findByText('Pushing 12 of 40 lines.')).toBeTruthy();
+    fireEvent.click(await screen.findByLabelText('Pick entry IA-rv-1'));
+    fireEvent.click(screen.getByRole('button', { name: /Push To Intacct \(1\)/ }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Nothing was sent. This line is being pushed.');
+    expect(screen.getByLabelText('Pick entry IA-rv-1').checked).toBe(true);
   });
 
   it('a change waiting on a check in Intacct is marked checked', async () => {
@@ -188,17 +234,17 @@ describe('AmaPushPage - History', () => {
 
   it('a waiting Undo is pushed from the history', async () => {
     api.getAskPushHistory.mockResolvedValue({ total: 1, rows: [historyRow({ mayUndo: false, undo: { state: 'waiting', ids: ['rv-9'], by: 'charmi@x.com', byName: 'Charmi Desai', at: '2026-12-21T18:00:00Z' } })], limitPerPush: 2, live: true, people: [] });
-    api.pushAskNow.mockResolvedValue({ results: [{ key: '1', entryNo: '1', outcome: 'edited', error: '' }], reviews: [] });
+    pushEnds({ results: [{ key: '1', entryNo: '1', outcome: 'edited', error: '' }], reviews: [] });
     render(<AmaPushPage initialView="history" />);
     fireEvent.click(await screen.findByRole('button', { name: /Push The Undo/ }));
     const sheet = await screen.findByRole('dialog', { name: 'Push To Intacct' });
     fireEvent.click(within(sheet).getByRole('button', { name: /Push To Intacct \(1\)/ }));
-    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-9']));
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['rv-9'] }));
   });
 
   it('Edit & Push Again stages the picked change, then pushes it', async () => {
     api.editAskPush.mockResolvedValue({ reviewIds: ['rv-7'], pushLimit: 2 });
-    api.pushAskNow.mockResolvedValue({ results: [], reviews: [] });
+    pushEnds({ results: [], reviews: [] });
     render(<AmaPushPage initialView="history" />);
     fireEvent.click(await screen.findByRole('button', { name: /Edit & Push Again/ }));
     const sheet = screen.getByRole('dialog', { name: 'Edit & Push Again' });
@@ -210,6 +256,6 @@ describe('AmaPushPage - History', () => {
     await waitFor(() => expect(api.editAskPush).toHaveBeenCalledWith('log-1', { lines: [{ reviewId: 'rv-1', fields: {}, account: { id: '40100', name: 'Rental Income' } }] }));
     const push = await screen.findByRole('dialog', { name: 'Push To Intacct' });
     fireEvent.click(within(push).getByRole('button', { name: /Push To Intacct \(1\)/ }));
-    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['rv-7']));
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['rv-7'] }));
   });
 });

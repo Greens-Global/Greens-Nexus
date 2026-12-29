@@ -24,7 +24,9 @@ vi.mock('../../api', () => ({
     getReclassifyHistory: vi.fn(),
     getReclassifyLinesNow: vi.fn(),
     undoReclassify: vi.fn(),
-    pushAskNow: vi.fn(),
+    startAskPush: vi.fn(),
+    getAskPushJobs: vi.fn(async () => ({ jobs: [] })),
+    seenAskPushJob: vi.fn(async () => ({})),
     getAskGlAccounts: vi.fn(async () => ({ accounts: [{ code: '63203', title: 'Fuel' }, { code: '63301', title: 'Car Rental' }] })),
     getAccountingDimensionValues: vi.fn(async () => ({ values: [] })),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
@@ -35,10 +37,23 @@ vi.mock('../../api', () => ({
 vi.mock('./EntryDetail', () => ({ default: () => <div data-testid="entry-detail" /> }));
 
 import { api } from '../../api';
+
+/** A push as the server answers it: the job at once, the end when it is asked for. */
+const pushEnds = (end) => {
+  const jobs = [];
+  api.startAskPush.mockImplementation(async ({ ids }) => {
+    const e = typeof end === 'function' ? end(ids) : end;
+    const job = { id: `job-${jobs.length + 1}`, state: 'queued', total: ids.length, done: 0, reviewIds: ids, doneIds: [], results: [], reviews: [] };
+    jobs.push({ ...job, state: 'done', done: ids.length, doneIds: ids, reviews: [], ...e });
+    return { job };
+  });
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs }));
+};
 import ReclassifyTab, { changeWords, periodDates } from './ReclassifyTab';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs: [] }));
   held.length = 0;
   api.getReclassifyAccounts.mockResolvedValue({ accounts: [{ accountNo: '63203', title: 'Fuel', total: 72190.56 }, { accountNo: '63301', title: 'Car Rental', total: 900 }],
     mayPush: true, pushLimit: 200, maxLines: 200, live: true });
@@ -78,7 +93,7 @@ describe('ReclassifyTab', () => {
 
   it('ONE press stages the change with the memo and pushes every line, ten a call', async () => {
     api.stageReclassify.mockResolvedValue({ batch: { id: 'b1', ref: 'B-1' }, reviewIds: ['r1', 'r2', 'r3'] });
-    api.pushAskNow.mockImplementation(async (ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
+    pushEnds((ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
     render(<ReclassifyTab />);
     fireEvent.click(await screen.findByRole('button', { name: /63203\s*Fuel/ }));
     await screen.findByText('IA-L1');
@@ -95,7 +110,7 @@ describe('ReclassifyTab', () => {
     expect(sent.lines.map((x) => x.id)).toEqual(['L1', 'L2', 'L3']);
     expect(sent.to.account).toBe('63301');
     expect(sent.to.memo).toBe('Moved to rentals');
-    await waitFor(() => expect(api.pushAskNow).toHaveBeenCalledWith(['r1', 'r2', 'r3']));
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['r1', 'r2', 'r3'] }));
   });
 
   it('opens the history with its batches', async () => {

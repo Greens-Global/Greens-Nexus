@@ -44,7 +44,9 @@ vi.mock('../../api', () => ({
     proposeAskReclass: vi.fn(),
     pushAskReclass: vi.fn(),
     previewAskPush: vi.fn(),
-    pushAskBatch: vi.fn(),
+    startAskPush: vi.fn(),
+    getAskPushJobs: vi.fn(async () => ({ jobs: [] })),
+    seenAskPushJob: vi.fn(async () => ({})),
     getAskPushLog: vi.fn(async () => ({ log: [] })),
     sendBackAskReclass: vi.fn(),
     exportAskReclasses: vi.fn(),
@@ -253,8 +255,11 @@ describe('AMA grid (CR-13)', () => {
           vendorBefore: '', vendorAfter: 'V01812', customerBefore: '', customerAfter: '', amount: 3000 }] }],
     };
     api.previewAskPush.mockImplementation(async () => preview);
-    api.pushAskBatch.mockImplementation(async () => ({ dryRun: false, results: [{ key: '5001', entryNo: '1294340', outcome: 'edited', error: '' }],
-      review: review({ status: 'Pushed', pushMode: 'edit', intacctRef: '5001', approvedBy: 'book@greensglobal.com', approvedByName: 'Urmi G', approvedAt: '2026-10-23T16:00:00Z' }) }));
+    const job = { id: 'j1', state: 'queued', total: 1, done: 0, reviewIds: ['R1'], doneIds: [], results: [], reviews: [] };
+    let end = false;
+    api.startAskPush.mockImplementation(async () => ({ job }));
+    api.getAskPushJobs.mockImplementation(async () => ({ jobs: [end ? { ...job, state: 'done', done: 1, doneIds: ['R1'], results: [{ key: '5001', entryNo: '1294340', outcome: 'edited', error: '' }],
+      reviews: [review({ status: 'Pushed', pushMode: 'edit', intacctRef: '5001', approvedBy: 'book@greensglobal.com', approvedByName: 'Urmi G', approvedAt: '2026-10-23T16:00:00Z' })] } : job] }));
     const onSaved = vi.fn();
     render(<ReclassDialog row={line({ reclass: review() })} side={null} isBookkeeper pushToIntacct onClose={() => {}} onSaved={onSaved} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Preview Change' }));
@@ -265,10 +270,14 @@ describe('AMA grid (CR-13)', () => {
     const push = screen.getByRole('button', { name: /Approve & Push To Intacct/ });
     expect(push.disabled).toBe(false);
     fireEvent.click(push);
-    await waitFor(() => expect(api.pushAskBatch).toHaveBeenCalledWith('P1', ['R1']));
+    await waitFor(() => expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['R1'], previewId: 'P1' }));
+    // Pushing until Intacct confirms - never Pushed before.
+    await waitFor(() => expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'Pushing' })));
+    expect(screen.queryByText(/Edited in Intacct/)).toBeNull();
+    end = true;
     expect(held.at(-1)).toEqual({ msg: expect.stringMatching(/^Push this reclass to Intacct\?/), hold: true });
     expect(api.pushAskReclass).not.toHaveBeenCalled();
-    expect(await screen.findByText(/Edited in Intacct/)).toBeTruthy();
+    expect(await screen.findByText(/Edited in Intacct/, {}, { timeout: 4000 })).toBeTruthy();
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ status: 'Pushed', pushMode: 'edit' }));
   });
 

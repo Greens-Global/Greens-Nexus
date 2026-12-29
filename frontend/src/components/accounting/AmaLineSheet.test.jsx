@@ -42,8 +42,9 @@ vi.mock('../../api', () => ({
     stageReclassify: vi.fn(async () => ({})),
     withdrawAskReclass: vi.fn(),
     previewAskPush: vi.fn(),
-    pushAskBatch: vi.fn(),
-    pushAskNow: vi.fn(),
+    startAskPush: vi.fn(),
+    getAskPushJobs: vi.fn(async () => ({ jobs: [] })),
+    seenAskPushJob: vi.fn(async () => ({})),
     markAskChecked: vi.fn(),
     getAccountingPrefs: vi.fn(async () => ({ prefs: {} })),
     saveAccountingPrefs: vi.fn(async () => ({})),
@@ -53,6 +54,18 @@ vi.mock('../../api', () => ({
 import AmaLineSheet, { matchLine } from './AmaLineSheet';
 import { EDIT_FIELDS, fieldState, lockedWhy } from './lineEdits';
 import { api } from '../../api';
+
+/** A push as the server answers it: the job at once, the end when it is asked for. */
+const pushEnds = (end) => {
+  const jobs = [];
+  api.startAskPush.mockImplementation(async ({ ids }) => {
+    const e = typeof end === 'function' ? end(ids) : end;
+    const job = { id: `job-${jobs.length + 1}`, state: 'queued', total: ids.length, done: 0, reviewIds: ids, doneIds: [], results: [], reviews: [] };
+    jobs.push({ ...job, state: 'done', done: ids.length, doneIds: ids, reviews: [], ...e });
+    return { job };
+  });
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs }));
+};
 
 const codes = new Set(['63501']);
 const sheet = (props = {}) => render(<AmaLineSheet row={charge()} rows={[charge()]} me={ME} isBookkeeper pushToIntacct amaCodes={codes} onClose={vi.fn()} onReviewSaved={vi.fn()} {...props} />);
@@ -70,6 +83,7 @@ const wholeEntry = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getAskPushJobs.mockImplementation(async () => ({ jobs: [] }));
   held.length = 0;
   api.getAccountingEntry.mockImplementation(async () => entry());
   api.getAskEntryChanges.mockImplementation(async () => ({ changes: [], mayStage: true }));
@@ -142,7 +156,7 @@ describe('one line', () => {
     const saved = review({ toAccount: '71100', toAccountTitle: 'General' });
     api.proposeAskReclass.mockResolvedValue(saved);
     api.previewAskPush.mockResolvedValue({ previewId: 'P1', pushIds: ['R1'], entries: [{ key: E1, entryNo: 'IA-1304937', problems: [], lines: [] }], live: true });
-    api.pushAskBatch.mockResolvedValue({ results: [{ key: E1, entryNo: 'IA-1304937', outcome: 'ok' }], reviews: [{ ...saved, status: 'Pushed', pushMode: 'edit', approvedAt: '2026-12-22T18:00:00Z' }] });
+    pushEnds({ results: [{ key: E1, entryNo: 'IA-1304937', outcome: 'ok' }], reviews: [{ ...saved, status: 'Pushed', pushMode: 'edit', approvedAt: '2026-12-22T18:00:00Z' }] });
     const onReviewSaved = vi.fn();
     sheet({ onReviewSaved });
     const body = within(screen.getByTestId('ama-line'));
@@ -152,10 +166,10 @@ describe('one line', () => {
     await act(async () => { fireEvent.click(body.getByRole('button', { name: 'Preview Change' })); });
     expect(api.proposeAskReclass).toHaveBeenCalledWith(expect.objectContaining({ lineId: 'L1', toAccount: '71100' }));
     expect(api.previewAskPush).toHaveBeenCalledWith(['R1']);
-    expect(api.pushAskBatch).not.toHaveBeenCalled();
+    expect(api.startAskPush).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(body.getByRole('button', { name: 'Approve & Push To Intacct' })); });
     expect(held.at(-1).hold).toBe(true);
-    expect(api.pushAskBatch).toHaveBeenCalledWith('P1', ['R1']);
+    expect(api.startAskPush).toHaveBeenCalledWith({ ids: ['R1'], previewId: 'P1' });
     await waitFor(() => expect(body.getByText('Now in Intacct')).toBeTruthy());
     expect(body.getByText('63501 ? Ask My Accountant')).toBeTruthy();       // the original stays in view
     expect(onReviewSaved).toHaveBeenLastCalledWith('L1', expect.objectContaining({ status: 'Pushed' }));
@@ -168,7 +182,7 @@ describe('one line', () => {
     const check = { ...saved, status: 'Check In Intacct', readyToPush: false, pushError: 'new record numbers', pushHelp };
     api.getAskEntryChanges.mockImplementation(async () => ({ changes: [saved], mayStage: true }));
     api.previewAskPush.mockResolvedValue({ previewId: 'P1', pushIds: ['R1'], entries: [{ key: '4477', entryNo: '4477', problems: [] }], live: true });
-    api.pushAskBatch.mockResolvedValue({ results: [{ key: '4477', entryNo: '4477', outcome: 'unconfirmed', error: 'new record numbers', help: pushHelp }], reviews: [check] });
+    pushEnds({ results: [{ key: '4477', entryNo: '4477', outcome: 'unconfirmed', error: 'new record numbers', help: pushHelp }], reviews: [check] });
     api.markAskChecked.mockResolvedValue({ ...check, status: 'Pushed', pushMode: 'edit', pushError: '', pushHelp: null });
     sheet();
     const body = within(screen.getByTestId('ama-line'));
