@@ -159,6 +159,31 @@ paths:
   anything on it is unsigned, closed or not. Nothing signs or finalizes by code: HR's
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
+- **People > Time reads like the rest of People (round 4, Neil 12/28/2026,
+  "I'm good with that").** The pages that are ROWS - Action Log, Time Off,
+  Invoices, Extra Time - stand on one white sheet (`.nx-sheet.ta-sheet`,
+  on a phone Time Off keeps its cards on the page), none repeats its tab's
+  name as a title, and nothing on the sheet is a box of its own. ACTION
+  LOG: the sentence leads (no "Action Log" title under the tab); a person is
+  a name over their requests with a hairline to the next (`.ta-person`) - no
+  card, no "1 Request" / "Request" / "Missing" pills (a count is words, and
+  only when more than one; Missing and Check are colored words); Teams and
+  Open Time Sheet are quiet links; Reject is quiet red words and Approve an
+  outlined button on every row - Approve Selected is the ONE solid green
+  button (Neil's pick over fifteen solid ones). TIME OFF: its pages
+  (Requests, Calendar, Balances, Delegations, History) are one switch on the
+  first line, no icons, never a side menu with a colored bar; Decide is a
+  title over a hairline; the status counts are a sentence that narrows the
+  register ("16 requests - 3 pending - 12 approved - 1 rejected", a count at
+  zero not said). A TAB'S COUNT on Time's five tabs is a plain number, red
+  while it waits on you (`.ta-count`), never a pill. THE TIME SHEET PAGE
+  KEEPS ITS LOOK (Neil: only the fit this round - the grid is his 11/04/2026
+  design): the one change is that the grid fits a 1440px and a 1366px window
+  with the menu pinned (the cells give up a few pixels a side through a
+  container query; Wage no longer sits under Edit / Add). Its boxed figures
+  and cards are a later round's, with pictures first.
+  `TimeAdmin.actionLog.test.jsx`, `TimeAdmin.timeOffFilter.test.jsx` and
+  `people/roundFour.test.js` pin it.
 - **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
   plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
   Time Sheet FINAL ON TIME - final by the approval deadline

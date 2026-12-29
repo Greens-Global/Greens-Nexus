@@ -53,14 +53,22 @@ describe('People > Time > Time Off desk', () => {
     expect(queue.getByText('Dee Pending')).toBeTruthy();
     expect(queue.getAllByRole('button', { name: /Approve/ })).toHaveLength(2);
     // The register shows everything - pending rows are not its job.
-    expect(screen.getByRole('button', { name: 'All (5)' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Pending (2)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Approved (2)' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Rejected (1)' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^Cancelled/ })).toBeNull();   // none to show
+    expect(screen.getByRole('button', { name: '5 requests' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: '2 pending' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2 approved' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1 rejected' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /cancelled$/ })).toBeNull();   // a count at zero is not said
+    // Round 4 (Neil, 12/28/2026): the desk's pages are one switch on the first
+    // line - no icons, no side menu - and the counts are a sentence that filters.
+    const pages = screen.getByRole('tablist', { name: 'Time Off sections' });
+    expect(pages.getAttribute('aria-orientation')).toBeNull();
+    expect(pages.querySelector('svg')).toBeNull();
+    expect(within(pages).getByRole('tab', { name: /^Requests/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Requests' }).textContent).toBe('5 requests - 2 pending - 2 approved - 1 rejected');
+    expect(document.querySelector('.tob-chip[aria-pressed]')).toBeNull();
     expect(shownNames()).toEqual(NAMES);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Approved (2)' }));
+    fireEvent.click(screen.getByRole('button', { name: '2 approved' }));
     expect(shownNames()).toEqual(['Amy Approved', 'Eve Approved']);
   });
 
@@ -69,7 +77,7 @@ describe('People > Time > Time Off desk', () => {
     await screen.findAllByText('Ben Pending');
     fireEvent.change(screen.getByLabelText('Search time-off requests'), { target: { value: 'amy' } });
     expect(shownNames()).toEqual(['Amy Approved']);
-    expect(screen.getByRole('button', { name: 'All (1)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '1 request' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Search time-off requests'), { target: { value: 'zzz' } });
     expect(screen.getByText('Nothing matches your search.')).toBeTruthy();
   });
@@ -100,22 +108,22 @@ describe('People > Time > Time Off period filter', () => {
     ];
     render(<TimeAdmin toastOk={() => {}} toastErr={() => {}} initialView="timeoff" />);
     await screen.findAllByText('Ben Pending');
-    expect(screen.getByRole('button', { name: 'All (6)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '6 requests' })).toBeTruthy();
     const year = screen.getByRole('combobox', { name: 'Year' });
     const month = screen.getByRole('combobox', { name: 'Month' });
     expect([...year.options].map(o => o.textContent)).toEqual(['All Years', '2026', '2025']);
     expect(month.options.length).toBe(13);
 
     fireEvent.change(year, { target: { value: '2025' } });
-    expect(screen.getByRole('button', { name: 'All (1)' })).toBeTruthy();   // the straddling row
+    expect(screen.getByRole('button', { name: '1 request' })).toBeTruthy();   // the straddling row
     expect(ledger().getByText('Fay Approved')).toBeTruthy();
     expect(ledger().queryByText('Ben Pending')).toBeNull();
 
     fireEvent.change(year, { target: { value: '2026' } });
     fireEvent.change(month, { target: { value: '01' } });
-    expect(screen.getByRole('button', { name: 'All (1)' })).toBeTruthy();   // Fay spills into Jan 2026
+    expect(screen.getByRole('button', { name: '1 request' })).toBeTruthy();   // Fay spills into Jan 2026
     fireEvent.change(month, { target: { value: '10' } });
-    expect(screen.getByRole('button', { name: 'Pending (2)' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '2 pending' })).toBeTruthy();
 
     fireEvent.change(month, { target: { value: '03' } });
     expect(ledger().getByText('No requests in that period.')).toBeTruthy();
