@@ -10533,11 +10533,18 @@ body:has(.apv-phone) { overflow-x: clip; }
 /* ONE scroll bar - the page's (Visesh, 11/25/2026: "don't need dual scrolls on
    anything"). The grid grows to its full height; it scrolls sideways only, on
    a window too narrow for its columns. */
-.ts-grid-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--card); }
-.ts-grid { width: 100%; min-width: 1120px; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ts-grid-wrap { overflow-x: auto; overflow-y: hidden; border: 1px solid var(--wk-line2); border-radius: 10px; background: var(--card); container-type: inline-size; }
+.ts-grid { width: 100%; min-width: 976px; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
 .ts-grid th { position: sticky; top: 0; z-index: 3; background: linear-gradient(var(--wk-hover), var(--wk-hover)), var(--card); color: var(--wk-dim); font-size: 12px; font-weight: 700; text-align: left; padding: 8px 10px; white-space: nowrap; border-bottom: 1px solid var(--wk-line2); }
 .ts-grid th.r, .ts-grid td.r { text-align: right; }
 .ts-grid td { padding: 7px 10px; white-space: nowrap; vertical-align: baseline; color: var(--ink); background: var(--card); }
+/* The grid fits a 1440px window with the menu pinned (round 4, Neil 12/28/2026):
+   there its last column (Wage) sat under the Edit / Add buttons and a fix's
+   Approve was cut off, 52px short. Where the space is tight the cells give up
+   a few pixels a side (3px, then 6px on a 1366px laptop) - nothing else about
+   the grid changes. Narrower than that it scrolls sideways as before. */
+@container (max-width: 1109px) { .ts-grid th, .ts-grid td { padding-left: 7px; padding-right: 7px; } }
+@container (max-width: 1037px) { .ts-grid th, .ts-grid td { padding-left: 4px; padding-right: 4px; } }
 .ts-grid tbody tr.ts-first > td { border-top: 1px solid var(--wk-line2); }
 .ts-grid tbody tr:first-child > td { border-top: none; }
 .ts-grid td.ts-date, .ts-grid th.ts-date { position: sticky; left: 0; z-index: 2; }
@@ -13105,3 +13112,21 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .nx-devt-head { font-size: var(--fs-title, 15px); font-weight: 600; margin: 28px 0 0; color: var(--ink); }
 .nx-devt-sent { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .nx-devt-sent-what { font-size: var(--fs-body, 13px); color: var(--ink); }
+
+/* People > Time (round 4, Neil 12/28/2026): the pages that are rows stand on
+   one white sheet, the Action Log is a name over its requests with hairlines
+   between people, and a tab's count is a plain number - red while it waits. */
+.ta-count { font-size: var(--fs-body); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.ta-count[data-waiting] { color: var(--wk-red, hsl(var(--color-red))); }
+.ta-lead { margin: 0 0 14px; font-size: var(--fs-read); color: var(--ink); }
+.ta-person { padding: 12px 0 10px; border-bottom: 1px solid var(--line); }
+.ta-person:first-of-type { border-top: 1px solid var(--line); }
+.ta-who { gap: 12px !important; }
+.ta-who .pr-quiet { font-size: var(--fs-label); }
+.ta-say { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
+.ta-say.is-bad { color: hsl(var(--color-red)); font-weight: 600; }
+.ta-say.is-warn { color: var(--dk-amber-ink, #b45309); font-weight: 600; }
+@media (max-width: 640px) {
+  .nx-sheet.ta-sheet { padding: 14px 14px 16px; border-radius: 14px; }
+  .nx-sheet.ta-sheet.has-cards { background: none; box-shadow: none; padding: 0; border-radius: 0; }
+}
