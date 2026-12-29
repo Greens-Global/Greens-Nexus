@@ -7013,14 +7013,28 @@ def _open_session(db: Session, email: str) -> Optional[TrackSession]:
             .order_by(TrackSession.started_at.desc()).first())
 
 
-def _new_session(db: Session, dev: AgentDevice) -> TrackSession:
-    consent = _live_consent(db, dev.employee_email)
+# The signed-in iPhone app (Sagar, 12/30/2026) tracks through the
+# /track/me/... twins below with the person's Microsoft login instead of an
+# enrolled device token. Its sessions carry this in TrackSession.device_id
+# (an enrolled phone's is its agent_devices.id, the web trail's is "web").
+# Everything else is the same code: the 30-minute idle close in /track/live
+# and the close at clock-out (close_track_session) go by the person, not
+# the device, so an app session ends exactly like a device one.
+TRACK_APP_DEVICE_ID = "ios-app"
+
+
+def _new_session_for(db: Session, email: str, device_id: str) -> TrackSession:
+    consent = _live_consent(db, email)
     now = _now_iso()
-    sess = TrackSession(id=str(uuid.uuid4()), employee_email=dev.employee_email, device_id=dev.id,
+    sess = TrackSession(id=str(uuid.uuid4()), employee_email=email, device_id=device_id,
                         consent_id=consent.id if consent else "", started_at=now, created_at=now)
     db.add(sess)
     db.flush()
     return sess
+
+
+def _new_session(db: Session, dev: AgentDevice) -> TrackSession:
+    return _new_session_for(db, dev.employee_email, dev.id)
 
 
 def close_track_session(db: Session, email: str, reason: str):
@@ -7036,15 +7050,13 @@ class ConsentIn(BaseModel):
     granted: bool = True
 
 
-@router.post("/track/consent")
-def track_consent(body: ConsentIn, request: Request,
-                  dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
-    """Record or revoke standing tracking consent for the enrolled device's
-    employee. Revoking also stops any running session immediately."""
-    email = dev.employee_email
-    ip, ua = _client_meta(request)
+# The tracking steps, each taking (db, email[, device_id]) so the enrolled
+# device's routes (X-Agent-Token) and the signed-in app's /track/me/...
+# twins run the SAME code (Sagar, 12/30/2026).
+
+def _track_consent_for(db: Session, email: str, granted: bool, ip: str, ua: str) -> dict:
     now = _now_iso()
-    if body.granted:
+    if granted:
         row = TrackConsent(id=str(uuid.uuid4()), employee_email=email, granted=1,
                            granted_at=now, text_version=_CONSENT_VERSION,
                            ip=ip, user_agent=ua, created_at=now)
@@ -7060,11 +7072,7 @@ def track_consent(body: ConsentIn, request: Request,
     return {"granted": False}
 
 
-@router.get("/track/config")
-def track_config(dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
-    """What the device needs on launch: cadence, whether consent is on file, and
-    whether the employee is clocked in right now (so the app knows to run)."""
-    email = dev.employee_email
+def _track_config_for(db: Session, email: str) -> dict:
     return {
         "intervalSec": _TRACK_INTERVAL_SEC, "distanceM": _TRACK_DISTANCE_M,
         "consentVersion": _CONSENT_VERSION,
@@ -7073,16 +7081,69 @@ def track_config(dev: AgentDevice = Depends(get_agent_device), db: Session = Dep
     }
 
 
-@router.post("/track/start")
-def track_start(dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
-    email = dev.employee_email
+def _track_start_for(db: Session, email: str, device_id: str) -> dict:
     if _live_consent(db, email) is None:
         raise HTTPException(403, "Location tracking needs your consent first.")
     if not _clocked_in(db, email):
         raise HTTPException(409, "Not clocked in - tracking only runs during a shift.")
-    sess = _open_session(db, email) or _new_session(db, dev)
+    sess = _open_session(db, email) or _new_session_for(db, email, device_id)
     db.commit()
     return {"sessionId": sess.id, "intervalSec": _TRACK_INTERVAL_SEC, "distanceM": _TRACK_DISTANCE_M}
+
+
+def _track_ping_for(db: Session, email: str, device_id: str, pings: list) -> dict:
+    if _live_consent(db, email) is None:
+        raise HTTPException(403, "No tracking consent on file.")
+    if not _clocked_in(db, email):
+        # Clocked out while the device still held buffered pings - close the
+        # session and drop them. Off-shift location is never stored.
+        close_track_session(db, email, "clock_out")
+        db.commit()
+        raise HTTPException(409, "Not clocked in - tracking stopped.")
+    sess = _open_session(db, email) or _new_session_for(db, email, device_id)
+    stored = 0
+    for p in pings[:500]:
+        if not (p.lat or "").strip() or not (p.lng or "").strip():
+            continue
+        at = (p.at or "").strip()[:19] or _now_iso()
+        geo = _geofence(db, p.lat, p.lng, p.accuracy_m or 0, email=email)
+        db.add(TrackPing(
+            id=str(uuid.uuid4()), session_id=sess.id, employee_email=email,
+            at=at, received_at=_now_iso(), local_date=_local_date(at, p.tz_offset_min or 0),
+            lat=(p.lat or "").strip()[:24], lng=(p.lng or "").strip()[:24],
+            accuracy_m=max(0, int(p.accuracy_m or 0)),
+            battery_pct=int(p.battery_pct if p.battery_pct is not None else -1),
+            source="mobile", **geo))
+        stored += 1
+    db.commit()
+    return {"stored": stored, "sessionId": sess.id, "intervalSec": _TRACK_INTERVAL_SEC}
+
+
+def _track_stop_for(db: Session, email: str) -> dict:
+    close_track_session(db, email, "manual")
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/track/consent")
+def track_consent(body: ConsentIn, request: Request,
+                  dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
+    """Record or revoke standing tracking consent for the enrolled device's
+    employee. Revoking also stops any running session immediately."""
+    ip, ua = _client_meta(request)
+    return _track_consent_for(db, dev.employee_email, body.granted, ip, ua)
+
+
+@router.get("/track/config")
+def track_config(dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
+    """What the device needs on launch: cadence, whether consent is on file, and
+    whether the employee is clocked in right now (so the app knows to run)."""
+    return _track_config_for(db, dev.employee_email)
+
+
+@router.post("/track/start")
+def track_start(dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
+    return _track_start_for(db, dev.employee_email, dev.id)
 
 
 class PingItem(BaseModel):
@@ -7104,39 +7165,65 @@ def track_ping(body: PingBatch, dev: AgentDevice = Depends(get_agent_device),
     """Batched location samples - the device's offline buffer flushes here, so a
     dead-zone stretch uploads on reconnect. Each ping keeps its DEVICE capture
     time, not receive time. Rejected unless clocked in AND consented."""
-    email = dev.employee_email
-    if _live_consent(db, email) is None:
-        raise HTTPException(403, "No tracking consent on file.")
-    if not _clocked_in(db, email):
-        # Clocked out while the device still held buffered pings - close the
-        # session and drop them. Off-shift location is never stored.
-        close_track_session(db, email, "clock_out")
-        db.commit()
-        raise HTTPException(409, "Not clocked in - tracking stopped.")
-    sess = _open_session(db, email) or _new_session(db, dev)
-    stored = 0
-    for p in body.pings[:500]:
-        if not (p.lat or "").strip() or not (p.lng or "").strip():
-            continue
-        at = (p.at or "").strip()[:19] or _now_iso()
-        geo = _geofence(db, p.lat, p.lng, p.accuracy_m or 0, email=email)
-        db.add(TrackPing(
-            id=str(uuid.uuid4()), session_id=sess.id, employee_email=email,
-            at=at, received_at=_now_iso(), local_date=_local_date(at, p.tz_offset_min or 0),
-            lat=(p.lat or "").strip()[:24], lng=(p.lng or "").strip()[:24],
-            accuracy_m=max(0, int(p.accuracy_m or 0)),
-            battery_pct=int(p.battery_pct if p.battery_pct is not None else -1),
-            source="mobile", **geo))
-        stored += 1
-    db.commit()
-    return {"stored": stored, "sessionId": sess.id, "intervalSec": _TRACK_INTERVAL_SEC}
+    return _track_ping_for(db, dev.employee_email, dev.id, body.pings)
 
 
 @router.post("/track/stop")
 def track_stop(dev: AgentDevice = Depends(get_agent_device), db: Session = Depends(get_db)):
-    close_track_session(db, dev.employee_email, "manual")
-    db.commit()
-    return {"ok": True}
+    return _track_stop_for(db, dev.employee_email)
+
+
+# ── The same, for the signed-in iPhone app (Sagar, 12/30/2026) ───────────────
+# The native app signs in with the person's Microsoft login (get_current_user),
+# not an enrolled device token, so these twins take the person from the
+# login. Same rules as the device routes (docs/Field-Tracking-Spec.md): only
+# while clocked in, only with recorded consent, 90-day retention, read by
+# managers / HR in their scope. Sessions are marked TRACK_APP_DEVICE_ID.
+
+def _track_email(user: dict) -> str:
+    return (user.get("email") or "").strip().lower()
+
+
+def _can_view_crew(user: dict, db: Session) -> bool:
+    """Would /track/live let this person in? `require_tracking_read`'s check,
+    asked without raising."""
+    try:
+        _tracking_viewer_grant(user=user, db=db)
+    except HTTPException:
+        return False
+    return True
+
+
+@router.get("/track/me/config")
+def track_me_config(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """/track/config for the signed-in app, plus whether the person may open
+    the live crew map (`canViewCrew`)."""
+    return {**_track_config_for(db, _track_email(user)), "canViewCrew": _can_view_crew(user, db)}
+
+
+@router.post("/track/me/consent")
+def track_me_consent(body: ConsentIn, request: Request,
+                     user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Record or revoke the signed-in person's tracking consent (revoking
+    stops any running session), with the IP and app from the request."""
+    ip, ua = _client_meta(request)
+    return _track_consent_for(db, _track_email(user), body.granted, ip, ua)
+
+
+@router.post("/track/me/start")
+def track_me_start(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _track_start_for(db, _track_email(user), TRACK_APP_DEVICE_ID)
+
+
+@router.post("/track/me/ping")
+def track_me_ping(body: PingBatch, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The app's batched samples - /track/ping's rules exactly."""
+    return _track_ping_for(db, _track_email(user), TRACK_APP_DEVICE_ID, body.pings)
+
+
+@router.post("/track/me/stop")
+def track_me_stop(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _track_stop_for(db, _track_email(user))
 
 
 class TrackClockIn(BaseModel):
@@ -7223,7 +7310,35 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
             "sessionStart": s.started_at,
         })
     db.commit()
-    return {"crew": crew}
+    # Clocked in with no live session (Sagar, 12/30/2026): the map lists them
+    # as "Location off" - no consent, tracking stopped, or a phone gone quiet
+    # past the idle window above. Who they are and when they clocked in only;
+    # never a position.
+    tracked = {(c["email"] or "").lower() for c in crew}
+    untracked = [{"email": em, "name": names.get(em) or em.split("@")[0].replace(".", " ").title(),
+                  "clockedInAt": at}
+                 for em, at in _clocked_in_since(db, scope).items() if em not in tracked]
+    untracked.sort(key=lambda u: u["name"].lower())
+    return {"crew": crew, "untracked": untracked}
+
+
+def _clocked_in_since(db: Session, scope) -> dict:
+    """{email: clock-in time} for everyone (in `scope`, None = all) clocked in
+    RIGHT NOW - last punch a clock-in or a break, inside the 16-hour pairing
+    guard (`_clocked_in_now`'s rule) - read in one query over the last two
+    guard windows rather than once per person."""
+    lo = (datetime.now(timezone.utc) - timedelta(minutes=2 * _MAX_SHIFT_MIN)).strftime("%Y-%m-%dT%H:%M:%S")
+    q = db.query(TimePunch).filter(TimePunch.voided == 0, TimePunch.at >= lo)
+    if scope is not None:
+        q = q.filter(TimePunch.employee_email.in_(list(scope)))
+    last, opened = {}, {}
+    for p in q.order_by(TimePunch.at, TimePunch.created_at).all():
+        em = (p.employee_email or "").lower()
+        last[em] = p
+        if p.kind == "in":
+            opened[em] = p.at
+    return {em: opened.get(em) or p.at for em, p in last.items()
+            if p.kind != "out" and not _stale_open_shift(p)}
 
 
 @router.get("/geofence-punches")
@@ -8876,6 +8991,12 @@ def read_schedule(start: str, end: str, user: dict = Depends(require_schedule_re
     # day's chip covers the team's site, as before).
     import jobsites
     cat = jobsites.Catalog(db)
+    # Every shift's place in words, the same four fields /my-schedule carries
+    # (Sagar, 12/30/2026: the iPhone app's planner shows them). The web block
+    # draws the "At ..." line only for a shift that names a jobsite.
+    places = jobsites.ShiftPlaces(db, catalog=cat, groups=all_groups)
+    for s in scheduled:
+        places.add_to(s)
     jobsite_list = cat.options(user) if can_write or any(s.get("jobsite") for s in scheduled) else []
     if any(s.get("jobsite") for s in scheduled):
         site_of = {g.id: g.work_site_id or "" for g in all_groups}
@@ -9269,7 +9390,15 @@ def my_schedule(start: str, end: str, user: dict = Depends(get_current_user), db
     Sep 23): their default shift preset, the PUBLISHED shifts placed on them in
     the schedule grid, and their time off and company holidays in the range -
     plus the same for everyone in the shift group(s) they belong to (`teams`).
-    Read-only and self-scoped - scheduling itself stays in People > Shifts."""
+    Read-only and self-scoped - scheduling itself stays in People > Shifts.
+
+    Every shift here (mine, the team grids', the open ones) also says where it
+    is worked - jobsiteName / jobsiteAddress / jobsiteLat / jobsiteLng, the
+    team's own site for a shift with no jobsite, '' when nothing is known
+    (Sagar, 12/30/2026: the iPhone app shows the place and opens Maps on it).
+    `jobsites.ShiftPlaces` reads the places once for the whole call."""
+    import jobsites
+    places = jobsites.ShiftPlaces(db)
     email = (user.get("email") or "").lower()
     presets = {s.id: s for s in db.query(Shift).all()}
     a = db.query(ShiftAssignment).filter(ShiftAssignment.employee_email == email).first()
@@ -9332,7 +9461,7 @@ def my_schedule(start: str, end: str, user: dict = Depends(get_current_user), db
                           ScheduledShift.published == 1)
                   .order_by(ScheduledShift.work_date, ScheduledShift.start_hhmm).all()):
             em = (r.employee_email or "").lower()
-            sd = _sched_dict(r, presets, team_tz=team_tz)
+            sd = places.add_to(_sched_dict(r, presets, team_tz=team_tz))
             if not show_details and em != email:
                 sd.update(note="", activities=[], breakMin=0)
             placed.setdefault(em, []).append(sd)
@@ -9388,13 +9517,13 @@ def my_schedule(start: str, end: str, user: dict = Depends(get_current_user), db
                           ScheduledShift.work_date >= lo, ScheduledShift.work_date <= end[:10])
                   .order_by(ScheduledShift.work_date, ScheduledShift.start_hhmm).all()):
             if _open_visible(r, mine_set, cfg, all_groups, my_company) and _upcoming(r, presets, cfg):
-                d = _sched_dict(r, presets, team_tz=team_tz)
+                d = places.add_to(_sched_dict(r, presets, team_tz=team_tz))
                 gid = getattr(r, "group_id", "") or ""
                 g = all_groups.get(gid)
                 d["team"] = (g.name or "") if g is not None else ""
                 d["crossTeam"] = bool(gid) and gid not in mine_set
                 open_shifts.append(d)
-    return {"shift": default_shift, "scheduled": [_sched_dict(r, presets, team_tz=team_tz) for r in rows],
+    return {"shift": default_shift, "scheduled": [places.add_to(_sched_dict(r, presets, team_tz=team_tz)) for r in rows],
             # A LIST of {date, name, type} - the helper returns {date: {...}},
             # which crashed My Shifts ("object is not iterable") on any week
             # with a company holiday in it (Sep 30).

@@ -20,7 +20,9 @@ The feed: the person's SHARED shifts from 30 days back to 120 days ahead,
 UTC DTSTART / DTEND (no VTIMEZONE to get wrong), UID = the shift id, SUMMARY
 the same as the Outlook event subject, STATUS:CANCELLED for a shift a
 weather call cancelled, X-WR-CALNAME "Nexus Shifts". It never carries pay,
-a note, or anyone else's shifts.
+a note, or anyone else's shifts. LOCATION is where the shift is worked -
+"<place>, <address>", or just the place - its jobsite, else the team's own
+site (jobsites.ShiftPlaces, Sagar 12/30/2026: tap it to get directions).
 """
 import base64
 import hashlib
@@ -34,6 +36,7 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse, Response
 from sqlalchemy.orm import Session
 
+import jobsites
 import models
 import secret_box
 import shift_calendar
@@ -179,6 +182,7 @@ def build_feed(db: Session, email: str, now: datetime = None) -> str:
     presets = {s.id: s for s in db.query(models.Shift).all()} if rows else {}
     groups = {g.id: g for g in db.query(models.ShiftGroup).all()} if rows else {}
     sites = {s.id: s for s in db.query(models.HrWorkSite).all()} if rows else {}
+    places = jobsites.ShiftPlaces(db, groups=groups.values())
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Greens Nexus//Shifts//EN", "CALSCALE:GREGORIAN",
              "METHOD:PUBLISH", f"X-WR-CALNAME:{_esc(CALNAME)}", "X-PUBLISHED-TTL:PT1H"]
@@ -202,6 +206,9 @@ def build_feed(db: Session, email: str, now: datetime = None) -> str:
                   f"TRANSP:{transp}", f"CATEGORIES:{_esc(shift_calendar.CATEGORY)}"]
         if desc:
             lines.append(f"DESCRIPTION:{_esc(chr(10).join(desc))}")
+        where = places.location(getattr(r, "jobsite", "") or "", getattr(r, "group_id", "") or "")
+        if where:
+            lines.append(f"LOCATION:{_esc(where)}")
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(_fold(ln) for ln in lines) + "\r\n"

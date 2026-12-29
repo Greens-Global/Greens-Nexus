@@ -128,6 +128,8 @@ class IcalTests(unittest.TestCase):
         self.assertEqual(body.count("BEGIN:VEVENT"), 3)
         self.assertIn("SUMMARY:Shift · 7:00 AM - 3:30 PM · GSV", body)
         self.assertIn("DESCRIPTION:Team: Yard Crew\\nSite: Harbor View", body)
+        # Where it is worked: the team's site, as the LOCATION (12/30/2026).
+        self.assertIn("LOCATION:Harbor View", body)
         # Weather-cancelled shifts stay on the calendar as CANCELLED.
         cancelled = body[body.index("UID:mine-cancelled"):]
         cancelled = cancelled[:cancelled.index("END:VEVENT")]
@@ -174,6 +176,22 @@ class IcalTests(unittest.TestCase):
         body = shift_ical.build_feed(self.db, AMY)
         self.assertIn("TRANSP:OPAQUE", body)
         self.assertNotIn("TRANSP:TRANSPARENT", body)
+
+    def test_the_location_is_the_jobsite_with_its_address(self):
+        # Sagar, 12/30/2026: a calendar app offers directions to the place.
+        P = models.ConstructionProject
+        self.db.query(P).filter(P.id == "ical-roof").delete()
+        self.db.add(P(id="ical-roof", name="Roof Job", address="1 Main St, Temecula", status="active", deleted_at=""))
+        self.db.add(models.ScheduledShift(id="at-roof", employee_email=AMY, work_date=SOON, start_hhmm="07:00",
+                                          end_hhmm="15:30", published=1, group_id="grp-1", jobsite="project-ical-roof"))
+        self.db.add(models.ScheduledShift(id="nowhere", employee_email=AMY, work_date=SOON, start_hhmm="16:00",
+                                          end_hhmm="18:00", published=1, group_id=""))
+        self.db.commit()
+        body = shift_ical.build_feed(self.db, AMY).replace("\r\n ", "")
+        roof = body[body.index("UID:at-roof"):]
+        self.assertIn("LOCATION:Roof Job\\, 1 Main St\\, Temecula", roof[:roof.index("END:VEVENT")])
+        nowhere = body[body.index("UID:nowhere"):]
+        self.assertNotIn("LOCATION:", nowhere[:nowhere.index("END:VEVENT")])   # no place known: no line
 
     def test_long_lines_are_folded(self):
         self.db.add(models.ScheduledShift(id="longlabel", employee_email=AMY, work_date=SOON, start_hhmm="07:00",
