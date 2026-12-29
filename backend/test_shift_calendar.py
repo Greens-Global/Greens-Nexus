@@ -129,9 +129,39 @@ class EventTests(_Case):
         self.assertIn("Team: Yard Crew", body["body"]["content"])
         self.assertIn("Site: Harbor View", body["body"]["content"])
         self.assertIn("/shifts/mine", body["body"]["content"])
+        # Where it is worked: the team's own site when the shift names no jobsite.
+        self.assertEqual(body["location"], {"displayName": "Harbor View"})
         row, = self._rows("s1")
         self.assertEqual((row.state, row.event_id), ("ok", "evt-1"))
         self.assertTrue(row.synced_hash and row.synced_at)
+
+    def test_the_location_is_the_jobsite_and_a_place_that_goes_away_is_cleared(self):
+        # Sagar, 12/30/2026: the event says where the shift is worked.
+        P = models.ConstructionProject
+        self.db.query(P).filter(P.id == "cal-roof").delete()
+        self.db.add(P(id="cal-roof", name="Roof Job", address="1 Main St, Temecula", status="active", deleted_at=""))
+        self.db.commit()
+        self._shift("s1", jobsite="project-cal-roof")
+        r2 = self._shift("s2")
+        r2.group_id = ""   # no team and no jobsite: no place known
+        self.db.commit()
+        shift_calendar.enqueue(self.db, ["s1", "s2"])
+        self.db.commit()
+        g = FakeGraph()
+        shift_calendar.sync_once(self.db, now=NOW, graph=g)
+        bodies = {b["transactionId"]: b for _, _, b in g.by("POST")}
+        self.assertEqual(bodies["s1"]["location"], {"displayName": "Roof Job, 1 Main St, Temecula"})
+        self.assertNotIn("location", bodies["s2"])   # nothing known: no key, so its hash is as before
+        # The jobsite is taken off and there is no team site: the PATCH clears it.
+        r1 = self.db.get(models.ScheduledShift, "s1")
+        r1.jobsite, r1.group_id = "", ""
+        shift_calendar.enqueue(self.db, ["s1"])
+        self.db.commit()
+        shift_calendar.sync_once(self.db, now=NOW, graph=g)
+        method, _, body = g.calls[-1]
+        self.assertEqual((method, body["location"]), ("PATCH", {"displayName": ""}))
+        self.db.query(P).filter(P.id == "cal-roof").delete()
+        self.db.commit()
 
     def test_label_wins_over_the_shift_type_in_the_subject(self):
         self._shift("s1", label="Front Desk")

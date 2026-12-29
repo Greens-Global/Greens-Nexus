@@ -49,7 +49,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
+import acct_store
 import ama_push_help
+import ama_push_queue
 import ama_review
 import bell_settle
 import intacct_client
@@ -657,6 +659,7 @@ def _entry_of(r: models.AccountingAmaLineReview) -> dict:
 class PushBody(BaseModel):
     previewId: Optional[str] = ""
     ids: Optional[list[str]] = None
+    background: bool = False        # answer at once; a push job finishes it (ama_push_queue)
 
 
 @router.post("/reviews/{review_id}/push")
@@ -683,8 +686,7 @@ async def _push_new_entry(review_id: str, who: dict):
         try:
             _must_keep(db, me)
             r = _get_review(db, review_id, reach, lock=True)
-            stale = (r.reclass_status == ama_review.PUSHING and r.push_started_at
-                     and r.push_started_at < (datetime.now(timezone.utc) - timedelta(minutes=assumptions.AMA_PUSH_STALE_MINUTES)).isoformat())
+            stale = _stale_push(db, r)
             if r.reclass_status != ama_review.AWAITING and not stale:
                 raise HTTPException(status_code=409, detail={
                     ama_review.PUSHED: "This reclass was already pushed.", ama_review.PUSHING: "This reclass is being pushed right now.",
@@ -1036,6 +1038,14 @@ def _public(entry: dict) -> dict:
     return {k: entry[k] for k in ("key", "entryNo", "journal", "date", "state", "title", "source", "changes", "lineCount", "alreadyDone", "problems", "update", "ids")}
 
 
+def _stale_push(db: Session, r: models.AccountingAmaLineReview) -> bool:
+    """Marked Pushing long ago by a push that never finished. A line a push
+    job still holds is never stale: that job finishes it."""
+    return bool(r.reclass_status == ama_review.PUSHING and r.push_started_at
+                and r.push_started_at < (datetime.now(timezone.utc) - timedelta(minutes=assumptions.AMA_PUSH_STALE_MINUTES)).isoformat()
+                and r.id not in ama_push_queue.open_ids(db))
+
+
 def _live_and_source() -> tuple[bool, bool]:
     live = bool(assumptions.AMA_PUSH_TO_INTACCT)
     use_intacct = intacct_client.configured()
@@ -1108,9 +1118,14 @@ def _log(db: Session, **kw) -> None:
     db.add(models.AccountingAmaPushLog(id=str(uuid.uuid4()), at=_now(), **kw))
 
 
-async def _send_planned(f: dict, res: dict, live: bool) -> dict:
+def blank_result(entry: dict, rvs: list[dict]) -> dict:
+    return {"entry": entry, "rvs": rvs, "outcome": "", "error": "", "response": "", "after": {}, "sent": {}, "xml": "", "before": {}}
+
+
+async def _send_planned(f: dict, res: dict, live: bool, before=None) -> dict:
     """Send one planned entry (problems, already done, or the update) and
-    read it back to confirm. Fills and returns `res`."""
+    read it back to confirm. Fills and returns `res`. `before(ids)` runs just
+    before Intacct is called: a push job writes down what is being sent."""
     res["before"] = f["before"]
     if f["problems"]:
         res["outcome"], res["error"] = "failed", " ".join(f["problems"])
@@ -1119,11 +1134,18 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
         res["outcome"] = "already_done"
         return res
     res["sent"], res["xml"] = f["update"], _xml(f["update"])
+    if live and before:
+        await before([rv["id"] for rv in res["rvs"]])
+    # No answer from Intacct (a timeout) is not a no: the entry is read back,
+    # and only what it holds says whether the change went through.
+    unsure = ""
     if not live:
         res["outcome"] = "dry_run"
     elif f["update"].get("kind") == "card":
         try:
             res["response"] = await asyncio.to_thread(intacct_client.update_card_transaction, f["update"])
+        except intacct_client.IntacctUnsure as e:
+            unsure = res["response"] = str(e)
         except intacct_client.IntacctError as e:
             res["outcome"], res["error"], res["response"] = "failed", str(e), str(e)
         if not res["outcome"]:
@@ -1133,16 +1155,21 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 off = ama_review.verify_card_after(f["update"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
-                res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the card transaction back failed: {e}"
+                res["outcome"], res["error"] = "unconfirmed", f"{'Intacct did not answer' if unsure else 'Intacct took the update'}, {'and' if unsure else 'but'} reading the card transaction back failed: {e}"
     else:
         try:
             res["response"] = await asyncio.to_thread(intacct_client.update_gl_batch, f["update"])
+        except intacct_client.IntacctUnsure as e:
+            unsure = res["response"] = str(e)
         except intacct_client.IntacctError as e:
             res["outcome"], res["error"], res["response"] = "failed", str(e), str(e)
         if not res["outcome"]:
             try:
                 after = await asyncio.to_thread(intacct_client.reread_gl_batch, f["update"]["recordNo"])
                 res["after"] = after
+                if unsure and ama_review.fingerprint(after) == f["fingerprint"]:
+                    res["outcome"], res["error"] = "failed", f"{unsure} The entry reads as it did before the push. Wait a minute, then push again."
+                    return res
                 changed = {int(i): set(v) for i, v in (f.get("changedFields") or {}).items()}
                 off = ama_review.verify_after(f["update"], after, set(f.get("memoLines") or []), changed, f.get("parents"))
                 if ama_review.records_moved(f["before"], after):       # only then is the chart asked which accounts are a bank's
@@ -1150,14 +1177,14 @@ async def _send_planned(f: dict, res: dict, live: bool) -> dict:
                 off += ama_review.links_moved(f["before"], after)
                 res["outcome"], res["error"] = ("unconfirmed", " ".join(off)) if off else ("edited", "")
             except intacct_client.IntacctError as e:
-                res["outcome"], res["error"] = "unconfirmed", f"Intacct took the update, but reading the entry back failed: {e}"
+                res["outcome"], res["error"] = "unconfirmed", f"{'Intacct did not answer' if unsure else 'Intacct took the update'}, {'and' if unsure else 'but'} reading the entry back failed: {e}"
     return res
 
 
-async def _push_entry(entry: dict, group: list[dict], use_intacct: bool, closed: str, me: str, live: bool) -> dict:
+async def _push_entry(entry: dict, group: list[dict], use_intacct: bool, closed: str, me: str, live: bool, before=None) -> dict:
     """One previewed entry: read again, sent only if it reads exactly as
     previewed, then read back to confirm."""
-    res = {"entry": entry, "rvs": group, "outcome": "", "error": "", "response": "", "after": {}, "sent": {}, "xml": "", "before": {}}
+    res = blank_result(entry, group)
     try:
         fresh = await _plan(group, use_intacct, closed, me)
     except HTTPException as e:
@@ -1170,7 +1197,7 @@ async def _push_entry(entry: dict, group: list[dict], use_intacct: bool, closed:
     elif f is None or f["fingerprint"] != entry["fingerprint"] or f["update"] != entry["update"]:
         res["outcome"], res["error"] = "stale", "The entry changed in Intacct since the preview. Nothing was sent - preview again."
     else:
-        await _send_planned(f, res, live)
+        await _send_planned(f, res, live, before)
     return res
 
 
@@ -1183,6 +1210,8 @@ def _record(results: list, me: str, reach: Optional[set], preview_id: str, live:
         out = []
         for res in results:
             entry, why = res["entry"], ama_push_help.sentence(_result(res)["help"])
+            if live and res["outcome"] in ("edited", "unconfirmed"):
+                acct_store.want_sync()      # the reports read it now, not at the half hour
             if res["outcome"] != "not_tried":
                 _log(db, by=me, preview_id=preview_id, review_ids=[rv["id"] for rv in res["rvs"]], entry_key=entry["key"], entry_no=entry.get("entryNo") or "",
                      mode="live" if live else "dry_run", source="intacct" if use_intacct else "ledger", before=res.get("before") or {},
@@ -1265,22 +1294,26 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
             rows = []
             for i in ids:
                 r = _get_review(db, i, reach, lock=True)
-                stale = (r.reclass_status == ama_review.PUSHING and r.push_started_at
-                         and r.push_started_at < (datetime.now(timezone.utc) - timedelta(minutes=assumptions.AMA_PUSH_STALE_MINUTES)).isoformat())
+                stale = _stale_push(db, r)
                 if r.reclass_status not in _EDITABLE and not stale:
                     raise HTTPException(status_code=409, detail=f"{_label(r)} is {r.reclass_status or 'not waiting'} - only a reclass awaiting the bookkeeper is pushed.")
                 _must_reach_move(r, reach)
                 if not assumptions.AMA_BOOKKEEPER_MAY_APPROVE_OWN and (r.proposed_by or "").lower() == me:
                     raise HTTPException(status_code=403, detail="Another bookkeeper has to approve a reclass you proposed.")
-                rows.append(_rv(r))
+                rows.append({**_rv(r), "status": r.reclass_status if r.reclass_status in _EDITABLE else ama_review.AWAITING})
                 if live:
                     r.reclass_status, r.push_started_at, r.push_error = ama_review.PUSHING, _now(), ""
             p.used_at = _now()
+            job = ama_push_queue.out(ama_push_queue.add(db, me, rows, reach, live, preview_id)) if body.background else None
+            planned, closed = list(p.entries or []), _closed_through(db)
             db.commit()
-            return rows, list(p.entries or []), _closed_through(db)
+            return rows, planned, closed, job
         finally:
             db.close()
-    rvs, planned, closed = await asyncio.to_thread(claim)
+    rvs, planned, closed, job = await asyncio.to_thread(claim)
+    if job:
+        ama_push_queue.start(job["id"])
+        return {"job": job}
     by_id = {rv["id"]: rv for rv in rvs}
 
     # 12/23/2026 (Neil: "we need to up the speed"; Urmi's screens full of
@@ -1323,6 +1356,7 @@ PUSH_NOW_MAX = 10
 
 class PushNowBody(BaseModel):
     ids: list[str]
+    background: bool = False        # answer at once; a push job finishes it (ama_push_queue)
 
 
 @router.post("/reviews/push-now")
@@ -1333,7 +1367,9 @@ async def push_now(body: PushNowBody, who: dict = Depends(caller)):
     ids = sorted({str(i or "").strip() for i in (body.ids or []) if str(i or "").strip()})
     if not ids:
         raise HTTPException(status_code=400, detail="Pick the reclasses to push.")
-    if len(ids) > PUSH_NOW_MAX:
+    if body.background and len(ids) > assumptions.AMA_PUSH_BATCH_LIMIT:
+        raise HTTPException(status_code=400, detail=f"At most {assumptions.AMA_PUSH_BATCH_LIMIT} lines a push.")
+    if not body.background and len(ids) > PUSH_NOW_MAX:
         raise HTTPException(status_code=400, detail=f"At most {PUSH_NOW_MAX} lines a call - the screen sends them in turns.")
     if any(not _UUID.match(i) for i in ids):
         raise HTTPException(status_code=400, detail="ids must be reclass ids.")
@@ -1348,8 +1384,7 @@ async def push_now(body: PushNowBody, who: dict = Depends(caller)):
             rows = []
             for i in ids:
                 r = _get_review(db, i, reach, lock=True)
-                stale = (r.reclass_status == ama_review.PUSHING and r.push_started_at
-                         and r.push_started_at < (datetime.now(timezone.utc) - timedelta(minutes=assumptions.AMA_PUSH_STALE_MINUTES)).isoformat())
+                stale = _stale_push(db, r)
                 if r.reclass_status not in _EDITABLE and not stale:
                     raise HTTPException(status_code=409, detail=f"{_label(r)} is {r.reclass_status or 'not waiting'} - only a reclass awaiting the bookkeeper is pushed.")
                 _must_reach_move(r, reach)
@@ -1358,13 +1393,63 @@ async def push_now(body: PushNowBody, who: dict = Depends(caller)):
                 rows.append({**_rv(r), "status": r.reclass_status if r.reclass_status in _EDITABLE else ama_review.AWAITING})
                 if live:
                     r.reclass_status, r.push_started_at, r.push_error = ama_review.PUSHING, _now(), ""
+            job = ama_push_queue.out(ama_push_queue.add(db, me, rows, reach, live)) if body.background else None
             db.commit()
-            return rows, _closed_through(db)
+            return rows, job
         finally:
             db.close()
-    rvs, closed = await asyncio.to_thread(claim)
+    rvs, job = await asyncio.to_thread(claim)
+    if job:
+        ama_push_queue.start(job["id"])
+        return {"job": job}
+    results, reviews = await _send_now(rvs, me, reach, live, use_intacct)
+    return {"dryRun": not live, "results": [_result(r) for r in results], "reviews": reviews}
+
+
+async def _books_closed() -> str:
+    def work():
+        db = SessionLocal()
+        try:
+            return _closed_through(db)
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+async def send_lines(rvs: list[dict], me: str, reach: Optional[set], live: bool, use_intacct: bool, preview_id: str, before, after) -> None:
+    """A push job's lines (ama_push_queue), already marked Pushing: exactly
+    what a push that is waited for does, each entry written down as it ends."""
+    if not preview_id:
+        for i in range(0, len(rvs), PUSH_NOW_MAX):
+            await _send_now(rvs[i:i + PUSH_NOW_MAX], me, reach, live, use_intacct, before, after)
+        return
     by_id = {rv["id"]: rv for rv in rvs}
-    plan = await _plan(rvs, use_intacct, closed, me)
+
+    def entries():
+        db = SessionLocal()
+        try:
+            p = db.get(models.AccountingAmaPushPreview, preview_id)
+            return list((p.entries if p else None) or [])
+        finally:
+            db.close()
+    closed, gate = await _books_closed(), asyncio.Semaphore(READ_AT_ONCE)
+
+    async def one(entry):
+        group = [by_id[i] for i in entry.get("reviewIds") or [] if i in by_id]
+        if not group:
+            return
+        async with gate:
+            res = await _push_entry(entry, group, use_intacct, closed, me, live, before)
+            await asyncio.to_thread(_record, [res], me, reach, preview_id, live, use_intacct)
+            await after(res)
+    await asyncio.gather(*(one(e) for e in await asyncio.to_thread(entries)))
+
+
+async def _send_now(rvs: list[dict], me: str, reach: Optional[set], live: bool, use_intacct: bool, before=None, after=None) -> tuple[list, list]:
+    """Read, check, send and write down these lines' entries: (results, reviews)."""
+    ids = sorted(rv["id"] for rv in rvs)
+    by_id = {rv["id"]: rv for rv in rvs}
+    plan = await _plan(rvs, use_intacct, await _books_closed(), me)
     # What each entry changes, kept as a preview already used: Push History,
     # its Undo and Edit & Push Again read a push's changes from it.
     preview_id = str(uuid.uuid4())
@@ -1385,16 +1470,53 @@ async def push_now(body: PushNowBody, who: dict = Depends(caller)):
     gate = asyncio.Semaphore(READ_AT_ONCE)
 
     async def one(f):
-        res = {"entry": f, "rvs": [by_id[i] for i in f["ids"] if i in by_id], "outcome": "", "error": "",
-               "response": "", "after": {}, "sent": {}, "xml": "", "before": f["before"]}
-        if f["problems"]:
-            res["outcome"], res["error"] = "held", " ".join(f["problems"])
-            return res
+        res = {**blank_result(f, [by_id[i] for i in f["ids"] if i in by_id]), "before": f["before"]}
         async with gate:
-            return await _send_planned(f, res, live)
-    results = list(await asyncio.gather(*(one(f) for f in plan)))
-    reviews = await asyncio.to_thread(_record, results, me, reach, preview_id, live, use_intacct)
-    return {"dryRun": not live, "results": [_result(r) for r in results], "reviews": reviews}
+            if f["problems"]:
+                res["outcome"], res["error"] = "held", " ".join(f["problems"])
+            else:
+                await _send_planned(f, res, live, before)
+            # Written down entry by entry: a server that stops loses no answer it had.
+            said = await asyncio.to_thread(_record, [res], me, reach, preview_id, live, use_intacct)
+            if after:
+                await after(res)
+            return res, said
+    done = await asyncio.gather(*(one(f) for f in plan))
+    return [res for res, _ in done], [rv for _, said in done for rv in said]
+
+
+@router.get("/push-jobs")
+async def push_jobs(who: dict = Depends(caller)):
+    """The caller's pushes under way, and the finished ones not put away yet."""
+    def work():
+        db = SessionLocal()
+        try:
+            jobs = ama_push_queue.mine(db, who["email"])
+            for j in jobs:                  # a finished one brings its lines as they stand now
+                rows = db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id.in_(j["reviewIds"])).all() if j["state"] == ama_push_queue.DONE else []
+                j["reviews"] = [_detail(db, r) for r in rows]
+            return {"jobs": jobs}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+@router.post("/push-jobs/{job_id}/seen")
+async def push_job_seen(job_id: str, who: dict = Depends(caller)):
+    """The result was read: a finished push is not shown again."""
+    def work():
+        db = SessionLocal()
+        try:
+            j = db.query(models.AccountingAmaPushJob).filter(models.AccountingAmaPushJob.id == job_id, models.AccountingAmaPushJob.by == who["email"]).first()
+            if j is None:
+                raise HTTPException(status_code=404, detail="That push is not yours or does not exist.")
+            if j.state == ama_push_queue.DONE and not j.seen_at:
+                j.seen_at = _now()
+                db.commit()
+            return {"ok": True}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
 
 
 @router.post("/reviews/{review_id}/checked")
@@ -1564,8 +1686,9 @@ async def push_ready(who: dict = Depends(caller)):
                     "mode": assumptions.AMA_RECLASS_MODE, "me": me}
             if me not in who_push:
                 return {**base, "mayPush": False, "rows": []}
+            pushing = ama_push_queue.open_ids(db)      # still listed, as Pushing, until Intacct confirms
             rows = [r for r in db.query(models.AccountingAmaLineReview)
-                    .filter(models.AccountingAmaLineReview.reclass_status.in_(_EDITABLE)).all()
+                    .filter(or_(models.AccountingAmaLineReview.reclass_status.in_(_EDITABLE), models.AccountingAmaLineReview.id.in_(pushing))).all()
                     if reach is None or (r.entity_code or "") in reach]
             rows.sort(key=lambda r: (r.proposed_at or "", r.id), reverse=True)
             names = _names(db, [e for r in rows for e in (r.proposed_by,)])
@@ -1579,6 +1702,7 @@ async def push_ready(who: dict = Depends(caller)):
                     o["pushHelp"] = _help("unconfirmed" if r.reclass_status == CHECK else "", r.push_error, ama_push_help.row_of(r), *read[r.id])
                 o["changes"] = _ready_changes(r)
                 o["undoOf"] = r.undo_of or ""
+                o["pushing"] = r.id in pushing
                 o["blocked"] = "Another bookkeeper has to approve a change you proposed." if own_blocked and (r.proposed_by or "").lower() == me else ""
                 out.append(o)
             return {**base, "mayPush": True, "rows": out}

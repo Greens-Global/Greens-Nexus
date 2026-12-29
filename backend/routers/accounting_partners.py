@@ -51,6 +51,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+import acct_store
 import models
 from auth import company_of, require_module_grant
 from database import get_db
@@ -184,8 +185,27 @@ async def _get(params: dict) -> list:
     now = time.monotonic()
     if hit and now - hit[0] < acct.fresh_ttl(_TTL):    # the list's Sync reads past the cache (10/23 meeting, item 13)
         return hit[1]
+    if not acct._ACCT_FRESH.get():
+        # The same list for every worker until the next sync (acct_store.py).
+        acct_store.note(_PATH, clean)
+        kept = await acct_store.get(_PATH, clean)
+        if kept:
+            age, data = kept
+            if age >= acct_store.soft_seconds(_PATH, clean):
+                acct_store.behind(f"partners&{key}", lambda: read_live(clean))
+            _CACHE[key] = (now, data)
+            return data
+    return await read_live(clean)
+
+
+async def read_live(clean: dict) -> list:
+    """Ask the accounting app, and keep a whole list for every worker."""
+    ver, now, seen = acct_store.writing(), time.monotonic(), acct_store.changes(_PATH, clean)
     data = await asyncio.to_thread(_get_sync, clean)
-    _CACHE[key] = (now, data)
+    acct_store.took(_PATH, clean, (time.monotonic() - now) * 1000)
+    await acct_store.put(_PATH, clean, ver, data, seen)
+    if not acct_store.preparing():
+        _CACHE["&".join(f"{k}={v}" for k, v in sorted(clean.items()))] = (now, data)
     return data
 
 
@@ -382,7 +402,9 @@ async def _intacct_as_of() -> str:
     Intacct (ISO, UTC): its every-run read of changed records, else its daily
     refresh. "" when it cannot say. Tests replace this."""
     try:
-        d = await acct._acct_get("/api/internal/sync-status", {})
+        # Asked once a minute for everyone (acct_store.tick); a Sync asks now.
+        d = {} if acct._ACCT_FRESH.get() else await asyncio.to_thread(acct_store.sync_status)
+        d = d or await acct._acct_get("/api/internal/sync-status", {})
     except Exception:  # noqa: BLE001 - a missing "as of" line never fails the list
         return ""
     return str(d.get("partners_synced_at") or d.get("last_dimensions_sync_at") or "")

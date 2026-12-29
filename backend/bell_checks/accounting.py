@@ -25,6 +25,16 @@ Each kind answers from the record it names - never from age:
   AMA Reclass Sent Back
                       acct_ama, ref_id = the review, the proposer's. Owed while
                       it stays sent back; a new pick settles it.
+  Push To Intacct: N of M Entries Did Not Go Through
+                      acct_ama, ref_id = the AccountingAmaPushJob id
+                      (ama_push_queue.py), whoever pressed Push. Owed while a
+                      line of that push still waits (Awaiting Bookkeeper or
+                      Check In Intacct).
+  Journal Entry: <the entry> Was Not Posted / - Check It In Intacct
+                      acct_ama, ref_id = the AccountingEntryDraft id
+                      (routers/accounting_entry_edit.py), whoever pressed
+                      Post. Owed while the draft still carries what went wrong
+                      or waits to be checked in Intacct.
   AMA Lines To Answer
                       acct_ama_answer, ref_id = "ama-answer:<assigner email>"
                       (routers/accounting_ask_review.py, Who Should Answer -
@@ -132,6 +142,38 @@ def _ama_reclass(db, row, memo):
     if status in (ama_review.PUSHING, ama_review.CHECK):
         return None                        # in flight, or a bookkeeper still has to look in Intacct
     return False                           # sent back, pushed, or cleared
+
+
+@check("accounting_ama_push", lambda N: (N.type == AMA) & N.title.like("Push To Intacct:%"))
+def _ama_push(db, row, memo):
+    import ama_review
+    import models
+    j = db.get(models.AccountingAmaPushJob, row.ref_id) if row.ref_id else None
+    if j is None:
+        return None
+    R = models.AccountingAmaLineReview
+    left = {s or "" for (s,) in db.query(R.reclass_status).filter(R.id.in_(j.review_ids or [])).all()}
+    if left & {ama_review.AWAITING, ama_review.CHECK}:
+        return True
+    return None if ama_review.PUSHING in left else False
+
+
+# ── The journal entry editor: a post that did not go through ─────────────────
+
+ENTRY_POST = "Journal Entry:"
+
+
+def settle_entry_post(db, draft_id: str) -> int:
+    return bell_settle.settle(db, ref_id=draft_id, types=(AMA,))
+
+
+@check("accounting_entry_post", lambda N: (N.type == AMA) & N.title.like(f"{ENTRY_POST}%"))
+def _entry_post(db, row, memo):
+    import models
+    d = db.get(models.AccountingEntryDraft, row.ref_id) if row.ref_id else None
+    if d is None or d.state == "posting":
+        return None
+    return d.state == "check" or (d.state == "editing" and bool(d.problem))
 
 
 # ── Ask My Accountant: lines to answer ───────────────────────────────────────

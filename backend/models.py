@@ -11929,3 +11929,31 @@ class DepartmentTeamMember(Base):
     state          = Column(String, default="new")             # new | ok | waiting | error | stuck
     last_error     = Column(String, default="")
     updated_at     = Column(String, default="")
+
+
+class AccountingAmaPushJob(Base):
+    """A push to Intacct that finishes behind the person who pressed Push
+    (12/29/2026, ama_push_queue.py): written in the same transaction that
+    marks its lines Pushing, worked by one server at a time. `sending` is
+    written BEFORE Intacct is called, so a line a stopped server may have sent
+    is read back, never sent again. What was sent and what Intacct held stay
+    in accounting_ama_push_log. New table - create_all builds it; RLS by the
+    startup sweep."""
+    __tablename__ = "accounting_ama_push_jobs"
+    id          = Column(String, primary_key=True)                 # uuid
+    by          = Column(String, default="", index=True)
+    created_at  = Column(String, default="")
+    updated_at  = Column(String, default="")                       # the worker's heartbeat
+    finished_at = Column(String, default="")
+    seen_at     = Column(String, default="")                       # its person put the result away
+    state       = Column(String, default="queued", index=True)     # queued | running | done
+    live        = Column(Boolean, default=False)
+    preview_id  = Column(String, default="")                       # set = exactly what this preview showed
+    reach       = Column(JSON, default=None)                       # the entities its person reads (null = all)
+    review_ids  = Column(JSON, default=list)
+    was         = Column(JSON, default=dict)                       # {review id: its status before Pushing}
+    sending     = Column(JSON, default=list)                       # review ids handed to Intacct, no answer kept yet
+    done_ids    = Column(JSON, default=list)
+    results     = Column(JSON, default=list)                       # one per entry, as the screen reads it
+    worker      = Column(String, default="")
+    tries       = Column(Integer, default=0)

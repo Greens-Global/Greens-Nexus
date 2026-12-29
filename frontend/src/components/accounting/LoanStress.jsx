@@ -140,7 +140,9 @@ export default function LoanStress({ loan, canEdit = false }) {
     else { setPick('custom'); set({ custom: String(shockBps ?? '') }); }
   };
   const removeScenario = (s) => {
-    api.deleteLoanStressScenario(l.id, s.id).then(() => setScenarios((list) => list.filter((y) => y.id !== s.id))).catch((e) => setError(e?.message || 'Could not remove it.'));
+    const was = scenarios;
+    setScenarios((list) => list.filter((y) => y.id !== s.id));
+    api.deleteLoanStressScenario(l.id, s.id).catch((e) => { setScenarios((list) => (list.some((y) => y.id === s.id) ? list : was.filter((y) => y.id === s.id || list.includes(y)))); setError(e?.message || 'Could not remove it.'); });
   };
 
   const rowsOut = [

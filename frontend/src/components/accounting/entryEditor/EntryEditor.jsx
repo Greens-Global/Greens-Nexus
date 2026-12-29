@@ -7,7 +7,7 @@ import { DateField } from '../../../tasks/components';
 import LoadingButton from '../../../ui/LoadingButton';
 import { dialog } from '../../../ui/dialog';
 import { SkeletonBlocks } from '../../AsyncState';
-import { useDimension, useGlAccounts } from '../AmaReclass';
+import { PushHelp, useDimension, useGlAccounts } from '../AmaReclass';
 import AskAccountantDialog from '../AskAccountantDialog';
 import EntryStatus, { LineMark } from '../EntryStatus';
 import { FieldPick, MemoBox } from '../FieldPick';
@@ -22,6 +22,8 @@ import {
 import { useEntryEditor } from './useEntryEditor';
 import '../accountingEntry.css';
 import './entryEditor.css';
+
+const POST_LOOK_MS = 1500;      // how often a post under way is looked at
 
 // Edit Entry (Neil, 12/23/2026): "Make editing an entry feel like the Intacct
 // standard journal entry style and allow to add lines and select everything
@@ -73,6 +75,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const [note, setNote] = useState('');                    // what the last paste, post or put back said
   const [missed, setMissed] = useState([]);
   const [trouble, setTrouble] = useState('');
+  const [refused, setRefused] = useState(null);            // what came of a post that did not go through
   const grid = useRef(null);
   const focusOn = useRef('');
   const lastPick = useRef('');
@@ -116,6 +119,34 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
       <button type="button" className="ee-icon ee-close" onClick={onClose} aria-label="Close" title="Close"><X size={19} /></button>
     </div>
   );
+
+  const posted = async () => { setReview(null); setPicked(new Set()); await ed.open(); setNote(isNew ? 'Posted. This is the entry as Intacct made it, matched line by line. Reports here show it after the next Intacct sync.' : 'Posted and matched to Intacct. The version before this one is in History. Reports here show it after the next Intacct sync.'); onPosted?.(); };
+  // The post goes on by itself on the server (12/29/2026): nobody waits with a
+  // card open. While this entry is on screen, what came of it is read here; a
+  // person who has left gets a bell when it did not go through.
+  const landed = useRef(null);
+  useEffect(() => {
+    landed.current = async (got) => {
+      ed.settle(got);
+      if (got.outcome === 'posted') { await posted(); return; }
+      await ed.open();
+      if (got.outcome === 'dry_run') setNote('Written down. Nothing was sent to Intacct, and your draft is kept.');
+      else if (got.outcome !== 'check') setRefused(got);
+    };
+  });
+  const goingId = opened?.mine && opened.state === 'posting' ? opened.id : '';
+  useEffect(() => {
+    if (!goingId) return undefined;
+    let timer = 0;
+    let alive = true;
+    const later = () => { if (alive) timer = setTimeout(look, POST_LOOK_MS); };
+    const look = () => api.entryPostState(goingId).then((got) => {
+      if (!alive) return;
+      if (got.state === 'posting') later(); else landed.current(got);
+    }).catch((e) => { if (alive && e?.status !== 403 && e?.status !== 404) later(); });
+    later();
+    return () => { alive = false; clearTimeout(timer); };
+  }, [goingId]);
 
   if (ed.error) return <div className="ee">{top('')}<div className="ee-note is-bad" role="alert">{ed.error}</div></div>;
   if (ed.choose) {
@@ -201,7 +232,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
 
   // ── Sending it ──
   const startReview = async () => {
-    setTrouble('');
+    setTrouble(''); setRefused(null);
     if (!(await ed.flush())) { setTrouble(ed.saveError || 'The draft could not be kept, so it cannot be posted yet.'); return false; }
     try { setReview(await api.reviewEntryEdit(opened.id, ed.rev())); return true; } catch (e) { setTrouble(e?.message || 'Could not review the change.'); throw e; }
   };
@@ -218,10 +249,9 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
       return { outcome: 'check', error: 'The connection dropped while it was being posted.', help: { what: 'The connection dropped while it was being posted.', fix: 'Close this review: the entry is read again and says whether it went through.' } };
     }
     ed.settle(got);
-    if (got.outcome === 'posted') { setNote(''); setMissed([]); }
+    if (got.outcome === 'posted' || got.outcome === 'posting') { setNote(''); setMissed([]); }
     return got;
   };
-  const posted = async () => { setReview(null); setPicked(new Set()); await ed.open(); setNote(isNew ? 'Posted. This is the entry as Intacct made it, matched line by line. Reports here show it after the next Intacct sync.' : 'Posted and matched to Intacct. The version before this one is in History. Reports here show it after the next Intacct sync.'); onPosted?.(); };
   const checkNow = async () => {
     const got = await api.checkEntryEdit(opened.id);
     ed.settle(got);
@@ -239,7 +269,8 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
 
   const lost = ed.saving === 'lost';
   let sentence;
-  if (opened.state === 'posting') sentence = 'This change is being posted to Intacct right now. Look again in a minute.';
+  if (goingId) sentence = <span role="status">Posting to Intacct. You can close this and carry on: a bell tells you if it does not go through.</span>;
+  else if (opened.state === 'posting') sentence = 'This change is being posted to Intacct right now. Look again in a minute.';
   else if (opened.state === 'check') sentence = <span className="is-bad">Check this entry in Intacct. {opened.problem}</span>;
   else if (!opened.mine) sentence = <><b>{opened.lockedBy || 'Someone else'}</b> has this entry open{opened.lockedAt ? ` since ${time(opened.lockedAt)}` : ''}. You can read it; it opens for you when they are done.</>;
   else if (lost) sentence = <span className="is-bad">{ed.saveError}</span>;
@@ -260,7 +291,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
       {editable && <button type="button" className="secondary-btn ee-btn" onClick={cancel}>Cancel</button>}
       {opened.changedInIntacct && opened.mine && <button type="button" className="primary-btn ee-btn" onClick={startOver}>Start Over From Intacct</button>}
       <button type="button" className="secondary-btn ee-btn" onClick={() => setSide((v) => !v)} aria-expanded={side}>Support &amp; History</button>
-      {opened.state === 'posting' && <LoadingButton className="primary-btn ee-btn" onClick={() => ed.open()} busyLabel="Looking…" doneLabel="Read">Look Again</LoadingButton>}
+      {opened.state === 'posting' && !goingId && <LoadingButton className="primary-btn ee-btn" onClick={() => ed.open()} busyLabel="Looking…" doneLabel="Read">Look Again</LoadingButton>}
       {opened.state === 'check' && opened.mine && <LoadingButton className="primary-btn ee-btn" onClick={checkNow} busyLabel="Checking…" doneLabel="Checked">Check In Intacct</LoadingButton>}
       {opened.state === 'check' && opened.mine && trouble && isNew && <button type="button" className="secondary-btn ee-btn" onClick={drop}>Discard This Draft</button>}
       {opened.state === 'check' && opened.mine && trouble && !isNew && <button type="button" className="secondary-btn ee-btn" onClick={() => api.cancelEntryEdit(opened.id).then(startOver).catch((e) => setTrouble(e?.message || 'Could not start over.'))}>Start Over From Intacct</button>}
@@ -375,6 +406,12 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             <button type="button" className="ee-quiet" onClick={() => { setNote(''); setMissed([]); setTrouble(''); }}>Dismiss</button>
           </div>
         )}
+        {refused && !note && !trouble && (
+          <div className="ee-note is-bad" role="alert">
+            <PushHelp help={refused.help} error={refused.error} lead={refused.outcome === 'held' ? 'Nothing was sent. ' : 'Intacct did not take it, and nothing changed. '} />
+            <button type="button" className="ee-quiet" onClick={() => setRefused(null)}>Dismiss</button>
+          </div>
+        )}
         <div className="ee-wrap">
           <table className="ee-grid" ref={grid}>
             <colgroup><col style={{ width: 32 }} /><col style={{ width: 48 }} />{COLUMNS.map((c) => <col key={c.key} style={{ width: cw.width(c.key) || c.width }} />)}<col style={{ width: 76 }} /></colgroup>
@@ -448,7 +485,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
           onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
       )}
-      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
       {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
     </div>
   );

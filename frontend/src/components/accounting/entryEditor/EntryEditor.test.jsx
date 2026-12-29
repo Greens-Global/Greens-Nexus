@@ -123,6 +123,29 @@ describe('the journal entry editor', () => {
     expect(api.postEntryEdit).toHaveBeenCalledTimes(1);
   });
 
+  it('nobody waits for Intacct: the review closes, and what came of it is read behind', async () => {
+    const onPosted = vi.fn();
+    await show({}, { onPosted });
+    api.postEntryEdit = vi.fn(async () => ({ outcome: 'posting', state: 'posting', rev: 9 }));
+    api.entryPostState = vi.fn(async () => ({ outcome: 'posted', state: 'posted', rev: 9 }));
+    await review();
+    expect(await screen.findByText(/Posting to Intacct\. You can close this/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Post To Intacct' })).toBeNull();
+    expect(cell('Debit, line 1').disabled).toBe(true);
+    expect(screen.queryByText(/Posted and matched/)).toBeNull();                      // never said before Intacct has it
+    await waitFor(() => expect(onPosted).toHaveBeenCalled(), { timeout: 4000 });
+    expect(await screen.findByText(/Posted and matched to Intacct/)).toBeTruthy();
+    expect(api.postEntryEdit).toHaveBeenCalledTimes(1);
+  });
+  it('a post refused behind says why, and the entry is open again', async () => {
+    await show();
+    api.postEntryEdit = vi.fn(async () => ({ outcome: 'posting', state: 'posting', rev: 9 }));
+    api.entryPostState = vi.fn(async () => ({ outcome: 'failed', state: 'editing', rev: 9, error: 'Location 15000 is not allowed', help: null }));
+    await review();
+    expect(await screen.findByText(/Intacct did not take it, and nothing changed\. Location 15000/, {}, { timeout: 4000 })).toBeTruthy();
+    expect(cell('Debit, line 1').disabled).toBe(false);
+  });
+
   it('a held line and another person\u2019s entry only read', async () => {
     await show({ locks: { r2: 'Reconciled in Intacct' } });
     expect(cell('Credit, line 2').disabled).toBe(true);

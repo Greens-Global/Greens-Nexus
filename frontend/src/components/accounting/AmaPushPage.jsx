@@ -6,7 +6,8 @@ import { formatDate, formatPacificDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { BarSearch, ControlBar, EntityPicker, MenuPicker } from './reportControls';
 import { EdgeTable } from './columnEdges';
-import { PushHelp, PushProgress, PushResult, SearchPick, holdPush, inIntacct, usePushNow } from './AmaReclass';
+import { PushHelp, PushProgress, PushResult, PushesUnderWay, SearchPick, holdPush, inIntacct } from './AmaReclass';
+import { usePushNow } from './pushJobs';
 import { PushSheet, periodDates } from './ReclassifyTab';
 import { DateField } from '../../tasks/components';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
@@ -170,7 +171,12 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     return api.getAskPushReady().then(setD).catch((e) => setError(e?.message || 'Could not read the changes waiting to be pushed.'));
   }, []);
   useEffect(() => { load(); }, [load]);
-  const flow = usePushNow(() => load());
+  const flow = usePushNow(undefined, { resume: true });
+  // Read again as entries land, not only at the end: a pushed one leaves the
+  // list, one that did not go through is back with its reason.
+  const [known, setKnown] = useState([]);
+  const landed = flow.landed.join(' ');
+  useEffect(() => { if (landed) load().then(() => setKnown(landed.split(' '))); }, [landed, load]);
   const limit = d?.limit || 1;
   const [checking, setChecking] = useState('');
   const live = !!d?.live;
@@ -191,19 +197,18 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     && (!from || (r.date || '') >= from) && (!to || (r.date || '') <= to)
     && words(text).every((w) => `${r.entryNo} ${r.description} ${r.reclassRef} ${(r.changes || []).map((c) => `${c.before} ${c.after}`).join(' ')}`.toLowerCase().includes(w))),
   [all, family, account, who, from, to, text]);
-  const pickable = rows.filter((r) => !r.blocked && !inIntacct(r));
+  const isPushing = (r) => flow.sent.some((x) => x.id === r.id && !known.includes(x.key)) || (!!r.pushing && !flow.sent.some((x) => x.id === r.id));
+  const pickable = rows.filter((r) => !r.blocked && !inIntacct(r) && !isPushing(r));
+  const waiting = rows.filter((r) => !isPushing(r)).length;
   const pickedRows = all.filter((r) => picked.includes(r.id));
-  const toggle = (id) => { if (flow.busy) return; flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
+  const toggle = (id) => { flow.reset(); setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= limit ? p : [...p, id])); };
   // Select All takes the first rows on screen, never more than one push holds.
   const shownPicked = pickable.length > 0 && pickable.slice(0, limit).every((r) => picked.includes(r.id));
-  const selectAll = () => { if (flow.busy) return; flow.reset(); setPicked(shownPicked ? [] : pickable.slice(0, limit).map((r) => r.id)); };
-  // ONE press (Neil, 12/23/2026): read, check and push - no preview step.
-  // What did not go stays ticked so it can be looked at and pushed again.
-  const go = () => flow.run(picked).then((r) => {
-    if (!r) return;
-    const left = new Set((r.reviews || []).filter((v) => v.status !== 'Pushed' && !inIntacct(v)).map((v) => v.id));
-    setPicked((p) => p.filter((id) => left.has(id)));
-  });
+  const selectAll = () => { flow.reset(); setPicked(shownPicked ? [] : pickable.slice(0, limit).map((r) => r.id)); };
+  // ONE press (Neil, 12/23/2026): read, check and push - no preview step. It
+  // is answered at once: the lines read Pushing, more can be ticked, and one
+  // that does not go through is waiting here again with its reason.
+  const go = () => flow.run(picked).then((job) => { if (job) setPicked((p) => p.filter((id) => !job.reviewIds.includes(id))); });
   const sendCount = picked.length;
   const checked = (id) => {
     setChecking(id); setError('');
@@ -231,9 +236,9 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
         <MenuPicker ariaLabel="Changed By" value={who} onChange={setWho} Icon={UserRound} active={!!who}
           options={[{ value: '', label: 'Anyone' }, ...people.map(([email, name]) => ({ value: email, label: name || email }))]} />
         <div className="acct-bar-end">
-          <button type="button" className="primary-btn" disabled={!sendCount || flow.busy}
+          <button type="button" className="primary-btn" disabled={!sendCount || flow.starting}
             onClick={() => (live ? holdPush(sendCount, go) : go())} style={{ ...small, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Send size={13} aria-hidden="true" /> {flow.busy ? `Pushing ${flow.progress?.done || 0} of ${flow.progress?.total || sendCount}...` : `${live ? 'Push To Intacct' : 'Record Dry Run'}${sendCount ? ` (${sendCount})` : ''}`}
+            <Send size={13} aria-hidden="true" /> {live ? 'Push To Intacct' : 'Record Dry Run'}{sendCount ? ` (${sendCount})` : ''}
           </button>
         </div>
       </ControlBar>
@@ -241,7 +246,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
       {/* One quiet line: what is here, what is ticked, how many a push takes. */}
       {d && (
         <div style={{ fontSize: 13, padding: '0 2px', display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
-          <span>{plural(rows.length, 'change')} waiting{rows.length !== all.length ? ` of ${all.length}` : ''}{picked.length ? ` - ${picked.length} ticked, ${money(pickedTotal)}` : ''}.</span>
+          <span>{plural(waiting, 'change')} waiting{rows.length !== all.length ? ` of ${all.length}` : ''}{picked.length ? ` - ${picked.length} ticked, ${money(pickedTotal)}` : ''}.</span>
           <span style={muted}>Up to {plural(limit, 'change')} a push. Push reads each entry from Intacct, checks it and sends only the change; an entry with a reason not to go is held and named.</span>
           {!live && <span style={muted}>The Intacct push is switched off on this server - a push only records what it would send.</span>}
         </div>
@@ -265,8 +270,8 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                 const on = picked.includes(r.id);
                 const held = [];
                 return (
-                  <tr key={r.id} className={on ? 'is-picked' : ''}>
-                    <td><input type="checkbox" checked={on} disabled={!!r.blocked || inIntacct(r) || (!on && picked.length >= limit)} onChange={() => toggle(r.id)} aria-label={`Pick entry ${r.entryNo}`} /></td>
+                  <tr key={r.id} className={on ? 'is-picked' : ''} style={isPushing(r) ? muted : undefined}>
+                    <td><input type="checkbox" checked={on} disabled={!!r.blocked || isPushing(r) || inIntacct(r) || (!on && picked.length >= limit)} onChange={() => toggle(r.id)} aria-label={`Pick entry ${r.entryNo}`} /></td>
                     <td>{r.entryNo}</td>
                     <td>{formatDate(r.date)}</td>
                     <td>{r.entityCode}</td>
@@ -274,7 +279,8 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                     <td className="acct-num">{money(r.amount)}</td>
                     <td style={{ ...wrap, fontSize: 13 }}>
                       {(r.changes || []).map((c) => <ChangeLine key={c.label} c={{ ...c, known: !!c.before }} />)}
-                      {r.status === 'Check In Intacct' && (
+                      {isPushing(r) && <div style={{ marginTop: 4, color: 'var(--wk-live-ink, #c2410c)', fontWeight: 600 }}>Pushing to Intacct</div>}
+                      {r.status === 'Check In Intacct' && !isPushing(r) && (
                         <div style={{ marginTop: 4 }}>
                           <PushHelp help={r.pushHelp} error={r.pushError || 'Pushed before, but Intacct read back differently.'} tone="var(--warn-fg, #b45309)" />
                           <button type="button" className="secondary-btn" disabled={checking === r.id} onClick={() => checked(r.id)} style={{ ...small, marginTop: 4 }}>
@@ -282,7 +288,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
                           </button>
                         </div>
                       )}
-                      {r.pushError && r.status !== 'Check In Intacct' && <div style={{ marginTop: 4 }}><PushHelp help={r.pushHelp} error={r.pushError} lead="The last push did not go through. " /></div>}
+                      {r.pushError && r.status !== 'Check In Intacct' && !isPushing(r) && <div style={{ marginTop: 4 }}><PushHelp help={r.pushHelp} error={r.pushError} lead="The last push did not go through. " /></div>}
                       {r.blocked && <div style={muted}>{r.blocked}</div>}
                       {held.map((h) => <div key={h} style={bad}>Held: {h}</div>)}
                     </td>
@@ -341,6 +347,7 @@ function HistoryView({ view, setView, period, setPeriod, custom, setCustom, from
         </div>
       )}
       {error && <div role="alert" style={bad}>{error}</div>}
+      {!push && <PushesUnderWay onDone={() => load(0)} />}
       {!d && !error && <div className="nx-skel" style={{ height: 220 }} role="status" aria-label="Reading the push history" />}
       {d && (
         <div className="acct-lines-wrap" style={{ maxHeight: 'none' }}>

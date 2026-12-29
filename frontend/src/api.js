@@ -5,6 +5,7 @@ import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/stor
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
 import { noteWrite } from './lib/dialogEdits';
+import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead } from './lib/ledgerKeep';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -198,6 +199,7 @@ export function setActAsSessionId(id) {
   // every load, and the head start on the role (lib/warmStart.js) with it.
   if (changed) {
     _getCache.clear();
+    clearLedgerKeep();
     _queryClient?.clear();
   }
   // ...nor what the phone keeps for offline (lib/offline/auth.js clears it).
@@ -315,7 +317,16 @@ const freshPath = (path) => (/[?&]fresh=/.test(path) ? path : `${path}${path.inc
 // Every write tells the popups what it carried (lib/dialogEdits.js), so what is
 // saved is no longer asked about when the popup closes.
 async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
-  if (attempt > 1 || tokenRefreshed || (options.method || 'GET').toUpperCase() === 'GET') return send(path, options, attempt, tokenRefreshed);
+  if (attempt > 1 || tokenRefreshed) return send(path, options, attempt, tokenRefreshed);
+  if ((options.method || 'GET').toUpperCase() === 'GET') {
+    // Accounting opens at once (lib/ledgerKeep.js); a Refresh asks the server.
+    if (options.asSelf || (_freshReads > 0 && freshScoped(path))) return send(path, options, attempt, tokenRefreshed);
+    const kept = keptReport(path);
+    if (kept !== undefined) return JSON.parse(kept);      // its own copy: a screen may change what it is given
+    noteRead(path);
+    const sent = takeAhead(path);
+    return sent ? sent.catch(() => send(path, options, attempt, tokenRefreshed)) : send(path, options, attempt, tokenRefreshed);
+  }
   const landed = noteWrite(path, options.body);
   try {
     const out = await send(path, options, attempt, tokenRefreshed);
@@ -329,6 +340,7 @@ async function send(path, options, attempt, tokenRefreshed) {
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
   const _startedAt = Date.now();   // Build Mode's network buffer (onApiRequest, end of file)
+  const _askedAs = _actAsSessionId;
   let res;
   try {
     const controller = new AbortController();
@@ -428,6 +440,7 @@ async function send(path, options, attempt, tokenRefreshed) {
   // coherent; screens tighten this to specific keys as they convert.
   if ((options.method || 'GET').toUpperCase() !== 'GET') {
     _getCache.clear();
+    if (path.startsWith('/accounting/access')) clearLedgerKeep(); else dropAhead();
     _queryClient?.invalidateQueries();
     // The sidebar dots and tab counts refresh after any write (lib/useActionCounts.js).
     window.dispatchEvent(new CustomEvent('nexus:data-written'));
@@ -437,8 +450,11 @@ async function send(path, options, attempt, tokenRefreshed) {
   // rewritten to the authenticated viewer in one pass (lib/storageView.js).
   const text = await res.text();
   if (!text) return null;
-  return JSON.parse(rewriteResponseText(text));
+  const answer = rewriteResponseText(text);
+  if (_isGet(options) && !options.asSelf && _askedAs === _actAsSessionId) heard(path.replace(/[?&]fresh=1$/, ''), res.headers?.get?.('X-Ledger-Version'), answer);
+  return JSON.parse(answer);
 }
+const _isGet = (options) => (options.method || 'GET').toUpperCase() === 'GET';
 
 // Short-lived GET cache + in-flight dedup for reference data that rarely changes
 // (allocators, approvers, people directory). Several tabs/modals each fetch these
@@ -521,6 +537,8 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
 const yearQs = (year) => (year ? `?year=${encodeURIComponent(year)}` : '');
 
 export const api = {
+  // Somebody points at an Accounting tab: what it read last time is asked for now.
+  readTabAhead: (tab) => readAhead(tab, (path) => req(path)),
 
   // Tasks - core (bodies are snake_case; the TasksContext maps to/from camelCase)
   getTasks: () => req("/tasks"),
@@ -2732,8 +2750,10 @@ export const api = {
   // CR-13 rework (Neil, 23 Oct): the push edits the original Intacct entry -
   // a preview first, then the push of exactly that preview, and its log.
   previewAskPush:      (ids)      => req('/accounting/ask/reviews/preview', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 120_000 }),
-  pushAskBatch:        (previewId, ids) => req('/accounting/ask/reviews/push', { method: 'POST', body: JSON.stringify({ previewId, ids }), timeoutMs: 180_000 }),
-  pushAskNow:          (ids)      => req('/accounting/ask/reviews/push-now', { method: 'POST', body: JSON.stringify({ ids }), timeoutMs: 300_000 }),
+  // A push finishes behind the press (backend/ama_push_queue.py): this answers at once with its job, components/accounting/pushJobs.js asks how far it is.
+  startAskPush:        ({ ids, previewId = '' }) => req(`/accounting/ask/reviews/${previewId ? 'push' : 'push-now'}`, { method: 'POST', body: JSON.stringify({ ids, background: true, ...(previewId ? { previewId } : {}) }) }),
+  getAskPushJobs:      ()         => req('/accounting/ask/push-jobs'),
+  seenAskPushJob:      (id)       => req(`/accounting/ask/push-jobs/${encodeURIComponent(id)}/seen`, { method: 'POST' }),
   markAskChecked:      (id)       => req(`/accounting/ask/reviews/${id}/checked`, { method: 'POST' }),
   getAskPushLog:       (reviewId = '') => req(`/accounting/ask/push-log${reviewId ? `?review=${encodeURIComponent(reviewId)}` : ''}`),
   exportAskReclasses:  (id = '')  => reqBlob(`/accounting/ask/reviews/export.csv${id ? `?id=${encodeURIComponent(id)}` : ''}`),
@@ -3724,7 +3744,7 @@ export const api = {
   getLeasingCoverage:  () => req('/accounting/leasing/coverage', { timeoutMs: 60_000 }),
   // Reclassify Transactions (Neil, 12/18/2026; routers/accounting_reclassify.py):
   // any account's lines, many at once, through AMA's own preview and push
-  // (previewAskPush / pushAskBatch).
+  // (previewAskPush / startAskPush).
   getReclassifyAccounts: (p = {}) => req(`/accounting/reclassify/accounts?${new URLSearchParams(Object.entries(p).filter(([, v]) => v))}`, { timeoutMs: 60_000 }),
   getReclassifyLines:  (p = {}) => req(`/accounting/reclassify/lines?${new URLSearchParams(Object.entries(p).filter(([, v]) => v !== '' && v !== null && v !== undefined))}`, { timeoutMs: 60_000 }),
   stageReclassify:     (body) => req('/accounting/reclassify/stage', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 }),
@@ -4548,7 +4568,9 @@ api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
 api.closeEntryEdit = (id, hold) => entryEdit(id, '/close', { hold });
 api.cancelEntryEdit = (id) => entryEdit(id, '/cancel');
 api.reviewEntryEdit = (id, rev) => entryEdit(id, '/review', { rev }, { timeoutMs: 120_000 });
-api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key }, { timeoutMs: 180_000 });
+// Answers as soon as the entry is claimed (state 'posting'); entryPostState says what came of it (12/29/2026).
+api.postEntryEdit = (id, rev, key) => entryEdit(id, '/post', { rev, key, background: true }, { timeoutMs: 180_000 });
+api.entryPostState = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/post-state`);
 api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 });
 api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
 api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });

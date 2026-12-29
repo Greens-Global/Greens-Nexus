@@ -74,7 +74,10 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
   // Where it is worked (the weather follows the jobsite, 10/30/2026), and
   // that jobsite's own sky when it is not quiet. A jobsite with no address
   // reads the team site's weather, which the day's chip already shows.
-  const site = s.jobsiteName ? `At ${s.jobsiteName}${s.jobsiteLocated === false ? " (no address yet - the team site's weather)" : ''}` : '';
+  // Only a shift that NAMES a jobsite: since 12/30/2026 (Sagar) every shift
+  // carries jobsiteName for the iPhone app, the team's own site included.
+  const jobsiteName = s.jobsite ? s.jobsiteName : '';
+  const site = jobsiteName ? `At ${jobsiteName}${s.jobsiteLocated === false ? " (no address yet - the team site's weather)" : ''}` : '';
   const sky = s.weatherBand ? { band: s.weatherBand, chance: s.weatherChance || 0, inches: s.weatherInches || 0 } : null;
   const title = [`${shiftTimeText(s)}${label ? ` · ${label}` : ''}`, site, sky ? weatherText(sky) : '', actText, weather, st.title, was ? `Team sees ${shiftTimeText(s.was)}` : '', unpaid, s.note,
     ...(s.activities || []).map((a) => `${a.start && a.end ? `${shiftTimeText(a)} ` : ''}${a.label || 'Activity'}${a.paid === false ? ' (unpaid)' : ''}`),
@@ -132,7 +135,7 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
           {parts.map((p, i) => <span key={i}>{i > 0 && sep}{p}</span>)}
         </div>
       )}
-      {s.jobsiteName && !compact && <div data-jobsite="" style={{ ...LINE, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={9} style={{ flexShrink: 0 }} /><span style={LINE}>{interactive ? s.jobsiteName : <PlaceLink propertyId={places.forWorkSite(siteId)}>{s.jobsiteName}</PlaceLink>}</span></div>}
+      {jobsiteName && !compact && <div data-jobsite="" style={{ ...LINE, fontSize: 11, color: 'var(--muted)', lineHeight: 1.35, display: 'flex', alignItems: 'center', gap: 3 }}><MapPin size={9} style={{ flexShrink: 0 }} /><span style={LINE}>{interactive ? jobsiteName : <PlaceLink propertyId={places.forWorkSite(siteId)}>{jobsiteName}</PlaceLink>}</span></div>}
       {sheet && act && <ActualSheet at={sheet} shift={s} actual={act} text={actText} onClose={() => setSheet(null)} />}
       {children}
     </div>

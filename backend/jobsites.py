@@ -180,3 +180,68 @@ def create_project(db: Session, actor: str, name: str, address: str, latitude=No
                                        type="created", actor_email=actor, at=now,
                                        detail="created this project as a jobsite from Shifts"))
     return p
+
+
+def _coord(v) -> str:
+    """A map coordinate as text for a reader ('' when there is none)."""
+    return "" if v is None else str(v)
+
+
+class ShiftPlaces:
+    """Where each shift is worked, in words a reader can use (Sagar,
+    12/30/2026: the iPhone app shows the place on every shift, and the .ics
+    feed and the Outlook event carry it as the LOCATION).
+
+    `of(jobsite, group_id)` gives {jobsiteName, jobsiteAddress, jobsiteLat,
+    jobsiteLng} - all text, '' when unknown. A shift with no jobsite ('') is
+    worked at its team's own site (ShiftGroup.work_site_id); a jobsite that
+    is gone (a deleted project) is '' everywhere, never a guess.
+
+    The places and the teams are each read ONCE, the first time a shift asks
+    (not at all when nothing does), so a week of shifts costs three queries
+    however many shifts there are. Like the weather lookups (`get`, `name`,
+    `place_of`) this reads every place: a shift that already names a jobsite
+    keeps it, whichever company the project is filed under - the company
+    wall is on PICKING a jobsite (`options`, `normalize`), and a reader only
+    gets here for shifts they may already see."""
+
+    BLANK = {"jobsiteName": "", "jobsiteAddress": "", "jobsiteLat": "", "jobsiteLng": ""}
+
+    def __init__(self, db: Session, catalog: "Catalog" = None, groups=None):
+        self.db = db
+        self._cat = catalog
+        self._site_of = ({g.id: (getattr(g, "work_site_id", "") or "") for g in groups}
+                         if groups is not None else None)
+
+    def _place(self, jobsite: str, group_id: str = ""):
+        key = (jobsite or "").strip()
+        if not key:
+            if self._site_of is None:
+                self._site_of = {g.id: (g.work_site_id or "") for g in self.db.query(models.ShiftGroup).all()}
+            sid = self._site_of.get(group_id or "", "")
+            if not sid:
+                return None
+            key = SITE + sid
+        if self._cat is None:
+            self._cat = Catalog(self.db)
+        return self._cat.get(key)
+
+    def of(self, jobsite: str, group_id: str = "") -> dict:
+        p = self._place(jobsite, group_id)
+        if p is None:
+            return dict(self.BLANK)
+        return {"jobsiteName": p.name or "", "jobsiteAddress": p.where or "",
+                "jobsiteLat": _coord(p.latitude), "jobsiteLng": _coord(p.longitude)}
+
+    def add_to(self, shift: dict) -> dict:
+        """Put the four place fields on a `_sched_dict`-shaped shift."""
+        shift.update(self.of(shift.get("jobsite") or "", shift.get("groupId") or ""))
+        return shift
+
+    def location(self, jobsite: str, group_id: str = "") -> str:
+        """A calendar event's LOCATION: "<name>, <address>", or just the name."""
+        p = self.of(jobsite, group_id)
+        name, where = p["jobsiteName"], p["jobsiteAddress"]
+        if name and where and where.lower() != name.lower():
+            return f"{name}, {where}"
+        return name

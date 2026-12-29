@@ -8,10 +8,12 @@ Nothing leaves the process.
 
     python -m pytest test_accounting_entry_edit.py -q
 """
+import asyncio
 import os
 import re
 import unittest
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import httpx
 
@@ -428,7 +430,7 @@ class Editor(base._Base):
     def _wipe(self):
         db = database.SessionLocal()
         try:
-            for m in (models.AccountingEntryDraft, models.AccountingEntryVersion):
+            for m in (models.AccountingEntryDraft, models.AccountingEntryVersion, models.NexusNotification):
                 db.query(m).delete(synchronize_session=False)       # a throwaway test DB - the app never deletes a version
             db.commit()
         finally:
@@ -907,6 +909,72 @@ class Editor(base._Base):
         _as(ANSWER)
         self.call("new", 403)
         self.assertFalse(self.client.get("/accounting/entry-editor/drafts").json()["may"])
+
+    # ── Nobody waits for the post (12/29/2026) ──
+    def later(self, d, rev):
+        """Post with `background`: (the answer given at once, what it came to)."""
+        key = self.call(f"{d['id']}/review", rev=rev)["key"]
+
+        async def go():
+            who = {"email": BOOK, "allowed": None, "editor": True, "user": {"email": BOOK, "level": 5}}
+            first = await ed.post(d["id"], ed.PostBody(rev=rev, key=key, background=True), who)
+            await asyncio.gather(*list(ed._running))
+            return first
+        first = asyncio.run(go())
+        self.assertEqual((first["outcome"], first["state"]), ("posting", "posting"))
+        return self.client.get(f"/accounting/entry-editor/{d['id']}/post-state").json()
+
+    def bells(self):
+        db = database.SessionLocal()
+        try:
+            N = models.NexusNotification
+            return [(n.recipient, n.title, bool(n.actioned), n.action) for n in db.query(N).filter(N.title.like("Journal Entry:%")).order_by(N.created_at).all()]
+        finally:
+            db.close()
+
+    def test_a_post_nobody_waits_for_goes_in_once_and_rings_nobody(self):
+        d, s = self.fresh()
+        got = self.later(d, s["rev"])
+        self.assertEqual((got["outcome"], got["state"], got["entryNo"][:3]), ("posted", "posted", "IA-"))
+        self.assertEqual(self.bells(), [])
+        self.call(f"{d['id']}/post", 409, rev=s["rev"], key="k")          # pressed again: it is closed
+
+    def test_a_post_that_is_refused_later_rings_whoever_pressed_it(self):
+        self.fake.fail_update = "Location 15000 is not allowed"
+        d, s = self.fresh()
+        got = self.later(d, s["rev"])
+        self.assertEqual((got["outcome"], got["state"]), ("failed", "editing"))
+        self.assertIn("not allowed", got["error"])
+        (to, title, done, action), = self.bells()
+        self.assertEqual((to, title, done), (BOOK, "Journal Entry: Nexus test entry Was Not Posted", False))
+        self.assertIn(f"manual-je:draft:{d['id']}", action)
+        self.assertTrue(self.owed(d["id"]))
+        self.fake.fail_update = ""
+        self.later(d, self.call("new", draftId=d["id"])["rev"])           # posted again: the bell is settled
+        self.assertEqual([b[2] for b in self.bells()], [True])
+
+    def owed(self, draft_id):
+        db = database.SessionLocal()
+        try:
+            return ed.bell_accounting._entry_post(db, SimpleNamespace(ref_id=draft_id), {})
+        finally:
+            db.close()
+
+    def test_a_post_cut_off_by_a_restart_becomes_one_to_check(self):
+        d, s = self.fresh()
+        db = database.SessionLocal()
+        row = db.get(models.AccountingEntryDraft, d["id"])
+        row.state, row.plan = "posting", {"at": datetime.now(timezone.utc).isoformat()}
+        db.commit()
+        self.assertEqual(ed.settle_stopped_posts(), 0)                    # still under way
+        row = db.get(models.AccountingEntryDraft, d["id"])
+        row.plan = {"at": (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()}
+        db.commit()
+        db.close()
+        self.assertEqual((ed.settle_stopped_posts(), ed.settle_stopped_posts()), (1, 0))
+        self.assertEqual([b[1] for b in self.bells()], ["Journal Entry: Nexus test entry - Check It In Intacct"])
+        self.assertTrue(self.owed(d["id"]))
+        self.assertEqual(self.fake.updates(), [])                         # nothing is sent by itself
 
     def test_a_new_entry_across_entities_names_the_first_lines_entity(self):
         d, s = self.fresh(new("61000", cents_=100, lid="n1"), new("62411", side=-1, cents_=100, lid="n2", loc="30000"))

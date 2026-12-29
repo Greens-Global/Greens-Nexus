@@ -137,6 +137,8 @@ NOISE_TABLES: frozenset[str] = frozenset({
     # phone numbers, addresses and gate codes never belong in the change log,
     # and every row is rewritten by the 15-minute sync.
     "ops_tenants", "ops_lease_extras",
+    # A push job's own progress (ama_push_queue): each push is in accounting_ama_push_log.
+    "accounting_ama_push_jobs",
     # a kept copy of Intacct's own card descriptions (ama_card_memos.py)
     "accounting_ama_card_memos",
     # the journal entry editor saves as you type; what is POSTED is kept for

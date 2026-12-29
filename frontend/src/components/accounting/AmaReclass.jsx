@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Pencil, Send, Undo2, X } from 'lucide-react';
 import { api } from '../../api';
+import { useRightAway } from './rightAway';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { formatAmount } from './Amount';
 import { control } from './reportControls';
@@ -14,6 +15,7 @@ import { AMA_GL_PICKER_LIMIT, AMA_OFFSET_BATCH, AMA_OFFSET_DISPLAY, AMA_RECLASS_
 import { dialog } from '../../ui/dialog';
 import { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { EdgeTable } from './columnEdges';
+import { putAway, usePushNow, waitForPush } from './pushJobs';
 
 // AMA, change request 13 (Charmi, Oct 22 call):
 //   - Other Side: the account(s) the money came from or went to, read from
@@ -197,20 +199,17 @@ export function MemoCell({ row, onOpen }) {
  *  Keyed by the row and its saved note, so a reload shows the stored text. */
 export function NoteCell({ row, onSaved }) {
   const [v, setV] = useState(row.note || '');
-  const [state, setState] = useState('');
+  const { error: err, clear, put } = useRightAway(row.note || '', { fail: 'Could not save the note.', what: `The note on ${row.entryNo || 'the line'}` });
   const save = () => {
-    if (v.trim() === (row.note || '').trim()) return;
-    setState('saving');
-    api.saveAskNote({ ...lineBody(row), note: v.trim() })
-      .then((rv) => { setState('saved'); onSaved?.(row, rv); })
-      .catch((e) => setState(`error:${e?.message || 'Could not save the note.'}`));
+    const note = v.trim();
+    if (note === (row.note || '').trim()) return;
+    put(note, () => api.saveAskNote({ ...lineBody(row), note }).then((rv) => onSaved?.(row, rv)));
   };
-  const err = state.startsWith('error:') ? state.slice(6) : '';
   return (
-    <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); setState(''); }} onBlur={save}
+    <input type="text" value={v} maxLength={4000} onChange={(e) => { setV(e.target.value); clear(); }} onBlur={save}
       onClick={(e) => e.stopPropagation()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
       aria-label={`Note for ${row.entryNo || row.accountNo || 'line'}`} placeholder="Add a Note" title={err || v || 'Stays in Nexus - not sent to Intacct'}
-      style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}), ...(state === 'saving' ? { opacity: 0.6 } : {}) }} />
+      style={{ ...control, height: 26, width: '100%', minWidth: 180, boxSizing: 'border-box', fontSize: 13, ...(err ? { borderColor: 'var(--bad-fg, #dc2626)' } : {}) }} />
   );
 }
 
@@ -260,13 +259,15 @@ export function cellEditable(rv, isBookkeeper) {
 export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAULT, skip, onSaved, onMore }) {
   const rv = row.reclass || null;
   const fresh = memoOnlyDone(rv);
-  const current = rv && !fresh && rv.toAccount ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null;
+  const kept = rv && !fresh && rv.toAccount ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null;
+  // The pick reads as made at once and is saved behind (rightAway.js).
+  const { value: current, waiting, error, clear, put } = useRightAway(kept, { fail: 'Could not save the GL account.', what: `The GL account of ${row.entryNo || 'the line'}` });
+  const latest = useRef(rv);
+  useEffect(() => { latest.current = rv; }, [rv]);
   const shownText = current ? `${current.id}${current.name ? ` ${current.name}` : ''}` : '';
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [box, setBox] = useState(null);
   const [at, setAt] = useState(null);
   // The chart is read the first time a cell opens, once for every cell.
@@ -299,7 +300,12 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
     setOpen(false);
     setQ('');
     if (current?.id === o.id) return;
-    const picks = fresh ? {} : picksOf(rv);
+    put({ id: o.id, name: o.name || '' }, () => send(o));
+  };
+  const send = (o) => {
+    const was = latest.current;                    // the line as the last pick left it
+    const blank = memoOnlyDone(was);
+    const picks = blank ? {} : picksOf(was);
     let party = { partyKind: '', partyId: '', partyName: '' };
     let fields = picks;
     if (reclassMode === 'new_entry') {
@@ -307,15 +313,10 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
       party = { partyKind: k, partyId: k ? picks[k].id : '', partyName: k ? picks[k].name : '' };
       fields = {};
     }
-    setBusy(true);
-    setError('');
-    api.proposeAskReclass({
+    return api.proposeAskReclass({
       ...lineBody(row), toAccount: o.id, toAccountTitle: o.name || '', ...party, fields,
-      memo: fresh ? '' : (rv?.reclassMemo || ''), newMemo: fresh ? '' : (rv?.newMemo || ''),
-    })
-      .then((next) => onSaved?.(row, next))
-      .catch((e) => setError(e?.message || 'Could not save the GL account.'))
-      .finally(() => setBusy(false));
+      memo: blank ? '' : (was?.reclassMemo || ''), newMemo: blank ? '' : (was?.newMemo || ''),
+    }).then((next) => { latest.current = next; onSaved?.(row, next); });
   };
   const keys = (e) => {
     e.stopPropagation();
@@ -324,7 +325,7 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
     else if (e.key === 'Enter') { e.preventDefault(); if (open && shown[hi]) save(shown[hi]); }
     else if (e.key === 'Escape') { setOpen(false); setQ(''); e.currentTarget.blur(); }
   };
-  const label = rv?.status && !fresh ? reclassLabel(rv) : '';
+  const label = rv?.status && !fresh && !waiting ? reclassLabel(rv) : '';
   const tone = rv?.status === 'Sent Back' || rv?.status === CHECK ? 'var(--bad-fg, #dc2626)' : rv?.status === 'Pushed' ? 'var(--ok-fg, #15803d)' : 'var(--text-secondary)';
   const list = open && at && (
     <div role="listbox" data-gl-list aria-label="GL account choices" onMouseDown={(e) => e.preventDefault()} onClick={(e) => e.stopPropagation()}
@@ -346,12 +347,12 @@ export function GlCell({ row, isBookkeeper, reclassMode = AMA_RECLASS_MODE_DEFAU
       <input ref={setBox} type="text" role="combobox" aria-expanded={!!open} aria-autocomplete="list" autoComplete="off" spellCheck={false}
         aria-activedescendant={open && shown[hi] ? `gl-${row.id}-${shown[hi].id}` : undefined}
         aria-label={`Pick GL Account for ${row.entryNo || row.accountNo || 'line'}`}
-        value={open ? q : shownText} placeholder="Type a GL number" disabled={busy}
+        value={open ? q : shownText} placeholder="Type a GL number"
         title={error || (current ? shownText : 'Type a GL number or name, then pick it from the list')}
         onFocus={() => { setQ(''); setOpen(true); }} onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onChange={(e) => { setQ(e.target.value); setOpen(true); setError(''); }} onKeyDown={keys}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); clear(); }} onKeyDown={keys}
         style={{ ...control, height: 26, fontSize: 13, flex: '1 1 auto', minWidth: 120, width: '100%',
-          ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null), ...(busy ? { opacity: 0.6 } : null) }} />
+          ...(current && !open ? { fontWeight: 600 } : null), ...(error ? { borderColor: 'var(--bad-fg, #dc2626)' } : null) }} />
       {label && <span style={{ fontSize: 12, color: tone, whiteSpace: 'nowrap' }}>{label}</span>}
       {error && <span role="alert" style={{ fontSize: 12, color: 'var(--bad-fg, #dc2626)', whiteSpace: 'nowrap' }} title={error}>Not Saved</span>}
       {onMore && (
@@ -478,11 +479,13 @@ export function PreviewTable({ preview }) {
 
 /** Preview and push some reclasses (ids): the preview loads, Push sends
  *  exactly it. `onDone(result)` after a push. */
-export function usePushFlow(onDone) {
+export function usePushFlow(onDone, onStart) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
+  const on = useRef(true);
+  useEffect(() => { on.current = true; return () => { on.current = false; }; }, []);
   const load = (ids) => {
     setBusy('preview'); setError(''); setPreview(null); setResult(null);
     return api.previewAskPush(ids).then((p) => { setPreview({ ...p, ids }); return p; })
@@ -491,67 +494,41 @@ export function usePushFlow(onDone) {
   const push = () => {
     if (!preview?.previewId) return Promise.resolve(null);
     setBusy('push'); setError('');
-    return api.pushAskBatch(preview.previewId, preview.pushIds || preview.ids)
-      .then((r) => { setResult(r); setPreview(null); onDone?.(r); return r; })
-      .catch((e) => { const msg = e?.message || 'The push did not go through.'; setError(msg); setPreview(null); onDone?.(null, msg); return null; })
+    // Answered at once; the server sends exactly the preview and the result comes when Intacct confirmed.
+    return api.startAskPush({ previewId: preview.previewId, ids: preview.pushIds || preview.ids })
+      .then(({ job }) => {
+        setPreview(null); onStart?.();
+        waitForPush(job.id).then((end) => { setResult(end); onDone?.({ ...end, review: end.reviews?.length === 1 ? end.reviews[0] : undefined }); if (on.current) putAway(end); });
+        return job;
+      })
+      .catch((e) => { const msg = `Nothing was sent. ${e?.message || 'The push could not be started.'}`; setError(msg); setPreview(null); onDone?.(null, msg); return null; })
       .finally(() => setBusy(''));
   };
   return { preview, busy, error, result, load, push, reset: () => { setPreview(null); setResult(null); setError(''); } };
 }
 
-/** ONE press (Neil, 12/23/2026: "fold into push"): each entry is read from
- *  Intacct, checked and sent in the same step. The picked lines go to the
- *  server PUSH_NOW_EACH at a time, one call after another, and the count
- *  moves as they land ("40 of 120"). An entry with a reason not to go is held
- *  and named; the rest still go. */
-export const PUSH_NOW_EACH = 10;
-export function usePushNow(onDone) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [result, setResult] = useState(null);
-  const [progress, setProgress] = useState(null);   // {done, total}
-  const run = async (ids) => {
-    const all = [...new Set(ids)];
-    if (!all.length) return null;
-    setBusy(true); setError(''); setResult(null); setProgress({ done: 0, total: all.length });
-    const out = { dryRun: false, results: [], reviews: [] };
-    try {
-      for (let i = 0; i < all.length; i += PUSH_NOW_EACH) {
-        const part = all.slice(i, i + PUSH_NOW_EACH);
-        try {
-          const r = await api.pushAskNow(part);
-          out.dryRun = !!r.dryRun;
-          out.results.push(...(r.results || []));
-          out.reviews.push(...(r.reviews || []));
-        } catch (e) {
-          out.results.push({ key: `part-${i}`, entryNo: '', outcome: 'failed', error: `${part.length} lines not pushed: ${e?.message || 'the push did not go through'}` });
-        }
-        setProgress({ done: Math.min(all.length, i + part.length), total: all.length });
-        setResult({ ...out, results: [...out.results] });
-      }
-      onDone?.(out);
-      return out;
-    } catch (e) {
-      setError(e?.message || 'The push did not go through.');
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, result, progress, run, reset: () => { setResult(null); setError(''); setProgress(null); } };
-}
-
-/** "Pushing 40 of 120 lines" - one quiet line, the working ring beside it. */
+/** How far a push is - one quiet line. The push goes on without this screen. */
 export function PushProgress({ progress, busy }) {
   if (!progress || !busy) return null;
-  return <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Pushing {progress.done} of {progress.total} {progress.total === 1 ? 'line' : 'lines'} - each entry is read from Intacct, checked and sent.</div>;
+  return (
+    <div role="status" style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+      <span style={{ color: 'var(--wk-live-ink, #c2410c)', fontWeight: 600 }}>Pushing {progress.done} of {progress.total} {progress.total === 1 ? 'line' : 'lines'}.</span>{' '}
+      You can keep working or leave this page. A line reads Pushed only once Intacct confirms it, and one that does not go through comes back with the reason.
+    </div>
+  );
+}
+
+/** Pushes pressed on this screen or an earlier one: how far they are, then how they ended. */
+export function PushesUnderWay({ onDone }) {
+  const flow = usePushNow(onDone, { resume: true });
+  return <><PushProgress progress={flow.progress} busy={flow.busy} /><PushResult result={flow.result} /></>;
 }
 
 // A live push edits the books in Intacct: press and hold (11/11/2026 Accounting
 // pass, picture 10). One reclass holds HOLD_RECORD_MS, several HOLD_MAJOR_MS.
 export const holdPush = (count, go) => dialog.confirm(
   count > 1 ? `Push ${count} reclass changes to Intacct? This edits the books and cannot be taken back here.` : 'Push this reclass to Intacct? This edits the books and cannot be taken back here.',
-  { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushed', holdIcon: Send, onConfirm: go });
+  { title: 'Push To Intacct?', hold: true, holdMs: count > 1 ? HOLD_MAJOR_MS : HOLD_RECORD_MS, confirmText: 'Push To Intacct', doneText: 'Pushing', holdIcon: Send, onConfirm: go });
 
 const OUTCOME = { edited: 'Edited in Intacct', already_done: 'Already done in Intacct - marked pushed', dry_run: 'Recorded what would be sent (push switched off)', failed: 'Did not go through', stale: 'Changed in Intacct since the preview - nothing sent', unconfirmed: 'Check it in Intacct', not_tried: 'Not tried', held: 'Held - nothing was sent' };
 
@@ -790,7 +767,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
   const flow = usePushFlow((r, err) => {
     const next = r?.review || (rv && err ? { ...rv, pushError: err } : null);
     if (next) { setRv(next); onSaved?.(next); }
-  });
+  }, () => { const next = { ...rv, status: 'Pushing' }; setRv(next); onSaved?.(next); });
   const pending = rv && !afresh && status !== 'Pushed';
   const [to, setTo] = useState(rv?.toAccount && pending ? { id: rv.toAccount, name: rv.toAccountTitle || '' } : null);
   const [picks, setPicks] = useState(() => (pending ? picksOf(rv) : {}));
@@ -891,6 +868,7 @@ export function ReclassDialog({ row, side, isBookkeeper, pushToIntacct, reclassM
           {status === 'Sent Back' && rv.reviewNote && <div role="note" style={{ ...bad, color: 'var(--text-primary)' }}>Sent back: {rv.reviewNote}</div>}
           {rv?.pushError && (status === AWAITING || status === CHECK) && !flow.error && !flow.result && <div role="alert"><PushHelp help={rv.pushHelp} error={rv.pushError} lead={status === CHECK ? '' : 'The last push did not go through. '} /></div>}
           {flow.error && <div role="alert" style={bad}>{flow.error}</div>}
+          <PushProgress busy={status === 'Pushing'} progress={{ done: 0, total: 1 }} />
           <PushResult result={flow.result} />
           {flow.preview && !dirty && <PreviewTable preview={flow.preview} />}
 
