@@ -170,7 +170,7 @@ OFFBOARDING = [
          hint="Counsel drafts it. Mark N/A when no severance is offered."),
     _row("OFF-12", Q1, "Final Time Sheet Submitted Before Lockout", "employee", "X", 0,
          applies={"types": ["employee"], **NOT_DEATH},
-         hint="Mid-period leavers submit; the manager writes the final hours on the exit record and Payroll pays from them."),
+         hint="Mid-period leavers submit; the manager writes the final hours on their offboarding and Payroll pays from them."),
 
     _row("OFF-13", Q2, "Equipment Collected", "it", "X", 0, applies=HAS_ITEMS, signal="no_items"),
     _row("OFF-30", Q2, "No Equipment Confirmed", "hr", "X", 0, applies=NO_ITEMS,
@@ -189,7 +189,7 @@ OFFBOARDING = [
     _row("OFF-19", Q2, "Returned Items Recorded In Item Management", "it", "X", 2, applies=HAS_ITEMS,
          signal="no_items"),
     _row("OFF-20", Q2, "License Removed After Shared Mailbox Conversion", "it", "X", 1,
-         hint="Nexus does this once the mailbox is shared - check it on their exit. Mark N/A when the mailbox was removed instead."),
+         hint="Nexus does this once the mailbox is shared - check it on their offboarding. Mark N/A when the mailbox was removed instead."),
 
     _row("OFF-21", Q3, "Final Pay Issued", "accounting", "X", 0, applies=EMP,
          hint="Per the work-state rule. Upload the final paystub to the profile."),

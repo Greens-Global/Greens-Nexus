@@ -153,7 +153,7 @@ paths:
   the gray, and never a card per section: inside the sheet sections stay
   titles over hairlines. On the list the search, the pickers and the sentence
   stay on the page above the sheet. The same sheet carries the People tabs
-  that are rows or facts - Tools, Analytics, Checklists, Incidents - as Exits
+  that are rows or facts - Tools, Analytics, Checklists, Incidents - as Offboarding
   already was; Reports' table is a white surface of its own, and the chart,
   Hiring's board, Time and Performance keep theirs until their own pass.
   Phones keep their white card. `lib/whiteSheet.test.js` pins it.
@@ -186,13 +186,11 @@ paths:
   for that) - that stays in the Microsoft admin center.
   `test_m365_link.py` and `MicrosoftAccount.test.jsx` pin it.
 - **The other People tabs, round 3 (Neil, 12/28/2026).** ONE sub-tab switch
-  in the module: the segmented `.wk-seg` (Exits, Analytics, Tools, and now
+  in the module: the segmented `.wk-seg` (Offboarding, Analytics, Tools, and now
   Hiring's Pipeline / Openings and Reports' three reports) - never a green
   button pair or outlined pills. Incidents keeps its queue tabs (they work
-  like the Tickets desk's: a plain count, red when late). EXITS says where an
-  exit stands in WORDS on the row's own line, the server's labels as written
-  and parted by hyphens - what is done quiet, what is open in the ink, what
-  waits on someone in its warning color - over hairlines, no inner box.
+  like the Tickets desk's: a plain count, red when late). OFFBOARDING (it was Exits) is in
+  `hr.md`.
   REPORTS has Title Case headings over a hairline on the white sheet, the
   filters and Download CSV unchanged. INCIDENTS says its sentence and + New on
   one line under the tabs. Analytics' note is a quiet line, never a boxed
@@ -217,6 +215,12 @@ paths:
   work closed and no message is on the list and says so. A read that fails
   says so and keeps the posts. Tasks and tickets only - another kind of
   work is Neil's call. `test_work_day.py` and `WorkLogs.test.jsx` pin it.
+- **Locations are picked in one go (Neil, 12/28/2026: "make that a multi-select
+  dropdown so we don't have to keep selecting"; `components/LocationsPicker.jsx`).**
+  ONE picker for a person's locations, on Time & Scheduling and in the offer: it
+  stays open, searches name and address, has Select All, and on the profile
+  saves ONCE when it closes - never a list that shuts after each pick, never a
+  save per tick. None picked still means any company location.
 - **Other numbers (Neil, 12/24/2026, `person_phones.py`,
   `people/OtherPhones.jsx`):** beyond Mobile Phone (sign-in codes and texts go
   there, never to another) and Work Phone (`office_phone`, the one Outlook

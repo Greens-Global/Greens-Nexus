@@ -128,6 +128,25 @@ paths:
   person (`one_at_a_time`). The board's rows share one grid
   (`hrChecklistBoard.css`) and carry `photoUrl` themselves - the People
   directory leaves out who left.
+- **Offboarding, not Exits (Neil, 12/28/2026: "Close exit is confusing ... it
+  doesn't work"; `exit_statement.py`, `routers/exit_statements.py`,
+  `components/OffboardingTab.jsx`).** The tab is Offboarding (the route key stays
+  `hr-exits`); never "exit" in new copy. The offboarding checklist is the ONE
+  list of what is left - never a second mailbox, items or final pay job beside
+  it. AN OFFBOARDING FINISHES BY ITSELF: `exit_statement.standing` is the one
+  rule, worked out on every read and stored nowhere, and the screen never works
+  it out again. Open while a step is left (one SET UP for over 30 days after
+  the last day is a follow-up and does not count; its due date says nothing), an item is out, people have no manager
+  or a package waits for a signature; with no checklist, 30 days with Start
+  Checklist, then Finished. Finish Now (Pay & Benefits, a note) cancels the
+  steps left; Reopen brings them back. The final pay PDF is OPTIONAL (Neil) -
+  the Final Pay Issued step is the one that counts - and Save As PDF prints only
+  the figures on the screen (`figures`). The Separation Package shows only where
+  one is set up. Ticking the mailbox step on this screen is HR saying the
+  mailbox is shared and lets the license go; the same step ticked in Tasks never
+  does (`mailbox_handover` `confirmed`) - an unconverted mailbox is deleted with
+  its license. A manager sees the list and the steps of their own people, never
+  pay, the package or notes.
 - **Onboarding emails are one series (Neil, 12/24/2026, `hr_life_email.py`,
   `hr_setup_email.py`, `hr_setup_send.py`).** Offer, Paperwork, Account, First
   Day: each shows its step at the top right of the green bar (`_tracker`; every

@@ -94,7 +94,7 @@ export const SUBMENUS = {
     { sub: 'hr-time-off', label: 'Time Off' },
     { sub: 'hr-checklists', label: 'Checklists' },
     { sub: 'hr-analytics', label: 'Analytics' },
-    { sub: 'hr-exits', label: 'Exits' },
+    { sub: 'hr-exits', label: 'Offboarding' },
     { sub: 'hr-incidents', label: 'Incidents' },
     { sub: 'hr-performance', label: 'Performance' },
   ],

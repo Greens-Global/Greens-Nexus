@@ -112,7 +112,7 @@ export const SITE = [
     P('checklists', 'Checklists', ['checklists']),
     P('analytics', 'Analytics', ['people analytics']),
     P('reports', 'Reports', ['people reports']),
-    P('exits', 'Exits', ['exits', 'offboarding', 'offboard']),
+    P('exits', 'Offboarding', ['exits', 'offboarding', 'offboard']),
     P('performance', 'Performance', ['performance', 'performance reviews', 'review cycles', 'performance made simple', 'kpi', 'kpi scorecards', 'bonus plans']),
   ]),
   S('marketing', 'Marketing', ['marketing']),

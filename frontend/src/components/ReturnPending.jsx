@@ -1,7 +1,7 @@
 // Return Pending (Neil, 11/14/2026): an item still out with someone when
 // they were marked Left stays out - not lendable or assignable to anyone
-// else - until someone presses Received or Lost, on the exit (People >
-// Exits) or on the item in Item Management. The ordinary return rules apply
+// else - until someone presses Received or Lost, on their offboarding (People >
+// Offboarding) or on the item in Item Management. The ordinary return rules apply
 // (routers/items.settle_return_pending): Received needs a return photo
 // (uploaded to the private return-photos bucket, Ctrl+V pastes one), Lost
 // needs none and marks the item Lost - held, it cannot be taken back.
