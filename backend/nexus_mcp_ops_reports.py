@@ -54,10 +54,9 @@ _FACILITY = {"type": "string", "minLength": 0, "maxLength": 120,
              "description": "A facility's name, like \"Temecula\" (part of it is enough). Leave out for all of the caller's."}
 _YM = {"type": "string", "minLength": 7, "maxLength": 7, "pattern": r"^\d{4}-(0[1-9]|1[0-2])$"}
 _PERIOD = {"months": {"type": "integer", "minimum": 1, "maximum": MONTHS_MAX},
-           "from": {**_YM, "description": "YYYY-MM, the first month."},
+           "from": {**_YM, "description": "YYYY-MM, the first month. With `to` or with `months`, never both."},
            "to": {**_YM, "description": "YYYY-MM, the last month (this month unless given)."}}
-_SAYS = (" Facility and unit-type figures only, in US dollars: never a tenant, a unit number or one tenant's balance. "
-         "Every answer names its source in Nexus.")
+_SAYS = " Facility and unit-type level only: never a tenant, a unit number or one tenant's balance."
 
 
 def _tool(name: str, title: str, about: str, props: dict, required=()) -> dict:
@@ -68,32 +67,29 @@ def _tool(name: str, title: str, about: str, props: dict, required=()) -> dict:
 
 READ_TOOLS = [
     _tool("ops_rent_roll", "Rent Roll by Unit Type",
-          "The rent roll of the storage facilities the caller may see in Operations, by unit type or by facility: units, "
-          "rented, vacant, the street rate, the average in-place rent, gross potential rent, actual rent, vacancy loss "
-          "and how far in-place rent is from street.",
+          "The caller's storage facilities by unit type, or by facility alone: units, rented, vacant, occupancy, street "
+          "rate, average in-place rent, gross potential and actual rent, vacancy loss and rent against street, in dollars.",
           {"facility": _FACILITY, "group": {"type": "string", "minLength": 1, "maxLength": 12, "enum": ["unit_type", "facility"]}}),
     _tool("ops_revenue", "Collected by Month",
-          f"What each facility collected month by month (6 months unless given, {MONTHS_MAX} at most), with failed "
-          "payments, occupancy and the rent roll at each month end. For ONE facility and 12 months or fewer, `breakdown` "
-          "adds the period's receipts by charge type (collected: rent, fees, insurance, tax) or what was billed and "
-          "taken off (billed), from Cubby's ledger.",
+          f"Dollars each facility collected by month (6 months unless given, {MONTHS_MAX} at most), with failed payments, "
+          "occupancy and rent roll at month end. For ONE facility and 12 months or fewer, `breakdown` adds receipts by "
+          "charge type (collected) or what was billed and taken off (billed).",
           {"facility": _FACILITY, **_PERIOD,
            "breakdown": {"type": "string", "minLength": 1, "maxLength": 12, "enum": ["none", "collected", "billed"]}}),
     _tool("ops_delinquency", "Past Due by Age",
-          "Past-due totals per facility in Operations' aging buckets (0-30, 31-60, 61-90, 91-120, 120+ days): the "
-          "dollars and the number of tenants in each - never who.", {"facility": _FACILITY}),
+          "Past-due dollars and the number of tenants per facility, by age: 0-30, 31-60, 61-90, 91-120, 120+ days.", {"facility": _FACILITY}),
     _tool("ops_rates", "Street Rates and Competitors",
-          "One facility's street rates by unit type with the average in-place rent, the last rate change Nexus "
-          "recorded, any change still pending and its state, and the competitor comparison (each competitor, the "
-          "size, their rate, the day surveyed). Reads only: nothing here changes a rate.",
+          "One facility's street rates by unit type with average in-place rent, the last and any pending rate change, and "
+          "each competitor's surveyed rates. It never changes a rate.",
           {"facility": {**_FACILITY, "minLength": 1, "description": "The facility's name, like \"Temecula\"."}}, ("facility",)),
     _tool("ops_rent_increases", "Rent Increase Batches",
-          "Rent increase batches and where each stands (draft, approved, notified, applied, canceled): tenants in it "
-          "as a count, the average increase percent, the monthly and yearly dollars, and how many are in Cubby.",
-          {"facility": _FACILITY, "state": {"type": "string", "minLength": 1, "maxLength": 8, "enum": ["open", "all"]}}),
+          "Rent increase batches and where each stands (draft to applied, or canceled): the number of tenants, average "
+          "percent, monthly and yearly dollars, and how many are in Cubby.",
+          {"facility": _FACILITY, "state": {"type": "string", "minLength": 1, "maxLength": 8, "enum": ["open", "all"],
+                                            "description": "open = not applied or canceled yet; all is the default."}}),
     _tool("ops_activity", "Move-Ins and Move-Outs",
-          f"Move-ins, move-outs and the net per facility, by month and by unit type (6 months unless given, "
-          f"{MONTHS_MAX} at most).", {"facility": _FACILITY, **_PERIOD}),
+          f"Move-ins, move-outs and the net per facility, by month and unit type (6 months unless given, {MONTHS_MAX} at "
+          "most).", {"facility": _FACILITY, **_PERIOD}),
 ]
 READS = {t["name"] for t in READ_TOOLS}
 
@@ -175,12 +171,21 @@ def _run(kind: str, sc: dict, start: str = "", end: str = "", options: dict | No
 
 
 def _period(args: dict) -> tuple[str, str]:
-    """(first day, last day) of whole months, the last one cut at today."""
+    """(first day, last day) of whole months, the last one cut at today. `months`
+    counts back from `to`, or on from `from` (12/28/2026: beside `from` it was ignored)."""
     today = H.today()
-    last = args.get("to") or today.isoformat()[:7]
+    first, last, months = args.get("from"), args.get("to"), args.get("months")
+    if first and last and months:
+        raise HTTPException(422, "Give two of from, to and months, not all three.")
+
+    def step(ym: str, n: int) -> str:
+        at = int(ym[:4]) * 12 + int(ym[5:7]) - 1 + n
+        return f"{at // 12:04d}-{at % 12 + 1:02d}"
+    if first and months:
+        last = step(first, int(months) - 1)
+    last = last or today.isoformat()[:7]
+    first = first or step(last, 1 - int(months or 6))
     y, m = int(last[:4]), int(last[5:7])
-    back = y * 12 + m - 1 - (int(args.get("months") or 6) - 1)
-    first = args.get("from") or f"{back // 12:04d}-{back % 12 + 1:02d}"
     count = (y - int(first[:4])) * 12 + m - int(first[5:7]) + 1
     if count < 1:
         raise HTTPException(422, "The first month is after the last month.")
@@ -206,9 +211,17 @@ _RR_SUM = ("units", "rented", "vacant", "offMarket", "grossPotentialRent", "actu
 _RR_MONEY = {"streetRate", "averageRent", "averageStreetRate", "grossPotentialRent", "actualRent", "vacancyLoss", "rentLessStreet"}
 
 
-def _rr_line(t: dict) -> dict:
+def _rr_storage(rows: list) -> dict:
+    """Occupancy as the report's own headline (ops_reports._sum_occupancy) and ops_revenue read it (12/28/2026: it took
+    mailboxes in): rented storage units out of the rentable ones. Mailboxes stand beside it, in every other figure."""
+    own, boxes = [r for r in rows if not r["_box"]], [r for r in rows if r["_box"]]
+    return {"occupancyPct": _pct(sum(r["rented"] for r in own), sum(r["_rentable"] for r in own)),
+            **({"mailboxes": {"units": sum(r["units"] for r in boxes), "rented": sum(r["rented"] for r in boxes)}} if boxes else {})}
+
+
+def _rr_line(t: dict, occupancy: dict) -> dict:
     """A rent roll line in cents -> with its rates, in dollars."""
-    t = {**t, "occupancyPct": _pct(t["rented"], t["rented"] + t["vacant"]),      # of the rentable ones, as the screen reads
+    t = {**t, **occupancy,
          "averageRent": round(t["actualRent"] / t["rented"]) if t["rented"] else None,
          "averageStreetRate": round(t["grossPotentialRent"] / t["units"]) if t["units"] else None,
          "economicOccupancyPct": _pct(t["actualRent"], t["grossPotentialRent"])}
@@ -222,27 +235,31 @@ def ops_rent_roll(args: dict, user: dict, db: Session) -> dict:
         return _answer(sc, nexus, {"facilities": []})
     occ, gp = _run("occupancy-statistics", sc), _run("gross-potential", sc)
     more = {(r["_f"], r["type"]): r for r in gp["rows"]}       # its lines only: `groups` lists units and tenants
-    by = defaultdict(list)
+    by, own = defaultdict(list), defaultdict(list)
     for r in occ["rows"]:
+        own[r["_f"]].append(r)
         g = more.get((r["_f"], r["type"])) or {}
         by[r["_f"]].append({"unitType": r["type"], "units": r["units"], "rented": r["rented"], "vacant": r["vacant"],
                             "offMarket": r["off"], "streetRate": r["street"], "grossPotentialRent": r["potential"],
                             "actualRent": r["rent"], "vacancyLoss": g.get("loss") or 0, "rentLessStreet": g.get("variance") or 0})
     rows = []
     for fid, name in sc["names"].items():
-        row = {"facility": name, "total": _rr_line({k: sum(t[k] for t in by[fid]) for k in _RR_SUM})}
+        row = {"facility": name, "total": _rr_line({k: sum(t[k] for t in by[fid]) for k in _RR_SUM}, _rr_storage(own[fid]))}
         if (args.get("group") or "unit_type") == "unit_type":
-            row["unitTypes"] = [_rr_line(t) for t in by[fid]]
+            row["unitTypes"] = [_rr_line(t, {"occupancyPct": r["occ"], **({"kind": "mailbox"} if r["_box"] else {})})
+                                for t, r in zip(by[fid], own[fid])]
         rows.append(row)
     t, g = occ["totals"], gp["totals"]                         # every facility together is the reports' own total line
     every = _rr_line({"units": t.get("units") or 0, "rented": t.get("rented") or 0, "vacant": t.get("vacant") or 0,
                       "offMarket": t.get("off") or 0, "grossPotentialRent": t.get("potential") or 0,
-                      "actualRent": t.get("rent") or 0, "vacancyLoss": g.get("loss") or 0, "rentLessStreet": g.get("variance") or 0})
+                      "actualRent": t.get("rent") or 0, "vacancyLoss": g.get("loss") or 0, "rentLessStreet": g.get("variance") or 0},
+                     _rr_storage(occ["rows"]))
     return _answer(sc, nexus, {
         "facilities": rows, "all": every,
         "reading": "streetRate is the unit type's most common street (standard) rate; grossPotentialRent is the street rate "
                    "on every unit; vacancyLoss is the street rate on units not rented; rentLessStreet is in-place rent "
-                   "less street on rented units (negative = tenants pay under street)."},
+                   "less street on rented units (negative = tenants pay under street). occupancyPct is rented storage units "
+                   "out of the rentable ones; mailboxes are in the units, rented, vacant and rent figures, never in it."},
         as_of=occ.get("syncedAt") or "", asOfDay=occ.get("asOf"),
         figures="Units, street rates and rents are Cubby's rent roll, grouped by unit type as the two reports group them. "
                 "Per-facility totals and averages are added up here from those lines.")

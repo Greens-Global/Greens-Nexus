@@ -140,7 +140,7 @@ def test_read_only_unless_chosen_and_allowed():
     tok = _trade(_code(can_write=False)).json()
     assert "create_task" not in _tools(tok["access_token"])[1]
     tok = _trade(_code(BO, can_write=True)).json()                                  # Bo is not on the write list
-    assert "create_task" not in _tools(tok["access_token"])[1] and tok["scope"] == "nexus.read"
+    assert "create_task" not in _tools(tok["access_token"])[1] and tok["scope"] == "nexus.read offline_access"
 
 
 def test_a_code_works_once_and_needs_its_verifier():
@@ -150,13 +150,31 @@ def test_a_code_works_once_and_needs_its_verifier():
     assert _trade(code).json()["error"] == "invalid_grant"
 
 
+def _refresh(token):
+    return client.post("/nexus-mcp/oauth/token", data={"grant_type": "refresh_token", "refresh_token": token}).json()
+
+
+def test_a_connection_is_said_to_outlast_its_first_hour():
+    """ChatGPT keeps one past the hour only where the server offers this scope."""
+    for path in ("/.well-known/oauth-protected-resource/nexus-mcp/mcp", "/.well-known/oauth-authorization-server"):
+        assert "offline_access" in client.get(path).json()["scopes_supported"]
+
+
 def test_refresh_rotates_and_revoke_ends_everything():
     tok = _trade(_code()).json()
     r = client.post("/nexus-mcp/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"]})
     new = r.json()
     assert r.status_code == 200 and new["refresh_token"] != tok["refresh_token"]
-    old = client.post("/nexus-mcp/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"]})
-    assert old.json()["error"] == "invalid_grant"
+    # The answer was lost on the way: asked again within two minutes, the same one comes back (12/28/2026).
+    again = _refresh(tok["refresh_token"])
+    assert again["refresh_token"] == new["refresh_token"] and _tools(again["access_token"])[0] == 200
+    with database.SessionLocal() as db:
+        db.query(m.NexusMcpGrant).update({"last_used_at": "2026-01-01T00:00:00+00:00"})
+        db.commit()
+    assert _refresh(tok["refresh_token"])["error"] == "invalid_grant"                # ... and not after that
+    newer = _refresh(new["refresh_token"])
+    assert _refresh(tok["refresh_token"])["error"] == "invalid_grant"                # nor two refreshes back
+    new = newer
     CURRENT["user"] = {"email": ANA, "role": "employee", "level": 1}
     apps = client.get("/nexus-mcp/tokens").json()["apps"]
     assert [a["name"] for a in apps] == ["Claude"]

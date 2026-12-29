@@ -106,3 +106,20 @@ paths:
   code. Tasks take a move, a section and a checklist; a ticket its priority,
   status and resolution by the ticket screen's own rules. Another tool,
   decision or limit is Neil's call.
+
+- **The full review (Neil, 12/28/2026: "Build it all"; `docs/Nexus-MCP.md` "What
+  the Full Review Found").** A PERSON'S BOOKS never leave Nexus, marked or not:
+  a person's entity, one at the top of the books whose name reads as a person's
+  and that nobody marked a company, and everything under it. A statement of
+  under 28 DAYS is refused when lines behind it are kept in Nexus. HR PAPERS are
+  named by search or a reference only to someone with HR access ("if they have
+  access to HR they should see it"); Nexus Sign's own tools still only count them. A file asked for by its
+  reference says "You do not have access to this file" (never its title); a
+  search never hints that a hidden file matched - it carries one constant line
+  about HR access instead. `search` and `fetch`
+  (`nexus_mcp_chatgpt.py`) are OpenAI's own shapes over the tools a person
+  already has - never a reading or a rule of their own. A change that was made
+  never reads as failed (`nexus_mcp_write.MADE`), and one whose record somebody
+  changed since the preview is previewed again. What an assistant must know
+  stays in the first 512 characters of the instructions. Arguments are put
+  right in ONE place, `nexus_mcp_args.tidy` - never per tool.

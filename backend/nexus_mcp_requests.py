@@ -64,32 +64,29 @@ def _read(name: str, title: str, description: str, required: list, props: dict) 
 
 READ_TOOLS = [
     _read("my_items", "My Items",
-          "What the caller holds from Item Management: items checked out to them with when each is due back and "
-          "whether it is overdue, items waiting on them to confirm, accept or return, and items assigned to them "
-          "for keeps. Nobody else's. Photos are not sent - only that there are some.", [], {}),
+          "What the caller holds from Item Management: items checked out (due back, overdue), items waiting on them to "
+          "confirm, accept or return, and items assigned for keeps. Never anybody else's, never a photo.", [], {}),
     _read("find_items", "Find Items",
-          "Search the Item Management catalog the caller's own screen lists: name, code, category, location and "
-          "whether each item is available, checked out (and until when) or assigned. Never what an item is worth.",
+          "Search the Item Management catalog the caller sees: name, code, category, location, and whether each item is "
+          "available, checked out (until when) or assigned. Never what it is worth.",
           ["query"], {"query": {"type": "string", "minLength": 2, "maxLength": 200,
                                 "description": "Words from the item's name, code, category, make or location."},
                       "limit": _LIMIT}),
     _read("my_purchase_requests", "My Purchase Requests",
-          "The caller's OWN purchase requests and where each stands: who it waits on, approved, ordered, fulfilled "
-          "or rejected with the note, what was asked for, the vendor, the cost they expected and the property.",
+          "The caller's OWN purchase requests: what was asked for, vendor, expected cost, property, and where each "
+          "stands and who it waits on. Open ones unless `state` says otherwise.",
           [], {"state": _STATE, "limit": _LIMIT}),
     _read("my_reimbursements", "My Reimbursements",
-          "The caller's OWN reimbursement claims: what for, the amount, where each stands, and when it was filed, "
-          "decided and paid. Read only - a claim is filed in Nexus, where its receipts are added. No receipt is sent.",
+          "The caller's OWN reimbursement claims: what for, the amount, where each stands, when filed, decided and "
+          "paid. Open ones unless `state` says otherwise. Never a receipt; a claim is filed in Nexus.",
           [], {"state": _STATE, "limit": _LIMIT}),
 ]
 WRITE_TOOLS = [{
     "name": "request_purchase", "title": "Request a Purchase", "level": 2,
-    "description": "File a purchase request AS THE CALLER, for themselves (never for another person): what is "
-                   "needed and why, with the quantity, expected cost, vendor (a name), property and needed-by date "
-                   "where the person gave them. It goes to their manager for approval unless `approver` names "
-                   "another manager; that person is told by bell at once. It cannot be undone from here. "
-                   "Two steps: call without `confirm` for a preview, show it to the person, and only if they agree "
-                   "call again with the code.",
+    "description": "File a purchase request for the caller, never for another person: what is needed and why, plus "
+                   "quantity, cost, vendor, property and date where the person gave them. It goes to their manager "
+                   "unless `approver` names another manager; the approver is told at once. It cannot be undone from here. "
+                   "Call without `confirm` for a preview, show it, and send the code only if the person agrees.",
     "inputSchema": {"type": "object", "additionalProperties": False, "required": ["item", "why"], "properties": {
         "item": {"type": "string", "minLength": 1, "maxLength": 200, "description": "What is needed."},
         "why": {"type": "string", "minLength": 1, "maxLength": WHY_MAX,
@@ -97,7 +94,7 @@ WRITE_TOOLS = [{
         "quantity": {"type": "integer", "minimum": 1, "maximum": 9999},
         "expected_cost": {"type": "string", "minLength": 1, "maxLength": 16,
                           "pattern": r"^\$?(\d{1,3}(,\d{3})+|\d+)(\.\d{1,2})?$",
-                          "description": "an amount in dollars like 1250 or 1250.50"},
+                          "description": "an amount in dollars, as text or a number, like 1250 or 1250.50"},
         "vendor": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Who to buy it from, by name."},
         "property": {"type": "string", "minLength": 1, "maxLength": 200,
                      "description": "The property it is for: its name or id."},
@@ -357,7 +354,7 @@ def _filing(args: dict, user: dict, db: Session) -> tuple:
     if not dept:
         raise HTTPException(422, "Nexus has no department on file for you. Say which one it is for: " + ", ".join(DEPARTMENTS) + ".")
     approver = _approver(args, user, db, ((person.manager_email or "") if person else "").strip().lower())
-    cost = property_links.normalize_cost(args.get("expected_cost") or "")      # the route's own 400 on a figure it cannot read
+    cost = property_links.normalize_cost(args.get("expected_cost") or "")      # text or a number; the route's own 400 on one it cannot read
     vendor = " ".join((args.get("vendor") or "").split())[:200]
     prop = None
     if args.get("property"):

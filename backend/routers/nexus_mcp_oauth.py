@@ -30,8 +30,8 @@ authorization spec asks for, kept as small as it can be:
     Allow or Cancel to `POST /nexus-mcp/oauth/approve` (a signed-in call).
   * token - `POST /nexus-mcp/oauth/token`: a one-use, five-minute code (its
     claim is a row in `nexus_idempotency_keys`) and the PKCE verifier make a
-    grant (`nexus_mcp_grants`); a refresh token is rotated on every use and
-    lives 30 days from its last use. Access tokens (`nxmcpa_`) are signed and
+    grant (`nexus_mcp_grants`); a refresh token is rotated on every use (the one
+    before it answers again for two minutes) and lives 30 days from its last use. Access tokens (`nxmcpa_`) are signed and
     last an hour; each use re-reads the grant, so Revoke on My Profile ends it.
     Connecting Claude or ChatGPT again ends that person's older connection
     from the same assistant (Neil, 12/26/2026).
@@ -78,6 +78,10 @@ REQUEST_SEC = 900
 GRANT_DAYS = 30
 MAX_GRANTS = 10
 SCOPES = ("nexus.read", "nexus.write")
+# Nexus always gives a refresh token. ChatGPT keeps a connection past its first hour only for a server that
+# says so with this scope (12/28/2026, developers.openai.com/apps-sdk/build/auth).
+STAY = "offline_access"
+REFRESH_AGAIN_SEC = 120        # a refresh whose answer was lost on the way may be asked again this long
 CLAUDE_REDIRECTS = ("https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback")
 CHATGPT_REDIRECTS = ("https://chatgpt.com/connector_platform_oauth_redirect",)
 _CHATGPT_CALLBACK = re.compile(r"^https://chatgpt\.com/connector/oauth/[A-Za-z0-9_\-]{1,100}$")
@@ -144,7 +148,7 @@ def _on() -> None:
 def _resource(request: Request) -> dict:
     _on()
     return {"resource": base(request) + "/nexus-mcp/mcp", "authorization_servers": [base(request)],
-            "scopes_supported": list(SCOPES), "bearer_methods_supported": ["header"],
+            "scopes_supported": [*SCOPES, STAY], "bearer_methods_supported": ["header"],
             "resource_name": "Greens Nexus"}
 
 
@@ -166,7 +170,7 @@ def authorization_server(request: Request):
             "token_endpoint": b + "/nexus-mcp/oauth/token", "registration_endpoint": b + "/nexus-mcp/oauth/register",
             "response_types_supported": ["code"], "grant_types_supported": ["authorization_code", "refresh_token"],
             "code_challenge_methods_supported": ["S256"], "token_endpoint_auth_methods_supported": ["none"],
-            "scopes_supported": list(SCOPES), "authorization_response_iss_parameter_supported": True}
+            "scopes_supported": [*SCOPES, STAY], "authorization_response_iss_parameter_supported": True}
 
 
 # ── registration ─────────────────────────────────────────────────────────────
@@ -304,8 +308,14 @@ def _access(grant: models.NexusMcpGrant) -> str:
 
 def _tokens(grant: models.NexusMcpGrant, refresh: str) -> JSONResponse:
     return JSONResponse({"access_token": _access(grant), "token_type": "Bearer", "expires_in": ACCESS_SEC,
-                         "refresh_token": refresh, "scope": " ".join(SCOPES if grant.can_write else SCOPES[:1])},
+                         "refresh_token": refresh, "scope": " ".join([*(SCOPES if grant.can_write else SCOPES[:1]), STAY])},
                         headers={"Cache-Control": "no-store", "Pragma": "no-cache"})
+
+
+def _next_refresh(grant_id: str, token_now: str) -> str:
+    """The refresh token after this one. Worked out from it with the server's key, not drawn at random, so the
+    same question asked twice (the first answer lost, or two asked at once) gets the same answer."""
+    return REFRESH_PREFIX + _b64(hmac.new(_key("refresh"), f"{grant_id}:{token_now}".encode(), hashlib.sha256).digest())
 
 
 def _still_allowed(db: Session, email: str) -> bool:
@@ -377,23 +387,26 @@ def token(grant_type: str = Form(""), code: str = Form(""), redirect_uri: str = 
         _bell(db, email, g.client_name, g.can_write)
         return _tokens(g, raw)
     if grant_type == "refresh_token":
-        g = (db.query(models.NexusMcpGrant).filter(models.NexusMcpGrant.refresh_hash == _sha(refresh_token or ""))
-             .first()) if refresh_token.startswith(REFRESH_PREFIX) else None
+        G, asked = models.NexusMcpGrant, _sha(refresh_token or "")
+        g = (db.query(G).filter((G.refresh_hash == asked) | (G.prev_refresh_hash == asked)).first()
+             if refresh_token.startswith(REFRESH_PREFIX) else None)
         if g is None or g.revoked_at or g.expires_at <= now.isoformat():
             return _oauth_error("invalid_grant", "Sign in again")
         if not _still_allowed(db, g.email):
             return _oauth_error("invalid_grant", "Not turned on for this person")
-        raw = REFRESH_PREFIX + secrets.token_urlsafe(32)
-        # The WHERE on the old hash: two refreshes racing, only one rotates.
-        moved = (db.query(models.NexusMcpGrant)
-                 .filter(models.NexusMcpGrant.id == g.id, models.NexusMcpGrant.refresh_hash == g.refresh_hash,
-                         models.NexusMcpGrant.revoked_at == "")
-                 .update({"refresh_hash": _sha(raw), "last_used_at": now.isoformat(),
-                          "expires_at": (now + timedelta(days=GRANT_DAYS)).isoformat()}, synchronize_session=False))
-        db.commit()
-        if not moved:
+        raw = _next_refresh(g.id, refresh_token)
+        if g.refresh_hash == asked:
+            # The WHERE on the old hash: two refreshes racing, only one rotates.
+            (db.query(G).filter(G.id == g.id, G.refresh_hash == asked, G.revoked_at == "")
+             .update({"refresh_hash": _sha(raw), "prev_refresh_hash": asked, "last_used_at": now.isoformat(),
+                      "expires_at": (now + timedelta(days=GRANT_DAYS)).isoformat()}, synchronize_session=False))
+            db.commit()
+            db.refresh(g)
+        # The answer to the refresh just before is given again for two minutes (12/28/2026): until then an answer
+        # lost on the way - a deploy restarting the API is enough - meant connecting all over again.
+        since = (now - timedelta(seconds=REFRESH_AGAIN_SEC)).isoformat()
+        if g.revoked_at or g.refresh_hash != _sha(raw) or (g.last_used_at or "") < since:
             return _oauth_error("invalid_grant", "Sign in again")
-        db.refresh(g)
         return _tokens(g, raw)
     return _oauth_error("unsupported_grant_type", "authorization_code or refresh_token")
 
