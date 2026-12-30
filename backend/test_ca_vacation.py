@@ -32,6 +32,9 @@ import models  # noqa: E402
 
 E = "cav.emp@greensglobal.com"
 BOSS = "cav.boss@greensglobal.com"
+# The rates QuickBooks can hold (Neil, 12/30/2026): whole seconds an hour,
+# whole minutes a paycheck for exempt people. His 28 results moved with them.
+QB40, QB80, EX80 = 69 / 3600, 138 / 3600, 185 / 60
 P1 = date(2027, 2, 7)              # the first pay period wholly after 02/01/2027
 HIRED = {"first": "2026-09-01", "A": "2025-06-01", "B": "2023-06-01", "C": "2020-06-01"}
 
@@ -169,12 +172,12 @@ class NeilsTests(Base):
         self.person(start="2026-02-14")      # the period's second Sunday
         self.work()
         self.sync()
-        self.check(4, "First year to A, 40 hours before and 40 after", "0.7692")
+        self.check(4, "First year to A, 40 hours before and 40 after", "0.7667")
 
-    def test_05(self): self.one(5, "A, normal", "1.5385", "A")
-    def test_06(self): self.one(6, "B, normal", "3.0769", "B")
-    def test_07(self): self.one(7, "C, normal", "4.6154", "C")
-    def test_08(self): self.one(8, "B, plus overtime hours", "3.0769", "B", ot=15)
+    def test_05(self): self.one(5, "A, normal", "1.5333", "A")
+    def test_06(self): self.one(6, "B, normal", "3.0667", "B")
+    def test_07(self): self.one(7, "C, normal", "4.6222", "C")
+    def test_08(self): self.one(8, "B, plus overtime hours", "3.0667", "B", ot=15)
 
     def many(self, no, what, start, expected):
         self.person(start=start)
@@ -184,36 +187,36 @@ class NeilsTests(Base):
         self.check(no, f"{what}, 39 periods in a row", expected)
 
     # Hired so that no anniversary falls inside the 39 periods.
-    def test_09(self): self.many(9, "A", "2026-02-07", "60.0000")
-    def test_10(self): self.many(10, "B", "2024-02-07", "120.0000")
+    def test_09(self): self.many(9, "A", "2026-02-07", "59.8000")
+    def test_10(self): self.many(10, "B", "2024-02-07", "119.6000")
     def test_11(self): self.many(11, "C", HIRED["C"], "180.0000")
     def test_12(self): self.one(12, "A, close to cap", "60.0000", "A", 59)
     def test_13(self): self.one(13, "B, at cap", "120.0000", "B", 120)
-    def test_14(self): self.one(14, "B, at cap, uses 8 vacation hours, works 72", "114.7692", "B", 120, vacation=8)
+    def test_14(self): self.one(14, "B, at cap, uses 8 vacation hours, works 72", "114.7600", "B", 120, vacation=8)
     def test_15(self): self.one(15, "B, over cap at launch", "150.0000", "B", 150)
-    def test_16(self): self.one(16, "B, over cap at launch, uses 40, works 40", "111.5385", "B", 150, vacation=40)
+    def test_16(self): self.one(16, "B, over cap at launch, uses 40, works 40", "111.5333", "B", 150, vacation=40)
 
     def test_17_and_18(self):
         self.person("B", opening=120)
         self.waive(d(0, 13), d(0, 13))       # one day of the period is enough
         self.work()
         self.sync()
-        self.check(17, "B, at cap, waiver active", "123.0769")
+        self.check(17, "B, at cap, waiver active", "123.0667")
         self.work(1)
         self.sync(1)
-        self.check(18, "B, the next period, waiver ended", "123.0769")
+        self.check(18, "B, the next period, waiver ended", "123.0667")
 
     def test_19(self):
         self.person(start="2024-02-07", opening=60)
         self.work()
         self.sync()
-        self.check(19, "A to B, first full period in B", "63.0769")
+        self.check(19, "A to B, first full period in B", "63.0667")
 
     def test_20(self):
         self.person(start="2024-02-14", opening=30)
         self.work()
         self.sync()
-        self.check(20, "A to B, 40 hours before and 40 after", "32.3077")
+        self.check(20, "A to B, 40 hours before and 40 after", "32.3000")
 
     def test_21(self):
         self.person("A", opening=49)
@@ -221,7 +224,7 @@ class NeilsTests(Base):
         self.work(1)
         self.sync(1)
         ps = self.st(1)["periods"]
-        self.check(21, "A, crosses 50", "50.5385", f"{float(next(p for p in ps if p['start'] == '2027-02-07')['closing']):.4f}")
+        self.check(21, "A, crosses 50", "50.5333", f"{float(next(p for p in ps if p['start'] == '2027-02-07')['closing']):.4f}")
         self.assertEqual([c for p in ps for c in p["crossed"]], ["warning"])      # one, not one a period
 
     def test_22(self):
@@ -237,19 +240,19 @@ class NeilsTests(Base):
                 self.punch(d(0, i), 10)
         self.finalize()
         self.sync()
-        self.check(23, "B, exempt, works 100 hours", "3.0769")
+        self.check(23, "B, exempt, works 100 hours", "3.0833")
 
     def test_24(self):
         self.person("C", opening=50, exempt=True)
         self.off(d(0, 3), d(0, 3), st="14:00", et="17:00")
         self.sync()
-        self.check(24, "C, exempt, leaves 3 hours early", "51.6154")
+        self.check(24, "C, exempt, leaves 3 hours early", "51.6167")
 
     def test_25(self):
         self.person("B", exempt=True)
         self.off(d(0, 1), d(0, 5), kind="Unpaid")
         self.sync()
-        self.check(25, "B, exempt, half the period unpaid leave", "1.5385")
+        self.check(25, "B, exempt, half the period unpaid leave", "1.5417")
 
     def test_28(self):
         """The holiday is on the company calendar and not worked."""
@@ -261,15 +264,15 @@ class NeilsTests(Base):
         self.db.add(models.HrCompanyHoliday(id="hol", date=wk[1].isoformat(), name="Holiday", company_id="co1"))
         self.finalize()
         self.sync()
-        self.check(28, "B, works 64, plus 8 holiday and 8 sick hours", "2.4615")
+        self.check(28, "B, works 64, plus 8 holiday and 8 sick hours", "2.4533")
 
     def test_26(self):
         self.person("B", opening=115)
         self.work(days=5)
         self.leave_on(d(0, 5))
         self.sync()
-        self.check(26, "B, leaves after 40 regular hours", "116.5385")
-        self.check(26, "   paid at $30", "3496.15", str(cav.payout(self.balance(), 30)))
+        self.check(26, "B, leaves after 40 regular hours", "116.5333")
+        self.check(26, "   paid at $30", "3496.00", str(cav.payout(self.balance(), 30)))
 
     def test_27(self):
         self.person("C", opening=120, exempt=True)
@@ -295,8 +298,8 @@ class RuleTests(Base):
         self.db.commit()
         self.sync(-1)
         old, new = [r for r in self.rows() if not r.sealed], [r for r in self.rows() if r.sealed]
-        self.assertAlmostEqual(sum(r.hours for r in old), 40 * 80 / 2080, 3)
-        self.assertAlmostEqual(sum(r.hours for r in new), 40 * 80 / 2080, 6)
+        self.assertAlmostEqual(sum(r.hours for r in old), 40 * QB80, 3)
+        self.assertAlmostEqual(sum(r.hours for r in new), 40 * QB80, 6)
         self.assertTrue(all(r.effective_date < "2027-02-01" for r in old))
 
     def test_a_sheet_finalized_under_the_old_rules_is_not_counted_twice(self):
@@ -307,7 +310,7 @@ class RuleTests(Base):
         self.db.commit()
         self.emp.state = "CA"
         self.sync()
-        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
         self.assertTrue(all(r.sealed for r in self.rows()))
 
     def test_only_california_full_time_employees(self):
@@ -325,7 +328,7 @@ class RuleTests(Base):
         self.assertEqual(self.sync(), 0)
         final = self.db.query(models.TimeApproval).one()
         got = lb.period_entries(self.db, E, final.period_start, final.period_end)
-        self.assertEqual([(e["kind"], e["hours"]) for e in got], [("accrual", 3.0769)])
+        self.assertEqual([(e["kind"], e["hours"]) for e in got], [("accrual", 3.0667)])
 
     def test_sick_time_stays_on_the_old_ledger(self):
         self.person("B")
@@ -361,7 +364,7 @@ class RuleTests(Base):
         self.finalize()
         before = [r.id for r in self.rows()]
         self.sync(1)
-        self.assertAlmostEqual(self.balance(), 112 + (72 + 80) * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 112 + (72 + 80) * QB80, 6)
         self.assertEqual([r.id for r in self.rows()][:len(before)], before)
 
     def test_a_corrected_hire_date(self):
@@ -370,7 +373,7 @@ class RuleTests(Base):
         self.sync()
         self.emp.start_date = HIRED["B"]
         self.sync()
-        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
         self.assertIn("Correction", self.rows()[-1].note)
 
     def test_a_posted_row_cannot_be_changed_or_deleted(self):
@@ -394,7 +397,7 @@ class RuleTests(Base):
         cav.sync(self.db, E, today=d(1))
         self.work(1)
         self.sync(1)
-        self.assertAlmostEqual(self.balance(), 20 + 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 20 + 80 * QB80, 6)
 
     def test_a_salary_with_no_exempt_answer_waits(self):
         self.person("B", exempt=True)
@@ -418,7 +421,7 @@ class RuleTests(Base):
         cav.set_class(self.emp, "exempt", False, "", BOSS, "payroll")
         self.work(ot=15)
         self.sync()
-        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
 
     def test_hr_adds_hours_for_leave_the_law_counts(self):
         self.person("B")
@@ -428,14 +431,14 @@ class RuleTests(Base):
         with patch.object(lb, "_today", lambda *_a, **_k: d(1)):
             for bad in ({"note": " "}, {"hours": 80}, {"date": "2027-01-15"}, {"date": "soon"}):
                 self.assertEqual(self.client.post("/leave-balances/ca-vacation/hours", json={**body, **bad}).status_code, 400, bad)
-            self.assertAlmostEqual(self.balance(), 72 * 80 / 2080, 6)
+            self.assertAlmostEqual(self.balance(), 72 * QB80, 6)
             ok = self.client.post("/leave-balances/ca-vacation/hours", json=body)
             self.assertEqual(ok.status_code, 200, ok.text)
             self.db.expire_all()
-            self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+            self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
             self.client.post("/leave-balances/ca-vacation/hours", json={**body, "hours": -8, "note": "wrong person"})
             self.db.expire_all()
-            self.assertAlmostEqual(self.balance(), 72 * 80 / 2080, 6)
+            self.assertAlmostEqual(self.balance(), 72 * QB80, 6)
             self.client.put("/leave-balances/ca-vacation/exempt", json={"email": E, "exempt": True, "note": "payroll"})
             self.assertEqual(self.client.post("/leave-balances/ca-vacation/hours", json=body).status_code, 400)
 
@@ -448,14 +451,14 @@ class RuleTests(Base):
         with patch.object(lb, "_today", lambda *_a, **_k: d(2)):
             self.assertEqual(self.client.put("/leave-balances/ca-vacation/schedule", json=body).status_code, 200)
         self.db.expire_all()
-        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
 
     def test_part_time_on_the_record_but_scheduled_forty(self):
         self.person("B", employment_type="part_time")
         cav.set_schedule(self.db, self.emp, True, "", BOSS, "works 40")
         self.work()
         self.sync()
-        self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
         self.assertIn(E, [p["email"] for p in cav.readiness(self.db)])
 
     def test_a_split_request_draws_and_docks_only_its_own_parts(self):
@@ -466,7 +469,7 @@ class RuleTests(Base):
         self.db.query(models.TimeOffRequest).one().pay_split = '{"sick": 4, "vacation": 12, "unpaid": 8}'
         self.db.commit()
         self.sync()
-        self.assertAlmostEqual(self.balance(), 50 - 12 + 80 / 26 * (0.5 + 0.9), 6)      # 02/01 - 02/06 is half a period
+        self.assertAlmostEqual(self.balance(), 50 - 12 + EX80 * (0.5 + 0.9), 6)      # 02/01 - 02/06 is half a period
 
     def test_an_exempt_person_never_goes_below_zero(self):
         self.person("first", exempt=True)
@@ -479,7 +482,7 @@ class RuleTests(Base):
         self.leave_on(d(0, 5))              # five of ten weekdays
         st = self.st(-1, final=True)
         p = next(p for p in st["periods"] if p["start"] == P1.isoformat())
-        self.assertAlmostEqual(float(p["earned"]), 80 / 26 / 2, 6)
+        self.assertAlmostEqual(float(p["earned"]), EX80 / 2, 6)
 
     def test_an_adjustment_is_permanent_and_never_capped(self):
         self.person("B", opening=118)
@@ -502,7 +505,7 @@ class RuleTests(Base):
         self.work()
         self.work(1)
         self.sync(1)
-        self.assertAlmostEqual(self.balance(), 80 * 40 / 2080 + 4, 6)
+        self.assertAlmostEqual(self.balance(), 80 * QB40 + 4, 6)
 
     def test_the_routes(self):
         self.person("B", exempt=True)

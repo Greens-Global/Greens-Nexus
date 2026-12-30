@@ -22,7 +22,10 @@ database itself refuses to change (main.py, leave_ledger_sealed_*).
     period ends. Vacation used is what is on the Time Sheet or, as most have
     none, their approved vacation requests.
 
-Exact fractions inside; 8 decimals on the ledger; people see 2.
+Exact fractions inside; 8 decimals on the ledger; people see hours and minutes.
+The RATE is the one QuickBooks can hold (Neil, 12/30/2026, so its paystubs and
+Nexus agree with no upkeep): whole seconds an hour (leave_balances.qb_hourly),
+whole minutes a paycheck for exempt people (per_paycheck).
 """
 from __future__ import annotations
 
@@ -219,6 +222,12 @@ def _last_day(db: Session, emp) -> str:
 
 # ── The arithmetic (docs/CA-Vacation.md, "Calculation") ─────────────────────
 
+def per_paycheck(annual, periods) -> Fraction:
+    """What an exempt person earns in a full pay period, to the whole minute
+    QuickBooks is given (120 h a year = 4:37)."""
+    return Fraction(round(_f(annual) * 60 / _f(periods)), 60)
+
+
 def credit(opening: Fraction, earned: Fraction, used: Fraction, cap: Fraction, waiver: bool) -> Fraction:
     """What a period adds. The cap only ever limits new hours."""
     return earned if waiver else min(earned, max(Fraction(0), cap - (opening - used)))
@@ -354,7 +363,7 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
         begin = start.isoformat()
     full = float(lb.policy_for(db, email, emp).get("hoursPerDay") or 8)
     last = _last_day(db, emp)
-    posted, other, opening = {}, [], Fraction(0)
+    posted, other, opening = {}, [], lb.lined_up(rows)
     for r in rows:
         ref = r.ref_id or ""
         if (r.effective_date or "") < begin:
@@ -422,11 +431,11 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
                     if exempt[d]:
                         p["used"] += max(_f(vac) / 60, off[0].get(ds, Fraction(0)))
                         if d.weekday() < 5 and ds not in off[1]:
-                            p["earned"] += annual / _f(c["payPeriodsPerYear"]) / weekdays
+                            p["earned"] += per_paycheck(annual, c["payPeriodsPerYear"]) / weekdays
                     else:
                         p["used"] += _f(vac) / 60
                         regular_hours_worked = _f(reg) / 60 + added_hours(log, ds)
-                        p["earned"] += regular_hours_worked * annual / _f(c["annualRegularHours"])
+                        p["earned"] += regular_hours_worked * lb.qb_hourly(annual, c["annualRegularHours"])
                 if ahead:
                     p["short"] = max(Fraction(0), p["used"] - balance)
                 elif all(exempt.values()):   # an exempt person never goes below zero

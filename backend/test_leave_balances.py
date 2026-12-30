@@ -701,6 +701,41 @@ class LeaveBalanceTests(unittest.TestCase):
         # A salaried month across the date: each day by its own rule.
         self.assertIn("on 20.00 h", earned("2026-11-01", "2026-11-30", "2026-11-28", "2026-11-29")["note"])
 
+    def test_the_rate_quickbooks_holds_from_its_day_on(self):
+        """Neil, 12/30/2026: whole seconds an hour, as QuickBooks keeps it, so
+        nobody corrects balances by hand. Days before keep the exact rate."""
+        from unittest import mock
+        import timesheet_review
+        self.assertEqual([lb.qb_hourly(h, 2080) * 3600 for h in (0, 40, 80, 120)], [0, 69, 138, 208])
+        self._cutover()
+        with mock.patch.object(timesheet_review, "card_for", side_effect=lambda *a: {"days": [{"date": a[2], "regMin": 4800}]}):
+            got = [lb.period_entries(self.db, A, s, e)[0]["hours"] for s, e in (("2026-12-13", "2026-12-26"), ("2026-12-27", "2027-01-09"))]
+        rate = lb._tier(lb.DEFAULT_POLICIES["us-ca"]["vacation"]["tiers"],
+                        lb._years_on(lb._start(lb.employee(self.db, A)), date(2026, 12, 27)))
+        self.assertEqual(got, [round(80 * rate / 2080, 4), round(80 * float(lb.qb_hourly(rate, 2080)), 4)])
+
+    def test_a_year_of_paystubs_shows_the_same_minute(self):
+        """Two real balances of 12/26/2026, typed into QuickBooks once as Nexus
+        shows them, then a year of uneven checks: QuickBooks adds its own
+        0:02:18 an hour and prints the nearest minute."""
+        import random
+        shown = lambda h: int(h * 60 + 0.5)  # noqa: E731
+        self._cutover()
+        for opening, typed, seed in ((17.0012, 17 * 60, 1), (8.5251, 8 * 60 + 32, 2)):
+            with self.subTest(typed=typed):
+                self.db.rollback()       # the entries of the one before
+                lb.add_entry(self.db, A, "vacation", opening, "opening", CUT)
+                self.db.flush()
+                pick, qb, day = random.Random(seed), float(typed), date(2027, 1, 9)
+                self.assertEqual(shown(lb.balances(self.db, A, today=date(2026, 12, 27))["vacation"]["available"]), typed)
+                for _ in range(26):
+                    worked = pick.randint(2400, 4800)
+                    lb.add_entry(self.db, A, "vacation", worked / 60 * float(lb.qb_hourly(80, 2080)), "accrual", day.isoformat())
+                    self.db.flush()
+                    qb += worked * 138 / 3600
+                    self.assertEqual(shown(lb.balances(self.db, A, today=day)["vacation"]["available"]), int(qb + 0.5))
+                    day += lb.timedelta(days=14)
+
     def test_sick_vacation_and_overtime_earn_no_vacation(self):
         """The call of 12/02/2026, with the real pay engine: from 11/29 only the
         regular hours worked earn - even when the policy says every paid hour."""
