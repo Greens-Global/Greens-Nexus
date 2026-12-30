@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { paidMinutes, unpaidMinutes, unpaidLabel, planMinutes, fmtHrs, hrsNumber, weekStartOf, viewDays, dayHeading, timeOffOn, timeOffWhen, isAllDayOff, dayFullyOff, shiftState, orderGroups, alpha, isoDate,
-  actualLabel, actualColor, actualWord, actualFor, adherenceLine, hmText, punchTime, actualLetter, isRuleWarning, conflictMap } from './shiftLib';
+  actualLabel, actualColor, actualWord, actualFor, adherenceLine, hmText, punchTime, actualLetter, isRuleWarning, conflictMap, typeNameOnBlock, shiftColorName } from './shiftLib';
 import { formatHHMM, formatWeekday, formatMonthYear, formatMonthDay, formatTime } from '../../lib/datetime';
 
 // One rule for hours, time off and dates across every Shifts screen (Oct 2026).
@@ -189,4 +189,61 @@ describe('actuals', () => {
     expect(hmText(18750)).toBe('312h 30m');
     expect(hmText(5)).toBe('0h 05m');
   });
+});
+
+// The type's name on a block (Neil, 12/29/2026): in production 11 of 15
+// shift types are named after their team and its hours, so every block ended
+// in a cut-off "Cons...". The block shows a type's name only when it says
+// something the block does not already say. These are production's names.
+describe('typeNameOnBlock', () => {
+  const hidden = (name, team) => expect(typeNameOnBlock(name, team)).toBe('');
+  const shown = (name, team) => expect(typeNameOnBlock(name, team)).toBe(name);
+  it('leaves off a name that is only the team and its hours', () => {
+    hidden('Construction Team (8:30 AM - 5:00 PM)', 'Construction Team');
+    hidden('Construction Team (9:00 am - 5:30pm)', 'Construction Team');
+    hidden('Operations Team', 'Operations Team');
+    hidden('9:30-5:30', 'Operations Team');
+    hidden('Accounting - 8:30 AM - 5:30 PM', 'Accounting Team');     // "Accounting" is the Accounting Team
+    hidden('Accounting - 07:30 AM - 12:30 PM', 'Accounting Team');
+    hidden('Accounting - 4:00 AM - 2:00 AM', 'Accounting Team');
+    hidden('Leadership', 'Leadership Team');
+    hidden('IT Support Team', 'IT Support Team');
+    hidden('IT Development Team', 'IT Development Team');
+    hidden('Construction Team', 'Construction');                      // the team named without the word
+  });
+  it('keeps a name or a code that says more', () => {
+    shown('GSV', 'Operations Team');
+    shown('GSE', 'Operations Team');
+    shown('Relief', 'Construction Team');
+    shown('Accounting - half day', 'Accounting Team');
+    shown('India Administration Team', 'Administration Team');        // "India" is more than the team
+    shown('Construction Team (8:30 AM - 5:00 PM)', 'Operations Team');   // another team's type on this team's row
+    shown('2A', 'Operations Team');                                   // a code, not a time
+    shown('TO', 'Operations Team');
+    shown('Team', 'Operations Team');
+    shown('सुबह', 'Operations Team');                                 // not only Latin letters count as a name
+  });
+  it('reads hours however they are typed, with or without a team', () => {
+    hidden('9:30-5:30');
+    hidden('9:00 to 5:30', 'Front');
+    hidden('9am-5pm', 'Front');
+    hidden('8:30a - 5:00p', 'Front');
+    hidden('8:30 AM-5:00 PM', '');
+    shown('9 to 5', 'Front');                                         // bare numbers are not hours
+    expect(typeNameOnBlock('', 'Front')).toBe('');
+    expect(typeNameOnBlock(null)).toBe('');
+  });
+  it('takes several team names: the shift\'s own team and the row it sits in', () => {
+    hidden('Construction Team (8:30 AM - 5:00 PM)', ['Operations Team', 'Construction Team']);
+    shown('GSV', ['Operations Team', 'Construction Team']);
+    shown('Night', [undefined, '']);
+  });
+  it('names a color for a screen reader', () => {
+    expect(shiftColorName('#DC2626')).toBe('Red');
+    expect(shiftColorName('#123456')).toBe('Shift color');
+  });
+});
+
+it('typeNameOnBlock keeps a name that is only a symbol', () => {
+  expect(typeNameOnBlock('★', ['Front'])).toBe('★');
 });

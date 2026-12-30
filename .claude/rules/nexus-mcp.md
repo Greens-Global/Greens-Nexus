@@ -123,3 +123,48 @@ paths:
   changed since the preview is previewed again. What an assistant must know
   stays in the first 512 characters of the instructions. Arguments are put
   right in ONE place, `nexus_mcp_args.tidy` - never per tool.
+
+- **One ask and one yes on the schedule (Neil, 12/29/2026; `docs/Nexus-MCP.md`
+  "One Ask and One Yes", `test_nexus_mcp_schedule_flow.py`).** "Put Maria on
+  Friday 8 to 4 at Riverside and let her know" is TWO calls: the draft, whose
+  answer carries `shareNext` - `schedule_share`'s own preview and one-use code
+  for exactly the people and days just drafted - and, after the manager's yes,
+  the share. Nothing in the SCHEDULE rule above moved: the draft tells nobody,
+  the code stops when the schedule changed since (previewed again, never a
+  plain refusal), and a share that needs a reason says so instead of giving a
+  code. A SHARE REACHES ONLY WHAT WAS PREVIEWED: the code carries a print of
+  every row its preview showed, a row edited, removed or warned about since is
+  previewed again, and a row nobody was shown (a draft added between the
+  preview and the yes) is never shared - only the previewed ids go to the
+  publish route (`only_ids`) and the answer says how many were left
+  (`leftUnshared`). Never share by range alone again. The print covers
+  everything about a row its person will see (`shift_log.snapshot`, the edit
+  waiting, the note, jobsite, activities) and the preview SHOWS the note, break,
+  type and jobsite; it also NAMES whoever loses a waiting shift request to the
+  share (the route cancels those and bells them) - never the request's note. `schedule_share` takes `people` and hands them to the publish route's
+  own `emails` filter (never with a team, never an empty list); without them it
+  is every unshared change in the dates for the caller's teams, and the preview
+  says which and NAMES everyone who will be told. A first name is looked for on
+  the caller's own planner before the whole People list (`_person`) - it only
+  finds a name, the route's own scope still decides. A "who can cover Friday?"
+  read (Neil, 12/29/2026: "Ok"): `schedule_who_can_cover`, for whoever may
+  change the planner - free, working, off (NEVER why), time off requested or on
+  a company holiday, each person's scheduled hours that week and the planner's
+  own warnings for a shift there; hours only, never a rate or a dollar. A
+  jobsite on a shift (Neil, 12/29/2026: "Ok"): by name from the shift popup's
+  own list, checked again by the route - but the jobsite of a SHARED shift is
+  changed in Nexus, because the planner moves it at once and tells nobody. An
+  open shift is filled through the planner's Assign (`move_to_person`) ONLY
+  while it is an unshared draft with no request waiting: Assign on a shared one
+  changes what the team sees at once and decides the requests of everyone who
+  asked, with bells - refused, "fill it in Nexus, Team > Shift Planner".
+  Shares through an assistant are 150 a day (Neil, 12/29/2026: "Yes set the
+  limit to 150"); discards keep their own 10. A time of day is read as people
+  say it (8am, 4:30 PM) in `nexus_mcp_args.tidy`, for the schedule and a
+  part-day time off request alike; a bare 8:00 or 4:00 that would make a shift
+  run overnight is refused before anything is drafted, never guessed. What a
+  refusal says goes in a data field (`whyNoCode`), never in `next`. NO PHONE NUMBERS through an
+  assistant (Neil, 12/29/2026: "Don't worry about the call that doesn't need to
+  be done by Claude or nexus") - the manager makes the call; never add one to
+  an answer. Still not built, Neil's call: deciding shift requests or swaps,
+  putting a person back On the Schedule, anything about pay or labor cost.

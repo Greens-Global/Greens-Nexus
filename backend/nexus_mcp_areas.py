@@ -51,9 +51,12 @@ COPY_WEEKS = 4            # a week copied forward this many times at most
 SHARE_DAYS = 14           # one share covers two weeks at most
 SHARE_CHANGES = 100       # ... and this many changes; a bigger one is shared in Nexus
 DRAFTS_DAILY = 300        # draft schedule changes a person may make in a day
-SHARES_DAILY = 10         # shares a day
+SHARES_DAILY = 150        # shares a day (Neil, 12/29/2026: "Yes set the limit to 150" - a share of one person's shift is one)
+DISCARDS_DAILY = 10       # discards a day: it followed the shares' number until that went to 150, and stays where it was
 NOTICES_DAILY = 20        # day notes and confirm nudges a day
 DECISIONS_DAILY = 20      # time-off decisions a day
+SHARE_PEOPLE = 25         # people one share may be narrowed to
+COVER_PEOPLE = 80         # people one "who can cover" answer weighs; a bigger roster is asked for a team at a time
 HERE = ZoneInfo("America/Los_Angeles")   # the company's clock (Neil, Sep 28)
 
 
@@ -83,6 +86,10 @@ def drafts_daily() -> int:
 
 def shares_daily() -> int:
     return _limit("NEXUS_MCP_SHARES_DAILY", SHARES_DAILY)
+
+
+def discards_daily() -> int:
+    return _limit("NEXUS_MCP_DISCARDS_DAILY", DISCARDS_DAILY)
 
 
 def decisions_daily() -> int:
@@ -144,6 +151,17 @@ def span(start: str, end: str, most: int, what: str = "range") -> tuple[date, da
     if (b - a).days + 1 > most:
         raise HTTPException(422, f"That {what} is {(b - a).days + 1} days. Ask for {most} days at most at a time.")
     return a, b
+
+
+def changeable_range(a: date, b: date, what: str = "share") -> None:
+    """A range that shares or throws away never starts on a day that has passed (12/29/2026: the
+    refusal says where to start instead, so the next call can be right)."""
+    first = today()
+    if a < first:
+        raise HTTPException(422, f"That {what} starts on {us(a)}, which has passed. Start it today, {us(first)} "
+                                 f"({first.isoformat()}), or later: a day that has passed is changed in Nexus, never "
+                                 "through an AI assistant.")
+    changeable(b, what)
 
 
 def changeable(d: date, what: str = "shift") -> None:

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyLive, draftFrom, movedTo, editedFields, spanMinutes } from './shiftLive';
+import { applyLive, draftFrom, movedTo, assignedTo, editedFields, spanMinutes } from './shiftLive';
 
 const base = { scheduled: [
   { id: 'a', email: 'x@x.com', date: '2026-11-02', start: '09:00', end: '17:00', published: false, hasChanges: false },
@@ -61,5 +61,32 @@ describe('the guesses', () => {
   it('counts an overnight span', () => {
     expect(spanMinutes('22:00', '06:00')).toBe(480);
     expect(spanMinutes('09:00', '17:00')).toBe(480);
+  });
+});
+
+// An open shift given to a person (12/29/2026): they get a draft of it and
+// the open shift loses a spot - the server's rule, drawn at once.
+describe('assignedTo', () => {
+  const open = base.scheduled[2];   // two spots
+  it('gives the person a draft and takes one spot off an open shift with several', () => {
+    const change = assignedTo(open, 'Bob@X.com');
+    expect(change.removes).toBeUndefined();
+    expect(change.patches).toEqual([{ id: 'o', fields: { openSlots: 1 } }]);
+    expect(change.adds[0]).toMatchObject({ email: 'bob@x.com', date: '2026-11-03', start: '10:00', end: '14:00', openSlots: 0, published: false, live: true });
+    expect(change.adds[0].id).toMatch(/^live-/);
+    const after = applyLive(base, [change]);
+    expect(after.scheduled.find((s) => s.id === 'o').openSlots).toBe(1);
+    expect(after.scheduled.filter((s) => s.email === 'bob@x.com')).toHaveLength(1);
+    expect(after.openShifts.map((s) => s.id)).toEqual(['o']);
+  });
+  it('takes the open shift away with its last spot, and lands the server\'s own copy', () => {
+    const last = { ...open, openSlots: 1 };
+    const saved = { id: 'srv1', email: 'bob@x.com', date: '2026-11-03', start: '10:00', end: '14:00', published: false };
+    const change = assignedTo(last, 'bob@x.com', saved);
+    expect(change.adds).toEqual([saved]);
+    expect(change.removes).toEqual([{ id: 'o', pending: false }]);
+    const after = applyLive({ ...base, scheduled: base.scheduled.map((s) => (s.id === 'o' ? last : s)) }, [change]);
+    expect(after.scheduled.map((s) => s.id)).toEqual(['a', 'b', 'srv1']);
+    expect(after.openShifts).toEqual([]);
   });
 });

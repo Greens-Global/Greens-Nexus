@@ -277,12 +277,15 @@ def salaried_emails(db) -> set:
     return fixed | time_tracking_exempt_emails(db)
 
 
-def config_for(db, emails) -> dict:
+def config_for(db, emails, people: dict = None) -> dict:
     """{email: (that person's company settings, their overtime rule)}. The
     tenant settings are read once and each company's override laid over
     them - two reads plus one per company, however many people. The rule
     is overtime_rule_for's: the rate row, else the country, none when
-    exempt."""
+    exempt. `people` ({lowercase email: a People row with .company and
+    .country}) saves the People read when the caller already holds everyone
+    (the grid, 12/29/2026 - the planner review); the settings are read once
+    per request (`memo`), so the Share review's two passes share them."""
     from sqlalchemy import func
     from models import HrEntity, NexusEmployee, PayrollRate
     from routers.shift_requests import get_settings, _saved_settings
@@ -290,22 +293,23 @@ def config_for(db, emails) -> dict:
     emails = sorted({(e or "").lower() for e in emails if e})
     if not emails:
         return {}
-    people = {(e.work_email or "").lower(): e for e in
-              db.query(NexusEmployee.work_email, NexusEmployee.company, NexusEmployee.country)
-              .filter(func.lower(NexusEmployee.work_email).in_(emails)).all() if e.work_email}
+    if people is None:
+        people = {(e.work_email or "").lower(): e for e in
+                  db.query(NexusEmployee.work_email, NexusEmployee.company, NexusEmployee.country)
+                  .filter(func.lower(NexusEmployee.work_email).in_(emails)).all() if e.work_email}
     company_country = {e.id: (e.country or "") for e in db.query(HrEntity.id, HrEntity.country).all()}
     rate_rows = db.query(PayrollRate).filter(func.lower(PayrollRate.employee_email).in_(emails)).all()
     rates = {(r.employee_email or "").lower(): (r.overtime_rule or "").lower() for r in rate_rows}
     fixed = {(r.employee_email or "").lower() for r in rate_rows if (r.pay_type or "").lower() == "fixed"}
     exempt = time_tracking_exempt_emails(db)
-    base = get_settings(db)
+    base = get_settings(db, memo=True)
     by_company = {"": base}
     out = {}
     for em in emails:
         p = people.get(em)
         cid = (p.company if p is not None else "") or ""
         if cid not in by_company:
-            by_company[cid] = {**base, **_saved_settings(db, cid)}
+            by_company[cid] = {**base, **_saved_settings(db, cid, memo=True)}
         rule = overtime_rule_for(rates.get(em, ""), p.country if p is not None else "",
                                  company_country.get(cid, ""), em in exempt, em in fixed)
         # Salaried (Neil, 11/04/2026): exempt from time tracking or on fixed
@@ -331,12 +335,14 @@ def own_caps_for(db, emails) -> dict:
 
 
 def _evaluate_people(db, emails, start: str, end: str, extra: list = None, exclude_ids=None,
-                     view: str = "effective", report=None, presets: dict = None):
+                     view: str = "effective", report=None, presets: dict = None, people: dict = None,
+                     caps: dict = None):
     """The engine behind rule_warnings / publish_warnings: ({shift id:
     [sentences]}, {shift id: (email, date)}) for the shifts dated in
     `report` ([start, end] unless given) - the load window is PAD_DAYS wider
     either side so earlier shifts still count toward rest, streaks and the
-    week."""
+    week. `people` and `caps` are reads the caller already made (config_for's
+    People rows; own_caps_for's {email: max hours a week})."""
     emails = {(e or "").lower() for e in (emails or []) if e}
     extra = [x for x in (extra or []) if (x.get("email") or "").strip()]
     emails |= {x["email"].strip().lower() for x in extra}
@@ -358,8 +364,9 @@ def _evaluate_people(db, emails, start: str, end: str, extra: list = None, exclu
         rs = as_rule_shift(x)
         keep.add(rs["id"])
         shifts.setdefault(x["email"].strip().lower(), []).append(rs)
-    conf = config_for(db, emails)
-    caps = own_caps_for(db, emails)
+    conf = config_for(db, emails, people=people)
+    if caps is None:
+        caps = own_caps_for(db, emails)
     out, where = {}, {}
     for em, lst in shifts.items():
         cfg, rule = conf.get(em) or ({}, "ca")
@@ -374,14 +381,18 @@ def _evaluate_people(db, emails, start: str, end: str, extra: list = None, exclu
 
 
 def rule_warnings(db, emails, start: str, end: str, extra: list = None, exclude_ids=None,
-                  presets: dict = None) -> dict:
+                  presets: dict = None, people: dict = None, caps: dict = None) -> dict:
     """{shift id: [warning sentences]} for every effective shift of these
     people dated in [start, end] (the grid). `extra` adds hypothetical
     shifts ({id, email, date, start, end, paidMin}) - the Add/Edit Shift
     dialog's live check - and `exclude_ids` drops rows (the one being
     edited; its hypothetical may reuse the id). PAD_DAYS either side are
-    loaded so earlier shifts still count toward rest, streaks and the week."""
-    return _evaluate_people(db, emails, start, end, extra=extra, exclude_ids=exclude_ids, presets=presets)[0]
+    loaded so earlier shifts still count toward rest, streaks and the week.
+    `people` / `caps`: what the grid already read (12/29/2026, the planner
+    review) - every People row by lowercase email, and each person's own
+    weekly cap - so the rules do not ask for them again."""
+    return _evaluate_people(db, emails, start, end, extra=extra, exclude_ids=exclude_ids, presets=presets,
+                            people=people, caps=caps)[0]
 
 
 def publish_warnings(db, emails, start: str, end: str, shared_ids, presets: dict = None) -> list:

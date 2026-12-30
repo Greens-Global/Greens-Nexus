@@ -62,7 +62,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 import models
@@ -201,6 +201,9 @@ _KIND_LABEL = {"open": "open shift", "swap": "swap", "offer": "offer", "release"
 FILLED_NOTE = "Another request filled this shift"
 CHANGED_NOTE = "Shift changed before a decision"
 RELEASED_NOTE = "Shift released to the open pool"
+# A manager gave the open shift out by hand (end_requests_for_assigned_shift).
+ASSIGNED_NOTE = "A manager filled this shift"
+ASSIGNED_YOU_NOTE = "A manager put you on this shift"
 # The two asks a request rings (CLAUDE.md, "A notice that asks someone to act
 # is settled once its record moves on"): the deciders' "Shift Request to
 # Approve" while it is pending_manager, and the teammate's "Shift Swap
@@ -306,9 +309,20 @@ def _clean_value(k: str, v):
     return bool(v)
 
 
-def _saved_settings(db: Session, company_id: str = "") -> dict:
+def _saved_settings(db: Session, company_id: str = "", memo: bool = False) -> dict:
     """What is stored for the tenant ('' company) or a company's override,
-    cleaned per key; {} when nothing is."""
+    cleaned per key; {} when nothing is.
+
+    `memo` (12/29/2026, the planner review): a READER that only shows or
+    judges with the settings - the planner's week, the schedule rules - asks
+    once per request and takes a copy after that (request_memo: the week
+    read asked for the tenant row twice and every company's again). Off by
+    default, and never for a save: a route that locks the row and reads it
+    again must get what the database holds at that moment."""
+    if memo:
+        import request_memo
+        return dict(request_memo.get(db, f"shift_requests.saved_settings:{company_id or ''}",
+                                     lambda: _saved_settings(db, company_id)))
     row = db.query(models.NexusSetting).filter(models.NexusSetting.key == _settings_key(company_id)).first()
     if not row or not row.value:
         return {}
@@ -327,13 +341,14 @@ def _saved_settings(db: Session, company_id: str = "") -> dict:
     return out
 
 
-def get_settings(db: Session, company_id: str = "") -> dict:
+def get_settings(db: Session, company_id: str = "", memo: bool = False) -> dict:
     """The effective settings: defaults <- the tenant row <- that company's
-    override (when `company_id` names one)."""
+    override (when `company_id` names one). `memo` as `_saved_settings`:
+    for a reader, one read of each row per request."""
     cfg = dict(_DEFAULTS)
-    cfg.update(_saved_settings(db))
+    cfg.update(_saved_settings(db, memo=memo))
     if company_id:
-        cfg.update(_saved_settings(db, company_id))
+        cfg.update(_saved_settings(db, company_id, memo=memo))
     return cfg
 
 
@@ -886,6 +901,7 @@ def create_request(body: CreateIn, user: dict = Depends(get_current_user), db: S
         # the pool now, decided by the requester, and the people who would
         # have approved it get one FYI bell each (named, never a broadcast).
         had_edit = bool(shift.pending_json)
+        lock_requests_for_shifts(db, [shift.id])   # the lock order: the requests about it, then the shift
         _apply(db, r, me)
         r.status, r.decided_by, r.decided_at = "approved", me, _now()
         who = names.get(me, me)
@@ -902,6 +918,37 @@ def create_request(body: CreateIn, user: dict = Depends(get_current_user), db: S
               r.id, me, _EMPLOYEE_ACTION)
     db.commit()
     return _dicts(db, [r], names)[0]
+
+
+def lock_requests_for_shifts(db: Session, shift_ids, also_id: str = "") -> list:
+    """THE LOCK ORDER for a shift and the requests about it (12/29/2026, the
+    planner review - Assign and Approve deadlocked on Postgres, each holding
+    what the other wanted):
+
+        1. the requests - every PENDING request about the shift(s), and
+           `also_id` whatever its status, in ONE statement, in id order;
+        2. then the shift row(s) (`_live_shift(lock=True)`, the planner's
+           own `with_for_update()` reads).
+
+    Never the other way round, and never a request picked up after a shift
+    is held. Whoever means to change a shift AND the requests about it calls
+    this first: `decide` (below), an instant release (`create_request`) and
+    a manager's assign (routers/timeclock.assign_open_shift). Two of them on
+    the same shift then meet here, holding nothing; the one that waits reads
+    the rows as the winner left them and answers its ordinary refusal (409 /
+    404), never a deadlock. `_end_others` afterwards only touches rows this
+    already holds. Returns the locked rows."""
+    ids = sorted({str(i) for i in (shift_ids or []) if i})
+    conds = []
+    if ids:
+        conds.append(models.ShiftRequest.status.in_(PENDING)
+                     & (models.ShiftRequest.shift_id.in_(ids) | models.ShiftRequest.target_shift_id.in_(ids)))
+    if also_id:
+        conds.append(models.ShiftRequest.id == also_id)
+    if not conds:
+        return []
+    return (db.query(models.ShiftRequest).filter(or_(*conds))
+            .order_by(models.ShiftRequest.id).with_for_update().all())
 
 
 def _own(db: Session, req_id: str, lock: bool = False):
@@ -1193,12 +1240,74 @@ def cancel_requests_for_shifts(db: Session, shift_ids: list, actor: str) -> int:
                        "A shift in your request was changed or removed before it was decided, so the request was canceled.")
 
 
+def end_requests_for_assigned_shift(db: Session, shift_id: str, assignee: str, actor: str, filled: bool,
+                                    requests: list = None) -> int:
+    """A manager gave an open shift to a person by hand (routers/timeclock.
+    assign_open_shift) instead of approving a request for it (12/29/2026,
+    the planner review). The pending requests about that open shift are
+    ended the way an approval ends them (`decide`), and each person who
+    asked is told:
+
+      - with the LAST slot staff could ask for gone (`filled` - the SHARED
+        count, never an unshared edit's), every other ask is DECLINED - the
+        slot can no longer be given, and before this the request sat in the
+        deciders' list where it could only be declined by hand;
+      - the assignee's own ask is closed whether or not slots are left -
+        they have the shift, and approving it later would put them on it
+        twice. It is "cancelled", never "approved": the shift a manager
+        assigns is a draft until it is shared, and the bell says so;
+      - with slots left, everyone else's ask still stands, as after an
+        approval.
+
+    The deciders' "Shift Request to Approve" asks are settled with each
+    request. Does not commit; returns how many requests it ended.
+
+    `requests` = the rows `lock_requests_for_shifts` handed the caller BEFORE
+    it locked the shift (the lock order): they are not read again here - a
+    request must never be locked while the shift is held."""
+    if not shift_id:
+        return 0
+    who, by = (assignee or "").strip().lower(), (actor or "").strip().lower()
+    n = 0
+    if requests is None:
+        requests = lock_requests_for_shifts(db, [shift_id])
+    for o in requests:
+        if o.status not in PENDING or shift_id not in (o.shift_id, o.target_shift_id):
+            continue
+        theirs = o.kind == "open" and (o.requester_email or "").lower() == who
+        if not theirs and not filled:
+            continue
+        o.decided_at, o.decided_by = _now(), by
+        if theirs:
+            o.status, o.decision_note = "cancelled", ASSIGNED_YOU_NOTE
+            title = "Shift Request Closed"
+            body = (f"Your manager put you on the open shift you asked for "
+                    f"({_when(o.shift_date, o.shift_start, o.shift_end)}), so the request was closed. "
+                    "It shows in My Shifts once the schedule is shared.")
+        else:
+            o.status, o.decision_note = "declined", ASSIGNED_NOTE
+            title = "Shift Request Declined"
+            body = "A manager filled the open shift in your request, so it could not go ahead."
+        _settle_asks(db, o, (APPROVE_ASK, *PEER_ASKS))
+        _bell(db, o.requester_email, title, body, o.id, by, _EMPLOYEE_ACTION)
+        n += 1
+    return n
+
+
 @router.post("/{req_id}/decide")
 def decide(req_id: str, body: DecideIn, user: dict = Depends(require_schedule_write), db: Session = Depends(get_db)):
     if not can_manage_shifts(user):
         raise HTTPException(403, SHIFT_MANAGE_DENIED)
     actor = user["email"].lower()
-    r = _own(db, req_id, lock=True)
+    # The lock order (lock_requests_for_shifts): this request and every other
+    # pending one about its shift(s) first, in id order - and only then the
+    # shift rows, in _apply. Which shifts is read without a lock (a request
+    # never changes the shifts it is about); the request itself is read
+    # under the lock, so its status is what the last writer left.
+    about = (db.query(models.ShiftRequest.shift_id, models.ShiftRequest.target_shift_id)
+             .filter(models.ShiftRequest.id == req_id).first())
+    held = lock_requests_for_shifts(db, [about.shift_id, about.target_shift_id], also_id=req_id) if about else []
+    r = next((x for x in held if x.id == req_id), None) or _own(db, req_id, lock=True)
     if not _decidable(db, r, _visible_emails(db, user), actor):
         raise HTTPException(403, "This request is for people outside your team.")
     # Nobody decides a request they are part of - not even a manager on

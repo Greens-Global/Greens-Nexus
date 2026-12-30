@@ -76,7 +76,12 @@ export function firstDay(days, teamZone = '') {
 }
 
 export default function SchedulePhone({ days, sections, byCell, openCells, offOn, holOn, usualOf = () => null, notes, weather = {}, holidayDates, holidayNames = {}, me, prefs, teamZone, canManage,
-  rowEditable, empWeekMin, dayStats, dragId, collapsed, copied, on, single = false, emptyNote = null, actualOf = null, adherence = null }) {
+  rowEditable, empWeekMin, dayStats, dragId, collapsed, copied, on, single = false, emptyNote = null, actualOf = null, adherence = null, teamNameOf = null }) {
+  // The teams a block already says by where it sits (12/29/2026, as WeekGrid):
+  // the shift's own team and its row's, so the block leaves off a type name
+  // that only repeats them (shiftLib.typeNameOnBlock).
+  const rowTeams = Object.fromEntries(sections.filter((g) => g.isGroup && g.id).map((g) => [g.id, g.name]));
+  const teamNames = (s, groupId) => [...new Set([s.groupId ? (teamNameOf?.(s.groupId) || rowTeams[s.groupId]) : '', rowTeams[groupId]].filter(Boolean))];
   const [day, setDay] = useState(() => firstDay(days, teamZone));
   // A new range (next week) lands on today or its first day.
   useEffect(() => { setDay((d) => (days.some((x) => isoDate(x) === d) ? d : firstDay(days, teamZone))); }, [days, teamZone]);
@@ -89,7 +94,7 @@ export default function SchedulePhone({ days, sections, byCell, openCells, offOn
   // Actuals (Phase 1): the day's clock result rides on the block as its bar,
   // and the row's hours line says the word when it is not on time.
   const block = (s, email, groupId, sole = false) => (
-    <ShiftBlock key={s.id} shift={s} open={!email} teamZone={teamZone} dragging={dragId === s.id} showConflicts={prefs.conflicts !== false}
+    <ShiftBlock key={s.id} shift={s} open={!email} teamZone={teamZone} teamName={teamNames(s, groupId)} dragging={dragId === s.id} showConflicts={prefs.conflicts !== false}
       actual={actualOf && email ? actualFor(actualOf(email, ds), s, sole) : null}
       onOpen={(e) => on.openShift(e, s, email, ds)} {...press({ email, date: ds, groupId, shift: s })} />
   );
@@ -157,7 +162,10 @@ export default function SchedulePhone({ days, sections, byCell, openCells, offOn
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}{g.archived ? ' (Archived)' : ''}</span>
                 <span style={{ color: 'var(--muted)', fontWeight: 600, fontSize: 11 }}>{fmtHrs(groupMin)} · {g.members.length}</span>
               </button>}
-              {open && g.isGroup && prefs.open !== false && openRow(g)}
+              {/* The Open Shifts row as the Week and Day views draw it (12/29/2026): only for a
+                  team with open shifts on, or one that has some this day. The phone drew it for every
+                  team, and "+ Add" there opened Add Open Shift on a team the server refuses one for. */}
+              {open && g.isGroup && prefs.open !== false && ((openCells[`${g.id || ''}|${ds}`] || []).length > 0 || (canManage && g.openShifts)) && openRow(g)}
               {open && g.members.length === 0 && <div style={{ padding: '10px 12px', fontSize: 12, color: 'var(--muted)', borderBottom: '1px solid var(--line)' }}>Nobody in this group yet.</div>}
               {open && g.members.map((emp) => {
                 const items = byCell[`${emp.email}|${ds}`] || [];

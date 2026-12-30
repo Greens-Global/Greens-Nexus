@@ -19,7 +19,7 @@ vi.mock('../../api', () => ({
   },
 }));
 
-const { ShareDialog, changeLine, reviewSummary } = await import('./ScheduleToolbar');
+const { ShareDialog, ScheduleToolbar, changeLine, reviewSummary, typeChoiceText, answered, answeredThen, refusedBy } = await import('./ScheduleToolbar');
 
 const REVIEW = {
   people: 2, reasonRequired: true,
@@ -224,11 +224,14 @@ describe('ShareDialog hardening (Oct 15)', () => {
     expect(onMemo).toHaveBeenCalledWith({ from: '2026-10-19', to: '2026-10-25', notify: 'team', groupId: '', reason: 'Overtime approved', review: expect.objectContaining(REVIEW) });
     expect(onJump).toHaveBeenCalledWith('bob@x.com', '2026-10-21', 's3');
     unmount();
-    // Reopened with the memo: the same review, no second fetch, the reason kept.
+    // Reopened with the memo: what was picked and typed is kept, the last review stands
+    // dimmed, and it is read again before Share is offered (12/29/2026: people go to fix it).
     timeSchedPublishReview.mockClear();
     open({ onMemo, memo: onMemo.mock.calls[0][0] });
     expect(dlg().querySelector('[data-review-summary]').textContent).toBe('4 changes for 2 people: 2 new, 1 changed, 1 removed');
-    expect(timeSchedPublishReview).not.toHaveBeenCalled();
+    expect(within(dlg()).getByRole('button', { name: 'Share' }).disabled).toBe(true);
+    await waitFor(() => expect(within(dlg()).getByRole('button', { name: 'Share' }).disabled).toBe(false));
+    expect(timeSchedPublishReview).toHaveBeenCalledTimes(1);
     expect(within(dlg()).getByLabelText('Reason for sharing with warnings').value).toBe('Overtime approved');
     fireEvent.click(within(dlg()).getByRole('button', { name: 'Share' }));
     await waitFor(() => expect(onPublish).toHaveBeenCalledWith({ start_date: '2026-10-19', end_date: '2026-10-25', notify: 'team', reason: 'Overtime approved' }));
@@ -249,5 +252,70 @@ describe('ShareDialog under StrictMode', () => {
     render(<StrictMode><ShareDialog defaultStart="2026-10-19" defaultEnd="2026-10-25" lastPublishedAt="" groups={[]} busy={false}
       onPublish={onPublish} onJump={onJump} onClose={onClose} /></StrictMode>);
     expect(await screen.findByText('4 changes for 2 people: 2 new, 1 changed, 1 removed')).toBeTruthy();
+  });
+});
+
+// 12/29/2026: a shift type as a choice prints its hours once, and the Save &
+// Share tooltip tells the truth when the changes are waiting somewhere else.
+describe('typeChoiceText', () => {
+  const groups = [{ id: 'g1', name: 'Construction Team' }, { id: 'g2', name: 'Accounting Team' }];
+  it('prints the hours once: the team and the hours when the name says no more', () => {
+    expect(typeChoiceText({ name: 'Construction Team (8:30 AM - 5:00 PM)', start: '08:30', end: '17:00' }, groups)).toBe('Construction Team 8:30 AM - 5:00 PM');
+    expect(typeChoiceText({ name: 'Accounting - 07:30 AM - 12:30 PM', start: '07:30', end: '12:30' }, groups)).toBe('Accounting Team 7:30 AM - 12:30 PM');
+    expect(typeChoiceText({ name: '9:30-5:30', start: '09:30', end: '17:30' }, groups)).toBe('9:30 AM - 5:30 PM');
+  });
+  it('keeps a name that says more, then the hours', () => {
+    expect(typeChoiceText({ name: 'GSV', start: '08:30', end: '17:30' }, groups)).toBe('GSV 8:30 AM - 5:30 PM');
+    expect(typeChoiceText({ name: 'Store', code: 'ST', start: '09:00', end: '17:00' }, [])).toBe('Store 9:00 AM - 5:00 PM');
+    expect(typeChoiceText({ code: 'N1', start: '22:00', end: '06:00' }, groups)).toBe('N1 10:00 PM - 6:00 AM');
+    expect(typeChoiceText({ name: 'On Call' }, groups)).toBe('On Call');   // no hours of its own
+  });
+});
+
+describe('The Save & Share button', () => {
+  const bar = (over) => render(<ScheduleToolbar view="week" onView={vi.fn()} onPrev={vi.fn()} onNext={vi.fn()} onToday={vi.fn()} onJump={vi.fn()}
+    range={{ first: '2026-10-19', last: '2026-10-25', weekStart: 1 }} canManage busy={false} ready onAdd={vi.fn()} onShare={vi.fn()}
+    actions={{ fill: vi.fn(), print: vi.fn(), discard: vi.fn(), viewOptions: vi.fn(), exportFile: vi.fn(), importFile: vi.fn(), copy: vi.fn(), clear: vi.fn() }} {...over} />);
+  it('says where the changes are when none are on this screen, and still offers Discard', () => {
+    bar({ unsharedCount: 0, unsharedElsewhere: 39 });
+    expect(screen.getByRole('button', { name: 'Save & Share' }).getAttribute('title'))
+      .toBe('Nothing to share for the team and dates on screen. 39 more unshared on other teams or weeks.');
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy();   // Discard covers every week and team
+  });
+  it('says everything is shared only when nothing is waiting anywhere', () => {
+    bar({ unsharedCount: 0, unsharedElsewhere: 0 });
+    expect(screen.getByRole('button', { name: 'Save & Share' }).getAttribute('title')).toBe('Everything is saved and shared with the team');
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull();
+  });
+});
+
+// What a planner handler answers with, and what a sheet's button makes of it
+// (12/29/2026, the integration pass): the handlers no longer close the sheet;
+// the button closes it once its check has been seen.
+describe('answered / answeredThen', () => {
+  it('reads a refusal as null, undefined or { error }, and nothing else', () => {
+    expect([null, undefined, { error: 'No.' }].map(refusedBy)).toEqual([true, true, true]);
+    expect([true, false, 0, 3, {}, { created: 0 }].map(refusedBy)).toEqual([false, false, false, false, false, false]);
+  });
+  it('rejects on a refusal with the server\'s sentence, resolves false when nothing was done, true otherwise', async () => {
+    await expect(answered(null)).rejects.toThrow('refused');
+    await expect(answered(Promise.resolve({ error: 'Outside your team - Bob Brown is not someone you can schedule.' }))).rejects.toThrow('Outside your team - Bob Brown is not someone you can schedule.');
+    expect(await answered(false)).toBe(false);
+    expect(await answered(0, (n) => n > 0)).toBe(false);
+    expect(await answered({ created: 0 }, (r) => r.created > 0)).toBe(false);
+    expect(await answered({ created: 2 }, (r) => r.created > 0)).toBe(true);
+    expect(await answered(true)).toBe(true);
+  });
+  it('hands the button the sheet\'s own close only when the work went through', async () => {
+    const close = vi.fn();
+    expect(await answeredThen({ created: 2 }, close)).toBe(close);                       // LoadingButton runs it once the check has been seen
+    expect(await answeredThen({ created: 0 }, close, (r) => r.created > 0)).toBe(false);  // nothing done: the sheet stays
+    await expect(answeredThen(null, close)).rejects.toThrow();                            // refused: the sheet stays, the button nudges
+    expect(close).not.toHaveBeenCalled();                                                 // it never closes the sheet itself
+  });
+  it('typeChoiceText takes the separator a menu uses', () => {
+    const groups = [{ id: 'g1', name: 'Construction Team' }];
+    expect(typeChoiceText({ name: 'Construction Team (8:30 AM - 5:00 PM)', start: '08:30', end: '17:00' }, groups, ' · ')).toBe('Construction Team · 8:30 AM - 5:00 PM');
+    expect(typeChoiceText({ name: 'Night', start: '21:00', end: '05:00' }, groups, ' · ')).toBe('Night · 9:00 PM - 5:00 AM');
   });
 });

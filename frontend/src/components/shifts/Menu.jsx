@@ -5,12 +5,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
+import { FS } from '../../lib/typeScale';
 
 export const POP = { position: 'absolute', zIndex: 1300, background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 10,
   boxShadow: '0 12px 32px rgba(0,0,0,0.16)', fontFamily: 'Inter,sans-serif', padding: '4px 0' };
 export const ITEM = { display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '8px 12px', border: 'none', background: 'none',
   cursor: 'pointer', fontSize: 13, fontFamily: 'inherit', color: 'var(--ink)', textAlign: 'left', whiteSpace: 'nowrap' };
-export const HEAD = { fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', padding: '8px 12px 4px' };
+// A section's name inside a menu: Title Case at the label size - it was an
+// uppercase eyebrow (12/29/2026, the no-rectangles rule).
+export const HEAD = { fontSize: FS.label, fontWeight: 700, color: 'var(--muted)', padding: '8px 12px 4px' };
 
 export function useDismiss(open, onClose) {
   const ref = useRef(null);
@@ -94,9 +97,15 @@ export function ContextMenu({ x, y, label, onClose, children, width = 230 }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   useLayoutEffect(() => {
-    const r = ref.current?.getBoundingClientRect?.();
-    const vw = window.innerWidth || 1000, vh = window.innerHeight || 800;
-    const w = r?.width || width, h = r?.height || 0;
+    // Kept on screen (12/29/2026). Two things let a menu opened near the
+    // right or bottom edge run past it and lose its last pixels ("Ctrl+V",
+    // Paste, the end of a shift type's hours): its size was read from
+    // getBoundingClientRect while it was still growing in (m-menu scales up
+    // from 98%), so it was placed for a menu 2% smaller than it ends up; and
+    // the room was window.innerWidth, which counts the page's scrollbar.
+    // offsetWidth / offsetHeight are the laid-out size, whatever the scale.
+    const vw = document.documentElement.clientWidth || window.innerWidth || 1000, vh = document.documentElement.clientHeight || window.innerHeight || 800;
+    const w = ref.current?.offsetWidth || width, h = ref.current?.offsetHeight || 0;
     setAt({ left: Math.max(8, Math.min(x, vw - w - 8)), top: Math.max(8, Math.min(y, vh - h - 8)) });
   }, [x, y, width, children]);
   return (
@@ -141,7 +150,7 @@ export function useAnchor(open, anchorRef, width = 320, align = 'left') {
     const place = () => {
       const r = anchorRef.current?.getBoundingClientRect?.();
       if (!r) return;
-      const vw = window.innerWidth || 1024;
+      const vw = document.documentElement.clientWidth || window.innerWidth || 1024;   // without the page's scrollbar
       const w = Math.min(width, vw - 16);
       let left = align === 'right' ? r.right - w : r.left;
       left = Math.max(8, Math.min(left, vw - w - 8));

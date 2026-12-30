@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Search, X, Users, Check } from 'lucide-react';
-import { Spinner } from './AsyncState';
+import { ChevronDown, ChevronUp, Search, Users, Check } from 'lucide-react';
+import { SkeletonBlocks } from './AsyncState';
 import { api } from '../api';
+import { FS } from '../lib/typeScale';
+import LoadingButton from '../ui/LoadingButton';
+import { PlannerSheet, answeredThen, useRefusal } from './shifts/ScheduleToolbar';
 import { useListNav } from '../lib/listNav';
 import { matchPeople } from '../lib/peopleSearch';
 import { recentRows, noteRecentPerson } from '../lib/recentPeople';
@@ -15,9 +18,9 @@ const POP = { position: 'absolute', zIndex: 1300, background: 'var(--card)', bor
   boxShadow: '0 12px 32px rgba(0,0,0,0.16)', fontFamily: 'Inter,sans-serif' };
 const ITEM = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 12px', border: 'none', background: 'none',
   cursor: 'pointer', fontSize: 13, fontFamily: 'inherit', color: 'var(--ink)', textAlign: 'left' };
-const HEAD = { fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', padding: '8px 12px 4px' };
-const MODAL_BACK = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'Inter,sans-serif' };
-const MODAL_CARD = { background: 'var(--card)', borderRadius: 14, padding: 20, overflowY: 'auto' };
+// "Recent" / "All" over a list: Title Case at the label size - it was an
+// uppercase eyebrow (12/29/2026, the no-rectangles rule).
+const HEAD = { fontSize: FS.label, fontWeight: 700, color: 'var(--muted)', padding: '10px 0 4px' };
 
 // Closes a popover on an outside press or Escape.
 function useDismiss(open, onClose) {
@@ -118,6 +121,7 @@ export function AddMembersModal({ team, busy, onAdd, onClose, onManage }) {
   const [people, setPeople] = useState(null);
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState([]);
+  const [error, said] = useRefusal();
   useEffect(() => {
     let live = true;
     // External users too (Pranshu, Oct 22) - see ShiftSettingsSections.
@@ -144,49 +148,46 @@ export function AddMembersModal({ team, busy, onAdd, onClose, onManage }) {
   const row = (p, i, keyPrefix = '') => {
     const em = emailOf(p);
     return (
-      <label key={keyPrefix + em} {...nav.optionProps(i)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', cursor: 'pointer', borderBottom: '1px solid var(--line)' }}>
+      <label key={keyPrefix + em} {...nav.optionProps(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', cursor: 'pointer', borderBottom: '1px solid var(--line)' }}>
         <input type="checkbox" checked={picked.includes(em)} onChange={() => toggle(em)} aria-label={`Add ${nameOf(p)}`} />
         <Avatar name={nameOf(p)} photoUrl={p.photoUrl || p.photo_url || ''} size={24} />
         <span style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 13, fontWeight: 700 }}>{nameOf(p)}{p.external === true && <span style={{ marginLeft: 6, fontSize: 11, fontWeight: 700, color: 'var(--muted)', border: '1px solid var(--line)', borderRadius: 999, padding: '0 6px' }}>External</span>}</div>
+          <div style={{ fontSize: FS.body, fontWeight: 700 }}>{nameOf(p)}{p.external === true && <span style={{ marginLeft: 8, fontSize: FS.meta, fontWeight: 600, color: 'var(--muted)' }}>External</span>}</div>
         </span>
       </label>
     );
   };
+  // A sheet from the right (12/29/2026): the list takes the height, rows with
+  // hairlines between them (it was a 300px box inside a card), and Add
+  // carries its own answer: `onAdd` answers the server's reply (null when it
+  // refused) and the sheet closes itself once "Added" has been seen.
   return (
-    <div style={MODAL_BACK} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Add Members" className="nx-popup" style={MODAL_CARD}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4 }}>
-          <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>Add Members to {team.name}</span>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
-        </div>
-        <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
-          Pick people from the Nexus People list. They show under this group on the schedule.
-        </div>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 6, border: '1px solid var(--line)', borderRadius: 8, padding: '5px 10px', marginBottom: 8 }}>
-          <Search size={13} color="var(--muted)" />
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search people" aria-label="Search people to add" autoFocus className="nx-inline-edit"
-            {...nav.inputProps} onKeyDown={nav.onKeyDown}
-            style={{ border: 'none', fontSize: 13, flex: 1, fontFamily: 'inherit', color: 'var(--ink)' }} />
-        </label>
-        <div style={{ maxHeight: 300, overflowY: 'auto', border: '1px solid var(--line)', borderRadius: 8 }}>
-          {people === null && <div style={{ padding: 16, textAlign: 'center', color: 'var(--muted)' }}><Spinner size={16} /></div>}
-          {people !== null && !list.length && <div style={{ padding: 12, fontSize: 13, color: 'var(--muted)' }}>Nobody else to add.</div>}
-          {top.length > 0 && <div style={HEAD}>Recent</div>}
-          {top.map((p, i) => row(p, i, 'r:'))}
-          {top.length > 0 && <div style={HEAD}>All</div>}
-          {list.map((p, i) => row(p, top.length + i))}
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 14, alignItems: 'center' }}>
-          {onManage && <button type="button" onClick={onManage} style={{ background: 'none', border: 'none', color: 'hsl(var(--color-green))', cursor: 'pointer', fontSize: 13, fontWeight: 700, padding: 0 }}>Manage Group</button>}
+    <PlannerSheet label="Add Members" titleMore={` to ${team.name}`} sub="Pick people from the Nexus People list. They show under this group on the schedule." onClose={onClose} bodyStyle={{ gap: 10 }} error={error}
+      footer={(exit) => (
+        <>
+          {onManage && <button type="button" onClick={onManage} style={{ background: 'none', border: 'none', color: 'var(--wk-brand-ink)', cursor: 'pointer', fontSize: FS.body, fontWeight: 700, padding: 0, fontFamily: 'inherit' }}>Manage Group</button>}
           <div style={{ flex: 1 }} />
-          <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="primary-btn" disabled={busy || !picked.length} onClick={() => onAdd(picked)}>
+          <button type="button" className="secondary-btn" onClick={exit}>Cancel</button>
+          <LoadingButton disabled={busy || !picked.length} onClick={() => said(answeredThen(onAdd(picked), exit))} busyLabel="Adding…" doneLabel="Added">
             {picked.length > 1 ? `Add ${picked.length} People` : 'Add'}
-          </button>
-        </div>
+          </LoadingButton>
+        </>
+      )}>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, border: '1px solid var(--line)', borderRadius: 8, padding: '6px 10px', flexShrink: 0 }}>
+        <Search size={13} color="var(--muted)" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search people" aria-label="Search people to add" autoFocus className="nx-inline-edit"
+          {...nav.inputProps} onKeyDown={nav.onKeyDown}
+          style={{ border: 'none', fontSize: FS.body, flex: 1, fontFamily: 'inherit', color: 'var(--ink)' }} />
+      </label>
+      <div className="nx-fill" style={{ overflowY: 'auto', display: 'block' }}>
+        {people === null && <SkeletonBlocks count={6} height={28} borderRadius={8} />}
+        {people !== null && !list.length && <div style={{ padding: '12px 0', fontSize: FS.body, color: 'var(--muted)' }}>Nobody else to add.</div>}
+        {top.length > 0 && <div style={HEAD}>Recent</div>}
+        {top.map((p, i) => row(p, i, 'r:'))}
+        {top.length > 0 && <div style={HEAD}>All</div>}
+        {list.map((p, i) => row(p, top.length + i))}
       </div>
-    </div>
+    </PlannerSheet>
   );
 }
 
@@ -195,27 +196,26 @@ export function ReorderTeamsModal({ groups, busy, onSave, onClose }) {
   const [order, setOrder] = useState(() => groups.map(g => g.id));
   const byId = Object.fromEntries(groups.map(g => [g.id, g]));
   const move = (i, d) => setOrder(o => { const n = [...o]; [n[i], n[i + d]] = [n[i + d], n[i]]; return n; });
+  const changed = order.join('|') !== groups.map(g => g.id).join('|');
+  const [error, said] = useRefusal();
   return (
-    <div style={MODAL_BACK} onClick={e => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Reorder Groups" className="nx-popup" style={MODAL_CARD}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 10 }}>
-          <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>Reorder Groups</span>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
-        </div>
-        <div style={{ border: '1px solid var(--line)', borderRadius: 8 }}>
-          {order.map((id, i) => (
-            <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 10px', borderBottom: i < order.length - 1 ? '1px solid var(--line)' : 'none' }}>
-              <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{byId[id]?.name}{byId[id]?.archived ? ' (Archived)' : ''}</span>
-              <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${byId[id]?.name} up`} style={{ padding: 3 }}><ChevronUp size={14} /></button>
-              <button type="button" className="icon-btn" disabled={i === order.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${byId[id]?.name} down`} style={{ padding: 3 }}><ChevronDown size={14} /></button>
-            </div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>
-          <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="primary-btn" disabled={busy} onClick={() => onSave(order)}>Save</button>
-        </div>
+    <PlannerSheet label="Reorder Groups" sub="The order every scheduler sees on the schedule." onClose={onClose} isDirty={changed} saveText={null} error={error}
+      confirmText="The new order is not saved yet. Closing now will discard it."
+      footer={(exit) => (
+        <>
+          <button type="button" className="secondary-btn" onClick={exit}>Cancel</button>
+          <LoadingButton disabled={busy} onClick={() => said(answeredThen(onSave(order), exit))}>Save</LoadingButton>
+        </>
+      )}>
+      <div className="nx-fill" style={{ overflowY: 'auto', display: 'block' }}>
+        {order.map((id, i) => (
+          <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
+            <span style={{ flex: 1, fontSize: FS.body, fontWeight: 600 }}>{byId[id]?.name}{byId[id]?.archived ? ' (Archived)' : ''}</span>
+            <button type="button" className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${byId[id]?.name} up`} style={{ padding: 3 }}><ChevronUp size={14} /></button>
+            <button type="button" className="icon-btn" disabled={i === order.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${byId[id]?.name} down`} style={{ padding: 3 }}><ChevronDown size={14} /></button>
+          </div>
+        ))}
       </div>
-    </div>
+    </PlannerSheet>
   );
 }

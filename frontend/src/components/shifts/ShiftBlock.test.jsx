@@ -182,3 +182,38 @@ describe('ShiftBlock - the site opens its property', () => {
     read.mockRestore();
   });
 });
+
+// The type's name on the block (Neil, 12/29/2026): most types are named
+// after their team and its hours, and every block ended in a cut-off
+// "Cons...". The block leaves the name off when it says nothing the block
+// does not; the hover title and the accessible name keep it whole.
+describe('ShiftBlock: the type name only when it says more', () => {
+  const named = (shiftName) => ({ ...shift, shiftName, start: '08:30', end: '17:00' });
+  it('leaves off a name that is the team and its hours, and keeps it on hover and for a screen reader', () => {
+    const full = 'Construction Team (8:30 AM - 5:00 PM)';
+    const { unmount } = render(<ShiftBlock shift={named(full)} teamName="Construction Team" onOpen={() => {}} />);
+    expect(block().querySelector('[data-type-name]')).toBeNull();
+    expect(block().textContent).toBe('8:30a - 5:00p');
+    expect(block().getAttribute('title')).toContain(full);
+    expect(block().getAttribute('aria-label')).toBe(`Shift 8:30 AM - 5:00 PM ${full}`);
+    unmount();
+    // The same type on another team's row says something: whose hours these are.
+    render(<ShiftBlock shift={named(full)} teamName={['Operations Team']} onOpen={() => {}} />);
+    expect(block().querySelector('[data-type-name]').textContent).toBe(full);
+  });
+  it('keeps a real name or a code', () => {
+    const { unmount } = render(<ShiftBlock shift={named('GSV')} teamName="Operations Team" onOpen={() => {}} />);
+    expect(block().querySelector('[data-type-name]').textContent).toBe('GSV');
+    unmount();
+    render(<ShiftBlock shift={named('India Administration Team')} teamName="Administration Team" onOpen={() => {}} />);
+    expect(block().querySelector('[data-type-name]').textContent).toBe('India Administration Team');
+  });
+  it('opens with F2 as it does with Enter', () => {
+    const onOpen = vi.fn();
+    render(<ShiftBlock shift={shift} onOpen={onOpen} onSelect={() => {}} />);
+    fireEvent.keyDown(block(), { key: 'F2' });
+    fireEvent.keyDown(block(), { key: 'Enter' });
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+});
+

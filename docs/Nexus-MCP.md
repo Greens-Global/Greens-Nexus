@@ -459,8 +459,8 @@ people don't abuse it even accidentally". Three AREAS ride the one server:
 | Limit a day, per person (UTC day) | Default | Azure setting |
 |---|---|---|
 | Draft schedule changes (a copied week counts each shift) | 300 | `NEXUS_MCP_DRAFTS_DAILY` |
-| Schedule shares | 10 | `NEXUS_MCP_SHARES_DAILY` |
-| Schedule discards, counted apart from shares | 10 | the same setting as shares |
+| Schedule shares (Neil, 12/29/2026: "Yes set the limit to 150" - it was 10) | 150 | `NEXUS_MCP_SHARES_DAILY` |
+| Schedule discards, counted apart from shares | 10 | `NEXUS_MCP_DISCARDS_DAILY` (it followed the shares' setting until 12/29/2026) |
 | Day notes and reminders together | 20 | none |
 | Time off decisions | 20 | `NEXUS_MCP_DECISIONS_DAILY` |
 
@@ -468,12 +468,17 @@ people don't abuse it even accidentally". Three AREAS ride the one server:
 |---|---|
 | Shifts added or removed | 25 |
 | Weeks a week is copied onto | 4 |
-| One share | 14 days and 100 changes |
+| One share | 14 days and 100 changes; narrowed to 25 people at most |
 | A schedule read, or a discard | 35 days |
+| People one "who can cover" answer weighs | 80 (a bigger roster is asked for a team at a time) |
 | How far ahead a change may land | 92 days |
-| A day that has passed | never changed or shared |
+| A day that has passed | never changed, shared or discarded |
 
-- **The code carries a print of what the preview showed.** A schedule or a
+- **The code carries a print of what the preview showed.** A schedule that
+  changed since is left alone and previewed again in the same answer, like a
+  task or a ticket (12/29/2026: it was a plain refusal). A share's code carries
+  a print of every ROW its preview showed, and the share reaches those rows and
+  no other (below, "A share reaches only what was previewed"). A time off
   request that changed since is left alone, and a new preview is asked for.
 - **Recorded:** the usual `nexus_mcp_did_<tool>` AuditLog row, with its area.
 
@@ -487,10 +492,11 @@ nothing reaches the team until it is shared, as in the Shift Planner itself.
 | `my_schedule`, `schedule_live` | everyone | their own shared shifts and their team's; who is working, on a break or late now |
 | `schedule_teams`, `team_schedule` | whoever may read the planner | teams, people and shift types; a range of the planner with its warnings |
 | `schedule_unshared`, `schedule_confirmations` | whoever may change the planner | what a share would do; who has not confirmed |
-| `schedule_add_shifts`, `schedule_change_shift`, `schedule_remove_shifts` | the same | Level 1: drafts. They run at once, nobody is told, undo for 15 minutes |
+| `schedule_who_can_cover` | the same | for one day: who is free, working, off (never why) or on a holiday, their hours that week, the warnings a shift would raise |
+| `schedule_add_shifts`, `schedule_change_shift`, `schedule_remove_shifts` | the same | Level 1: drafts. They run at once, nobody is told, undo for 15 minutes. Add and change answer with the share preview and its code (`shareNext`) |
 | `schedule_copy_week` | the same | Level 3: drafts, after a preview and a code. Undo for 15 minutes |
 | `schedule_discard_changes` | the same | Level 2: throws away what is not shared in a range, whoever made it. Nobody is told. No undo |
-| `schedule_share` | the same | Level 2: everyone whose shifts change gets a bell and an email. No undo |
+| `schedule_share` | the same | Level 2: everyone whose shifts change gets a bell and an email - with `people`, only those people's changes. No undo |
 | `schedule_day_note` | the same | Level 2: the whole team sees it at once. Undo for 15 minutes |
 | `schedule_nudge` | the same | Level 2: "Please confirm your schedule", once a person per shared schedule. No undo |
 
@@ -512,6 +518,144 @@ nothing reaches the team until it is shared, as in the Shift Planner itself.
 - **Never here:** Save Without Sharing, Clear Week, shift types, teams and who is
   on them, settings, weather calls, swap decisions, labor cost, pay, punches,
   Time Sheets, anybody's location.
+
+### One Ask and One Yes (Neil, 12/29/2026)
+
+A manager phones a worker - "want Friday's shift?" - and then says to their
+assistant: "Put Maria on Friday 8 to 4 at Riverside and let her know." That is
+one ask and one yes, in two calls. Tests: `backend/test_nexus_mcp_schedule_flow.py`.
+
+1. `schedule_add_shifts` with `person: "Maria"`, the date, `start: "8am"`,
+   `end: "4pm"`, `jobsite: "Riverside"`. The shift is a draft and nobody is told.
+   The answer carries `shareNext`:
+
+   ```
+   {"done": true, "summary": "Added 1 draft shift. Nobody has been told ...",
+    "shifts": [{"id": "...", "shift": "Maria Lopez, Fri 01/01/2027 8:00 AM - 4:00 PM at Riverside Storage"}],
+    "shareNext": {"tool": "schedule_share",
+                  "arguments": {"start": "2027-01-01", "end": "2027-01-01", "people": ["maria@..."]},
+                  "wouldDo": "Shares 1 schedule change for Maria Lopez only (...). 1 person gets a bell and an email about their own shifts: Maria Lopez. It cannot be unshared. ...",
+                  "confirm": "<one-use code>",
+                  "next": "Nobody has been told yet. Show this to the person. Only if they agree, call schedule_share with exactly these arguments plus this confirm code (valid 30 minutes, once)."}}
+   ```
+
+2. The manager says yes, and the assistant calls `schedule_share` with those
+   arguments and that code. Maria gets her bell and email; another person's
+   draft in the same dates stays a draft, and that person is told nothing.
+
+What did not change: `shareNext` is `schedule_share`'s own preview and its own
+code - one use, 30 minutes, tied to those arguments and to a print of what the
+preview showed. Undoing the draft leaves the code nothing to share. When the
+share would need a reason (rule warnings, approved time off, a holiday),
+`shareNext` carries `reasonNeeded` and the warnings in words instead of a code,
+and the assistant asks the person for the reason.
+
+- **A share reaches only what was previewed (12/29/2026).** The confirm code
+  carries a print of each row the preview showed - which shift, and everything
+  about it its person (the team, for an open shift) will see or act on: the
+  planner's own history snapshot of the shift (`shift_log.snapshot`: hours, day,
+  person, team, shift type, break, open slots, time zone, note, weather), the
+  whole edit waiting on it, and the note's words, the jobsite, the activities
+  and the color - and of the warnings and the shift requests the share cancels.
+  The preview itself now shows each shift's jobsite, shift type, unpaid break
+  and note (and, for an edit, what the team sees now), so no words reach a
+  worker that the person saying yes did not see. When the code comes back
+  (`_only_previewed`):
+  - a row the preview showed that differs in ANY of that since - edited,
+    removed, shared, a new note or break, another jobsite - or that carries a
+    warning the preview did not show (a draft added since overlaps it, or
+    takes its person into overtime), or a shift request that was not waiting
+    then and would be canceled now: nothing is shared, and the answer is the
+    new preview, to be shown again;
+  - a row the preview did NOT show - a draft somebody added between the
+    preview and the yes - is left out. Only the ids of the rows shown are
+    handed to the publish route (`only_ids`, which can narrow and never
+    widen), so that draft stays a draft and its person is told nothing. The
+    answer says so: "1 other change in these dates was added after the preview
+    and was not shared - nobody was told about it. Ask to share again to see
+    it." (`leftUnshared`).
+  It is not possible for a share through an assistant to reach a row its
+  preview did not show: `sharedMoreThanShown`, which could only report it
+  afterward, is gone. A code issued before this (one print for the whole
+  review) is previewed again. A discard still stops on ANY change in its range.
+- **A share's preview names everyone it tells - whoever loses a shift request
+  to it included (12/29/2026).** Sharing an edit or a removal of a shift
+  cancels the swap, offer or open-shift requests still waiting about it and
+  bells whoever asked (the publish route's own rule). The preview reads those
+  same requests (`_requests_on`: still pending, about either shift of the
+  request), says "Bo Lee's swap request about Maria Lopez's shift of ... will be
+  canceled, and Bo Lee will be told", and lists him in `wouldBeTold` - never the
+  request's own note. They are in the code's print: a request made after the
+  preview is a new preview, and nobody is told. `schedule_unshared` says the
+  same. (One gap that only the route can close: a request made in the instant
+  between the assistant's check and the route's own read is still canceled.)
+
+- **`people` on `schedule_share`** (names or emails, 25 at most) go to the
+  publish route's own `emails` filter, so the review, the preview and the share
+  are those people's shifts only - never a team-wide open slot. Not with a
+  `team`, and an empty list is refused, never read as "everybody". WITHOUT
+  `people` a share is every unshared change in the dates for the caller's
+  teams, whoever drafted it: the preview says so. Either way it names
+  everyone who will be told (`wouldBeTold`): each person whose own shifts
+  change, never the person sharing.
+- **A first name is enough for someone on the caller's teams.** A name is looked
+  for on the caller's own planner first, then on the whole People list. Two of
+  that name on their planner are listed with their teams; a full name that is
+  exactly somebody else's off their planner is never guessed. This only finds
+  the person: whether they may be scheduled is still the planner's own check,
+  whose "Outside your team" now names the caller's teams.
+- **Who can cover (Neil: "Ok").** `schedule_who_can_cover(date, start?, end?,
+  team?)`, for whoever may change the planner: the people they may schedule,
+  the most suitable first, each Free, Working (their hours), Off, Time Off
+  Requested or Company Holiday; the hours each is scheduled that week; and -
+  with start and end - the planner's own warnings for a shift there (rest, days
+  in a row, overtime in hours, availability). Off never says why: the kind of
+  leave and a person's note are not read into the answer. Never a rate, a cost
+  or a dollar. It changes nothing.
+- **A jobsite (Neil: "Ok").** `jobsite` on add and change takes a name (part of
+  it is enough) or id from the shift popup's own list, which `schedule_teams`
+  now gives; an unknown name lists the choices, and the route checks it again
+  by its own rule (`jobsites.normalize`). Every answer that shows a shift says
+  where it is worked. The jobsite of a SHARED shift is not changed from here:
+  the planner moves it at once and tells nobody, which is not a draft.
+- **An open shift is filled only while it is still a draft** (`schedule_change_shift`
+  with `move_to_person` - the planner's own Assign): never shared, so nobody
+  could have asked for it; nothing the team sees changes and nobody is told.
+  The person's shift is a draft, and undo takes it back and opens the slot
+  again exactly as it was (a last slot, whose open shift went with it, is made
+  again as the same draft under a new id). An open shift the team ALREADY SEES,
+  or that anyone has a request waiting on, is refused with where to do it -
+  "fill it in Nexus, Team > Shift Planner": Assign takes the slot off the team's
+  schedule at once and answers everyone who asked (the request of the person put
+  on it is closed, the others declined, each with a bell). That is not a draft,
+  and deciding shift requests is not an assistant's to do (12/29/2026: it said
+  "as a draft. Nobody has been told" while two people were belled).
+- **Shares are 150 a day** (Neil: "Yes set the limit to 150"): a share of one
+  person's shift counts as one. Discards keep their own 10.
+- **Hours as people say them** (`nexus_mcp_args.tidy`): a time with AM or PM
+  (8am, 8 AM, 4:30 PM, 8.30pm, 12am, noon, midnight) or plainly 24-hour (08:00,
+  16:00, 0:30) is what it says. "8", "8.30", "0800" and "24:00" are refused in
+  words. A BARE o'clock with no AM or PM and no leading zero (8:00, 4:00, 10:30)
+  is read as written, the morning, and remembers how it was written: when the
+  shift would then run overnight it is REFUSED BEFORE ANYTHING IS DRAFTED, with
+  the likely meaning - "8:00 to 4:00 would run overnight, to 4:00 AM the next
+  day. Say 4:00 PM (or 16:00) if you meant the afternoon." (12/29/2026: "8 to 4"
+  was made as a 20-hour shift and offered for sharing.) A night shift said
+  plainly (10pm to 6am, 22:00 to 06:00) is made and flagged `runsOvernight`.
+  The same reading reaches a part-day time off request, whose hours have the
+  same pattern: its own preview shows them as 12-hour AM/PM before the yes,
+  and the form's rule refuses an end before the start.
+- **Why a draft got no code** is data (`shareNext.whyNoCode`), never part of
+  `next`: the refusal can carry a person's or a team's name, and `next` is what
+  the assistant reads as its next step.
+- **A shift type** is found by its id, code, name or a unique part of its name;
+  `schedule_teams` gives each one's id and whose it is, since two companies may
+  each have a "Day". One that is not found, or is two, lists the ones it could be.
+- **A discard** never reaches a day that has passed, like every other change;
+  a share or a discard whose range starts before today says to start it today.
+- **Fill a Shift** is the ready-made command for all of this.
+- **Not built, Neil's call:** phone numbers, deciding shift requests or swaps,
+  putting a person back On the Schedule, anything about pay or labor cost.
 
 ## Approvals (Neil, 12/24/2026)
 
@@ -653,7 +797,8 @@ Code: `backend/nexus_mcp_timeoff.py`. `my_time_off` (read) and
 ## Ready-Made Commands (Neil, 12/26/2026)
 
 Code: `backend/nexus_mcp_prompts.py` (MCP "prompts"): Morning Brief, Weekly
-Review, Triage My Tickets, File a Ticket, Post a Release Note. Each is only
+Review, Triage My Tickets, File a Ticket, Post a Release Note, Month in Numbers,
+Facility Check and Fill a Shift (12/29/2026). Each is only
 words that ask for tools the person already has, so one whose tools the
 connection lacks is not offered. Claude lists them where a person picks what to
 do; an assistant that does not support prompts simply does not show them.
