@@ -84,7 +84,7 @@ export default function PersonSearchSelect({ groups, onPick, placeholder = 'Sear
           </div>
         ) : shown.map(g => (
           <div key={g.label}>
-            <div style={{ padding: '8px 12px 3px', fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: 'var(--muted)' }}>{g.label}</div>
+            <div style={{ padding: '8px 12px 3px', fontSize: 12, fontWeight: 600, color: 'var(--muted)' }}>{g.label}</div>
             {g.people.map(p => {
               idx += 1;
               const i = idx;

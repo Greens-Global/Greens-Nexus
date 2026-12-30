@@ -35,6 +35,14 @@ paths:
   APPLICATION permission with admin consent on the Entra app
   (`docs/Teams-Presence-Setup.md`); until then `/directory/presence` answers
   `enabled: false` and the UI shows no dots - never treat that as an error.
+  ITS LOOK (Neil, 12/29/2026, with pictures): a shift or Teams state, Lead and
+  Backup, and the filters are WORDS in their own color (`AVAILABILITY_META.ink`),
+  never pills; people on a card are a photo and a name; Manage lists what is
+  missing in plain columns.
+- **Ask HR on People (Neil, 12/29/2026)** is ONE line over the list - how many are
+  open, who asked (a name opens the request), how many are unassigned, Open HR
+  Desk. Nothing open = nothing drawn; never over a person's page, never a box.
+  Offboard's labels are plain words and its choices plain rows, no panels.
 - **One Person (Neil, 12/05/2026, `backend/person_holds.py`,
   `components/PersonHolds.jsx`, plan
   https://claude.ai/artifact/2ATVB5Ee6F7EA7tSvCbeuz).** What Nexus has handed

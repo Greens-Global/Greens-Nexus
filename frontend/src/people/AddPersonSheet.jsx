@@ -16,7 +16,7 @@ import { useEffect, useState } from 'react';
 import { PICK_BOX, isGone } from './lib';
 import { UserPlus, RefreshCw, UserRound, Briefcase, Building2, Globe, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import StateSelect from '../components/StateSelect';
@@ -144,20 +144,26 @@ export default function AddPersonSheet({
   const dirty = isExternal ? ext.dirty : JSON.stringify(f) !== JSON.stringify(BLANK) || !!jobRoleId || !onSchedule;
   const ready = isExternal ? true : !!f.first_name.trim();
 
-  async function save() {
-    if (busy) return;
-    if (isExternal) {
-      setBusy(true);
-      const result = await ext.submit();
-      setBusy(false);
-      if (result) { onExternalSaved?.(result); onClose(); }
-      return;
-    }
-    if (!f.first_name.trim()) { toastErr('Enter their first name.'); return; }
+  // Answers the button (ui/LoadingButton): false = nothing was added, a
+  // function = what happens once its check has been seen.
+  async function addExternal() {
+    setBusy(true);
+    let result;
+    try { result = await ext.submit(); } finally { if (!result) setBusy(false); }
+    return result ? () => { onExternalSaved?.(result); onClose(); } : false;
+  }
+  // What is missing is said at once - the button never starts on it.
+  function save() {
+    if (busy) return false;
+    if (isExternal) return addExternal();
+    if (!f.first_name.trim()) { toastErr('Enter their first name.'); return false; }
     // The work email is the key for access and time, and the server only
     // checks it for duplicates: "jane@greens" is stopped here.
-    if (f.work_email.trim() && !EMAIL_OK.test(f.work_email.trim())) { toastErr(`Enter a full ${isGuest ? 'email' : 'work email'}, like name@company.com.`); return; }
-    if (!isGuest && f.personal_email.trim() && !EMAIL_OK.test(f.personal_email.trim())) { toastErr('Enter a full personal email, like name@example.com.'); return; }
+    if (f.work_email.trim() && !EMAIL_OK.test(f.work_email.trim())) { toastErr(`Enter a full ${isGuest ? 'email' : 'work email'}, like name@company.com.`); return false; }
+    if (!isGuest && f.personal_email.trim() && !EMAIL_OK.test(f.personal_email.trim())) { toastErr('Enter a full personal email, like name@example.com.'); return false; }
+    return add();
+  }
+  async function add() {
     setBusy(true);
     try {
       // Only what the picked kind shows (People review, 12/29/2026): a field
@@ -190,12 +196,15 @@ export default function AddPersonSheet({
       } else if (!saved?.entra) {
         toastOk?.(`${fullName(saved) || f.first_name} added.`);
       }
-      onSaved?.(saved);
-      onClose();
-      if (saved?.openCandidate) offerToMarkHired(saved, toastOk);
+      return () => {
+        onSaved?.(saved);
+        onClose();
+        if (saved?.openCandidate) offerToMarkHired(saved, toastOk);
+      };
     } catch (err) {
       toastErr(err?.message || 'Could not add this person.');
       setBusy(false);
+      throw err;   // the button rolls back and nudges
     }
   }
 
@@ -227,10 +236,7 @@ export default function AddPersonSheet({
     <Modal title="Add Person" onClose={onClose} isDirty={dirty && !busy}
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="primary-btn" onClick={save} disabled={busy || !ready}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (busy || !ready) ? 0.6 : 1 }}>
-          {busy ? <Spinner size={14} /> : <UserPlus size={14} />} {saveLabel}
-        </button>
+        <LoadingButton onClick={save} disabled={!ready} icon={<UserPlus size={14} />} busyLabel="Adding…" doneLabel="Added">{saveLabel}</LoadingButton>
       </>}>
       <div className="ap-form" style={{ fontFamily: 'Inter,sans-serif' }}>
         {/* Who you are adding: four cards, the picked one lit in the brand
@@ -286,9 +292,7 @@ export default function AddPersonSheet({
                       <input className="form-input" style={{ flex: 1, minWidth: 0 }} autoFocus placeholder="New department name" aria-label="New Department Name"
                         value={newDeptName} onChange={(e) => setNewDeptName(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') saveNewDept(); if (e.key === 'Escape') { setAddingDept(false); setNewDeptName(''); } }} />
-                      <button type="button" className="primary-btn" onClick={saveNewDept} disabled={!newDeptName.trim() || deptSaving} style={{ padding: '0 12px' }}>
-                        {deptSaving ? <Spinner size={13} /> : 'Add'}
-                      </button>
+                      <LoadingButton onClick={saveNewDept} busy={deptSaving} disabled={!newDeptName.trim()} busyLabel="Adding…" doneLabel="Added" style={{ padding: '0 12px' }}>Add</LoadingButton>
                     </div>
                   ) : (
                     <select id="ap-department" className="form-input" style={{ width: '100%' }} value={f.department} disabled={!f.company}
