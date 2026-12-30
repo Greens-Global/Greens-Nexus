@@ -174,7 +174,7 @@ describe('Changes', () => {
   const changes = (over = {}) => ({ fieldTickets: [ticket], changeOrders: [], totals: { signed: 0, pending: 0 }, contractValue: 0, targetFinishOn: '',
     canWrite: true, canPrice: true, today: '2026-12-29', reasons: [{ key: 'owner_request', label: 'Owner Request' }], ...over });
   const money = { data: { allowed: true, commitments: { rows: [
-    { id: 'c1', number: 'CM-001', vendorId: 'V-100', vendorName: 'Acme Plumbing', title: 'Rough-in', status: 'active', amount: 40000 },
+    { id: 'c1', number: 'CM-001', vendorId: 'V-100', vendorName: 'Acme Plumbing', title: 'Rough-in', status: 'active', amount: 40000, costCode: '02-100' },
     { id: 'c2', number: 'CM-002', vendorId: 'V-200', vendorName: 'Bolt Electric', title: '', status: 'closed', amount: 9000 },
   ] }, budgetLines: { rows: [
     { id: 'b1', code: '02-100', label: 'Sitework', amount: 420000, budget: 420000 },
@@ -224,7 +224,7 @@ describe('Changes', () => {
     // The budget line it lands on is an optional pick from the job's own lines - never the carried one.
     const line = screen.getByLabelText('Budget Line');
     expect([...line.options].map((o) => o.textContent)).toEqual(['None - carried on Approved Changes', '02-100 - Sitework']);
-    fireEvent.change(line, { target: { value: '02-100' } });
+    expect(line.value).toBe('02-100');   // it starts on the commitment's own line
     fireEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
     await waitFor(() => expect(api.createChangeOrder).toHaveBeenCalledWith('j1', expect.objectContaining({
       commitment_id: 'c1', cost_code: '02-100', title: 'Two more hose bibs', amount: 1800, signer_name: '', signer_email: '' })));

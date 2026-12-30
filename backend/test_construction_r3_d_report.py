@@ -164,6 +164,9 @@ class Registers(Base):
               submitted_on="2026-09-01", answered_on="2026-09-10", deleted_at="", created_at="2026-09-01T10:00:00+00:00"),
             R(id="r2", project_id="pa", number="003", subject="Slab thickness at Building C", status="answered",
               submitted_on="2026-10-20", answered_on="2026-11-04", deleted_at="", created_at="2026-10-20T10:00:00+00:00"),
+            # Entered this week from an old PDF: its answer is from 2024.
+            R(id="r4", project_id="pa", number="002", subject="Typed in late", status="answered", submitted_on="",
+              answered_on="2024-03-13", deleted_at="", created_at="2026-11-04T18:00:00+00:00"),
             R(id="r3", project_id="pa", number="RFI-004", subject="Beam depth", status="open",
               submitted_on="2026-10-01", deleted_at="", created_at="2026-10-01T10:00:00+00:00"),
             S(id="s1", project_id="pa", number="Submittal-002", title="Door hardware", status="approved_as_noted",

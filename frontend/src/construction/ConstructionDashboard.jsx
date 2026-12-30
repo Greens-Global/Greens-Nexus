@@ -137,7 +137,7 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
           <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start' }}>
             {/* Left: the inputs, in the order they are filled in. */}
             <div style={{ flex: '1 1 340px', minWidth: 0 }}>
-              <label className="form-label" id="new-job-type">Job Type</label>
+              <label className="form-label cj-label" id="new-job-type">Job Type</label>
               <ChoicePills label="Job Type" options={Object.keys(TYPE_LABELS)}
                 value={jobType === 'work_order' ? JOB_TYPE.work_order.label : JOB_TYPE.project.label}
                 onChange={(label) => setJobType(TYPE_LABELS[label])} />
@@ -146,10 +146,10 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
                   ? 'A repair or a short job: its steps, a punch list, the field record and closeout.'
                   : 'A build: a full schedule with milestones, punch list, RFIs and submittals.'}
               </div>
-              <label className="form-label">Job Name</label>
+              <label className="form-label cj-label">Job Name</label>
               <input className="form-input" autoFocus value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Valley Center Phase 2" />
-              <label className="form-label" style={{ marginTop: 14 }}>Google Maps Link</label>
+              <label className="form-label cj-label" style={{ marginTop: 14 }}>Google Maps Link</label>
               <WorkSiteLinkPanel link={loc.link} point={loc.point} resolve={api.resolveProjectLink} what="jobsite" searchFor={loc.link ? '' : form.address}
                 onResolved={({ link, point }) => {
                   setLoc({ lat: point.lat.toFixed(6), lng: point.lng.toFixed(6), point, link, manual: !point.address, adjusted: false });
@@ -157,7 +157,7 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
                   setFocus({ lat: point.lat, lng: point.lng, key: Date.now() });
                 }} />
               <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginTop: 6 }}>
-                <label className="form-label" htmlFor="project-address">Address</label>
+                <label className="form-label cj-label" htmlFor="project-address">Address</label>
                 <button type="button" onClick={() => setLoc((l) => ({ ...l, manual: !l.manual }))}
                   style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>
                   {loc.manual ? 'Done' : 'Enter Manually'}
@@ -176,11 +176,11 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
               </div>
               {/* Round Three (11/11/2026): the client is an Intacct customer, picked on Edit Job once the job exists. */}
               <div style={{ marginTop: 14 }}>
-                <label className="form-label">Phase</label>
+                <label className="form-label cj-label">Phase</label>
                 <input className="form-input" value={form.phase}
                   onChange={(e) => setForm({ ...form, phase: e.target.value })} placeholder="Foundation" />
               </div>
-              <label className="form-label" style={{ marginTop: 14 }} htmlFor="new-job-property">Property</label>
+              <label className="form-label cj-label" style={{ marginTop: 14 }} htmlFor="new-job-property">Property</label>
               <select id="new-job-property" className="form-input" value={propertyId} disabled={properties === null}
                 onChange={(e) => setPropertyId(e.target.value)} style={{ width: '100%' }}>
                 <option value="">{properties === null ? 'Loading…' : 'No Property'}</option>
@@ -188,17 +188,17 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
                   <option key={o.id} value={o.id}>{o.parentName ? `${o.parentName} - ${o.name}` : o.name}{[o.city, o.state].filter(Boolean).length ? ` (${[o.city, o.state].filter(Boolean).join(', ')})` : ''}</option>
                 ))}
               </select>
-              <label className="form-label" style={{ marginTop: 14 }} htmlFor="new-job-template">Schedule Template</label>
+              <label className="form-label cj-label" style={{ marginTop: 14 }} htmlFor="new-job-template">Schedule Template</label>
               <select id="new-job-template" className="form-input" value={templateId}
                 onChange={(e) => setTemplateId(e.target.value)} style={{ width: '100%' }}>
                 <option value="">{jobType === 'work_order' ? 'Work Order (the default)' : 'Construction Project (the default)'}</option>
                 {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
               </select>
-              <label className="form-label" style={{ marginTop: 14 }}>Crew</label>
+              <label className="form-label cj-label" style={{ marginTop: 14 }}>Crew</label>
               <div data-new-project="crew">
                 <PersonMultiSelect value={crew} people={people} onChange={setCrew} placeholder="Who files daily logs" addTitle="Add crew" />
               </div>
-              <label className="form-label" style={{ marginTop: 14 }}>Managers</label>
+              <label className="form-label cj-label" style={{ marginTop: 14 }}>Managers</label>
               <div data-new-project="managers">
                 <PersonMultiSelect value={managers} people={people} onChange={setManagers} placeholder="Who reviews the logs" addTitle="Add managers" />
               </div>

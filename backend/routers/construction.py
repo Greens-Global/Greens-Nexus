@@ -2800,10 +2800,15 @@ _MONEY_TYPES = {("project", "budget_lines_added"), ("change_order", "applied"),
                 ("change_order", "sub_applied"), ("change_order", "sub_reversed")}
 _ISO_DAY = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})(?![\dT:])")
 _DOLLARS = re.compile(r"-?\(?\$\s?[\d,]+(?:\.\d+)?\)?")
-# (entity kind, type) -> the words. "{}" takes the row's own detail; a pair
-# not listed says its type in words, then the detail.
+# (entity kind, type) -> the words. "{}" takes the row's own detail. A pair not
+# listed reads as its detail, which most writers make a sentence of its own
+# ("approved CO-001"), behind the kind's word where the detail opens on a number
+# (_HISTORY_LEAD); with no detail, its type in words.
+_HISTORY_LEAD = {"commitment": "Commitment", "budget_line": "Budget line"}
 _HISTORY = {
-    ("closeout", "created"): "{}",    # the row already says it: "added a permit: Building Permit - Building A"
+    ("commitment", "commitment_added"): "Added commitment {}", ("budget_line", "budget_line_added"): "Added budget line {}",
+    ("project", "budget_lines_added"): "Added {}", ("project", "photo_report"): "Made a photo report: {}",
+    ("project", "sub_added"): "Put {}", ("project", "sub_ended"): "Took {}",
     ("project", "created"): "Started the job", ("project", "edited"): "Edited the job: {}",
     ("project", "target_moved"): "{}", ("project", "company_placed"): "The job was {}",
     ("log", "submitted"): "Filed the daily log{day} - {}", ("log", "approve"): "Approved the daily log{day}",
@@ -2840,8 +2845,8 @@ def _history_text(a, cost: bool, log_days: dict) -> str:
     detail = _history_detail(a.detail or "", cost, edited=(a.type or "") == "edited")
     words = _HISTORY.get((a.entity_kind or "", a.type or ""))
     if words is None:
-        said = (a.type or "changed").replace("_", " ")
-        text = f"{said[:1].upper()}{said[1:]}" + (f" - {detail}" if detail else "")
+        lead = _HISTORY_LEAD.get(a.entity_kind or "", "")
+        text = f"{lead} {detail}".strip() if detail else (a.type or "changed").replace("_", " ")
     else:
         day = log_days.get(a.entity_id or "", "")
         text = words.replace("{day}", f" for {_us(day)}" if day else "").replace("{}", detail)

@@ -78,15 +78,15 @@ export default function VendorCompliance({ vendorId, initial = null, onSaved }) 
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
         {DATES.map(([k, label]) => (
-          <div key={k}><span className="form-label" style={{ display: 'block' }}>{label}</span>
+          <div key={k}><span className="form-label cj-label" style={{ display: 'block' }}>{label}</span>
             <DateField value={draft[k]} onChange={(v) => setDraft((d) => ({ ...d, [k]: v || '' }))} title={label} /></div>
         ))}
-        <label className="form-label" style={{ margin: 0 }}>License Number
+        <label className="form-label cj-label" style={{ margin: 0 }}>License Number
           <input className="form-input" value={draft.licenseNumber} onChange={(e) => setDraft((d) => ({ ...d, licenseNumber: e.target.value }))} /></label>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, alignSelf: 'end', fontSize: 14, paddingBottom: 8 }}>
           <input type="checkbox" checked={draft.w9OnFile} onChange={(e) => setDraft((d) => ({ ...d, w9OnFile: e.target.checked }))} />W-9 On File</label>
       </div>
-      <label className="form-label" style={{ margin: 0 }}>Notes
+      <label className="form-label cj-label" style={{ margin: 0 }}>Notes
         <input className="form-input" value={draft.notes} placeholder="e.g. COI names Greens as additional insured" onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} /></label>
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>

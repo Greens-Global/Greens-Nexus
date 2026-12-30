@@ -247,7 +247,7 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
             </div>
             {canLog && (
               <DateField value="" onChange={(d) => { if (d) startQuiet(d); }} placeholder="Another Day" max={today}
-                title="File a log for another day" compact disabled={!!busyDay} />
+                title="File a log for another day" style={{ fontSize: 13 }} disabled={!!busyDay} />
             )}
             {canLog && (
               <LoadingButton onClick={() => startDay(today)} disabled={!!busyDay && busyDay !== today} icon={<Plus size={16} />}

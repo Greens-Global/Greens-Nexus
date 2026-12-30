@@ -118,13 +118,13 @@ function PhotoSheet({ photo, project, canEdit, canReview, me, onClose, onSaved }
       </div>
       {canEdit && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, marginTop: 12, flexShrink: 0 }}>
-          <label className="form-label" style={{ gridColumn: '1 / -1' }}>Caption
+          <label className="form-label cj-label" style={{ gridColumn: '1 / -1' }}>Caption
             <input className="form-input" value={caption} maxLength={300} onChange={(e) => setCaption(e.target.value)} placeholder="What the photo shows" />
           </label>
-          <label className="form-label">Tags
+          <label className="form-label cj-label">Tags
             <input className="form-input" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="before, slab, north wall" />
           </label>
-          <label className="form-label">Where
+          <label className="form-label cj-label">Where
             <input className="form-input" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="e.g. Grid C-4" />
           </label>
         </div>
@@ -284,10 +284,10 @@ export default function PhotosTab({ project }) {
       {savedAt && <div style={{ ...quiet, marginBottom: 10 }}>Opened from this phone (saved {formatDateTime(savedAt, '')}).</div>}
       {data.canAdd && (
         <section style={{ ...CARD, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }} aria-label="Add Photos">
-          <label className="form-label" style={{ flex: '1 1 160px', margin: 0 }}>Tags
+          <label className="form-label cj-label" style={{ flex: '1 1 160px', margin: 0 }}>Tags
             <input className="form-input" value={addTag} onChange={(e) => setAddTag(e.target.value)} placeholder="before, after, slab" />
           </label>
-          <label className="form-label" style={{ flex: '1 1 160px', margin: 0 }}>Where
+          <label className="form-label cj-label" style={{ flex: '1 1 160px', margin: 0 }}>Where
             <input className="form-input" value={addWhere} onChange={(e) => setAddWhere(e.target.value)} placeholder="e.g. North wall" />
           </label>
           <button className="primary-btn" disabled={!!adding} onClick={() => camRef.current?.click()} style={{ minHeight: isMobile ? 44 : 40 }}><Camera size={16} />{isMobile ? 'Take Photos' : 'Add Photos'}</button>

@@ -715,7 +715,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           {/* The crew's words as text (Oct 30 2026): a voice note is never
               transcribed (AI is off), so the mic types the notes instead. */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }}>
-            <label className="form-label" htmlFor="dl-notes" style={{ margin: 0 }}>Notes (optional)</label>
+            <label className="form-label cj-label" htmlFor="dl-notes" style={{ margin: 0 }}>Notes (optional)</label>
             <DictateButton target={notesRef} title="Say the Notes" />
           </div>
           <textarea id="dl-notes" ref={notesRef} className="form-input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}
@@ -723,12 +723,12 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
 
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)', gap: 12, marginTop: 12, alignItems: 'end' }}>
             <div>
-              <label className="form-label" htmlFor="dl-weather">Weather {log.weatherSource === 'forecast' && !weatherTyped && weather ? <StatusLabel size="sm" label="From the Forecast" color={TONE.slate} /> : null}</label>
+              <label className="form-label cj-label" htmlFor="dl-weather">Weather {log.weatherSource === 'forecast' && !weatherTyped && weather ? <StatusLabel size="sm" label="From the Forecast" color={TONE.slate} /> : null}</label>
               <input id="dl-weather" className="form-input" value={weather} onChange={(e) => { setWeather(e.target.value); setWeatherTyped(true); }}
                 placeholder="e.g. Clear, high 75°F" />
             </div>
             <div>
-              <label className="form-label" htmlFor="dl-temp">Temperature (°F)</label>
+              <label className="form-label cj-label" htmlFor="dl-temp">Temperature (°F)</label>
               <input id="dl-temp" className="form-input" type="number" inputMode="decimal" value={temp ?? ''}
                 onChange={(e) => { setTemp(e.target.value); setWeatherTyped(true); }} placeholder="e.g. 68" />
             </div>
@@ -736,12 +736,12 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
             <div>
-              <label className="form-label" htmlFor="dl-crew">Crew Size</label>
+              <label className="form-label cj-label" htmlFor="dl-crew">Crew Size</label>
               <input id="dl-crew" className="form-input" type="number" inputMode="numeric" min="0" max="999" value={crew}
                 onChange={(e) => setCrew(e.target.value)} placeholder="e.g. 6" />
             </div>
             <div>
-              <label className="form-label" htmlFor="dl-hours">Hours Worked</label>
+              <label className="form-label cj-label" htmlFor="dl-hours">Hours Worked</label>
               <input id="dl-hours" className="form-input" type="number" inputMode="decimal" min="0" step="0.5" value={hours}
                 onChange={(e) => setHours(e.target.value)} placeholder="e.g. 8" />
             </div>
@@ -750,7 +750,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           {/* The crew's own flags (11/03/2026): one tap each, the reviewer
               sees them first and the dashboard counts them. */}
           <div style={{ marginTop: 14 }}>
-            <div className="form-label" id="dl-flags">Flag {today ? 'Today' : 'the Day'}</div>
+            <div className="form-label cj-label" id="dl-flags">Flag {today ? 'Today' : 'the Day'}</div>
             <div role="group" aria-labelledby="dl-flags" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {LOG_TAGS.map((t) => {
                 const on = tags.includes(t.key);
@@ -773,7 +773,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
               by cause - a weather-delay summary from what the crew wrote. */}
           <div style={{ marginTop: 14 }} data-delays="">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="form-label" style={{ margin: 0 }}>Delays</span>
+              <span className="form-label cj-label" style={{ margin: 0 }}>Delays</span>
               <button type="button" className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13 }}
                 onClick={() => setDelays((d) => [...d, { cause: 'weather', hours: '', note: '' }])}>Add Delay</button>
             </div>
@@ -805,7 +805,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
               sub manpower is the number a delay claim is argued with. */}
           <div style={{ marginTop: 14 }} data-subs="">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span className="form-label" style={{ margin: 0 }}>Subs On Site</span>
+              <span className="form-label cj-label" style={{ margin: 0 }}>Subs On Site</span>
               <button type="button" className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13 }}
                 onClick={() => setSubs((x) => [...x, { name: '', headcount: '', hours: '' }])}>Add Sub</button>
             </div>
@@ -828,7 +828,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           </div>
 
           <div style={{ marginTop: 14 }}>
-            <label className="form-label" htmlFor="dl-sign">Sign With Your Name</label>
+            <label className="form-label cj-label" htmlFor="dl-sign">Sign With Your Name</label>
             <input id="dl-sign" className="form-input" value={signedName} onChange={(e) => { signedTouched.current = true; setSignedName(e.target.value); }}
               placeholder="Type your full name to sign this log" autoComplete="name" />
           </div>

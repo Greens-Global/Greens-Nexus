@@ -67,8 +67,8 @@ function Signoff({ project, data, onChanged }) {
       )}
       {data.canClose && (!so || AGAIN.includes(so.status)) && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          <label className="form-label" style={{ margin: 0, flex: '1 1 180px' }}>Owner or Client<input className="form-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
-          <label className="form-label" style={{ margin: 0, flex: '1 1 200px' }}>Their Email<input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label className="form-label cj-label" style={{ margin: 0, flex: '1 1 180px' }}>Owner or Client<input className="form-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+          <label className="form-label cj-label" style={{ margin: 0, flex: '1 1 200px' }}>Their Email<input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <LoadingButton onClick={send} disabled={!name.trim() || !email.trim()} busyLabel="Sending…" doneLabel="Sent">Send for Signature</LoadingButton>
         </div>
       )}

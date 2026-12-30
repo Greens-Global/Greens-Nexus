@@ -62,7 +62,8 @@ class History(Base):
         self.client.post(f"{P}/pa/register/rfis", json={"subject": "Slab thickness"})
         self.act(90, "project", "edited", "manager_emails, target_finish_on")       # as it was written before
         self.act(91, "report", "generated", "week of 2026-12-21", actor="")
-        self.act(92, "commitment", "commitment_changed", "raised from $10,000.00 to $12,500.00: added bay", entity_id="c1")
+        self.act(92, "commitment", "commitment_changed", "SC-001 $10,000.00 to $12,500.00: added bay", entity_id="c1")
+        self.act(93, "change_order", "sub_applied", "CO-001 approved: SC-001 Gates Inc. $10,000.00 to $12,500.00", entity_id="o1")
         texts = [x["text"] for x in self.history()["rows"]]
         for want in ("Edited the job: changed Phase, Target Finish",
                      "Moved the target finish from 03/01/2027 to 04/15/2027: steel is late",
@@ -71,7 +72,8 @@ class History(Base):
                      "Added an RFI: RFI-001 Slab thickness",
                      "Edited the job: changed Managers, Target Finish",
                      "Drafted the weekly report, week of 12/21/2026",
-                     "Commitment changed - raised from $10,000.00 to $12,500.00: added bay"):
+                     "Commitment SC-001 $10,000.00 to $12,500.00: added bay",
+                     "CO-001 approved: SC-001 Gates Inc. $10,000.00 to $12,500.00"):
             self.assertIn(want, texts)
         self.assertFalse([t for t in texts if "2026-12" in t or "2027-0" in t], texts)       # never an ISO day
         rows = self.history()["rows"]

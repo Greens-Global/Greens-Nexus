@@ -316,7 +316,7 @@ function AddForm({ cfg, onCancel, onSave, people, projectId, canSeeCost, onJob }
       <div data-register-add="" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, flexShrink: 0 }}>
         {order.map((f, i) => (
           <div key={f.key} style={(f.multiline || f.type === 'files') ? { gridColumn: '1 / -1' } : undefined}>
-            <label className="form-label">{f.label}{f.key === 'number' ? ' (Optional)' : ''}</label>
+            <label className="form-label cj-label">{f.label}{f.key === 'number' ? ' (Optional)' : ''}</label>
             <FieldControl f={f} value={form[f.key]} autoFocus={i === 0} people={people} projectId={projectId} onJob={onJob} onBusy={setUploading}
               onChange={(v) => setForm((prev) => ({ ...prev, [f.key]: v }))} />
             {f.key === 'number' && <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Leave it empty and it takes the next number on the job.</span>}

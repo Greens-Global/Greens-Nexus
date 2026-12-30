@@ -147,7 +147,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flexShrink: 0 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <label className="form-label" htmlFor="ft-desc" style={{ margin: 0 }}>What Was Done</label>
+                <label className="form-label cj-label" htmlFor="ft-desc" style={{ margin: 0 }}>What Was Done</label>
                 <DictateButton target={descRef} title="Say What Was Done" />
               </div>
               <textarea id="ft-desc" ref={descRef} className="form-input" rows={3} value={description}
@@ -155,13 +155,13 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
             </div>
             <div style={row}>
               <div>
-                <span className="form-label" style={{ display: 'block' }}>Work Date</span>
+                <span className="form-label cj-label" style={{ display: 'block' }}>Work Date</span>
                 <DateField value={workDate} onChange={(v) => setWorkDate(v || '')} title="Work Date" />
               </div>
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                <span className="form-label" style={{ margin: 0 }}>Labor {totalHours ? `(${formatHoursWords(totalHours, { compact: true })})` : ''}</span>
+                <span className="form-label cj-label" style={{ margin: 0 }}>Labor {totalHours ? `(${formatHoursWords(totalHours, { compact: true })})` : ''}</span>
                 <span style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13 }} onClick={usePunches}><Clock size={13} />Use Time Clock Hours</button>
                   <button type="button" className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13 }}
@@ -180,7 +180,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
               ))}
             </div>
             <div>
-              <span className="form-label">Materials</span>
+              <span className="form-label cj-label">Materials</span>
               {materials.map((m, i) => (
                 <div key={i} style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                   <input className="form-input" aria-label="Material" value={m.description} placeholder="e.g. 3/4 in black pipe"
@@ -195,7 +195,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
                 onClick={() => setMaterials((x) => [...x, { description: '', quantity: '', unit: '' }])}><Plus size={13} />Add Material</button>
             </div>
             <div>
-              <span className="form-label">Photos</span>
+              <span className="form-label cj-label">Photos</span>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {photos.map((f, i) => (
                   <span key={i} style={{ position: 'relative' }}>
@@ -213,15 +213,15 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
               {!isMobile && <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Or press Ctrl+V to paste a picture.</div>}
             </div>
             <div style={row}>
-              <label className="form-label" style={{ margin: 0 }}>Customer or Owner
+              <label className="form-label cj-label" style={{ margin: 0 }}>Customer or Owner
                 <input className="form-input" value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Their name" />
               </label>
-              <label className="form-label" style={{ margin: 0 }}>Their Email (optional)
+              <label className="form-label cj-label" style={{ margin: 0 }}>Their Email (optional)
                 <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="For the change order" />
               </label>
             </div>
             <div>
-              <span className="form-label">Customer Signature</span>
+              <span className="form-label cj-label">Customer Signature</span>
               {signature && (
                 <div style={{ padding: 8, border: '1px solid var(--border-color)', borderRadius: 10, background: '#fff', display: 'inline-block', marginBottom: 8 }}>
                   <img src={signature.preview} alt="Customer signature" style={{ height: 56, display: 'block', maxWidth: '100%' }} />

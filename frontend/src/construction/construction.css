@@ -49,8 +49,9 @@ button.cj-row:hover .cj-row-main { text-decoration: underline; text-underline-of
   border-color: transparent; background: transparent; color: var(--text-secondary); font-weight: 500;
 }
 
-.cj-tab .form-label, .cj-edit .form-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); }
-.cj-tab .form-label > .form-input, .cj-edit .form-label > .form-input { font-weight: 400; }
+/* `.cj-label`: the same label in a sheet, which is drawn outside `.cj-tab`. */
+.cj-tab .form-label, .cj-label.form-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); }
+.cj-tab .form-label > .form-input, .cj-label.form-label > .form-input { font-weight: 400; }
 
 /* A record's row (a daily log, an RFI): the row's words are ONE button that
    opens it, and what acts on the row (Reopen, Discard Draft, Remove) stands

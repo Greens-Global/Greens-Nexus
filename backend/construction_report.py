@@ -572,8 +572,15 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
         return any(ws <= (d or "")[:10] <= we for d in days)
 
     def _made(row) -> str:
-        return (getattr(row, "submitted_on", "") or "")[:10] or construction_field.local_day_of(
-            getattr(row, "created_at", "") or "", tz)
+        """The day it was raised. With no day given it is the day it was typed
+        in - unless it was answered before that: an old one entered from its
+        PDF is history, not this week's news."""
+        sent = (getattr(row, "submitted_on", "") or "")[:10]
+        if sent:
+            return sent
+        typed = construction_field.local_day_of(getattr(row, "created_at", "") or "", tz)
+        back = (getattr(row, "answered_on", "") or getattr(row, "returned_on", "") or "")[:10]
+        return min(typed, back) if back else typed
 
     def _is_open(r) -> bool:
         return (r.status or "open") == "open"

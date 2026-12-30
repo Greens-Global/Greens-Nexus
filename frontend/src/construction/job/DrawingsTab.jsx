@@ -64,7 +64,7 @@ function DrawingSheet({ project, base, onClose, onSaved }) {
     } catch (err) { setError(err?.message || 'Could not add that sheet.'); setBusy(false); }
   };
   const input = (k, label, ph = '', extra = {}) => (
-    <label className="form-label" style={{ margin: 0 }}>{label}<input className="form-input" value={f[k]} onChange={set(k)} placeholder={ph} {...extra} /></label>
+    <label className="form-label cj-label" style={{ margin: 0 }}>{label}<input className="form-input" value={f[k]} onChange={set(k)} placeholder={ph} {...extra} /></label>
   );
   return (
     <Modal title={base ? `New Revision of ${base.sheetNumber}` : 'Add Sheet'} onClose={onClose} width={640} isDirty={dirty} onSave={save}>
@@ -73,8 +73,8 @@ function DrawingSheet({ project, base, onClose, onSaved }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
           {input('sheet', 'Sheet Number', 'e.g. A-201', { readOnly: !!base })}
           {input('revision', 'Revision', 'e.g. 3')}
-          <div><span className="form-label" style={{ display: 'block' }}>Revision Date</span><DateField value={f.revisionOn} onChange={set('revisionOn')} title="Revision Date" /></div>
-          <label className="form-label" style={{ margin: 0 }}>Discipline
+          <div><span className="form-label cj-label" style={{ display: 'block' }}>Revision Date</span><DateField value={f.revisionOn} onChange={set('revisionOn')} title="Revision Date" /></div>
+          <label className="form-label cj-label" style={{ margin: 0 }}>Discipline
             <select className="form-input" value={f.discipline} onChange={set('discipline')}>
               <option value="">Not Set</option>
               {DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -176,10 +176,10 @@ function AddSheets({ project, onClose, onSaved, onAdded }) {
           <span style={quiet}>PDFs or scans, one sheet each. Drop them here, choose them, or press Ctrl+V to paste one.</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-          <label className="form-label" style={{ margin: 0 }}>Revision for All<input className="form-input" value={all.revision} placeholder="e.g. 0" maxLength={20}
+          <label className="form-label cj-label" style={{ margin: 0 }}>Revision for All<input className="form-input" value={all.revision} placeholder="e.g. 0" maxLength={20}
             onChange={(e) => setAll((x) => ({ ...x, revision: e.target.value }))} /></label>
-          <div><span className="form-label" style={{ display: 'block' }}>Revision Date</span><DateField value={all.revisionOn} onChange={(v) => setAll((x) => ({ ...x, revisionOn: v || '' }))} title="Revision Date" /></div>
-          <label className="form-label" style={{ margin: 0 }}>Discipline
+          <div><span className="form-label cj-label" style={{ display: 'block' }}>Revision Date</span><DateField value={all.revisionOn} onChange={(v) => setAll((x) => ({ ...x, revisionOn: v || '' }))} title="Revision Date" /></div>
+          <label className="form-label cj-label" style={{ margin: 0 }}>Discipline
             <select className="form-input" value={all.discipline} onChange={(e) => setAll((x) => ({ ...x, discipline: e.target.value }))}>
               <option value="">Not Set</option>
               {DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -189,9 +189,9 @@ function AddSheets({ project, onClose, onSaved, onAdded }) {
         {rows.map((r) => (
           <div key={r.key} data-sheet-row={r.file.name} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1fr) minmax(80px, .6fr) minmax(160px, 2fr) auto', gap: 8, alignItems: 'end' }}>
-              <label className="form-label" style={{ margin: 0 }}>Sheet Number<input className="form-input" aria-label={`Sheet Number for ${r.file.name}`} value={r.sheet} maxLength={40} onChange={(e) => patch(r.key, { sheet: e.target.value })} /></label>
-              <label className="form-label" style={{ margin: 0 }}>Revision<input className="form-input" aria-label={`Revision for ${r.file.name}`} value={r.revision} maxLength={20} placeholder={all.revision || ''} onChange={(e) => patch(r.key, { revision: e.target.value })} /></label>
-              <label className="form-label" style={{ margin: 0 }}>Title<input className="form-input" aria-label={`Title for ${r.file.name}`} value={r.title} maxLength={200} onChange={(e) => patch(r.key, { title: e.target.value })} /></label>
+              <label className="form-label cj-label" style={{ margin: 0 }}>Sheet Number<input className="form-input" aria-label={`Sheet Number for ${r.file.name}`} value={r.sheet} maxLength={40} onChange={(e) => patch(r.key, { sheet: e.target.value })} /></label>
+              <label className="form-label cj-label" style={{ margin: 0 }}>Revision<input className="form-input" aria-label={`Revision for ${r.file.name}`} value={r.revision} maxLength={20} placeholder={all.revision || ''} onChange={(e) => patch(r.key, { revision: e.target.value })} /></label>
+              <label className="form-label cj-label" style={{ margin: 0 }}>Title<input className="form-input" aria-label={`Title for ${r.file.name}`} value={r.title} maxLength={200} onChange={(e) => patch(r.key, { title: e.target.value })} /></label>
               <button type="button" className="secondary-btn" aria-label={`Leave out ${r.file.name}`} disabled={!!going} style={{ padding: 9 }} onClick={() => setRows((x) => x.filter((y) => y.key !== r.key))}><X size={14} /></button>
             </div>
             <div style={{ ...quiet, fontSize: 12, marginTop: 2, overflowWrap: 'anywhere' }}>{r.file.name}</div>

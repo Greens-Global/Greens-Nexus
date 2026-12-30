@@ -110,6 +110,12 @@ function COSheet({ project, data, from, co, commitments, lines = [], onClose, on
   }));
   // The budget line an approved change lands on (optional, 12/29/2026): with none it is carried on "Approved Changes".
   const [costCode, setCostCode] = useState(co?.costCode || '');
+  // A change with a sub starts on that commitment's own budget line; still theirs to change.
+  const pickWith = (id) => {
+    setWithId(id);
+    const code = commitments.find((c) => c.id === id)?.costCode || '';
+    setCostCode(lines.some((b) => b.code === code) ? code : '');
+  };
   const [error, setError] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const approvers = [...new Set(project.managerEmails || [])];
@@ -134,8 +140,8 @@ function COSheet({ project, data, from, co, commitments, lines = [], onClose, on
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginBottom: 10, flexShrink: 0 }}>{error}</div>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flexShrink: 0 }}>
         {!co && (
-          <label className="form-label">With
-            <select className="form-input" aria-label="With" value={withId} onChange={(e) => setWithId(e.target.value)}>
+          <label className="form-label cj-label">With
+            <select className="form-input" aria-label="With" value={withId} onChange={(e) => pickWith(e.target.value)}>
               <option value="">The client - signed in Nexus Sign</option>
               {commitments.map((c) => <option key={c.id} value={c.id}>{c.number} {c.vendorName}{c.title ? ` - ${c.title}` : ''}</option>)}
             </select>
@@ -143,39 +149,39 @@ function COSheet({ project, data, from, co, commitments, lines = [], onClose, on
         )}
         {sub && <div style={quiet} data-co-with-sub="">{co ? `With ${co.vendorName || 'a sub'}. ` : ''}A change with a sub needs no client signature: once it is approved, the commitment rises by this amount and it counts as an approved change in the budget.</div>}
         {!co && !sub && (
-          <label className="form-label">From a Field Ticket
+          <label className="form-label cj-label">From a Field Ticket
             <select className="form-input" value={ticket} onChange={(e) => pickTicket(e.target.value)}>
               <option value="">None - write it from scratch</option>
               {signed.map((t) => <option key={t.id} value={t.id}>{t.number} · {formatDate(t.workDate, t.workDate)} · {(t.description || '').slice(0, 50)}</option>)}
             </select>
           </label>
         )}
-        <label className="form-label">Title<input className="form-input" value={f.title} onChange={set('title')} placeholder="e.g. Move the gas line" /></label>
+        <label className="form-label cj-label">Title<input className="form-input" value={f.title} onChange={set('title')} placeholder="e.g. Move the gas line" /></label>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-          <label className="form-label">Reason
+          <label className="form-label cj-label">Reason
             <select className="form-input" value={f.reason} onChange={set('reason')}>
               {(data.reasons || []).map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
             </select>
           </label>
-          <label className="form-label">Amount ($)<input className="form-input" type="number" step="0.01" inputMode="decimal" value={f.amount} onChange={set('amount')} placeholder="e.g. 4200" /></label>
-          <label className="form-label">Schedule Impact (Days)<input className="form-input" type="number" step="1" value={f.schedule_impact_days} onChange={set('schedule_impact_days')} /></label>
+          <label className="form-label cj-label">Amount ($)<input className="form-input" type="number" step="0.01" inputMode="decimal" value={f.amount} onChange={set('amount')} placeholder="e.g. 4200" /></label>
+          <label className="form-label cj-label">Schedule Impact (Days)<input className="form-input" type="number" step="1" value={f.schedule_impact_days} onChange={set('schedule_impact_days')} /></label>
         </div>
         {!co && lines.length > 0 && (
-          <label className="form-label">Budget Line (optional)
+          <label className="form-label cj-label">Budget Line (optional)
             <select className="form-input" aria-label="Budget Line" value={costCode} onChange={(e) => setCostCode(e.target.value)}>
               <option value="">None - carried on Approved Changes</option>
               {lines.map((b) => <option key={b.code} value={b.code}>{b.label && b.label !== b.code ? `${b.code} - ${b.label}` : b.code}</option>)}
             </select>
           </label>
         )}
-        <label className="form-label">Description<textarea className="form-input" rows={4} value={f.description} onChange={set('description')} /></label>
+        <label className="form-label cj-label">Description<textarea className="form-input" rows={4} value={f.description} onChange={set('description')} /></label>
         {!sub && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-            <label className="form-label">Owner or Client Who Signs<input className="form-input" value={f.signer_name} onChange={set('signer_name')} placeholder="Their name" /></label>
-            <label className="form-label">Their Email<input className="form-input" type="email" value={f.signer_email} onChange={set('signer_email')} placeholder="Where Nexus Sign sends it" /></label>
+            <label className="form-label cj-label">Owner or Client Who Signs<input className="form-input" value={f.signer_name} onChange={set('signer_name')} placeholder="Their name" /></label>
+            <label className="form-label cj-label">Their Email<input className="form-input" type="email" value={f.signer_email} onChange={set('signer_email')} placeholder="Where Nexus Sign sends it" /></label>
           </div>
         )}
-        <label className="form-label">{sub ? 'Who Approves It' : 'Approve Inside the Company First (optional)'}
+        <label className="form-label cj-label">{sub ? 'Who Approves It' : 'Approve Inside the Company First (optional)'}
           <select className="form-input" aria-label={sub ? 'Who Approves It' : 'Approve Inside the Company First'} value={f.approver_email} onChange={set('approver_email')}>
             <option value="">{sub ? 'Any job manager' : 'No one - send it straight to the owner'}</option>
             {approvers.map((e) => <option key={e} value={e}>{personName(e, project.names)}</option>)}
