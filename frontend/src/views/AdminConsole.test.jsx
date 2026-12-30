@@ -51,17 +51,17 @@ vi.mock('../contexts/RoleContext', () => ({
     startActAs: vi.fn(), stopActAs: vi.fn(),
   }),
 }));
-// HR.jsx is huge; the company page only needs to prove it mounts with what
+// The company page only needs to prove it mounts with what
 // the shell asked for.
-vi.mock('./HR', () => ({
+vi.mock('../components/settings/CompanySetup', () => ({
   CompanySetupPage: ({ entityId, tabs, onOpen }) => (
     <div>
       {entityId ? `Company page ${entityId}: ${(tabs || []).join(' ')}` : 'Company list'}
       {onOpen && <button onClick={() => onOpen('c2')}>Edit Greens India</button>}
     </div>
   ),
-  WorkSiteLibrary: () => <div>Site list</div>,
 }));
+vi.mock('../components/settings/WorkSites', () => ({ WorkSiteLibrary: () => <div>Site list</div> }));
 vi.mock('../tickets/TicketDeskSettings', () => ({ default: ({ company }) => <div>Desk panel{company ? ` ${company}` : ''}</div> }));
 vi.mock('../tickets/TicketNotifySettings', () => ({ default: () => <div>Notify panel</div> }));
 vi.mock('../tickets/TicketTaxonomySettings', () => ({ default: () => <div>SLA panel</div> }));
@@ -173,7 +173,7 @@ describe('AdminConsole', () => {
     expect(screen.getByLabelText('Applies To')).toHaveValue('');
     const names = within(rail()).getAllByRole('button').filter(b => b.classList.contains('nx-set-rail-item')).map(b => b.textContent);
     expect(names).toEqual(['Companies', 'Locations', 'People & Access', 'Security', 'Branding & Email', 'Connections', 'Emails & Reminders',
-      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Accounting', 'Workflows', 'Notes & Boards', 'Marketing']);
+      'Tickets', 'Time & Pay', 'Time Off & Leave', 'Workforce Analytics', 'Shifts & Scheduling', 'Hiring & Onboarding', 'Performance', 'Items & Equipment', 'Operations', 'Accounting', 'Construction', 'Workflows', 'Notes & Boards', 'Marketing']);
     expect(screen.queryByText('For every company')).not.toBeInTheDocument();
   });
 

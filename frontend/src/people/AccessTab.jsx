@@ -18,7 +18,7 @@
 import { useEffect, useState } from 'react';
 import { Shield, Plus, X } from 'lucide-react';
 import { api } from '../api';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
 import { useRole, MODULES, MODULE_LEVELS, ROLES } from '../contexts/RoleContext';
@@ -53,9 +53,15 @@ export default function AccessTab({
   showLifecycle = false, showHistory = false, nameOf = (em) => em,
   onChanged, onChangeRole, onExternalChanged, onRemoved, toastOk, toastErr,
 }) {
-  const { assignRole, can, myLevel } = useRole();
+  const { assignRole, can, myLevel, isGlobalAdmin } = useRole();
   // Tier override: Super Administrators only (Neil, 11/02/2026).
   const superAdmin = (typeof can === 'function' && can('owner')) || (myLevel || 0) >= 5;
+  // What the server refuses whoever asks below Super Administrator is not
+  // offered (People review, 12/29/2026): a company limit
+  // (routers/access_scopes.py - an entity row is the walls themselves) and a
+  // shared group's members (routers/groups.py). `isGlobalAdmin` is the
+  // server's own answer (/roles/me), a Super Administrators group included.
+  const superReach = superAdmin || !!isGlobalAdmin;
   const isExternal = ['guest', 'external'].includes(identityType || 'internal');
   // Keyed by email so a new person never shows the last one's access.
   const [loaded, setLoaded] = useState({ email: null, v: null });
@@ -98,14 +104,22 @@ export default function AccessTab({
 
   if (!email) return <div style={{ color: 'var(--muted)', fontSize: 13, padding: '20px 4px' }}>This person has no work email yet - provision their account first to manage access.</div>;
   if (!data && loadError) return <ErrorBanner message={loadError} onRetry={() => { setLoadErr({ email, v: '' }); load(); }} />;
-  if (!data) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="inline" /></div>;
+  if (!data) return <SkeletonBlocks count={4} height={40} />;
 
   const refresh = () => { load(); onChanged?.(); };
   const entityName = (id) => entities.find((en) => en.id === id)?.name || id;
   const companyScopes = scopes.filter((s) => s.scopeType === 'entity' && s.moduleId !== 'hr');
   const hrScopes = scopes.filter((s) => s.scopeType === 'entity' && s.moduleId === 'hr');
   const held = new Set((data.extra_groups || []).map((g) => g.id));
-  const addable = groups.filter((g) => !held.has(g.id));
+  // A shared group (no company) reaches every company, and a Super
+  // Administrators group makes its members one: only a Super Administrator
+  // changes who is in either. A group this list does not carry is left as it was.
+  const superOnly = (id) => {
+    const g = groups.find((x) => x.id === id);
+    if (!g) return false;
+    return (!!g.is_global_admin && !superAdmin) || (!superReach && 'company_id' in g && !g.company_id);
+  };
+  const addable = groups.filter((g) => !held.has(g.id) && !superOnly(g.id));
   const roleChoices = rolesForCompany(roles, companyId).filter((r) => r.id !== data.job_role?.id);
 
   async function addGroup(gid) {
@@ -156,18 +170,23 @@ export default function AccessTab({
       {list.map((s) => (
         <div key={s.id} style={rowLine}>
           <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{entityName(s.scopeId)}</span>
-          <button type="button" onClick={() => removeScope(s)} aria-label={`Remove ${entityName(s.scopeId)}`} title="Remove limit"
-            style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={14} /></button>
+          {superReach && (
+            <button type="button" onClick={() => removeScope(s)} aria-label={`Remove ${entityName(s.scopeId)}`} title="Remove limit"
+              style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={14} /></button>
+          )}
         </div>
       ))}
-      <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-        <select style={{ ...select, flex: 1 }} value={pickValue} onChange={(e) => setPick(e.target.value)} aria-label="Add a Company">
-          <option value="">Add a company…</option>
-          {entities.filter((en) => !list.some((s) => s.scopeId === en.id)).map((en) => <option key={en.id} value={en.id}>{en.name}</option>)}
-        </select>
-        <button type="button" className="secondary-btn" onClick={() => addScope(moduleId, pickValue, setPick)} disabled={!pickValue}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={13} /> Limit</button>
-      </div>
+      {/* Read only below Super Administrator: the names, and why there is no picker. */}
+      {!superReach ? <div style={{ ...sub, marginTop: 8 }}>Only a Super Administrator changes company limits.</div> : (
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <select style={{ ...select, flex: 1 }} value={pickValue} onChange={(e) => setPick(e.target.value)} aria-label="Add a Company">
+            <option value="">Add a company…</option>
+            {entities.filter((en) => !list.some((s) => s.scopeId === en.id)).map((en) => <option key={en.id} value={en.id}>{en.name}</option>)}
+          </select>
+          <button type="button" className="secondary-btn" onClick={() => addScope(moduleId, pickValue, setPick)} disabled={!pickValue}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={13} /> Limit</button>
+        </div>
+      )}
     </>
   );
 
@@ -235,11 +254,16 @@ export default function AccessTab({
       {(data.extra_groups || []).map((g) => (
         <div key={g.id} className="pr-line">
           <span style={{ flex: 1 }}>{g.name}</span>
-          <span className="pr-line-act"><HoldButton size="sm" label="Remove" doneLabel="Removed" icon={X} ariaLabel={`Remove from ${g.name}`}
-            onConfirm={() => removeGroup(g)} onDone={() => refresh()}
-            fallbackMessage={`Remove ${who} from "${g.name}"? They lose that extra access; their job-role baseline is untouched.`} /></span>
+          {!superOnly(g.id) && (
+            <span className="pr-line-act"><HoldButton size="sm" label="Remove" doneLabel="Removed" icon={X} ariaLabel={`Remove from ${g.name}`}
+              onConfirm={() => removeGroup(g)} onDone={() => refresh()}
+              fallbackMessage={`Remove ${who} from "${g.name}"? They lose that extra access; their job-role baseline is untouched.`} /></span>
+          )}
         </div>
       ))}
+      {(data.extra_groups || []).some((g) => superOnly(g.id)) && (
+        <div style={{ ...sub, marginTop: 8 }}>Only a Super Administrator changes who is in a shared group.</div>
+      )}
       {addable.length > 0 && (
         <select value="" onChange={(e) => e.target.value && addGroup(e.target.value)} style={{ ...select, marginTop: 10 }} aria-label="Add to a Group">
           <option value="">Add to a group…</option>

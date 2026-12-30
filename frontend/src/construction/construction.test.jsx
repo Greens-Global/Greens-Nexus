@@ -341,19 +341,20 @@ describe('Registers', () => {
 
 describe('DailyLogCapture', () => {
   it('renders the capture sheet for a draft', async () => {
-    const { container } = render(
+    render(
       <DailyLogCapture log={{ ...log, status: 'draft', aiSummary: '', aiProcessedAt: '' }}
         project={project} onClose={() => {}} onSubmitted={() => {}} />,
     );
-    await waitFor(() => expect(container).not.toBeEmptyDOMElement());
+    // The sheet is the shared Modal (12/29/2026): a dialog, drawn over the page.
+    expect(await screen.findByRole('dialog', { name: 'Daily Log' })).toBeInTheDocument();
   });
 
   it('renders a log bounced back for more information', async () => {
-    const { container } = render(
+    render(
       <DailyLogCapture log={{ ...log, status: 'needs_info', reviewNote: 'Which elevation?' }}
         project={project} onClose={() => {}} onSubmitted={() => {}} />,
     );
-    await waitFor(() => expect(container).not.toBeEmptyDOMElement());
+    expect(await screen.findByText(/Which elevation\?/)).toBeInTheDocument();
   });
 
   // Regression: Save & Close called onClose directly, so notes, crew size and
@@ -398,11 +399,11 @@ describe('DailyLogCapture', () => {
       payload: null,
       error: 'Photo and video uploads are unavailable right now. Your notes, crew size and hours will still save.',
     });
-    const { container } = render(
+    render(
       <DailyLogCapture log={{ ...log, status: 'draft' }} project={project}
         onClose={() => {}} onSubmitted={() => {}} />);
 
-    const input = container.querySelector('input[type="file"]');
+    const input = document.querySelector('[role="dialog"] input[type="file"]');
     await userEvent.upload(input, new File(['x'], 'site.jpg', { type: 'image/jpeg' }));
 
     await waitFor(() => expect(screen.getByText(/1 file did not attach/i)).toBeInTheDocument());

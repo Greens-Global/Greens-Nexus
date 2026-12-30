@@ -11,13 +11,11 @@
 // The look (11/17 rule): a heading, hairline rows, the state as colored words.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { PAPERS } from '../construction/ui';
 
-const STATE = {
-  missing: ['No Insurance Certificate', 'hsl(var(--color-red))'],
-  expired: ['Papers Expired', 'hsl(var(--color-red))'],
-  expiring: ['Papers Expiring', 'var(--text-primary)'],
-  ok: ['Papers Current', 'var(--text-secondary)'],
-};
+// The four states in Construction's own words (construction/ui.js PAPERS -
+// the job's Subs tab says them the same way); Papers Current stays quiet here.
+const STATE = { ...PAPERS, ok: [PAPERS.ok[0], 'var(--text-secondary)'] };
 const openJob = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'ops', sub: `project:${id}` } }));
 const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--accent-primary)', fontSize: 13, fontFamily: 'inherit' };
 
@@ -50,7 +48,7 @@ export default function PropertySubs({ propertyId }) {
                 style={{ marginLeft: 'auto', color, fontWeight: color === 'var(--text-secondary)' ? 400 : 600 }}>{words}</span>
             </div>
             <div style={{ color: 'var(--text-secondary)', marginTop: 2 }}>
-              {s.jobs.map((j, i) => (
+              {(s.jobs || []).map((j, i) => (
                 <span key={`${j.id}-${i}`}>
                   {i > 0 && ' · '}
                   {j.onJob ? 'On ' : 'Was on '}

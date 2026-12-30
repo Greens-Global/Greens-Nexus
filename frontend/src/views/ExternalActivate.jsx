@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import { externalAuthPost as post, useResendTimer } from '../lib/externalAuth';
 import { Spinner } from '../components/AsyncState';
+import PhoneField from '../components/PhoneField';
+import { countryOfZone } from '../lib/phone';
+import { LOCAL_TZ } from '../lib/worldClockZones';
 
 // ── External-user activation (/activate/{token}) - Aug 18 passwordless flow ──
 // Unauthenticated by definition: the single-use token from the invitation
@@ -14,6 +17,10 @@ const page = { minHeight: '100dvh', display: 'flex', alignItems: 'center', justi
 const card = { width: 440, maxWidth: '100%', background: '#ffffff', borderRadius: 16, border: '1px solid #e5e7eb', padding: '30px 30px 26px', boxSizing: 'border-box' };
 const field = { width: '100%', padding: '11px 13px', borderRadius: 9, border: '1px solid #d1d5db', fontSize: 14, fontFamily: 'inherit', boxSizing: 'border-box', color: '#111827', background: '#fff' };
 const label = { fontSize: 12, fontWeight: 600, color: '#6b7280', marginBottom: 5, display: 'block' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...field, background: undefined, backgroundColor: '#fff', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
+// A guest has no record to say their country: the code starts where they are.
+const HERE = countryOfZone(LOCAL_TZ);
 const primaryBtn = { width: '100%', padding: '12px 18px', borderRadius: 10, border: 'none', background: '#0f3d2e', color: '#fff', fontSize: 15, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' };
 const quietBtn = { background: 'none', border: 'none', color: '#0f3d2e', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'inherit', padding: 6, textDecoration: 'underline' };
 
@@ -160,9 +167,11 @@ export default function ExternalActivate({ token }) {
               <div style={{ marginBottom: 14 }}>
                 {/* Required (Neil, Aug 25): every external verifies a phone of
                     their own before their access starts. */}
-                <span style={label}>Mobile phone (required - we verify it with a text)</span>
-                <input style={field} type="tel" placeholder="+1 555 555 1234" value={phone}
-                  onChange={e => setPhone(e.target.value)} required />
+                {/* The one phone box (Neil, 12/29/2026): the code is always
+                    picked, so the text never goes to another country's number.
+                    The server keeps the "+" and the digits of what is sent. */}
+                <label style={label} htmlFor="activate-phone">Mobile phone (required - we verify it with a text)</label>
+                <PhoneField id="activate-phone" value={phone} onChange={setPhone} fieldStyle={phoneField} defaultCountry={HERE} ariaLabel="Mobile Phone" />
               </div>
             )}
             {error && <div style={{ margin: '0 0 12px', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>{error}</div>}

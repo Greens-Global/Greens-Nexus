@@ -83,3 +83,39 @@ paths:
   and Copy Week leave each person's company holidays empty
   (`skip_holidays`, on by default, `timeclock._holiday_days`) and say how
   many they skipped.
+- **The planner review (Neil, 12/29/2026: "Hold it all in one branch. Get it
+  right"; before and after in the pull request).** A CLICK STILL SELECTS
+  (Neil and Charmi, Oct 28 2026, like Excel) and a shift's edge still pulls to
+  copy (Neil, 11/04/2026) - the review added the Excel keys, never a click
+  that opens or an edge that resizes: Enter or F2 opens the selected shift,
+  Enter on an empty day places the usual hours, Delete removes the selected
+  shift (a shared one is marked Removed until the next share), Ctrl+Z takes
+  back the last change while its Undo bar is up (8 seconds; any newer change
+  takes the bar down, so it never reaches past the last one). Delete never
+  removes a shift from a day that is only selected. A block prints
+  its type's name only when it says more than the team and the hours
+  (`shiftLib.typeNameOnBlock` - the ONE rule, read by Week, Day, the phone
+  list, Team > Shifts and the editor's choices; Neil: yes) - production's
+  types are named "Construction Team (8:30 AM - 5:00 PM)". The number on
+  Save & Share is what pressing it shares for the team and dates shown; what
+  waits elsewhere is a sentence beside the team. Every planner popup that is
+  a form or a record is a sheet from the right through ONE shell
+  (`PlannerSheet` in `shifts/ScheduleToolbar.jsx`, over the shared Modal),
+  its button a `LoadingButton` whose sheet closes once the check has been
+  seen; Clear Shifts, the toolbar's Discard and Delete Group hold to confirm. A
+  refused save opens its editor again, after any editor open meanwhile. Team >
+  Shifts' live counts are plain words on one line ("2 Late · 2 Not In"), not
+  the 11/02 chips (Neil, 12/29/2026: yes, his 11/17 rule). On the server:
+  a share loads its people and teams once (`shift_log.Companies`, `bulk` -
+  never a read per shift), may be told the exact rows to share
+  (`PublishScheduleIn.only_ids` - it only narrows), a shared shift moved away
+  and back stays itself (`_moved_back_onto`), a named Scheduler of a team may
+  change and share that team's open shifts whoever posted them, a manager's
+  Assign ends the claims on that open shift, and create / move / assign take
+  `_lock_shift_day` before `_dup_check`. ONE LOCK ORDER, everywhere: the
+  requests about a shift (`shift_requests.lock_requests_for_shifts`), then the
+  shift - and a locked read is `populate_existing` (`_locked_shift`,
+  `_locked_to_share`), or a session that read the row before a Share acts on
+  the old copy. Races are proved on Postgres; SQLite has no row locks. An open
+  shift gives up a slot by one rule (`take_open_slot`), and one left with none
+  goes when its edit is discarded. `test_shift_review_fixes.py` pins it.

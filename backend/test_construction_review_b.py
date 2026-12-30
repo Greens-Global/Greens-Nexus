@@ -293,12 +293,12 @@ class ChangeOrders(Base):
         p = self.fresh(JOB, "pa")
         ch = money.job_changes(self.db, "pa")
         self.assertEqual((p.contract_value or 0, ch[0]["applied"], self.fresh(CO, cid).status), (0, False, "signed"))
-        b = money.budget_of(p, 4200, money.unapplied_approved(ch))
+        b = money.budget_of(p, ch)                       # 12/29/2026: the budget reads the changes themselves
         self.assertEqual(b["amount"], 0.0)
         self.assertFalse(money.worked_out(actual=80000, budget=b["amount"], committed=0, pending=0)["overBudget"])
         # A contract typed later takes the change on top.
         self.set_job(contract_value=100000)
-        self.assertEqual(money.budget_of(self.fresh(JOB, "pa"), 4200, money.unapplied_approved(ch))["amount"], 104200.0)
+        self.assertEqual(money.budget_of(self.fresh(JOB, "pa"), ch)["amount"], 104200.0)
 
     def test_12_a_finish_moved_by_a_change_order_has_its_reason(self):
         self.set_job(target_finish_on="2026-12-01", contract_value=100)

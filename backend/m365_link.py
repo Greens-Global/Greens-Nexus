@@ -32,7 +32,11 @@ from sqlalchemy import func, or_
 import m365_profile_sync
 
 _GRAPH = "https://graph.microsoft.com/v1.0"
-_SELECT = "id,mail,userPrincipalName,displayName,givenName,surname," + ",".join(a for _, a in m365_profile_sync.FIELDS)
+# userType / accountEnabled say what KIND of account stands at the address
+# (People review, 12/29/2026): a guest is never linked. A disabled account is
+# still a person's (the directory sync lists one as Inactive), so it links.
+_SELECT = ("id,mail,userPrincipalName,displayName,givenName,surname,userType,accountEnabled,"
+           + ",".join(a for _, a in m365_profile_sync.FIELDS))
 
 # What account() answers.
 LINKED = "linked"        # the record already carries an account
@@ -58,6 +62,12 @@ def lookup(token: str, addr: str) -> list:
     if not r.is_success:
         raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
     return [g for g in r.json().get("value", []) if g.get("id")]
+
+
+def guest(g: dict) -> bool:
+    """An outside person invited into the tenant: Microsoft marks the account
+    Guest and writes #EXT# into its sign-in name."""
+    return (g.get("userType") or "").strip().lower() == "guest" or "#ext#" in (g.get("userPrincipalName") or "").lower()
 
 
 def staff(emp) -> bool:
@@ -98,6 +108,9 @@ def account(db, emp, token: str = "", work_email: str = "") -> dict:
     if len(found) > 1:
         return {**out, "state": BLOCKED, "reason": f"More than one Microsoft 365 account uses {addr}. Settle that in the Microsoft admin center first."}
     g = found[0]
+    if guest(g):
+        return {**out, "state": BLOCKED,
+                "reason": f"{addr} is a guest account in Microsoft 365 - an outside person invited in, not a company account."}
     if _is_non_person(g):
         return {**out, "state": BLOCKED,
                 "reason": f"{addr} is a shared mailbox, a room or the account of someone who left in Microsoft 365 - not a person's account."}
@@ -107,8 +120,8 @@ def account(db, emp, token: str = "", work_email: str = "") -> dict:
               .all())
     held = next((o for o in others if (o.m365_id or "").lower() == g["id"].lower()), None)
     if held:
-        name = f"{(held.first_name or '').strip()} {(held.last_name or '').strip()}".strip() or "another person"
-        return {**out, "state": BLOCKED, "reason": f"That Microsoft 365 account is already linked to {name}."}
+        # Not by name: the other person may be in a company this caller cannot see.
+        return {**out, "state": BLOCKED, "reason": "That Microsoft 365 account is already linked to another person in Nexus."}
     if any((o.status or "") != "offboarded" and not (o.deleted_at or "") for o in others):
         return {**out, "state": BLOCKED, "reason": f"Two people in Nexus use {addr}. Correct the work email on one of them first."}
     # Someone taken out of Nexus on purpose and added again by hand is a

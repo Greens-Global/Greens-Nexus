@@ -36,7 +36,7 @@ from auth import get_current_user
 from database import get_db
 from routers import accounting_partners
 from construction_field import is_day
-from routers.construction import _log_activity, _may_read, _may_review, _me, _project, now_iso
+from routers.construction import _field_reader, _log_activity, _may_review, _me, _project, now_iso
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -205,8 +205,7 @@ def _subs_out(db: Session, p, user: dict) -> dict:
 @router.get("/projects/{job_id}/subs")
 def job_subs(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     p = _project(db, job_id, user)
-    if not _may_read(db, user, p):
-        raise HTTPException(403, "You do not have access to this job.")
+    _field_reader(db, user, p)      # the job's readers, but a guest who only receives its reports
     return _subs_out(db, p, user)
 
 
@@ -266,8 +265,10 @@ def end_sub(link_id: str, user: dict = Depends(get_current_user), db: Session = 
         raise HTTPException(403, "Only a job manager takes a sub off.")
     if not lk.ended_at:
         lk.ended_at = now_iso()
+        # In the job's History by the sub's name (12/29/2026), not its Intacct id.
+        row = db.get(models.VendorCompliance, lk.ref_id)
         _log_activity(db, project_id=p.id, entity_kind="project", entity_id=p.id, type="sub_ended",
-                      actor_email=_me(user), detail=f"{lk.ref_id} off the job")
+                      actor_email=_me(user), detail=f"{(row.vendor_name if row is not None else '') or lk.ref_id} off the job")
         db.commit()
     return {"ok": True}
 

@@ -4,11 +4,14 @@
 // every style is passed in), HR's Start Hiring Packet form, and the review
 // screen. The server checks every answer (hr_packet_docs.clean_answers).
 
+import { PhoneBox } from './PhoneField';
+
 // Said while they are on the field; the server checks the same.
 const SHAPE = { number: { pattern: '[0-9][0-9 ,.\\-]*', title: 'Numbers only' }, letters: { pattern: '[^0-9]*', title: 'Letters only, no numbers' } };
 
+// `phoneCountry`: where a Phone answer with no country code of its own belongs.
 export default function DetailsFormFields({ form, values, onChange, inputStyle, labelStyle, headingStyle, hintStyle,
-  className, gridMin = 220, idPrefix = 'df' }) {
+  className, gridMin = 220, idPrefix = 'df', phoneCountry = '' }) {
   const v = values || {};
   const set = (k, val) => onChange({ ...v, [k]: val });
   const common = (f) => ({
@@ -41,9 +44,14 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
                   </label>
                 ))}
               </div>
+            ) : f.type === 'phone' ? (
+              // A Phone answer formats itself in the one box (Neil, 12/29/2026):
+              // the form's own style, lock and hint stay as they were.
+              <PhoneBox {...common(f)} style={undefined} fieldStyle={common(f).style} autoComplete="off" defaultCountry={phoneCountry}
+                onChange={val => set(f.key, val)} />
             ) : (
               <input {...common(f)}
-                type={{ date: 'date', email: 'email', phone: 'tel' }[f.type] || 'text'}
+                type={{ date: 'date', email: 'email' }[f.type] || 'text'}
                 inputMode={f.type === 'number' ? 'decimal' : undefined}
                 {...(SHAPE[f.type] || {})} />
             )}

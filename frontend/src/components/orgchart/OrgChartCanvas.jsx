@@ -8,7 +8,8 @@
 // Contract: `roots` are the top-level nodes, `childrenOf(node)` their children
 // (already sorted), `keyOf(node)` a stable string, `renderCard(node, meta)` the
 // card. Each card is wrapped in `[data-orgkey]`; a press inside one is never a
-// pan, and `focusOn(key)` finds the card by it. `collapsed` is a Set of keys
+// pan (unless the screen passes `panFromCards`, below), and `focusOn(key)`
+// finds the card by it. `collapsed` is a Set of keys
 // whose children are hidden; the card's own pill toggles it through
 // `meta.toggle`, so the canvas never holds that state.
 //
@@ -26,12 +27,22 @@ import { clampZoom } from './tree';
 const PAN0 = { x: 40, y: 24 };
 const STEM = 10;          // where a stacked column's rail sits, from its left edge
 const ZOOM_MIN_FIT = 0.5; // Fit never goes below this - a 6px name is no chart
+const PAN_SLOP = 6;       // a press on a card is a tap until it has moved this far (px)
+
+// Focus that came from the keyboard, not from a press. A browser that cannot
+// say is treated as the keyboard.
+const keyboardFocus = (el) => { try { return el.matches(':focus-visible'); } catch { return true; } };
 
 const OrgChartCanvas = forwardRef(function OrgChartCanvas({
   roots, childrenOf, keyOf, renderCard, collapsed, onToggle,
   height, minHeight = 360, borderColor = 'var(--line)', emptyText = 'No one to show.',
   hint = '', gap = 48, cardWidth = 228, lineColorOf = null, fanDepth = 2, style, children, ariaLabel = 'Org chart',
   onExpandAll = null, onCollapseAll = null, onFindMe = null,
+  // A press that starts on a card may move the chart once it has traveled
+  // PAN_SLOP; one that stays put is still the card's tap. For a read-only
+  // chart only (the Contact Directory, where cards cover most of a phone) -
+  // never where a card has a drag of its own (People's chart).
+  panFromCards = false,
 }, ref) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(PAN0);
@@ -40,6 +51,7 @@ const OrgChartCanvas = forwardRef(function OrgChartCanvas({
   const contentRef = useRef(null);
   const pointers = useRef(new Map());     // active pointers on empty space, for pinch
   const pinch = useRef(null);
+  const panned = useRef(false);            // a pan that began on a card: its click is not the card's
 
   const centerView = useCallback(() => requestAnimationFrame(() => {
     const c = canvasRef.current, k = contentRef.current;
@@ -147,25 +159,40 @@ const OrgChartCanvas = forwardRef(function OrgChartCanvas({
   }, [empty]);
 
   // Drag empty space to pan (mouse, pen or one finger); two fingers on empty
-  // space pinch-zoom. A press inside a card belongs to the card.
+  // space pinch-zoom. A press inside a card belongs to the card - with
+  // `panFromCards` it waits (`tap`) and becomes a pan once it has moved.
   const onPointerDown = (ev) => {
-    if (ev.target.closest && ev.target.closest('[data-orgkey]')) return;
+    if (!pointers.current.size) panned.current = false;
+    const onCard = !!(ev.target.closest && ev.target.closest('[data-orgkey]'));
+    if (onCard && !panFromCards) return;
     if (ev.button != null && ev.button > 0) return;
     const c = canvasRef.current;
     if (!c) return;
+    const capture = (id) => { try { c.setPointerCapture(id); } catch { /* not pointer-capable (tests) */ } };
+    // No longer a tap: the pointer is the canvas's, and the click that follows is not the card's.
+    const take = (p) => { if (p.tap) { p.tap = false; panned.current = true; capture(p.id); } };
     // Each pointer remembers its own grab offset, so when a pinch ends the
     // finger still down keeps panning from where the chart is now, not from
     // where it was before the pinch.
-    pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sx: ev.clientX - panRef.current.x, sy: ev.clientY - panRef.current.y });
-    try { c.setPointerCapture(ev.pointerId); } catch { /* not pointer-capable (tests) */ }
+    pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, sx: ev.clientX - panRef.current.x, sy: ev.clientY - panRef.current.y,
+      id: ev.pointerId, tap: onCard, x0: ev.clientX, y0: ev.clientY });
+    // A press on a card is not captured until it moves: capturing would take the card's click.
+    if (!onCard) capture(ev.pointerId);
     if (pointers.current.size === 2) {
       const [a, b] = [...pointers.current.values()];
       pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: zoomRef.current };
+      take(a); take(b);
     }
     const move = (m) => {
       const me = pointers.current.get(m.pointerId);
       if (!me) return;
       me.x = m.clientX; me.y = m.clientY;
+      if (me.tap) {
+        if (Math.hypot(m.clientX - me.x0, m.clientY - me.y0) <= PAN_SLOP) return;
+        // From here it is a pan, starting where the finger is now so the chart does not jump.
+        take(me);
+        me.sx = m.clientX - panRef.current.x; me.sy = m.clientY - panRef.current.y;
+      }
       if (pointers.current.size >= 2 && pinch.current) {
         const [a, b] = [...pointers.current.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -185,10 +212,33 @@ const OrgChartCanvas = forwardRef(function OrgChartCanvas({
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      // The click, when the browser sends one, comes right behind this event.
+      if (panned.current) setTimeout(() => { panned.current = false; }, 0);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
+  };
+
+  // The lift after a pan that began on a card must not open that card.
+  const onClickCapture = (ev) => {
+    if (!panned.current) return;
+    panned.current = false;
+    ev.preventDefault(); ev.stopPropagation();
+  };
+
+  // The canvas clips and moves its content with a transform; a browser that
+  // scrolls the clipped box to show what took focus slides the toolbar away
+  // (People review, 12/29/2026). The box never scrolls: put it back, and when
+  // the keyboard put focus on a card that is out of sight, pan to it instead.
+  const unscroll = () => {
+    const c = canvasRef.current;
+    if (c && (c.scrollLeft || c.scrollTop)) { c.scrollLeft = 0; c.scrollTop = 0; }
+  };
+  const onFocus = (ev) => {
+    unscroll();
+    const card = ev.target.closest && ev.target.closest('[data-orgkey]');
+    if (card && contentRef.current?.contains(card) && keyboardFocus(ev.target)) focusOn(card.getAttribute('data-orgkey'), { onlyIfHidden: true });
   };
 
   // As tall as the content at this zoom, never shorter than `minHeight` and
@@ -206,7 +256,10 @@ const OrgChartCanvas = forwardRef(function OrgChartCanvas({
   const divider = <span aria-hidden="true" style={{ width: 1, background: 'var(--line)', margin: '5px 2px' }} />;
 
   return (
-    <div ref={canvasRef} onPointerDown={onPointerDown} role="region" aria-label={ariaLabel} data-orgchart="1"
+    <div ref={canvasRef} onPointerDown={onPointerDown} onClickCapture={onClickCapture} onFocus={onFocus} onScroll={unscroll}
+      // A photo or a link on a card would start the browser's own drag and end the pan.
+      onDragStart={panFromCards ? (e) => e.preventDefault() : undefined}
+      role="region" aria-label={ariaLabel} data-orgchart="1"
       style={{
         position: 'relative', height: height || autoH, overflow: 'hidden', borderRadius: 8, border: `1px solid ${borderColor}`,
         cursor: 'grab', touchAction: 'none', background: 'var(--mist)', transition: 'height .18s ease-out',

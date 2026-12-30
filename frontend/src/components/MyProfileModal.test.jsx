@@ -212,6 +212,22 @@ describe('Profile - Email Signature (Neil, 11/11/2026)', () => {
     await waitFor(() => expect(screen.getByText('Saved Sig')).toBeTruthy());
   });
 
+  // The one phone box (Neil, 12/29/2026): empty still means the profile's phone.
+  it('the signature phone is the phone box: nothing changes until it is typed in, then it is the standard form', async () => {
+    arm();
+    apiSpies.mySignature = vi.fn(() => Promise.resolve({ ...SAVED, phoneOverride: '9494003330' }));
+    render(<MyProfileModal onClose={() => {}} initialSection="signature" />);
+    await waitFor(() => expect(screen.getByText('Saved Sig')).toBeTruthy());
+    const box = screen.getByLabelText('Phone');
+    expect(box.getAttribute('placeholder')).toBe('Defaults to your profile phone');
+    expect(box.value).toBe('(949) 400-3330');
+    expect(screen.getByLabelText('Phone Country Code').value).toBe('+1');
+    expect(screen.getByText(/Shows your saved signature/)).toBeTruthy();     // opening it is not a change
+    expect(apiSpies.mySignaturePreview).not.toHaveBeenCalled();
+    fireEvent.change(box, { target: { value: '9494003331' } });
+    await waitFor(() => expect(apiSpies.mySignaturePreview).toHaveBeenCalledWith(expect.objectContaining({ phone: '+1 (949) 400-3331' })));
+  });
+
   it('a pasted image uploads as the logo', async () => {
     arm();
     render(<MyProfileModal onClose={() => {}} initialSection="signature" />);

@@ -43,6 +43,9 @@ const ORDER = Object.keys(GAP_KINDS);
 // A picture ID is checked in Egnyte, not on a tab (Neil, 12/16/2026).
 const IN_EGNYTE = new Set(['picture_id', 'picture_id_expired']);
 const LATE = new Set(['picture_id_expired', 'work_auth_expired', 'certification', 'document', 'contract']);
+// People with no company are their own pick in the Company box: an empty
+// value there is All Companies, so they could never be picked (People review, 12/29/2026).
+const NO_COMPANY = '__none__';
 // A person from an older server carries gaps only: every one reads as a document.
 const itemsOf = (p) => p.items?.length ? p.items : (p.gaps || []).map(words => ({ kind: 'document', words }));
 
@@ -72,8 +75,8 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
   }, [again]);
 
   const people = useMemo(() => data?.people || [], [data]);
-  const companies = useMemo(() => [...new Set(people.map(p => p.company))], [people]);
-  const inCompany = useMemo(() => people.filter(p => !company || p.company === company), [people, company]);
+  const companies = useMemo(() => [...new Set(people.map(p => p.company || ''))], [people]);
+  const inCompany = useMemo(() => people.filter(p => !company || (company === NO_COMPANY ? !p.company : p.company === company)), [people, company]);
   const counts = useMemo(() => {
     const n = {};
     for (const p of inCompany) for (const k of new Set(itemsOf(p).map(i => i.kind))) n[k] = (n[k] || 0) + 1;
@@ -92,21 +95,16 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [list, entityName]);
 
-  const exportCsv = () => downloadCsv(csvName('Records Audit', company ? entityName(company) : '', toDateInputValue(new Date())),
+  const exportCsv = () => downloadCsv(csvName('Records Audit', company === NO_COMPANY ? 'No Company' : company ? entityName(company) : '', toDateInputValue(new Date())),
     ['Name', 'Job Title', 'Company', 'What Is Missing'],
     list.map(p => [p.name, p.jobTitle, entityName(p.company), (p.gaps || []).join('; ')]));
 
   const first = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 auto', minWidth: 0, order: 0 }}>
       {tools.length > 1 && (
-        <div role="tablist" aria-label="Tool" style={{ display: 'inline-flex', padding: 3, borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--line)', gap: 2 }}>
+        <div className="wk-seg" role="tablist" aria-label="Tool">
           {tools.map(t => (
-            <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} onClick={() => setTool(t.key)}
-              style={{ padding: '5px 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, whiteSpace: 'nowrap',
-                fontWeight: shown === t.key ? 600 : 500, background: shown === t.key ? 'var(--card)' : 'transparent',
-                color: shown === t.key ? 'var(--ink)' : 'var(--muted)', boxShadow: shown === t.key ? 'var(--shadow-sm)' : 'none' }}>
-              {t.label}
-            </button>
+            <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} className={shown === t.key ? 'on' : undefined} onClick={() => setTool(t.key)}>{t.label}</button>
           ))}
         </div>
       )}
@@ -121,7 +119,7 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
             <select className="form-input" aria-label="Company" value={company} onChange={ev => setCompany(ev.target.value)}
               style={{ height: 34, fontSize: 13, width: 'auto', maxWidth: 240 }}>
               <option value="">All Companies</option>
-              {companies.map(id => <option key={id} value={id}>{entityName(id) || 'No Company'}</option>)}
+              {companies.map(id => <option key={id || NO_COMPANY} value={id || NO_COMPANY}>{entityName(id) || 'No Company'}</option>)}
             </select>
           )}
           <span style={{ flex: 1 }} />

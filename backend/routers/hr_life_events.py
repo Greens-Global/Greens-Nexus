@@ -1598,6 +1598,8 @@ def preview_offboard(eid: str, body: SeparationIn, user: dict = Depends(require_
         plan = hle.plan_separation(db, user, eid, body.inputs or {}, hr_scope(user, db))
     except hle.PacketError as e:
         _raise(e)
+    # Said at Review, not after the hold (People review, 12/29/2026).
+    hle.may_offboard(db, user, plan["employee"], plan["details"])
     return hle.separation_preview_out(plan)
 
 
@@ -1615,7 +1617,7 @@ def offboard(eid: str, body: SeparationIn, request: Request,
         _raise(e)
     out = hle.ser_event(db, ev, show_pay=False)
     out["senderPartyId"] = hle.sender_party_id(db, ev, user["email"])
-    out["result"] = {k: v for k, v in (result or {}).items() if k in ("m365", "items", "handover")}
+    out["result"] = {k: v for k, v in (result or {}).items() if k in ("m365", "items", "handover", "problems")}
     return out
 
 
@@ -1630,8 +1632,15 @@ def offboard_context(eid: str, user: dict = Depends(require_hr_write), db: Sessi
     except hle.PacketError as e:
         _raise(e)
     sched = hle.scheduled_exit(db, emp.id)
+    # Whether this caller may offboard them at all (Neil, 12/29/2026): the
+    # sheet can say so when it opens, not after the form is filled in.
+    refusal = ""
+    try:
+        hle.may_offboard(db, user, emp)
+    except HTTPException as e:
+        refusal = str(e.detail)
     return {"reports": hle.direct_reports(db, emp), "rolesHeld": hle.roles_held(db, emp.work_email),
-            "today": hle._today(),
+            "today": hle._today(), "refusal": refusal,
             "scheduled": ({"eventId": sched.id, "lastDay": sched.effective_date} if sched is not None else None),
             "livePackage": hle.live_package(db, emp.id) is not None,
             "packageReady": hle.separation_package_ready(db, emp)}
@@ -1654,13 +1663,15 @@ def change_last_day(eid: str, body: LastDayIn, user: dict = Depends(require_hr_w
               .order_by(HrLifeEvent.created_at.desc()).with_for_update().first())
         if ev is None:
             raise hle.PacketError(f"No offboarding is scheduled for {emp.first_name}.", 409)
+        # Moving the day can end their access today: Offboard's own rule (Neil, 12/29/2026).
+        hle.may_offboard(db, user, emp, doing="change the last day of")
         result = hle.change_last_day(db, ev, body.last_day, user["email"].lower())
     except hle.PacketError as e:
         db.rollback()
         _raise(e)
     db.refresh(ev)
     out = hle.ser_event(db, ev, show_pay=False)
-    out["result"] = {k: v for k, v in (result or {}).items() if k in ("m365", "items", "handover")}
+    out["result"] = {k: v for k, v in (result or {}).items() if k in ("m365", "items", "handover", "problems")}
     return out
 
 
@@ -1700,6 +1711,11 @@ def cancel_offboarding(eid: str, user: dict = Depends(require_hr_write), db: Ses
     if not ev:
         raise HTTPException(404, "Not found")
     _event_in_scope(db, ev, hr_scope(user, db), user)
+    # Whoever could schedule it may cancel it - never the leaver themselves,
+    # never someone below the person leaving (Neil, 12/29/2026).
+    emp = db.query(NexusEmployee).filter(NexusEmployee.id == ev.employee_id).first() if ev.kind == "separation" else None
+    if emp is not None:
+        hle.may_offboard(db, user, emp, doing="cancel the offboarding of")
     try:
         hle.cancel_separation(db, ev, user["email"])
     except hle.PacketError as e:

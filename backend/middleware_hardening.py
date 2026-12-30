@@ -170,6 +170,55 @@ class AuthFailureThrottle(BaseHTTPMiddleware):
         return response
 
 
+_TOO_LARGE = {"detail": "That upload is too large."}
+
+
+def _count_body(request, cap: int) -> dict:
+    """Count a request body WHILE it is being read and stop it past `cap`
+    bytes: the request's own receive is wrapped, and once the count passes
+    the cap whatever reads the body downstream (a form parser,
+    `request.body()`) is told the client has gone - so the route's own code
+    never runs on half an upload. Returns {"hit": bool}, which `_capped`
+    turns into the 413. Nothing is buffered here."""
+    over = {"hit": False}
+    inner = getattr(request, "_receive", None)
+    if inner is None:
+        return over
+    seen = 0
+
+    async def counted():
+        nonlocal seen
+        if over["hit"]:
+            return {"type": "http.disconnect"}
+        message = await inner()
+        if message.get("type") == "http.request":
+            seen += len(message.get("body") or b"")
+            if seen > cap:
+                over["hit"] = True
+                return {"type": "http.disconnect"}
+        return message
+    request._receive = counted
+    return over
+
+
+def _capped(call_next, over: dict):
+    """`call_next`, answering 413 when the body it read went past its cap
+    (whatever the route made of an upload that stopped half way)."""
+    async def run(request):
+        try:
+            response = await call_next(request)
+        except Exception:
+            if over["hit"]:
+                return Response(content=json.dumps(_TOO_LARGE), status_code=413, media_type="application/json")
+            raise
+        if not over["hit"]:
+            return response
+        async for _ in response.body_iterator:      # let the route's own answer finish before it is replaced
+            pass
+        return Response(content=json.dumps(_TOO_LARGE), status_code=413, media_type="application/json")
+    return run
+
+
 class RequestRateLimit(BaseHTTPMiddleware):
     """Per-caller request budget (Sep 22, 2026 - "no rate limiting" had been on
     the security-debt list since June).
@@ -299,6 +348,10 @@ class RequestRateLimit(BaseHTTPMiddleware):
             if size > cap:
                 return Response(content=json.dumps({"detail": "That upload is too large."}),
                                 status_code=413, media_type="application/json")
+            # ... and counted as it arrives (12/29/2026): a body sent in chunks
+            # carries no Content-Length, so the header check above never saw
+            # it and a public route took whatever was sent to it.
+            call_next = _capped(call_next, _count_body(request, cap))
         if not self.ENABLED or request.method == "OPTIONS":
             return await call_next(request)
         if path.startswith(self.EXEMPT_PREFIXES):

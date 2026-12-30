@@ -93,6 +93,35 @@ class MyHrProfileAuditTests(unittest.TestCase):
         self.assertEqual(self.client.put("/myhr/profile", json={"other_phones": [{"kind": "Home", "number": "call me"}]}).status_code, 400)
         self.assertEqual(self.client.get("/myhr/profile").json()["otherPhones"], kept)
 
+    def test_my_hr_never_carries_the_national_id_and_a_save_keeps_it(self):
+        # Neil, 12/29/2026 (person_secrets.py): the ID is kept sealed and stays HR-side - My HR is sent
+        # neither the number, its sealed form nor its last four, and the person's own save leaves it be.
+        import person_secrets
+        for stored in (person_secrets.seal("123-45-6789"), "123-45-6789"):       # sealed, and one not sealed yet
+            db = database.SessionLocal()
+            e = db.get(models.NexusEmployee, "e1")
+            e.personal = {**e.personal, "nationalId": stored, "nationalIdLast": "6789"}
+            db.commit()
+            db.close()
+            r = self.client.get("/myhr/profile")
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(set(r.json()["personal"]), {"emergency"})
+            for never in ("123-45-6789", "6789", "enc:", "nationalId"):
+                self.assertNotIn(never, r.text)
+            r = self.client.put("/myhr/profile", json={"emergency_name": "Sam Emp"})
+            self.assertEqual(r.status_code, 200, r.text)
+            for never in ("123-45-6789", "6789", "enc:", "nationalId"):
+                self.assertNotIn(never, r.text)
+            db = database.SessionLocal()
+            kept = db.get(models.NexusEmployee, "e1").personal
+            logged = " ".join(str(a.details) for a in db.query(models.AuditLog).all())
+            db.close()
+            self.assertEqual(kept["nationalId"], stored)                          # exactly as it was kept
+            self.assertEqual(kept["emergency"]["name"], "Sam Emp")
+            for never in ("123-45-6789", "enc:"):
+                self.assertNotIn(never, logged)
+            self.client.put("/myhr/profile", json={"emergency_name": "Sam"})
+
     def test_a_save_that_changes_nothing_writes_nothing(self):
         r = self.client.put("/myhr/profile", json={"phone": "555-0100", "emergency_name": "Sam"})
         self.assertEqual(r.status_code, 200, r.text)

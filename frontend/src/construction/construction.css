@@ -49,5 +49,21 @@ button.cj-row:hover .cj-row-main { text-decoration: underline; text-underline-of
   border-color: transparent; background: transparent; color: var(--text-secondary); font-weight: 500;
 }
 
-.cj-tab .form-label, .cj-edit .form-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); }
-.cj-tab .form-label > .form-input, .cj-edit .form-label > .form-input { font-weight: 400; }
+/* `.cj-label`: the same label in a sheet, which is drawn outside `.cj-tab`. */
+.cj-tab .form-label, .cj-label.form-label { font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); }
+.cj-tab .form-label > .form-input, .cj-label.form-label > .form-input { font-weight: 400; }
+
+/* A record's row (a daily log, an RFI): the row's words are ONE button that
+   opens it, and what acts on the row (Reopen, Discard Draft, Remove) stands
+   beside that button, never inside it (12/29/2026). */
+.cj-rec { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border-color); }
+.cj-rec-main { flex: 1 1 auto; min-width: 0; display: block; margin: 0; padding: 0; border: none; border-radius: 0; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.cj-rec-main:focus-visible { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: 2px; }
+.cj-rec-main:hover .cj-rec-title { text-decoration: underline; text-underline-offset: 3px; }
+.cj-rec-title { font-size: var(--fs-title); font-weight: 600; color: var(--text-primary); }
+.cj-rec-end { flex-shrink: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.cj-rec .nx-hold-sm:not(:hover, :focus-visible, [data-holding], [data-working], [data-nudge], [data-done]) {
+  border-color: transparent; background: transparent; color: var(--text-secondary); font-weight: 500;
+}
+/* Files dropped on a register: the list says where they will land. */
+.cj-drop { outline: 2px dashed var(--wk-brand, #2b45e1); outline-offset: 6px; border-radius: 8px; }

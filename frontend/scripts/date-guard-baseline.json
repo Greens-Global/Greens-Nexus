@@ -140,9 +140,6 @@
   "views/ExternalUsersPanel.jsx": {
     "type=\"date\"": 1
   },
-  "views/HR.jsx": {
-    "type=\"date\"": 7
-  },
   "inventory/manage/ItemDetailsPanel.jsx": {
     "type={...date...}": 1
   },

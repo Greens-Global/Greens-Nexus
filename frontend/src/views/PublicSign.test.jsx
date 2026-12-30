@@ -70,7 +70,7 @@ describe('Nexus Sign external signing page', () => {
     // An external signer may not recognize the brand or the domain, so the
     // sender's own contact details are the legitimacy check (review section 10).
     expect(screen.getByText('maria.ortiz@greensglobal.com')).toBeTruthy();
-    expect(screen.getByText('(949) 555-0134')).toBeTruthy();
+    expect(screen.getByText('+1 (949) 555-0134')).toBeTruthy();   // a number reads the one way (Neil, 12/29/2026)
   });
 
   it('puts consent first and shows no document behind it', async () => {

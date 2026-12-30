@@ -28,6 +28,17 @@ so EVERY path that moves either record syncs - never a per-route call:
 Nothing else moves: a resolved ticket does not complete its job (Neil /
 coordinator, 11/03/2026), and a job put back to Active reopens nothing.
 
+Said out loud (12/29/2026). A ticket the completer could not resolve used to
+stay open with only a line in the server log: the job now keeps a line, the
+ticket's history says the job is done, and its assignee gets one bell. A
+ticket that is also on another job still under way is left for that job. A
+job a reopened ticket puts back to Active is no longer "closed out"
+(construction_closeout.reopen) and its managers are told.
+
+The same hook carries a job's own changes to its task project and meeting
+notes (construction_tasks.carry_job_changes) - the one place every save of a
+job passes through.
+
 Why the resolve waits for the commit: inside a flush nothing may send mail
 or open a second session, and the desk's path needs both. Because it runs
 as an ordinary ticket save in its own session, every other hook - the
@@ -117,6 +128,12 @@ def resolve_tickets_for(job_id: str, job_name: str, actor_email: str) -> int:
             t = db.query(models.TaskTicket).filter(models.TaskTicket.id == tid).first()
             if t is None or (t.status or "") in CLOSED or (t.deleted_at or ""):
                 continue
+            other = _other_live_job(db, models, tid, job_id)
+            if other is not None:
+                # Also on a job still under way: that job's finish resolves it.
+                _left_open(db, models, job_id, job_name, t, actor_email,
+                           f"it is also on the job {other.name or ''}".rstrip(), tell=False)
+                continue
             try:
                 tk.update_ticket(t.id, tk.TicketUpdate(
                     status="resolved", resolution="done",
@@ -126,6 +143,7 @@ def resolve_tickets_for(job_id: str, job_name: str, actor_email: str) -> int:
             except HTTPException as e:   # not this person's to resolve, or the desk refuses it
                 db.rollback()
                 print(f"[construction-ticket-sync] ticket {tid} left open: {e.detail}")
+                _left_open(db, models, job_id, job_name, t, actor_email, "the ticket desk resolves it")
             except Exception as e:   # noqa: BLE001 - one ticket never stops the rest
                 db.rollback()
                 print(f"[construction-ticket-sync] ticket {tid}: {e}")
@@ -134,7 +152,96 @@ def resolve_tickets_for(job_id: str, job_name: str, actor_email: str) -> int:
     return n
 
 
+def _other_live_job(db, models, ticket_id: str, job_id: str):
+    """Another job this ticket is on that is not finished, or None."""
+    P = models.ConstructionProject
+    ids = [lk.project_id for lk in _links(db, models, ticket_id=ticket_id) if lk.project_id != job_id]
+    if not ids:
+        return None
+    for j in db.query(P).filter(P.id.in_(ids), P.deleted_at == "").all():
+        if (j.status or "active") in ("active", "on_hold") and not j.archived:
+            return j
+    return None
+
+
+def _left_open(db, models, job_id: str, job_name: str, t, actor_email: str, why: str, tell: bool = True) -> None:
+    """A ticket the finished job did not resolve, said where people look
+    (12/29/2026): a line on the job, a line in the ticket's history and -
+    `tell` - one bell for the ticket's assignee. News, not an ask of
+    Construction's: the ticket is the desk's to close. Commits; never raises."""
+    import uuid
+    try:
+        from routers.task_util import log_activity
+        code = t.code or "the ticket"
+        db.add(models.ConstructionActivity(
+            id=str(uuid.uuid4()), project_id=job_id, entity_kind="project", entity_id=job_id,
+            type="ticket_left_open", actor_email=actor_email or "", at=_now(),
+            detail=f"ticket {code} was left open - {why}"))
+        log_activity(db, type="job_completed", actor_email=actor_email or "", entity_kind="ticket", entity_id=t.id,
+                     entity_code=t.code or "", entity_title=t.subject or "",
+                     detail=f"The job {job_name} was completed in Construction. This ticket was left open - {why}.")
+        who = (t.assignee_email or "").strip().lower()
+        if tell and who and who != (actor_email or "").strip().lower():
+            import construction_notify
+            construction_notify.bell(
+                db, kind="job_done_ticket_open", recipient=who, ref_id=f"{job_id}:{t.id}",
+                title="Job Complete, Ticket Still Open", requested_by=actor_email or "",
+                body=f"{job_name} is complete in Construction. Ticket {code} is still open - resolve it once the work is confirmed.",
+                label="Open Job", sub=f"project:{job_id}", company=getattr(t, "company_id", "") or "")
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - saying so never fails the job's own save
+        db.rollback()
+        print(f"[construction-ticket-sync] ticket {getattr(t, 'id', '')} left-open note: {e}")
+
+
 # ── ticket reopened -> its Complete job back to Active (inside the flush) ───
+
+def _no_longer_closed_out(job) -> None:
+    """A job that leaves Complete is not closed out any more, so it can be
+    closed out again (construction_closeout.reopen - the one rule; its two
+    keys are cleared here only until that function is there to call)."""
+    try:
+        import construction_closeout
+        fn = getattr(construction_closeout, "reopen", None)
+    except Exception:   # noqa: BLE001
+        fn = None
+    if fn is not None:
+        fn(job)
+        return
+    state = dict(getattr(job, "closeout", None) or {})
+    if state.get("closedOutAt") or state.get("closedOutBy"):
+        state.pop("closedOutAt", None)
+        state.pop("closedOutBy", None)
+        job.closeout = state
+
+
+def _tell_managers(session, models, job, ticket, actor_email: str) -> None:
+    """One bell for each of the job's reviewers: their finished job is Active
+    again and why. Rows are added to the flush under way (construction_notify
+    .bell flushes, which a flush cannot do); a person's earlier one for this
+    job is rewritten in place."""
+    import uuid
+    import construction_notify
+    N = models.NexusNotification
+    code = ticket.code or "its ticket"
+    title = "Job Is Active Again"
+    body = f"{job.name or 'A job'} went back to Active: ticket {code} was reopened."[:500]
+    skip = (actor_email or "").strip().lower()
+    for who in construction_notify.reviewers(session, job):
+        who = (who or "").strip().lower()
+        if not who or who == skip:
+            continue
+        row = (session.query(N).filter(N.recipient == who, N.ref_id == job.id,
+                                       N.type == "construction_job_reopened").first())
+        if row is None:
+            session.add(N(id=str(uuid.uuid4()), type="construction_job_reopened", recipient=who, title=title,
+                          body=body, ref_id=job.id, item_name="", requested_by=actor_email or "",
+                          action=construction_notify._open_action("Open Job", f"project:{job.id}"),
+                          actioned=False, read_by="", company=getattr(job, "company_id", "") or "",
+                          created_at=_now()))
+        else:
+            row.title, row.body, row.read_by, row.closed_by, row.actioned, row.created_at = title, body, "", "", False, _now()
+
 
 def reopen_jobs_for(session, ticket, actor_email: str = "") -> int:
     """Put a Complete job back to Active when its ticket is reopened."""
@@ -151,6 +258,11 @@ def reopen_jobs_for(session, ticket, actor_email: str = "") -> int:
         _mark(session, job, FROM_TICKET)
         job.status = "active"
         job.modified_at = _now()
+        _no_longer_closed_out(job)
+        try:
+            _tell_managers(session, models, job, ticket, actor_email)
+        except Exception as e:   # noqa: BLE001 - a bell never fails the ticket's save
+            print(f"[construction-ticket-sync] job {job.id} reopened, managers not told: {e}")
         # The ticket by its number only - the job's readers may not see the ticket.
         session.add(models.ConstructionActivity(
             id=str(uuid.uuid4()), project_id=job.id, entity_kind="project", entity_id=job.id,
@@ -173,6 +285,12 @@ def wire(session_factory) -> None:
         for obj in list(session.dirty):
             try:
                 if isinstance(obj, models.ConstructionProject):
+                    try:
+                        import construction_tasks
+                        with session.no_autoflush:
+                            construction_tasks.carry_job_changes(session, obj)
+                    except Exception as e:   # noqa: BLE001 - the job's own save stands
+                        print(f"[construction-ticket-sync] job {getattr(obj, 'id', '')} not carried to Tasks: {e}")
                     if getattr(obj, FROM_TICKET, False):
                         continue
                     old = _old(obj, "status")

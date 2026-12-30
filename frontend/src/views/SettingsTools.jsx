@@ -15,13 +15,14 @@ import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { formatDateTime } from '../lib/datetime';
 import { Spinner } from '../components/AsyncState';
+import { openPersonProfile } from '../lib/personNav';
 
 
 // ── Microsoft 365 sync: state that outlives the tab ──────────────────────────
 // A sync takes a minute or two. Kept at module level so leaving the tab (or
 // Settings) mid-run doesn't lose it, and coming back shows where it got to
 // and how the last run ended.
-let syncState = { busy: false, label: '', last: null };   // last: { ok, text, at }
+let syncState = { busy: false, label: '', last: null };   // last: { ok, text, at, canLink, notPeople }
 const syncListeners = new Set();
 function setSync(next) {
   syncState = { ...syncState, ...next };
@@ -29,6 +30,12 @@ function setSync(next) {
 }
 function subscribeSync(l) { syncListeners.add(l); return () => syncListeners.delete(l); }
 function getSync() { return syncState; }
+
+// The sync lists, it does not link or remove (Neil, 12/29/2026): it never
+// links people in bulk and never deletes a person - it says who it found and
+// a person confirms each on that person's page. The pull's summary carries
+// the two lists; an older answer without them reads as nobody.
+const foundPeople = (rows) => (Array.isArray(rows) ? rows.filter(r => r && (r.name || r.workEmail)) : []);
 
 // Start the server-side two-way sync, poll it, then the best-effort photo
 // pass. A 409 means a sync is already running (maybe started by someone
@@ -54,14 +61,14 @@ async function runM365Sync() {
       const bits = [];
       const p = s?.pull || {};
       if (p.created) bits.push(`${p.created} added`);
-      bits.push(`${p.linked || 0} linked`, `${p.updated || 0} updated`);
+      bits.push(`${p.updated || 0} updated`);
       bits.push(`${s?.pushedOk || 0} sent to Microsoft 365`);
       try {
         setSync({ label: 'Syncing photos…' });
         const ph = await api.syncM365Photos();
         if (ph?.updated) bits.push(`${ph.updated} photos`);
       } catch { /* photo pass is best-effort */ }
-      last = { ok: true, text: `Complete: ${bits.join(' · ')}.` };
+      last = { ok: true, text: `Complete: ${bits.join(' · ')}.`, canLink: foundPeople(p.canLink), notPeople: foundPeople(p.notPeople) };
     }
   } catch (err) {
     last = { ok: false, text: err?.message || 'Microsoft 365 sync failed.' };
@@ -87,6 +94,32 @@ function ToolCard({ icon: Icon, title, sub, children, testId }) {
   );
 }
 
+
+// One group of people the sync found: a title in words, one quiet line on
+// what to do, then a row a person between hairlines. A name opens that
+// person's page in People, where the link or the removal is their press.
+function FoundPeople({ testId, title, note, people }) {
+  if (!people.length) return null;
+  return (
+    <div data-testid={testId} style={{ marginTop: 16 }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>{title}</div>
+      <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, lineHeight: 1.5 }}>{note}</div>
+      <div style={{ marginTop: 8 }}>
+        {people.map((p, i) => (
+          <div key={p.id || p.workEmail || i} style={{ display: 'flex', alignItems: 'baseline', gap: '2px 12px', flexWrap: 'wrap', padding: '7px 0', borderTop: '1px solid var(--line)', fontSize: 13, minWidth: 0 }}>
+            {p.workEmail ? (
+              <button type="button" className="nx-place-link" title="Open their page in People" onClick={() => openPersonProfile(p.workEmail)}>
+                <span className="nx-place-link-text">{p.name || p.workEmail}</span>
+              </button>
+            ) : <span>{p.name}</span>}
+            {p.workEmail && p.name && <span style={{ fontSize: 12, color: 'var(--muted)', overflowWrap: 'anywhere' }}>{p.workEmail}</span>}
+            {p.why && <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.why}</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function SettingsTools() {
   const { can, myGrantedModules, canAccessModule, hrScope } = useRole();
@@ -120,6 +153,16 @@ export default function SettingsTools() {
                 <div aria-live="polite" style={{ fontSize: 12, marginTop: 10, color: sync.last.ok ? 'var(--muted)' : 'hsl(var(--color-red))' }}>
                   Last run {formatDateTime(sync.last.at)}: {sync.last.text}
                 </div>
+              )}
+              {!sync.busy && sync.last?.ok && (
+                <>
+                  <FoundPeople testId="sync-can-link" people={sync.last.canLink || []}
+                    title={`${(sync.last.canLink || []).length} can be linked to their Microsoft 365 account`}
+                    note="Open a person and press Link Microsoft Account - it asks first what the first sync will move." />
+                  <FoundPeople testId="sync-not-people" people={sync.last.notPeople || []}
+                    title={`${(sync.last.notPeople || []).length} ${(sync.last.notPeople || []).length === 1 ? 'looks' : 'look'} like a shared mailbox or a room in Microsoft 365`}
+                    note="Nothing was removed. Remove one from Nexus on their page if they are not a person." />
+                </>
               )}
             </ToolCard>
           )}

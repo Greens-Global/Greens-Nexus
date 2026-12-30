@@ -970,6 +970,8 @@ export const api = {
   leaveCompareQuickbooks: (file, name = '') => req('/leave-balances/compare-quickbooks', { method: 'POST', body: JSON.stringify({ file, name }) }),
   // Leave year end (Oct 27 2026, leave_year_end.py): Use It Or Lose It by
   // default, carry options per company; HR previews before it applies.
+  changeOrderLimit:         (company = '') => req(`/construction/change-order-limit${company ? `?company=${encodeURIComponent(company)}` : ''}`),
+  changeOrderLimitSave:     (body, company = '') => req(`/construction/change-order-limit${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   leaveYearEndSettings:     (company = '') => req(`/leave-balances/year-end/settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   leaveYearEndSettingsSave: (body, company = '') => req(`/leave-balances/year-end/settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   leaveYearEndPreview:      (company = '', period = 'next') => req(`/leave-balances/year-end/preview?company=${encodeURIComponent(company)}&period=${period}`),
@@ -1652,10 +1654,14 @@ export const api = {
 
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),
-  provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data) }),
+  // About eight Microsoft calls and two emails in one request: the default 18 s gave up on a run that was still working.
+  provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 120000 }),
   // What Microsoft 365 holds for a person, and joining their record to it (Neil, 12/28/2026).
   getM365Account:    (empId, workEmail = '') => req(`/hr/employees/${empId}/m365-account${workEmail ? `?work_email=${encodeURIComponent(workEmail)}` : ''}`, { timeoutMs: 30000 }),
   linkM365:          (empId, data = {}) => req(`/hr/employees/${empId}/link-m365`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 30000 }),
+  // The whole National ID or one bank account number, on a press (Neil, 12/29/2026): the
+  // server sends only the last four otherwise, and records each time this is asked.
+  revealPersonSecret: (empId, data) => req(`/hr/employees/${empId}/reveal`, { method: 'POST', body: JSON.stringify(data) }),
   syncM365Photos:    ()             => req('/hr/employees/sync-photos', { method: 'POST' }),
   syncM365TwoWay:       () => req('/hr/employees/sync-m365-two-way', { method: 'POST' }),
   syncM365TwoWayStatus: () => req('/hr/employees/sync-m365-two-way/status'),
@@ -4222,6 +4228,13 @@ api.sendOutsideLink = (jobId, data) => req(`${_jp(jobId)}/outside-links`, { meth
 api.getOutsideLinks = (jobId) => req(`${_jp(jobId)}/outside-links`);
 api.revokeOutsideLink = (linkId) => _post(`/construction/outside-links/${encodeURIComponent(linkId)}/revoke`, {});
 api.setPunchSub = (taskId, vendorId) => _post(`/construction/punch/${encodeURIComponent(taskId)}/sub`, { vendor_id: vendorId });
+// The Job page, 12/29/2026: the job's Money read again past the 60-second cache (Retry, a change
+// made on another tab), and the owner sign-off taken back by a job manager.
+api.getJobMoneyFresh = (jobId) => req(`${_jp(jobId)}/money`);
+api.voidOwnerSignoff = (jobId) => _post(`${_jp(jobId)}/closeout/signoff/void`, {});
+// A field ticket not signed yet is corrected in place (12/29/2026: the route had no way in from a
+// screen, so a typo meant void and write it again). Its writer or a job manager; 409 once signed.
+api.updateFieldTicket = (ticketId, data, opts = {}) => req(`/construction/field-tickets/${encodeURIComponent(ticketId)}`, { method: 'PATCH', body: JSON.stringify(data), headers: opts.headers });
 
 // Mark Up "Attach to" a job photo (lib/markup.js source kind construction_media).
 async function _attachConstructionMarkup(source, { name, blob }) {
@@ -4394,6 +4407,25 @@ api.decideJobPropertyFacts = (jobId, body) => req(`/construction/projects/${enco
 // The subs who worked on a property's jobs, for its Vendors in Asset
 // Management (12/04/2026) - read only.
 api.getPropertySubs = (propertyId) => req(`/construction/properties/${encodeURIComponent(propertyId)}/subs`);
+// A job's daily logs from a day on (12/29/2026): the list answers the last 60
+// days unless a start day is given - Daily Logs' Show Older reads from here.
+api.getConstructionLogsFrom = (projectId, dateFrom) => req(`/construction/projects/${encodeURIComponent(projectId)}/logs?date_from=${encodeURIComponent(dateFrom || '')}`);
+// A draft daily log its author never submitted, discarded (12/29/2026), and
+// the job's History: who did what, newest first, for the people who review it
+// ({ rows, more }; `before` is the `at` of the last row shown).
+api.discardConstructionLog = (logId) => req(`/construction/logs/${encodeURIComponent(logId)}`, { method: 'DELETE' });
+api.getJobActivity = (jobId, { limit = 50, before = '', entityId = '' } = {}) => req(`/construction/projects/${encodeURIComponent(jobId)}/activity?${new URLSearchParams({ limit, before, entity_id: entityId })}`);
+// The Job page's Field tab and Overview (12/29/2026; routers/construction_jobs.py). Hours read with
+// the days punched with no job on them (`unplaced`, a reviewer's) and one such day put on the job;
+// a machine's reading, an equipment link ended and a new meeting sent with an Idempotency-Key
+// (opts.headers) so a resend is answered once; a source ticket taken off the job. The four reads
+// and writes above them keep their names - these take their place with one more argument.
+api.getJobLabor = (jobId, from = '', to = '', { unplaced = false } = {}) => req(`/construction/projects/${encodeURIComponent(jobId)}/labor?date_from=${encodeURIComponent(from)}&date_to=${encodeURIComponent(to)}${unplaced ? '&unplaced=1' : ''}`);
+api.placeJobLaborDay = (jobId, email, date, opts = {}) => req(`/construction/projects/${encodeURIComponent(jobId)}/labor/place`, { method: 'POST', body: JSON.stringify({ email, date }), headers: opts.headers });
+api.logFleetReading = (linkId, data, opts = {}) => req(`/construction/fleet-links/${encodeURIComponent(linkId)}/reading`, { method: 'POST', body: JSON.stringify(data), headers: opts.headers });
+api.endJobEquipment = (linkId, opts = {}) => req(`/construction/equipment-links/${encodeURIComponent(linkId)}/end`, { method: 'POST', headers: opts.headers });
+api.newJobMeeting = (jobId, opts = {}) => req(`/construction/projects/${encodeURIComponent(jobId)}/meetings`, { method: 'POST', headers: opts.headers });
+api.unlinkJobTicket = (jobId, ticketId) => req(`/construction/projects/${encodeURIComponent(jobId)}/tickets/${encodeURIComponent(ticketId)}/unlink`, { method: 'POST' });
 
 // One Place (Neil, 12/05/2026): which property each Cubby facility, work site
 // and investor deal is (backend/place_links.py, routers/place_connections.py).

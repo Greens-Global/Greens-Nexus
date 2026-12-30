@@ -28,6 +28,7 @@ import LoadingButton from '../ui/LoadingButton';
 import ProgressTrack from '../ui/ProgressTrack';
 import NewButton from './NewButton';
 import PersonSearchSelect from './PersonSearchSelect';
+import { ensureStepUp, isStepUpRequired } from '../stepup/StepUp';
 import { ReturnPendingButtons } from './ReturnPending';
 import { ChangeLastDayModal, EXIT_TYPES, MailboxHandoverSteps, OffboardModal, SeparationPackageModal, sayOffboarded } from './HrPersonActions';
 import './offboarding.css';
@@ -124,9 +125,18 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
     window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: ts.link.view, sub: ts.link.sub } }));
     onLeave();
   };
-  const openPdf = async () => {
+  // The final pay PDF is a pay paper: the server may ask for a fresh Microsoft
+  // sign-in first (a 403 "stepup_required"). As People > Documents does:
+  // confirm it is them, then open it again - once (People review, 12/29/2026).
+  const openPdf = async (checked = false) => {
     try { const r = await api.getDocUrl(rv.documentId); if (r?.url) window.open(r.url, '_blank', 'noopener'); }
-    catch (e) { toastErr?.(e?.message || 'Could not open the PDF'); }
+    catch (e) {
+      if (!isStepUpRequired(e)) { toastErr?.(e?.message || 'Could not open the PDF'); return; }
+      const up = checked ? { ok: false } : await ensureStepUp();
+      if (up.ok) { await openPdf(true); return; }
+      // `redirecting`: the page is on its way to Microsoft - nothing failed.
+      if (!up.cancelled && !up.redirecting) toastErr?.('Identity check did not complete.');
+    }
   };
   const save = async () => {
     try { await api.generateExitStatement(st.employeeId, d.figures); toastOk?.('Final pay saved as a PDF in their documents.'); await onSaved(); return true; }
@@ -164,7 +174,7 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
               : rv.reviewStale ? 'The figures changed since the PDF was saved.' : `PDF saved ${formatDate(rv.generatedAt)}${rv.reviewedByName ? ` by ${rv.reviewedByName}` : ''}.`}
           </span>
           {rv.egnyteFailed && <LoadingButton className="secondary-btn" onClick={retry} busyLabel="Copying…" doneLabel="Copied"><RefreshCw size={13} aria-hidden="true" /> Retry Egnyte</LoadingButton>}
-          {saved && <button type="button" className="secondary-btn" onClick={openPdf}><FileText size={13} aria-hidden="true" /> Open PDF</button>}
+          {saved && <button type="button" className="secondary-btn" onClick={() => openPdf()}><FileText size={13} aria-hidden="true" /> Open PDF</button>}
           {(!saved || rv.reviewStale) && <LoadingButton className="secondary-btn" onClick={save} busyLabel="Saving…" doneLabel="Saved">{saved ? 'Save Again' : 'Save As PDF'}</LoadingButton>}
         </div>
       )}

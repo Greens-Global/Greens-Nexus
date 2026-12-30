@@ -48,7 +48,7 @@ describe('Operations > Tenants > the tenant record', () => {
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Dana Whitfield')).toBeTruthy();
     expect(within(dialog).getByText('Whitfield Landscaping')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '(951) 555-0142' }).getAttribute('href')).toBe('tel:9515550142');
+    expect(screen.getByRole('link', { name: '+1 (951) 555-0142' }).getAttribute('href')).toBe('tel:+19515550142');   // shown the one way (Neil, 12/29/2026)
     expect(screen.getByRole('link', { name: 'dana@example.com' }).getAttribute('href')).toBe('mailto:dana@example.com');
     expect(screen.getByText('41 Vine St')).toBeTruthy();
     expect(screen.getByText('Temecula, CA 92590')).toBeTruthy();

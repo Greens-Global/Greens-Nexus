@@ -14,6 +14,7 @@ import { useDraft } from '../../lib/useDraft';
 import { usd } from '../lib/money';
 import { parseBudgetPaste } from '../lib/budget';
 import { CostCodeRow } from './CommitmentSheet';
+import { RecordHistory } from './HistoryTab';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const blank = { costCode: '', label: '', amount: '', notes: '', reason: '' };
@@ -42,7 +43,7 @@ function Several({ project, onClose, onSaved }) {
     <Modal title="Add Several Budget Lines" onClose={onClose} width={720} isDirty={!!text.trim()} onSave={save}>
       {error && <ErrorBanner message={error} onRetry={() => setError('')} />}
       <div style={{ ...quiet, flexShrink: 0 }}>
-        Paste the budget from a spreadsheet, one line per row: Cost Code, Name, Amount - or just Name, Amount. All of it is added, or none.
+        Paste the budget from a spreadsheet, or type it, one line per row: the cost code, the name and the amount - or just the name and the amount - with a tab or a comma between them. All of it is added, or none.
       </div>
       <div className="nx-fill" style={{ display: 'flex', minHeight: 180 }}>
         <textarea aria-label="Pasted budget lines" className="form-input" value={text} onChange={(e) => setText(e.target.value)}
@@ -130,6 +131,8 @@ export default function BudgetLineSheet({ project, line: b = null, several = fal
           )}
         </SettingCard>
       </div>
+      {/* Who changed this line, when and why (12/29/2026): the reason asked for above is read here. */}
+      {b && <RecordHistory jobId={project.id} entityId={b.id} />}
       {/* What still stops the save, on its own line: the Save row says "Unsaved changes" while dirty. */}
       {missing && dirty && <div role="status" style={{ ...quiet, flexShrink: 0, marginTop: 10 }}>{missing}</div>}
       <SaveRow dirty={dirty} busy={busy} onSave={save} onDiscard={reset} saveDisabled={!!missing}

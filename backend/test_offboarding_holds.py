@@ -195,7 +195,11 @@ class LeftTests(Base):
         super().setUp()
         self.calls = []
         self._saved = (hr._graph_token, hr._graph_set_signin, hr._graph_revoke_sessions,
-                       hr._graph_remove_all_licenses, hr._graph_find_user)
+                       hr._graph_remove_all_licenses, hr._graph_find_user, hr._entra_writes_enabled, hr._graph_rename)
+        # As on production (People review, 12/29/2026): the status change's Microsoft
+        # 365 steps run only where this site may write there, and the rename with them.
+        hr._entra_writes_enabled = lambda: True
+        hr._graph_rename = lambda t, uid, name: None
         hr._graph_token = lambda: "tok"
         hr._graph_set_signin = lambda t, uid, en: self.calls.append(("signin", uid, en))
         hr._graph_revoke_sessions = lambda t, uid: self.calls.append(("revoke", uid))
@@ -203,7 +207,7 @@ class LeftTests(Base):
 
     def tearDown(self):
         (hr._graph_token, hr._graph_set_signin, hr._graph_revoke_sessions,
-         hr._graph_remove_all_licenses, hr._graph_find_user) = self._saved
+         hr._graph_remove_all_licenses, hr._graph_find_user, hr._entra_writes_enabled, hr._graph_rename) = self._saved
         super().tearDown()
 
     def leave(self):

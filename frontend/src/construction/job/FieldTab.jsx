@@ -16,6 +16,7 @@ import { CARD, TONE, personName } from '../ui';
 import { clientId, useLoad } from '../lib/job';
 import { formatHoursWords } from '../../lib/hoursText';
 import FleetRows from './FleetRows';
+import LoadingButton from '../../ui/LoadingButton';
 import '../construction.css';
 
 const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
@@ -35,14 +36,39 @@ function Section({ icon: Icon, title, children, label }) {
   );
 }
 
+// A key the server answers a resend with (the Idempotency-Key), one per press.
+const once = (prefix) => ({ headers: { 'Idempotency-Key': clientId(prefix) } });
+
 function Hours({ project }) {
-  const { data, error, reload } = useLoad(() => api.getJobLabor(project.id), project.id);
+  // With the days someone punched with no job on the punch (12/29/2026, a
+  // job reviewer's read): hours that belong here and count nowhere until
+  // they are put on the job.
+  const { data, error, reload } = useLoad(() => api.getJobLabor(project.id, '', '', { unplaced: true }), project.id);
+  const [placeError, setPlaceError] = useState('');
+  const place = async (u) => {
+    setPlaceError('');
+    try { await api.placeJobLaborDay(project.id, u.email, u.date, once('lp')); }
+    catch (e) { setPlaceError(e.message || 'Could not put those hours on this job.'); throw e; }
+    return () => reload();
+  };
+  const unplaced = data?.unplaced || [];
   const days = useMemo(() => Object.keys(data?.byDay || {}).sort().reverse().slice(0, 14), [data]);
   const people = useMemo(() => Object.entries(data?.byPerson || {}).sort((a, b) => b[1] - a[1]), [data]);
   const names = { ...(project.names || {}), ...(data?.names || {}) };
   return (
     <Section icon={Clock} title="Hours on This Job">
       {error && <ErrorBanner message={error} onRetry={reload} />}
+      {unplaced.length > 0 && (
+        <div data-hours-unplaced="" style={{ marginBottom: 14 }}>
+          {unplaced.map((u) => (
+            <div key={`${u.email}:${u.date}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--border-color)' }}>
+              <span style={quiet}>{personName(u.email, names)} - {formatHoursWords(u.hours, { compact: true })} on {formatDate(u.date, u.date)} with no job on the punch</span>
+              <LoadingButton className="secondary-btn" style={{ padding: '6px 12px', fontSize: 13 }} onClick={() => place(u)} busyLabel="Putting…" doneLabel="On This Job">Put On This Job</LoadingButton>
+            </div>
+          ))}
+          {placeError && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 4 }}>{placeError}</div>}
+        </div>
+      )}
       {!data && !error ? <SkeletonBlocks count={2} height={40} borderRadius={8} /> : data && (
         data.total === 0 ? (
           <div style={quiet}>No hours yet. Time Clock punches count here when the person's shift is placed on this jobsite.</div>
@@ -165,7 +191,7 @@ function Equipment({ project }) {
                 </span>
                 {data.canEdit && (
                   <HoldButton label="Take Off" doneLabel="Taken Off" holdMs={HOLD_RECORD_MS} size="sm"
-                    onConfirm={() => api.endJobEquipment(e.linkId).then(reload)}
+                    onConfirm={() => api.endJobEquipment(e.linkId, once('eq-end')).then(reload)}
                     fallbackMessage={`Take ${e.itemName} off this job? The checkout itself stays as it is.`} />
                 )}
               </div>

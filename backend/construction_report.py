@@ -107,6 +107,21 @@ def gather(db, project, week_start: str) -> dict:
                     models.ConstructionDailyLog.deleted_at == "")
             .order_by(models.ConstructionDailyLog.log_date).all())
     log_ids = [l.id for l in logs]
+    # Filed but not in the report yet (12/29/2026): the logs of the week still
+    # waiting for a decision or sent back - the Summary names them by date, so
+    # a week whose logs were all in review no longer reads as a week with none.
+    held = (db.query(models.ConstructionDailyLog)
+            .filter(models.ConstructionDailyLog.project_id == project.id,
+                    models.ConstructionDailyLog.log_date >= start,
+                    models.ConstructionDailyLog.log_date <= end,
+                    models.ConstructionDailyLog.status.in_(("submitted", "processed", "needs_info")),
+                    models.ConstructionDailyLog.deleted_at == "")
+            .order_by(models.ConstructionDailyLog.log_date, models.ConstructionDailyLog.created_at).all())
+    import construction_company as _cc
+    _names = _cc.people_names(db, [l.author_email for l in held]) if held else {}
+    waiting = [{"id": l.id, "date": l.log_date, "status": l.status,
+                "name": _names.get((l.author_email or "").lower()) or (l.author_email or "").split("@")[0]}
+               for l in held]
     media = (db.query(models.ConstructionMedia)
              .filter(models.ConstructionMedia.daily_log_id.in_(log_ids or [""]),
                      models.ConstructionMedia.deleted_at == "",
@@ -163,7 +178,8 @@ def gather(db, project, week_start: str) -> dict:
         "logs": logs, "media": media, "photos": photos, "videos": videos,
         "milestones": milestones, "rfis": rfis, "submittals": subs,
         "pairs": pairs, "health": health, "punch": punch, "changeOrders": cos, "delays": delays,
-        "labor": worked, "today": health.get("today") or end,
+        "labor": worked, "today": health.get("today") or end, "waiting": waiting,
+        "timeZone": tz,
         "subsOnSite": subs_on_site, "targetMoves": target_moves, "safety": safety,
         "stats": {
             "logs": len(logs),
@@ -186,7 +202,8 @@ def gather(db, project, week_start: str) -> dict:
             "punchVerified": punch.get("verified", 0),
             "delayHours": delays.get("total", 0), "weatherDelayHours": delays.get("weather", 0),
             "changeOrdersSigned": len([c for c in cos if c.status == "signed"]),
-            "changeOrdersPending": len([c for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent")]),
+            "changeOrdersPending": len([c for c in cos if c.status in _pending_statuses(cos)]),
+            "logsWaiting": len(waiting),
             "pairs": len(pairs),
             "subCrewDays": subs_on_site["crewDays"], "subHours": subs_on_site["hours"],
         },
@@ -216,6 +233,29 @@ def _punch(db, project) -> dict:
     ver = construction_tasks.verified_status(db, tp, create=False)
     return construction_tasks.punch_counts(construction_tasks.project_tasks(db, tp),
                                            sec.id if sec else "", ver.id if ver else "")
+
+
+_OUT = ("awaiting_approval", "sending", "sent")
+
+
+def _co_totals(cos) -> dict:
+    """{signed, pending, draft} dollars from construction_changes.totals - the
+    ONE function Changes and Money read too (12/29/2026), so the report never
+    adds the change orders up its own way. `draft` is None while that
+    function still counts a draft as pending."""
+    try:
+        import construction_changes
+        t = construction_changes.totals(cos)
+        return {"signed": t["signed"], "pending": t["pending"], "draft": t.get("draft")}
+    except Exception:   # noqa: BLE001 - the report is still worth drafting
+        return {"signed": sum(c.amount or 0 for c in cos if c.status == "signed"),
+                "pending": sum(c.amount or 0 for c in cos if c.status in ("draft",) + _OUT), "draft": None}
+
+
+def _pending_statuses(cos) -> tuple:
+    """The statuses that count as pending: out for a signature or an
+    approval. A draft is its own line once the totals keep it apart."""
+    return _OUT if _co_totals(cos)["draft"] is not None else ("draft",) + _OUT
 
 
 def _days_open(r, today: str) -> int:
@@ -381,6 +421,37 @@ def configured() -> bool:
     return bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
 
 
+def default_title(week_start: str) -> str:
+    """The title a draft is given when nobody has typed one."""
+    return f"Construction Update - week of {_us(week_start)}"
+
+
+def _no_log_line(data: dict) -> str:
+    """The Summary's first line for a week with no approved log (12/29/2026):
+    what the Time Clock recorded instead - "No daily log was filed this week.
+    6 people clocked in on 5 days, 212h 40m." - so a week the crew worked
+    never reads as a week nothing happened."""
+    labor = data.get("labor") or {}
+    people, days = len(labor.get("byPerson") or {}), len(labor.get("byDay") or {})
+    first = ("No daily log was approved this week." if data.get("waiting")
+             else "No daily log was filed this week.")
+    if not people:
+        return f"{first} Nobody clocked in at the jobsite."
+    return (f"{first} {people} {'person' if people == 1 else 'people'} clocked in on "
+            f"{days} day{'' if days == 1 else 's'}, {_hw(labor.get('total') or 0)}.")
+
+
+def _waiting_lines(waiting: list) -> list:
+    """One line a log that was filed and is not in the report yet, by date."""
+    out = []
+    for w in waiting:
+        if w.get("status") == "needs_info":
+            out.append(f"The daily log for {_us(w['date'])} by {w['name']} was sent back and has not been filed again.")
+        else:
+            out.append(f"The daily log for {_us(w['date'])} by {w['name']} is waiting for review.")
+    return out
+
+
 def draft_offline(project, data: dict) -> dict:
     """The report without a model. Same return shape as draft().
 
@@ -407,15 +478,18 @@ def draft_offline(project, data: dict) -> dict:
             if not line.endswith("."):
                 line += "."
             bullets.append(f"{_us(l.log_date)}: {line}")
+    waiting = data.get("waiting") or []
     if not bullets:
-        bullets = ["No approved daily logs were filed for this week."]
+        bullets = [_no_log_line(data)]
+    bullets += _waiting_lines(waiting)
     week = f"{_us(data['weekStart'])} to {_us(data['weekEnd'])}"
+    st = data["stats"]
     return {
-        "title": f"Construction Update - week of {_us(data['weekStart'])}",
+        "title": default_title(data["weekStart"]),
         "summary_of_progress": bullets,
         "executive_summary": (
-            f"{project.name}, {week}. {data['stats']['logs']} approved daily log(s), "
-            f"{data['stats']['crewDays']} crew-days, {_hw(data['stats']['hours'])} worked. "
+            f"{project.name}, {week}. {st['logs']} approved daily log(s), "
+            f"{st['crewDays']} crew-days, {_hw(st['hours'])} worked. "
             "Written without AI assistance - the daily notes are reproduced as filed."),
         "risks": [], "recommendations": [],
         "sparse": data["stats"]["logs"] < 3,
@@ -426,6 +500,19 @@ def draft_offline(project, data: dict) -> dict:
 def _section(ai_text: str, sources: list) -> dict:
     return {"ai_text": ai_text or "", "text": ai_text or "", "sources": sources,
             "edited_by": "", "edited_at": ""}
+
+
+SUBMITTAL_WORDS = {"pending": "Pending", "submitted": "Submitted", "approved": "Approved",
+                   "approved_as_noted": "Approved as Noted", "revise_resubmit": "Revise and Resubmit",
+                   "rejected": "Rejected"}
+
+
+def _reg_no(word: str, number) -> str:
+    """"RFI 003" / "Submittal 004" from a register number however it was
+    typed ("003", "RFI-003", "rfi #3"); the word alone when it has none."""
+    import re
+    n = re.sub(rf"^\s*{word}\s*[-#:.]*\s*", "", str(number or "").strip(), flags=re.IGNORECASE).lstrip("#-: ")
+    return f"{word} {n}" if n else word
 
 
 def _milestone_line(m) -> str:
@@ -474,28 +561,70 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
     # RFIs and submittals share one heading in the sample, RFIs first.
     # Open RFIs by age, oldest first, each with its status (11/03/2026): an
     # RFI's lag is what costs schedule. Answered and closed ones follow.
+    # What the week is about (12/29/2026): the RFIs and submittals still open,
+    # and those raised, answered or decided inside the week - every report
+    # used to list every one the job ever had. A line reads
+    # "RFI 003 - Slab thickness at Building C (Answered 03/13/2024)".
     today = data.get("today") or data["weekEnd"]
-    live = [r for r in data["rfis"] if (r.status or "open") != "void"]
-    live.sort(key=lambda r: (0 if (r.status or "open") == "open" else 1, -_days_open(r, today)))
+    ws, we = data["weekStart"], data["weekEnd"]
+
+    def _in_week(*days) -> bool:
+        return any(ws <= (d or "")[:10] <= we for d in days)
+
+    def _made(row) -> str:
+        """The day it was raised. With no day given it is the day it was typed
+        in - unless it was answered before that: an old one entered from its
+        PDF is history, not this week's news."""
+        sent = (getattr(row, "submitted_on", "") or "")[:10]
+        if sent:
+            return sent
+        typed = construction_field.local_day_of(getattr(row, "created_at", "") or "", tz)
+        back = (getattr(row, "answered_on", "") or getattr(row, "returned_on", "") or "")[:10]
+        return min(typed, back) if back else typed
+
+    def _is_open(r) -> bool:
+        return (r.status or "open") == "open"
+
+    live = [r for r in data["rfis"] if (r.status or "open") != "void" and (
+        _is_open(r) or _in_week(_made(r), getattr(r, "answered_on", "") or "")
+        or (r.status == "closed" and _in_week(construction_field.local_day_of(getattr(r, "modified_at", "") or "", tz))))]
+    # Open RFIs by age, oldest first (an RFI's lag is what costs schedule);
+    # the week's answered and closed ones follow.
+    live.sort(key=lambda r: (0 if _is_open(r) else 1, -_days_open(r, today)))
 
     def _rfi_line(r):
-        head = f"RFI# {r.number or '(no number)'}- {r.subject or 'Untitled'}".strip()
+        head = f"{_reg_no('RFI', r.number)} - {(r.subject or '').strip() or 'Untitled'}"
         st = (r.status or "open").title()
-        if (r.status or "open") == "open":
+        if _is_open(r):
             age = _days_open(r, today)
             bits = [st, f"{age} day{'s' if age != 1 else ''} open"]
             due = getattr(r, "due_on", "") or ""
             if due:
                 bits.append(("overdue since " if due < today[:10] else "due ") + _us(due))
             return f"{head} ({', '.join(bits)})"
-        return f"{head} ({st})"
+        on = getattr(r, "answered_on", "") or ""
+        return f"{head} ({st}{' ' + _us(on) if on and r.status == 'answered' else ''})"
+
+    def _sub_open(x) -> bool:
+        return (getattr(x, "status", "") or "pending") in ("pending", "submitted")
+    listed_subs = [x for x in data["submittals"]
+                   if _sub_open(x) or _in_week(_made(x), getattr(x, "returned_on", "") or "")]
+
+    def _sub_line(x):
+        head = f"{_reg_no('Submittal', x.number)} - {(x.title or '').strip() or 'Untitled'}"
+        status = getattr(x, "status", "") or "pending"
+        st = SUBMITTAL_WORDS.get(status, status.replace("_", " ").title())
+        if _sub_open(x):
+            due = getattr(x, "due_on", "") or ""
+            return f"{head} ({st}{', due ' + _us(due) if due else ''})"
+        on = getattr(x, "returned_on", "") or ""
+        return f"{head} ({st}{' ' + _us(on) if on else ''})"
     rfi_lines = [_rfi_line(r) for r in live]
-    sub_lines = [f"Submittal-{x.number or '(no number)'}-{x.title or 'Untitled'}".strip()
-                 for x in data["submittals"]]
+    sub_lines = [_sub_line(x) for x in listed_subs]
     s["rfis_and_submittals"] = _section(
         "\n".join(rfi_lines + sub_lines) or "None currently.",
-        [{"type": "rfi", "id": r.id} for r in data["rfis"]]
-        + [{"type": "submittal", "id": x.id} for x in data["submittals"]])
+        [{"type": "rfi", "id": r.id} for r in live]
+        + [{"type": "submittal", "id": x.id} for x in listed_subs])
 
     # "None currently." is what the sample prints for an empty week, and it is a
     # meaningfully different statement from an absent heading: it says somebody
@@ -503,7 +632,8 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
     #
     # Always the default on generate. Cost exposure is not derivable from daily
     # logs and is not something the model may guess at - a manager types it into
-    # this section afterwards, and their edit lands in `text` and survives.
+    # this section afterwards, and their edit lands in `text` and survives a
+    # redraft too (generate keeps an edited section's words, 12/29/2026).
     s["cost_exposures"] = _section("None currently.", [])
 
     s["critical_milestones"] = _section(
@@ -572,13 +702,18 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
         head = f"{c.number or 'CO'} {c.title or 'Change Order'}"
         plain.append(f"{head} ({', '.join(bits)})")
         money.append(f"{head} - {_money(c.amount)} ({', '.join(bits)})")
+    # The dollars come from construction_changes.totals (12/29/2026) - what
+    # Changes and Money read too. A draft is not pending: it is its own count.
+    t = _co_totals(cos)
+    waits = _pending_statuses(cos)
     signed_n = len([c for c in cos if c.status == "signed"])
-    pending_n = len([c for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent")])
-    signed = sum(c.amount or 0 for c in cos if c.status == "signed")
-    pending = sum(c.amount or 0 for c in cos if c.status in ("draft", "awaiting_approval", "sending", "sent"))
+    pending_n = len([c for c in cos if c.status in waits])
+    draft_n = len([c for c in cos if c.status == "draft"]) if t["draft"] is not None else 0
     if plain:
-        plain.append(f"Approved changes: {signed_n} signed; pending: {pending_n}")
-        money.append(f"Approved changes: {_money(signed)}; pending: {_money(pending)}")
+        plain.append(f"Approved changes: {signed_n} signed; pending: {pending_n}"
+                     + (f"; in draft: {draft_n}" if draft_n else ""))
+        money.append(f"Approved changes: {_money(t['signed'])}; pending: {_money(t['pending'])}"
+                     + (f"; in draft: {_money(t['draft'])}" if draft_n else ""))
     s["change_orders"] = _section("\n".join(plain) or "None currently.",
                                   [{"type": "change_order", "id": c.id} for c in cos])
     data["changeOrderMoney"] = {"plain": "\n".join(plain) or "None currently.",
@@ -600,6 +735,16 @@ def assemble(db, project, data: dict, ai: dict) -> dict:
     return s
 
 
+DRAFTED = "drafted"
+
+
+def _drafted(report) -> dict:
+    """What the report's last draft was made of ({title, media, pairs,
+    leftOutMedia, leftOutPairs}), or {} for a draft cut before this was kept."""
+    return next((dict(x) for x in (getattr(report, "cost_exposure", None) or [])
+                 if isinstance(x, dict) and x.get("kind") == DRAFTED), {})
+
+
 def generate(db, project, week_start: str, actor_email: str, use_ai: bool = True):
     """Create or regenerate the draft for one week.
 
@@ -610,6 +755,8 @@ def generate(db, project, week_start: str, actor_email: str, use_ai: bool = True
     its executives) until the new version is itself published - publish_report
     marks it superseded then (11/03/2026); before, a regenerate hid the week's
     report from everyone until a manager got round to publishing again.
+
+    A DRAFT drafted again keeps what a person did to it - see below.
 
     `use_ai=False` (the construction_ai switch is off) writes the draft
     without the model even when AI is on for the server."""
@@ -647,16 +794,52 @@ def generate(db, project, week_start: str, actor_email: str, use_ai: bool = True
             version=top + 1, created_at=now)
         db.add(r)
 
-    r.title = ai.get("title") or f"Week of {_us(start)}"
-    r.sections = assemble(db, project, data, ai)
+    # A REDRAFT KEEPS WHAT A PERSON DID (12/29/2026). The draft is cut Friday
+    # at 5:00 PM, before Friday's log is filed, so drafting the week again is
+    # the ordinary next step - and it used to wipe the typed Cost Exposures,
+    # the edited Summary, the title and every photo taken out. Now a section
+    # someone edited (`edited_at`) keeps their words (its `ai_text` is still
+    # refreshed, so "what would it say now" stays one click away), a typed
+    # title stays, and a photo or pair left out stays out. Untouched sections
+    # and the counts are rebuilt. `_drafted` is the record that makes this
+    # possible: the title and the photos as they were last drafted.
+    redraft = existing is not None and r is existing
+    was = _drafted(r) if redraft else {}
+    auto_title = ai.get("title") or f"Week of {_us(start)}"
+    sections = assemble(db, project, data, ai)
+    left_media, left_pairs = set(), set()
+    if redraft:
+        old = dict(r.sections or {})
+        for key, sec in sections.items():
+            mine = old.get(key) or {}
+            if mine.get("edited_at"):
+                sections[key] = {**sec, "text": mine.get("text") or "", "edited_by": mine.get("edited_by") or "",
+                                 "edited_at": mine["edited_at"]}
+        left_media = set(was.get("leftOutMedia") or [])
+        left_pairs = set(was.get("leftOutPairs") or [])
+        if "media" in was:
+            left_media |= set(was.get("media") or []) - set(r.media_ids or [])
+            left_pairs |= set(was.get("pairs") or []) - set(getattr(r, "pair_ids", None) or [])
+    typed_title = redraft and bool((r.title or "").strip()) and r.title not in (
+        was.get("title") or default_title(start), f"Week of {_us(start)}")
+    if not typed_title:
+        r.title = auto_title
+    r.sections = sections
     r.section_order = [k for k, _ in SECTIONS]
     r.stats = data["stats"]
     r.daily_log_ids = [l.id for l in data["logs"]]
-    r.media_ids = [m.id for m in data["media"]]
-    r.pair_ids = [pr.id for pr in data.get("pairs") or []]
-    # The change orders' dollar lines, for readers who may see money only.
-    keep = [x for x in (r.cost_exposure or []) if not (isinstance(x, dict) and x.get("kind") == "change_orders")]
-    r.cost_exposure = keep + [{"kind": "change_orders", **(data.get("changeOrderMoney") or {})}]
+    all_media = [m.id for m in data["media"]]
+    all_pairs = [pr.id for pr in data.get("pairs") or []]
+    r.media_ids = [i for i in all_media if i not in left_media]
+    r.pair_ids = [i for i in all_pairs if i not in left_pairs]
+    # The change orders' dollar lines, for readers who may see money only -
+    # and the record of this draft (never in report_to_dict either).
+    keep = [x for x in (r.cost_exposure or [])
+            if not (isinstance(x, dict) and x.get("kind") in ("change_orders", DRAFTED))]
+    r.cost_exposure = keep + [
+        {"kind": "change_orders", **(data.get("changeOrderMoney") or {})},
+        {"kind": DRAFTED, "title": auto_title, "media": all_media, "pairs": all_pairs,
+         "leftOutMedia": sorted(left_media), "leftOutPairs": sorted(left_pairs)}]
     r.milestone_ids = [m.id for m in data["milestones"]]
     r.rfi_ids = [x.id for x in data["rfis"]]
     r.submittal_ids = [x.id for x in data["submittals"]]

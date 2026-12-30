@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowUp, Check, ChevronDown, FolderOpen, FolderSearch, FolderUp, Mail, MapPin, MessageSquarePlus, Pencil, Phone, X } from 'lucide-react';
+import { formatPhone } from '../../lib/phone';
 import { api, withFreshReads } from '../../api';
 import { useRightAway } from './rightAway';
 import Amount, { AmountInput, formatAmount } from './Amount';
@@ -1304,7 +1305,7 @@ function VendorName({ id, name }) {
         {state?.loaded && state.available !== false && !state.error && !v && <div style={{ color: 'var(--text-muted)' }}>No contact details on file for this vendor.</div>}
         {v && (
           <>
-            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Phone size={12} style={{ color: 'var(--text-muted)' }} />{v.phone || <span style={{ color: 'var(--text-muted)' }}>No phone</span>}</div>
+            <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Phone size={12} style={{ color: 'var(--text-muted)' }} />{formatPhone(v.phone) || <span style={{ color: 'var(--text-muted)' }}>No phone</span>}</div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', wordBreak: 'break-all' }}><Mail size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />{v.email ? <a href={`mailto:${v.email}`}>{v.email}</a> : <span style={{ color: 'var(--text-muted)' }}>No email</span>}</div>
             <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}><MapPin size={12} style={{ color: 'var(--text-muted)', marginTop: 3, flexShrink: 0 }} />{addr || <span style={{ color: 'var(--text-muted)' }}>No address</span>}</div>
           </>

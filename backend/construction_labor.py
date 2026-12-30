@@ -223,11 +223,27 @@ def _pairs(punches: list) -> list:
     return out
 
 
-def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_email: str = "") -> dict:
+def window_rows(db: Session, job, since: str) -> list:
+    """Every live punch, from `since` on, of the people who clocked in at
+    this job from then on - what `hours` reads for a window, for a caller that
+    wants the rows for something more (the Overview hands the job's IN
+    punches to the attention rule too). One statement."""
+    import models
+    T = models.TimePunch
+    live = (T.voided == 0) | (T.voided.is_(None))
+    people = (db.query(T.employee_email).filter(T.jobsite == key_for(job.id), T.kind == "in", live,
+                                                 T.local_date >= since).distinct())
+    return (db.query(T.employee_email, T.local_date, T.at, T.kind, T.jobsite, T.category, T.cost_code)
+            .filter(T.employee_email.in_(people), T.local_date >= since, live).all())
+
+
+def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_email: str = "", rows=None) -> dict:
     """{rows: [{date, email, hours}], byPerson: {email: h}, byDay: {date: h},
     byCode: [{code, name, hours}] ('' = Not Coded), total} - in two
     statements whatever the job's length (12/27/2026; it asked once per
-    person and day)."""
+    person and day), one when `date_from` is given, none when the caller
+    passes the window's punches (`rows`, from window_rows; `date_from` then
+    says which of their days count)."""
     import models
     from routers.timeclock import _leave_class
     T = models.TimePunch
@@ -239,14 +255,36 @@ def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_emai
         q = q.filter(T.local_date <= date_to)
     if only_email:
         q = q.filter(T.employee_email == only_email.lower())
-    found = [(em, d) for em, d in q.distinct().all() if em and d]
+    by_person_punches: dict = {}
+    cols = (T.employee_email, T.local_date, T.at, T.kind, T.jobsite, T.category, T.cost_code)
+    if date_from or rows is not None:
+        # A window with a first day (the Overview's last 7 days) is ONE
+        # statement (12/29/2026): everything the job's people punched from
+        # that day on, the job's own days found among those rows.
+        if rows is None:
+            ql = db.query(*cols).filter(T.employee_email.in_(q.with_entities(T.employee_email).distinct()),
+                                        T.local_date >= date_from, (T.voided == 0) | (T.voided.is_(None)))
+            try:    # the morning after the last day: a night shift's OUT is there
+                ql = ql.filter(T.local_date <= (date.fromisoformat(date_to) + timedelta(days=1)).isoformat()) if date_to else ql
+            except ValueError:
+                pass
+            rows = ql.all()
+        found = []
+        for p in rows:
+            if only_email and (p.employee_email or "").lower() != only_email.lower():
+                continue
+            by_person_punches.setdefault((p.employee_email or "").lower(), []).append(p)
+            if ((p.kind or "") == "in" and (p.jobsite or "") == key_for(job.id) and p.employee_email and p.local_date
+                    and (not date_from or p.local_date >= date_from) and (not date_to or p.local_date <= date_to)):
+                found.append((p.employee_email, p.local_date))
+    else:
+        found = [(em, d) for em, d in q.distinct().all() if em and d]
     days = {(em.lower(), d) for em, d in found}
     # Everything those people punched in the range, and the morning after it:
     # a pair can only be read with the punches around it.
-    by_person_punches: dict = {}
-    if found:
+    if found and not by_person_punches:
         after = (date.fromisoformat(max(d for _em, d in found)) + timedelta(days=1)).isoformat()
-        for p in (db.query(T.employee_email, T.local_date, T.at, T.kind, T.jobsite, T.category, T.cost_code)
+        for p in (db.query(*cols)
                   .filter(T.employee_email.in_(sorted({em for em, _d in found})),
                           T.local_date >= min(d for _em, d in found), T.local_date <= after,
                           (T.voided == 0) | (T.voided.is_(None))).all()):
@@ -275,3 +313,49 @@ def hours(db: Session, job, *, date_from: str = "", date_to: str = "", only_emai
                for k, v in sorted(by_code_min.items(), key=lambda kv: (kv[0] == "", kv[0])) if v > 0]
     return {"rows": rows, "byPerson": by_person, "byDay": by_day, "byCode": by_code,
             "total": round(sum(r["hours"] for r in rows), 2)}
+
+
+# ── Hours with no job on the punch (12/29/2026) ──────────────────────────────
+# The stamp is written at punch-in from that day's placement, and it stays a
+# record. So a crew placed at 9:00 AM for a 7:00 AM start, or not placed at
+# all, worked a day the job never saw - and nothing could put it right. A job
+# manager now can, one person and day at a time: ONLY `jobsite` is written, on
+# IN punches that carry no job at all (a punch stamped for another job is
+# never moved), so the time, the category, the time sheet and pay are as they
+# were.
+
+def unplaced_days(db: Session, job, since: str) -> list:
+    """[{email, date, hours}] - days from `since` on which someone on the
+    job's crew or managers worked with no job on the punch. One statement."""
+    import models
+    from routers.timeclock import _leave_class
+    T = models.TimePunch
+    people = sorted({(e or "").strip().lower() for k in ("worker_emails", "manager_emails")
+                     for e in (getattr(job, k, None) or []) if (e or "").strip()})
+    if not people or not since:
+        return []
+    by_person: dict = {}
+    for p in (db.query(T.employee_email, T.local_date, T.at, T.kind, T.jobsite, T.category)
+              .filter(T.employee_email.in_(people), T.local_date >= since,
+                      (T.voided == 0) | (T.voided.is_(None))).all()):
+        by_person.setdefault((p.employee_email or "").lower(), []).append(p)
+    mins: dict = {}
+    for em, punches in by_person.items():
+        for p, m in _pairs(punches):
+            if not (p.jobsite or "") and not _leave_class(p.category or "") and m > 0:
+                mins[(em, p.local_date)] = mins.get((em, p.local_date), 0) + m
+    return [{"email": em, "date": d, "hours": round(m / 60.0, 2)}
+            for (em, d), m in sorted(mins.items(), key=lambda kv: (kv[0][1], kv[0][0]), reverse=True)]
+
+
+def place_day(db: Session, job, email: str, day: str) -> int:
+    """Put that person's punches of that day, the ones with no job on them,
+    on this job. Returns how many IN punches were stamped. Does not commit."""
+    import models
+    T = models.TimePunch
+    rows = (db.query(T).filter(T.employee_email == (email or "").strip().lower(), T.local_date == day,
+                               T.kind == "in", (T.voided == 0) | (T.voided.is_(None)),
+                               (T.jobsite == "") | (T.jobsite.is_(None))).all())
+    for r in rows:
+        r.jobsite = key_for(job.id)
+    return len(rows)

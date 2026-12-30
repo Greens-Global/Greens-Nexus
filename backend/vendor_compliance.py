@@ -14,8 +14,9 @@ Compliance tab and the bells all read it.
 
 `expiry_tick` runs in construction_field.field_loop beside the missing-log
 bell: 30 days out, 7 days out and the day a paper lapses, one bell to the
-managers of every active job the sub is on - once per paper and date
-(the field loop's marks, key vc:<vendor>:<field>:<date>:<days>). A paper
+managers of every active job the sub is on - once per paper, date and step
+(the field loop's marks, key vc:<vendor>:<field>:<date>:<step>), for the
+step the paper is already inside when the tick first sees it. A paper
 renewed (a later date saved) starts its own count, and settles the bell
 that asked for it (`settle_bells`). In the jobsite's morning, and each
 manager reads and opens only the jobs that are theirs (12/27/2026).
@@ -32,6 +33,7 @@ FIELDS = ("coi_expires_on", "wc_expires_on", "license_expires_on")
 LABEL = {"coi_expires_on": "Insurance Certificate", "wc_expires_on": "Workers Comp Certificate",
          "license_expires_on": "License"}
 WARN_DAYS = (30, 7, 0)
+LAPSED_DAYS = 7        # a paper lapsed longer than this never rings (it stands in Yours To Do)
 
 
 def paper_day(row, field: str) -> date | None:
@@ -143,12 +145,18 @@ def expiry_tick(db: Session, now: datetime | None = None) -> int:
             if day is None:
                 continue
             raw, days = day.isoformat(), (day - today).days
-            if days not in WARN_DAYS:
+            if days > WARN_DAYS[0] or days < -LAPSED_DAYS:
                 continue
-            key = f"vc:{vid}:{f}:{raw}:{days}"
+            # The step the paper is inside (12/29/2026, the permit tick's
+            # rule): a morning the server slept through rings the next one, a
+            # sub put on a job with a paper 20 days out - or already lapsed -
+            # rings at once. It rang only on the exact 30th, 7th and last day.
+            step = min(s for s in WARN_DAYS if days <= s)
+            key = f"vc:{vid}:{f}:{raw}:{step}"
             if marks.get(key):
                 continue
-            when = "expires today" if days == 0 else f"expires {_us(raw)} (in {days} days)"
+            when = (f"expired {_us(raw)}" if days < 0 else "expires today" if days == 0
+                    else f"expires {_us(raw)} (in {days} day{'' if days == 1 else 's'})")
             mine: dict = {}               # manager -> the jobs of theirs the sub is on
             for p in on_jobs:
                 if p.id not in asked:
@@ -159,7 +167,7 @@ def expiry_tick(db: Session, now: datetime | None = None) -> int:
                 where = ", ".join(p.name for p in theirs)
                 construction_notify.bell(
                     db, kind="sub_papers", family=("sub_papers",), recipient=em, ref_id=bell_ref(vid, f),
-                    title="Sub Papers Expiring" if days else "Sub Papers Expired",
+                    title="Sub Papers Expiring" if days > 0 else "Sub Papers Expired",
                     body=f"{name}'s {LABEL[f].lower()} {when}. On: {where}. Ask for the renewal and save the new date.",
                     label="Open Subs", sub=f"project:{theirs[0].id}:subs",
                     company=getattr(theirs[0], "company_id", "") or "")

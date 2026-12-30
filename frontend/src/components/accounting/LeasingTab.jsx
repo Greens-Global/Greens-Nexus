@@ -35,6 +35,8 @@ import { PlaceIndexProvider, usePlaces } from '../../lib/placeIndex';
 import LeaseProperty from './LeaseProperty';
 import LeaseMatch from './LeaseMatch';
 import { isBypassing } from '../../lib/dialogGuard';
+import PhoneField from '../PhoneField';
+import { formatPhone } from '../../lib/phone';
 
 // Accounting -> Leasing: leases and monthly recurring income (Neil and
 // Charmi, Sep 25). Rent was tracked in a workbook and chased by hand; this is
@@ -175,6 +177,8 @@ const money = formatAmount;
 const whole = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
 const card = { backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--shadow-sm)' };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const PHONE_FIELD = { ...control, background: undefined, backgroundColor: 'var(--bg-card)', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
 const icon = { border: 'none', background: 'none', padding: 5, cursor: 'pointer', display: 'inline-flex', color: 'var(--text-muted)' };
 const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
 // The Nexus date picker in a box shaped like the other inputs (Oct 22, Urmi:
@@ -345,7 +349,7 @@ function mriRollColumns([from, to], thisMonth) {
 }
 
 const behindMonths = (r) => r.months.filter((c) => ['late', 'short', 'unpaid'].includes(c.status)).map((c) => MONTHS[Number(c.month.slice(5, 7)) - 1]);
-const contactText = (l) => [l.contactName, l.phone].filter(Boolean).join(' · ');
+const contactText = (l) => [l.contactName, formatPhone(l.phone)].filter(Boolean).join(' · ');
 const ACTIONS = { fixed: true, noFilter: true, noSort: true, exportAs: [], text: () => '' };
 
 // 10/27: the boxes under the headings (columnFilters.jsx). The Property box
@@ -362,7 +366,7 @@ const OUTSTANDING_COLUMNS = [
     exportAs: [{ label: 'Months Behind', width: 160, get: (r) => `${r.monthsBehind} - ${behindMonths(r).join(', ')}` }] },
   { key: 'owed', label: 'Balance Due', type: 'amount', total: true, value: (r) => r.owed || 0, text: (r) => whole(r.owed) },
   { key: 'lateFees', label: 'Late Fees', type: 'amount', total: true, value: (r) => r.lateFees || 0, text: (r) => (r.lateFees ? whole(r.lateFees) : '') },
-  { key: 'contact', label: 'Contact', text: (r) => contactText(r.lease), exportAs: [{ label: 'Contact', width: 200, get: (r) => [r.lease.contactName, r.lease.phone, r.lease.email].filter(Boolean).join(' · ') }] },
+  { key: 'contact', label: 'Contact', text: (r) => contactText(r.lease), exportAs: [{ label: 'Contact', width: 200, get: (r) => [r.lease.contactName, formatPhone(r.lease.phone), r.lease.email].filter(Boolean).join(' · ') }] },
   { key: 'write', label: 'Write', ...ACTIONS },
 ];
 const OUTSTANDING_SORT = { col: 'owed', dir: 'desc' };
@@ -955,7 +959,7 @@ function TenantName({ row, style }) {
         {failed ? <div style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{failed}</div> : !info && !row.customer ? <SkeletonBlocks count={2} /> : (
           <div>
             {fact('Name', c.name || name)}
-            {fact('Telephone Number', c.phone || l.phone)}
+            {fact('Telephone Number', formatPhone(c.phone || l.phone))}
             {fact('Address', c.address || l.mailingAddress)}
             {fact('Email Address', c.email || l.email)}
             {(c.contactName || l.contactName) ? fact('Contact', c.contactName || l.contactName) : null}
@@ -1576,6 +1580,16 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
       {fromIntacct[key] && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>Filled from Intacct</div>}
     </div>
   );
+  // The phone is the one phone box (Neil, 12/29/2026). A number filled from
+  // Intacct stays as Intacct has it until someone types in it.
+  const phoneBox = (key, text) => (
+    <div>
+      <label style={label} htmlFor={`lease-${key}`}>{text}</label>
+      <PhoneField id={`lease-${key}`} value={l[key] ?? ''} fieldStyle={PHONE_FIELD} ariaLabel={text} compact
+        onChange={(v) => { set({ [key]: v }); if (fromIntacct[key]) setFromIntacct((f) => ({ ...f, [key]: false })); }} />
+      {fromIntacct[key] && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>Filled from Intacct</div>}
+    </div>
+  );
   const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 };
   const pickPlace = isLease && places.properties.length > 0;
   const typedPlace = (
@@ -1634,7 +1648,7 @@ function LeaseEditor({ lease, replacing, canDelete, onClose, onSaved, onDirty, f
                 onType={(v) => set({ tenantName: v })} onPick={pickCustomer} />
               {field('customerId', 'Intacct Customer Code', { maxLength: 60 })}
               {field('contactName', 'Primary Contact', { maxLength: 200 })}
-              {field('phone', 'Phone', { maxLength: 60 })}
+              {phoneBox('phone', 'Phone')}
               {field('email', 'Email', { maxLength: 200, type: 'email' })}
               {field('mailingAddress', 'Mailing Address', { maxLength: 300 })}
             </div>

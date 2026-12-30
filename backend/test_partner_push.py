@@ -415,6 +415,8 @@ def test_the_list_shows_what_nexus_wrote_until_the_daily_copy_has_it(books, monk
     made = _run(P.create_change, body=P.ChangeRequestBody(kind="vendor", op="create", partnerId="", changes={"name": {"to": "ZZ Test"}, "address.city": {"to": "Irvine"}}))
     new = made["partnerId"]
     assert listed()[new]["address"]["city"] == "Irvine" and set(listed("zz te")) == set(listed(new)) == {new} and new not in listed("acme")
+    assert _ask({"address.city": {"from": "Irvine", "to": "Tustin"}}, pid=new, name="ZZ Test")["status"] == "in_intacct"       # opened by its number, a new one shows its later edits too
+    assert listed(new)[new]["address"]["city"] == listed()[new]["address"]["city"] == "Tustin"
     with pytest.raises(HTTPException) as e:                                           # a second one is seen at once
         _run(P.create_change, body=P.ChangeRequestBody(kind="vendor", op="create", partnerId="", changes={"name": {"to": "ZZ Test, Inc."}}))
     assert e.value.status_code == 409

@@ -35,10 +35,10 @@ export default function JobsList({ projects, flags = {}, weather = {}, onOpen })
               <span className="cj-job-name">{p.name}</span>
               {HEALTH[h.state] && h.state !== 'on_track' && <span style={{ marginLeft: 10, fontSize: 13, fontWeight: 600, color: HEALTH[h.state].color }}>{HEALTH[h.state].label}</span>}
               <span className="cj-quiet" style={{ display: 'block' }}>
-                {[cityOf(p.address), p.jobType === 'work_order' ? 'Work order' : '', p.phase, p.status !== 'active' ? PROJECT_STATUS[p.status]?.label : ''].filter(Boolean).join(' · ')}
+                {[cityOf(p.address), p.jobType === 'work_order' ? 'Work Order' : '', p.phase, p.status !== 'active' ? PROJECT_STATUS[p.status]?.label : ''].filter(Boolean).join(' · ')}
               </span>
               <span className="cj-quiet" style={{ display: 'block' }}>
-                {[p.superintendentEmail ? `${personName(p.superintendentEmail, p.names)} runs the site` : '', sky_].filter(Boolean).join(' · ')}
+                {[(p.superintendentName || (p.superintendentEmail ? personName(p.superintendentEmail, p.names) : '')) ? `${p.superintendentName || personName(p.superintendentEmail, p.names)} runs the site` : '', sky_].filter(Boolean).join(' · ')}
               </span>
             </span>
             <span data-job-needs="">
@@ -54,7 +54,7 @@ export default function JobsList({ projects, flags = {}, weather = {}, onOpen })
             </span>
             <span>
               <span className="cj-num">{p.targetFinishOn ? formatDate(p.targetFinishOn, p.targetFinishOn) : 'No target date'}</span>
-              <span className="cj-quiet" style={{ display: 'block' }}>{left == null ? '' : left < 0 ? `${-left} days ago` : daysWords(left)}</span>
+              <span className="cj-quiet" style={{ display: 'block' }}>{left == null ? '' : daysWords(left)}</span>
               {(p.targetMoves || []).length > 0 && <span className="cj-quiet" style={{ display: 'block' }} title={p.targetMoves.map((m) => m.reason).join('; ')}>moved {p.targetMoves.length} time{p.targetMoves.length === 1 ? '' : 's'}</span>}
               <span className="cj-quiet" style={{ display: 'block' }}>{crew ? `${crew} on site this week` : 'No one on site this week'}</span>
             </span>

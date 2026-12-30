@@ -36,8 +36,9 @@ import OrgChartLens from '../directory/OrgChartLens';
 import { useFlip } from '../lib/motion';
 import {
   searchPeople, groupByDepartment, buildTree, myTeam, isOffToday, teamsChat, teamsCall, mailto,
-  csvOf, downloadText, readPins, writePins, byLastName,
+  downloadDirectoryCsv, readPins, writePins, byLastName,
 } from '../directory/lib';
+import { toDateInputValue } from '../lib/datetime';
 import { exportDirectoryPdf } from '../directory/pdf';
 import { openPersonTasks } from '../lib/personTasksNav';
 import PageTrail from '../components/PageTrail';
@@ -175,13 +176,16 @@ export default function Directory({ embedded = false }) {
     // the list had been scrolled to.
     if (window.matchMedia('(max-width: 820px)').matches) window.scrollTo({ top: 0 });
   }, []);
-  const togglePin = (email) => setPins((prev) => {
+  // The arrow-key cursor is a place in the list: whatever changes the list
+  // (a filter, the search, a pin, a folded group) lets go of it, or Enter
+  // would open whoever now stands there (People review, 12/29/2026).
+  const togglePin = (email) => { setCursor(-1); setPins((prev) => {
     const next = prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email];
     writePins(next); return next;
-  });
-  const toggleGroup = (key) => setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  }); };
+  const toggleGroup = (key) => { setCursor(-1); setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; }); };
   const goDepartment = (name) => {
-    setLens('dept'); setQuick('all'); setQuery(''); setShowing(false);
+    setLens('dept'); setQuick('all'); setQuery(''); setShowing(false); setCursor(-1);
     setCollapsed((prev) => { const n = new Set(prev); n.delete(name); return n; });
   };
 
@@ -201,6 +205,9 @@ export default function Directory({ embedded = false }) {
   // PDF: anyone - it is the contact sheet of what they already see on screen
   // (Neil, 10/10). CSV stays a manager's tool: bulk, machine-readable data.
   const canExportCsv = can?.('manager');
+  // The guarded writer (directory/lib.js), named with the viewer's own day -
+  // the UTC day is already tomorrow after 4 PM Pacific.
+  const exportCsv = () => downloadDirectoryCsv(`directory-${toDateInputValue(new Date())}.csv`, filtered);
   const [pdfBusy, setPdfBusy] = useState(false);
   const exportPdf = async () => {
     if (pdfBusy) return;
@@ -242,7 +249,7 @@ export default function Directory({ embedded = false }) {
       {managing && gaps && gapCount > 0 && (
         <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-          border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
+          border: 'none', background: 'none', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
         }}>
           <AlertTriangle size={14} /> {gapCount} to complete
         </button>
@@ -256,7 +263,7 @@ export default function Directory({ embedded = false }) {
         </button>
       )}
       {canExportCsv && data && filtered.length > 0 && (
-        <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
+        <button type="button" onClick={exportCsv} className="dir-tool" style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
           border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
         }} title={`Export the ${filtered.length} people shown as CSV`}>
@@ -277,7 +284,7 @@ export default function Directory({ embedded = false }) {
           onKeyDown={onListKey} placeholder={chart ? 'Find someone on the chart…' : 'Search name, title, department, office…'} aria-label="Search people"
           style={{ width: '100%', paddingLeft: 30, paddingRight: query ? 30 : 12, fontSize: /* type-ok: iOS zooms a field under 16px */ mobile ? 16 : 13 }} />
         {query && (
-          <button type="button" onClick={() => setQuery('')} aria-label="Clear search" style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'none', color: NX.faint, cursor: 'pointer', padding: 4, display: 'flex' }}>
+          <button type="button" onClick={() => { setQuery(''); setCursor(-1); }} aria-label="Clear search" style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'none', color: NX.faint, cursor: 'pointer', padding: 4, display: 'flex' }}>
             <X size={14} />
           </button>
         )}
@@ -293,24 +300,25 @@ export default function Directory({ embedded = false }) {
           }}><Icon size={13} /> {lab}</button>
         ))}
       </div>
-      <div className="scroll-tabs" style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
+      <div className="scroll-tabs" style={{ display: 'flex', gap: 16, flex: horizontal ? '0 0 auto' : undefined }}>
         {QUICK.filter(([k]) => k !== 'pinned' || pins.length).map(([k, lab]) => (
           <button key={k} type="button" aria-pressed={quick === k} onClick={() => { setQuick(k); setCursor(-1); }} style={{
-            fontFamily: FONT, fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap', cursor: 'pointer',
-            border: `1px solid ${quick === k ? 'transparent' : NX.border}`, background: quick === k ? 'rgba(37,99,235,0.12)' : NX.surface, color: quick === k ? NX.blueInk : NX.dim,
+            // Words, the picked one underlined - the People list's own way to narrow (Neil, 12/29/2026).
+            fontFamily: FONT, fontSize: 13, fontWeight: quick === k ? 600 : 500, padding: '3px 0', whiteSpace: 'nowrap', cursor: 'pointer',
+            border: 'none', borderBottom: `2px solid ${quick === k ? 'var(--ink)' : 'transparent'}`, background: 'none', color: quick === k ? NX.ink : NX.dim,
           }}>{k === 'pinned' ? <Star size={11} style={{ verticalAlign: -1, marginRight: 4 }} /> : null}{lab}</button>
         ))}
       </div>
       {(companies.length > 1 || offices.length > 1) && (
         <div style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
           {companies.length > 1 && (
-            <FilterSelect value={company} onChange={setCompany} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={company} onChange={(v) => { setCompany(v); setCursor(-1); }} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Companies</option>
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </FilterSelect>
           )}
           {offices.length > 1 && (
-            <FilterSelect value={office} onChange={setOffice} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={office} onChange={(v) => { setOffice(v); setCursor(-1); }} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Offices</option>
               {offices.map((o) => <option key={o} value={o}>{o}</option>)}
             </FilterSelect>
@@ -368,7 +376,7 @@ export default function Directory({ embedded = false }) {
           {managing && gaps && gapCount > 0 && (
             <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-              border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
+              border: 'none', background: 'none', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
             }}>
               <AlertTriangle size={14} /> {gapCount} to complete
             </button>
@@ -382,7 +390,7 @@ export default function Directory({ embedded = false }) {
             </button>
           )}
           {canExportCsv && data && filtered.length > 0 && (
-            <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
+            <button type="button" onClick={exportCsv} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
               border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
             }} title={`Export the ${filtered.length} people shown as CSV`}>
@@ -499,7 +507,16 @@ function PersonRow({ p, me, active, focused, onSelect, depth = 0, mobile = false
   return (
     <div data-email={p.email} data-flip={flip || p.email} className={`dir-row${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`}
       role="button" tabIndex={0} onClick={() => onSelect(p.email)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(p.email); } }}
+      // The row answers its own Enter: left to bubble, the list's key handler
+      // would open whoever the arrow-key cursor stands on instead. A key on
+      // one of the row's links (Chat, Call, Email) is the link's own - the row
+      // used to take it and open the card (People review, 12/29/2026).
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.stopPropagation();
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); onSelect(p.email);
+      }}
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', paddingLeft: 12 + depth * step, borderBottom: `1px solid ${NX.border}`, cursor: 'pointer', minWidth: 0, minHeight: 52 }}>
       <Avatar p={p} size={34} />
       <div style={{ flex: 1, minWidth: 0 }}>
@@ -565,13 +582,13 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
       <div style={{ fontSize: 13, color: NX.dim, marginBottom: 12 }}>
         The directory is only as good as these fields. Titles, departments, offices and phones sync both ways with Microsoft 365; photos come from Entra automatically once a person has one there.
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '20px 28px' }}>
         {Object.entries(GAP_LABELS).map(([key, label]) => {
           const rows = gaps[key] || [];
           if (!rows.length) return null;
           return (
-            <div key={key} style={{ border: `1px solid ${NX.border}`, borderRadius: 10, padding: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{label} <span style={{ color: NX.faint, fontWeight: 600 }}>{rows.length}</span></div>
+            <div key={key}>
+              <div style={{ fontSize: 13, fontWeight: 600, paddingBottom: 6, marginBottom: 6, borderBottom: `1px solid ${NX.border}` }}>{label} <span style={{ color: NX.faint, fontWeight: 500 }}>{rows.length}</span></div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 160, overflowY: 'auto' }}>
                 {rows.map((em) => key === 'departmentLead' ? (
                   <div key={em} style={{ fontSize: 13, color: NX.ink }}>{em}</div>
@@ -589,7 +606,7 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
       <div style={{ fontSize: 12, color: NX.faint, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><MapPin size={12} /> Department heads are set in Settings &gt; Companies &gt; the company &gt; Departments.</div>
       {/* Only administrators are sent the reason; everyone else just sees no Teams status. */}
       {presenceOff && (
-        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8, padding: '8px 10px', borderRadius: 8, background: NX.surface2, border: `1px solid ${NX.border}` }}>
+        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8 }}>
           <strong style={{ color: NX.ink }}>Teams status is off.</strong> {presenceOff}
         </div>
       )}

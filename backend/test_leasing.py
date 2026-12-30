@@ -453,7 +453,7 @@ class LeasingApiTests(unittest.TestCase):
         lid = self.client.post("/leasing/leases", json=self._body(phone="760-555-0100", email="")).json()["id"]
         # Before the accounting app serves the full record: the ledger's name, the lease's own details.
         c = self.client.get("/leasing/customers/C00498").json()
-        self.assertEqual((c["name"], c["phone"], c["active"], c["source"]), ("Greens Fairfield, LLC.", "760-555-0100", True, "ledger"))
+        self.assertEqual((c["name"], c["phone"], c["active"], c["source"]), ("Greens Fairfield, LLC.", "+1 (760) 555-0100", True, "ledger"))   # saved in the standard form (12/29/2026)
         self.assertEqual([x["id"] for x in c["leases"]], [lid])
         self.assertTrue(self._row(lid)[0]["customerActive"])
         # Intacct's record, inactive.

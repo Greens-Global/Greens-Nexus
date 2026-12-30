@@ -32,7 +32,10 @@ import { dialog } from '../ui/dialog';
 import PersonHolds from './PersonHolds';
 import { payFrequencyLabel, payFrequencyOptions } from '../lib/payFrequency';
 
-const lbl = { fontSize: 11, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '12px 0 4px', textTransform: 'uppercase', letterSpacing: '.04em' };
+// A label as on the person page: plain words, never capitals (Neil, 12/29/2026).
+const lbl = { fontSize: 12, fontWeight: 500, color: 'var(--muted)', display: 'block', margin: '14px 0 4px' };
+// A part of the review: its title in ink, over what it holds.
+const part = { fontSize: 13, fontWeight: 600, color: 'var(--ink)', marginBottom: 4 };
 const hint = { fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 };
 const payUnit = (p) => (p.payBasis === 'hourly' ? 'hourly' : p.frequency || 'annual');
 const perWords = (p) => (p.payBasis === 'hourly' ? 'an hour' : payFrequencyLabel(payUnit(p)).toLowerCase());
@@ -508,6 +511,11 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const reports = (ctx?.reports || []).filter(r => r.kind === 'manager');
   const covered = (ctx?.reports || []).filter(r => r.kind === 'backup');
   const needsManager = reports.length > 0 && !reportsTo;
+  // A report picked to take the team cannot report to themselves: the server
+  // puts them under the leaver's own manager (People review, 12/29/2026).
+  const pickedReport = !!reportsTo && reports.some(r => r.email === reportsTo);
+  const leaverEmail = (e.workEmail || '').toLowerCase();
+  const leaverManager = (e.managerEmail || '').toLowerCase();
   const body = () => ({
     inputs: { ...f, send_package: sending, merge: extra, offboarding: { mailboxAction: mailbox, delegateTo: mailbox === 'share' ? trustees : [],
       handoverTo, handoverIncludeCompleted: includeCompleted, reportsTo } },
@@ -540,7 +548,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
     catch (err) { setBusy(''); throw new Error(err?.message || 'Could not offboard.', { cause: err }); }
   }
   const radio = (val, label, sub) => (
-    <label style={{ display: 'flex', gap: 10, padding: '9px 11px', borderRadius: 10, border: `1px solid ${mailbox === val ? 'var(--pine)' : 'var(--line)'}`, background: mailbox === val ? 'hsla(var(--color-green),0.06)' : 'transparent', cursor: 'pointer', marginBottom: 8 }}>
+    <label style={{ display: 'flex', gap: 10, padding: '6px 0', cursor: 'pointer' }}>
       <input type="radio" name="offMailbox" checked={mailbox === val} onChange={() => { setMailbox(val); setPreview(null); }} style={{ marginTop: 2 }} />
       <div><div style={{ fontSize: 13, fontWeight: 600 }}>{label}</div><div style={{ fontSize: 12, color: 'var(--muted)' }}>{sub}</div></div>
     </label>
@@ -595,8 +603,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
             )}
           </div>
           {f.last_day ? (
-            <div style={{ marginTop: 10, borderRadius: 10, padding: '9px 12px', fontSize: 13,
-              background: immediate ? 'hsla(var(--color-red),0.08)' : 'hsla(var(--color-blue),0.08)' }}>
+            <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.5, color: immediate ? 'hsl(var(--color-red))' : 'var(--ink)' }}>
               {immediate
                 ? <>{f.last_day === today ? 'Today' : `${usDay(f.last_day)} is already past`}: their access ends as soon as you confirm{sending && <>, and the paperwork goes to their <b>personal email</b>{e.personalEmail ? ` (${e.personalEmail})` : ' - none on file yet'}</>}.</>
                 : <>They keep their access through {usDay(f.last_day)}; the morning after, Nexus marks them Left by itself. {sending && <>The paperwork goes to their <b>work email</b>{e.workEmail ? ` (${e.workEmail})` : ''} - if it is still unsigned when their account closes, it moves to their personal email. </>}The offboarding checklist starts now.</>}
@@ -617,8 +624,13 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>{nameOf(reportsTo)}
                 <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => { setReportsTo(''); setPreview(null); }}>Change</button></div>
             ) : (
-              <PersonSearchSelect placeholder="Who they report to from now on" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== (e.workEmail || '').toLowerCase()) }]}
+              <PersonSearchSelect placeholder="Who they report to from now on" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== leaverEmail) }]}
                 onPick={em => { setReportsTo(em || ''); setPreview(null); }} />
+            )}
+            {pickedReport && (
+              <div style={hint}>
+                {nameOf(reportsTo)} is one of their reports - {nameOf(reportsTo)} will {leaverManager ? `report to ${nameOf(leaverManager)}.` : 'have no manager until one is set.'}
+              </div>
             )}
             <div style={hint}>Their Reports To changes when {e.firstName || 'they'} becomes Left.</div>
           </>)}
@@ -630,26 +642,27 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
           <label style={lbl}>Their Mailbox</label>
           {radio('share', 'Keep it as a shared mailbox and release the license', 'Someone keeps reading their mail - pick who below. IT converts the mailbox in Exchange; then Nexus releases the license and renames the account to Z #Inactive and their name.')}
           {mailbox === 'share' && (
-            <div style={{ marginBottom: 8 }}>
+            <div style={{ marginBottom: 8, paddingLeft: 23 }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                 {trustees.map(t => (
-                  <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 999, background: 'var(--mist)', border: '1px solid var(--line)', fontSize: 12 }}>
-                    {nameOf(t)}<button type="button" onClick={() => setTrustees(x => x.filter(y => y !== t))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={12} /></button>
+                  <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, marginRight: 12 }}>
+                    {nameOf(t)}<button type="button" aria-label={`Remove ${nameOf(t)}`} onClick={() => { setTrustees(x => x.filter(y => y !== t)); setPreview(null); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={12} /></button>
                   </span>
                 ))}
               </div>
-              <PersonSearchSelect placeholder="+ who gets their mail" groups={[{ label: 'Nexus People', people: people.filter(p => !trustees.includes(p.email)) }]}
-                onPick={em => em && setTrustees(x => [...x, em])} />
+              {/* Never the leaver: their own mailbox is the one being handed on. */}
+              <PersonSearchSelect placeholder="+ who gets their mail" groups={[{ label: 'Nexus People', people: people.filter(p => !trustees.includes(p.email) && p.email !== leaverEmail) }]}
+                onPick={em => { if (em) { setTrustees(x => [...x, em]); setPreview(null); } }} />
             </div>
           )}
           {radio('remove', 'Block sign-in and release the license', 'Mail stops and the mailbox is deleted; the license goes back to the pool.')}
           <label style={lbl}>Their Tasks Go To</label>
           {handoverTo ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>{nameOf(handoverTo)}
-              <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => setHandoverTo('')}>Change</button></div>
+              <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => { setHandoverTo(''); setPreview(null); }}>Change</button></div>
           ) : (
-            <PersonSearchSelect placeholder="Blank = their supervisor" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== (e.workEmail || '').toLowerCase()) }]}
-              onPick={em => setHandoverTo(em || '')} />
+            <PersonSearchSelect placeholder="Blank = their supervisor" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== leaverEmail) }]}
+              onPick={em => { setHandoverTo(em || ''); setPreview(null); }} />
           )}
           <div style={hint}>Their open tasks move to this person, in one project of their previously assigned tasks. Equipment they hold stays Return Pending until someone marks it Received or Lost on their exit, and their future shifts come off the schedule.</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
@@ -667,22 +680,22 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
 
           {refused && !preview && <div ref={answerRef} role="alert"><Problem>{refused}</Problem></div>}
           {preview && (
-            <div ref={answerRef} style={{ marginTop: 18, border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: 'var(--mist)' }}>
-              <div style={{ fontWeight: 800, fontSize: 13 }}>{preview.immediate ? `${name} leaves today` : `${name} leaves on ${usDay(preview.lastDay)}`}</div>
+            <div ref={answerRef} style={{ marginTop: 22, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+              <div style={{ fontWeight: 600, fontSize: 15 }}>{preview.immediate ? `${name} leaves today` : `${name} leaves on ${usDay(preview.lastDay)}`}</div>
               {preview.package && preview.engine === 'documents' ? (
                 <>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginTop: 8 }}>
                     <div>
-                      <div style={{ ...lbl, marginTop: 0 }}>Package</div>
+                      <div style={part}>Package</div>
                       {preview.documents.map((d, i) => <div key={i} style={{ fontSize: 13 }}>{i + 1}. {d}</div>)}
                       <div style={hint}>Goes to {preview.sendTo} - {preview.why}.</div>
                     </div>
                     <div>
-                      <div style={{ ...lbl, marginTop: 0 }}>Signing Order</div>
+                      <div style={part}>Signing Order</div>
                       {preview.recipients.map(r => <div key={`${r.order}-${r.email}`} style={{ fontSize: 13 }}>{r.order}. {r.name} ({r.isSubject ? 'leaving' : r.roleLabel}) - {r.actionLabel}</div>)}
                     </div>
                   </div>
-                  <div style={{ fontSize: 13, marginTop: 10, padding: '8px 11px', borderRadius: 10, background: 'var(--card)' }}>
+                  <div style={{ fontSize: 13, marginTop: 10, lineHeight: 1.5 }}>
                     The offboarding goes ahead as set above. The package opens next: read each document, reword it for {name.split(' ')[0]} alone, add another document or a PDF, then <b>{preview.verifier?.name || 'HR'}</b> ({preview.verifier?.roleLabel || 'HR'}) sends it.
                   </div>
                   {(preview.problems || []).map(p => <Problem key={p}>{p}</Problem>)}
@@ -690,18 +703,18 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
               ) : preview.package ? (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, marginTop: 8 }}>
                   <div>
-                    <div style={{ ...lbl, marginTop: 0 }}>Package</div>
+                    <div style={part}>Package</div>
                     {preview.documents.map((d, i) => <div key={i} style={{ fontSize: 13 }}>{i + 1}. {d}</div>)}
                     <div style={hint}>Goes to {preview.sendTo} - {preview.why}.</div>
                     <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px', marginTop: 6 }}
                       onClick={() => setMail({ event: 'separation', entityId: preview.entityId, templateId: preview.templateId, note: preview.emailMessage || '' })}>Preview Email</button>
                   </div>
                   <div>
-                    <div style={{ ...lbl, marginTop: 0 }}>Signing Order</div>
+                    <div style={part}>Signing Order</div>
                     {preview.recipients.map(r => <div key={`${r.order}-${r.email}`} style={{ fontSize: 13 }}>{r.order}. {r.isSubject ? name : r.role === 'manager' ? `${r.name} (manager)` : `You (${r.role}) - countersign after ${name}`}</div>)}
                   </div>
                   <div>
-                    <div style={{ ...lbl, marginTop: 0 }}>Filed In Egnyte</div>
+                    <div style={part}>Filed In Egnyte</div>
                     <div style={{ fontSize: 13, display: 'flex', gap: 6 }}><FolderOpen size={13} style={{ flexShrink: 0, marginTop: 2, color: 'var(--muted)' }} />{name} &gt; {preview.egnyteSubfolder}</div>
                   </div>
                 </div>
@@ -721,7 +734,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
               )}
               {mailbox === 'share' && (
                 <div style={{ marginTop: 12 }}>
-                  <div style={{ ...lbl, marginTop: 0 }}>Shared Mailbox - Done By Hand</div>
+                  <div style={part}>Shared Mailbox - Done By Hand</div>
                   <MailboxHandoverSteps upn={e.workEmail} trustees={trustees} nameOf={nameOf} toastErr={toastErr} />
                 </div>
               )}
@@ -863,12 +876,12 @@ export function SeparationPackageModal({ employee: e, onClose, onSent, toastErr 
           <div style={{ marginTop: 16, border: '1px solid var(--line)', borderRadius: 12, padding: '12px 14px', background: 'var(--mist)' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
               <div>
-                <div style={{ ...lbl, marginTop: 0 }}>Package</div>
+                <div style={part}>Package</div>
                 {(preview.documents || []).map((d, i) => <div key={i} style={{ fontSize: 13 }}>{i + 1}. {d}</div>)}
                 <div style={hint}>Goes to {preview.sendTo} - {preview.why}.</div>
               </div>
               <div>
-                <div style={{ ...lbl, marginTop: 0 }}>Signing Order</div>
+                <div style={part}>Signing Order</div>
                 {(preview.recipients || []).map(r => <div key={`${r.order}-${r.email}`} style={{ fontSize: 13 }}>{r.order}. {r.isSubject ? name : r.role === 'manager' ? `${r.name} (manager)` : `${r.name || 'You'} - countersign after ${name}`}</div>)}
               </div>
             </div>

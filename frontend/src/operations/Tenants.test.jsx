@@ -39,7 +39,8 @@ describe('Operations > Tenants', () => {
     expect(screen.getByText('Whitfield Landscaping')).toBeTruthy();
     expect(screen.getByText('A12, B4')).toBeTruthy();
     expect(screen.getAllByText('Temecula').length).toBe(2);
-    expect(screen.getByRole('link', { name: '(951) 555-0142' }).getAttribute('href')).toBe('tel:9515550142');
+    // Cubby's number, shown the one way and dialed with its country code (Neil, 12/29/2026).
+    expect(screen.getByRole('link', { name: '+1 (951) 555-0142' }).getAttribute('href')).toBe('tel:+19515550142');
     expect(screen.getByRole('link', { name: 'dana@example.com' }).getAttribute('href')).toBe('mailto:dana@example.com');
     // What is owed is red words; nothing owed is a hyphen. US dates.
     expect(screen.getByText('$129.50').style.color).toBe('var(--bad-fg)');

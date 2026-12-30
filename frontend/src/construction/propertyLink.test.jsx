@@ -157,7 +157,8 @@ describe('Vehicles and heavy equipment on the job (Round Two)', () => {
     expect(screen.getByText(/1 open ticket/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Hours on Excavator 3'), { target: { value: '1270' } });
     fireEvent.click(screen.getByText('Log Hours'));
-    await waitFor(() => expect(api.logFleetReading).toHaveBeenCalledWith('l1', { value: 1270 }));
+    // Sent with a key the server answers a resend by (12/29/2026).
+    await waitFor(() => expect(api.logFleetReading).toHaveBeenCalledWith('l1', { value: 1270 }, { headers: { 'Idempotency-Key': expect.any(String) } }));
     expect(reload).toHaveBeenCalled();
   });
 

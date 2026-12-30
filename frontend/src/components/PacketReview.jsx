@@ -18,6 +18,8 @@ import { api } from '../api';
 import { formatDate, formatDateTime, formatHHMM } from '../lib/datetime';
 import { Spinner, LoadingState } from './AsyncState';
 import DetailsFormFields from './DetailsFormFields';
+import PhoneField from './PhoneField';
+import { formatPhone } from '../lib/phone';
 import { GENDERS } from '../lib/genders';
 import SignOnceModal from './SignOnceModal';
 import OwnWordingBuilder from './hiring/OwnWordingBuilder';
@@ -251,6 +253,11 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
     <div><label style={lbl} htmlFor={`rv-${key}`}>{label}</label>
       <input id={`rv-${key}`} className="form-input" style={{ width: '100%' }} value={form[key] || ''} onChange={e => set(key, e.target.value)} {...props} /></div>
   );
+  // A phone is the one phone box (Neil, 12/29/2026); opening it changes nothing.
+  const phoneBox = (label, key) => (
+    <div><label style={lbl} htmlFor={`rv-${key}`}>{label}</label>
+      <PhoneField id={`rv-${key}`} value={form[key] || ''} onChange={x => set(key, x)} ariaLabel={label} compact /></div>
+  );
   const dateBox = (label, key) => (
     <div><label style={lbl}>{label}</label>
       <DateField value={form[key] || ''} onChange={x => set(key, x || '')} placeholder="MM/DD/YYYY" title={label} style={{ width: '100%' }} /></div>
@@ -412,12 +419,12 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                     {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
                   </select></div>
               )}
-              {field('Phone', 'phone')}
+              {phoneBox('Phone', 'phone')}
               <div style={{ gridColumn: '1 / -1' }}>{field('Current Address', 'address')}</div>
               {!isOffer && <div style={{ gridColumn: '1 / -1' }}>{field('Permanent Address', 'permanent_address')}</div>}
               {!isOffer && field('Emergency Contact', 'emergency_name')}
               {!isOffer && field('Relationship', 'emergency_relationship')}
-              {!isOffer && field('Emergency Phone', 'emergency_phone')}
+              {!isOffer && phoneBox('Emergency Phone', 'emergency_phone')}
               {field('Work Starts At', 'work_start', { type: 'time' })}
               {field('Work Ends At', 'work_end', { type: 'time' })}
               <div style={{ gridColumn: '1 / -1' }}><label style={lbl}>Work Days</label>
@@ -490,10 +497,10 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
                 {d.preferred_name && <Row k="Preferred Name" v={d.preferred_name} />}
                 {d.dob && <Row k="Date of Birth" v={formatDate(d.dob)} />}
                 {d.gender && <Row k="Gender" v={d.gender} />}
-                <Row k="Phone" v={d.phone} />
+                <Row k="Phone" v={formatPhone(d.phone)} />
                 <Row k="Address" v={d.address} />
                 {d.permanent_address && <Row k="Permanent Address" v={d.permanent_address} />}
-                {!isOffer && <Row k="Emergency Contact" v={d.emergency_name && `${d.emergency_name}${d.emergency_relationship ? ` (${d.emergency_relationship})` : ''}${d.emergency_phone ? ` - ${d.emergency_phone}` : ''}`} />}
+                {!isOffer && <Row k="Emergency Contact" v={d.emergency_name && `${d.emergency_name}${d.emergency_relationship ? ` (${d.emergency_relationship})` : ''}${d.emergency_phone ? ` - ${formatPhone(d.emergency_phone)}` : ''}`} />}
                 {(data.answers || []).map((a, i) => a.type === 'heading'
                   ? <div key={`h-${i}`} style={{ fontSize: 13, fontWeight: 800, marginTop: 8 }}>{a.label}</div>
                   : <Row key={a.key} k={a.label} v={a.locked ? <Locked /> : a.value} />)}

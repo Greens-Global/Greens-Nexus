@@ -52,7 +52,8 @@ export default function ScheduleMonth({ days, shifts, openShifts, timeoff, holid
   return (
     <div style={{ border: '1px solid var(--line)', borderRadius: 12, overflow: 'hidden', background: 'var(--card)' }}>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', background: 'var(--bg)', borderBottom: '1px solid var(--line)' }}>
-        {headers.map((h) => <div key={h} style={{ padding: '8px 10px', fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em' }}>{h}</div>)}
+        {/* "Mon", as the week grid heads its days - it was an uppercase eyebrow (12/29/2026). */}
+        {headers.map((h) => <div key={h} style={{ padding: '8px 10px', fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>{h}</div>)}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))' }}>
         {cells.map((d) => {

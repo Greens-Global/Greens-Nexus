@@ -20,6 +20,9 @@ import { fetchCareersCompany, fetchCareersOpening, submitCareersApplication } fr
 import { formatDate } from '../lib/datetime';
 import { Spinner, LoadingState } from '../components/AsyncState';
 import JobDescription from '../components/hiring/JobDescription';
+import PhoneField from '../components/PhoneField';
+import { countryOfZone } from '../lib/phone';
+import { LOCAL_TZ } from '../lib/worldClockZones';
 
 const ink = 'var(--ink, #111827)';
 const muted = 'var(--muted, #6b7280)';
@@ -27,6 +30,10 @@ const line = 'var(--line, #e5e7eb)';
 const brand = '#15803d';
 const lbl = { fontSize: 13, fontWeight: 700, color: muted, display: 'block', margin: '14px 0 5px' };
 const input = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line, #d1d5db)', borderRadius: 10, padding: '11px 12px', fontSize: /* type-ok: iOS zooms a field under 16px */ 16, fontFamily: 'Inter,sans-serif', background: 'var(--card, #fff)', color: ink };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...input, background: undefined, backgroundColor: 'var(--card, #fff)' };
+// An applicant has no record to say their country: a phone's code starts where they are.
+const HERE = countryOfZone(LOCAL_TZ);
 const MAX_MB = 10;
 const RESUME_RE = /\.(pdf|docx?)$/i;
 
@@ -188,7 +195,10 @@ export function ApplyForm({ opening, company, consentText }) {
         {text('First Name *', 'first_name', { autoComplete: 'given-name', maxLength: 80 })}
         {text('Last Name *', 'last_name', { autoComplete: 'family-name', maxLength: 80 })}
         {text('Email *', 'email', { type: 'email', autoComplete: 'email', maxLength: 200 })}
-        {text('Phone *', 'phone', { type: 'tel', autoComplete: 'tel', maxLength: 40 })}
+        {/* The one phone box (Neil, 12/29/2026); the code starts where they are. */}
+        <div><label style={lbl} htmlFor="ap-phone">Phone *</label>
+          <PhoneField id="ap-phone" value={v.phone} onChange={(x) => setV(p => ({ ...p, phone: x }))} fieldStyle={phoneField} defaultCountry={HERE}
+            ariaLabel="Phone *" compact inputProps={{ name: 'phone' }} /></div>
         {text('Location *', 'location', { autoComplete: 'address-level2', placeholder: 'City, State', maxLength: 120 })}
         {text('LinkedIn Profile (Optional)', 'linkedin_url', { type: 'url', placeholder: 'https://www.linkedin.com/in/...', maxLength: 300 })}
       </div>

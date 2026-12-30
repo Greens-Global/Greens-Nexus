@@ -213,7 +213,9 @@ class TestActivation(_Base):
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["channel"], "sms")
         phone, code = self.sent_sms[-1]
-        self.assertEqual(phone, "+14155551234")
+        # Stored in the standard form (12/29/2026); the text goes to the same number.
+        self.assertEqual(phone, "+1 (415) 555-1234")
+        self.assertEqual(sentdm.normalize_phone(phone), "+14155551234")
         # stored hashed, never plaintext
         row = self._code_rows("activate")[-1]
         self.assertNotIn(code, row.code_hash)
@@ -239,7 +241,8 @@ class TestActivation(_Base):
         r = self.client.post("/external-auth/activate/send-code",
                              json={"token": token, "phone": "+1 (619) 555-0000"})
         self.assertEqual(r.json()["channel"], "sms")
-        self.assertEqual(self.sent_sms[-1][0], "+16195550000")   # normalized
+        self.assertEqual(self.sent_sms[-1][0], "+1 (619) 555-0000")   # the standard form
+        self.assertEqual(sentdm.normalize_phone(self.sent_sms[-1][0]), "+16195550000")
 
     def test_email_fallback_channel(self):
         self._enroll()
@@ -773,6 +776,101 @@ class TestForcedPhoneVerify(_Base):
         self.assertEqual(v.status_code, 200, v.text)
         self.assertNotIn("needsPhoneVerify", v.json())
         self.assertIn(bff_session.SESSION_COOKIE, v.cookies)
+
+
+class TestPhoneStandardForm(_Base):
+    """A guest's number is kept in the one standard form (Neil, 12/29/2026,
+    phone_format.py), and the same number in another dress is never a new
+    number: an admin's save of something else re-stamps nobody as verified."""
+
+    OLD = "2026-10-01T09:00:00+00:00"
+
+    def _row(self):
+        db = database.SessionLocal()
+        try:
+            return db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == GUEST).first()
+        finally:
+            db.close()
+
+    def _set(self, **kw):
+        db = database.SessionLocal()
+        try:
+            row = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == GUEST).first()
+            for k, v in kw.items():
+                setattr(row, k, v)
+            db.commit()
+        finally:
+            db.close()
+
+    def _save(self, **body):
+        r = self.client.patch(f"/external-users/{GUEST}", json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        return self._row()
+
+    def test_enrolling_stores_the_standard_form_and_attests_it(self):
+        self._enroll(phone="+14155551234")
+        row = self._row()
+        self.assertEqual(row.phone, "+1 (415) 555-1234")
+        self.assertTrue(row.phone_verified_at)
+        self.assertEqual(sentdm.normalize_phone(row.phone), "+14155551234")     # the texts go to the same number
+
+    def test_an_edit_that_does_not_touch_the_phone_leaves_it_and_its_stamp(self):
+        self._enroll(phone="+14155551234")
+        self._set(phone="+1 (415) 555-1234", phone_verified_at=self.OLD)        # as the one-time tidy leaves it
+        # The form sends the number it was given with every save.
+        row = self._save(first_name="Patricia", phone="+1 (415) 555-1234")
+        self.assertEqual((row.first_name, row.phone, row.phone_verified_at), ("Patricia", "+1 (415) 555-1234", self.OLD))
+        row = self._save(company="BuildCo West")                                # or no phone at all
+        self.assertEqual((row.phone, row.phone_verified_at), ("+1 (415) 555-1234", self.OLD))
+
+    def test_a_number_the_person_never_verified_is_not_stamped_by_an_unrelated_save(self):
+        self._enroll()
+        self._set(phone="+1 (415) 555-1234", phone_verified_at="")             # typed by them, its code never entered
+        for sent in ("+1 (415) 555-1234", "+14155551234", "+1 415-555-1234", "(415) 555-1234", "14155551234"):
+            row = self._save(last_name="Partner-Lee", phone=sent)
+            self.assertEqual((row.phone, row.phone_verified_at), ("+1 (415) 555-1234", ""), sent)
+
+    def test_a_number_kept_the_old_way_takes_the_standard_form_without_a_new_stamp(self):
+        self._enroll()
+        self._set(phone="+14155551234", phone_verified_at=self.OLD)            # how it was stored before 12/29/2026
+        row = self._save(first_name="Pat", phone="+14155551234")
+        self.assertEqual((row.phone, row.phone_verified_at), ("+1 (415) 555-1234", self.OLD))
+        self._set(phone="4155551234", phone_verified_at=self.OLD)              # ten bare digits from an old activation
+        row = self._save(first_name="Pat", phone="4155551234")
+        self.assertEqual((row.phone, row.phone_verified_at), ("+1 (415) 555-1234", self.OLD))
+
+    def test_a_really_new_number_is_attested_as_today(self):
+        self._enroll(phone="+14155551234")
+        self._set(phone_verified_at=self.OLD)
+        row = self._save(phone="+1 (619) 555-0000")
+        self.assertEqual(row.phone, "+1 (619) 555-0000")
+        self.assertTrue(row.phone_verified_at and row.phone_verified_at != self.OLD)
+        row = self._save(phone="")                                              # cleared: the stamp goes with it
+        self.assertEqual((row.phone, row.phone_verified_at), ("", ""))
+
+    def test_a_number_typed_at_activation_is_stored_standard_and_texted_where_it_always_was(self):
+        self._enroll()
+        token = self._token()
+        r = self.client.post("/external-auth/activate/send-code", json={"token": token, "phone": "619 555 0000"})
+        self.assertEqual((r.status_code, r.json()["channel"], r.json()["hint"]), (200, "sms", "***0000"), r.text)
+        row = self._row()
+        self.assertEqual((row.phone, row.phone_verified_at), ("+1 (619) 555-0000", ""))    # unverified until its code lands
+        phone, code = self.sent_sms[-1]
+        self.assertEqual(sentdm.normalize_phone(phone), sentdm.normalize_phone("619 555 0000"))
+        v = self.client.post("/external-auth/activate/verify", json={"token": token, "code": code})
+        self.assertEqual(v.status_code, 200, v.text)
+        row = self._row()
+        self.assertEqual(row.phone, "+1 (619) 555-0000")
+        self.assertTrue(row.phone_verified_at)
+
+    def test_a_number_with_no_code_takes_the_code_its_text_is_sent_to(self):
+        self._enroll()
+        with mock.patch.dict(os.environ, {"NEXUS_SMS_DEFAULT_COUNTRY": "91"}):
+            r = self.client.post("/external-auth/activate/send-code",
+                                 json={"token": self._token(), "phone": "98765 43210"})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(self._row().phone, "+91 98765 43210")
+            self.assertEqual(sentdm.normalize_phone(self.sent_sms[-1][0]), "+919876543210")
 
 
 if __name__ == "__main__":

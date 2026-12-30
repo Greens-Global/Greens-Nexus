@@ -779,6 +779,11 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     if not p:
         raise HTTPException(404, "Project not found")
     require_project_access(db, user, p, "owner")
+    # A construction job's schedule is not binned from here (12/29/2026): the
+    # job lost its milestones and punch list, and the next punch item built a
+    # second project beside the one in the bin.
+    import construction_tasks
+    construction_tasks.guard_project_delete(db, p)
 
     # Soft delete (Sept 2026). The project, and its tasks with it - the hard
     # delete took them, and a project restored empty is not a restore.
@@ -1038,6 +1043,12 @@ def resolve_handover_target(db: Session, email: str, requested: str = "") -> str
     return ""
 
 
+def _business_today() -> date:
+    """Today on the company's clock (hr_checklists._today - Pacific), never the server's UTC day."""
+    import hr_checklists
+    return hr_checklists._today()
+
+
 def handover_person(db: Session, email: str, to_email: str, include_completed: bool = False,
                     actor: str = "") -> dict:
     """Hand a departing person's task work to someone else. Called by HR
@@ -1167,7 +1178,9 @@ def handover_person(db: Session, email: str, to_email: str, include_completed: b
             section_id="", team_id="", parent_task_id="", subtask_ids=[],
             blocked_by_ids=[], blocking_ids=[], dependency_types={}, tags=[],
             custom_field_values={},
-            start_on="", due_on=(date.today() + timedelta(days=7)).isoformat(),
+            # A week from today where the company works - the server's own
+            # day is UTC, tomorrow from 4 PM Pacific (People review, 12/29/2026).
+            start_on="", due_on=(_business_today() + timedelta(days=7)).isoformat(),
             approval_status="none", completed=False, completed_at="",
             comment_ids=[], attachment_ids=[], activity_ids=[],
             created_at=now, modified_at=now, created_by=actor or to_email,

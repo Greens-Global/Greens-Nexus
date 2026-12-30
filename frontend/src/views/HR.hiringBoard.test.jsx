@@ -6,13 +6,13 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 // again, so a card never says "No Interview Booked" over one that is booked,
 // or keeps an interview the move just withdrew.
 
-const ctl = { rows: [], canEdit: true, moved: null };
+const ctl = { rows: [], canEdit: true, moved: null, metaPending: false, metaFails: false };
 const apiMock = vi.hoisted(() => ({ api: null }));
 const updateCandidate = vi.fn();
 vi.mock('../api', () => {
   const known = {
     getCandidates: () => Promise.resolve(ctl.rows),
-    headcountMeta: () => Promise.resolve({ canEditHiring: ctl.canEdit }),
+    headcountMeta: () => (ctl.metaFails ? Promise.reject(new Error('down')) : ctl.metaPending ? new Promise(() => {}) : Promise.resolve({ canEditHiring: ctl.canEdit })),
     updateCandidate: (...a) => updateCandidate(...a),
     hiringOptions: () => Promise.resolve({ aiEnabled: false, roles: [], departments: [], sources: [], openings: [] }),
     getPackets: () => Promise.resolve({ rolesNeedingPacket: [] }),
@@ -24,7 +24,7 @@ const confirm = vi.fn(() => Promise.resolve(true));
 vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirm(...a), prompt: vi.fn(() => Promise.resolve('')), alert: vi.fn() } }));
 vi.mock('../lib/queries', async (real) => ({ ...(await real()), useEntities: () => ({ data: [] }), usePeopleDirectory: () => ({ data: [] }) }));
 vi.mock('../contexts/RoleContext', async (real) => ({ ...(await real()), useRole: () => ({ canAccessModule: () => true, can: () => true, myEmail: 'hr@x.com', myGrantedModules: new Set() }) }));
-const { HiringTab } = await import('./HR');
+const { HiringTab } = await import('../components/hiring/HiringTab');
 
 const jane = { id: 'c1', firstName: 'Jane', lastName: 'Doe', email: 'jane@gmail.com', roleTitle: 'Analyst', stage: 'interview', canSkip: true, canEdit: true,
   interview: { status: 'scheduled', at: '2027-01-05T18:00:00Z', interviewers: [] } };
@@ -36,7 +36,7 @@ const drop = (lane) => {
 };
 
 describe('the Hiring board', () => {
-  beforeEach(() => { ctl.rows = [jane]; ctl.canEdit = true; updateCandidate.mockReset(); confirm.mockClear(); });
+  beforeEach(() => { ctl.rows = [jane]; ctl.canEdit = true; ctl.metaPending = false; ctl.metaFails = false; updateCandidate.mockReset(); confirm.mockClear(); });
 
   it('moved back, the interview the server withdrew is gone from the card', async () => {
     show();
@@ -62,5 +62,27 @@ describe('the Hiring board', () => {
     const card = await screen.findByRole('button', { name: /^Jane Doe/ });
     await waitFor(() => expect(screen.queryByRole('button', { name: /New/ })).toBeNull());
     expect(card.getAttribute('draggable')).toBe('false');
+  });
+
+  // People review, 12/29/2026: + New used to show until the server said no.
+  it('+ New waits for the server: not offered while the answer is out, offered once it says yes', async () => {
+    ctl.metaPending = true;
+    const first = show();
+    await screen.findByRole('button', { name: /^Jane Doe/ });
+    expect(screen.queryByRole('button', { name: /New/ })).toBeNull();
+    first.unmount();
+    ctl.metaPending = false;
+    show();
+    expect(await screen.findByRole('button', { name: /New/ })).toBeTruthy();
+  });
+
+  it('a failed read does not hide + New for good: it follows what People knows about the caller', async () => {
+    ctl.metaFails = true;
+    const editor = show({ canEditFallback: true });
+    expect(await screen.findByRole('button', { name: /New/ })).toBeTruthy();
+    editor.unmount();
+    show({ canEditFallback: false });                                      // a viewer: still nothing to press
+    await screen.findByRole('button', { name: /^Jane Doe/ });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /New/ })).toBeNull());
   });
 });

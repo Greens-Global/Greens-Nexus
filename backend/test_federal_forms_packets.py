@@ -42,6 +42,7 @@ import job_switch  # noqa: E402
 import main  # noqa: E402
 import middleware_hardening  # noqa: E402
 import models  # noqa: E402
+import person_secrets  # noqa: E402
 from federal_forms import FORMS, editions, watch  # noqa: E402
 from routers import esign  # noqa: E402
 
@@ -349,8 +350,12 @@ class PacketTests(FederalPacketCase):
         ev = self.db.query(models.HrLifeEvent).filter_by(id=eid).first()
         self.assertEqual(ev.status, "completed", ev.apply_note)
         emp = self.db.query(models.NexusEmployee).filter_by(id=ev.employee_id).first()
-        self.assertEqual(emp.bank, [{"holder": "Jane Doe", "bankName": "Chase", "routingOrIfsc": GOOD_ROUTING,
-                                     "number": GOOD_ACCOUNT, "type": "checking", "source": "direct_deposit"}])
+        # The account number is kept sealed and the account has an id (Neil, 12/29/2026, person_secrets.py).
+        self.assertNotIn(GOOD_ACCOUNT, json.dumps(emp.bank))
+        self.assertEqual(len(emp.bank[0]["id"]), 32)
+        self.assertEqual([{**b, "number": person_secrets.unseal(b["number"]), "id": ""} for b in emp.bank],
+                         [{"holder": "Jane Doe", "bankName": "Chase", "routingOrIfsc": GOOD_ROUTING,
+                           "number": GOOD_ACCOUNT, "type": "checking", "source": "direct_deposit", "id": ""}])
         record = json.dumps({"personal": emp.personal, "compliance": emp.compliance, "bank": emp.bank,
                              "custom": getattr(emp, "custom_fields", None)})
         self.assertNotIn("123456789", record.replace("-", "").replace(GOOD_ACCOUNT, ""))

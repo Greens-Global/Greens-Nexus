@@ -90,7 +90,11 @@ class ExitFixTests(unittest.TestCase):
         self.calls = []
         self._saved = [(hr, n, getattr(hr, n)) for n in
                        ("_graph_token", "_graph_set_signin", "_graph_revoke_sessions", "_graph_remove_all_licenses",
-                        "_graph_find_user", "_run_mailbox_export")]
+                        "_graph_find_user", "_entra_writes_enabled", "_graph_rename", "_run_mailbox_export")]
+        # As on production (People review, 12/29/2026): the status change's Microsoft
+        # 365 steps run only where this site may write there, and the rename with them.
+        hr._entra_writes_enabled = lambda: True
+        hr._graph_rename = lambda t, uid, name: None
         hr._graph_token = lambda: "tok"
         hr._graph_find_user = lambda t, em: ""      # never reach Graph from a test
         hr._graph_set_signin = lambda t, uid, en: self.calls.append(("signin", uid, en))

@@ -154,6 +154,7 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "list_reviews", "get_review", "marketing_numbers",
         # The schedule, approvals and Operations (Neil, 12/24/2026), each inside nexus_mcp_areas' harness.
         "my_schedule", "schedule_live", "schedule_teams", "team_schedule", "schedule_unshared", "schedule_confirmations",
+        "schedule_who_can_cover",                         # Neil, 12/29/2026 ("Ok"): who can cover a day - a read
         "approvals_waiting", "facility_numbers",
         # Round three (Neil, 12/26/2026): where a ticket goes, the usage report, files, everyday reads, the
         # caller's own time off, Construction jobs and Properties - each by its module's own rule.

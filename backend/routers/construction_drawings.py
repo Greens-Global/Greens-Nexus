@@ -33,7 +33,7 @@ import models
 from auth import get_current_user
 from database import get_db
 from construction_field import is_day
-from routers.construction import _emit, _log_activity, _may_read, _may_review, _me, _project, now_iso
+from routers.construction import _emit, _field_reader, _log_activity, _may_review, _me, _project, now_iso
 from routers.construction_field import JobMediaBody, make_media
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
@@ -70,8 +70,7 @@ def _out(db: Session, p, user: dict) -> dict:
 @router.get("/projects/{job_id}/drawings")
 def job_drawings(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     p = _project(db, job_id, user)
-    if not _may_read(db, user, p):
-        raise HTTPException(403, "You do not have access to this job.")
+    _field_reader(db, user, p)      # the job's readers, but a guest who only receives its reports
     return _out(db, p, user)
 
 
@@ -137,7 +136,7 @@ def add_drawing(job_id: str, body: DrawingIn, user: dict = Depends(get_current_u
 def _bell_revised(db: Session, p, d, actor: str) -> None:
     """The crew and the job's managers: one bell per sheet per person,
     rewritten in place by the next revision."""
-    people = {(e or "").strip().lower() for e in list(p.worker_emails or []) + list(p.manager_emails or [])}
+    people = set(construction_notify.here(db, list(p.worker_emails or []) + list(p.manager_emails or [])))
     for em in sorted(people - {"", actor}):
         construction_notify.bell(
             db, kind="drawing_revised", family=FAMILY, recipient=em, ref_id=f"drawing:{p.id}:{d.sheet_number}",
@@ -146,6 +145,30 @@ def _bell_revised(db: Session, p, d, actor: str) -> None:
                  "Build from the current sheet; the one before it is superseded.",
             label="Open Drawings", sub=f"project:{p.id}:drawings", requested_by=actor,
             company=getattr(p, "company_id", "") or "")
+
+
+def _bell_taken_back(db: Session, p, removed, back, actor: str) -> None:
+    """The current sheet was removed (12/29/2026): everyone whose bell says
+    "<sheet> is now Rev <removed>" is told what is true now - the revision
+    before it is current again, or the sheet is off the register. Only a bell
+    that still names the removed revision is rewritten, in place (a crew that
+    was never told of it has nothing to un-learn); it rings again, because
+    someone may already be building from the sheet that was taken back."""
+    N = models.NexusNotification
+    ref = f"drawing:{p.id}:{removed.sheet_number}"
+    rows = (db.query(N.recipient).filter(N.ref_id == ref, N.type == "construction_drawing_revised",
+                                         N.body.like(f"{removed.sheet_number} is now Rev {removed.revision}%")).all())
+    if back is not None:
+        body = (f"{removed.sheet_number} Rev {removed.revision} was taken off the register on {p.name}. "
+                f"Rev {back.revision} is the current sheet again - build from it.")
+    else:
+        body = (f"{removed.sheet_number} Rev {removed.revision} was taken off the register on {p.name}. "
+                "There is no current sheet for it now.")
+    for em in sorted({(r.recipient or "").lower() for r in rows} - {"", actor}):
+        construction_notify.bell(
+            db, kind="drawing_revised", family=FAMILY, recipient=em, ref_id=ref,
+            title="Drawing Revision Removed", body=body, label="Open Drawings", sub=f"project:{p.id}:drawings",
+            requested_by=actor, company=getattr(p, "company_id", "") or "")
 
 
 @router.delete("/drawings/{drawing_id}", status_code=204)
@@ -165,6 +188,8 @@ def remove_drawing(drawing_id: str, user: dict = Depends(get_current_user), db: 
         prev = db.query(D).filter(D.superseded_by == d.id, D.deleted_at == "").first()
         if prev is not None:
             prev.status, prev.superseded_by, prev.modified_at = "current", "", now
+        db.flush()
+        _bell_taken_back(db, p, d, prev, _me(user))
     _log_activity(db, project_id=p.id, entity_kind="drawing", entity_id=d.id, type="drawing_removed",
                   actor_email=_me(user), detail=f"removed drawing {d.sheet_number} Rev {d.revision}")
     db.commit()

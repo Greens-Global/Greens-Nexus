@@ -29,8 +29,18 @@ A DECLINED ONE IS NOT A DEAD END (12/27/2026): the owner's no, or a void in
 Nexus Sign, frees the field ticket it priced; a declined change order goes
 back to Draft (`redraft`) to be changed and sent again, or is voided.
 
-Statuses: Draft, Awaiting Approval, Sent, Signed, Declined, Void ("sending"
-for the seconds an envelope is being made). Bells are
+A CHANGE ORDER WITH A SUB (Neil, 12/29/2026). The same record, made against
+one of the job's commitments (`commitment_id`) instead of the client's
+contract: it has no signer and no envelope. The named approver approves it -
+or, when nobody is named, a job manager who may see its cost - and that
+raises the commitment's amount by the change order's, once (`applied_at`,
+the commitment's before / after kept in `contract_before` / `contract_after`,
+one `commitment_changed` activity row naming the change order). It then
+counts as an approved change in the budget (status Approved). Void takes the
+amount back off the commitment.
+
+Statuses: Draft, Awaiting Approval, Sent, Signed, Approved (one with a sub),
+Declined, Void ("sending" for the seconds an envelope is being made). Bells are
 server-side, one per change order per person, updated in place
 (construction_notify.bell, family "change_order").
 """
@@ -47,7 +57,7 @@ import models
 from number_text import minus
 
 LINK_KIND = "change_order"
-STATUSES = ("draft", "awaiting_approval", "sent", "signed", "declined", "void")
+STATUSES = ("draft", "awaiting_approval", "sent", "signed", "approved", "declined", "void")
 OPEN = ("draft", "awaiting_approval", "sending", "sent")
 DEAD = ("declined", "void")          # holds no field ticket and no RFI
 SENDING_MINUTES = 5                  # longer than any send: the server died mid-way
@@ -108,13 +118,30 @@ def live_envelope(db: Session, link_kind: str, link_id: str) -> str:
     return row[0] if row else ""
 
 
+def signed_envelope(db: Session, link_kind: str, link_id: str):
+    """The id of the envelope for this record that was signed by everyone, or None."""
+    R = models.HrSignRequest
+    row = (db.query(R.id).filter(R.link_kind == link_kind, R.link_id == link_id, R.status == "completed")
+           .order_by(R.created_at.desc()).first())
+    return row[0] if row else None
+
+
 def unstick(db: Session, c) -> None:
-    """A change order left in "sending": its envelope is out (Sent), or it is
-    back where Send was pressed. Commits."""
+    """A change order left in "sending": its envelope is out (Sent), was
+    signed meanwhile (Signed), or it is back where Send was pressed. Commits."""
     back = "awaiting_approval" if (c.approved_at or "") else "draft"
     rid = live_envelope(db, LINK_KIND, c.id)
+    done = None if rid else signed_envelope(db, LINK_KIND, c.id)
     if rid:
         c.status, c.esign_request_id, c.sent_at = "sent", rid, c.sent_at or now()
+    elif done is not None:
+        # Its envelope got out AND the owner signed it while this still read
+        # "sending" (12/29/2026): it is Signed, never back to Draft to be sent twice.
+        job = db.query(models.ConstructionProject).filter(models.ConstructionProject.id == c.project_id) \
+            .with_for_update().populate_existing().first()
+        c.esign_request_id, c.sent_at = done, c.sent_at or now()
+        if job is not None:
+            _signed(db, job, c)
     else:
         c.status = back
         if back == "awaiting_approval":
@@ -154,6 +181,10 @@ def ticket_to_dict(t, names: dict | None = None, full_labor: bool = True) -> dic
     }
 
 
+def kind_of(c) -> str:
+    return "sub" if (getattr(c, "commitment_id", "") or "") else "client"
+
+
 def co_to_dict(c, names: dict | None = None) -> dict:
     names = names or {}
     return {
@@ -162,6 +193,9 @@ def co_to_dict(c, names: dict | None = None) -> dict:
         "description": c.description or "", "amount": c.amount or 0.0,
         "scheduleImpactDays": c.schedule_impact_days or 0, "fieldTicketId": c.field_ticket_id or "",
         "rfiId": getattr(c, "rfi_id", "") or "",
+        # With the client (signed through Nexus Sign) or with a sub (12/29/2026: approved inside, raises its commitment).
+        "kind": kind_of(c), "commitmentId": getattr(c, "commitment_id", "") or "",
+        "vendorName": getattr(c, "vendor_name", "") or "", "costCode": getattr(c, "cost_code", "") or "",
         "status": resting(c), "approverEmail": c.approver_email or "",
         "approverName": names.get((c.approver_email or "").lower(), ""),
         "approvedBy": c.approved_by or "", "approvedAt": c.approved_at or "",
@@ -176,14 +210,20 @@ def co_to_dict(c, names: dict | None = None) -> dict:
 
 
 def totals(cos) -> dict:
-    """Approved (signed) and pending (draft / awaiting / sent) change totals
-    and days - what the job's forecast reads."""
-    signed = [c for c in cos if c.status == "signed"]
-    pending = [c for c in cos if c.status in OPEN]
-    return {"signed": round(sum(c.amount or 0 for c in signed), 2),
-            "pending": round(sum(c.amount or 0 for c in pending), 2),
-            "signedDays": sum(c.schedule_impact_days or 0 for c in signed),
-            "pendingDays": sum(c.schedule_impact_days or 0 for c in pending),
+    """What the job's change orders come to - construction_money.
+    change_figures, the ONE sum Changes, Money and the weekly report read
+    (12/29/2026: this counted a draft as pending and Money did not).
+    {signed, pending, draft, signedDays, pendingDays, clientSigned,
+    clientPending, subApproved, count}: `signed` is every approved change
+    (signed by the client, or approved with a sub) and `pending` every one
+    waiting on an approver or out for signature; a draft is said apart.
+    client* are the ones that move the contract; `count` is every change
+    order that is not void."""
+    import construction_money
+    f = construction_money.change_figures([r for r in (construction_money.change_row(c) for c in cos) if r is not None])
+    return {"signed": f["approved"], "pending": f["pending"], "draft": f["draft"],
+            "signedDays": f["approvedDays"], "pendingDays": f["pendingDays"],
+            "clientSigned": f["clientApproved"], "clientPending": f["clientPending"], "subApproved": f["subApproved"],
             "count": len([c for c in cos if c.status != "void"])}
 
 
@@ -262,7 +302,7 @@ def build_pdf(job, co, ticket=None, signed_on: str = "") -> tuple[bytes, dict]:
 
 def send_envelope(db: Session, user: dict, job, co, *, title: str, pdf: bytes, spot: dict, link_kind: str,
                   link_id: str, signer_name: str, signer_email: str, message: str,
-                  internal_emails: set | None = None) -> str:
+                  internal_emails: set | None = None, expires_on: str = "") -> str:
     """One Nexus Sign envelope to one signer (the owner or client) through
     esign._create_request (the one send path). Returns the request id.
     Raises RuntimeError when the PDF cannot be stored."""
@@ -279,7 +319,7 @@ def send_envelope(db: Session, user: dict, job, co, *, title: str, pdf: bytes, s
         db, {"email": (user.get("email") or "").lower()}, title=title, source="pdf", template_id="",
         employee_id="", candidate_id="", entity_id=getattr(job, "company_id", "") or "",
         body_snapshot=[], pdf_storage_path=path, fields=esign._clean_fields(fields), message=message,
-        expires_on="", parties=[esign.PartyIn(role_key="owner", name=signer_name, email=em, kind=kind,
+        expires_on=expires_on or "", parties=[esign.PartyIn(role_key="owner", name=signer_name, email=em, kind=kind,
                                               ordinal=1, party_role="signer")],
         ip="", user_agent="", routing="sequential", excluded_ack=True, document_class="purchase_order",
         link_kind=link_kind, link_id=link_id)
@@ -303,7 +343,9 @@ def send_for_signature(db: Session, user: dict, job, co) -> None:
     rid = send_envelope(
         db, user, job, co, title=f"Change Order {co.number} - {job.name}", pdf=pdf, spot=spot,
         link_kind=LINK_KIND, link_id=co.id, signer_name=co.signer_name, signer_email=co.signer_email,
-        message=f"Please review and sign change order {co.number} ({co.title}) for {job.name}: {money(co.amount)}.",
+        # No amount in the message (12/29/2026): Nexus Sign's lists carry it to
+        # people who may not see the job's cost. The amount is on the paper.
+        message=f"Please review and sign change order {co.number} ({co.title}) for {job.name}.",
         internal_emails=_internal(db, [co.signer_email]))
     co = db.get(models.ConstructionChangeOrder, co.id)
     co.esign_request_id, co.status, co.sent_at, co.modified_at = rid, "sent", now(), now()
@@ -326,9 +368,10 @@ def _bell(db: Session, job, co, recipient: str, title: str, body: str, done: boo
 
 
 def ask_approval(db: Session, job, co) -> None:
+    then = (f"raise {co.vendor_name or 'the sub'}'s commitment by it" if kind_of(co) == "sub"
+            else f"send it to {co.signer_name or 'the owner'} for signature")
     _bell(db, job, co, co.approver_email, "Change Order to Approve",
-          f"{co.number} {co.title} on {job.name}: {money(co.amount)}. Approve it to send it to "
-          f"{co.signer_name or 'the owner'} for signature.")
+          f"{co.number} {co.title} on {job.name}: {money(co.amount)}. Approve it to {then}.")
 
 
 def apply(db: Session, job, co) -> bool:
@@ -367,10 +410,72 @@ def apply(db: Session, job, co) -> bool:
             import construction_property
             construction_property.log_target_moved(db, job, co.created_by or "", co.finish_before, co.finish_after, why)
     _activity(db, job, co, "applied", "",
-              (f"{co.number} signed: contract {money(co.contract_before)} -> {money(co.contract_after)}" if has_contract
+              (f"{co.number} signed: contract {money(co.contract_before)} to {money(co.contract_after)}" if has_contract
                else f"{co.number} signed: {money(co.amount)} - no contract value is set on the job")
-              + (f"; target finish {_us(co.finish_before)} -> {_us(co.finish_after)}" if days and co.finish_before else ""))
+              + (f"; target finish {_us(co.finish_before)} to {_us(co.finish_after)}" if days and co.finish_before else ""))
     return True
+
+
+# ── A change order with a sub (Neil, 12/29/2026) ─────────────────────────────
+
+def commitment_for(db: Session, job, commitment_id: str, lock: bool = False):
+    """The commitment a change order is made against: on this job, not void.
+    Raises HTTPException in words."""
+    from fastapi import HTTPException
+    C = models.ConstructionCommitment
+    q = db.query(C).filter(C.id == (commitment_id or ""))
+    c = (q.with_for_update().populate_existing() if lock else q).first()
+    if c is None or c.project_id != job.id:
+        raise HTTPException(422, "Pick a commitment on this job.")
+    if (c.status or "active") == "void":
+        raise HTTPException(409, f"{c.number} is void, so nothing can be changed on it.")
+    return c
+
+
+def apply_sub(db: Session, job, co, actor: str) -> None:
+    """Approved: raise the commitment by the change order's amount, once.
+    The commitment's amount before and after are kept on the change order and
+    on the commitment's own history, naming the change order."""
+    from fastapi import HTTPException
+    if co.applied_at:
+        return
+    c = commitment_for(db, job, co.commitment_id, lock=True)
+    if (c.status or "active") == "closed":
+        raise HTTPException(409, f"{c.number} is closed. Reopen it before a change order changes it.")
+    before = round(float(c.amount or 0), 2)
+    after = round(before + float(co.amount or 0), 2)
+    if after < 0:
+        raise HTTPException(422, f"That would take {c.number} below zero ({money(before)} now).")
+    c.amount, c.modified_at = after, now()
+    co.contract_before, co.contract_after, co.applied_at = before, after, now()
+    why = f"Change order {co.number}: {co.title or 'Change Order'}"[:300]
+    db.add(models.ConstructionActivity(
+        id=str(uuid.uuid4()), project_id=job.id, entity_kind="commitment", entity_id=c.id, type="commitment_changed",
+        actor_email=actor or "", at=now(), detail=f"{c.number} {money(before)} to {money(after)}: {why}"[:500],
+        before={"amount": before}, after={"amount": after, "reason": why, "changeOrderId": co.id}))
+    _activity(db, job, co, "sub_applied", actor,
+              f"{co.number} approved: {c.number} {c.vendor_name or ''} {money(before)} to {money(after)}".replace("  ", " "))
+
+
+def reverse_sub(db: Session, job, co, actor: str, reason: str) -> None:
+    """Voided after it was approved: the amount comes back off the commitment
+    (never below zero), with the same kind of row on its history."""
+    if not co.applied_at:
+        return
+    C = models.ConstructionCommitment
+    c = db.query(C).filter(C.id == co.commitment_id).with_for_update().populate_existing().first()
+    co.applied_at = ""
+    if c is None:
+        return
+    before = round(float(c.amount or 0), 2)
+    after = round(max(0.0, before - float(co.amount or 0)), 2)
+    c.amount, c.modified_at = after, now()
+    why = f"Change order {co.number} voided: {reason}"[:300]
+    db.add(models.ConstructionActivity(
+        id=str(uuid.uuid4()), project_id=job.id, entity_kind="commitment", entity_id=c.id, type="commitment_changed",
+        actor_email=actor or "", at=now(), detail=f"{c.number} {money(before)} to {money(after)}: {why}"[:500],
+        before={"amount": before}, after={"amount": after, "reason": why, "changeOrderId": co.id}))
+    _activity(db, job, co, "sub_reversed", actor, f"{co.number} voided: {c.number} back to {money(after)}")
 
 
 # ── Nexus Sign callbacks (esign._link_hook, link_kind "change_order") ────────
@@ -383,6 +488,27 @@ def _co_for(db: Session, req):
         return None, None
     job = db.get(models.ConstructionProject, co.project_id)
     return co, job
+
+
+def can_view_envelope(db: Session, req, user: dict) -> bool:
+    """Who may open a change order's Nexus Sign envelope (Neil's cost rule,
+    12/29/2026: the paper prints the amount and the contract before and
+    after, and Nexus Sign's own lists showed it to every HR reader): the
+    people who may see the job's cost, whoever sent it, and its signer."""
+    me = (user.get("email") or "").strip().lower()
+    if not me:
+        return False
+    if me == (getattr(req, "created_by", "") or "").strip().lower():
+        return True
+    P = models.HrSignParty
+    if db.query(P.id).filter(P.request_id == req.id, P.email == me).first() is not None:
+        return True
+    co = db.get(models.ConstructionChangeOrder, getattr(req, "link_id", "") or "")
+    job = db.get(models.ConstructionProject, co.project_id) if co is not None else None
+    if job is None or job.deleted_at:
+        return False
+    from routers.construction import _may_read, _may_see_cost
+    return bool(_may_read(db, user, job) and _may_see_cost(db, user, job))
 
 
 def free_ticket(db: Session, co) -> None:
@@ -433,9 +559,18 @@ def on_completed(db: Session, req) -> None:
         # Two signatures at once each add to the contract as the other left it.
         P = models.ConstructionProject
         job = db.query(P).filter(P.id == job.id).with_for_update().populate_existing().first()
-    # Only a change order out for signature is signed (review L12).
-    if co is None or job is None or co.status != "sent":
+    # Only a change order out for signature is signed (review L12) - "sending"
+    # too (12/29/2026): a server that died after Nexus Sign saved the envelope
+    # left it there, and the owner's signature on that envelope was ignored.
+    if co is None or job is None or co.status not in ("sent", "sending"):
         return
+    if co.status == "sending":
+        co.esign_request_id, co.sent_at = req.id, co.sent_at or now()
+    _signed(db, job, co)
+
+
+def _signed(db: Session, job, co) -> None:
+    """The owner or client signed: Signed, applied once, everyone told."""
     co.status, co.signed_at, co.modified_at = "signed", now(), now()
     apply(db, job, co)
     _activity(db, job, co, "signed", "", f"{co.number} signed by {co.signer_name or 'the owner'}")

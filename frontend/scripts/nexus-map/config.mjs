@@ -71,6 +71,9 @@ export const HOME_DIRS = {
 
 // Single files that live in another module's folder. First match wins.
 export const FILE_HOMES = [
+  // A company's page and the work sites open in Settings and are People's own (split out of views/HR.jsx 12/30/2026).
+  [/^components\/settings\/(CompanySetup|WorkSites)\.jsx$/, 'hr'],
+  [/^components\/(hiring\/|Interviews\.jsx$)/, 'hr'],
   [/^tasks\/(ChangelogView|changelog[A-Z]\w*)\.jsx?$/, 'whats-new'],
   [/^lib\/(changelog\w*|whatsNew\w*)\.js$/, 'whats-new'],
   [/^nexusMap\//, 'whats-new'],

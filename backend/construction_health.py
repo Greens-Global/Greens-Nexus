@@ -42,6 +42,22 @@ def _day(v):
         return None
 
 
+def counted(parent_task_id) -> bool:
+    """THE rule for which of a job's tasks its health row and its needs
+    count (12/29/2026): the top-level ones - a subtask reaches the schedule
+    through its parent. Health counted subtask milestones the needs list
+    left out; one rule, read by both.
+
+    A task's access level is NOT part of it. The job's task project is
+    private to the job's people (`restricted`, construction_tasks) and every
+    task in it carries that level, so "not org" would leave out the whole
+    schedule; and the needs list's old test for a level named "private"
+    matched nothing Tasks can store (org | restricted). Whoever may read the
+    job is, or stands with, the project's members - there is no task in it to
+    hide from them, and only counts are said."""
+    return not (parent_task_id or "")
+
+
 def expected_progress(project, today: date):
     """Share (0-1) of the start -> target finish span already elapsed, or
     None when either date is missing or the span is empty."""

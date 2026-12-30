@@ -475,7 +475,7 @@ describe('Menus, clipboard, keyboard and touch', () => {
     expect([...menu.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent.replace(/Ctrl\+.|▸|▾/g, '').trim()))
       .toEqual(['Edit Shift', 'Details', 'Add Time Off', 'Color', 'Move To Open Shifts', 'Copy', 'Delete']);
     fireEvent.click(within(menu).getByText('Color'));
-    fireEvent.click(screen.getByLabelText('Color #16a34a'));
+    fireEvent.click(screen.getByLabelText('Green'));   // a color is said by its name, never its hex (12/29/2026)
     await waitFor(() => expect(timeSchedUpdate).toHaveBeenCalledWith('s1', expect.objectContaining({ color: '#16a34a', start_hhmm: '09:00' })));
     fireEvent.contextMenu(blockOf('s1'));
     fireEvent.click(screen.getByText('Move To Open Shifts'));
@@ -515,8 +515,9 @@ describe('Menus, clipboard, keyboard and touch', () => {
     menu = screen.getByRole('menu', { name: 'Day options' });
     const item = await within(menu).findByText('History');
     fireEvent.click(item);
-    const dlg = screen.getByRole('dialog', { name: 'Cell History' });
-    expect(dlg.textContent).toContain('Bob · ');
+    // A sheet from the right, named by its visible title like every planner sheet (12/29/2026 - it was a centered card labeled "Cell History").
+    const dlg = screen.getByRole('dialog', { name: 'History' });
+    expect(dlg.textContent).toContain(' · Bob');
     expect(dlg.textContent).toContain('Removed by Mia Lee');
     expect(dlg.textContent).toContain('9:00 AM - 5:00 PM · Yard');
     expect(dlg.textContent).toContain('"offboarded"');
@@ -596,14 +597,16 @@ describe('Menus, clipboard, keyboard and touch', () => {
 });
 
 describe('The editor panel', () => {
-  it('opens straight from a click on the block (no details step), beside the grid, and saves with Ctrl+Enter', async () => {
+  it('opens straight from a click on the block (no details step), as the sheet from the right, and saves with Ctrl+Enter', async () => {
     timeSchedule.mockResolvedValue(data([shift()]));
     render(<ShiftSchedule toastOk={toastOk} />);
     await screen.findByText('Amy Adams');
     fireEvent.doubleClick(blockOf('s1'));
     expect(screen.queryByRole('dialog', { name: 'Shift Details' })).toBeNull();
     const panel = screen.getByRole('dialog', { name: 'Edit Shift' });
-    expect(panel.tagName).toBe('ASIDE');
+    // The app's one sheet (12/29/2026): modal, with the focus kept inside - it was a hand-built side panel.
+    expect(panel.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement).toBe(within(panel).getByLabelText('Start'));   // the keyboard starts in the start time
     expect(screen.getByText('Amy Adams')).toBeTruthy();                // the grid is still there
     expect(within(panel).getByRole('button', { name: /Store 9:00 AM - 5:00 PM/, pressed: true })).toBeTruthy();   // shift type chips
     fireEvent.change(within(panel).getByLabelText('Label'), { target: { value: 'Front Desk' } });
@@ -640,7 +643,7 @@ describe('The editor panel', () => {
     render(<ShiftSchedule toastOk={toastOk} />);
     await screen.findByText('Amy Adams');
     fireEvent.doubleClick(blockOf('s1'));
-    fireEvent.click(screen.getByLabelText('Color #dc2626'));
+    fireEvent.click(screen.getByRole('button', { name: 'Red' }));       // a color has a name, never its hex
     fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
     await waitFor(() => expect(timeSchedUpdate).toHaveBeenCalledWith('s1', expect.objectContaining({ color: '#dc2626' })));
   });
@@ -738,7 +741,14 @@ describe('The editor panel', () => {
     fireEvent.doubleClick(blockOf('o1'));
     const panel = screen.getByRole('dialog', { name: 'Edit Open Shift' });
     expect(within(panel).getByLabelText('People needed').value).toBe('2');
-    fireEvent.change(within(panel).getByLabelText('Assign to'), { target: { value: 'bob@greensglobal.com' } });
+    // Assign To A Person comes first, with the app's people picker (12/29/2026).
+    const pick = within(panel).getByRole('button', { name: 'Assign to: Pick someone' });
+    expect(document.activeElement).toBe(pick);
+    expect(pick.compareDocumentPosition(within(panel).getByLabelText('Start')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(panel).getByRole('button', { name: 'Assign' }).disabled).toBe(true);
+    fireEvent.click(pick);
+    fireEvent.click(within(screen.getByRole('listbox')).getByText('Bob Brown'));
+    expect(within(panel).getByRole('button', { name: 'Assign to: Bob Brown' })).toBeTruthy();
     expect(panel.textContent).not.toContain('bob@greensglobal.com');
     fireEvent.click(within(panel).getByRole('button', { name: 'Assign' }));
     await waitFor(() => expect(api.timeSchedAssign).toHaveBeenCalledWith('o1', 'bob@greensglobal.com'));
@@ -1028,7 +1038,10 @@ describe('Share, copy, clear, discard', () => {
     timeSchedUnshared.mockResolvedValue({ count: 2, firstDate: monday, lastDate: monday });
     render(<ShiftSchedule toastOk={toastOk} />);
     await screen.findByText('Amy Adams');
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Share, 5 unsaved' }));   // the count across the WHOLE schedule
+    // The button wears what it will send from this screen - the one draft in
+    // view (12/29/2026; it was the count across the WHOLE schedule, 5).
+    expect(document.querySelector('[data-unshared-line]').textContent).toBe('4 more unshared in other weeks or teams');
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Share, 1 unsaved' }));
     const dlg = screen.getByRole('dialog', { name: 'Save & Share' });
     expect(dlg.textContent).toContain('Last shared 09/28/2026');
     // One dialog (Oct 30 2026): the review of the dates on screen comes at once.
@@ -1107,8 +1120,15 @@ describe('Share, copy, clear, discard', () => {
     render(<ShiftSchedule toastOk={toastOk} />);
     await screen.findByText('Amy Adams');
     more('Clear Week');
+    // Many shifts, other people's: a press and hold in a question that says what goes (12/29/2026).
+    let held;
+    confirmAsk.mockImplementationOnce((_msg, opts) => { held = opts; return new Promise(() => {}); });
     fireEvent.click(screen.getByText('Clear Shifts'));
+    expect(timeSchedClear).not.toHaveBeenCalled();                      // nothing goes on the click alone
+    await held.onConfirm();                                             // the hold finished
     await waitFor(() => expect(timeSchedClear).toHaveBeenCalledWith({ start_date: monday, end_date: plusDays(monday, 6), include_open: true }));
+    expect(confirmAsk).toHaveBeenCalledWith(expect.stringMatching(/^This clears every shift from \w{3} \d\d\/\d\d\/\d{4} to \w{3} \d\d\/\d\d\/\d{4} for everyone in view, open shifts included\./),
+      expect.objectContaining({ hold: true, holdMs: 1800, confirmText: 'Clear Shifts', doneText: 'Cleared' }));
     await waitFor(() => expect(toastOk).toHaveBeenCalledWith('2 drafts removed · 1 shared shift marked for removal until you share.'));
   });
 
@@ -1118,11 +1138,21 @@ describe('Share, copy, clear, discard', () => {
     await screen.findByText('Amy Adams');
     confirmAsk.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(confirmAsk).toHaveBeenCalledWith(expect.stringMatching(/^Discard 2 unsaved changes\? New shifts you placed are removed/), expect.objectContaining({ title: 'Discard Changes' })));
+    // Hold to confirm (12/29/2026): a discard cannot be taken back, so the
+    // dialog holds - and it is the dialog that runs the discard (onConfirm).
+    await waitFor(() => expect(confirmAsk).toHaveBeenCalledWith(expect.stringMatching(/^Discard 2 unsaved changes\? New shifts you placed are removed/),
+      expect.objectContaining({ title: 'Discard Changes', hold: true, confirmText: 'Discard', doneText: 'Discarded', onConfirm: expect.any(Function) })));
     expect(timeSchedDiscardAll).not.toHaveBeenCalled();
+    confirmAsk.mockImplementationOnce(async (msg, o) => { await o.onConfirm(); return true; });   // the hold completed
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(timeSchedDiscardAll).toHaveBeenCalledWith({ include_drafts: true }));
-    expect(toastOk).toHaveBeenCalledWith('Discarded 2 unsaved changes.');
+    await waitFor(() => expect(toastOk).toHaveBeenCalledWith('Discarded 2 unsaved changes.'));
+    // A refusal is the dialog's to show: it comes back out of onConfirm, never a toast of its own.
+    timeSchedDiscardAll.mockRejectedValueOnce(new Error('Not yours to discard.'));
+    let refused = null;
+    confirmAsk.mockImplementationOnce(async (msg, o) => { refused = await o.onConfirm().catch((e) => e); return false; });
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(refused?.message).toBe('Not yours to discard.'));
   });
 
 });
@@ -1255,6 +1285,22 @@ describe('On a phone', () => {
       expect(screen.getByRole('dialog', { name: 'Edit Shift' })).toBeTruthy();
     } finally { mm.mockRestore(); }
   });
+
+  it('draws the Open Shifts row only for a team with open shifts on, as the Week and Day views do (12/29/2026)', async () => {
+    const mm = asPhone();
+    try {
+      const people = ['amy@greensglobal.com', 'bob@greensglobal.com'];
+      timeSchedule.mockResolvedValue({ ...data([shift()]), groups: [{ id: 'g1', name: 'Front', members: people, canEdit: true }] });
+      const first = render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
+      await screen.findByText('Amy Adams');
+      expect(document.querySelector('[data-open-row]')).toBeNull();            // open shifts are off for Front: no row to add one from
+      first.unmount();
+      timeSchedule.mockResolvedValue({ ...data([shift()]), groups: [{ id: 'g1', name: 'Front', members: people, canEdit: true, openShifts: true }] });
+      render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
+      await screen.findByText('Amy Adams');
+      expect(document.querySelector('[data-open-row="g1"]')).toBeTruthy();
+    } finally { mm.mockRestore(); }
+  });
 });
 
 // Actuals (Shifts Phase 1, Oct 14): what the clock said rides on the blocks
@@ -1275,7 +1321,8 @@ describe('Actuals: the schedule meets the clock', () => {
     await screen.findByText('Amy Adams');
     await waitFor(() => expect(timeSchedActuals).toHaveBeenCalledWith(monday, plusDays(monday, 6)));
     const line = await screen.findByRole('status', { name: 'Week adherence' });
-    expect(line.textContent).toBe('Scheduled 16h 00m · Worked 7h 54m · 1 Late · 1 No-Show');
+    // Each total says whose hours and which days (12/29/2026): two lines both began "Scheduled".
+    expect(line.textContent).toBe('Everyone so far this week: Scheduled 16h 00m · Worked 7h 54m · 1 Late · 1 No-Show');
     const late = blockOf('s1').querySelector('[data-actual]');
     expect(late.getAttribute('data-actual')).toBe('late');
     expect(late.style.color).toBe('hsl(var(--color-orange))');
@@ -1285,7 +1332,7 @@ describe('Actuals: the schedule meets the clock', () => {
     // The line follows the people on screen.
     const dlg = viewOptions();
     fireEvent.change(within(dlg).getByLabelText('Search people'), { target: { value: 'amy' } });
-    expect(screen.getByRole('status', { name: 'Week adherence' }).textContent).toBe('Scheduled 8h 00m · Worked 7h 54m · 1 Late');
+    expect(screen.getByRole('status', { name: 'Week adherence' }).textContent).toBe('People shown so far this week: Scheduled 8h 00m · Worked 7h 54m · 1 Late');
   });
   it('hides it all when Show Actuals is off, and says nothing when nothing was worked', async () => {
     timeSchedule.mockResolvedValue(data([shift()]));
@@ -1391,7 +1438,8 @@ describe('Confirmations: the schedule comes to people', () => {
     await waitFor(() => expect(within(dlg).queryByRole('button', { name: 'Nudge Bob Brown' })).toBeNull());
     const today = new Date();
     expect(within(dlg).getByText(`Nudged ${String(today.getMonth() + 1).padStart(2, '0')}/${String(today.getDate()).padStart(2, '0')}`)).toBeTruthy();
-    expect(within(dlg).getByRole('button', { name: 'Nudge Everyone' }).disabled).toBe(true);
+    // The button carries its own answer: "Nudged" with a check, then its label again - and nothing left to press.
+    await waitFor(() => expect(within(dlg).getByRole('button', { name: /^(Nudged|Nudge Everyone)$/ }).disabled).toBe(true));
     expect(screen.getByRole('button', { name: '1 of 2 Confirmed' })).toBeTruthy();   // a nudge is not a confirmation
   });
   it('nudges one person, shows who was already nudged, and reads all-confirmed in green', async () => {
@@ -1452,7 +1500,16 @@ describe('Scheduled labor line', () => {
     const line = (await screen.findByText('Scheduled 312h 00m · $7,840 · 2 people without a rate · 1 person on fixed pay')).closest('[data-labor-line]');
     expect(line.getAttribute('title')).toBe('Scheduled hours for your team, published and draft shifts together, not counting unpaid breaks, at each person\'s hourly rate for that day. People on fixed pay are counted in the hours, not the cost.');
     expect(timeScheduleLabor).toHaveBeenCalledWith(expect.any(String), expect.any(String));
+    // Whose hours and which days, said in front (12/29/2026): labor is
+    // everyone this scheduler manages across the whole range.
+    expect(line.textContent).toBe('Everyone you schedule this week: Scheduled 312h 00m · $7,840 · 2 people without a rate · 1 person on fixed pay');
     unmount();
+    // Someone who schedules every team (the server's `canConfigure`) reads "All teams".
+    timeSchedule.mockResolvedValue({ ...data([shift()]), canConfigure: true, groups: [{ id: 'g1', name: 'Front', members: ['amy@greensglobal.com'], canEdit: true }, { id: 'g2', name: 'Back', members: ['bob@greensglobal.com'], canEdit: true }] });
+    const r1 = render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
+    await waitFor(() => expect(document.querySelector('[data-labor-scope]')?.textContent).toBe('All teams this week: '));
+    r1.unmount();
+    timeSchedule.mockResolvedValue(data([shift()]));
     timeScheduleLabor.mockResolvedValue({ hours: 8.5, cost: null, currency: 'USD', payHidden: true, peopleWithoutRate: null, fixedPayPeople: null, days: [] });
     const r2 = render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
     const hidden = (await screen.findByText('Scheduled 8h 30m')).closest('[data-labor-line]');
@@ -1500,7 +1557,7 @@ describe('Scheduled labor line', () => {
       budgetVisible: true, budget: { hours: 300, amount: 9000, currency: 'USD' } });
     const { unmount } = render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
     const line = await waitFor(() => { const el = document.querySelector('[data-labor-line]'); if (!el) throw new Error('no line yet'); return el; });
-    expect(line.textContent).toBe('Scheduled 312h 00m of 300h 00m budget · $7,840 of $9,000 budget');
+    expect(line.querySelector('[data-labor-text]').textContent).toBe('Scheduled 312h 00m of 300h 00m budget · $7,840 of $9,000 budget');
     expect(line.getAttribute('data-labor-over')).toBe('');
     expect(line.style.color).toBe('');                                   // the figures stay muted
     const budgets = Array.from(line.querySelectorAll('[data-labor-budget]'));

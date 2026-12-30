@@ -10,7 +10,7 @@ import { formatHHMM } from '../../lib/datetime';
 import { TimeOffBlock, HolidayBlock } from './ShiftBlock';
 import { nowLineFor, useMinuteNow, plannerToday } from './nowLine';
 import { PersonCell } from './WeekGrid';
-import { toMin, durMin, fmtHrs, paidMinutes, counts, shiftState, shiftTimeText, shiftShortText, alpha, DEFAULT_SHIFT_COLOR, OPEN_SHIFT_COLOR, unpaidLabel } from './shiftLib';
+import { toMin, durMin, fmtHrs, paidMinutes, counts, shiftState, shiftTimeText, shiftShortText, alpha, DEFAULT_SHIFT_COLOR, OPEN_SHIFT_COLOR, unpaidLabel, typeNameOnBlock } from './shiftLib';
 
 const HOURS = [0, 3, 6, 9, 12, 15, 18, 21];
 const GRID = { display: 'grid', gridTemplateColumns: '180px minmax(560px, 1fr)' };
@@ -19,8 +19,11 @@ const STICKY_LEFT = { position: 'sticky', left: 0, zIndex: 2, background: 'var(-
 // the "2:14 PM" label, so the two never overlap however short the row is.
 export const NOW_ROW = 20;
 
+// `blockClass(shift)` (12/29/2026, as WeekGrid takes it): the motion class of
+// a bar - a new one pops in, a removed draft shrinks out - so the Day view
+// moves the way the Week view does.
 export default function ScheduleDay({ date, sections, shifts, openCells, notes, weather = {}, canManage, offOn, holOn, copied, prefs, rowEditable, shiftEditable, dragId, on, single = false,
-  dragProps = () => ({}), dropProps = () => ({}), dropStyle = () => ({}), clickable = (fn) => fn, teamZone = '' }) {
+  dragProps = () => ({}), dropProps = () => ({}), dropStyle = () => ({}), clickable = (fn) => fn, teamZone = '', blockClass = null, teamNameOf = null }) {
   // The now line (live accent, 11/02/2026): on this day's 24-hour track at
   // the team zone's current time, only while the day is today there.
   const now = useMinuteNow(plannerToday(teamZone) === date);
@@ -31,15 +34,27 @@ export default function ScheduleDay({ date, sections, shifts, openCells, notes, 
   const people = new Set(Object.keys(byEmail).filter((e) => byEmail[e].some(counts)));
   // People only, like the Week total; the Open Shifts rows say their own counts.
   const dayMin = shifts.filter((s) => s.date === date && s.email && counts(s)).reduce((a, s) => a + paidMinutes(s), 0);
-  const bar = (s, email) => {
+  // What a bar says after its time, as a Week block does (12/29/2026: a bar
+  // read "GSV · GSV", or a type name that only repeated the team and its
+  // hours): the type's name only when it says more than its team and hours
+  // (shiftLib.typeNameOnBlock - the shift's own team and the row it sits in),
+  // then the shift's own label unless it is that same word. The hover title
+  // keeps everything. `teamNameOf(groupId)` names a team that is not a row here.
+  const rowTeams = Object.fromEntries(sections.filter((g) => g.isGroup && g.id).map((g) => [g.id, g.name]));
+  const teamNames = (s, groupId) => [...new Set([s.groupId ? (teamNameOf?.(s.groupId) || rowTeams[s.groupId]) : '', rowTeams[groupId]].filter(Boolean))];
+  const same = (x, y) => String(x || '').trim().toLowerCase() === String(y || '').trim().toLowerCase();
+  const bar = (s, email, groupId = '') => {
+    const typeName = s.shiftName || '';
+    const shownType = typeNameOnBlock(typeName, teamNames(s, groupId));
+    const shownLabel = s.label && !same(s.label, typeName) && !same(s.label, shownType) ? s.label : '';
     const a = toMin(s.start);
     const w = Math.min(durMin(s.start, s.end), 1440 - a);
     const st = shiftState(s);
     const color = s.color || (email ? DEFAULT_SHIFT_COLOR : OPEN_SHIFT_COLOR);
     const unpaid = unpaidLabel(s);
     return (
-      <button key={s.id} type="button" data-shift={s.id} onClick={clickable((e) => { e.stopPropagation(); on.openShift(e, s, email, date); })}
-        title={[`${shiftTimeText(s)}${s.code ? ` · ${s.code}` : ''}`, s.label, st.title, unpaid, s.note, ...(s.conflicts || [])].filter(Boolean).join('\n')}
+      <button key={s.id} type="button" data-shift={s.id} className={blockClass?.(s) || undefined} onClick={clickable((e) => { e.stopPropagation(); on.openShift(e, s, email, date); })}
+        title={[`${shiftTimeText(s)}${typeName ? ` · ${typeName}` : s.code ? ` · ${s.code}` : ''}`, same(s.label, typeName) ? '' : s.label, st.title, unpaid, s.note, ...(s.conflicts || [])].filter(Boolean).join('\n')}
         {...dragProps(s)} onContextMenu={(e) => on.menu(e, { email, date, groupId: s.groupId || '', shift: s })}
         onPointerDown={(e) => { dragProps(s).onPointerDown?.(e); on.longPress(e, { email, date, groupId: s.groupId || '', shift: s }); }}
         aria-label={`${email ? 'Shift' : 'Open shift'} ${shiftTimeText(s)}${st.tag ? `, ${st.tag}` : ''}`}
@@ -47,7 +62,7 @@ export default function ScheduleDay({ date, sections, shifts, openCells, notes, 
           background: alpha(color, 0.12), border: `1px ${s.published === false && !s.hasChanges ? 'dashed' : 'solid'} ${s.published === false && !s.hasChanges ? color : 'transparent'}`, borderRadius: 6,
           fontSize: 11, fontWeight: 700, color: 'var(--ink)', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis', cursor: shiftEditable(s) ? 'grab' : 'pointer',
           padding: '0 6px', textAlign: 'left', fontFamily: 'inherit', opacity: dragId === s.id ? 0.4 : s.pendingDelete ? 0.55 : 1, textDecoration: s.pendingDelete ? 'line-through' : 'none' }}>
-        {shiftShortText(s)}{s.code ? <span style={{ color, marginLeft: 5, fontSize: '0.9em', fontWeight: 800 }}>{s.code}</span> : null}{s.label ? ` · ${s.label}` : ''}{email ? '' : ` · ${s.openSlots || 1} open`}
+        {shiftShortText(s)}{shownType ? <span data-type-name="" style={{ color, marginLeft: 5, fontSize: '0.9em', fontWeight: 800 }}>{shownType}</span> : null}{shownLabel ? ` · ${shownLabel}` : ''}{email ? '' : ` · ${s.openSlots || 1} open`}
       </button>
     );
   };
@@ -61,7 +76,7 @@ export default function ScheduleDay({ date, sections, shifts, openCells, notes, 
         style={{ ...dropStyle(email, date), position: 'relative', height: 60, borderLeft: '1px solid var(--line)', cursor: editable ? 'pointer' : 'default',
           backgroundImage: 'repeating-linear-gradient(to right, transparent 0, transparent calc(12.5% - 1px), var(--line) calc(12.5% - 1px), var(--line) 12.5%)' }}>
         {extra}
-        {items.map((s) => bar(s, email))}
+        {items.map((s) => bar(s, email, groupId))}
         {nowLeft && <span className="nx-now-line" data-now-line="" style={{ left: nowLeft }} aria-hidden="true" />}
       </div>
     );
@@ -84,8 +99,9 @@ export default function ScheduleDay({ date, sections, shifts, openCells, notes, 
       <div style={{ minWidth: 800 }}>
         <div style={{ ...GRID, background: 'var(--bg)', borderBottom: '1px solid var(--line)', position: 'sticky', top: 0, zIndex: 3 }}>
           <div style={{ ...STICKY_LEFT, zIndex: 4, background: 'var(--bg)', padding: '8px 12px' }}>
-            <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '.05em', display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Users size={11} /> {people.size} {people.size === 1 ? 'person' : 'people'} · {fmtHrs(dayMin)}
+            {/* One quiet line, as it reads: "6 people · 51:00 Hrs" - it was an uppercase eyebrow (12/29/2026). */}
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Users size={12} /> {people.size} {people.size === 1 ? 'person' : 'people'} · {fmtHrs(dayMin)}
               <WeatherChip w={weather[date]} size={12} onClick={on?.weather && weather[date] ? () => on.weather(date) : null} />
             </div>
             {(notes[date] || canManage) && (

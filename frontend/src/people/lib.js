@@ -7,6 +7,8 @@ export const isExternalPerson = (e) => ['guest', 'external'].includes(e?.identit
 // The statuses the directory's Inactive tab holds (Neil, Oct 12): Left and
 // Inactive people stay in Nexus with their record, out of the working list.
 export const INACTIVE_STATUSES = new Set(['inactive', 'offboarded']);
+// The one test for "no longer here": Left or Inactive.
+export const isGone = (e) => INACTIVE_STATUSES.has(e?.status || 'active');
 
 /** The ONE people tally (11/05/2026) - the People overview tiles and the
  *  directory tabs both read it. Three different sets, three honest names:
@@ -35,6 +37,11 @@ export function maskId(v) {
   const s = (v || '').replace(/\s/g, '');
   return s.length > 4 ? `${'•'.repeat(Math.min(s.length - 4, 8))}${s.slice(-4)}` : s;
 }
+
+// "•••• 1234" from the last four the server sends (Neil, 12/29/2026): a
+// national ID or a bank account number never reaches the browser whole
+// unless someone presses Show. '' when nothing is on file.
+export const maskLast4 = (last4) => (last4 ? `•••• ${last4}` : '');
 
 // Days until an ISO date (negative = past). '' -> null.
 export function daysUntil(iso) {

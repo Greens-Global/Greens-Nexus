@@ -4,7 +4,8 @@ import { api } from '../api';
 import { dialog } from '../ui/dialog';
 import { formatDate } from '../lib/datetime';
 import { SkeletonBlocks, Spinner } from '../components/AsyncState';
-import { COUNTRY_CODES, splitPhone, joinPhone } from '../lib/countryCodes';
+import PhoneField from '../components/PhoneField';
+import { formatPhone } from '../lib/phone';
 import { DateField, Modal } from '../tasks/components';
 import CopyButton from '../ui/CopyButton';
 
@@ -19,6 +20,8 @@ import CopyButton from '../ui/CopyButton';
 
 const field = { width: '100%', padding: '9px 12px', borderRadius: 9, border: '1px solid var(--line)', background: 'var(--card)', color: 'var(--ink)', fontSize: 13, fontFamily: 'Inter,sans-serif', boxSizing: 'border-box' };
 const label = { fontSize: 12, fontWeight: 600, color: 'var(--muted)', marginBottom: 5, display: 'block' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...field, background: undefined, backgroundColor: 'var(--card)', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
 const actionBtn = (color, borderColor) => ({ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 13px', borderRadius: 8, border: `1px solid ${borderColor || 'var(--line)'}`, background: 'transparent', color: color || 'var(--ink)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'Inter,sans-serif' });
 
 // Small "External" identity chip for people lists.
@@ -61,9 +64,9 @@ export function useExternalInviteForm(initial) {
   const [lastName, setLastName] = useState(initial?.lastName || '');
   const [company, setCompany] = useState(initial?.company || '');
   const [expiresAt, setExpiresAt] = useState((initial?.expiresAt || '').slice(0, 10));
-  const initialPhone = splitPhone(initial?.phone);
-  const [phoneDial, setPhoneDial] = useState(initialPhone.dial);
-  const [phoneRest, setPhoneRest] = useState(initialPhone.rest);
+  // The one phone box (Neil, 12/29/2026). The number is sent as it is stored
+  // until someone types in it: a number nobody touched is never rewritten.
+  const [phone, setPhone] = useState(initial?.phone || '');
   // Staged-by-default (Neil, Aug 25): test the account fully - Act As, a real
   // login with a test code - then Release, which is what sends the invite.
   const [sendInvite, setSendInvite] = useState(false);
@@ -72,7 +75,7 @@ export function useExternalInviteForm(initial) {
 
   const emailChanged = editing && email.trim().toLowerCase() !== (initial.email || '').toLowerCase();
   const dirty = email !== (initial?.email || '') || firstName !== (initial?.firstName || '')
-    || lastName !== (initial?.lastName || '') || company !== (initial?.company || '') || phoneRest !== initialPhone.rest;
+    || lastName !== (initial?.lastName || '') || company !== (initial?.company || '') || phone !== (initial?.phone || '');
 
   // Resolves with the server's answer, or null when the form refused or the
   // save failed (the reason shows in the form).
@@ -81,7 +84,6 @@ export function useExternalInviteForm(initial) {
     if (!email.trim() || !email.includes('@')) { setError('A valid email address is required.'); return null; }
     if (!firstName.trim()) { setError('First name is required.'); return null; }
     setSaving(true);
-    const phone = joinPhone(phoneDial, phoneRest);
     try {
       const result = editing
         ? await api.updateExternalUser(initial.email || initial.id, { first_name: firstName, last_name: lastName, email: email.trim(), company, expires_at: expiresAt, phone })
@@ -130,14 +132,7 @@ export function useExternalInviteForm(initial) {
       </div>
       <div>
         <span style={label}>Mobile Phone (optional - one-time codes go by text once verified)</span>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <select style={{ ...field, width: 132, flexShrink: 0 }} value={phoneDial} onChange={e => setPhoneDial(e.target.value)} aria-label="Country Code">
-            {COUNTRY_CODES.map(c => (
-              <option key={c.iso} value={c.dial}>{c.name} ({c.dial})</option>
-            ))}
-          </select>
-          <input style={field} type="tel" value={phoneRest} placeholder="555 555 1234" onChange={e => setPhoneRest(e.target.value)} />
-        </div>
+        <PhoneField value={phone} onChange={setPhone} fieldStyle={phoneField} ariaLabel="Mobile Phone" />
       </div>
 
       {!editing && (
@@ -333,7 +328,7 @@ export function ExternalPersonSection({ ext, onChanged, onRemoved, toastOk, toas
       </div>
       <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6, lineHeight: 1.5 }}>
         {ext.company ? `${ext.company} · ` : ''}{ext.email}
-        {ext.phone ? ` · ${ext.phone}${ext.phoneVerifiedAt ? ' (verified)' : ''}` : ''}
+        {ext.phone ? ` · ${formatPhone(ext.phone)}${ext.phoneVerifiedAt ? ' (verified)' : ''}` : ''}
         {ext.expiresAt ? ` · access expires ${formatDate(ext.expiresAt)}` : ''}
       </div>
       <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4, lineHeight: 1.5 }}>
@@ -464,7 +459,7 @@ export default function ExternalUsersPanel({ toastOk, toastErr, onChanged }) {
                 </div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
                   {u.email}{u.company ? ` · ${u.company}` : ''}
-                  {u.phone ? ` · ${u.phone}${u.phoneVerifiedAt ? ' (verified)' : ''}` : ''}
+                  {u.phone ? ` · ${formatPhone(u.phone)}${u.phoneVerifiedAt ? ' (verified)' : ''}` : ''}
                   {u.expiresAt ? ` · expires ${formatDate(u.expiresAt)}` : ''}
                 </div>
               </div>

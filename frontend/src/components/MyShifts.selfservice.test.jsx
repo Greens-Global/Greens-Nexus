@@ -658,29 +658,29 @@ describe('MyShifts live status (Miranda, Oct 21 2026)', () => {
     const cara = screen.getByText('Clocked Out').closest('[data-member]');
     expect(cara.getAttribute('data-member')).toBe('cara@x.com');
     expect(cara.querySelector('[data-on-dot]')).toBeNull();
-    // The live strip (Neil, 11/02/2026): four soft chips counted over the
-    // rows - me working, Bob on a break, Cara clocked out is Off.
+    // The live strip (Neil, 11/02/2026; plain words since 12/29/2026): four
+    // counts over the rows - me working, Bob on a break, Cara clocked out is Off.
     const head = document.querySelector('[data-live-summary]');
-    expect(Array.from(head.querySelectorAll('.nx-label')).map((l) => l.textContent)).toEqual(['In 1', 'On Break 1', 'Late 0', 'Not In 1']);
+    expect(Array.from(head.querySelectorAll('[data-live-word]')).map((l) => l.textContent)).toEqual(['1 In', '1 On Break', '0 Late', '1 Not In']);
     expect(screen.queryByText(/^On shift now/)).toBeNull();
   });
 
   it('counts everyone Off when the live map has no one working', async () => {
     timeMyScheduleLive.mockResolvedValue(liveMap({}));
     render(<MyShifts part="team" />);
-    expect(await screen.findByText('Not In 2')).toBeTruthy();
-    expect(screen.getByText('In 0')).toBeTruthy();
-    expect(screen.getByText('Late 0')).toBeTruthy();
+    expect(await screen.findByText('2 Not In')).toBeTruthy();
+    expect(screen.getByText('0 In')).toBeTruthy();
+    expect(screen.getByText('0 Late')).toBeTruthy();
   });
 
-  it('counts the server\'s late people and a Late chip filters the grid to them', async () => {
+  it('counts the server\'s late people and the Late count filters the grid to them', async () => {
     timeMyScheduleLive.mockResolvedValue({ ...liveMap({ 'me@x.com': { state: 'working', label: 'Working', since: ago(30) } }), late: ['bob@x.com'] });
     render(<MyShifts part="team" />);
-    expect(await screen.findByText('Late 1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Late 1' }));
+    expect(await screen.findByText('1 Late')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '1 Late' }));
     const shown = Array.from(document.querySelectorAll('[role="row"][data-member]')).map((r) => r.getAttribute('data-member')).filter((m) => m !== 'open');
     expect(shown).toEqual(['bob@x.com']);
-    fireEvent.click(screen.getByRole('button', { name: 'Late 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '1 Late' }));
     expect(document.querySelectorAll('[role="row"][data-member="me@x.com"]').length).toBe(1);
   });
 

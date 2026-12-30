@@ -13,7 +13,6 @@ import WeekGrid from './shifts/WeekGrid';
 import { DayStrip, PhoneRow, firstDay } from './shifts/SchedulePhone';
 import { paidMinutes, fmtHrs, todayIso, shiftShortText, teamColor, minutesText } from './shifts/shiftLib';
 import TeamPicker from './shifts/TeamPicker';
-import { StatusLabel } from './StatusLabel';
 import { formatTime, formatTimeIn } from '../lib/datetime';
 
 const MUTED = { fontSize: 11, color: 'var(--muted)' };
@@ -21,9 +20,11 @@ const LIVE_COLOR = { working: 'hsl(var(--color-green))', break: 'hsl(var(--color
 const LIVE_WORD = { working: ['Working', 'Working since'], break: ['On Break', 'On break since'], out: ['Clocked Out', 'Clocked out at'] };
 const minsSince = (iso) => Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000)) || 0;
 const firstName = (r) => (r.isMe ? 'you' : (r.name || '').trim().split(/\s+/)[0]);
-// The live team strip (Homebase lifts, Neil 11/02/2026): four soft chips in
-// StatusLabel tones - In green, On Break slate, Late amber, Not In muted -
-// never a solid fill. Late is the server's call (shift_expect, the one rule).
+// The live team strip (Homebase lifts, Neil 11/02/2026): four counts in the
+// StatusLabel tones - In green, On Break slate, Late amber, Not In muted.
+// Plain words on one line since 12/29/2026 (Neil: yes to words, his 11/17
+// no-pill rule) - they were soft chips. Late is the server's call
+// (shift_expect, the one rule).
 // "Not In" rather than "Off": the group holds everyone without a punch -
 // off today, on leave, or a shift not started yet - so `help` says so.
 const STRIP = [
@@ -113,11 +114,15 @@ export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam,
       {openAction(s, key)}
     </>
   );
-  const openBlock = (s, key) => <ShiftBlock key={s.id} shift={s} open teamZone={teamZone}>{openExtra(s, key)}</ShiftBlock>;
+  // The type name is printed only when it says more than the team and the
+  // hours (shiftLib.typeNameOnBlock, Neil, 12/29/2026): the shift's own team,
+  // else the team shown.
+  const teamNameOf = (s) => [...new Set([teams.find((t) => t.id === s.groupId)?.name, team.name].filter(Boolean))];
+  const openBlock = (s, key) => <ShiftBlock key={s.id} shift={s} open teamZone={teamZone} teamName={teamNameOf(s)}>{openExtra(s, key)}</ShiftBlock>;
   const cellBody = (d) => (
     <>
       {d.off.map((t, i) => <TimeOffBlock key={t.id || i} off={t} />)}
-      {d.shifts.map((s) => <ShiftBlock key={s.id} shift={s} teamZone={teamZone} />)}
+      {d.shifts.map((s) => <ShiftBlock key={s.id} shift={s} teamZone={teamZone} teamName={teamNameOf(s)} />)}
     </>
   );
 
@@ -132,16 +137,27 @@ export default function TeamShiftGrid({ teams, team, allTeam = null, onPickTeam,
       )}
       {strip ? (
         // From the clock: In / On Break / Late / Not In over the people in the grid.
-        // A chip filters the rows to its people; the same chip again clears.
-        <span data-live-summary role="group" aria-label="Who is on the clock" style={{ marginLeft: phone ? 0 : 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', ...(phone && trailing ? { order: 2, flexBasis: '100%' } : {}) }}>
-          {STRIP.map((g) => {
+        // A word filters the rows to its people; the same word again clears.
+        <span data-live-summary role="group" aria-label="Who is on the clock" style={{ marginLeft: phone ? 0 : 'auto', display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', ...(phone && trailing ? { order: 2, flexBasis: '100%' } : {}) }}>
+          {STRIP.map((g, i) => {
             const on = activeFilter === g.key;
+            const n = stripCount(g.key);
+            // Words on one line, never a pill (Neil, 12/29/2026, his 11/17
+            // rule over the 11/02 chips): the count and the state in the
+            // state's own deep tone, quiet when nobody is in it; the word
+            // still filters the rows, and the one in use is underlined.
             return (
-              <button key={g.key} type="button" aria-pressed={on} onClick={() => setStripFilter((f) => (f === g.key ? '' : g.key))}
-                title={[g.help, on ? `Showing ${g.word} only - click to show everyone` : `Show only ${g.word}`].filter(Boolean).join('. ')}
-                style={{ padding: 0, border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', borderRadius: 999, outlineOffset: 2, opacity: activeFilter && !on ? 0.55 : 1, transition: 'opacity 160ms var(--ease-out)' }}>
-                <StatusLabel size="sm" label={`${g.word} ${stripCount(g.key)}`} color={g.color} style={on ? { boxShadow: 'inset 0 0 0 1px var(--c)' } : undefined} />
-              </button>
+              <span key={g.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {i > 0 && <span aria-hidden="true" style={{ color: 'var(--muted)' }}>·</span>}
+                <button type="button" aria-pressed={on} data-live-word={g.key} onClick={() => setStripFilter((f) => (f === g.key ? '' : g.key))}
+                  title={[g.help, on ? `Showing ${g.word} only - click to show everyone` : `Show only ${g.word}`].filter(Boolean).join('. ')}
+                  style={{ '--c': g.color, padding: '2px 0', border: 'none', background: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13,
+                    fontWeight: on ? 700 : 600, color: n ? 'color-mix(in srgb, var(--c) 72%, var(--ink))' : 'var(--muted)',
+                    textDecoration: on ? 'underline' : 'none', textUnderlineOffset: 4, textDecorationThickness: 2,
+                    opacity: activeFilter && !on ? 0.55 : 1, transition: 'opacity 160ms var(--ease-out)' }}>
+                  {n} {g.word}
+                </button>
+              </span>
             );
           })}
         </span>

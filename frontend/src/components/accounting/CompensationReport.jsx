@@ -15,7 +15,7 @@ import { isStepUpRequired, StepUpNeeded } from '../../stepup/StepUp';
 import { useRole } from '../../contexts/RoleContext';
 import {
   annualBaseTotals, buildingHint, changeText, coveredLabel, employmentLabel, emptyReason, gapNotes, groupRows, HOUR_COLUMNS, hoursRange,
-  HOW_TO_READ, insight, INSIGHT_COLUMNS, COLUMN_LINES, loadErrorMessage, missingWords, monthsBetween, moreOrLess, paidOnlyBefore, payChangeRows, payMoney,
+  HOW_TO_READ, insight, INSIGHT_COLUMNS, COLUMN_LINES, leftWords, loadErrorMessage, missingWords, monthsBetween, moreOrLess, paidOnlyBefore, payChangeRows, payMoney,
   payTypeLabel, payUnit, pctText, periodLabel, periodPhrase, PERIODS, presetOf, presetRange, priorWords, rowKey, tenureText, VIEWS,
   vsPrior, wholeDollars, withHours, withPay, withPriorOf, withRange, worksAs,
 } from './compensationModel';
@@ -258,8 +258,9 @@ export default function CompensationReport() {
   } : null), [report]);
   const curLabel = periods ? periodLabel(periods.cur.from, periods.cur.to) : '';
   const priorLabel = periods?.prior.from ? periodLabel(periods.prior.from, periods.prior.to) : '';
-  // Charmi / Neil, Teams 11/05/2026: people who have left are left out unless
-  // Customize > Show Inactive Employees is on (off by default, kept per person).
+  // Neil, 12/30/2026 (was: everyone who has left is hidden, 11/05/2026): the list is whoever has something in the
+  // period, a leaver included. Gone AND nothing in it = off the list, their cost still in the year before's total,
+  // unless Customize > Show Inactive Employees is on (off by default, kept per person).
   const [prefs, setPrefs] = useAccountingPrefs();
   const showInactive = !!prefs.compShowInactive;
   const paid = useMemo(() => withPay(report?.people, pay, { to: report?.through || report?.to }), [report, pay]);
@@ -269,10 +270,10 @@ export default function CompensationReport() {
     const byName = [...m.rows].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')) || String(a.code || '').localeCompare(String(b.code || '')));
     return { ...m, rows: withRange(byName, hoursRange(asked)) };
   }, [paid, hours, asked]);
-  // Neil, 12/30/2026: paid only a year before and not in People = off the list too, their cost still in that year's total.
-  const before = useMemo(() => (showInactive ? [] : merged.rows.filter((r) => r.active !== false && paidOnlyBefore(r))), [merged, showInactive]);
-  const kept = useMemo(() => (showInactive ? merged.rows : merged.rows.filter((r) => r.active !== false && !paidOnlyBefore(r))), [merged, showInactive]);
-  const hiddenInactive = merged.rows.length - kept.length - before.length;
+  const before = useMemo(() => (showInactive ? [] : merged.rows.filter(paidOnlyBefore)), [merged, showInactive]);
+  const kept = useMemo(() => (showInactive ? merged.rows : merged.rows.filter((r) => !paidOnlyBefore(r))), [merged, showInactive]);
+  const here = useMemo(() => kept.filter((r) => r.active !== false), [kept]);   // working here today
+  const leavers = useMemo(() => kept.filter((r) => r.active === false && !r.priorOnly).length, [kept]);
   // A change dated after the day the period was read to has not taken effect yet.
   const changes = useMemo(() => (report ? payChangeRows(pay, { from: report.from, to: report.through || report.to, showInactive }) : []), [pay, report, showInactive]);
 
@@ -304,13 +305,13 @@ export default function CompensationReport() {
     if (priorIsLastYear) return Object.fromEntries((report.people || []).map((p) => [String(p.code || '').toUpperCase(), Number(p.prior?.bonus) || 0]));
     return lastYearRead?.year === lastYear && lastYearRead.byCode ? lastYearRead.byCode : null;
   }, [report, priorIsLastYear, lastYearRead, lastYear]);
-  const round = useMemo(() => bonusRound(kept.filter((r) => !r.priorOnly), draft, lastYearBonuses, rowKey), [kept, draft, lastYearBonuses]);
+  const round = useMemo(() => bonusRound((showInactive ? kept : here).filter((r) => !r.priorOnly), draft, lastYearBonuses, rowKey), [kept, here, showInactive, draft, lastYearBonuses]);
 
   const onChanges = view === 'changes';
   const onBonuses = view === 'bonuses';
   const onPeople = view === 'people';
   const all = useMemo(() => (onPeople ? kept : onChanges ? changes : onBonuses ? round.rows : groupRows(kept, view)), [kept, view, changes, round, onPeople, onChanges, onBonuses]);
-  const baseTotals = useMemo(() => annualBaseTotals(kept), [kept]);
+  const baseTotals = useMemo(() => annualBaseTotals(here), [here]);
   const gaps = useMemo(() => gapNotes({ pay, rows: kept, notInPeople: report?.notInPeople || 0, paycheckRead: report?.paycheckRead !== false, timeClockOnly: merged.timeClockOnly }), [pay, kept, report, merged]);
   // Item 01: the standard view over the rows of the view picked (each keeps its own); the totals follow it.
   const columns = useMemo(() => compColumns(view, { report, lastYear }), [view, report, lastYear]);
@@ -452,6 +453,7 @@ export default function CompensationReport() {
       name: personCell(r, (
         <>
           {r.nameMismatch && <span style={warnSub} title={`In People, ${r.code} is on ${r.nameMismatch}'s record. Fix the employee code on People > Job.`}><WarnMark />People has {r.code} on {r.nameMismatch}</span>}
+          {leftWords(r) && <span style={sub}>{leftWords(r)}</span>}
           {r.offLedger && <span style={warnSub} title="This person works here today and has a pay rate in People, but no ledger line in these months carries them as the Employee in Intacct.">Nothing on the ledger yet</span>}
           {r.priorOnly && <span style={sub} title="The ledger carries this person in the same days a year before and not in this period. They stay on the list so the comparison is like for like.">Nothing in this period</span>}
         </>
@@ -470,7 +472,7 @@ export default function CompensationReport() {
       payType: <td style={td}>{payTypeLabel(now.payType) || dash}</td>,
       rate: (
         <td style={tdNum} title={p?.rateEffective ? `In force since ${formatDate(p.rateEffective)} (People > Pay & Benefits)` : p && Number(p.rate) > 0 ? 'The pay setup in People > Pay & Benefits' : now.rate ? "Time Clock's rate for these months; nobody in People matches this row" : undefined}>
-          {payPending ? <span style={muted}>...</span> : now.rate ? <>{payMoney(now.rate, now.currency)}<span style={sub}>{payUnit(now.payType)}</span></> : dash}
+          {payPending ? <span style={muted}>...</span> : now.rate ? <>{payMoney(now.rate, now.currency)}<span style={sub}>{payUnit(now.payType)}{r.active === false ? ', when they left' : ''}</span></> : dash}
         </td>
       ),
       annualBase: (
@@ -588,7 +590,7 @@ export default function CompensationReport() {
     const count = onPeople ? rows.length : total.people;
     return (
       <>
-        <span>{covered}, {count} {count === 1 ? 'person' : 'people'}{hiddenInactive ? ` (${hiddenInactive} who left ${hiddenInactive === 1 ? 'is' : 'are'} hidden)` : ''}{narrowed ? `, ${rows.length} of ${all.length} rows pass the filters` : ''}. </span>
+        <span>{covered}, {count} {count === 1 ? 'person' : 'people'}{leavers && !narrowed ? `, ${leavers} of whom ${leavers === 1 ? 'has' : 'have'} left` : ''}{narrowed ? `, ${rows.length} of ${all.length} rows pass the filters` : ''}. </span>
         <strong style={s}>{wholeDollars(c.paid)}</strong> paid to them, <strong style={s}>{wholeDollars(c.onTop)}</strong> paid on top by the company and{' '}
         <strong style={s}>{wholeDollars(c.support)}</strong> spent in support of their work: <strong style={s}>{wholeDollars(c.allIn)}</strong> all in{than ? `, ${than} ${priorWords(report)}` : ''}.
         {before.length > 0 && !narrowed && <span title={before.map((r) => r.name).join(', ')}> {before.length} {before.length === 1 ? 'person' : 'people'} paid only a year before {before.length === 1 ? 'is' : 'are'} not listed; what they cost is in that year's total.</span>}
@@ -629,7 +631,7 @@ export default function CompensationReport() {
         <BarMore level={2} active={showInactive ? 1 : 0}>
           <CustomizeButton active={showInactive}>
             <Toggle checked={showInactive} onChange={(v) => setPrefs({ compShowInactive: v })} label="Show Inactive Employees"
-              hint="People marked inactive in People, and people paid only a year before who are not in People, are left out until this is on." />
+              hint="People who have left and have nothing in the period, and leavers under Pay Changes and Bonuses, are left out until this is on." />
           </CustomizeButton>
         </BarMore>
         {/* Round 3 (item 02): on a short row Refresh is the fourth to move into More, Export the fifth. */}
@@ -667,7 +669,7 @@ export default function CompensationReport() {
               {hoursPending && <span role="status"> · Loading Time Clock hours... {buildingHint(monthsBetween(asked[0], asked[1]))}</span>}
               {baseTotals.length > 0 && (
                 <span data-testid="comp-base-line"> · Annualized base pay today: {baseTotals.map((t, i) => (
-                  <span key={t.currency}>{i ? ' and ' : ''}<ExplainFigure label={`Annualized base pay today${baseTotals.length > 1 ? ` in ${t.currency}` : ''}`} onOpen={() => explain(() => annualBaseExplain(kept, pay?.annualHours || 2080, pay?.asOf ? formatDate(pay.asOf) : ''))}>{payMoney(t.amount, t.currency)}</ExplainFigure> for {t.people} {t.people === 1 ? 'person' : 'people'}{baseTotals.length > 1 ? ` paid in ${t.currency}` : ''}</span>
+                  <span key={t.currency}>{i ? ' and ' : ''}<ExplainFigure label={`Annualized base pay today${baseTotals.length > 1 ? ` in ${t.currency}` : ''}`} onOpen={() => explain(() => annualBaseExplain(here, pay?.annualHours || 2080, pay?.asOf ? formatDate(pay.asOf) : ''))}>{payMoney(t.amount, t.currency)}</ExplainFigure> for {t.people} {t.people === 1 ? 'person' : 'people'}{baseTotals.length > 1 ? ` paid in ${t.currency}` : ''}</span>
                 ))}</span>
               )}
             </p>

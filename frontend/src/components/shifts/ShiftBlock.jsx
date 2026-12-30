@@ -3,7 +3,11 @@
 //   line 1  a dot in the shift type's color, the time ("8:30a - 5:30p",
 //           "+1" when it ends the next day), the type's NAME at the right
 //           in the type's color - never its code (Neil's Oct 28 walk-through,
-//           c2db7392; reaffirmed Oct 30 2026).
+//           c2db7392; reaffirmed Oct 30 2026) - and only when the name says
+//           something the block does not: a type named after its team and
+//           hours ("Construction Team (8:30 AM - 5:00 PM)") is left off
+//           (Neil, 12/29/2026, shiftLib.typeNameOnBlock; `teamName` is the
+//           team the block sits in).
 //   line 2  only when something needs saying, in words: "New", "Edited
 //           · was 8:00a - 4:30p" or "Removed" while a change is not shared
 //           (the block is dashed until then); an attendance EXCEPTION
@@ -25,7 +29,7 @@ import { Lock, MapPin } from 'lucide-react';
 import WeatherChip, { weatherText } from './WeatherChip';
 import { formatDate } from '../../lib/datetime';
 import { timeOffLabel } from '../shiftScheduleLib';
-import { DEFAULT_SHIFT_COLOR, OPEN_SHIFT_COLOR, shiftState, shiftTimeText, shiftShortText, shortTimeText, unpaidLabel, timeOffWhen, timeOffShort, isApprovedOff, isAllDayOff, zoneDiffers, actualLabel, actualColor, actualWord, actualException, flagOf, nextDay, cancelProps } from './shiftLib';
+import { DEFAULT_SHIFT_COLOR, OPEN_SHIFT_COLOR, typeNameOnBlock, shiftState, shiftTimeText, shiftShortText, shortTimeText, unpaidLabel, timeOffWhen, timeOffShort, isApprovedOff, isAllDayOff, zoneDiffers, actualLabel, actualColor, actualWord, actualException, flagOf, nextDay, cancelProps } from './shiftLib';
 import { zoneOptionLabel, tzAbbrev } from '../../lib/worldClockZones';
 import PlaceLink from '../PlaceLink';
 import { usePlaces } from '../../lib/placeIndex';
@@ -42,8 +46,8 @@ const LINE = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis
 const coarsePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)')?.matches;
 
 // `onSelect` (the week grid, Oct 28 2026 - Excel-style): a click selects the
-// block and draws a box round it; a double-click or Enter opens it.
-export function ShiftBlock({ shift: s, open = false, compact = false, teamZone = '', onOpen, onSelect = null, selected = false, onContextMenu, dragProps = {},
+// block and draws a box round it; a double-click, Enter or F2 opens it.
+export function ShiftBlock({ shift: s, open = false, compact = false, teamZone = '', teamName = '', onOpen, onSelect = null, selected = false, onContextMenu, dragProps = {},
   tabIndex, showConflicts = true, dragging = false, className = '', actual = null, tapActual = null, children, style, ...rest }) {
   const color = s.color || (open ? OPEN_SHIFT_COLOR : DEFAULT_SHIFT_COLOR);
   const act = actual && actual.status && actual.status !== 'upcoming' ? actual : null;
@@ -61,8 +65,10 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
   const ownLabel = s.label || '';
   const typeName = s.shiftName || '';
   const label = ownLabel || typeName;
-  // On the block only a label that says something the type does not.
+  // On the block only a label that says something the type does not, and
+  // the type's name only when it says more than its team and hours.
   const shownLabel = ownLabel && ownLabel !== typeName ? ownLabel : '';
+  const shownType = typeNameOnBlock(typeName, teamName);
   const state = s.pendingDelete ? 'removed' : s.hasChanges ? 'edited' : s.published === false ? 'new' : '';
   const was = state === 'edited' && s.was?.start && s.was?.end && (s.was.start !== s.start || s.was.end !== s.end) ? shortTimeText(s.was.start, s.was.end) : '';
   const stateWord = state === 'removed' ? 'Removed' : state === 'edited' ? `Edited${was ? ` · was ${was}` : ''}` : state === 'new' ? 'New' : '';
@@ -93,7 +99,7 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
   // One word per kind of flag, at most two on the block ("+1" says more).
   const flags = [];
   if (warn) for (const c of s.conflicts) { const f = flagOf(c); if (!flags.some((x) => x.kind === f.kind)) flags.push(f); }
-  const share = (compact ? 11 : 9.5) - (otherZone ? 1.3 : 0) - (typeName ? 0.8 : 0);
+  const share = (compact ? 11 : 9.5) - (otherZone ? 1.3 : 0) - (shownType ? 0.8 : 0);
   const overnight = nextDay(s);
   const sep = <span aria-hidden="true" style={{ color: 'var(--muted)' }}> · </span>;
   const parts = [];
@@ -114,7 +120,7 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
       onClick={interactive ? (e) => { e.stopPropagation(); (onSelect || onOpen)(e, s); } : undefined}
       onDoubleClick={interactive && onSelect ? (e) => { e.stopPropagation(); onOpen(e, s); } : undefined}
       data-selected={selected ? '' : undefined} aria-pressed={onSelect ? selected : undefined}
-      onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onOpen(e, s); } } : undefined}
+      onKeyDown={interactive ? (e) => { if (e.key === 'Enter' || e.key === ' ' || e.key === 'F2') { e.preventDefault(); e.stopPropagation(); onOpen(e, s); } } : undefined}
       onContextMenu={onContextMenu}
       {...dragProps} {...rest}
       style={{ position: 'relative', containerType: 'inline-size', background: 'var(--card)', borderRadius: 6,
@@ -128,7 +134,7 @@ export function ShiftBlock({ shift: s, open = false, compact = false, teamZone =
         <span style={{ whiteSpace: 'nowrap', flexShrink: 0, textDecoration: s.pendingDelete || cancelled ? 'line-through' : undefined }}>{shiftShortText(s)}{overnight && <span style={{ fontSize: '0.8em', color: 'var(--muted)', fontWeight: 600 }}> +1</span>}</span>
         {otherZone && <span title={`Times in ${zoneOptionLabel(zone)}`} style={{ fontSize: '0.8em', fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}>{tzAbbrev(zone)}</span>}
         {sky && <WeatherChip w={sky} compact size={11} />}
-        {typeName && <span data-type-name="" style={{ marginLeft: 'auto', fontSize: '0.82em', fontWeight: 600, color, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{typeName}</span>}
+        {shownType && <span data-type-name="" style={{ marginLeft: 'auto', fontSize: '0.82em', fontWeight: 600, color, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{shownType}</span>}
       </div>
       {parts.length > 0 && (
         <div data-shift-words="" style={{ ...LINE, fontSize: compact ? 11 : 11, lineHeight: 1.35, marginTop: 1 }}>
@@ -189,7 +195,7 @@ export function TimeOffBlock({ off: t, compact = false, showReason = true, style
       {...cancelProps(onCancel, `${type}, ${range || when}`)}
       style={{ cursor: onCancel ? 'pointer' : undefined, containerType: compact ? undefined : 'inline-size', border: `1px ${approved ? 'solid' : 'dashed'} hsla(var(--color-red),0.32)`, borderRadius: 6, background: 'hsla(var(--color-red),0.08)',
         padding: compact ? '2px 4px' : '3px 7px', marginBottom: 3, minWidth: 0, overflow: 'hidden', color: 'hsl(var(--color-red))', ...style }}>
-      <div style={{ ...LINE, display: 'flex', alignItems: 'center', gap: 4, fontSize: compact ? 10.5 : fit(short ? 8.5 : 9.5, 11.5), fontWeight: 700, lineHeight: 1.3 }}>
+      <div style={{ ...LINE, display: 'flex', alignItems: 'center', gap: 4, fontSize: compact ? 11 : fit(short ? 8.5 : 9.5, 12), fontWeight: 700, lineHeight: 1.3 }}>
         {compact ? <span style={LINE}>{isAllDayOff(t) ? 'Off' : short}</span> : (
           <>
             {short && <span style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>{short} </span>}

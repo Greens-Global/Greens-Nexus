@@ -115,7 +115,8 @@ describe('Who sees Money', () => {
     unmount();
     api.getJobMoney.mockClear();
     role = {};
-    render(<JobPage project={job} tab="money" onTab={() => {}} onBack={() => {}} />);
+    // The crew's copy of the job carries no contract value (the server's cost rule), so their screen never asks.
+    render(<JobPage project={{ ...job, contractValue: undefined }} tab="money" onTab={() => {}} onBack={() => {}} />);
     await screen.findByText(/Nothing needs a look today/);
     expect(api.getJobMoney).not.toHaveBeenCalled();
     expect(screen.queryByRole('tab', { name: 'Money' })).toBeNull();
