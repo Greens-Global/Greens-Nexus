@@ -79,3 +79,8 @@ paths:
   ONE list a view (`compensationColumns.js`), the panels
   `CompensationPanels.jsx`; a new figure is a line in `compensationModel.js
   LINES` and a sum in `with_totals`.
+  **Paid only a year before (Neil, 12/30/2026):** someone with nothing in the
+  period and no record in People is off the list and not counted, the way a
+  leaver is (`paidOnlyBefore`); what they cost stays in the year before's
+  total (`withPriorOf`), the sentence says how many, and Show Inactive
+  Employees lists them. Someone People has still shows with nothing.
