@@ -8,6 +8,7 @@ The start date, the policies and Recalculate are company-wide, so they need
 an administrator or a Full HR grant. A manager reads their direct reports'.
 """
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -55,6 +56,9 @@ def _require_manage(db: Session, me: str, email: str) -> None:
 def _with_year_end(db: Session, email: str, out: dict, emp=None) -> dict:
     """What happens to each bucket at the next year end (leave_year_end.py)."""
     if out.get("live"):
+        if ca_vacation.configs(db):
+            import ca_vacation_flow
+            out["ca"] = ca_vacation_flow.card(db, emp or lb.employee(db, email), float((out.get("vacation") or {}).get("available") or 0))
         try:
             out["yearEnd"] = lye.rules_for(db, email, emp)
         except Exception:  # noqa: BLE001 - the balance shows without it
@@ -78,6 +82,8 @@ def person_balance(email: str, user: dict = Depends(get_current_user), db: Sessi
         raise HTTPException(403, "You can't see this person's leave balance.")
     out = _with_year_end(db, email, lb.balances(db, email, emp=emp, with_entries=True), emp)
     out["canEdit"] = _can_manage(db, me, email)
+    out["caPolicy"] = bool(ca_vacation.configs(db)) and ca_vacation.is_ca(db, emp)
+    out["name"] = f"{emp.first_name or ''} {emp.last_name or ''}".strip()
     if out["canEdit"] and out.get("live"):
         # Closed periods not finalized, with what finalizing would add (11/20/2026).
         try:
@@ -460,6 +466,12 @@ def _ca_person(db: Session, me: str, body, day: str):
 
 
 def _ca_saved(db: Session, emp, me: str) -> dict:
+    # The answer itself is on the permanent record too.
+    e = emp.vacation_class[-1]
+    what = {"exempt": "Exempt" if e["v"] else "Not exempt", "hours": f"{e['v']:g} hours counted as worked",
+            "eligible": "Scheduled 40 hours a week" if e["v"] else "Not covered by the vacation policy"}[e["k"]]
+    lb.add_entry(db, emp.work_email, "vacation", 0, "setting", e["from"] or lb._today(db, emp.work_email).isoformat(),
+                 f"{what}{' from ' + ca_vacation._us(e['from']) if e['from'] else ''}: {e['note']}", me, sealed=True)
     db.flush()
     ca_vacation.sync(db, emp.work_email, me)
     db.commit()
@@ -487,6 +499,97 @@ def add_counted_hours(body: AddedHoursIn, user: dict = Depends(get_current_user)
     except ValueError as e:
         raise HTTPException(400, str(e))
     return _ca_saved(db, emp, me)
+
+
+class WaiverIn(BaseModel):
+    email: str
+    starts_on: str
+    reason: str
+
+
+class WaiverDecisionIn(BaseModel):
+    action: str                  # start | dismiss | end
+    reason: str
+    ends_on: str = ""
+    offered_from: str = ""       # ending: the time off offered
+    offered_to: str = ""
+
+
+@router.get("/ca-vacation/report")
+def ca_vacation_report(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Who is near or at their limit with nothing booked, vacation declined,
+    and waivers - for the people in the caller's reach."""
+    import ca_vacation_flow
+    _glob, _companies, emps = _reach(db, user)
+    if not ca_vacation.configs(db):
+        return {"on": False}
+    mine = {(e.work_email or "").lower() for e in emps}
+    return {**ca_vacation_flow.report(db, emps, lb._today(db, _me(user))),
+            "on": True, "missing": [p for p in ca_vacation.readiness(db) if p["email"] in mine and p["missing"]]}
+
+
+@router.post("/ca-vacation/payout/{email}")
+def record_ca_payout(email: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """HR: the unused vacation was paid with the final pay."""
+    import ca_vacation_flow
+    import exit_statement
+    me = _me(user)
+    emp = _ca_person(db, me, SimpleNamespace(email=email, note="paid"), "")
+    ex = exit_statement.exit_of(db, emp)
+    if not ex or not ex["lastDay"]:
+        raise HTTPException(400, "No exit in progress for this person.")
+    try:
+        got = ca_vacation_flow.pay_out(db, emp, ex["lastDay"], me)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    exit_statement.record(db, emp, me, "vacation_paid", f"{float(got['hours']):.2f} hours of unused vacation paid with the final pay")
+    db.commit()
+    return {"ok": True}
+
+
+def _waiver_out(w) -> dict:
+    return {"id": w.id, "email": w.employee_email, "status": w.status, "startsOn": w.starts_on or "", "endsOn": w.ends_on or "",
+            "reason": w.reason or "", "offeredDates": w.offered_dates or ""}
+
+
+@router.post("/ca-vacation/waivers")
+def start_ca_waiver(body: WaiverIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """HR lets someone keep earning past the cap, with a reason."""
+    import ca_vacation_flow
+    me = _me(user)
+    emp = _ca_person(db, me, SimpleNamespace(email=body.email, note=body.reason), body.starts_on)
+    try:
+        w = ca_vacation_flow.start(db, emp.work_email, body.reason, me, from_day=body.starts_on)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return _waiver_out(w)
+
+
+@router.post("/ca-vacation/waivers/{wid}")
+def decide_ca_waiver(wid: str, body: WaiverDecisionIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """HR's answer to an open waiver (start / dismiss), or its end."""
+    import ca_vacation_flow
+    me = _me(user)
+    w = db.query(models.VacationWaiver).filter(models.VacationWaiver.id == wid).with_for_update().first()
+    if w is None:
+        raise HTTPException(404, "Waiver not found")
+    _require_manage(db, me, w.employee_email)
+    if w.status != ("active" if body.action == "end" else "open"):
+        raise HTTPException(409, "This waiver was already decided.")
+    try:
+        if body.action == "start":
+            ca_vacation_flow.start(db, w.employee_email, body.reason, me, waiver=w)
+        elif body.action == "dismiss":
+            ca_vacation_flow.dismiss(db, w, body.reason, me)
+        elif body.action == "end":
+            ca_vacation_flow.end(db, w, body.ends_on, body.offered_from, body.offered_to, body.reason, me)
+        else:
+            raise HTTPException(400, "Pick what to do with the waiver.")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    db.commit()
+    return _waiver_out(w)
 
 
 @router.put("/ca-vacation/exempt")

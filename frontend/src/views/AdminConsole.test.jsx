@@ -210,7 +210,7 @@ describe('AdminConsole', () => {
     const { rerender } = render(<AdminConsole activeSub="leave" onSubChange={() => {}} />);
     const links = within(rail()).getByLabelText('Time Off & Leave settings');
     expect(within(links).getAllByRole('button').map(b => b.textContent))
-      .toEqual(['Leave Policies', 'Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End', 'Holiday Policies']);
+      .toEqual(['Leave Policies', 'California Vacation', 'Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End', 'Holiday Policies']);
     expect(await find('Leave policies panel')).toBeInTheDocument();
     expect(await find('Holiday policies panel')).toBeInTheDocument();
 
@@ -814,7 +814,7 @@ describe('AdminConsole', () => {
     }
     expect(await find('Readiness panel')).toBeInTheDocument();
     rerender(<AdminConsole activeSub="leave" onSubChange={() => {}} />);
-    for (const t of ['Leave Policies', 'Time Off Reasons']) expect(screen.getByRole('heading', { name: t })).toBeInTheDocument();
+    for (const t of ['Leave Policies', 'California Vacation', 'Time Off Reasons']) expect(screen.getByRole('heading', { name: t })).toBeInTheDocument();
     expect(await find('Time-off reasons panel')).toBeInTheDocument();
 
     rerender(<AdminConsole activeSub="pay@c1" onSubChange={() => {}} />);
@@ -886,7 +886,7 @@ describe('AdminConsole', () => {
     // PTO, vacation and sick find the leave groups.
     for (const q of ['pto', 'vacation', 'sick']) {
       fireEvent.change(box, { target: { value: q } });
-      for (const t of ['Leave Policies', 'Time Off Reasons', 'Leave Year-End', 'Time Off Approval']) expect(screen.getByRole('region', { name: t })).toBeInTheDocument();
+      for (const t of ['Leave Policies', 'California Vacation', 'Time Off Reasons', 'Leave Year-End', 'Time Off Approval']) expect(screen.getByRole('region', { name: t })).toBeInTheDocument();
     }
     // Words typed together find the groups that have them together: "time
     // off" is the leave groups, not Pay Rules' "time clock ... off by default".

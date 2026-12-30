@@ -84,8 +84,9 @@ def clean(cfg: dict) -> dict:
 
 def configs(db: Session) -> list:
     """Every saved policy, oldest first; [] = the 2027 policy is not on."""
+    import request_memo
     try:
-        rows = json.loads(lb._setting(db, KEY) or "[]")
+        rows = json.loads(request_memo.get(db, KEY, lambda: lb._setting(db, KEY)) or "[]")
     except ValueError:
         rows = []
     return sorted((r for r in rows if isinstance(r, dict) and r.get("effectiveDate")), key=lambda r: r["effectiveDate"])
@@ -237,6 +238,32 @@ def _finals(db: Session, email: str, since: str) -> list:
                     models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= since).all())
 
 
+def _card(db: Session, email: str, ps: str, pe: str, fixed: bool) -> dict:
+    from routers import timeclock as tc
+    return {x["date"]: [x.get("regMin") or 0, x.get("vacationMin") or 0]
+            for x in tc._compute_timecard(db, email, ps, pe, round_min=0 if fixed else None).get("days") or []}
+
+
+def _planned_hours(db: Session, email: str, ps: str, pe: str, today: date, planned: tuple, fixed: bool, full: float) -> dict:
+    """The same for a period not finalized yet: the Time Sheet so far, then a
+    full day for every working day ahead, less the time off booked."""
+    from routers import timeclock as tc
+    now, (vac, unpaid) = today.isoformat(), planned
+    past = min(pe, (today - timedelta(days=1)).isoformat())
+    days = _card(db, email, ps, past, fixed) if ps <= past else {}
+    off = {k for k, h in tc._company_holidays_for_employee(db, email, ps, pe).items() if h.get("type") == "mandatory"}
+    d, end = date.fromisoformat(ps), date.fromisoformat(pe)
+    while d <= end:
+        ds, away = d.isoformat(), float(vac.get(d.isoformat(), 0)) * 60
+        if ds < now:
+            reg, used = days.get(ds, [0, 0])
+            days[ds] = [reg, max(used, away)]
+        elif d.weekday() < 5 and ds not in off and ds not in unpaid:
+            days[ds] = [max(0.0, full * 60 - away), away]
+        d += timedelta(days=1)
+    return days
+
+
 def _worked_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept: dict, fixed: bool) -> dict | None:
     """{day: [regular minutes worked, vacation minutes]} of a finalized period,
     or None while any of it is not finalized. Worked at straight time only:
@@ -252,10 +279,7 @@ def _worked_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept:
     row = kept.get(ps)
     if row is not None and row.source == source:
         return row.days
-    from routers import timeclock as tc
-    days = {}
-    for x in tc._compute_timecard(db, email, ps, pe, round_min=0 if fixed else None).get("days") or []:
-        days[x["date"]] = [x.get("regMin") or 0, x.get("vacationMin") or 0]
+    days = _card(db, email, ps, pe, fixed)
     if row is None:
         row = kept[ps] = models.VacationPeriodHours(id=f"{email}:{ps}", employee_email=email, period_start=ps)
         db.add(row)
@@ -263,7 +287,7 @@ def _worked_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept:
     return days
 
 
-def _requests(db: Session, email: str, since: str, hours_per_day: float) -> tuple:
+def _requests(db: Session, email: str, since: str, hours_per_day: float, statuses=("approved",), extra=None) -> tuple:
     """({day: approved vacation hours}, {full days of unpaid leave}) - how an
     exempt person's time off reaches the balance. Only a request that says
     Unpaid (or protected leave they chose to take unpaid) is unpaid leave. One
@@ -272,9 +296,12 @@ def _requests(db: Session, email: str, since: str, hours_per_day: float) -> tupl
     import bereavement
     import timeoff_recommend
     vac, unpaid, memo = {}, set(), timeoff_recommend.Memo(db)
-    for r in (db.query(models.TimeOffRequest)
-              .filter(models.TimeOffRequest.employee_email == email, models.TimeOffRequest.status == "approved",
-                      models.TimeOffRequest.end_date >= since).all()):
+    rows = (db.query(models.TimeOffRequest)
+            .filter(models.TimeOffRequest.employee_email == email, models.TimeOffRequest.status.in_(statuses),
+                    models.TimeOffRequest.end_date >= since).all())
+    if extra is not None:      # a request being filed or decided, counted once
+        rows = [r for r in rows if r.id != extra.id] + [extra]
+    for r in rows:
         kind, part = bereavement.draw_type(r), bool(r.start_time and r.end_time)
         split = lb.split_of(r)
         if split:
@@ -299,11 +326,15 @@ def _requests(db: Session, email: str, since: str, hours_per_day: float) -> tupl
 
 # ── The statement ───────────────────────────────────────────────────────────
 
-def statement(db: Session, email: str, today: date, emp=None, final: bool = False) -> dict | None:
+def statement(db: Session, email: str, today: date, emp=None, final: bool = False,
+              through: str = "", extra=None, statuses=("approved", "pending")) -> dict | None:
     """Every pay period since the policy began, worked out from nothing but
     the records: {opening, balance, periods: [...], missing}. None = the
     policy does not reach this person (yet). `final`: include the period of
-    their last day before it closes."""
+    their last day before it closes. `through`: also look ahead to that day -
+    Time Sheets not finalized as they stand, then regular weeks less the time
+    off booked (requests in `statuses`, plus `extra`); a period that would
+    spend more than it starts with says so in `short`. Never written."""
     from routers import timeclock as tc
     email = (email or "").strip().lower()
     emp = emp or lb.employee(db, email)
@@ -321,6 +352,7 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
     begin = max(cfgs[0]["effectiveDate"], (date.fromisoformat(max(cut, paid_out)) + timedelta(days=1)).isoformat())
     if start.isoformat() > begin:
         begin = start.isoformat()
+    full = float(lb.policy_for(db, email, emp).get("hoursPerDay") or 8)
     last = _last_day(db, emp)
     posted, other, opening = {}, [], Fraction(0)
     for r in rows:
@@ -338,12 +370,17 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
             .filter(models.VacationPeriodHours.employee_email == email).all()}
     waivers = db.query(models.VacationWaiver).filter(models.VacationWaiver.employee_email == email).all()
     requested = None
+    planned = _requests(db, email, begin, full, statuses, extra) if through else None
+    if through:                # earned under the old rules, on a Time Sheet not finalized yet
+        opening += sum((_f(e["hours"]) for op in lb.open_periods(db, email, cut, today, preview=True)
+                        for e in op.get("entries") or [] if e["bucket"] == "vacation"), Fraction(0))
     out = {"email": email, "begin": begin, "opening": opening, "periods": [], "missing": ""}
     balance, ps = opening, tc._pay_period(begin)[0]
     while True:
         pe = (date.fromisoformat(ps) + timedelta(days=tc._PAYPERIOD_DAYS - 1)).isoformat()
         closed = pe < today.isoformat() or (last and last < today.isoformat())
-        if not closed and not (final and last and ps <= last):
+        ahead = bool(through) and not closed
+        if not closed and not (final and last and ps <= last) and not (ahead and ps <= through):
             break
         if last and ps > last and not any((r.effective_date or "") >= ps for r in other) and ps not in posted:
             break
@@ -354,12 +391,12 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
         days = [d for d in days if begin <= d.isoformat() and (not last or d.isoformat() <= last) and on(d.isoformat())]
         was = posted.get(ps, {"accrual": Fraction(0), "used": Fraction(0)})
         p = {"start": ps, "end": pe, "opening": balance, "earned": Fraction(0), "used": Fraction(0), "cap": Fraction(0),
-             "warning": 0, "waiver": False, "pending": "", "posted": was, "date": days[-1].isoformat() if days else pe}
+             "short": Fraction(0), "warning": 0, "waiver": False, "pending": "", "posted": was, "date": days[-1].isoformat() if days else pe}
         if days:
             cfg = config_on(cfgs, days[-1].isoformat())
             level = level_on(cfg, start, days[-1])
             p.update(cap=cap_of(cfg, level), warning=level["warningHours"], annual=level["annualHours"],
-                     waiver=any((w.starts_on or "") <= pe and (not w.ends_on or w.ends_on >= ps) for w in waivers))
+                     waiver=any(w.status in ("active", "ended") and (w.starts_on or "") <= pe and (not w.ends_on or w.ends_on >= ps) for w in waivers))
             exempt = {d: _value_on(log, "exempt", d.isoformat()) for d in days}
             if not fixed:      # paid by the hour is never exempt; a salary has to be said
                 exempt = {d: bool(v) for d, v in exempt.items()}
@@ -367,10 +404,15 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
                 p["pending"] = out["missing"] = "exempt"
             hours = None if p["pending"] else _worked_hours(db, email, ps, pe, finals, kept, fixed)
             if not p["pending"] and hours is None and not all(exempt.values()):
-                p["pending"] = "timesheet"
+                ahead = ahead or bool(through)
+                if ahead:
+                    hours = _planned_hours(db, email, ps, pe, today, planned, fixed, full)
+                else:
+                    p["pending"] = "timesheet"
             if not p["pending"]:
                 if any(exempt.values()) and requested is None:
-                    requested = _requests(db, email, begin, float(lb.policy_for(db, email, emp).get("hoursPerDay") or 8))
+                    requested = _requests(db, email, begin, full)
+                off = planned if ahead else requested
                 for d in days:
                     ds = d.isoformat()
                     reg, vac = (hours or {}).get(ds, [0, 0])
@@ -378,14 +420,16 @@ def statement(db: Session, email: str, today: date, emp=None, final: bool = Fals
                     said = _value_on(log, "eligible", ds)
                     annual = _f(level_on(c, start, d)["annualHours"]) if (eligible_now if said is None else said) else 0
                     if exempt[d]:
-                        p["used"] += max(Fraction(vac, 60), requested[0].get(ds, Fraction(0)))
-                        if d.weekday() < 5 and ds not in requested[1]:
+                        p["used"] += max(_f(vac) / 60, off[0].get(ds, Fraction(0)))
+                        if d.weekday() < 5 and ds not in off[1]:
                             p["earned"] += annual / _f(c["payPeriodsPerYear"]) / weekdays
                     else:
-                        p["used"] += Fraction(vac, 60)
-                        regular_hours_worked = Fraction(reg, 60) + added_hours(log, ds)
+                        p["used"] += _f(vac) / 60
+                        regular_hours_worked = _f(reg) / 60 + added_hours(log, ds)
                         p["earned"] += regular_hours_worked * annual / _f(c["annualRegularHours"])
-                if all(exempt.values()):     # an exempt person never goes below zero
+                if ahead:
+                    p["short"] = max(Fraction(0), p["used"] - balance)
+                elif all(exempt.values()):   # an exempt person never goes below zero
                     p["used"] = min(p["used"], max(Fraction(0), balance + p["earned"]))
         if p["pending"]:                     # not finalized (again) yet: what it posted stands
             p["used"], p["credited"] = -was["used"], was["accrual"]
@@ -446,6 +490,9 @@ def sync(db: Session, email: str, by: str = "system", today: date | None = None)
             lb.add_entry(db, email, "vacation", float(delta), kind, p["date"], note, by or "system",
                          f"{REF}:{p['start']}", sealed=True)
             n += 1
+    if st is not None:
+        import ca_vacation_flow
+        ca_vacation_flow.notify(db, emp, st, today)
     return n
 
 
@@ -482,6 +529,8 @@ def run_due() -> dict | None:
     periods that ended, and anything corrected since. One commit a person."""
     if job_switch.off("ca_vacation"):
         return None
+    import ca_vacation_flow
+    ca_vacation_flow.send_emails()
     day = datetime.now(timezone.utc).date().isoformat()
     if _last_run["day"] == day:
         return None
@@ -500,6 +549,8 @@ def run_due() -> dict | None:
                 except Exception as e:  # noqa: BLE001 - one person never stops the rest
                     db.rollback()
                     done["failed"].append({"email": em, "error": str(e)[:200]})
+            ca_vacation_flow.daily(db, datetime.now(timezone.utc).date())
+            db.commit()
         _last_run["day"] = day
         return done
     finally:

@@ -18,6 +18,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // A task comment is HTML; the vote is its first word (hiring_decision.parse_vote).
 const voteBody = (word, why) => `<p>${esc(`${word} - ${String(why || '').trim()}`).replace(/\n/g, '<br>')}</p>`;
 
+// California vacation (backend/ca_vacation_flow.py): a decline says whether it was for work needs.
+const declineVacation = (send, workNeeds) => (r, note) => send(r.id, { status: 'rejected', note, work_needs: workNeeds });
+const vacationDeclines = (send) => ({ reject_work: declineVacation(send, true), reject_other: declineVacation(send, false) });
+
 export const APPROVAL_ACTIONS = {
   // Team > Requests / People > Time (routers/timeclock.py decide_timeoff).
   time_off: {
@@ -31,12 +35,19 @@ export const APPROVAL_ACTIONS = {
     reject: (r, note) => (r.leaveKind && (r.leaveKind !== 'family_medical' || r.viewerIsHr)
       ? api.timeOffHrDecide(r.id, { status: 'rejected', note })
       : api.timeOffDecide(r.id, { status: 'rejected', note })),
+    ...vacationDeclines((...a) => api.timeOffDecide(...a)),
   },
   // Second Approval By HR (leave depth, Oct 27 2026): HR's own door,
   // POST /timeoff/{id}/hr-decision (hr_decide_timeoff).
   time_off_hr: {
     approve: (r) => api.timeOffHrDecide(r.id, { status: 'approved', note: '' }),
     reject: (r, note) => api.timeOffHrDecide(r.id, { status: 'rejected', note }),
+    ...vacationDeclines((...a) => api.timeOffHrDecide(...a)),
+  },
+  // California vacation declined for work needs near the limit: HR's waiver.
+  vacation_waiver: {
+    start: (r, note) => api.caWaiverDecide(r.id, { action: 'start', reason: note }),
+    no_waiver: (r, note) => api.caWaiverDecide(r.id, { action: 'dismiss', reason: note }),
   },
   // People > Time > Punch requests (decide_punch_request / decide_punch_edit).
   punch_fix: {

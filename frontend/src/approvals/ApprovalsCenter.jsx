@@ -283,7 +283,7 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
       if (required && !note) return;
     } else if (action.note && action.note !== 'none') {
       const ask = NOTE_ASK[action.key] || { title: action.label, message: '', placeholder: 'Note' };
-      const v = await dialog.prompt(required ? 'Tell them why. They see this note with the decision.' : ask.message, { title: `${ask.title}: ${row.title}`, placeholder: required ? ask.placeholder.replace(' (optional)', '') : ask.placeholder, confirmText: action.label, required, multiline: true, danger: action.key === 'reject' });
+      const v = await dialog.prompt(required && row.kind !== 'vacation_waiver' ? 'Tell them why. They see this note with the decision.' : ask.message, { title: `${ask.title}: ${row.title}`, placeholder: required ? ask.placeholder.replace(' (optional)', '') : ask.placeholder, confirmText: action.label, required, multiline: true, danger: action.key.startsWith('reject') });
       if (v === null || v === undefined) return;
       note = String(v).trim();
       if (required && !note) return;

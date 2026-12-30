@@ -3061,6 +3061,9 @@ class TimeOffRequest(Base):
     # (Neil, 12/29/2026): '{"sick": 4, "vacation": 0, "unpaid": 12}'. '' on
     # every older request, which keeps drawing by its type.
     pay_split         = Column(String, default="")
+    # A declined California vacation request (ca_vacation_flow.py): 'yes' = for
+    # work needs, 'no' = another reason, '' = never asked.
+    denied_for_work   = Column(String, default="")
 
 
 class DashboardView(Base):
@@ -11977,6 +11980,10 @@ class VacationWaiver(Base):
     __tablename__ = "vacation_waivers"
     id             = Column(String, primary_key=True)             # uuid
     employee_email = Column(String, nullable=False, index=True)
+    # open = HR has to decide (a denied request); active; ended; dismissed
+    status         = Column(String, default="active")
+    request_id     = Column(String, default="", index=True)       # the denied TimeOffRequest
+    denied_on      = Column(String, default="")
     starts_on      = Column(String, default="")                   # YYYY-MM-DD
     ends_on        = Column(String, default="")                   # '' = still on
     reason         = Column(String, default="")
@@ -11999,3 +12006,24 @@ class VacationPeriodHours(Base):
     source         = Column(String, default="")
     days           = Column(JSON, default=dict)                   # {day: [regular minutes worked, vacation minutes]}
     updated_at     = Column(String, default="")
+
+
+class VacationNotice(Base):
+    """The log of California vacation notices (ca_vacation_flow.py): one row a
+    crossing. `cleared_at` is set when the balance falls back, so the next
+    crossing sends again. New table - create_all builds it; RLS line in
+    main.py."""
+    __tablename__ = "vacation_notices"
+    id             = Column(String, primary_key=True)             # uuid
+    employee_email = Column(String, nullable=False, index=True)
+    kind           = Column(String, default="")                   # warning | cap | restart
+    balance        = Column(Float, default=0)
+    cap            = Column(Float, default=0)
+    body           = Column(String, default="")
+    recipients     = Column(JSON, default=list)
+    method         = Column(String, default="")                   # Nexus notice and email
+    language       = Column(String, default="English")
+    email_status   = Column(String, default="")                   # '' to send | sent | failed | none
+    email_tries    = Column(Integer, default=0)
+    cleared_at     = Column(String, default="")
+    created_at     = Column(String, default="")

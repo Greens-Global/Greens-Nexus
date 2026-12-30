@@ -186,6 +186,7 @@ const ReadinessThresholds = lazy(() => import('../components/PayrollReadiness').
 const MinWageForm = lazy(() => import('../components/CaReview').then(m => ({ default: m.MinWageForm })));
 // HR letters employees request from My HR (Oct 27 2026): which a company offers, their templates, the letterhead.
 const HrLettersSettings = lazy(() => import('../components/HrLetters').then(m => ({ default: m.HrLettersSettings })));
+const CaVacationSettings = lazy(() => import('../components/CaliforniaVacation').then(m => ({ default: m.CaVacationSettings })));
 const LeaveSetup = lazy(() => import('../components/LeaveBalances').then(m => ({ default: m.LeaveSetup })));
 // Leave year end and Second Approval By HR (Oct 27 2026, components/LeaveYearEnd.jsx).
 const fromLeaveYearEnd = lazyFrom(() => import('../components/LeaveYearEnd'));
@@ -281,7 +282,7 @@ const SUBJECTS = [
   // the page without moving them in GROUPS.
   { key: 'leave', section: 'work',      label: 'Time Off & Leave',    Icon: CalendarOff, faces: 'both',
     desc: 'Leave policies, time off reasons and approval, time off in Outlook, the leave year end and holidays.',
-    order: ['leave-policies', 'time-off-reasons', 'timeoff-approval', 'timeoff-outlook', 'leave-year-end', 'holiday-policies'] },
+    order: ['leave-policies', 'california-vacation', 'time-off-reasons', 'timeoff-approval', 'timeoff-outlook', 'leave-year-end', 'holiday-policies'] },
   { key: 'analytics', section: 'work',  label: 'Workforce Analytics', Icon: MonitorDot, faces: 'both',
     desc: 'App ratings, the location trail and what each company captures.' },
   { key: 'shifts', section: 'work',     label: 'Shifts & Scheduling', Icon: CalendarClock, faces: 'both',
@@ -499,6 +500,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['hr', 'full'], people: true },
     sub: 'The vacation and sick policies people are assigned - hours earned per hour worked, caps and carry-over.',
     keywords: 'leave policies vacation sick accrual balance hours earned per hour start date cutover pto paid time off carry over time off' },
+  { id: 'california-vacation', subject: 'leave', face: 'org', scope: 'org', icon: CalendarClock, title: 'California Vacation', flush: true,
+    needs: { role: 'administrator', grant: ['hr', 'full'], people: true },
+    sub: 'Vacation for California employees on a 40-hour schedule: hours earned by years of service, the limit where earning stops, and the warning before it.',
+    keywords: 'california vacation accrual cap limit warning waiver exempt years of service hours a year 2027 pto time off leave' },
   { id: 'time-off-reasons', subject: 'leave', face: 'both', scope: 'layered', icon: CalendarClock, title: 'Time Off Reasons',
     needs: { role: 'manager', grant: ['hr', 'editor'], people: true, tenant: true },
     sub: 'The reasons staff can pick when requesting time off, beyond the built-in Vacation, Sick, Personal, Unpaid, 1/2 Day and Other.',
@@ -2276,6 +2281,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       // Phase 3: the strays, each the component its module owns.
       case 'payroll-readiness':    return <LazyPanelSection key={key} id={id} Panel={ReadinessThresholds} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'ca-min-wage':          return <LazyPanelSection key={key} id={id} Panel={MinWageForm} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
+      case 'california-vacation':  return <LazyPanelSection key={key} id={id} Panel={CaVacationSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'leave-policies':       return <LazyPanelSection key={key} id={id} Panel={LeaveSetup} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'time-off-reasons':     return <LazyPanelSection key={key} id={id} Panel={TimeOffReasons} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'leave-year-end':       return <LazyPanelSection key={key} id={id} Panel={LeaveYearEndSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
