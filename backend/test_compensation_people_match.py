@@ -11,7 +11,7 @@ Run alone: python -m pytest test_compensation_people_match.py
 """
 import unittest
 
-from routers.accounting_compensation import build_report, comp_line, match_person, with_totals
+from routers.accounting_compensation import build_report, comp_line, left_on, match_person, with_totals
 
 
 def _people():
@@ -59,6 +59,23 @@ class MatchPersonTests(unittest.TestCase):
                           "title": "Salaries", "debit": 100, "credit": 0}], "labels": {}}
         rows = build_report([("cur", 2026, data)], {}, _people())
         self.assertFalse(rows[0]["active"])
+
+
+class LeftOnTests(unittest.TestCase):
+    def test_the_newest_last_day_of_someone_who_left(self):
+        log = [{"to": "offboarded", "effectiveDate": "2026-09-03"}, {"to": "onboarding", "effectiveDate": ""},
+               {"to": "offboarded", "effectiveDate": "2024-02-01"}]
+        self.assertEqual(left_on("offboarded", log), "2026-09-03")
+        self.assertEqual(left_on("active", log), "", "a rehire works here")
+        self.assertEqual(left_on("offboarded", None), "")
+        self.assertEqual(left_on("offboarded", [{"to": "offboarded", "effectiveDate": "soon"}]), "")
+
+    def test_it_travels_on_the_row(self):
+        people = _people()
+        people["__by_name__"]["amy lee"][0]["leftOn"] = "2026-09-03"
+        data = {"rows": [{"bucket": "E-0099--Amy Lee", "section": "expense", "account_no": "61904",
+                          "title": "Salaries", "debit": 100, "credit": 0}], "labels": {}}
+        self.assertEqual(build_report([("cur", 2026, data)], {}, people)[0]["leftOn"], "2026-09-03")
 
 
 class OvertimeLineTests(unittest.TestCase):
