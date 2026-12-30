@@ -24,6 +24,8 @@ const RED = 'hsl(var(--color-red))';
 const CARD = { background: 'var(--card)', border: '1px solid var(--wk-line2)', borderRadius: 16, padding: '16px 18px', marginBottom: 12, boxShadow: 'var(--wk-shadow)' };
 const LBL = { display: 'grid', gap: 5, fontSize: 12, fontWeight: 600, color: 'var(--muted)' };
 
+const BOX = { border: '1px solid var(--wk-line2)', borderRadius: 10, padding: '8px 10px', background: 'var(--card)', fontSize: 13 };
+
 export function caLine(ca) {
   if (!ca) return '';
   if (!ca.annual) return ca.startsOn ? `You start earning vacation on ${day(ca.startsOn)}` : 'You are not earning vacation on your current schedule. You keep these hours.';
@@ -77,7 +79,7 @@ function ActionDialog({ row, onClose, onDone, toastErr }) {
     adjust: { title: 'Adjust Balance', text: `${row.name} has ${hrs(row.balance)} vacation hours. Enter the hours to add, or a negative number to take away. The change is permanent on the record.`, call: () => api.leaveAdjust({ email: row.email, bucket: 'vacation', hours: Number(f.hours), note: f.reason.trim() }), ready: !!Number(f.hours) },
   }[row.act];
   return (
-    <Modal title={`${act.title}: ${row.name}`} placement="center" width={480} minHeight="auto" onClose={onClose}
+    <Modal title={`${act.title}: ${row.name}`} placement="center" width={560} minHeight="auto" onClose={onClose}
       footer={(close) => (
         <>
           <button type="button" className="secondary-btn" onClick={() => close()}>Cancel</button>
@@ -89,9 +91,9 @@ function ActionDialog({ row, onClose, onDone, toastErr }) {
         <p style={{ margin: 0, fontSize: 14, color: 'var(--ink)' }}>{act.text}</p>
         {row.act === 'end' && (
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <div style={LBL}>Ends On<DateField value={f.ends} onChange={set('ends')} title="Ends on" /></div>
-            <div style={LBL}>Offered From<DateField value={f.from} onChange={set('from')} title="Offered from" /></div>
-            <div style={LBL}>Offered To<DateField value={f.to} onChange={set('to')} title="Offered to" /></div>
+            <div style={LBL}>Ends On<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.ends} onChange={set('ends')} title="Ends on" /></div>
+            <div style={LBL}>Offered From<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.from} onChange={set('from')} title="Offered from" /></div>
+            <div style={LBL}>Offered To<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.to} onChange={set('to')} title="Offered to" /></div>
           </div>
         )}
         {row.act === 'adjust' && <label style={LBL}>Hours<input className="form-input" type="number" step="0.25" value={f.hours} onChange={(e) => set('hours')(e.target.value)} style={{ width: 140 }} /></label>}
@@ -148,7 +150,7 @@ export function CaRecordDialog({ email, name, only = '', onClose, onDone, toastE
             <label style={LBL}>Hours<input className="form-input" type="number" step="0.25" value={f.hours} onChange={(e) => set('hours')(e.target.value)} style={{ width: 140 }} /></label>
           </>
         )}
-        <div style={LBL}>{f.what === 'hours' ? 'Day' : f.what === 'waiver' ? 'Starts On' : 'From (leave empty for always)'}<DateField value={f.from} onChange={set('from')} title="Date" /></div>
+        <div style={LBL}>{f.what === 'hours' ? 'Day' : f.what === 'waiver' ? 'Starts On' : 'From (leave empty for always)'}<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.from} onChange={set('from')} title="Date" /></div>
         <Reason value={f.note} onChange={set('note')} />
       </div>
     </Modal>
@@ -192,7 +194,7 @@ export default function CaVacationPanel({ toastOk, toastErr, onChanged }) {
               <span role="cell" style={NUM}>{r.balance == null ? '-' : hrs(r.balance)}</span>
               <span role="cell" style={{ ...NUM, color: 'var(--muted)' }}>{r.cap == null ? '-' : hrs(r.cap)}</span>
               <span role="cell" style={{ color: r.red ? RED : 'var(--muted)' }}>{r.status}</span>
-              <span role="cell">{!r.noAction && <button type="button" className="secondary-btn" aria-label={`${r.label}: ${r.name}`} onClick={() => setOpen(r)} style={{ fontSize: 12, width: '100%' }}>{r.label}</button>}</span>
+              <span role="cell">{!r.noAction && <button type="button" className="secondary-btn" aria-label={`${r.label}: ${r.name}`} onClick={() => setOpen(r)} style={{ fontSize: 12, width: '100%', justifyContent: 'center' }}>{r.label}</button>}</span>
             </div>
           ))}
         </div>
@@ -254,7 +256,7 @@ export function CaVacationSettings({ toastOk, toastErr }) {
     <>
       <SettingCard>
         <SettingRow title="Starts On" desc={on ? `On since ${day(d.policies[0].effectiveDate)}. A change needs a later date, so past pay periods never move.` : 'Not on yet: nothing changes until this is saved.'}
-          control={<DateField value={draft.effectiveDate} onChange={(v) => patch({ effectiveDate: v || '' })} title="Starts on" disabled={lock} />} />
+          control={<DateField style={BOX} placeholder="MM/DD/YYYY" value={draft.effectiveDate} onChange={(v) => patch({ effectiveDate: v || '' })} title="Starts on" disabled={lock} />} />
         <SettingRow title="First Year" desc="Earns nothing. The date earning starts is shown instead." />
         {draft.levels.map((x, i) => (
           <SettingRow key={x.fromYears} title={`From ${x.fromYears} Year${x.fromYears === 1 ? '' : 's'}`} desc={`Stops earning at ${(Number(x.annualHours) || 0) * draft.capMultiplier} hours`}
