@@ -337,7 +337,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   // entity is the person's to pick, and the lines Intacct adds for it are on screen before anything is posted.
   const from = sourceOf({ base, draft, card, parents: opened.parents, ownSource: opened.ownSource });
   const has = opened.interEntity || [];                    // Intacct's own due-to / due-from lines: read, never sent
-  const own = sum.any ? pairsOf(draft, from.source, opened.parents) : has.map((l) => ({ ...l, key: l.record }));
+  const own = sum.any ? pairsOf(draft, from.source, opened.parents, opened.dueAccounts) : has.map((l) => ({ ...l, key: l.record }));
 
   return (
     <div className={`ee${side ? ' has-side' : ''}`} data-nx-noguard="">
@@ -406,7 +406,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </label>
           )}
           <i />
-          {isNew && editable && draft.header.date && !draft.header.reverse && !opened.reverses && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
+          {isNew && editable && draft.header.date && !draft.header.reverse && !opened.reverses && !own.length && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
           {isNew && draft.header.reverse && <span className="ee-reverses">Intacct posts the opposite entry on {formatDate(draft.header.reverse)}.</span>}
           {isNew && editable && draft.lines.length > 1 && <button type="button" className="ee-quiet" onClick={() => setTemplate(true)}>Save As Template</button>}
           {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
@@ -470,7 +470,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
               )}
             </tbody>
             <tfoot><tr><td /><td /><th scope="row">Total</th><td className="acct-num">{money(tot.debit + (card && card.total < 0 ? -card.total : 0))}</td><td className="acct-num">{money(tot.credit + (card && card.total >= 0 ? card.total : 0))}</td><td colSpan={9} /></tr>
-              {own.length > 0 && <tr className="ee-own"><td /><td className="ee-c"><Lock size={12} aria-hidden="true" /></td><td colSpan={12}>{sum.any ? `Intacct will add these ${own.length} lines to balance the entities, on its own due to and due from accounts.` : <>Intacct added these {own.length} lines to balance the entities, so they are not yours to change.{editable ? ' It writes them again when you post.' : ''}</>}</td></tr>}
+              {own.length > 0 && <tr className="ee-own"><td /><td className="ee-c"><Lock size={12} aria-hidden="true" /></td><td colSpan={12}>{sum.any ? `Intacct will add these ${own.length} lines to balance the entities, on each company's own due to and due from account.` : <>Intacct added these {own.length} lines to balance the entities, so they are not yours to change.{editable ? ' It writes them again when you post.' : ''}</>}</td></tr>}
               {own.map((l) => <tr key={l.key} className="ee-own"><td /><td /><td>{l.account ? `${l.account} ${l.title}` : `Due ${l.side < 0 ? 'to' : 'from'}`}</td><td className="acct-num">{l.side > 0 ? money(l.cents) : ''}</td><td className="acct-num">{l.side < 0 ? money(l.cents) : ''}</td><td /><td>{words('location', l.location)}</td><td>{l.memo}</td><td colSpan={6} /></tr>)}
             </tfoot>
           </table>
@@ -483,7 +483,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
           <div className="ee-look"><span>{card ? 'The lines have to add up to the bank\u2019s charge.' : `${owed > 0 ? 'Credits' : 'Debits'} are ${money(owed)} more than ${owed > 0 ? 'debits' : 'credits'}.`} {isNew ? '' : ' Posting waits until this is right.'}</span>
             <button type="button" className="secondary-btn ee-btn" onClick={() => { focusOn.current = addAfter('', {}, outOf(base, draft)); }}>Put {money(owed)} On A New Line</button></div>
         )}
-        {isNew && <EntryBalances draft={draft} words={words} />}
+        {isNew && <EntryBalances draft={draft} words={words} pairs={own} />}
         {live(draft).filter((l) => ed.unusual[l.id] && !l.ok).map((l) => {
           const u = ed.unusual[l.id]; const n = draft.lines.indexOf(l) + 1;
           const mineToo = !l.record || changedKeys(l, was.get(l.record)).size > 0;
@@ -502,7 +502,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
           onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
       )}
-      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} onNext={onNext} />}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents, opened.dueAccounts)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} onNext={onNext} />}
       {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
     </div>
   );

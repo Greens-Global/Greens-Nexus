@@ -8,16 +8,16 @@ const said = (c) => (c === 0 ? '0.00' : `${money(c)} ${c > 0 ? 'Dr' : 'Cr'}`);
 /** What the entry does to each account it touches, before anything is posted
  *  (12/30/2026): the ledger's balance on the posting date, this entry, and
  *  what is left. Intacct shows it only once the entry is in. */
-export default function EntryBalances({ draft, words }) {
+export default function EntryBalances({ draft, words, pairs = [] }) {
   const rows = useMemo(() => {
     const by = new Map();
-    for (const l of live(draft)) {
+    for (const l of [...live(draft), ...pairs]) {             // Intacct's own due-to / due-from lines move balances too
       if (!l.account || !l.location || !l.cents) continue;
       const key = `${l.account}|${l.location}`;
-      by.set(key, { key, account: l.account, location: l.location, change: (by.get(key)?.change || 0) + signed(l) });
+      by.set(key, { key, title: l.title || '', account: l.account, location: l.location, change: (by.get(key)?.change || 0) + signed(l) });
     }
     return [...by.values()];
-  }, [draft]);
+  }, [draft, pairs]);
   const { date } = draft.header;
   const ask = rows.map((r) => r.key).sort().join(',');
   const [got, setGot] = useState({ key: '', balances: {} });
@@ -38,7 +38,7 @@ export default function EntryBalances({ draft, words }) {
           const now = got.key === key ? got.balances[r.key] : undefined;
           return (
             <tr key={r.key}>
-              <td>{words('account', r.account)}</td><td>{words('location', r.location)}</td>
+              <td>{r.title ? `${r.account} ${r.title}` : words('account', r.account)}</td><td>{words('location', r.location)}</td>
               <td>{now == null ? (got.off ? 'Not known' : '...') : said(now)}</td><td>{said(r.change)}</td><td><b>{now == null ? '' : said(now + r.change)}</b></td>
             </tr>
           );

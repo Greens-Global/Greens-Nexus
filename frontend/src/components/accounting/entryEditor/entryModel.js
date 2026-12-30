@@ -210,11 +210,14 @@ export function sourceOf({ base, draft, card, parents, ownSource = '' }) {
 }
 /** The lines Intacct will add: one pair for each line outside the source entity
  *  (backend ama_review.pair_problems checks exactly these after the post). */
-export function pairsOf(draft, source, parents) {
+export function pairsOf(draft, source, parents, due = {}) {
+  // Intacct posts each side on the OTHER company's own account: due to 12000 is 21503, Greens Global (AP). Every one of
+  // our lines since 09/09/2024 is so (12/30/2026), and what it put there is read back after the post.
+  const at = (side, partner) => due[partner]?.[side < 0 ? 'to' : 'from'] || {};
   const word = (side) => (side < 0 ? 'to' : 'from');
   return !source ? [] : live(draft).filter((l) => l.cents && entityOf(l.location, parents) !== source).flatMap((l) => [
-    { key: `${l.id}a`, location: l.location, side: -l.side, cents: l.cents, memo: `Inter-entity due ${word(-l.side)}: ${source}` },
-    { key: `${l.id}b`, location: source, side: l.side, cents: l.cents, memo: `Inter-entity due ${word(l.side)}: ${entityOf(l.location, parents)}` }]);
+    { key: `${l.id}a`, location: l.location, side: -l.side, cents: l.cents, ...at(-l.side, source), memo: `Inter-entity due ${word(-l.side)}: ${source}` },
+    { key: `${l.id}b`, location: source, side: l.side, cents: l.cents, ...at(l.side, entityOf(l.location, parents)), memo: `Inter-entity due ${word(l.side)}: ${entityOf(l.location, parents)}` }]);
 }
 
 /** {state: closed | open | unknown, text} (backend entry_edit.period): `open`
