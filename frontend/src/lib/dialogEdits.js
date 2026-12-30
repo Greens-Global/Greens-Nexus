@@ -67,6 +67,11 @@ export function notePick(popup, el, before, after) {
 
 function put(popup, el, base, last, kind) {
   if (!edits.has(popup)) edits.set(popup, new Map());
+  // The same value said again is not a new edit: a box that saves on Enter is told
+  // "change" once more as it goes, after its save left, and the popup then asked
+  // about work that was saved (a loan's rate changed in place, 12/30/2026).
+  const known = edits.get(popup).get(el);
+  if (known && known.base === base && known.last === last) return;
   seq += 1;
   edits.get(popup).set(el, { base, last, kind, seq, at: Date.now() });
 }

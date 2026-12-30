@@ -10,7 +10,7 @@ import { headStyle } from './columnStyles';
 import { downloadBlob } from './reportModel';
 import { uploadToSupabase, safeFileName } from '../../investor/lib/upload';
 import {
-  DAY_COUNTS, SCHEDULE_FIELDS, addMonths, buildSchedule, expectedBalanceAt, findHeaderRow, guessColumns, normalizeLoan, round2, rowsFromMatrix, scheduleTotals,
+  DAY_COUNTS, FREQUENCIES, PAYMENT_SIZING, PAYMENT_TYPES, SCHEDULE_FIELDS, addMonths, buildSchedule, dayCountOf, expectedBalanceAt, findHeaderRow, frequencyOf, guessColumns, methodWords, normalizeLoan, round2, rowsFromMatrix, scheduleTotals,
 } from './loanMath';
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
@@ -23,8 +23,12 @@ import { HOLD_RECORD_MS } from '../../ui/HoldButton';
 //
 //   Build    principal, rate, term, amortization (longer than the term =
 //            balloon at maturity), interest-only months, first payment and
-//            funding dates, 30/360 or Actual/365. The schedule is computed on
-//            screen (loanMath.js, tested) and shown before it is saved.
+//            funding dates, how interest is counted (30/360, Actual/360,
+//            Actual/365, Actual/Actual, 30E/360), how principal is paid
+//            (level, fixed principal, interest only), what the level payment
+//            is sized on and how often it is paid (Neil, 12/30/2026). The
+//            schedule is computed on screen (loanMath.js, audited to the cent)
+//            and shown before it is saved.
 //   Upload   the bank's Excel or CSV (or cells pasted from it): the header
 //            row is found, each column guessed from its title and can be
 //            changed, the parsed rows are previewed before saving. The file
@@ -66,17 +70,17 @@ function Chip({ tone = 'muted', children, title }) {
 
 /** Months from the first payment to the maturity, inclusive (the term a
  *  loan's maturity implies). */
-function termFromMaturity(firstPaymentDate, maturity) {
+function termFromMaturity(firstPaymentDate, maturity, step = 1) {
   if (!firstPaymentDate || !maturity) return '';
   const a = Number(firstPaymentDate.slice(0, 4)) * 12 + Number(firstPaymentDate.slice(5, 7));
   const b = Number(maturity.slice(0, 4)) * 12 + Number(maturity.slice(5, 7));
-  return b >= a ? b - a + 1 : '';
+  return b >= a ? b - a + step : '';
 }
 
 function defaultParams(l) {
   const first = addMonths(`${thisMonth()}-01`, 1);
   const term = termFromMaturity(first, l.maturity) || 120;
-  return { principal: l.balance > 0 ? round2(l.balance) : null, ratePct: l.ratePct ?? '', termMonths: term, amortMonths: 360, ioMonths: 0, firstPaymentDate: first, startDate: '', dayCount: '30/360' };
+  return { principal: l.balance > 0 ? round2(l.balance) : null, ratePct: l.ratePct ?? '', termMonths: term, amortMonths: 360, ioMonths: 0, firstPaymentDate: first, startDate: '', dayCount: '30/360', frequency: 'monthly', paymentType: 'level', paymentSizing: 'standard', paymentAmount: l.monthlyPi || null };
 }
 
 /** The schedule as the shared export table (linesExport.js). */
@@ -89,7 +93,7 @@ function scheduleExportTable(rows, l, sched) {
   ];
   const body = rows.map((r) => [String(r.n), formatDate(r.date), r.payment, r.interest, r.principal, ...(hasBalloon ? [r.balloon] : []), r.balance]);
   const totals = ['Total', '', t.payment, t.interest, t.principal, ...(hasBalloon ? [t.balloon] : []), ''];
-  const source = sched?.source === 'upload' ? `From the bank's file${sched.fileName ? ` ${sched.fileName}` : ''}` : 'Built in Nexus';
+  const source = sched?.source === 'upload' ? `From the bank's file${sched.fileName ? ` ${sched.fileName}` : ''}` : `Built in Nexus, ${methodWords(sched?.params)}`;
   return {
     title: `Amortization Schedule - ${l.lender || 'Loan'}${l.loanNo ? ` #${l.loanNo}` : ''}`,
     subtitle: `${l.entityName || l.entityCode || ''}${l.entityName ? ' · ' : ''}${source} · ${rows.length} payments${rows.length ? ` · ${formatDate(rows[0].date)} - ${formatDate(rows[rows.length - 1].date)}` : ''}`,
@@ -161,6 +165,7 @@ export default function LoanAmortization({ loan, canEdit = false, month }) {
             {sched ? (
               <span style={{ fontSize: 13, color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <Chip tone={sched.source === 'upload' ? 'brand' : 'muted'}>{sched.source === 'upload' ? 'Bank File' : 'Built in Nexus'}</Chip>
+                {sched.source !== 'upload' && <span>{methodWords(sched.params)} ·</span>}
                 {rows.length} payments{rows.length ? `, ${formatDate(rows[0].date)} - ${formatDate(rows[rows.length - 1].date)}` : ''}
                 {sched.fileUrl && <a href={sched.fileUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Paperclip size={13} /> {sched.fileName || 'Bank File'}</a>}
                 {sched.at && <span style={{ color: 'var(--text-muted)' }}>· saved {formatDate(sched.at)}{sched.by ? ` by ${sched.by}` : ''}</span>}
@@ -252,6 +257,19 @@ function BuildForm({ loan, initial, busy, onCancel, onSave }) {
   const result = useMemo(() => buildSchedule(p), [p]);
   const ok = !result.errors.length;
   const input = { ...control, width: '100%' };
+  const f = frequencyOf(p.frequency);
+  const type = PAYMENT_TYPES.find((t) => t.key === p.paymentType) || PAYMENT_TYPES[0];
+  const sizing = PAYMENT_SIZING.find((t) => t.key === p.paymentSizing) || PAYMENT_SIZING[0];
+  const method = dayCountOf(p.dayCount);
+  const level = type.key === 'level';
+  const impliedTerm = termFromMaturity(p.firstPaymentDate, loan.maturity, f.months);
+  // What the method costs against plain 30/360, the same loan otherwise.
+  const plain = useMemo(() => (p.dayCount === '30/360' ? null : buildSchedule({ ...p, dayCount: '30/360' })), [p]);
+  const more = ok && plain && !plain.errors.length ? round2(result.totalInterest - plain.totalInterest) : 0;
+  // Sized to pay off by maturity, and still something owed then.
+  const short = ok && level && result.balloon > 0 && Number(p.amortMonths) + Number(p.ioMonths || 0) <= Number(p.termMonths);
+  const negative = ok && result.notes.find((n) => n.key === 'negative');
+  const select = (id, value, options, field) => <select id={id} value={value} onChange={(e) => set({ [field]: e.target.value })} style={input}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>;
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <div style={{ ...card, padding: 14, display: 'grid', gap: 12 }}>
@@ -262,29 +280,36 @@ function BuildForm({ loan, initial, busy, onCancel, onSave }) {
           <Field id="am-term" title="Term (Months)" hint={loan.maturity ? `Maturity on file: ${formatDate(loan.maturity)}` : 'Months to maturity'}>
             <input id="am-term" type="number" min="1" max="1200" value={p.termMonths} onChange={(e) => set({ termMonths: e.target.value })} style={input} />
           </Field>
-          <Field id="am-amort" title="Amortization (Months)" hint="Longer than the term leaves a balloon"><input id="am-amort" type="number" min="1" max="1200" value={p.amortMonths} onChange={(e) => set({ amortMonths: e.target.value })} style={input} /></Field>
-          <Field id="am-io" title="Interest-Only Months"><input id="am-io" type="number" min="0" max="1200" value={p.ioMonths} onChange={(e) => set({ ioMonths: e.target.value })} style={input} /></Field>
+          {type.key !== 'interest' && <Field id="am-amort" title="Amortization (Months)" hint="Longer than the term leaves a balloon"><input id="am-amort" type="number" min="1" max="1200" value={p.amortMonths} onChange={(e) => set({ amortMonths: e.target.value })} style={input} /></Field>}
+          {type.key !== 'interest' && <Field id="am-io" title="Interest-Only Months"><input id="am-io" type="number" min="0" max="1200" value={p.ioMonths} onChange={(e) => set({ ioMonths: e.target.value })} style={input} /></Field>}
           <Field id="am-first" title="First Payment Date"><span id="am-first" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField value={p.firstPaymentDate} onChange={(picked) => { const v = picked || ''; return set({ firstPaymentDate: v }); }} placeholder="MM/DD/YYYY" title="First Payment Date" style={{ width: '100%' }} /></span></Field>
           <Field id="am-start" title="Funding Date" hint="Optional - interest runs from it to the first payment"><span id="am-start" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField value={p.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Funding Date" style={{ width: '100%' }} /></span></Field>
-          <Field id="am-freq" title="Payment Frequency"><select id="am-freq" value="monthly" disabled style={input}><option value="monthly">Monthly</option></select></Field>
-          <Field id="am-day" title="Day Count"><select id="am-day" value={p.dayCount} onChange={(e) => set({ dayCount: e.target.value })} style={input}>{DAY_COUNTS.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}</select></Field>
+          <Field id="am-freq" title="Payment Frequency">{select('am-freq', f.key, FREQUENCIES, 'frequency')}</Field>
+          <Field id="am-day" title="Calculation Method" hint={method.hint}>{select('am-day', method.key, DAY_COUNTS, 'dayCount')}</Field>
+          <Field id="am-type" title="Payment Type" hint={type.hint}>{select('am-type', type.key, PAYMENT_TYPES, 'paymentType')}</Field>
+          {level && <Field id="am-sizing" title="Payment Amount" hint={sizing.hint}>{select('am-sizing', sizing.key, PAYMENT_SIZING, 'paymentSizing')}</Field>}
+          {level && sizing.key === 'typed' && <Field id="am-payment" title="Payment on the Note"><AmountInput id="am-payment" value={p.paymentAmount} onChange={(v) => set({ paymentAmount: v })} style={input} /></Field>}
         </div>
-        {loan.maturity && p.firstPaymentDate && termFromMaturity(p.firstPaymentDate, loan.maturity) && Number(p.termMonths) !== termFromMaturity(p.firstPaymentDate, loan.maturity) && (
+        {impliedTerm && Number(p.termMonths) !== impliedTerm && (
           <div style={warn}>
             <WarnMark />
-            The maturity on file ({formatDate(loan.maturity)}) is {termFromMaturity(p.firstPaymentDate, loan.maturity)} months from the first payment.{' '}
-            <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '1px 8px', marginLeft: 6 }} onClick={() => set({ termMonths: termFromMaturity(p.firstPaymentDate, loan.maturity) })}>Use It</button>
+            The maturity on file ({formatDate(loan.maturity)}) makes the term {impliedTerm} months.{' '}
+            <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '1px 8px', marginLeft: 6 }} onClick={() => set({ termMonths: impliedTerm })}>Use It</button>
           </div>
         )}
-        {!ok ? <div style={warn}><WarnMark />{result.errors.join(' ')}</div> : (
+        {!ok ? <div style={warn}><WarnMark />{result.errors.join(' ')}</div> : (<>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-            {result.ioPayment > 0 && <span>Interest-Only Payment <strong><Amount value={result.ioPayment} /></strong></span>}
-            <span>Monthly Payment <strong><Amount value={result.payment} /></strong></span>
+            {result.ioPayment > 0 && <span>{method.key.startsWith('actual') ? 'First Interest-Only Payment' : 'Interest-Only Payment'} <strong><Amount value={result.ioPayment} /></strong></span>}
+            {type.key === 'principal' && <span>Principal Each Payment <strong><Amount value={result.principalPayment} /></strong></span>}
+            {type.key !== 'interest' && <span>{level ? `${f.label} Payment` : 'First Payment With Principal'} <strong><Amount value={result.payment} /></strong></span>}
             <span>Total Interest <strong><Amount value={result.totalInterest} /></strong></span>
             <span>Balloon at Maturity <strong>{result.balloon ? <Amount value={result.balloon} /> : 'None'}</strong></span>
-            {loan.monthlyPi != null && Math.abs(loan.monthlyPi - result.payment) >= 1 && <span style={{ color: 'var(--warn-fg)' }}><WarnMark />Monthly payment on file: <Amount value={loan.monthlyPi} /></span>}
+            {level && f.months === 1 && loan.monthlyPi != null && Math.abs(loan.monthlyPi - result.payment) >= 1 && <span style={{ color: 'var(--warn-fg)' }}><WarnMark />Monthly payment on file: <Amount value={loan.monthlyPi} /></span>}
           </div>
-        )}
+          {Math.abs(more) >= 0.01 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}><Amount value={Math.abs(more)} /> {more > 0 ? 'more' : 'less'} interest over the term than 30/360.</div>}
+          {short && <div style={warn}><WarnMark /><Amount value={result.balloon} /> is still owed at maturity: this payment does not cover all the interest at {method.label}.{sizing.key !== 'exact' && ' Choose Pays Off Exactly under Payment Amount to size it so nothing is left.'}</div>}
+          {negative && <div style={warn}><WarnMark />Payment {negative.n} does not cover its interest, so <Amount value={negative.amount} /> is added to the balance. Check the funding date and the payment.</div>}
+        </>)}
       </div>
       {ok && <ScheduleTable rows={result.rows} maxHeight={360} />}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -427,7 +452,7 @@ export function LoanAmortizationDialog({ loan, canEdit = false, month, onClose }
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
-        <div style={{ padding: '14px 24px 18px', maxHeight: '78vh', overflowY: 'auto' }}>
+        <div style={{ padding: '14px 24px 18px', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <LoanAmortization loan={loan} canEdit={canEdit} month={month} />
         </div>
       </div>

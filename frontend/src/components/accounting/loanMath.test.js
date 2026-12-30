@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addMonths, annualDebtService, buildSchedule, days360, actualDays, expectedBalanceAt, findHeaderRow, guessColumns,
-  impliedRemainingMonths, normalizeLoan, parseDateCell, parseNumber, pmt, rowsFromMatrix, scheduleTotals, solveRate, stressLoan, stressPortfolio,
+  DAY_COUNTS, actualActualYears, days30E360, impliedRemainingMonths, methodWords, normalizeLoan, parseDateCell, parseNumber, periodYears, pmt, round2, rowsFromMatrix, scheduleTotals, solveRate, stressLoan, stressPortfolio,
 } from './loanMath';
 
 describe('dates', () => {
@@ -82,7 +82,7 @@ describe('buildSchedule', () => {
     // February 28 days.
     expect(s.rows[1].interest).toBeCloseTo((1000000 - s.rows[0].principal) * 0.06 * 28 / 365, 2);
     const thirty = buildSchedule({ ...base, firstPaymentDate: '2026-02-01', termMonths: 120 });
-    expect(s.balloon).toBeGreaterThan(thirty.balloon);        // 365/360 more interest leaves more owed
+    expect(s.balloon).toBeGreaterThan(thirty.balloon);        // the leap days' interest leaves a little more owed
   });
 
   it('counts the stub from the funding date', () => {
@@ -101,6 +101,113 @@ describe('buildSchedule', () => {
     expect(buildSchedule({ ...base, ioMonths: 400 }).errors).toContain('Interest-only months cannot exceed the term.');
     expect(buildSchedule({ ...base, amortMonths: 60, termMonths: 120 }).errors.length).toBe(1);
     expect(buildSchedule({ ...base, startDate: '2026-12-01' }).errors).toContain('The first payment must come after the funding date.');
+  });
+});
+
+// Neil, 12/30/2026: "we need an actual/360 option ... make sure all possible
+// methods are added and audit the accuracy of this". The figures below were
+// worked out by a separate calculator in exact fractions, or are what a lender
+// charged.
+describe('how interest is counted', () => {
+  const loan = { principal: 1000000, ratePct: 6, termMonths: 120, amortMonths: 360, firstPaymentDate: '2027-02-01' };
+
+  it('offers the five methods loan documents name', () => {
+    expect(DAY_COUNTS.map((d) => d.label)).toEqual(['30/360', 'Actual/360', 'Actual/365', 'Actual/Actual', '30E/360 (European)']);
+  });
+
+  it('counts January (31 days), and a leap year', () => {
+    const first = (dayCount) => buildSchedule({ ...loan, dayCount }).rows[0].interest;
+    expect(first('30/360')).toBe(5000);
+    expect(first('actual/360')).toBe(5166.67);
+    expect(first('actual/365')).toBe(5095.89);
+    expect(first('actual/actual')).toBe(5095.89);
+    expect(first('30e/360')).toBe(5000);
+    expect(actualActualYears('2027-12-16', '2028-01-16')).toBeCloseTo(16 / 365 + 15 / 366, 12);
+    expect(actualActualYears('2028-01-01', '2029-01-01')).toBe(1);
+    expect(periodYears('actual/360', '2028-01-01', '2029-01-01')).toBeCloseTo(366 / 360, 12);
+  });
+
+  it('charges what an Actual/360 bank charged: 14 months of a 4% loan within a cent, 30/360 misses by thousands', () => {
+    // date paid, interest, principal - a commercial loan's own postings.
+    const paid = [['2025-08-13'], ['2025-09-12', 30588.31, 15085.88], ['2025-10-10', 28502.16, 17172.03], ['2025-11-13', 34544.89, 11129.3], ['2025-12-12', 29428.9, 16245.29], ['2026-01-13', 32415.51, 13258.68], ['2026-02-13', 31356.86, 14317.33], ['2026-03-13', 28277.77, 17396.42]];
+    const misses = (method) => {
+      let owed = 30588.31 / (0.04 * periodYears(method, paid[0][0], paid[1][0]));
+      return Math.max(...paid.slice(1).map(([d, interest, principal], i) => { const miss = Math.abs(round2(owed * 0.04 * periodYears(method, paid[i][0], d)) - interest); owed -= principal; return miss; }));
+    };
+    expect(misses('actual/360')).toBeLessThan(0.015);
+    expect(misses('actual/365')).toBeGreaterThan(1);
+    expect(misses('30/360')).toBeGreaterThan(1000);
+  });
+
+  it('charges what an Actual/365 lender charged, interest only', () => {
+    const s = buildSchedule({ principal: 14500000, ratePct: 5.68, termMonths: 12, paymentType: 'interest', dayCount: 'actual/365', firstPaymentDate: '2026-01-01' });
+    expect(s.rows.slice(0, 4).map((r) => r.interest)).toEqual([69949.59, 69949.59, 63180.27, 69949.59]);
+    expect(s.balloon).toBe(14500000);
+  });
+
+  it('a payment on the 31st is a full month of 30/360, February too', () => {
+    // It charged 28 days for February and 33 for March.
+    const s = buildSchedule({ principal: 1000000, ratePct: 6, termMonths: 6, paymentType: 'interest', firstPaymentDate: '2027-01-31' });
+    expect(s.rows.map((r) => r.interest)).toEqual([5000, 5000, 5000, 5000, 5000, 5000]);
+    expect(s.rows[1].date).toBe('2027-02-28');
+  });
+
+  it('counts a first period that is not a whole month by its days', () => {
+    expect(days360('2027-02-28', '2027-04-01')).toBe(31);     // the end of February is the 30th
+    expect(days360('2027-01-15', '2027-03-31')).toBe(76);
+    expect(days30E360('2027-01-15', '2027-03-31')).toBe(75);
+    expect(buildSchedule({ ...loan, startDate: '2027-01-20', dayCount: 'actual/360' }).rows[0].interest).toBe(2000);
+  });
+
+  it('shows what the standard payment leaves at Actual/360, and Pays Off Exactly leaves nothing', () => {
+    const full = { ...loan, termMonths: 360, dayCount: 'actual/360' };
+    const standard = buildSchedule(full);
+    expect(standard.payment).toBe(5995.51);
+    expect(standard.rows).toHaveLength(360);
+    expect(standard.rows[359].payment).toBe(5995.51);          // never hidden in the last payment
+    expect(standard.balloon).toBe(56983.71);
+    const exact = buildSchedule({ ...full, paymentSizing: 'exact' });
+    expect(exact.balloon).toBe(0);
+    expect(exact.payment).toBeGreaterThan(standard.payment);
+    expect(Math.abs(exact.rows[359].payment - exact.payment)).toBeLessThan(10);
+    expect(scheduleTotals(exact.rows).principal).toBe(1000000);
+  });
+
+  it('takes the payment on the note, and says when it does not cover the interest', () => {
+    expect(buildSchedule({ ...loan, paymentSizing: 'typed' }).errors).toContain('Enter the payment from the note.');
+    const s = buildSchedule({ ...loan, paymentSizing: 'typed', paymentAmount: 4900 });
+    expect(s.payment).toBe(4900);
+    expect(s.notes).toEqual([{ key: 'negative', n: 1, amount: 100 }]);
+    expect(s.rows[0].balance).toBe(1000100);
+  });
+
+  it('fixed principal plus interest', () => {
+    const s = buildSchedule({ principal: 120000, ratePct: 6, termMonths: 12, paymentType: 'principal', firstPaymentDate: '2027-02-01' });
+    expect(s.principalPayment).toBe(10000);
+    expect(s.rows[0]).toMatchObject({ payment: 10600, interest: 600, principal: 10000, balance: 110000 });
+    expect(s.rows[11]).toMatchObject({ payment: 10050, balance: 0, balloon: 0 });
+    expect(s.totalInterest).toBe(3900);
+  });
+
+  it('quarterly payments, in whole quarters', () => {
+    const s = buildSchedule({ principal: 1000000, ratePct: 6, termMonths: 60, amortMonths: 240, frequency: 'quarterly', firstPaymentDate: '2027-04-01' });
+    expect(s.rows).toHaveLength(20);
+    expect(s.rows[0]).toMatchObject({ date: '2027-04-01', interest: 15000 });
+    expect(s.rows[1].date).toBe('2027-07-01');
+    expect(s.payment).toBe(21548.32);
+    expect(buildSchedule({ principal: 1, ratePct: 1, termMonths: 61, frequency: 'quarterly', firstPaymentDate: '2027-04-01' }).errors).toEqual(['With quarterly payments the months must be a multiple of 3.']);
+  });
+
+  it('rounds half a cent up', () => {
+    expect(round2(1.005)).toBe(1.01);
+    expect(round2(83333.335)).toBe(83333.34);
+    expect(round2(-83333.335)).toBe(-83333.34);
+    expect(Object.is(round2(-0.001), 0)).toBe(true);
+  });
+
+  it('says the method in words', () => {
+    expect(methodWords({})).toBe('30/360, Level Payment');
+    expect(methodWords({ dayCount: 'actual/360', paymentSizing: 'exact', frequency: 'quarterly' })).toBe('Actual/360, Level Payment, Pays Off Exactly, Quarterly');
   });
 });
 

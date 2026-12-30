@@ -29,17 +29,21 @@ import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay
 // Then the rest of the terms, the period, the guarantee and the payments; how
 // the loan is read from the ledger is one line at the foot, a warning only
 // when it needs a look. Amortization Schedule and Stress Test sit beside
-// Change Loan in the header.
+// Edit Loan in the header.
 //
 // 11/21/2026 (Neil): Guarantee, right under the terms - recourse and each
 // guarantor with what they stand behind and when it falls away, as typed
-// under Change Loan (loanGuarantee.js). Guarantees are never added up.
+// under Edit Loan (loanGuarantee.js). Guarantees are never added up.
 //
-// z-index 480, under the shared overlay's 500: Change Loan, the entry, the
-// ledger lines, the schedule and the stress test all open OVER this sheet,
-// whatever their place in the document.
+// 12/30/2026 (Neil): Edit is the green button at the top right, beside the X.
+//
+// z-index 440: under the side panel's 450 (style.css .acct-side-panel - the
+// journal entry and the ledger lines) and the shared overlay's 500 (Edit Loan,
+// the schedule, the stress test), so everything opened from this sheet opens
+// OVER it. At 480 an entry opened behind the sheet and could not be used
+// (Neil, 12/30/2026).
 
-const SHEET_Z = 480;
+export const SHEET_Z = 440;
 const muted = { color: 'var(--text-muted)' };
 const sectionTitle = { margin: 0, fontSize: 15, fontWeight: 600, color: 'var(--text-primary)' };
 const rowStyle = { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 13 };
@@ -63,10 +67,10 @@ export function loanFlags(r) {
   const out = [];
   if (r.lineOfCredit) out.push({ key: 'loc', text: 'Line of Credit', tone: 'brand' });
   if (r.wiring === 'manual') out.push({ key: 'manual', text: 'Manual', tone: 'muted', title: 'Kept by hand - not in Intacct' });
-  if (r.wiring === 'missing') out.push({ key: 'wiring', text: 'Check Wiring', tone: 'warn', title: `GL ${r.glAccount} has no lines in this entity on the ledger - check the principal account under Change Loan.` });
+  if (r.wiring === 'missing') out.push({ key: 'wiring', text: 'Check Wiring', tone: 'warn', title: `GL ${r.glAccount} has no lines in this entity on the ledger - check the principal account under Edit Loan.` });
   // 12/02/2026 review: the accounting app did not answer for this entity - not a wiring problem.
   if (r.wiring === 'unread') out.push({ key: 'unread', text: 'Not Read', tone: 'warn', title: "The ledger for this entity could not be read this time - its figures are blank. Open again to retry." });
-  if (r.wiring === 'ok' && !r.closed && r.interestSource === 'none') out.push({ key: 'interest', text: 'Link Interest Account', tone: 'warn', title: 'No interest expense account is linked - pick it under Change Loan (pencil) so Interest Paid is read from the ledger.' });
+  if (r.wiring === 'ok' && !r.closed && r.interestSource === 'none') out.push({ key: 'interest', text: 'Link Interest Account', tone: 'warn', title: 'No interest expense account is linked - pick it under Edit Loan so Interest Paid is read from the ledger.' });
   if (r.closed) out.push({ key: 'closed', text: 'Closed', tone: 'muted' });
   return out;
 }
@@ -95,7 +99,7 @@ function PrepayLine({ loan, to, today, canEdit }) {
   const small = { ...muted, display: 'block', fontSize: 12 };
   return (
     <Line label="Prepayment Penalty" title="Typed, not read from Intacct">
-      {words || (canEdit ? <span style={muted}>Not recorded - add it under Change Loan</span> : dash)}
+      {words || (canEdit ? <span style={muted}>Not recorded - add it under Edit Loan</span> : dash)}
       {cost?.amount != null && (
         <span style={{ display: 'block' }}>
           <Amount value={cost.amount} /> if paid off today
@@ -103,7 +107,7 @@ function PrepayLine({ loan, to, today, canEdit }) {
         </span>
       )}
       {cost?.quote && <span style={small}>The lender quotes the amount</span>}
-      {cost?.needsDate && <span style={small}>{canEdit ? 'Add the loan date under Change Loan to see the amount' : 'No loan date typed, so the amount is not worked out'}</span>}
+      {cost?.needsDate && <span style={small}>{canEdit ? 'Add the loan date under Edit Loan to see the amount' : 'No loan date typed, so the amount is not worked out'}</span>}
       {loan.prepayment?.terms && <span style={small}>{loan.prepayment.terms}</span>}
     </Line>
   );
@@ -115,7 +119,7 @@ function LoanOfficer({ officer, canEdit }) {
   return (
     <div aria-label="Loan Officer" role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
       <span><span style={{ color: 'var(--text-secondary)' }}>Loan Officer</span>{' '}
-        {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Change Loan' : 'not recorded'}</span>}</span>
+        {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Edit Loan' : 'not recorded'}</span>}</span>
       {o.phone && <a href={telHref(o.phone)}>{formatPhone(o.phone)}</a>}
       {o.email && <a href={mailto(o.email)} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{o.email}</a>}
     </div>
@@ -146,7 +150,8 @@ function LineOfCredit({ loan }) {
  */
 export default function LoanSheet({ loan, from, to, canEdit, term, figure = null, today = localDay(), dscrText, rateText, onEdit, onPlan, onClose, blocked = false, onOpenEntry, onDrill, onSaved }) {
   const name = loan.lender || loan.loanNo || 'Loan';
-  const backdrop = useBackdropClose(onClose);
+  // A press on the dimmed page closes the sheet - not from under what is open over it.
+  const backdrop = useBackdropClose(() => { if (!blocked) onClose(); });
   useEffect(() => {
     // Escape closes the sheet - not while something opened over it is up.
     const onKey = (e) => { if (e.key === 'Escape' && !blocked) onClose(); };
@@ -176,13 +181,9 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
             <Flags loan={loan} style={{ marginTop: 4 }} />
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {canEdit && (
-              <button type="button" className="secondary-btn" onClick={onEdit} style={tool}>
-                <Pencil size={13} /> Change Loan
-              </button>
-            )}
             <button type="button" className="secondary-btn" onClick={() => onPlan('amortization')} style={tool}><Calculator size={13} /> Amortization Schedule</button>
             <button type="button" className="secondary-btn" onClick={() => onPlan('stress')} style={tool}><Gauge size={13} /> Stress Test</button>
+            {canEdit && <button type="button" className="primary-btn" onClick={onEdit} title="Edit Loan" style={tool}><Pencil size={13} /> Edit</button>}
             <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
           </div>
         </div>
@@ -237,7 +238,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
                 {guaranteeWords(g)}
                 {g.burnOff && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{g.burnOff}</span>}
               </Line>
-            )) : <Line label="Guarantors">{canEdit ? <span style={muted}>None recorded - add them under Change Loan</span> : dash}</Line>}
+            )) : <Line label="Guarantors">{canEdit ? <span style={muted}>None recorded - add them under Edit Loan</span> : dash}</Line>}
           </section>
           <LoanDetail loan={loan} from={from} to={to} onOpenEntry={onOpenEntry} onDrill={onDrill} plain />
         </div>

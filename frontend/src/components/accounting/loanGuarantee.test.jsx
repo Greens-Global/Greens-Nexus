@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // Accounting > Loans: the guarantee record on a loan (Neil, 11/21/2026) -
-// recourse and the guarantors, typed under Change Loan and read on the loan's
-// sheet. The words, what Change Loan sends, and both screens.
+// recourse and the guarantors, typed under Edit Loan and read on the loan's
+// sheet. The words, what Edit Loan sends, and both screens.
 
 vi.mock('../../api', () => ({
   api: {
@@ -50,7 +50,7 @@ describe('the guarantee words', () => {
     expect(guarantorsError([{ name: 'Asha', kind: 'limited', amount: null, burnOff: '' }])).toBe('Asha: a limited guarantee needs its amount.');
   });
 
-  it('Change Loan sends the guarantee only when it changed', () => {
+  it('Edit Loan sends the guarantee only when it changed', () => {
     const start = editStart({ ...LOAN, recourse: 'limited', guarantors: [ASHA] });
     expect(start.recourse).toBe('limited');
     expect(start.guarantors).toEqual([ASHA]);
@@ -63,7 +63,7 @@ describe('the guarantee words', () => {
   });
 });
 
-describe('Change Loan > Guarantee', () => {
+describe('Edit Loan > Guarantee', () => {
   it('adds a guarantor with a limit and saves only the guarantee', async () => {
     const onSaved = vi.fn();
     render(<EditLoanDialog loan={LOAN} to="2026-10-06" onClose={() => {}} onSaved={onSaved} />);
@@ -114,12 +114,12 @@ describe('the loan sheet > Guarantee', () => {
     expect(g.getByText('Greene Family Trust').parentElement.textContent).toBe('Greene Family TrustCarve-Outs Only');
   });
 
-  it('says nothing is recorded yet, and points an editor to Change Loan', () => {
+  it('says nothing is recorded yet, and points an editor to Edit Loan', () => {
     const { unmount } = sheet(LOAN);
-    expect(within(screen.getByRole('region', { name: 'Guarantee' })).getByText('None recorded - add them under Change Loan')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Guarantee' })).getByText('None recorded - add them under Edit Loan')).toBeTruthy();
     unmount();
     sheet(LOAN, false);
-    expect(within(screen.getByRole('region', { name: 'Guarantee' })).queryByText(/Change Loan/)).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Guarantee' })).queryByText(/Edit Loan/)).toBeNull();
   });
 });
 

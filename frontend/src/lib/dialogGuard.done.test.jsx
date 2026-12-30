@@ -105,6 +105,18 @@ describe('nothing to lose, nothing asked', () => {
     done();
   });
 
+  // 12/30/2026: a loan's rate saved with Enter; the box is told "change" once more
+  // as it goes, and the sheet asked about a rate that was saved.
+  it('saved on Enter, then told "change" again with the same words', () => {
+    const close = closes();
+    const box = screen.getByLabelText('Note');
+    type(box, 'Halfway there');
+    const landed = noteWrite('/goals/1', JSON.stringify({ note: 'Halfway there' }));
+    fireEvent.change(box);
+    box.dispatchEvent(new Event('change', { bubbles: true }));
+    landed();
+    close();
+  });
   it('a box that saves as it loses the focus: its words are already on their way', () => {
     let landed;
     const done = closes(<input aria-label="Title" onBlur={(e) => { landed = noteWrite('/x', JSON.stringify({ title: e.target.value })); }} />);

@@ -30,7 +30,7 @@ import { canMarkUp, isPdfSource, markupSource, openMarkup } from '../lib/markup'
 import { frequentRows } from './frequentPeople';
 import TeamPicks, { pickableTeams, firstTeamPick, toggleRoster } from './teamPicks';
 import { StatusLabel, PrioritySignal } from '../components/StatusLabel';
-import { formatHHMM } from '../lib/datetime';
+import { formatDate, formatHHMM } from '../lib/datetime';
 
 // `card={false}` opts a call site out of the hover card - for avatars that are
 // already inside an interactive row (menu items, pickers), where a second click
@@ -797,7 +797,9 @@ export function DateField({ value, onChange: onChangeRaw, placeholder = '-', col
   }
 
   if (typeable && !monthOnly && !compact) {
-    const shown = draft ?? (value ? fmtDate(value) : '');
+    // Typed as MM/DD/YYYY, so always SHOWN that way: a person whose dates read day
+    // first would otherwise see one order and be read in the other.
+    const shown = draft ?? (value ? formatDate(value, '', undefined, 'MM/DD/YYYY') : '');
     const commit = () => {
       if (draft === null) return;
       const typed = draft.trim();
