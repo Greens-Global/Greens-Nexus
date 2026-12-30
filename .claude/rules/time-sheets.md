@@ -221,3 +221,15 @@ paths:
   writes punches calls it too. Each year's sick time is its own: late December
   entered in January is checked as the year stood before it expired. Not for
   India pay.
+- **California vacation is its own engine from 2027 (Neil, 12/29/2026:
+  "californian employees only"; `backend/ca_vacation.py`,
+  `docs/CA-Vacation.md`).** Off until a dated policy is saved
+  (`leave.caVacation`), which in production needs Neil's written approval.
+  `leave_balances.period_entries` skips the days it decides; sick time and
+  everyone else stay there. Its ledger rows are `sealed` - the database
+  refuses an edit or a delete - so a correction is always another row.
+  What people do with it is `ca_vacation_flow.py`: a request past the hours
+  free on its days is refused, a decline says whether it was for work needs,
+  HR alone starts and ends a waiver, a notice goes once a crossing, final pay
+  carries its due date. Its screens are `components/CaliforniaVacation.jsx`;
+  HR's answers about a person (exempt, 40 hours) are dated, never overwritten.

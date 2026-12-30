@@ -941,14 +941,20 @@ def open_sick_hours(db: Session, email: str, day: str, extra=()) -> float:
 # ── Writing ─────────────────────────────────────────────────────────────────
 
 def add_entry(db: Session, email: str, bucket: str, hours: float, kind: str, day: str,
-              note: str = "", by: str = "", ref_id: str = "") -> models.LeaveLedgerEntry:
+              note: str = "", by: str = "", ref_id: str = "", sealed: bool = False) -> models.LeaveLedgerEntry:
     """Phase 1B: `bucket` can be `vacation`, `sick`, or any extra type id a
     saved policy defines (bereavement, floating_holiday, jury_duty, ...).
     Anything else is refused."""
     if bucket not in all_buckets(db):
         raise ValueError(f"bucket must be a configured leave type, got {bucket!r}")
+    # A California vacation entry under the 2027 policy (ca_vacation.py) is
+    # permanent and keeps 8 decimals: 39 periods rounded to 4 miss the cap.
+    if bucket == "vacation" and kind in ("adjust", "opening", "payout") and not sealed:
+        import ca_vacation
+        sealed = ca_vacation.governed(db, email)(day)
     row = models.LeaveLedgerEntry(id=str(uuid.uuid4()), employee_email=(email or "").strip().lower(),
-                                  bucket=bucket, hours=round(float(hours), 4), kind=kind,
+                                  bucket=bucket, hours=round(float(hours), 8 if sealed else 4), kind=kind,
+                                  sealed=1 if sealed else 0,
                                   effective_date=day, ref_id=ref_id, note=(note or "")[:300],
                                   created_by=by, created_at=_now())
     db.add(row)
@@ -972,11 +978,14 @@ def set_opening(db: Session, email: str, vacation: float | None, sick: float | N
     for bucket, hours in pairs:
         if hours is None:
             continue
-        (db.query(models.LeaveLedgerEntry)
-         .filter(models.LeaveLedgerEntry.employee_email == email, models.LeaveLedgerEntry.bucket == bucket,
-                 models.LeaveLedgerEntry.kind == "opening")
-         .delete(synchronize_session=False))
-        out.append(add_entry(db, email, bucket, hours, "opening", cut, "Opening balance (import)", by))
+        rows = (db.query(models.LeaveLedgerEntry)
+                .filter(models.LeaveLedgerEntry.employee_email == email, models.LeaveLedgerEntry.bucket == bucket,
+                        models.LeaveLedgerEntry.kind == "opening"))
+        # A permanent opening is corrected by a second row, never replaced.
+        fixed = sum(float(r.hours or 0) for r in rows if r.sealed)
+        rows.filter(models.LeaveLedgerEntry.sealed == 0).delete(synchronize_session=False)
+        out.append(add_entry(db, email, bucket, hours - fixed, "opening", cut,
+                             "Opening balance corrected (import)" if fixed else "Opening balance (import)", by))
     return out
 
 
@@ -1002,12 +1011,23 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     no_ot = False       # some overtime was left out (said in the note)
     on_hours = 0.0      # the hours the accrual was earned on (shown in its note)
     used = {}           # (bucket, year) -> [hours, last day]
+    # Days the 2027 California policy decides are ca_vacation.py's: no
+    # vacation is earned or used on them here. Sick time still is.
+    import ca_vacation
+    theirs = ca_vacation.governed(db, email, emp)
+    earned_to = end
+    if theirs(end):
+        earned_to = max((x for x in (d.get("date") or "" for d in card.get("days") or []) if start <= x and not theirs(x)),
+                        default=start)
     for d in card.get("days") or []:
         ds = d.get("date") or ""
         if not ds or ds <= cut or ds < start or ds > end:
             continue     # the cutover day itself is inside the opening import
         leave = {"sick": (d.get("sickMin") or 0) + (d.get("personalMin") or 0),
                  "vacation": d.get("vacationMin") or 0}
+        ca = theirs(ds)
+        if ca:
+            leave["vacation"] = 0
         ot = (d.get("otMin") or 0) + (d.get("dtMin") or 0)
         worked = (d.get("regMin") or 0) + ot
         if not worked and d.get("workedMin"):
@@ -1019,7 +1039,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
             # vacation (Charmi 12/01, the call of 12/02/2026).
             basis_min = worked - ot
             no_ot = no_ot or ot > 0
-        if per_hour and basis_min:
+        if per_hour and basis_min and not ca:
             rate = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds))) / base
             earned += basis_min / 60 * rate
             if rate:
@@ -1047,7 +1067,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     out = []
     span = f"{start} - {end}"
     if earned > 0:
-        out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": end,
+        out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": earned_to,
                     "note": f"Earned in pay period {span} on {on_hours:z.2f} h "
                             f"{'paid' if paid_basis else 'worked'}"
                             f"{', overtime not counted' if no_ot else ''}"})

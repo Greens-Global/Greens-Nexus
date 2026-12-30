@@ -1845,6 +1845,17 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
             # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
             "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
+            # California vacation 2027 (ca_vacation.py): a sealed ledger row is permanent.
+            "ALTER TABLE nexus_employees ADD COLUMN vacation_class JSON",
+            "ALTER TABLE leave_ledger ADD COLUMN sealed INTEGER DEFAULT 0",
+            "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_update BEFORE UPDATE ON leave_ledger "
+            "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
+            "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_delete BEFORE DELETE ON leave_ledger "
+            "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
+            "ALTER TABLE vacation_waivers ADD COLUMN status VARCHAR DEFAULT 'active'",
+            "ALTER TABLE vacation_waivers ADD COLUMN request_id VARCHAR DEFAULT ''",
+            "ALTER TABLE vacation_waivers ADD COLUMN denied_on VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN denied_for_work VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4443,6 +4454,23 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
         # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
         "ALTER TABLE nexus_mcp_grants ADD COLUMN IF NOT EXISTS prev_refresh_hash VARCHAR DEFAULT ''",
+        # California vacation 2027 (ca_vacation.py): a sealed ledger row is
+        # permanent - the database refuses the edit or delete, not the app.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS vacation_class JSON",
+        "ALTER TABLE leave_ledger ADD COLUMN IF NOT EXISTS sealed INTEGER DEFAULT 0",
+        "ALTER TABLE vacation_waivers ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE vacation_period_hours ENABLE ROW LEVEL SECURITY",
+        "CREATE OR REPLACE FUNCTION leave_ledger_sealed() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS "
+        "$$ BEGIN RAISE EXCEPTION 'a posted vacation entry is permanent'; END $$",
+        # Asked first, so a boot with it in place never waits on the table's lock.
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'leave_ledger_sealed_row') THEN "
+        "CREATE TRIGGER leave_ledger_sealed_row BEFORE UPDATE OR DELETE ON leave_ledger "
+        "FOR EACH ROW WHEN (OLD.sealed = 1) EXECUTE FUNCTION leave_ledger_sealed(); END IF; END $$",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'active'",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS request_id VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS denied_on VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS denied_for_work VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_notices ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

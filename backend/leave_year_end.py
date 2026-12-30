@@ -129,7 +129,12 @@ def config(db: Session, company_id: str = "") -> dict:
 
 def legal_state(db: Session, email: str, emp=None, pol: dict | None = None) -> str:
     """The NO_FORFEIT_VACATION state a person works under, '' for none."""
-    return "CA" if lb.on_ca_rule(db, email, emp, pol) else ""
+    import ca_vacation
+    emp = emp or lb.employee(db, email)
+    if lb.on_ca_rule(db, email, emp, pol):
+        return "CA"
+    # Once the 2027 policy is saved, a California work state is enough.
+    return "CA" if emp is not None and ca_vacation.configs(db) and ca_vacation.is_ca(db, emp) else ""
 
 
 def _closings(bucket: str, cfg: dict, pol: dict, start: date | None, today: date) -> tuple:
