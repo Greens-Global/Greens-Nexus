@@ -258,7 +258,7 @@ def _daily_log(db: Session, user: dict, me: str, ctx: dict) -> list:
     def load():
         return [item("dailylog", f"{p.id}:{day}", title=f"File the Daily Log for {construction_field._us(day)}",
                      where=p.name or "Job", due_on=day, status="todo", status_label="Not Filed", priority="high",
-                     link={"view": "ops", "sub": f"activity:{p.id}"}, cta="File the Log",
+                     link={"view": "ops", "sub": f"activity:{p.id}:{day}"}, cta="File the Log",   # that day's log, as the bell does (12/29/2026)
                      detail="The crew worked here and no daily log was filed.")
                 for p, day in construction_field.owed_logs(db, me)]
     return [dict(r) for r in _daily_log_cache.get_or_load(me, load)]

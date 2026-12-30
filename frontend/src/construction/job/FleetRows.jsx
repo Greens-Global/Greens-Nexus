@@ -5,11 +5,12 @@
 // own reading - the one its preventive schedules run on. A machine with an
 // open ticket says so on its row (equipment down), and Report a Problem opens
 // the asset's own ticket form. Hairline rows, the state in words.
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from '../../api';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { clientId } from '../lib/job';
+import { dialog } from '../../ui/dialog';
 
 const PropertyTicketComposer = lazy(() => import('../../asset/components/maintenance/ticketMounts.jsx')
   .then((m) => ({ default: m.PropertyTicketComposer })));
@@ -27,15 +28,33 @@ function Row({ f, canEdit, canManage, reload }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [reporting, setReporting] = useState(false);
+  const [note, setNote] = useState('');
+  const what = f.unit === 'h' ? 'Hours' : 'Miles';
+  // One key per reading typed (the Idempotency-Key): a press sent twice, or a
+  // resend after a lost answer, logs it once. A new value gets a new key.
+  const sendKey = useRef({ value: '', key: '' });
   const save = async () => {
     const n = Number(value);
     if (value === '' || !Number.isFinite(n) || n < 0 || busy) return;
-    setBusy(true); setErr('');
-    try { await api.logFleetReading(f.linkId, { value: n }); setValue(''); reload(); }
-    catch (e) { setErr(e.message || 'Could not log the reading.'); }
+    setErr(''); setNote('');
+    // A meter does not run backward: a reading under the last one is nearly
+    // always a slip of the thumb, so it is asked about before it is sent
+    // (12/29/2026). The server takes it either way and says it was lower.
+    if (f.reading != null && n < Number(f.reading)) {
+      const ok = await dialog.confirm(`${n.toLocaleString('en-US')} is under the last reading on ${f.name}, ${readingWords(f)}. Log it anyway?`,
+        { title: `Lower ${what}`, confirmText: 'Log It' });
+      if (!ok) return;
+    }
+    if (sendKey.current.value !== value) sendKey.current = { value, key: clientId('fr') };
+    setBusy(true);
+    try {
+      const out = await api.logFleetReading(f.linkId, { value: n }, { headers: { 'Idempotency-Key': sendKey.current.key } });
+      setValue(''); sendKey.current = { value: '', key: '' };
+      if (out?.lower) setNote(`Logged. It is under the reading before it on ${f.name}.`);
+      reload();
+    } catch (e) { setErr(e.message || 'Could not log the reading.'); }
     setBusy(false);
   };
-  const what = f.unit === 'h' ? 'Hours' : 'Miles';
   return (
     <div data-fleet={f.assetId} style={{ padding: '8px 0', borderTop: '1px solid var(--border-color)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -48,7 +67,7 @@ function Row({ f, canEdit, canManage, reload }) {
           <button type="button" style={link} onClick={() => setReporting(true)}>Report a Problem</button>
           {canManage && (
             <HoldButton label="Take Off" doneLabel="Taken Off" holdMs={HOLD_RECORD_MS} size="sm"
-              onConfirm={() => api.endJobEquipment(f.linkId).then(reload)}
+              onConfirm={() => api.endJobEquipment(f.linkId, { headers: { 'Idempotency-Key': clientId('fl-end') } }).then(reload)}
               fallbackMessage={`Take ${f.name} off this job? It stays in Asset Management as it is.`} />
           )}
         </span>
@@ -62,6 +81,7 @@ function Row({ f, canEdit, canManage, reload }) {
         </div>
       )}
       {err && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 4 }}>{err}</div>}
+      {note && <div role="status" data-fleet-lower="" style={{ ...quiet, marginTop: 4 }}>{note}</div>}
       {reporting && (
         <Suspense fallback={null}>
           <PropertyTicketComposer property={{ id: f.assetId, name: f.name }} onClose={() => { setReporting(false); reload(); }} />

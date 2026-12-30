@@ -5,7 +5,9 @@
 // can read. A task opens in the Tasks drawer. Lazy - it brings the Tasks
 // store and timeline, which nothing else on the Job page needs.
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Flag, CalendarRange, FolderKanban, ExternalLink } from 'lucide-react';
+import { Flag, CalendarRange, FolderKanban } from 'lucide-react';
+import LoadingButton from '../../ui/LoadingButton';
+import { openTaskProject } from '../../tasks/openTask';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
 import { StatusLabel } from '../StateWord';
@@ -28,7 +30,6 @@ function milestoneState(t, today) {
 function Portfolio({ project, view, onSaved }) {
   const [list, setList] = useState(null);
   const [pick, setPick] = useState(view.taskProject?.portfolioId || '');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
@@ -41,16 +42,16 @@ function Portfolio({ project, view, onSaved }) {
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
       <FolderKanban size={16} style={{ color: 'var(--text-secondary)' }} />
       <label htmlFor="job-portfolio" style={{ fontSize: 13, fontWeight: 600 }}>Portfolio</label>
-      <select id="job-portfolio" className="form-input" value={pick} disabled={list === null || busy}
+      <select id="job-portfolio" className="form-input" value={pick} disabled={list === null}
         onChange={(e) => setPick(e.target.value)} style={{ width: 240 }}>
         <option value="">{list === null ? 'Loading…' : 'Not in a portfolio'}</option>
         {(list || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
-      <button className="secondary-btn" disabled={busy || pick === saved} onClick={async () => {
-        setBusy(true); setError('');
-        try { await api.addJobToPortfolio(project.id, pick); onSaved(); } catch (e) { setError(e.message || 'Could not change the portfolio.'); }
-        setBusy(false);
-      }}>{pick ? 'Add to Portfolio' : 'Take Out'}</button>
+      <LoadingButton className="secondary-btn" disabled={pick === saved} onClick={async () => {
+        setError('');
+        try { await api.addJobToPortfolio(project.id, pick); } catch (e) { setError(e.message || 'Could not change the portfolio.'); throw e; }
+        onSaved();
+      }}>{pick ? 'Add to Portfolio' : 'Take Out'}</LoadingButton>
       {error && <span role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</span>}
     </div>
   );
@@ -76,16 +77,16 @@ function Inner({ project }) {
   const dated = tasks.filter((t) => t.startOn || t.dueOn);
   const today = view.today || project.today;
   const late = tasks.filter((t) => !t.completed && t.dueOn && today && t.dueOn < today).length;
+  const open = tasks.filter((t) => !t.completed).length;
 
   return (
     <div>
       <div style={{ ...CARD, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="cj-say"><b>{tasks.filter((t) => !t.completed).length} open tasks</b>{late ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{late} overdue</span></> : ''}. The line is today; a diamond is a milestone.</div>
-          <a href={`/tasks/projects?project=${encodeURIComponent(tpId)}`} className="secondary-btn"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 13, textDecoration: 'none' }}>
-            Open in Tasks <ExternalLink size={12} />
-          </a>
+          <div className="cj-say"><b>{open} open task{open === 1 ? '' : 's'}</b>{late ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{late} overdue</span></> : ''}. The line is today; a diamond is a milestone.</div>
+          {/* Inside the app (it was a plain link that loaded Nexus again from the start). */}
+          <button type="button" className="secondary-btn" data-open-tasks="" onClick={() => openTaskProject(tpId)}
+            style={{ padding: '7px 12px', fontSize: 13 }}>Open in Tasks</button>
         </div>
         {dated.length === 0 ? (
           <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Nothing on the schedule has dates yet. Give tasks a start or due date in Tasks.</div>

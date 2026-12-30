@@ -77,6 +77,7 @@ from services.merge_fields import (BUILTIN_VARIABLES, builtin_when, group_label,
                                    is_valid_token, resolve_merge_data, token_group)
 from services.doc_export import tiptap_to_blocks, render_pdf, render_docx
 import pdf_templates
+import construction_changes
 from routers.hr import require_hr_read, _hr_notify
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -588,6 +589,11 @@ def document_library(q: str = "", limit: int = 6,
         listed = env_query.filter(or_(HrSignRequest.id.in_(ids), HrSignRequest.created_by == me)).all()
     requests = {}
     for r in listed:
+        # A change order's envelope prints the job's dollars: it lists only for
+        # the people Nexus Sign lets open it (12/29/2026, the same one rule).
+        if ((r.link_kind or "") == "change_order" and r.id not in ids and (r.created_by or "").lower() != me
+                and not construction_changes.can_view_envelope(db, r, user)):
+            continue
         if r.id in ids or (r.created_by or "").lower() == me or scope is None or auth.company_ok(
                 r.entity_id or company_of.get((r.created_by or "").lower(), ""), scope):
             requests[r.id] = r
@@ -2168,6 +2174,8 @@ def search_documents(q: str = "", user: dict = Depends(get_current_user), db: Se
             or_(HrSignRequest.link_kind.is_(None),
                 HrSignRequest.link_kind.notin_(("timesheet", "perf_review", "corrective_action"))))
         for r in esign_query.order_by(HrSignRequest.created_at.desc()).limit(20).all():
+            if (r.link_kind or "") == "change_order" and not construction_changes.can_view_envelope(db, r, user):
+                continue   # as Nexus Sign lists it (12/29/2026)
             results.append({"type": "esign", "id": r.id, "title": r.title,
                             "subtitle": f"sent by {r.created_by}" if r.created_by else "", "updatedAt": r.created_at})
     except HTTPException:

@@ -11,11 +11,12 @@ switching back on needs no restart.
 
 ``off()`` reads through a process cache refreshed at most every 30 seconds
 from its own short-lived session, so forty loops asking every minute cost
-one query per half minute. It never raises: on any error (no database, no
-table yet, a bad row) the answer is False and the job stays ON - the switch
-can only ever turn work off, never break it. Dependency-free on purpose:
-``database`` and ``models`` are imported inside the functions so every loop
-module can import this at the top without a cycle.
+one query per half minute. It never raises: a list that cannot be read (no
+database, no table yet) leaves the last list read standing, and a process
+that has never read one runs every job - the switch can only ever turn work
+off, never break it, and a database hiccup never turns work back ON.
+Dependency-free on purpose: ``database`` and ``models`` are imported inside
+the functions so every loop module can import this at the top without a cycle.
 """
 from __future__ import annotations
 
@@ -58,16 +59,24 @@ def _read_keys() -> frozenset:
 
 
 def invalidate() -> None:
-    """Forget the cache; the next ``off()`` reads the database."""
+    """Forget how fresh the cache is; the next ``off()`` reads the database.
+    The list last read is kept until that read answers: a read that fails
+    right after a change must not switch every job back on."""
     with _lock:
         _cache["at"] = None
-        _cache["keys"] = frozenset()
 
 
 def off(key: str) -> bool:
-    """True when the job is switched off. Never raises; an error means ON.
+    """True when the job is switched off. Never raises.
     On dev, the jobs that drain production's mailboxes or write people's
-    Microsoft accounts are off whatever the list says (dev_guard.FORCED_OFF)."""
+    Microsoft accounts are off whatever the list says (dev_guard.FORCED_OFF).
+
+    A list that cannot be read (an unreachable database, a pool with no
+    connection to give) leaves the LAST list read standing (12/29/2026): it
+    used to answer with an empty one, so a job somebody had switched off ran
+    again for the next half minute of every database hiccup. Only a process
+    that has never read the list treats an error as "on". The read is made
+    outside the lock - one slow query no longer holds every loop's thread."""
     try:
         import dev_guard
         if dev_guard.forced_off(str(key or "")):
@@ -78,15 +87,18 @@ def off(key: str) -> bool:
         now = time.monotonic()
         with _lock:
             at = _cache["at"]
-            if at is None or now - at >= CACHE_SEC:
-                try:
-                    _cache["keys"] = _read_keys()
-                except Exception:
-                    # Unreachable database, missing table, broken row: every
-                    # job runs, and the next read waits a full window so a
-                    # dead database is not asked on every tick.
-                    _cache["keys"] = frozenset()
-                _cache["at"] = now
+            if at is not None and now - at < CACHE_SEC:
+                return str(key or "") in _cache["keys"]
+            # This thread reads; the others keep the list they have meanwhile,
+            # and a dead database is asked once a window, not on every tick.
+            _cache["at"] = now
+        try:
+            keys = _read_keys()
+        except Exception:
+            keys = None
+        with _lock:
+            if keys is not None:
+                _cache["keys"] = keys
             return str(key or "") in _cache["keys"]
     except Exception:
         return False

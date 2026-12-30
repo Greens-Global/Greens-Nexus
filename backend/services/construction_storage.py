@@ -43,6 +43,9 @@ MAX_BYTES = {
     # A drawing sheet (Round Two item 9, 11/06/2026): a PDF or a scan. One
     # sheet, not a bound set - a set goes up sheet by sheet.
     "drawing": 50 * 1024 * 1024,
+    # A paper that came with a record (12/29/2026): the files an outside party
+    # sends with an RFI answer. Never on the photo timeline.
+    "document": 20 * 1024 * 1024,
 }
 
 ALLOWED_MIME = {
@@ -50,6 +53,7 @@ ALLOWED_MIME = {
     "video": {"video/mp4", "video/quicktime", "video/webm"},
     "audio": {"audio/mpeg", "audio/mp4", "audio/aac", "audio/ogg", "audio/webm", "audio/wav"},
     "drawing": {"application/pdf", "image/png", "image/jpeg"},
+    "document": {"application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"},
 }
 
 # HEIC is what an iPhone produces by default and is not renderable in most
@@ -385,3 +389,39 @@ def fetch_url(media_or_url, project_id: str | None = None) -> str:
         raise ValueError("refused to fetch a file outside this job's photo storage")
     from routers.files import fetchable_url
     return fetchable_url(url)
+
+
+# ── What a file really is (12/29/2026) ───────────────────────────────────────
+# A file that comes in through the server (an outside link) is judged by its
+# own first bytes, never by the type its sender wrote on it: a program sent
+# as "application/pdf" was stored as a PDF.
+_HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1")
+
+
+def sniff(data: bytes) -> str:
+    """The type a file's first bytes say it is - a PDF, a JPEG, a PNG, a WebP
+    or a HEIC / HEIF photo - or '' for anything else."""
+    head = bytes(data[:16] or b"")
+    if head.startswith(b"%PDF-"):
+        return "application/pdf"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[4:8] == b"ftyp" and head[8:12] in _HEIF_BRANDS:
+        return "image/heif" if head[8:12] in (b"mif1", b"msf1") else "image/heic"
+    return ""
+
+
+# Past this many pixels a picture is not decoded at all (12/29/2026): a file
+# of a few megabytes can unpack into gigabytes in the worker that opens it,
+# and an outside link's photo goes through the same thumbnail job as the crew's.
+MAX_DECODE_PIXELS = 60_000_000
+
+
+def too_many_pixels(img) -> bool:
+    """Is this opened (not yet decoded) picture too large to decode?"""
+    w, h = getattr(img, "size", (0, 0))
+    return int(w or 0) * int(h or 0) > MAX_DECODE_PIXELS

@@ -53,6 +53,7 @@ RESULTS = ("passed", "failed", "partial", "pending", "")
 DOC_CATEGORIES = {"as_built": "As-Built - Architectural", "om_manual": "O&M Manual",
                   "certificate": "Certificate of Occupancy", "permit": "Permit", "other": "Other"}
 SIGNOFF_KIND = "owner_signoff"
+SIGNOFF_DAYS = 30       # a sign-off nobody signed in a month is asked for again (12/29/2026)
 
 
 def now() -> str:
@@ -178,39 +179,6 @@ def _name(db: Session, email: str) -> str:
     return construction_company.people_names(db, [em]).get(em, "") or em
 
 
-def write_to_asset(db: Session, user: dict, job, r) -> dict:
-    """One record -> one Asset Management row, through post_changes as the
-    acting user. Returns the `written.asset` mark, or raises HTTPException
-    with the reason (403 no access, 409 not created)."""
-    from routers import property_assets as pa
-    if not job.property_id:
-        raise HTTPException(409, "The job is not linked to a property - link one on Edit Job first.")
-    coll, row = asset_row(job, r)
-    # Already there (12/04/2026): an inspection the job kept in the property's
-    # Inspections from day one, or a permit on the property's permit list with
-    # no paper to file (construction_permits.py) - nothing to write, no grant
-    # needed. A permit with its paper still files the paper as a document.
-    listed = (r.written or {}).get("permitList") or {}
-    if r.kind == "permit" and listed.get("id") and not (r.doc_url or "").strip():
-        return {"collection": "permits", "id": listed["id"], "at": now(), "by": (user.get("email") or "").lower(), "already": True}
-    if db.get(models.PropertyRecord, row["id"]) is not None:
-        return {"collection": coll, "id": row["id"], "at": now(), "by": (user.get("email") or "").lower(), "already": True}
-    pa.require_asset_write(user=user, db=db)   # the module's own grant: editor or administrator
-    prop = db.get(models.PropertyAsset, job.property_id)
-    if prop is None:
-        raise HTTPException(409, "The job's property is not in Asset Management.")
-    log = {"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": now(), "user": _name(db, user.get("email") or ""),
-           "section": {"warranties": "Warranties", "inspections": "Inspections"}.get(coll, "Plans & Documents"),
-           "property": prop.name or "", "propertyId": prop.id, "action": "added",
-           "item": row.get("scope") or row.get("type") or row.get("title") or "Closeout record", "changes": [],
-           "reason": f"Construction closeout: {job.name}"}
-    ch = pa.Changes(**{coll: pa.RowOps(upsert=[row]), "logs": pa.LogOps(append=[log])})
-    out = pa.post_changes(ch, db, user)
-    if row["id"] in (out.get("conflicts") or []):
-        raise HTTPException(409, "Asset Management already has a newer copy of this row.")
-    return {"collection": coll, "id": row["id"], "at": now(), "by": (user.get("email") or "").lower()}
-
-
 def write_to_item(db: Session, user: dict, r) -> dict:
     """An equipment warranty onto its item, through the Items API's update."""
     from routers import items as items_router
@@ -229,32 +197,154 @@ def write_to_item(db: Session, user: dict, r) -> dict:
 
 def write_back(db: Session, user: dict, job) -> list:
     """Write every live, not yet written record. Each row lands or carries
-    its reason; one failure never stops the rest. Returns the records."""
+    its reason; one failure never stops the rest. Returns the records.
+
+    The Asset Management rows go in ONE save (12/29/2026: one save and one
+    commit a record was about seven statements each, 58 for eight records):
+    what is already there is read in one statement, the new rows and their
+    Activity Log lines go through post_changes together, and each record
+    then keeps its own mark or its own reason. Still created only, with the
+    fixed `cx-<record id>` ids - a row already there is never written."""
+    from routers import property_assets as pa
     R = models.ConstructionCloseoutRecord
-    out = []
-    for r in db.query(R).filter(R.project_id == job.id, R.deleted_at == "").order_by(R.created_at).all():
+    recs = db.query(R).filter(R.project_id == job.id, R.deleted_at == "").order_by(R.created_at).all()
+    me = (user.get("email") or "").lower()
+    marks: dict = {}       # record id -> the `written.asset` mark
+    errors: dict = {}      # record id -> [reasons]
+    todo = [r for r in recs if not (r.written or {}).get("asset")]
+    rows: dict = {}        # record id -> (collection, row)
+    if todo and not job.property_id:
+        for r in todo:
+            errors.setdefault(r.id, []).append("The job is not linked to a property - link one on Edit Job first.")
+        todo = []
+    if todo:
+        for r in todo:
+            # Already there (12/04/2026): a permit on the property's permit list
+            # with no paper to file (construction_permits.py) - nothing to write.
+            listed = (r.written or {}).get("permitList") or {}
+            if r.kind == "permit" and listed.get("id") and not (r.doc_url or "").strip():
+                marks[r.id] = {"collection": "permits", "id": listed["id"], "at": now(), "by": me, "already": True}
+            else:
+                rows[r.id] = asset_row(job, r)
+        PR = models.PropertyRecord
+        ids = [row["id"] for _c, row in rows.values()]
+        there = {i for (i,) in db.query(PR.id).filter(PR.id.in_(ids)).all()} if ids else set()
+        for rid, (coll, row) in list(rows.items()):
+            if row["id"] in there:      # an inspection kept on the property from day one
+                marks[rid] = {"collection": coll, "id": row["id"], "at": now(), "by": me, "already": True}
+                del rows[rid]
+    if rows:
+        try:
+            pa.require_asset_write(user=user, db=db)   # the module's own grant: editor or administrator
+            prop = db.get(models.PropertyAsset, job.property_id)
+            if prop is None:
+                raise HTTPException(409, "The job's property is not in Asset Management.")
+            ops: dict = {}
+            logs = []
+            who = _name(db, me)
+            for coll, row in rows.values():
+                ops.setdefault(coll, []).append(row)
+                logs.append({"id": f"cxlog-{uuid.uuid4().hex[:12]}", "ts": now(), "user": who,
+                             "section": {"warranties": "Warranties", "inspections": "Inspections"}.get(coll, "Plans & Documents"),
+                             "property": prop.name or "", "propertyId": prop.id, "action": "added",
+                             "item": row.get("scope") or row.get("type") or row.get("title") or "Closeout record", "changes": [],
+                             "reason": f"Construction closeout: {job.name}"})
+            ch = pa.Changes(**{coll: pa.RowOps(upsert=upserts) for coll, upserts in ops.items()}, logs=pa.LogOps(append=logs))
+            out = pa.post_changes(ch, db, user)
+            lost = set(out.get("conflicts") or [])
+            refused = {x.get("id"): x.get("message") or "Asset Management did not take this row." for x in out.get("refused") or []}
+            for rid, (coll, row) in rows.items():
+                if row["id"] in lost:
+                    errors.setdefault(rid, []).append("Asset Management already has a newer copy of this row.")
+                elif row["id"] in refused:
+                    errors.setdefault(rid, []).append(refused[row["id"]])
+                else:
+                    marks[rid] = {"collection": coll, "id": row["id"], "at": now(), "by": me}
+        except HTTPException as e:
+            db.rollback()
+            why = (e.detail if e.status_code not in (401, 403) else
+                   "You do not have edit access to Asset Management - an editor there can send it.")
+            for rid in rows:
+                errors.setdefault(rid, []).append(why)
+    def live() -> list:
+        # One statement for every record: the save above committed, and a row
+        # read one at a time after a commit is a statement each.
+        return db.query(R).filter(R.project_id == job.id, R.deleted_at == "").order_by(R.created_at).all()
+
+    for r in live():
+        rid = r.id
         w = dict(r.written or {})
-        errors = []
-        if not w.get("asset"):
-            try:
-                w["asset"] = write_to_asset(db, user, job, r)
-            except HTTPException as e:
-                db.rollback()
-                errors.append(e.detail if e.status_code not in (401, 403) else
-                              "You do not have edit access to Asset Management - an editor there can send it.")
+        if rid in marks:
+            w["asset"] = marks[rid]
         if r.kind == "warranty" and r.item_id and not w.get("item"):
             try:
                 w["item"] = write_to_item(db, user, r)
             except HTTPException as e:
                 db.rollback()
-                errors.append(e.detail if e.status_code not in (401, 403) else
-                              "You do not have edit access to Items - an Items manager can send the warranty.")
-        r = db.get(R, r.id)
-        w["error"] = " ".join(errors)
-        r.written = w
-        r.modified_at = now()
-        db.commit()
-        out.append(r)
+                errors.setdefault(rid, []).append(
+                    e.detail if e.status_code not in (401, 403) else
+                    "You do not have edit access to Items - an Items manager can send the warranty.")
+            r = db.get(R, rid)          # the Items save committed or rolled back: this row as it is now
+        w["error"] = " ".join(str(x) for x in errors.get(rid, []))
+        if w != (r.written or {}):
+            r.written = w
+            r.modified_at = now()
+    db.commit()
+    return live()
+
+
+def reopen(job) -> bool:
+    """The job left Complete (Edit Job, or a reopened ticket): it is not
+    closed out any more (12/29/2026: it read "Closed out" for good and could
+    not be closed out again). Who closed it and when is kept under
+    `lastClosedOut`. The caller commits. True when something changed."""
+    co = dict(getattr(job, "closeout", None) or {})
+    if not co.get("closedOutAt"):
+        return False
+    co["lastClosedOut"] = {"at": co.pop("closedOutAt"), "by": co.pop("closedOutBy", "")}
+    job.closeout = co
+    return True
+
+
+def state_of(job) -> dict:
+    """The job's closeout as it reads now: one that is not Complete is not
+    closed out, whatever an earlier Close Out left on the row."""
+    co = dict(getattr(job, "closeout", None) or {})
+    if (job.status or "active") != "complete" and co.get("closedOutAt"):
+        co["lastClosedOut"] = {"at": co.pop("closedOutAt"), "by": co.pop("closedOutBy", "")}
+    return co
+
+
+def open_items(db: Session, job, recs: list, signoff: dict) -> list:
+    """[{key, text, tab}] - what is still open on a job about to be closed
+    out, in words (12/29/2026): open punch items, permits not finaled, failed
+    inspections, the owner's sign-off. Close Out still closes on the hold;
+    this is what the person is told first."""
+    def n(count: int, one: str, many: str) -> str:
+        return f"1 {one}" if count == 1 else f"{count} {many}"
+    out = []
+    try:
+        import construction_report
+        pc = construction_report._punch(db, job)
+    except Exception:   # noqa: BLE001 - a count that cannot be read is not a reason to hide the rest
+        pc = {}
+    if pc.get("open"):
+        out.append({"key": "punch", "tab": "punch", "text": n(pc["open"], "punch item is open", "punch items are open")})
+    if pc.get("done"):
+        out.append({"key": "punch-verify", "tab": "punch",
+                    "text": n(pc["done"], "punch item waits to be verified", "punch items wait to be verified")})
+    permits = [r for r in recs if r.kind == "permit" and (r.result or "") != "passed"]
+    if permits:
+        out.append({"key": "permits", "tab": "permits", "text": n(len(permits), "permit is not finaled", "permits are not finaled")})
+    failed = [r for r in recs if r.kind == "inspection" and (r.result or "") == "failed"]
+    if failed:
+        out.append({"key": "inspections", "tab": "permits", "text": n(len(failed), "inspection failed", "inspections failed")})
+    st = (signoff or {}).get("status") or ""
+    if st != "signed":
+        words = {"sent": "The owner's sign-off is out and not signed yet", "sending": "The owner's sign-off is being sent",
+                 "declined": "The owner declined the sign-off", "expired": "The owner's sign-off ran out unsigned",
+                 "void": "The owner's sign-off was voided"}.get(st, "The owner's sign-off has not been sent")
+        out.append({"key": "signoff", "tab": "closeout", "text": words})
     return out
 
 
@@ -334,13 +424,17 @@ def io_bytes():
     return io.BytesIO()
 
 
-def signoff_of(job) -> dict:
+def signoff_of(job, today: str = "") -> dict:
     """The job's sign-off as it stands: one left "sending" by a server that
-    died mid-send never happened (12/27/2026)."""
+    died mid-send never happened (12/27/2026), and one still out past its
+    last day (`expiresOn`, against the jobsite's `today` when given) reads
+    Expired, so it can be sent again (12/29/2026)."""
     import construction_changes as cc
     so = dict((job.closeout or {}).get("signoff") or {})
     if so.get("status") == "sending" and cc.is_stale(so.get("claimedAt") or ""):
         return {}
+    if so.get("status") == "sent" and today and (so.get("expiresOn") or "") and today > so["expiresOn"]:
+        so["status"] = "expired"
     return so
 
 
@@ -348,9 +442,15 @@ def claim_signoff(db: Session, job_id: str) -> tuple:
     """(the sign-off already out, '') or ({}, claim id): one Send at a time,
     decided under the job row's lock (12/27/2026: two presses put two
     certificates in front of the owner, and one signature was ignored)."""
+    import construction_company
     P = models.ConstructionProject
     job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
-    so, raw = signoff_of(job), dict((job.closeout or {}).get("signoff") or {})
+    so = signoff_of(job, construction_company.local_today(db, job).isoformat())
+    raw = dict((job.closeout or {}).get("signoff") or {})
+    if raw.get("status") == "sent" and so.get("status") == "expired":
+        # Past its last day and nobody opened it in Nexus Sign: that envelope
+        # is over before another goes out, so the owner never holds two.
+        _end_envelope(db, raw.get("requestId") or "", "expired", "the sign-off ran out and was sent again")
     if raw.get("status") == "sending" and not so:
         # The server died mid-send. If its envelope got out, that is the one.
         import construction_changes as cc
@@ -366,6 +466,21 @@ def claim_signoff(db: Session, job_id: str) -> tuple:
                                                         "was": so.get("status") or ""}}
     db.commit()
     return {}, claim
+
+
+def _end_envelope(db: Session, rid: str, status: str, words: str) -> None:
+    """A sign-off's open envelope is over (voided here, or run out): Nexus
+    Sign's own row and trail say so. A signed one is left alone."""
+    from routers.esign import _log
+    R = models.HrSignRequest
+    req = db.query(R).filter(R.id == rid).with_for_update().populate_existing().first() if rid else None
+    if req is not None and req.status == "completed":
+        raise HTTPException(409, "The owner has just signed it - reload the page.")
+    if req is not None and req.status == "pending":
+        req.status = status
+        db.query(models.HrSignParty).filter(models.HrSignParty.request_id == req.id).update(
+            {models.HrSignParty.draft_values: {}})
+        _log(db, req.id, status, words[:500])
 
 
 def release_signoff(db: Session, job_id: str) -> None:
@@ -386,21 +501,29 @@ def release_signoff(db: Session, job_id: str) -> None:
 
 def send_signoff(db: Session, user: dict, job, signer_name: str, signer_email: str) -> dict:
     import construction_changes as cc
+    import construction_company
+    from datetime import timedelta
     pdf, spot = build_signoff_pdf(db, job)
+    last = (construction_company.local_today(db, job) + timedelta(days=SIGNOFF_DAYS)).isoformat()
     rid = cc.send_envelope(db, user, job, None, title=f"Substantial Completion - {job.name}", pdf=pdf, spot=spot,
                            link_kind=SIGNOFF_KIND, link_id=job.id, signer_name=signer_name, signer_email=signer_email,
                            message=f"Please review and sign the substantial completion of {job.name}.",
-                           internal_emails=cc._internal(db, [signer_email]))
-    return keep_signoff(db, user, job.id, rid, signer_name, signer_email)
+                           internal_emails=cc._internal(db, [signer_email]), expires_on=last)
+    return keep_signoff(db, user, job.id, rid, signer_name, signer_email, expires_on=last)
 
 
-def keep_signoff(db: Session, user: dict, job_id: str, rid: str, signer_name: str, signer_email: str) -> dict:
+def keep_signoff(db: Session, user: dict, job_id: str, rid: str, signer_name: str, signer_email: str,
+                 expires_on: str = "") -> dict:
     """The envelope is out: the sign-off on the job is that one."""
     P = models.ConstructionProject
     job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
+    if not expires_on:      # an envelope found after a failed send: its own last day
+        req = db.get(models.HrSignRequest, rid)
+        expires_on = str(getattr(req, "expires_on", "") or "")[:10]
     co = dict(job.closeout or {})
     co["signoff"] = {"requestId": rid, "status": "sent", "signerName": signer_name, "signerEmail": signer_email,
-                     "sentAt": now(), "signedAt": "", "sentBy": (user.get("email") or "").lower()}
+                     "sentAt": now(), "signedAt": "", "sentBy": (user.get("email") or "").lower(),
+                     "expiresOn": expires_on}
     job.closeout = co
     db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=job.id, entity_kind="project",
                                        entity_id=job.id, type="signoff_sent",
@@ -420,15 +543,26 @@ def _signoff_job(db: Session, req):
     return job
 
 
-def _set_signoff(db: Session, job, status: str, **extra) -> None:
+def _set_signoff(db: Session, job, status: str, actor: str = "", **extra) -> None:
     co = dict(job.closeout or {})
     so = dict(co.get("signoff") or {})
     so.update({"status": status, **extra})
     co["signoff"] = so
     job.closeout = co
     db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=job.id, entity_kind="project",
-                                       entity_id=job.id, type=f"signoff_{status}", actor_email="", at=now(),
+                                       entity_id=job.id, type=f"signoff_{status}", actor_email=actor or "", at=now(),
                                        detail=f"substantial completion {status}"))
+
+
+def _tell_managers(db: Session, job, title: str, body: str) -> None:
+    """One notice a manager, rewritten in place: what became of the sign-off.
+    Nothing here asks for a move the record could settle, so it is said and
+    done (`done`)."""
+    import construction_notify
+    for em in sorted({(e or "").lower() for e in (job.manager_emails or [])} - {""}):
+        construction_notify.bell(db, kind="signoff", family=("signoff",), recipient=em, ref_id=f"signoff:{job.id}",
+                                 title=title, body=body, label="Open Closeout", sub=f"project:{job.id}:closeout", done=True,
+                                 company=job.company_id or "")
 
 
 def on_completed(db: Session, req) -> None:
@@ -436,25 +570,55 @@ def on_completed(db: Session, req) -> None:
     if job is None:
         return
     _set_signoff(db, job, "signed", signedAt=now())
-    import construction_notify
-    for em in sorted({(e or "").lower() for e in (job.manager_emails or [])} - {""}):
-        construction_notify.bell(db, kind="signoff", family=("signoff",), recipient=em, ref_id=f"signoff:{job.id}",
-                                 title="Substantial Completion Signed",
-                                 body=f"The owner signed the substantial completion of {job.name}.",
-                                 label="Open Closeout", sub=f"project:{job.id}:closeout", done=True,
-                                 company=job.company_id or "")
+    _tell_managers(db, job, "Substantial Completion Signed", f"The owner signed the substantial completion of {job.name}.")
 
 
 def on_declined(db: Session, req, party=None, reason: str = "") -> None:
     job = _signoff_job(db, req)
-    if job is not None:
-        _set_signoff(db, job, "declined", declineReason=(reason or "")[:300])
+    if job is None:
+        return
+    why = (reason or "").strip()[:300]
+    _set_signoff(db, job, "declined", declineReason=why)
+    # 12/29/2026: the job's managers hear a no, not only whoever pressed Send.
+    who = getattr(party, "name", "") or ((job.closeout or {}).get("signoff") or {}).get("signerName") or "The owner"
+    _tell_managers(db, job, "Substantial Completion Declined",
+                   f"{who} declined the substantial completion of {job.name}" + (f": {why}" if why else ".")
+                   + " Send it again from Closeout once it is settled.")
+
+
+def on_expired(db: Session, req) -> None:
+    """Its last day passed unsigned (12/29/2026): it can be sent again."""
+    job = _signoff_job(db, req)
+    if job is None:
+        return
+    _set_signoff(db, job, "expired")
+    _tell_managers(db, job, "Substantial Completion Not Signed",
+                   f"The sign-off for {job.name} ran out before the owner signed it. Send it again from Closeout.")
 
 
 def on_voided(db: Session, req, actor: str = "") -> None:
     job = _signoff_job(db, req)
     if job is not None:
-        _set_signoff(db, job, "void")
+        _set_signoff(db, job, "void", actor=actor)
+
+
+def void_signoff(db: Session, user: dict, job_id: str) -> dict:
+    """A job manager takes back a sign-off that is still out (12/29/2026: one
+    sent to the wrong address could only be voided by someone with Nexus
+    Sign's own void right). Its envelope is voided in Nexus Sign, with a row
+    on its trail; the sign-off reads Void and can be sent again."""
+    import construction_company
+    P = models.ConstructionProject
+    job = db.query(P).filter(P.id == job_id).with_for_update().populate_existing().first()
+    so = signoff_of(job, construction_company.local_today(db, job).isoformat())
+    if so.get("status") not in ("sent", "expired"):
+        raise HTTPException(409, {"signed": "The owner already signed it.", "sending": "It is being sent right now - try again in a minute."}
+                            .get(so.get("status") or "", "There is no sign-off out to void."))
+    me = (user.get("email") or "").lower()
+    _end_envelope(db, so.get("requestId") or "", "voided", f"by {me}: the sign-off was voided from the job's Closeout")
+    _set_signoff(db, job, "void", actor=me, voidedAt=now(), voidedBy=me)
+    db.commit()
+    return dict((job.closeout or {}).get("signoff") or {})
 
 
 def safe(fn, *a, **kw) -> None:

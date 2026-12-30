@@ -6,13 +6,12 @@ Supabase, file them into the project's Egnyte folder, record the deep link.
 
 THREE THINGS THIS HAD TO GET RIGHT, none of them obvious:
 
-1. `is_sync_worker()` does NOT elect a leader. It returns True for all 8
-   gunicorn workers on the deployed instance - it only excludes laptops. So the
-   loop runs 8 times over, and without cross-process exclusion every worker
-   would claim the same rows and upload the same file 8 times. A Postgres
-   advisory lock closes that, exactly as _acquire_pull_lock does for the Asana
-   pull. The key is a DIFFERENT constant: sharing Asana's would make the two
-   sweeps block each other for no reason.
+1. More than one process may run the loop. main.py starts it on the elected
+   leader only (leader.py), but a lease that changes hands, or a second
+   instance for a moment during a deploy, can put two at work - and without
+   cross-process exclusion both would claim the same rows and upload the same
+   file twice. A Postgres advisory lock closes that. The key is its own
+   constant, shared with nothing else.
 
 2. Blocking I/O must not touch the event loop. httpx here is sync and an Egnyte
    upload can take a minute; run on the loop it would freeze every request the
@@ -295,6 +294,8 @@ def _file_one(db, media) -> None:
     folder = media_folder(db, project, day)
     if media.kind == "drawing":   # a sheet files with the job's set, not under a day (Round Two item 9)
         folder = folder.rsplit("/Daily Logs/", 1)[0] + "/Drawings"
+    elif media.kind == "document":   # a paper that came with an RFI's answer (12/29/2026)
+        folder = folder.rsplit("/Daily Logs/", 1)[0] + "/RFIs"
 
     # The bytes live in Supabase. Pull them back rather than asking the phone to
     # upload twice - the worker has bandwidth, the jobsite does not.
@@ -508,6 +509,12 @@ def _derive_thumbnail(db, media) -> None:
         raw = resp.content
 
     img = Image.open(BytesIO(raw))
+    # Opened, not yet decoded: a picture too large to unpack is refused here
+    # (12/29/2026 - an outside link's photo reaches this job too, and a file
+    # of a few megabytes can ask for gigabytes of the worker's memory).
+    if storage.too_many_pixels(img):
+        raise ValueError("that picture is too large to make a thumbnail of")
+    img.draft("RGB", (storage.THUMBNAIL_MAX_PX * 2, storage.THUMBNAIL_MAX_PX * 2))   # a JPEG decodes small
     # A phone photo carries an EXIF orientation flag rather than rotated pixels.
     # Without this the thumbnail of a portrait shot comes out on its side while
     # the full rendition looks right, which reads as a bug in the grid.
@@ -752,6 +759,28 @@ def _run_ai_job(db, job) -> None:
 
 
 AI_KINDS = ("media_caption", "log_summarize")
+# A job "running" this long was cut off by a restart, not still at work: no
+# kind here takes more than a couple of minutes.
+_STALE_RUNNING = timedelta(minutes=10)
+
+
+def requeue_stale(db) -> int:
+    """Jobs left "running" by a server that restarted under them go back to
+    the queue (12/29/2026): nothing ever read `heartbeat_at`, so a thumbnail
+    caught by a deploy was never made and any job waiting on it waited for
+    good. The try it was on stays counted, so one that kills its worker every
+    time still ends as dead. Not committed. Returns how many."""
+    J = models.ConstructionAIJob
+    cutoff = (datetime.now(timezone.utc) - _STALE_RUNNING).isoformat()
+    n = 0
+    for j in db.query(J).filter(J.status == "running", J.heartbeat_at < cutoff).limit(200).all():
+        if (j.attempts or 0) >= (j.max_attempts or 4):
+            j.status, j.finished_at = "dead", _now()
+            j.error = j.error or "The server restarted while this was running, every time it was tried."
+        else:
+            j.status = "queued"
+        n += 1
+    return n
 
 
 def skip_ai_jobs(db=None) -> int:
@@ -810,6 +839,7 @@ def run_ai_jobs_once() -> dict:
         if not _try_sweep_lock(db):
             counts["skipped"] += 1   # another worker is on this tick
             return counts
+        counts["requeued"] = requeue_stale(db)
         jobs = (db.query(models.ConstructionAIJob)
                 .filter(models.ConstructionAIJob.status == "queued",
                         models.ConstructionAIJob.kind.in_(kinds))
@@ -1049,11 +1079,11 @@ async def construction_sweep_loop() -> None:
             # check makes every later pass in the same week do nothing.
             today = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
             if today != last_draft_day:
-                cut = await asyncio.to_thread(cut_due_drafts)
-                # Switched off (None) = not done today: a switch flipped back on
-                # the same report day still cuts this week's draft.
-                if cut is not None:
-                    last_draft_day = today
+                # Marked done for the hour whatever it found: the next hour
+                # looks again, and the existence check keeps a week from being
+                # cut twice.
+                await asyncio.to_thread(cut_due_drafts)
+                last_draft_day = today
         except Exception as e:
             print(f"[construction] sweep loop error: {e}")
         await asyncio.sleep(_LOOP_SEC)

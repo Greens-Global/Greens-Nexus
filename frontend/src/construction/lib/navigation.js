@@ -17,8 +17,8 @@ const SUB_ALIASES = {
 
 // The Job page's tab rides in the URL too (11/03/2026, phase 2):
 // /construction/project:<id>:<tab> - overview (the default, left off),
-// schedule, punch, field, photos, rfis, changes, money, closeout. A job id never holds a colon.
-export const JOB_TABS = ['overview', 'schedule', 'punch', 'field', 'photos', 'rfis', 'drawings', 'permits', 'subs', 'changes', 'money', 'closeout'];
+// schedule, punch, field, photos, rfis, changes, money, closeout, history. A job id never holds a colon.
+export const JOB_TABS = ['overview', 'schedule', 'punch', 'field', 'photos', 'rfis', 'drawings', 'permits', 'subs', 'changes', 'money', 'closeout', 'history'];
 
 // Quick Actions > New > Daily Log (Neil, 11/14/2026): Site Activity, starting
 // today's log on the person's jobsite (SiteActivity's `startSignal`); the
@@ -38,6 +38,14 @@ export function parseConstructionSub(raw) {
   if (sub.startsWith(NEW_JOB_PREFIX)) {
     return { tab: 'construction-dashboard', projectId: '', newJob: true, newJobProperty: sub.slice(NEW_JOB_PREFIX.length) };
   }
+  // Daily Logs on one job, with what to open there (12/29/2026): a day's log
+  // (activity:<id>:<YYYY-MM-DD> - the missing-log bell asks for a day and the
+  // link starts THAT day's log, never today's) or a week's report
+  // (activity:<id>:week:<YYYY-MM-DD>, the day its week starts).
+  const a = /^activity:([^:]+):(?:(week):)?(\d{4}-\d{2}-\d{2})$/.exec(sub);
+  if (a) {
+    return { tab: 'construction-activity', projectId: a[1], ...(a[2] ? { reportWeek: a[3] } : { logDay: a[3] }) };
+  }
   const m = /^(project|activity):([^:]+)(?::([a-z]+))?$/.exec(sub);
   if (m) {
     const jobTab = m[1] === 'project' && JOB_TABS.includes(m[3]) && m[3] !== 'overview' ? m[3] : undefined;
@@ -47,4 +55,6 @@ export function parseConstructionSub(raw) {
 }
 
 export const projectSub = (id, tab = '') => (id ? `project:${id}${tab && tab !== 'overview' ? `:${tab}` : ''}` : 'construction-dashboard');
-export const activitySub = (id) => (id ? `activity:${id}` : 'construction-activity');
+// `day`: start that day's log on arrival; `week`: open that week's report.
+export const activitySub = (id, { day = '', week = '' } = {}) => (id
+  ? `activity:${id}${week ? `:week:${week}` : day ? `:${day}` : ''}` : 'construction-activity');

@@ -146,4 +146,7 @@ def log_reading(db, user: dict, job, lk, value: float, day: str, person: str) ->
     refused = [x for x in out.get("refused") or [] if x.get("id") in (a.id, rid)]
     if refused:
         raise HTTPException(409, refused[0].get("message") or "Asset Management did not take the reading.")
-    return {"assetId": a.id, "meter": meter, "reading": value, "unit": unit, "was": was}
+    # `lower`: under the last reading - a replaced meter reads lower on purpose,
+    # so it is said, never refused (12/29/2026).
+    return {"assetId": a.id, "meter": meter, "reading": value, "unit": unit, "was": was,
+            "lower": was is not None and value < was}

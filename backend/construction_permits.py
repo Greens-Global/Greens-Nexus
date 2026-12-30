@@ -198,6 +198,26 @@ def values(r, cols: dict) -> dict:
             cols["expiration"]: _us(r.end_on) if (r.end_on or "").strip() else ""}
 
 
+def known(r, cols: dict, had: dict | None = None) -> dict:
+    """What the job's record SAYS about a permit the property already lists
+    (12/29/2026: "Add to This Job" turned a Finaled permit to Pending, and a
+    later save with the agency left blank erased the county). A blank on the
+    job is not a statement, so it is left out - title, number, agency and
+    expiration alike. The status is written only from something the job has
+    of its own: a result always (Finaled, Failed, Partial, Pending); an
+    issue date makes it "Issued" only where the property's row (`had`) has
+    no status to lose."""
+    out = {cols["number"]: (r.number or "").strip(), cols["type"]: (r.title or "").strip(),
+           cols["agency"]: (r.ahj or "").strip(),
+           cols["expiration"]: _us(r.end_on) if (r.end_on or "").strip() else ""}
+    res = (r.result or "").strip()
+    if res in STATUS:
+        out[cols["status"]] = STATUS[res]
+    elif (r.date_on or "").strip() and not str((had or {}).get(cols["status"]) or "").strip():
+        out[cols["status"]] = "Issued"
+    return {k: v for k, v in out.items() if v}
+
+
 NOTES = re.compile(r"^notes?$", re.I)
 
 
@@ -215,9 +235,9 @@ def own_twin(rows: list, r) -> Optional[int]:
 
 def merged(own: dict, r, prop_id: str) -> dict:
     """The property's own row carrying the job's permit: every column of its
-    own stays, what the job knows wins, a blank on the job erases nothing,
-    and a note only the job has is added to the one that was there."""
-    vals = {k: v for k, v in values(r, columns([own])).items() if v}
+    own stays, what the job knows wins (known()), a blank on the job erases
+    nothing, and a note only the job has is added to the one that was there."""
+    vals = known(r, columns([own]), own)
     out = {**own, **vals, "id": row_id(r), "propertyId": prop_id}
     note = " ".join((r.notes or "").split())
     key = next((k for k in own if NOTES.search(k)), "Notes")
@@ -252,9 +272,13 @@ def next_list(rows: list, r, prop_id: str, remove: bool = False) -> tuple[list, 
             rows[twin] = now
             return rows, was, now
     cols = columns(rows if was is None else [was, *rows])
-    now = {**(was or {}), **values(r, cols), "id": rid, "propertyId": prop_id}
-    if was is not None and "ownId" in ((r.written or {}).get("permitList") or {}) and not now[cols["expiration"]]:
-        now[cols["expiration"]] = was.get(cols["expiration"], "")
+    if was is not None and "ownId" in ((r.written or {}).get("permitList") or {}):
+        # The property's own row, carried by the job: the edit path keeps the
+        # add path's rule - a blank on the job erases nothing of the property's.
+        now = {**was, **known(r, cols, was), "id": rid, "propertyId": prop_id}
+    else:
+        # A row the job made: it mirrors the job's record, blanks and all.
+        now = {**(was or {}), **values(r, cols), "id": rid, "propertyId": prop_id}
     if at is None:
         rows.append(now)
     else:

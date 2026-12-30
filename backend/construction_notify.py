@@ -20,7 +20,11 @@ generic Graph client tickets and tasks both use.
 
 Reviewers (11/03/2026) are the project's named managers, else the
 manager-tier people of the project's company (`reviewers`) - a project with
-no managers used to tell nobody its logs were waiting.
+no managers used to tell nobody its logs were waiting. A person who left is
+never one of them (`gone_people`, 12/29/2026), a log is never sent to its own
+author - when that leaves nobody, the company's manager tier is asked
+(`log_reviewers`) - and Offboard hands the jobs a leaver ran to the person
+their work goes to (`hand_job_roles`).
 
 **Two channels, chosen by who is being told:**
   bell   anyone with a Nexus login - the crew and the managers. In-app, where
@@ -183,28 +187,167 @@ def close_bells(db, *, ref_id: str, family: tuple, kind: str, title: str, body: 
     return n
 
 
+GONE_STATUSES = ("inactive", "offboarded")
+
+
+def gone_people(db) -> frozenset:
+    """The addresses whose EVERY People row says the person left or is
+    inactive (a rehire's new row keeps them). Asked once a request
+    (request_memo): two statements however many jobs are read. An address
+    with no People row is not in it - nothing says that person left."""
+    import request_memo
+
+    def load():
+        from sqlalchemy import func
+        E = models.NexusEmployee
+        out = {(em or "").strip().lower() for (em,) in
+               db.query(E.work_email).filter(E.status.in_(GONE_STATUSES)).all()} - {""}
+        if out:
+            out -= {(em or "").strip().lower() for (em,) in
+                    db.query(E.work_email).filter(func.lower(E.work_email).in_(sorted(out)),
+                                                  E.status.notin_(GONE_STATUSES)).all()}
+        return frozenset(out)
+    return request_memo.get(db, "construction_gone_people", load)
+
+
+def here(db, emails) -> list:
+    """`emails` without the people who left, in the order given, once each."""
+    gone, out = gone_people(db), []
+    for e in _emails(emails):
+        if e not in gone and e not in out:
+            out.append(e)
+    return out
+
+
+def company_tier(db, project) -> list:
+    """The manager-tier people (Manager, Administrator, Super Administrator)
+    of the job's company - never a guest, never someone who left."""
+    cid = (getattr(project, "company_id", "") or "").strip()
+    if not cid:
+        return []
+    from auth import tiers_by_email
+    tiers = tiers_by_email(db)
+    E = models.NexusEmployee
+    rows = (db.query(E.work_email)
+            .filter(E.company == cid, E.status.in_(("active", "onboarding")),
+                    E.identity_type.notin_(("guest", "external"))).all())
+    return sorted({(r.work_email or "").lower() for r in rows
+                   if (r.work_email or "") and tiers.get((r.work_email or "").lower())})
+
+
 def reviewers(db, project) -> list:
-    """Who reviews this project's daily logs: its named managers; with none,
-    the manager-tier people (Manager, Administrator, Super Administrator) of
-    the project's company; with no company either, whoever created it - never
-    a broadcast to every manager in the organization."""
-    named = _emails(project.manager_emails)
+    """Who reviews this project's daily logs: its named managers who are
+    still here (12/29/2026: a manager who left kept every bell of the job,
+    alone); with none, the manager-tier people of the project's company;
+    with no company either, whoever created it - never a broadcast to every
+    manager in the organization."""
+    named = here(db, project.manager_emails)
     if named:
         return named
-    cid = (getattr(project, "company_id", "") or "").strip()
-    if cid:
-        from auth import tiers_by_email
-        tiers = tiers_by_email(db)
-        E = models.NexusEmployee
-        rows = (db.query(E.work_email)
-                .filter(E.company == cid, E.status.in_(("active", "onboarding")),
-                        E.identity_type.notin_(("guest", "external"))).all())
-        out = sorted({(r.work_email or "").lower() for r in rows
-                      if (r.work_email or "") and tiers.get((r.work_email or "").lower())})
-        if out:
-            return out
+    tier = company_tier(db, project)
+    if tier:
+        return tier
     creator = (project.created_by or "").strip().lower()
-    return [creator] if creator and creator != "system" else []
+    return [creator] if creator and creator != "system" and creator not in gone_people(db) else []
+
+
+def log_reviewers(db, project, log) -> list:
+    """Who is asked to review THIS log: the job's reviewers but its author.
+    When the author is the only one on the lists (12/29/2026), the manager
+    tier of the job's company is asked instead - a log nobody was told about
+    waited for good. The bell, its reconcile check and the Approvals row all
+    read this one rule."""
+    author = (getattr(log, "author_email", "") or "").strip().lower()
+    asked = [e for e in reviewers(db, project) if e != author]
+    return asked or [e for e in company_tier(db, project) if e != author]
+
+
+# The bells that ask a person because of the part they play on a job (a
+# reviewer, the superintendent). When that part is handed on, so are they.
+ROLE_ASKS = tuple(f"construction_{k}" for k in (
+    "log_submitted", "report_draft", "permit_expiring", "sub_papers", "inspection_due", "inspection_failed",
+    "log_missing"))
+
+
+def hand_job_roles(db, leaver: str, to: str, actor: str = "") -> dict:
+    """A person left (Offboard, leaver_asks.hand_on; 12/29/2026): every open
+    job stops naming them. Where they were a manager or the superintendent,
+    the person their work goes to (`to` - task_projects.resolve_handover_target,
+    the one rule) takes that part; they come off the crew and the report's
+    recipients, and the outside links they sent go on working as that person
+    (a link acts as its sender, and theirs would have died without a word).
+    Only a manager by tier takes the manager's part (it opens the job's
+    money) and a guest takes none - with nobody who can, the part is left
+    empty and the company's manager tier is asked (`reviewers`).
+    A finished job keeps the names it was built under. One activity row a
+    job. Not committed. Returns {"jobs": [job ids], "links": n}."""
+    import task_automation
+    leaver, to = (leaver or "").strip().lower(), (to or "").strip().lower()
+    out = {"jobs": [], "links": 0}
+    if not leaver:
+        return out
+    heir = task_automation._person_user(db, to) if to and to != leaver else None
+    if heir is not None and heir.get("external"):
+        heir = None
+    # Managing a job opens its money, so that part passes only to someone who
+    # is a manager by tier; anyone else may still run the site.
+    can_manage = heir is not None and int(heir.get("level") or 0) >= 3
+    names = {}
+    try:
+        from construction_company import people_names
+        names = people_names(db, [leaver, to])
+    except Exception:   # noqa: BLE001 - a name is never worth a failed handover
+        pass
+    who, heir_name = names.get(leaver) or leaver, names.get(to) or to
+    P = models.ConstructionProject
+    managed = set()
+    for p in db.query(P).filter(P.deleted_at == "", P.status.in_(("active", "on_hold"))).all():
+        if p.archived:
+            continue
+        mgrs, crew, execs = _emails(p.manager_emails), _emails(p.worker_emails), _emails(p.executive_emails)
+        sup = (getattr(p, "superintendent_email", "") or "").strip().lower()
+        if leaver not in mgrs and leaver not in crew and leaver not in execs and sup != leaver:
+            continue
+        was_mgr, was_sup = leaver in mgrs, sup == leaver
+        mgrs = [e for e in mgrs if e != leaver]
+        crew = [e for e in crew if e != leaver]
+        said = []
+        if was_mgr and can_manage:
+            if to not in mgrs:
+                mgrs.append(to)
+            said.append(f"{heir_name} manages the job now")
+        if was_sup:
+            if heir is not None:
+                if to not in mgrs and to not in crew:
+                    crew.append(to)       # the superintendent is always on the job's lists
+                p.superintendent_email = to
+                said.append(f"{heir_name} is the superintendent now")
+            else:
+                p.superintendent_email = ""
+        p.manager_emails, p.worker_emails = mgrs, crew
+        p.executive_emails = [e for e in execs if e != leaver]
+        p.modified_at = _now()
+        db.add(models.ConstructionActivity(
+            id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id, type="roles_handed",
+            actor_email=actor or "nexus", at=_now(),
+            detail=(f"{who} left and is off the job" + (" - " + ", ".join(said) if said else ""))[:500]))
+        if to in mgrs:
+            managed.add(p.id)
+        out["jobs"].append(p.id)
+        try:    # the job's schedule in Tasks follows its people
+            import construction_tasks
+            tp = construction_tasks.task_project(db, p)
+            if tp is not None:
+                construction_tasks.sync_members(p, tp, removed=[leaver])
+        except Exception as e:   # noqa: BLE001 - the handover stands without it
+            print(f"[construction-notify] schedule members of {p.id}: {e}")
+    if managed:
+        L = models.ConstructionOutsideLink
+        for link in db.query(L).filter(L.created_by == leaver, (L.revoked_at == "") | (L.revoked_at.is_(None)),
+                                       L.project_id.in_(sorted(managed))).all():
+            link.created_by = to
+            out["links"] += 1
+    return out
 
 
 def _emails(v) -> list:
@@ -244,14 +387,18 @@ def _activity(project) -> str:
     return f"activity:{project.id}"
 
 
+def _week(project, report) -> str:
+    """The address that opens Daily Logs on the job with that week's report
+    open (12/29/2026) - a report bell used to land on the log list."""
+    return f"activity:{project.id}:week:{report.week_start}"
+
+
 def log_submitted(db, project, log) -> None:
     """Worker pressed Submit. The reviewers are the ones who can act on it -
     one bell each for this log, rewritten when it is filed again after a
     send-back."""
     who = _who(db, log.author_email)
-    for m in reviewers(db, project):
-        if m == (log.author_email or "").lower():
-            continue        # a manager filing their own log does not need telling
+    for m in log_reviewers(db, project, log):      # never its author
         bell(db, kind="log_submitted", recipient=m,
              title="Daily Log Ready to Review",
              body=f"{who} filed {_us(log.log_date)} on {project.name}.",
@@ -316,13 +463,20 @@ def _report_ref(project, report) -> str:
 # ── Weekly report ────────────────────────────────────────────────────────────
 def draft_cut(db, project, report) -> None:
     """The scheduler cut this week's draft. Managers edit it; nobody else sees a
-    draft (list_reports hides drafts from executives on purpose)."""
+    draft (list_reports hides drafts from executives on purpose). A week with
+    no approved log says so (12/29/2026): "ready to review and publish" was
+    not true of a report that held only the Time Clock's hours."""
+    week = _us(report.week_start)
+    if (getattr(report, "stats", None) or {}).get("logs"):
+        body = f"Week of {week} on {project.name} is ready to review and publish."
+    else:
+        body = (f"Week of {week} on {project.name} was drafted with no approved daily log. "
+                "Open it to see what the Time Clock recorded and which logs wait for review.")
     for m in reviewers(db, project):
         bell(db, kind="report_draft", recipient=m,
-             title="Weekly Report Drafted",
-             body=f"Week of {_us(report.week_start)} on {project.name} is ready to review and publish.",
+             title="Weekly Report Drafted", body=body,
              ref_id=_report_ref(project, report), label="Open Report",
-             sub=_activity(project), family=REPORT_KINDS)
+             sub=_week(project, report), family=REPORT_KINDS)
 
 
 def cost_readers(db, project, emails) -> set:
@@ -376,14 +530,14 @@ def report_published(db, project, report, pdf: bytes = b"", pdf_cost: bytes = b"
                    else f"Week of {_us(report.week_start)} on {project.name} was published, "
                         f"but the email failed: {err}"),
              ref_id=_report_ref(project, report), label="Open Report",
-             sub=_activity(project), family=REPORT_KINDS, done=not err)
+             sub=_week(project, report), family=REPORT_KINDS, done=not err)
     return err
 
 
 def _mail_report(project, report, to, pdf: bytes) -> str:
     """One report mail (the PDF attached when it fits) to `to`."""
 
-    link = f"{_APP_URL}/construction/activity:{project.id}" if _APP_URL else ""
+    link = f"{_APP_URL}/construction/{_week(project, report)}" if _APP_URL else ""
     attach = None
     note = ""
     name = f"{project.name} - week of {_us(report.week_start)}.pdf".replace("/", "-")
@@ -409,6 +563,19 @@ def _mail_report(project, report, to, pdf: bytes) -> str:
     """
     return _send(to=to, subject=f"{project.name} - Weekly Report, Week of {_us(report.week_start)}",
                  html=html, attachment=attach)
+
+
+def _build_pdf(construction_pdf, r, p, media, logs, pairs, images: dict, **kw) -> bytes:
+    """construction_pdf.build with the shared picture store when the builder
+    takes one (a builder that does not yet know `images` builds as before)."""
+    import inspect
+    try:
+        takes = "images" in inspect.signature(construction_pdf.build).parameters
+    except (TypeError, ValueError):
+        takes = False
+    if takes:
+        kw["images"] = images
+    return construction_pdf.build(r, p, media, logs, pairs=pairs, **kw)
 
 
 def deliver_published_report(report_id: str) -> str:
@@ -447,10 +614,14 @@ def deliver_published_report(report_id: str) -> str:
                 if r.daily_log_ids else []
             import construction_report
             pairs = construction_report.report_pairs(db, r)
-            pdf = construction_pdf.build(r, p, media, logs, pairs=pairs)
+            # One set of pictures for both variants (12/29/2026): the builder
+            # shrinks each photo once into `images`, so the copy with the
+            # dollars fetches nothing a second time.
+            images: dict = {}
+            pdf = _build_pdf(construction_pdf, r, p, media, logs, pairs, images)
             cost_to = cost_readers(db, p, _emails(p.executive_emails))
             if cost_to:
-                pdf_cost = construction_pdf.build(r, p, media, logs, pairs=pairs, with_cost=True)
+                pdf_cost = _build_pdf(construction_pdf, r, p, media, logs, pairs, images, with_cost=True)
         except Exception as e:
             # Still send the mail - a report someone can open in the app beats
             # silence because the renderer choked on one photo.

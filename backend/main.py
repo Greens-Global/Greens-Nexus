@@ -1868,6 +1868,15 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN denied_for_work VARCHAR DEFAULT ''",
             # The phone's location permission per ping (iPhone app, 12/30/2026) - see the Postgres list.
             "ALTER TABLE track_pings ADD COLUMN permission VARCHAR DEFAULT ''",
+            # Construction, 12/29/2026: the punch list by id (construction_tasks.py).
+            "ALTER TABLE construction_projects ADD COLUMN punch_section_id VARCHAR DEFAULT ''",
+            "ALTER TABLE construction_projects ADD COLUMN verified_status_id VARCHAR DEFAULT ''",
+            # Construction, 12/29/2026: who last saved a daily log (routers/construction.py update_log).
+            "ALTER TABLE construction_daily_logs ADD COLUMN modified_by VARCHAR DEFAULT ''",
+            # Construction, 12/29/2026: a change order with a sub, and the budget line a change is carried on (construction_changes.py).
+            "ALTER TABLE construction_change_orders ADD COLUMN commitment_id VARCHAR DEFAULT ''",
+            "ALTER TABLE construction_change_orders ADD COLUMN vendor_name VARCHAR DEFAULT ''",
+            "ALTER TABLE construction_change_orders ADD COLUMN cost_code VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4496,6 +4505,15 @@ def _run_migrations():
         # The phone's location permission per ping, for the crew map's "Location limited"
         # (iPhone app, 12/30/2026). models.TrackPing.permission.
         "ALTER TABLE track_pings ADD COLUMN IF NOT EXISTS permission VARCHAR DEFAULT ''",
+        # Construction, 12/29/2026: the punch list by id (construction_tasks.py).
+        "ALTER TABLE construction_projects ADD COLUMN IF NOT EXISTS punch_section_id VARCHAR DEFAULT ''",
+        "ALTER TABLE construction_projects ADD COLUMN IF NOT EXISTS verified_status_id VARCHAR DEFAULT ''",
+        # Construction, 12/29/2026: who last saved a daily log (routers/construction.py update_log).
+        "ALTER TABLE construction_daily_logs ADD COLUMN IF NOT EXISTS modified_by VARCHAR DEFAULT ''",
+        # Construction, 12/29/2026: a change order with a sub, and the budget line a change is carried on (construction_changes.py).
+        "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS commitment_id VARCHAR DEFAULT ''",
+        "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS vendor_name VARCHAR DEFAULT ''",
+        "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS cost_code VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

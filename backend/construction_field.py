@@ -39,7 +39,11 @@ a Weather Call did not cancel, or a punch stamped with it) and nobody filed a
 log for it: ONE bell to the job's superintendent (else its managers), updated
 in place day to day (construction_notify.bell, family "log_missing"). A day a
 Weather Call cancelled at the jobsite is never asked for. `reminder_tick`
-runs in `field_loop` (main.py lifespan, leader only, in a thread).
+runs in `field_loop` (main.py lifespan, leader only, in a thread). The bell
+opens Daily Logs on the job and starts THAT day's log (`missing_link`), and it
+is settled by its job and the day in that link (`missing_day`,
+`close_reminder`, 12/29/2026) - never by reading its words. Nobody who left
+is asked (`reminder_recipients`).
 
 PERMITS RUNNING OUT (Neil, 12/27/2026). `permit_tick`: a live job's managers
 get a bell 30 days and 7 days before a permit on the job expires and the day
@@ -222,7 +226,11 @@ def _weather_text(o: dict) -> str:
     unit = o.get("tempUnit") or "°F"
     if o.get("high") is not None and o.get("low") is not None:
         bits.append(f"high {round(o['high'])}{unit} / low {round(o['low'])}{unit}")
-    if (o.get("chance") or 0) >= 10:      # a 1% chance is no news on a jobsite
+    if o.get("past"):
+        # A day that is over has what fell, not a chance of it.
+        if (o.get("inches") or 0) >= 0.01:
+            bits.append(f"{o['inches']:.2f} in of rain")
+    elif (o.get("chance") or 0) >= 10:      # a 1% chance is no news on a jobsite
         bits.append(f"{int(o['chance'])}% chance of rain")
     if (o.get("windMax") or 0) >= 15:
         bits.append(f"wind to {round(o['windMax'])} {o.get('windUnit') or 'mph'}")
@@ -232,23 +240,33 @@ def _weather_text(o: dict) -> str:
 def weather_for(db: Session, p, day: str) -> dict | None:
     """The jobsite's weather for `day`: {text, code, high, low, chance,
     temperatureF, observedAt, source}. None when the site has no map point or
-    the forecast does not reach the day. Never raises."""
+    nothing reaches the day. Never raises.
+
+    Today and the days ahead come from the forecast. A day that is over -
+    yesterday's log, the one the morning bell asks for - reads what the day
+    actually was (construction_weather.past_outlook, 12/29/2026): the
+    forecast starts today, so that log used to draft no weather at all."""
     import construction_weather
     if not construction_weather.has_point(p):
         return None
+    today = construction_company.local_today(db, p).isoformat()
+    fc = {}
     try:
-        from routers.weather import forecast_for
         from weather_watch import DEFAULTS
-        fc = forecast_for(p.latitude, p.longitude, "imperial")
-        o = construction_weather.day_outlook(fc, day, DEFAULTS)
-    except Exception as e:   # noqa: BLE001 - a forecast that cannot be read leaves the box empty
+        if day < today:
+            o = construction_weather.past_outlook(p, day, DEFAULTS)
+        else:
+            from routers.weather import forecast_for
+            fc = forecast_for(p.latitude, p.longitude, "imperial")
+            o = construction_weather.day_outlook(fc, day, DEFAULTS)
+    except Exception as e:   # noqa: BLE001 - weather that cannot be read leaves the box empty
         print(f"[construction-field] weather {p.id}: {e}")
         return None
     if not o:
         return None
     cur = (fc.get("current") or {}) if isinstance(fc, dict) else {}
     observed = None
-    if day == construction_company.local_today(db, p).isoformat() and cur.get("temp") is not None:
+    if day == today and cur.get("temp") is not None:
         observed = cur.get("temp")
     return {"text": _weather_text(o), "code": o.get("code"), "high": o.get("high"), "low": o.get("low"),
             "chance": o.get("chance"), "flag": o.get("flag") or "",
@@ -282,14 +300,34 @@ def _visible_log_ids(db: Session, user: dict, p) -> set:
             if lg.status != "draft" or reviewer or (lg.author_email or "").lower() == me}
 
 
-def visible_photos(db: Session, user: dict, p, kinds=("photo",)) -> list:
+def visible_photos(db: Session, user: dict, p, kinds=("photo",), ok: set | None = None) -> list:
     """The job's media the caller may see: a submitted log's to everyone on
     the job, a draft's only to its author (and reviewers) - the logs' privacy -
-    and every job photo (no log). Removed ones never."""
+    and every job photo (no log). Removed ones never. `ok` is the caller's
+    visible log ids when the caller already worked them out
+    (`_visible_log_ids`) - a screen that needs the photos twice reads the
+    logs once."""
     M = models.ConstructionMedia
-    ok = _visible_log_ids(db, user, p)
+    ok = _visible_log_ids(db, user, p) if ok is None else ok
     rows = db.query(M).filter(M.project_id == p.id, M.deleted_at == "", M.kind.in_(list(kinds))).all()
     return [m for m in rows if not (m.daily_log_id or "") or m.daily_log_id in ok]
+
+
+def newest_photos(db: Session, user: dict, p, limit: int = 60) -> list:
+    """The job's newest photos for the Field tab, newest first: the daily
+    logs' (by the logs' privacy) AND the job photos that belong to no log
+    (12/29/2026 - a photo added from the Photos tab or a punch item's Done
+    photo never showed there). Two statements."""
+    L = models.ConstructionDailyLog
+    from routers.construction import _may_review, _me
+    me, reviewer = _me(user), _may_review(db, user, p)
+    logs = {lg.id: lg for lg in db.query(L).filter(L.project_id == p.id, L.deleted_at == "").all()}
+    ok = {i for i, lg in logs.items() if lg.status != "draft" or reviewer or (lg.author_email or "").lower() == me}
+    rows = sorted(visible_photos(db, user, p, ok=ok), key=_taken, reverse=True)[:max(1, min(int(limit or 60), 200))]
+    return [{"id": m.id, "url": m.url or "", "thumbnailUrl": m.thumbnail_url or m.url or "",
+             "takenAt": _taken(m), "logId": m.daily_log_id or "",
+             "logDate": (logs[m.daily_log_id].log_date if m.daily_log_id in logs else ""),
+             "caption": m.caption or m.description or ""} for m in rows]
 
 
 def _taken(m) -> str:
@@ -462,12 +500,14 @@ def has_log(db: Session, p, day: str) -> bool:
 
 
 def reminder_recipients(db: Session, p) -> list:
-    sup = (getattr(p, "superintendent_email", "") or "").strip().lower()
+    """Who is asked for the job's log: its superintendent, else its managers,
+    else whoever reviews it - and never someone who left (12/29/2026: a
+    superintendent who had gone was still the only one asked)."""
+    from construction_notify import here, reviewers
+    sup = here(db, [getattr(p, "superintendent_email", "") or ""])
     if sup:
-        return [sup]
-    from construction_notify import reviewers
-    named = [e for e in (p.manager_emails or []) if (e or "").strip()]
-    return sorted({e.strip().lower() for e in named}) or reviewers(db, p)
+        return sup
+    return sorted(here(db, p.manager_emails)) or reviewers(db, p)
 
 
 def _marks(db: Session) -> dict:
@@ -479,8 +519,21 @@ def _marks(db: Session) -> dict:
         return {}
 
 
+MARKS_KEEP_DAYS = 120
+
+
+def _prune_marks(marks: dict, today: date | None = None) -> None:
+    """Drop the marks whose day is long past (12/29/2026): every mark's value
+    is the day it was about, and the one row held every permit, inspection and
+    paper that ever rang. In place."""
+    keep = ((today or datetime.now(timezone.utc).date()) - timedelta(days=MARKS_KEEP_DAYS)).isoformat()
+    for k in [k for k, v in marks.items() if is_day(v) and v < keep]:
+        del marks[k]
+
+
 def _save_marks(db: Session, marks: dict) -> None:
     import json
+    _prune_marks(marks)
     row = db.get(models.NexusSetting, _MARKS_KEY)
     if row is None:
         db.add(models.NexusSetting(key=_MARKS_KEY, value=json.dumps(marks)))
@@ -512,8 +565,10 @@ def remind_one(db: Session, p, now: datetime | None = None, marks: dict | None =
         construction_notify.bell(
             db, kind="log_missing", family=("log_missing",), recipient=em, ref_id=f"log-missing:{p.id}",
             title="Daily Log Missing",
-            body=f"No daily log was filed for {p.name} on {_us(yday)}. Open the job to file it.",
-            label="Open Daily Logs", sub=f"activity:{p.id}",
+            body=f"No daily log was filed for {p.name} on {_us(yday)}. Open it to file that day's log.",
+            # The bell opens Daily Logs on the job and starts THAT day's log
+            # (12/29/2026): it used to ask for a day nobody could file.
+            label="File the Log", sub=missing_link(p.id, yday),
             company=getattr(p, "company_id", "") or "")
     marks[p.id] = yday
     return bool(to)
@@ -551,17 +606,44 @@ def owed_logs(db: Session, me: str, now: datetime | None = None) -> list:
     return out
 
 
+def missing_link(job_id: str, day: str) -> str:
+    """Where a missing-log bell opens: Daily Logs on the job, starting the
+    log for `day` (the screens' `activity:<job>:<YYYY-MM-DD>` address)."""
+    return f"activity:{job_id}:{day}"
+
+
+def missing_day(row) -> str:
+    """The day a missing-log bell asks for, YYYY-MM-DD, or ''. Read from the
+    bell's own link (12/29/2026) - never from its wording, which a change of
+    copy would have broken without a sound. A bell rung before the link
+    carried the day still has it only in its words: the last date they name."""
+    import json
+    import re
+    try:
+        sub = str((json.loads(row.action or "") or {}).get("sub") or "")
+    except (TypeError, ValueError, AttributeError):
+        sub = ""
+    day = sub.rsplit(":", 1)[-1] if sub.count(":") >= 2 else ""
+    if is_day(day):
+        return day
+    on = re.search(r"\bon (\d{2})/(\d{2})/(\d{4})\b(?!.*\bon \d{2}/\d{2}/\d{4}\b)", row.body or "")
+    day = f"{on.group(3)}-{on.group(1)}-{on.group(2)}" if on else ""
+    return day if is_day(day) else ""
+
+
 def close_reminder(db: Session, p, day: str) -> int:
     """A log filed for the day a missing-log bell asked about: that bell is
-    done (rewritten in place, never a new one). Other days' bells stay."""
+    settled (bell_settle.close - into its reader's Closed list), found by its
+    job and its day. A bell asking for another day stays."""
+    import bell_settle
     R = models.NexusNotification
     n = 0
     for row in (db.query(R).filter(R.ref_id == f"log-missing:{p.id}", R.type == "construction_log_missing",
-                                   R.actioned.is_(False)).all()):
-        if _us(day) in (row.body or ""):
+                                   (R.actioned.is_(False)) | (R.actioned.is_(None))).all()):
+        if missing_day(row) == day:
             row.title = "Daily Log Filed"
             row.body = f"The daily log for {p.name} on {_us(day)} was filed."
-            row.actioned = True
+            bell_settle.close(row)
             n += 1
     return n
 
@@ -585,38 +667,81 @@ def reminder_tick(db: Session, now: datetime | None = None) -> int:
     return n
 
 
+def _inspection_words(p, r, days: int) -> tuple:
+    """(title, body) for an inspection `days` away on the jobsite's clock."""
+    what = f"{r.title or 'Inspection'}{' with ' + r.ahj if r.ahj else ''}"
+    if days >= 1:
+        return "Inspection Tomorrow", f"{what} on {p.name} is scheduled for {_us(r.due_on)}."
+    if days == 0:
+        return "Inspection Today", f"{what} on {p.name} is scheduled for today, {_us(r.due_on)}."
+    return "Inspection Result Needed", f"{what} on {p.name} was scheduled for {_us(r.due_on)}. Record how it went."
+
+
 def inspection_tick(db: Session, now: datetime | None = None) -> int:
-    """The day before an inspection is due (Round Two, 11/05/2026): one bell
-    to the superintendent, else the managers - once per record and due date
-    (the same marks as the missing-log bell, keyed insp:<record id>)."""
+    """An inspection with no result yet (Round Two, 11/05/2026): one bell to
+    the superintendent, else the managers, the morning before it is due and
+    again the morning of the day - once per record, due date and step (the
+    loop's marks, insp:<record id> and insp:<record id>:day). The one bell
+    says what is true that day (12/29/2026): it read "Inspection Tomorrow"
+    on the day itself and for as long as no result was typed - once the day
+    has gone it reads "Inspection Result Needed", where its reader left it.
+    One record that cannot be read never stops the others' bells."""
     import construction_notify
-    R, P = models.ConstructionCloseoutRecord, models.ConstructionProject
+    R, P, N = models.ConstructionCloseoutRecord, models.ConstructionProject, models.NexusNotification
     now = now or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     jobs = {p.id: p for p in db.query(P).filter(P.deleted_at == "", P.status == "active").all()}
     recs = (db.query(R).filter(R.project_id.in_(list(jobs) or [""]), R.deleted_at == "", R.kind == "inspection",
                                R.result.in_(("", "pending")), R.due_on != "").all()) if jobs else []
+    recs = [(r.id, r.project_id) for r in recs]
     marks = _marks(db)
+    stale = None          # {ref: [open bells still worded for a day that has gone]}, read when first needed
     n = 0
-    for r in recs:
-        p = jobs[r.project_id]
-        local = now.astimezone(_zone(db, p))
-        key = f"insp:{r.id}"
-        if local.hour < REMIND_FROM_HOUR or r.due_on != (local.date() + timedelta(days=1)).isoformat() \
-                or marks.get(key) == r.due_on:
-            continue
-        for em in reminder_recipients(db, p):
-            construction_notify.bell(
-                db, kind="inspection_due", family=("inspection_due", "inspection_failed"), recipient=em, ref_id=f"inspection:{r.id}",
-                title="Inspection Tomorrow",
-                body=f"{r.title or 'Inspection'}{' with ' + r.ahj if r.ahj else ''} on {p.name} is scheduled for {_us(r.due_on)}.",
-                label="Open Permits", sub=f"project:{p.id}:permits",
-                company=getattr(p, "company_id", "") or "")
-        marks[key] = r.due_on
-        n += 1
-    _save_marks(db, marks)
-    db.commit()
+    for rid, pid in recs:
+        try:
+            r, p = db.get(R, rid), db.get(P, pid)
+            if r is None or p is None or not is_day(r.due_on):
+                continue
+            local = now.astimezone(_zone(db, p))
+            if local.hour < REMIND_FROM_HOUR:
+                continue
+            days = (date.fromisoformat(r.due_on) - local.date()).days
+            if days < 0:
+                if stale is None:
+                    stale = {}
+                    for b in (db.query(N).filter(N.type == "construction_inspection_due",
+                                                 N.title.in_(("Inspection Tomorrow", "Inspection Today")),
+                                                 (N.actioned.is_(False)) | (N.actioned.is_(None))).all()):
+                        stale.setdefault(b.ref_id or "", []).append(b)
+                rows = stale.pop(f"inspection:{r.id}", [])
+                if rows:
+                    title, body = _inspection_words(p, r, days)
+                    for b in rows:
+                        b.title, b.body = title, body[:500]
+                    db.commit()
+                continue
+            if days > 1:
+                continue
+            key = f"insp:{r.id}" if days == 1 else f"insp:{r.id}:day"
+            if marks.get(key) == r.due_on:
+                continue
+            title, body = _inspection_words(p, r, days)
+            for em in reminder_recipients(db, p):
+                construction_notify.bell(
+                    db, kind="inspection_due", family=("inspection_due", "inspection_failed"), recipient=em,
+                    ref_id=f"inspection:{r.id}", title=title, body=body,
+                    label="Open Permits", sub=f"project:{p.id}:permits",
+                    company=getattr(p, "company_id", "") or "")
+            marks[key] = r.due_on
+            _save_marks(db, marks)
+            db.commit()
+            n += 1
+        except Exception as e:   # noqa: BLE001 - one record never stops the rest
+            db.rollback()
+            marks = _marks(db)
+            stale = None
+            print(f"[construction-field] inspection {rid}: {type(e).__name__}: {e}")
     return n
 
 

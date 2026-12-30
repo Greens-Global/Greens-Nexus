@@ -12,7 +12,7 @@
 // Every table's columns resize, kept per person (useColumnWidths).
 import { lazy, Suspense, useState } from 'react';
 import { Pencil, Plus } from 'lucide-react';
-import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
+import { ErrorBanner, ModalLoading, SkeletonBlocks } from '../../components/AsyncState';
 import { StatusLabel } from '../StateWord';
 import ProgressTrack from '../../ui/ProgressTrack';
 import Amount from '../../components/accounting/Amount';
@@ -21,7 +21,8 @@ import { useColumnWidths } from '../../components/accounting/tableHooks';
 import { cellStyle, headStyle } from '../../components/accounting/columnStyles';
 import { formatDate } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
-import { REQUEST_STAGE, WAIVER_KIND, spendTrack, usd } from '../lib/money';
+import { REQUEST_STAGE, WAIVER_KIND, booksAllowed, booksReason, canKeep, leftToSetUp, spendTrack, usd } from '../lib/money';
+import '../construction.css';
 import ActualLines from './ActualLines';
 import BudgetLines from './BudgetLines';
 import Draws from './Draws';
@@ -150,28 +151,54 @@ export default function MoneyTab({ project, money, onEdit }) {
   const contract = m.contract ?? m.budget?.amount ?? 0;
   const lineBudget = m.budget?.source === 'lines';
   const openLine = budgetSheet && budgetSheet !== 'new' && budgetSheet !== 'several' ? (m.budgetLines?.rows || []).find((b) => b.id === budgetSheet) : null;
+  // A job's managers keep the budget and the commitments without the
+  // Accounting grant (Neil, 12/29/2026); what is READ FROM THE BOOKS - actual
+  // cost, billed to date - still needs it, and says so in one line.
+  const books = booksAllowed(m);
+  const noBooks = booksReason(m);       // the server's own words: no Accounting access, or an entity outside it
+  // Who keeps the budget lines and the commitments (`canEdit`); `canMap` is only the mapping to the books.
+  const keeps = canKeep(m);
+  // What is left before Money says anything, each step with the place that does it.
+  const steps = leftToSetUp(m, project);
+  const stepDo = { edit: onEdit ? ['Edit Job', onEdit] : null, budget: keeps ? ['Add Several', () => setBudgetSheet('several')] : null, commitment: keeps ? ['Add Commitment', () => setSheet('new')] : null };
 
   return (
     <div className="acct-module" data-money-tab={project.id} style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
       <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          {m.mapped && (
+          {m.mapped && books && (
             <span style={quiet}>
               From the books - Project-Job <b>{link.project}</b> on {link.entityName ? `${link.entityName} (${link.entity})` : link.entity}, posted through {formatDate(m.asOf, m.asOf)}
             </span>
           )}
-          {m.canMap && onEdit && (
+          {!books && <span style={quiet} data-money-no-books="">{noBooks}</span>}
+          {m.canMap && onEdit && books && (
             <button type="button" className="secondary-btn" onClick={onEdit} style={{ marginLeft: 'auto', padding: '6px 12px', fontSize: 13 }}>
               <Pencil size={13} />{m.mapped ? 'Change Mapping' : 'Map to the Books'}
             </button>
           )}
         </div>
-        {!m.mapped && (
+        {!m.mapped && books && (
           <div data-money-unmapped="" style={quiet}>
-            This job is not linked to the books yet. Map it to its Intacct Project-Job on Edit Job to read its actual cost; until then only what is kept in Nexus shows here.
+            Not linked to the books yet, so only what is kept in Nexus shows here.
           </div>
         )}
+        {/* Retry reads past the 60-second cache (lib/money.useJobMoney): it used to hand back the same failure. */}
         {m.booksError && <ErrorBanner message={m.booksError} onRetry={reload} />}
+        {steps.length > 0 && (
+          <div data-money-setup="">
+            <h3 style={h3}>Left to Set Up</h3>
+            {steps.map((x) => {
+              const go = stepDo[x.do];
+              return (
+                <div key={x.key} className="cj-row" data-setup-step={x.key}>
+                  <span className="cj-row-main">{x.text}</span>
+                  {go && <button type="button" className="cj-link" onClick={go[1]}>{go[0]}</button>}
+                </div>
+              );
+            })}
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '0 48px' }}>
           <Figure testId="budget" label="Budget" value={m.budget?.amount || null}
             hint={lineBudget ? `The job's budget lines${m.budget.approvedChanges ? ' plus approved changes' : ''}. Kept in Nexus, line by line below.`
@@ -179,14 +206,15 @@ export default function MoneyTab({ project, money, onEdit }) {
           <Figure testId="committed" label="Requested, Not Yet Billed" value={m.committed?.amount ?? 0}
             hint={`Reimbursements on this job their approver approved and HR has not yet${m.committed?.purchaseRequests ? `; ${m.committed.purchaseRequests === 1 ? '1 open purchase request carries' : `${m.committed.purchaseRequests} open purchase requests carry`} no amount` : ''}.`} />
           <Figure testId="commitments" label="Committed" value={commits.total}
-            hint={commits.rows.length ? `${commits.rows.length === 1 ? '1 subcontract or purchase order' : `${commits.rows.length} subcontracts and purchase orders`}; ${usd(commits.open)} not billed yet${commits.billedKnown ? '' : ' (the books are read once the job is mapped)'}.` : 'No subcontract or purchase order on this job yet.'} />
+            hint={commits.rows.length ? `${commits.rows.length === 1 ? '1 subcontract or purchase order' : `${commits.rows.length} subcontracts and purchase orders`}; ${usd(commits.open)} not billed yet${commits.billedKnown ? '' : books ? ' (the books are read once the job is mapped)' : ' (billed to date is read from the books)'}.` : 'No subcontract or purchase order on this job yet.'} />
           <Figure testId="actual" label="Actual to Date" value={actual ? actual.amount : null}
-            hint={actual ? 'Posted cost on this Project-Job. Open it for the ledger lines.' : 'Read from the books once the job is mapped.'}
+            hint={actual ? 'Posted cost on this Project-Job. Open it for the ledger lines.' : books ? 'Read from the books once the job is mapped.' : noBooks}
             onDrill={actual ? () => open() : null} />
           <Figure testId="approved" label="Approved Changes" value={changes.approved} hint="Approved change orders on this job." />
           <Figure testId="pending" label="Pending Changes" value={changes.pending} hint="Change orders not decided yet." />
           <Figure testId="forecast" label="Forecast at Completion" value={m.forecast}
-            hint="Worked out: the larger of the budget with its pending changes and actual to date plus commitments not billed yet plus requested, not yet billed." />
+            hint={m.forecast == null ? (books ? 'Worked out once the job is mapped to the books: it needs the actual cost.' : `Worked out from the actual cost. ${noBooks}`)
+              : 'Worked out: the larger of the budget with its pending changes and actual to date plus commitments not billed yet plus requested, not yet billed.'} />
           {m.variance != null && (
             <Figure testId="variance" label="Variance" value={m.variance} tone={m.variance < 0 ? 'hsl(var(--color-red))' : undefined}
               hint="Worked out: budget less the forecast." />
@@ -233,9 +261,9 @@ export default function MoneyTab({ project, money, onEdit }) {
       )}
 
       {/* 11/28/2026: the budget line by line, with Committed and Actual beside each line. */}
-      <BudgetLines budget={m.budgetLines} total={m.budget} canEdit={!!m.canMap} onOpen={setBudgetSheet} onDrill={open} />
+      <BudgetLines budget={m.budgetLines} total={m.budget} canEdit={keeps} onOpen={setBudgetSheet} onDrill={open} />
       {/* Draws against those lines; read again when the lines change. */}
-      <Draws project={project} refresh={(m.budgetLines?.rows || []).length} />
+      <Draws project={project} refresh={`${(m.budgetLines?.rows || []).length}:${m.budget?.amount ?? ''}`} />
 
       {actual && (
         <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -289,18 +317,15 @@ export default function MoneyTab({ project, money, onEdit }) {
         </div>
       )}
 
-      {(commits.rows.length > 0 || m.canMap) && (
+      {(commits.rows.length > 0 || keeps) && (
         <div data-money-commitments="" style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h3 style={h3}>Commitments</h3>
-            {m.canMap && (
+            {keeps && (
               <button type="button" className="secondary-btn" onClick={() => setSheet('new')} style={{ marginLeft: 'auto', padding: '6px 12px', fontSize: 13 }}>
                 <Plus size={13} />Add Commitment
               </button>
             )}
-          </div>
-          <div style={quiet}>
-            Subcontracts and purchase orders with Intacct&apos;s vendors. Billed to Date is read from the books - this Project-Job&apos;s lines for the vendor - and opens them; Remaining and Retainage Held are worked out.
           </div>
           {commits.rows.length === 0 ? <div style={quiet}>No commitment yet. Add the signed subcontracts and purchase orders so Committed and the forecast are real.</div> : (
             <Table tableKey="construction-money-commitments" label="Commitments" cols={COMMIT_COLS}>
@@ -311,7 +336,7 @@ export default function MoneyTab({ project, money, onEdit }) {
                 return (
                   <tr key={c.id} data-commitment={c.number}>
                     <td style={cellStyle(w.width('number'))}>
-                      {m.canMap ? <button type="button" className="acct-drill" onClick={() => setSheet(c.id)} title="Open this commitment">{c.number}</button> : c.number}
+                      {keeps ? <button type="button" className="acct-drill" onClick={() => setSheet(c.id)} title="Open this commitment">{c.number}</button> : c.number}
                     </td>
                     <td style={cellStyle(w.width('vendor'))} title={`${c.vendorName} (${c.vendorId})`}>{c.vendorName}</td>
                     <td style={cellStyle(w.width('code'))} title={c.costCode || 'Not coded'}>{c.costCode || '-'}</td>
@@ -359,7 +384,7 @@ export default function MoneyTab({ project, money, onEdit }) {
       <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={h3}>Tagged to This Job</h3>
         <div style={quiet}>
-          Purchase requests and reimbursements raised for this job in Nexus, reimbursements once their approver approved them. Only Requested, Not Yet Billed counts in the forecast; Approved, Posting Soon and Paid may already be in the books, so they are listed, never added.
+          Purchase requests and reimbursements raised for this job. Only what is requested and not yet billed counts in the forecast.
         </div>
         {spend.reimbursements.length === 0 && spend.purchaseRequests.length === 0 && (
           <div style={quiet}>Nothing is tagged to this job yet. Pick the job on a purchase request or a reimbursement.</div>
@@ -398,12 +423,12 @@ export default function MoneyTab({ project, money, onEdit }) {
 
       {lines && <ActualLines money={m} row={lines.row} onClose={() => setLines(null)} />}
       {(sheet === 'new' || openCommit) && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoading />}>
           <CommitmentSheet project={project} commitment={openCommit} onClose={() => setSheet(null)} onSaved={reload} />
         </Suspense>
       )}
       {(budgetSheet === 'new' || budgetSheet === 'several' || openLine) && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoading />}>
           <BudgetLineSheet key={budgetSheet} project={project} line={openLine} several={budgetSheet === 'several'} onClose={() => setBudgetSheet(null)} onSaved={reload} />
         </Suspense>
       )}

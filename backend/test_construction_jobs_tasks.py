@@ -204,14 +204,17 @@ class Punch(JobsBase):
         r = self.client.patch("/tasks/p-3", json={"status": "completed"})
         self.assertEqual(r.status_code, 422, r.text)
         self.assertFalse(self.fresh(models.Task, "p-3").completed)
-        # With its Done photo (the punch route's own door), Tasks may reopen
-        # and close it like any task.
+        # With its Done photo (the punch route's own door) Tasks may reopen it.
+        # Closing it again needs a NEW photo (12/29/2026): the old one showed
+        # the work that was sent back.
         photo = {"url": "data:image/png;base64,iVBORw0KGgo=", "mime_type": "image/png", "size_bytes": 8}
         self.as_(CREW)
         self.assertEqual(self.client.post("/construction/punch/p-3/done", json={"done": True, "photo": photo}).status_code, 200)
         self.as_(ADMIN)
         self.assertEqual(self.client.patch("/tasks/p-3", json={"completed": False}).status_code, 200)
-        self.assertEqual(self.client.patch("/tasks/p-3", json={"completed": True}).status_code, 200)
+        self.assertEqual(self.client.patch("/tasks/p-3", json={"completed": True}).status_code, 422)
+        self.as_(CREW)
+        self.assertEqual(self.client.post("/construction/punch/p-3/done", json={"done": True, "photo": photo}).status_code, 200)
 
     def test_any_other_task_on_the_job_closes_as_before(self):
         tp = self.fresh(models.ConstructionProject, "pa").task_project_id

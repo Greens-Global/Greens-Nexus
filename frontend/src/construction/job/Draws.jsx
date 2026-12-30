@@ -8,7 +8,8 @@
 import { lazy, Suspense, useState } from 'react';
 import { api } from '../../api';
 import { DateField } from '../../tasks/components';
-import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
+import LoadingButton from '../../ui/LoadingButton';
+import { ErrorBanner, ModalLoading, SkeletonBlocks } from '../../components/AsyncState';
 import { formatDate } from '../../lib/datetime';
 import { useLoad } from '../lib/job';
 import { usd } from '../lib/money';
@@ -27,15 +28,17 @@ function StartRow({ project, today, onStarted, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const start = async () => {
-    if (busy || !through) return;
+    if (busy || !through) return false;
     setBusy(true); setError('');
+    let out;
     try {
-      const out = await api.startJobDraw(project.id, { through_on: through, lender: lender.trim() });
-      onStarted(out.id);
+      out = await api.startJobDraw(project.id, { through_on: through, lender: lender.trim() });
     } catch (e) {
       setError(e?.message || 'Could not start the draw.');
       setBusy(false);
+      throw e;
     }
+    return () => onStarted(out.id);
   };
   return (
     <div data-draw-start="" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 0', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
@@ -44,7 +47,7 @@ function StartRow({ project, today, onStarted, onCancel }) {
         <DateField value={through} onChange={(v) => setThrough(v || '')} placeholder="Through" title="Cost Through" />
         <input aria-label="Asked Of" className="form-input" value={lender} maxLength={120} placeholder="Asked of (the lender or the owners)" style={{ width: 'min(300px, 70vw)' }}
           onChange={(e) => setLender(e.target.value)} />
-        <button type="button" className="primary-btn" disabled={busy || !through} onClick={start}>{busy ? 'Reading the Books…' : 'Start the Draw'}</button>
+        <LoadingButton disabled={!through} onClick={start} busyLabel="Reading the Books…" doneLabel="Started">Start the Draw</LoadingButton>
         <button type="button" className="secondary-btn" onClick={onCancel} disabled={busy}>Cancel</button>
       </div>
       {error && <span role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</span>}
@@ -92,7 +95,7 @@ export default function Draws({ project, refresh = 0, onChanged }) {
         </div>
       )}
       {open && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoading />}>
           <DrawSheet drawId={open} onClose={() => setOpen(null)} onChanged={changed} />
         </Suspense>
       )}

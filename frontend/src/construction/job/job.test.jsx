@@ -178,7 +178,8 @@ describe('Job tabs and the URL', () => {
     expect(nav.mock.calls.at(-1)[0].detail).toEqual({ view: 'dashboard', sub: 'notes:note_1' });
     fireEvent.click(screen.getByText('Start a Meeting'));
     await waitFor(() => expect(nav.mock.calls.at(-1)[0].detail).toEqual({ view: 'dashboard', sub: 'notes:note_2' }));
-    expect(api.newJobMeeting).toHaveBeenCalledWith('j1');
+    // With a key the server answers a resend by (12/29/2026): a press sent twice starts one meeting.
+    expect(api.newJobMeeting).toHaveBeenCalledWith('j1', { headers: { 'Idempotency-Key': expect.any(String) } });
     window.removeEventListener('nexus:navigate', nav);
   });
 
@@ -190,9 +191,10 @@ describe('Job tabs and the URL', () => {
       onSite: { people: [{ email: SAM, name: 'Sam Lee', hours: 24.58 }], last: '2026-11-02', hours: 24.58 },
     });
     const onTab = vi.fn();
+    // A work order has no Permits tab: its permits are on Closeout (12/29/2026 - the row opened nothing).
     const { container } = render(<JobPage project={{ ...base, targetMoves: [{ from: '2026-10-01', to: '2026-10-09', reason: 'Rain', at: '2026-09-30T18:00:00Z' }] }} tab="overview" onTab={onTab} onBack={() => {}} />);
     fireEvent.click(await screen.findByText(/6 permits expire 02\/02\/2027/));
-    expect(onTab).toHaveBeenCalledWith('permits');
+    expect(onTab).toHaveBeenCalledWith('closeout');
     expect(container.querySelector('[data-job-part="site"]').textContent).toContain('24h 35m');
     expect(container.querySelector('[data-job-fact="moved"]').textContent).toBe('Target moved 1 time (Rain)');
     const facts = container.querySelector('[data-job-part="sofar"]').textContent;

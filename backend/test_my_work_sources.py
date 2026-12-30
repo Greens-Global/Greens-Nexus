@@ -309,5 +309,5 @@ class DailyLogTests(unittest.TestCase):
         self.assertEqual((r["kind"], r["id"], r["title"], r["project"], r["dueOn"], r["cta"]),
                          ("dailylog", "j9:2026-11-12", "File the Daily Log for 11/12/2026", "Escondido Phase 2",
                           "2026-11-12", "File the Log"))
-        self.assertEqual(r["link"], {"view": "ops", "sub": "activity:j9"})
+        self.assertEqual(r["link"], {"view": "ops", "sub": "activity:j9:2026-11-12"})
         self.assertEqual(MW.bucket_of(r["dueOn"], TODAY), "overdue")

@@ -102,11 +102,12 @@ describe('a daily log with no signal', () => {
     online = false;
     const log = await co.startLog(project, '2026-11-03', prefill);
     const onSubmitted = vi.fn();
-    const { container } = render(<DailyLogCapture log={log} project={project} onClose={() => {}} onSubmitted={onSubmitted} />);
+    // The sheet is the shared Modal (12/29/2026), drawn over the page.
+    render(<DailyLogCapture log={log} project={project} onClose={() => {}} onSubmitted={onSubmitted} />);
     expect(screen.getByDisplayValue('Sunny, high 74°F / low 55°F')).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText(/Anything the photos do not show/i), { target: { value: 'Gate motor swapped' } });
-    fireEvent.change(container.querySelector('input[accept="image/*"][capture="environment"]'), { target: { files: [photo('gate')] } });
-    await waitFor(() => expect(container.querySelector('[data-capture-item]')).toBeTruthy());
+    fireEvent.change(document.querySelector('input[accept="image/*"][capture="environment"]'), { target: { files: [photo('gate')] } });
+    await waitFor(() => expect(document.querySelector('[data-capture-item]')).toBeTruthy());
     const submit = screen.getByRole('button', { name: /Submit/ });
     expect(submit).toBeDisabled();                         // the typed-name signature first
     fireEvent.change(screen.getByLabelText('Sign With Your Name'), { target: { value: 'Crew Person' } });

@@ -21,6 +21,9 @@ a leaver's allocator (routers/items.force_return_person):
     the backup approves it when they may (they run the job and may see its
     money), else it goes back to Draft for its writer to name someone who can
     (construction_changes.hand_approvals, 12/27/2026);
+  - the construction jobs they managed or ran as superintendent: the backup
+    takes that part on each open job, the leaver comes off its lists, and the
+    job's own asks follow (construction_notify.hand_job_roles, 12/29/2026);
   - a Time Sheet waiting on them as its reviewer: the reviewer becomes the
     employee's reviewer now (manager_of - the new manager), else the backup;
   - an envelope they still had to sign for someone else: never re-signed by
@@ -145,6 +148,13 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
                 if to in [c.lower() for c in current_approvers(ap)]:
                     done_refs.add(f"wf-approval:{ap.id}")
 
+        # The jobs they ran (12/29/2026): the backup manages them, or is their
+        # superintendent, from here - before the change orders, which go to
+        # the backup only when that person runs the job.
+        import construction_notify
+        roles = construction_notify.hand_job_roles(db, leaver, to, actor)
+        out["jobs"] = len(roles["jobs"])
+
         # Construction change orders they were to approve inside the company.
         import construction_changes
         handed = construction_changes.hand_approvals(db, leaver, to, why)
@@ -179,6 +189,12 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
                 if r is not None and (r.manager_email or "") and r.manager_email != leaver:
                     _send_on(db, row, r.manager_email, why)
                     out["notices"] += 1
+            elif row.type in construction_notify.ROLE_ASKS and roles["jobs"]:
+                # A job's ask (a log to review, a permit running out): the
+                # backup holds the part now; a copy that is not theirs to
+                # answer is settled by the bell's own check.
+                _send_on(db, row, to, why)
+                out["notices"] += 1
             elif (row.title or "").startswith(bell_settle.SIGN_TITLE) and ref:
                 out["signers"] += _ask_sender(db, ref, leaver, name, to, emp)
             elif (row.requested_by == "nexus-sign" or row.type in COPY_TYPES

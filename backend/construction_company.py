@@ -132,6 +132,9 @@ def backfill(db: Session):
 
 # ── Clock ────────────────────────────────────────────────────────────────────
 
+DEFAULT_ZONE = "America/Los_Angeles"
+
+
 def _valid(tz: str) -> bool:
     try:
         ZoneInfo(tz)
@@ -151,9 +154,12 @@ def zone_of(db: Session, project) -> str:
         import request_memo
         from shift_expect import team_tz
         cid = getattr(project, "company_id", "") or ""
-        return request_memo.get(db, f"team_tz:{cid}", lambda: team_tz(db, cid))
+        tz = request_memo.get(db, f"team_tz:{cid}", lambda: team_tz(db, cid))
+        # A team zone somebody mistyped is no clock either (12/29/2026): it
+        # raised in every read of every job of that company.
+        return tz if tz and _valid(tz) else DEFAULT_ZONE
     except Exception:   # noqa: BLE001 - a clock that cannot be read is the default clock
-        return "America/Los_Angeles"
+        return DEFAULT_ZONE
 
 
 def local_today(db: Session, project, now: datetime | None = None) -> date:
