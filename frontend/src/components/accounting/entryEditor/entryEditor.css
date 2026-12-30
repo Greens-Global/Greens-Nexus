@@ -133,7 +133,7 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-sheet:focus { outline: none; }
 .ee-stands { flex: none; padding: 10px 24px; border-bottom: 1px solid var(--border-color); }
 
-.ee-head.is-new { grid-template-columns: 290px 140px 160px 150px minmax(200px, 1fr) 100px; }
+.ee-head.is-new { grid-template-columns: 306px 140px 160px 150px minmax(200px, 1fr) 100px; }
 .ee-attach { height: 32px; margin-left: -8px; }
 .ee-reverses { color: var(--text-primary); margin-left: 8px; }
 .ee-bal { margin-top: 18px; }

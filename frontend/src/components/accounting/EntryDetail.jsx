@@ -103,7 +103,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   const mayEdit = !isPhone && !!data?.mayEdit;
   const shut = status.st?.canChange === false;             // a closed period: there is only its history to open
   const act = (label, onClick) => <button type="button" className="secondary-btn" onClick={onClick} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>{label}</button>;
-  const editButton = mayEdit && <span style={{ display: 'inline-flex', gap: 8 }}>{act('Copy', () => setFresh({ copyOf: entryId }))}{act('Reverse', () => setFresh({ reverseOf: entryId }))}{act(shut ? 'See History' : 'Edit Entry', () => setEditing(true))}</span>;
+  const editButton = mayEdit && <span style={{ display: 'inline-flex', gap: 8 }}>{act('Copy', () => setFresh({ copyOf: entryId, entryNo: entryNo || entry?.entry_no || '' }))}{act('Reverse', () => setFresh({ reverseOf: entryId, entryNo: entryNo || entry?.entry_no || '' }))}{act(shut ? 'See History' : 'Edit Entry', () => setEditing(true))}</span>;
   const editor = editing && <EntryEditorSheet entryId={entryId} entryNo={entryNo || entry?.entry_no || ''} onClose={() => setEditing(false)} onPosted={() => setReads((n) => n + 1)} />;
   const started = fresh && <EntryEditorSheet fresh={fresh} backTo="The Entry" onClose={() => setFresh(null)} />;
 

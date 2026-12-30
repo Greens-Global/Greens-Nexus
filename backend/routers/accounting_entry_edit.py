@@ -1363,6 +1363,8 @@ async def home(who: dict = Depends(caller)):
         try:
             D, T = models.AccountingEntryDraft, models.AccountingEntryTemplate
             mine = db.query(D).filter(D.created_by == me, D.kind == "new", D.state.in_((EDITING, POSTING, CHECK)), D.open_key.isnot(None)).order_by(D.updated_at.desc()).limit(100).all()
+            # One opened and never typed in is nobody's work yet (a window that was not closed).
+            mine = [d for d in mine if d.state != EDITING or d.files or entry_edit.changes(d.base, d.draft)["any"]]
             posted = [d for d in db.query(D).filter(D.kind == "new", D.state == POSTED).order_by(D.updated_at.desc()).limit(HOME_POSTED).all() if inside(d)]
             temps = [t for t in db.query(T).filter(T.deleted_at == "").order_by(T.name).all() if inside(t)]
             back = {(d.origin or {}).get("entryKey"): d for d in posted if (d.origin or {}).get("kind") == "reverse"}

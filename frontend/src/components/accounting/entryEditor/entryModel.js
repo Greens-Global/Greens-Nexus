@@ -115,6 +115,18 @@ export function outOf(base, draft) {
 }
 /** The entry's description, and the memo of every line that has none or still had the old one (as Intacct does). */
 export const withDescription = (draft, words) => ({ ...draft, header: { ...draft.header, description: words }, lines: draft.lines.map((l) => (!l.memo || l.memo === draft.header.description ? { ...l, memo: words } : l)) });
+/** The next draft a template leaves (backend entry_templates.due_day): the same day, the last day staying the last. */
+export function nextDue(iso, repeats, today = '') {
+  const step = { month: 1, quarter: 3, year: 12 }[repeats];
+  const [y, m, d] = String(iso || '').split('-').map(Number);
+  if (!step || !d) return '';
+  const last = (yy, mm) => new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  for (let n = 1; ; n += 1) {
+    const at = y * 12 + m - 1 + step * n; const yy = Math.floor(at / 12); const mm = (at % 12) + 1;
+    const day = `${yy}-${String(mm).padStart(2, '0')}-${String(d === last(y, m) ? last(yy, mm) : Math.min(d, last(yy, mm))).padStart(2, '0')}`;
+    if (day > (today > iso ? today : iso)) return day;
+  }
+}
 /** The first day of the month after a posting date: when an accrual is usually reversed. */
 export function firstOfNextMonth(iso) {
   const [y, m] = String(iso || '').split('-').map(Number);
@@ -265,6 +277,14 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, o
   } : { key: 'complete', ok: true, text: 'Every line complete' });
   const period = periodOf({ date: draft.header.date, lines: rows, closedThrough, opens, parents, fmtDate });
   out.push({ key: 'period', ok: period.state !== 'closed', warn: period.state === 'unknown', text: period.text });
+  const back = fresh && draft.header.reverse;
+  if (back) {
+    // The server's own words when it refuses are longer (entry_edit.reverse_problems); the rule is the same.
+    const { out: now, unknown } = nets(rows, parents);
+    if (back <= draft.header.date) out.push({ key: 'reverse', ok: false, text: 'The reversal date has to be after the posting date' });
+    else if (unknown || [...now].some(([, v]) => v)) { if (!owed) out.push({ key: 'reverse', ok: false, text: 'An entry that crosses entities cannot carry a reversal date from Nexus yet. Take it off, or set it in Intacct' }); }
+    else out.push({ key: 'reverse', ok: true, text: `Reverses ${fmtDate(back)}` });
+  }
   const held = Object.keys(locks || {}).length;
   if (!fresh) out.push({ key: 'reconciled', ok: true, text: held ? `${held} ${held === 1 ? 'line stays' : 'lines stay'} as ${held === 1 ? 'it is' : 'they are'} (reconciled or the bank's)` : 'Nothing reconciled' });
   const odd = rows.filter((l) => unusual[l.id] && !l.ok);

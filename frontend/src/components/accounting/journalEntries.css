@@ -10,6 +10,7 @@
 .je-rows { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .je-rows th { padding: 6px 12px 6px 0; text-align: left; font-size: var(--fs-label); font-weight: 500; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
 .je-rows td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.je-note { display: block; margin-top: 2px; }
 .je-rows b { font-weight: 600; }
 .je-rows .is-num { text-align: right; padding-right: 28px; }
 .je-rows th:nth-child(1) { width: 36%; }
