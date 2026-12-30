@@ -11,6 +11,7 @@ import { useRole } from '../contexts/RoleContext';
 import TimesheetsToReview from '../components/TimesheetsToReview';
 import { reasonLook, REQUEST_TIMEOFF_TYPES } from '../lib/timeOffReasons';
 import { SkeletonBlocks, Spinner } from '../components/AsyncState';
+import PayWithField, { usePayOptions, chosenPay } from '../components/PayWithField';
 import DayTimeline from '../components/DayTimeline';
 import ShiftTrack from '../components/ShiftTrack';
 import { trackFor } from '../lib/shiftTrack';
@@ -797,7 +798,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
   // calendar day(s), no time fields; off = a specific window, which the
   // backend only accepts on a single day, so start/end date stay locked
   // together while it's off.
-  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
+  const [toForm, setToForm] = useState({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '', familyMedical: false });
   // Past dates are grayed out by default (Neil, Oct 18 2026); "Request for a
   // Past Date" opens them for a request someone missed filing on time.
   const [toPast, setToPast] = useState(false);
@@ -852,6 +853,8 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
 
   // For the Request button (ui/LoadingButton): false = a field is missing,
   // a throw = it did not send; the toast has said why either way.
+  const toPay = usePayOptions({ type: toType, start: toForm.start, end: toForm.end, skip: tab !== 'timeoff' || !!toKind,
+    startTime: toPartialOk ? toForm.startTime : '', endTime: toPartialOk ? toForm.endTime : '' });
   async function submitTimeoff() {
     if (toBusy) return false;
     if (!toForm.start || !toForm.end) { toast(false, 'Pick the start and end dates.'); return false; }
@@ -872,9 +875,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
       await api.timeOffCreate({ type: toType, start_date: toForm.start, end_date: toForm.end,
         start_time: st, end_time: et, note: toForm.note.trim(), confidential: !!toForm.confidential || !!toKind,
         ...(toKind ? { relationship: toKind === 'bereavement' ? toForm.relationship : '', loss_date: toForm.lossDate,
-          pay_with: toForm.payWith } : {}) });
+          pay_with: toForm.payWith } : { pay_with: chosenPay(toPay, toForm.payWith)?.key || toForm.payWith || '', family_medical: !!toForm.familyMedical }) });
       toast(true, toKind ? 'Sent - your manager gets a notification to acknowledge it.' : 'Time-off request sent - your manager gets a notification.');
-      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '' });
+      setToForm({ type: 'personal', start: '', end: '', allDay: true, startTime: '', endTime: '', note: '', confidential: false, relationship: '', lossDate: '', payWith: '', familyMedical: false });
       api.timeOffMine().then(setTimeoff).catch(() => {});
       reloadLeaveBal();
     } catch (e) { toast(false, e?.message || 'Could not send the request.'); setToBusy(false); throw e; }
@@ -1717,7 +1720,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, alignItems: 'end' }}>
               <div style={{ display: 'grid', gap: 5, minWidth: 0 }}>
                 <span style={TO_LBL}>Reason</span>
-                <ReasonPicker value={toType} options={toOptions} onChange={type => setToForm(f => ({ ...f, type }))} />
+                <ReasonPicker value={toType} options={toOptions} onChange={type => setToForm(f => ({ ...f, type, payWith: '' }))} />
               </div>
               {/* DateField, never a native date box (11/17/2026): that one follows
                   the computer's region and read 20-11-2026 on an Indian laptop.
@@ -1753,8 +1756,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               <ProtectedLeaveFields kind={toKind} form={toForm} setForm={setToForm} relationships={toTypes?.relationships || []} today={toToday} />
             )}
 
-            <RequestBalanceHint balance={leaveBal} type={toKind ? (toForm.payWith || toType) : toType}
-              hours={toPartialOk ? toTotalHours : toTotalDays * (Number(leaveBal?.policy?.hoursPerDay) || 8)} />
+            {toPay ? <PayWithField pay={toPay} value={toForm.payWith} personal={toType === 'personal'} onChange={payWith => setToForm(f => ({ ...f, payWith }))} />
+              : <RequestBalanceHint balance={leaveBal} start={toForm.start} end={toForm.end} type={toKind ? (toForm.payWith || toType) : toType}
+              hours={toPartialOk ? toTotalHours : toTotalDays * (Number(leaveBal?.policy?.hoursPerDay) || 8)} />}
 
             {/* Specific hours: only offered on a one-day range, since that's
                 all the backend accepts a start/end time on. */}
@@ -1779,6 +1783,21 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 maxLength={400} onChange={e => setToForm(f => ({ ...f, note: e.target.value }))}
                 style={{ fontSize: 13, resize: 'vertical', fontFamily: 'inherit', minWidth: 0 }} />
             </label>
+
+            {/* Never a question (2 CCR 11092(b)(4)(A) bars asking whether paid
+                time off is for a CFRA reason): a box the person may tick. */}
+            {toProtected.length > 0 && !toKind && (
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 13, cursor: 'pointer', color: 'var(--ink)' }}>
+                <input type="checkbox" checked={!!toForm.familyMedical} style={{ marginTop: 2 }}
+                  onChange={e => setToForm(f => ({ ...f, familyMedical: e.target.checked }))} />
+                <span>
+                  <span style={{ fontWeight: 700 }}>This is for a serious health condition, mine or a family member&apos;s (optional)</span>
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                    The law may protect this time. Your manager and HR can both decide the request, HR is told if a manager declines it, and it stays confidential. Please leave out any diagnosis.
+                  </span>
+                </span>
+              </label>
+            )}
 
             <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
               {/* Confidential (Neil, Sep 29/30): the team sees that you're out
@@ -1874,7 +1893,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                 <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)', display: 'flex', alignItems: 'center', gap: 7 }}>
                   {label}{r.confidential && <ConfidentialBadge />}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{days}{toWindow(r)}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{days}{toWindow(r)}{r.payLine ? ` · ${r.payLine}` : ''}</div>
               </div>
               <div style={{ flex: 1, minWidth: 120, fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.note || undefined}>
                 {r.note ? <>Note: {r.note}</> : null}

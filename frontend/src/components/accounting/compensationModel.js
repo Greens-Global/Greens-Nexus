@@ -257,6 +257,18 @@ export function combine(rows) {
   return out;
 }
 
+/**
+ * Paid only in the period a year before, with no record in People (Neil,
+ * 12/30/2026: a person with one paycheck in December 2025 stood on the 2026
+ * list with nothing in it). They worked here once and nobody marked them as
+ * left, so they are off the list the way a leaver is; `withPriorOf` keeps what
+ * they cost in the period before's total. Pure.
+ */
+export const paidOnlyBefore = (r) => !!r.priorOnly && !r.inPeople;
+
+/** A total with the period-before figures of people who are not on the list. They are not counted as people. Pure. */
+export const withPriorOf = (rows, offList) => (offList?.length ? { ...combine([...rows, ...offList]), people: combine(rows).people } : combine(rows));
+
 /** The totals by company or by department: one row per group, each the combined people. */
 export function groupRows(rows, by) {
   const keyOf = by === 'company'

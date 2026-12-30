@@ -1386,6 +1386,16 @@ def _run_migrations():
             "ALTER TABLE dev_notes ADD COLUMN dispatched_by VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_partner_changes ADD COLUMN intacct_seen_at VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_partner_changes ADD COLUMN intacct_check JSON",
+            # Vendor and customer changes pushed to Intacct (12/29/2026, partner_push.py).
+            "ALTER TABLE accounting_partner_changes ADD COLUMN op VARCHAR DEFAULT 'edit'",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN batch_id VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN source JSON",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN secret TEXT DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_at VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_step VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_error VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_log JSON",
             # Employee custom fields (Oct 27 2026) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN custom_fields JSON",
             # Duplicate Day (Oct 27) - see the Postgres list. models.TimePunch.
@@ -1726,6 +1736,7 @@ def _run_migrations():
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_at VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_received_by VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN proof_kind VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN pay_split VARCHAR DEFAULT ''",
             # Warranty work on a ticket (Construction Round Two, 12/04/2026) - see the Postgres list.
             "ALTER TABLE task_tickets ADD COLUMN warranty_work JSON DEFAULT '{}'",
             # Tickets redesign (Neil, 12/05/2026): follow-up day and hand-off note - see the Postgres list.
@@ -1844,6 +1855,17 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
             # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
             "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
+            # California vacation 2027 (ca_vacation.py): a sealed ledger row is permanent.
+            "ALTER TABLE nexus_employees ADD COLUMN vacation_class JSON",
+            "ALTER TABLE leave_ledger ADD COLUMN sealed INTEGER DEFAULT 0",
+            "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_update BEFORE UPDATE ON leave_ledger "
+            "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
+            "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_delete BEFORE DELETE ON leave_ledger "
+            "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
+            "ALTER TABLE vacation_waivers ADD COLUMN status VARCHAR DEFAULT 'active'",
+            "ALTER TABLE vacation_waivers ADD COLUMN request_id VARCHAR DEFAULT ''",
+            "ALTER TABLE vacation_waivers ADD COLUMN denied_on VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN denied_for_work VARCHAR DEFAULT ''",
             # The phone's location permission per ping (iPhone app, 12/30/2026) - see the Postgres list.
             "ALTER TABLE track_pings ADD COLUMN permission VARCHAR DEFAULT ''",
         ]
@@ -3619,6 +3641,16 @@ def _run_migrations():
         "ALTER TABLE accounting_tax_lines ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS intacct_seen_at VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS intacct_check JSON",
+        # Vendor and customer changes pushed to Intacct (12/29/2026, partner_push.py).
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS op VARCHAR DEFAULT 'edit'",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS batch_id VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS source JSON",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS secret TEXT DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_at VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_step VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_error VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_log JSON",
         # Employee custom fields (Neil, Oct 27 2026, hr_custom_fields.py): the
         # values on each person, and the definitions table (new - explicit RLS).
         # models.NexusEmployee.custom_fields, models.EmployeeCustomField.
@@ -4273,6 +4305,7 @@ def _run_migrations():
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_at VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_received_by VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS proof_kind VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS pay_split VARCHAR DEFAULT ''",
         # Warranty work on a ticket (Neil, 12/04/2026, construction plan Round
         # Two - Tickets): models.TaskTicket.warranty_work, ticket_warranties.py.
         "ALTER TABLE task_tickets ADD COLUMN IF NOT EXISTS warranty_work JSON DEFAULT '{}'",
@@ -4443,6 +4476,23 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
         # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
         "ALTER TABLE nexus_mcp_grants ADD COLUMN IF NOT EXISTS prev_refresh_hash VARCHAR DEFAULT ''",
+        # California vacation 2027 (ca_vacation.py): a sealed ledger row is
+        # permanent - the database refuses the edit or delete, not the app.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS vacation_class JSON",
+        "ALTER TABLE leave_ledger ADD COLUMN IF NOT EXISTS sealed INTEGER DEFAULT 0",
+        "ALTER TABLE vacation_waivers ENABLE ROW LEVEL SECURITY",
+        "ALTER TABLE vacation_period_hours ENABLE ROW LEVEL SECURITY",
+        "CREATE OR REPLACE FUNCTION leave_ledger_sealed() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS "
+        "$$ BEGIN RAISE EXCEPTION 'a posted vacation entry is permanent'; END $$",
+        # Asked first, so a boot with it in place never waits on the table's lock.
+        "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'leave_ledger_sealed_row') THEN "
+        "CREATE TRIGGER leave_ledger_sealed_row BEFORE UPDATE OR DELETE ON leave_ledger "
+        "FOR EACH ROW WHEN (OLD.sealed = 1) EXECUTE FUNCTION leave_ledger_sealed(); END IF; END $$",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'active'",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS request_id VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS denied_on VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS denied_for_work VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_notices ENABLE ROW LEVEL SECURITY",
         # The phone's location permission per ping, for the crew map's "Location limited"
         # (iPhone app, 12/30/2026). models.TrackPing.permission.
         "ALTER TABLE track_pings ADD COLUMN IF NOT EXISTS permission VARCHAR DEFAULT ''",
@@ -5804,6 +5854,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] recurring stale check skipped: {e}")
         try:
+            # Vendor and customer changes on their way to Intacct: what a
+            # stopped server left is taken up here (partner_push.py).
+            from leader import is_deployed_worker
+            if is_deployed_worker():
+                from partner_push import partner_push_loop
+                _tasks.append(_a.create_task(partner_push_loop()))
+        except Exception as e:
+            print(f"[startup] vendor push skipped: {e}")
+        try:
             # Pushes to Intacct pressed on a server that then stopped are
             # finished by this one (ama_push_queue.py). Never on a laptop.
             from leader import is_deployed_worker
@@ -6661,6 +6720,8 @@ app.include_router(accounting_flux.router)  # Accounting > Reports > Flux Analys
 from routers import accounting_budgets, accounting_partners, accounting_allocations  # noqa: E402
 app.include_router(accounting_budgets.router)      # Accounting > Budget: the budget grid through the accounting app (Oct 2)
 app.include_router(accounting_partners.router)     # Accounting > Vendors & Customers: records + change requests for approval (Oct 2)
+import partner_cleanup  # noqa: E402
+app.include_router(partner_cleanup.router)         # Accounting > Vendors & Customers > Clean Up (12/29/2026)
 app.include_router(accounting_allocations.router)  # Accounting > Allocations: monthly payroll allocation entry from Time Clock hours (Oct 2)
 from routers import accounting_loans, accounting_leasing  # noqa: E402
 app.include_router(accounting_loans.router)        # Accounting > Loans & Financing: loans set up from the ledger, DSCR review (Oct 2)

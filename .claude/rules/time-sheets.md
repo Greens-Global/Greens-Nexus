@@ -43,6 +43,14 @@ paths:
   still counted in `workedMin` (the attested total) - SwipeClock parity
   (Charmi, Sep 21). No separate leave-hours table; approved time-off
   requests are NOT auto-punched.
+- **Sick time belongs to one calendar year (Neil, 12/29/2026: "sick pay is a
+  use it or lose it function ... there is no way this should be connected to
+  2027 if it's 2026").** A sick day is charged to the year it falls in, booked
+  ahead or entered late: this year's figure never holds next year's days
+  (`sick.later` carries them), a 2027 request is checked against 2027's hours
+  (`leave_balances.sick_fit`, the ONE check for the approver's bell and the
+  recommendation), and a sick punch added in January for December draws on
+  December's year. Vacation carries over and is not split by year.
 - Salaried (fixed monthly pay) day bands (Neil / Charmi via Sagar, Oct 31
   2026, `timeclock._attendance_bands`): a past weekday is a full day from
   4 h worked, a half day (half the daily rate docked) from 2.5 h, absent
@@ -203,3 +211,25 @@ paths:
   Sign. Once the deadline passes the backup manager gets the overdue bell
   too, never the due one. Nothing here approves, signs or finalizes - a new
   measure of the outcome reads these rules, never a second deadline.
+
+- **Sick and Personal time never goes past the sick hours left (Neil,
+  12/29/2026, `timeclock._guard_sick_left`).** Every way onto a Time Sheet
+  asks it - an employee's request, its approval, a manager's add, edit, split,
+  Add Time, Add Time From Record, its Undo and a break change - counting what is already on the open
+  period (`leave_balances.open_sick_hours`). A change that adds no sick time is
+  never refused, so an overdrawn sheet can still be corrected. A new route that
+  writes punches calls it too. Each year's sick time is its own: late December
+  entered in January is checked as the year stood before it expired. Not for
+  India pay.
+- **California vacation is its own engine from 2027 (Neil, 12/29/2026:
+  "californian employees only"; `backend/ca_vacation.py`,
+  `docs/CA-Vacation.md`).** Off until a dated policy is saved
+  (`leave.caVacation`), which in production needs Neil's written approval.
+  `leave_balances.period_entries` skips the days it decides; sick time and
+  everyone else stay there. Its ledger rows are `sealed` - the database
+  refuses an edit or a delete - so a correction is always another row.
+  What people do with it is `ca_vacation_flow.py`: a request past the hours
+  free on its days is refused, a decline says whether it was for work needs,
+  HR alone starts and ends a waiver, a notice goes once a crossing, final pay
+  carries its due date. Its screens are `components/CaliforniaVacation.jsx`;
+  HR's answers about a person (exempt, 40 hours) are dated, never overwritten.

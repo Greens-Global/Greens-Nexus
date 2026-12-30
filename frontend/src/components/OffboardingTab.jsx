@@ -13,7 +13,7 @@
 // steps, ticking only their own - never pay, the package or HR's notes (the
 // server checks every row). Server side: routers/exit_statements.py.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Ban, CalendarClock, CheckCircle2, ChevronDown, Circle, ExternalLink, FileText, ListChecks, Play, RefreshCw, RotateCcw, Send, User } from 'lucide-react';
+import { AlertTriangle, Ban, CalendarClock, Check, CheckCircle2, ChevronDown, Circle, ExternalLink, FileText, ListChecks, Play, RefreshCw, RotateCcw, Send, User } from 'lucide-react';
 import { api } from '../api';
 import { SkeletonBlocks } from './AsyncState';
 import { formatDate, formatDateTime } from '../lib/datetime';
@@ -23,6 +23,7 @@ import { Modal, Avatar } from '../tasks/components';
 import { Avatar as PhotoAvatar } from './ShiftScheduleExtras';
 import { formatHoursWords } from '../lib/hoursText';
 import { dialog } from '../ui/dialog';
+import HoldButton from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import ProgressTrack from '../ui/ProgressTrack';
 import NewButton from './NewButton';
@@ -111,7 +112,7 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
       (ts.earlierOpen || []).forEach((p) => rows.push([`Hours ${day(p.periodStart)} to ${day(p.periodEnd)}`, 'Earlier Time Sheet not finalized', '', true]));
       if (fp?.advanceRepayment) rows.push(['Salary advance taken from these hours', `Leaves ${money(fp.netPay, fp.currency)}`, `-${money(fp.advanceRepayment, fp.currency)}`]);
     } else rows.push(['Hours', ts.statusLabel || 'No Time Sheet', '']);
-    (lv.payouts || []).forEach((p) => rows.push(['Unused vacation, owed by law', `${formatHoursWords(p.hours)}${p.rate ? ` at ${money(p.rate, p.currency)} an hour` : ''}`, p.amount !== undefined ? money(p.amount, p.currency) : '-']));
+    (lv.payouts || []).forEach((p) => rows.push(['Unused vacation, owed by law', `${formatHoursWords(p.hours)}${p.rate ? ` at ${money(p.rate, p.currency)} an hour` : ''}${p.dueOn ? `, due ${day(p.dueOn)}` : ''}`, p.amount !== undefined ? money(p.amount, p.currency) : '-']));
     if (!lv.live && lv.payoutLaw) rows.push(['Unused vacation, owed by law', 'Not worked out - no leave balance in Nexus', '', true]);
   }
   (st.reimbursements?.owed || []).forEach((r) => rows.push([`Reimbursement: ${r.item}`, 'Approved, not paid yet', r.amount !== undefined ? money(r.amount, r.currency) : '-']));
@@ -135,6 +136,9 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
     try { await api.retryExitEgnyte(st.employeeId); toastOk?.('Copied to Egnyte.'); await onSaved(); return true; }
     catch (e) { toastErr?.(e?.message || 'Could not copy it'); return false; }
   };
+  // California 2027 policy: the payout goes on their vacation record.
+  const owed = st.stage === 'Left' && (lv.payouts || []).find((p) => p.dueOn && p.hours > 0);
+  const vacationPaid = async () => { await api.caVacationPaid(st.email); toastOk?.('Vacation payout recorded.'); await onSaved(); };
   const saved = !!rv.documentId && !!rv.generatedAt;
   return (
     <section data-off-pay>
@@ -145,6 +149,12 @@ function FinalPay({ d, onSaved, toastOk, toastErr, onLeave }) {
       {rows.map((r, i) => (
         <div key={i} className="nx-off-pay"><span>{r[0]}</span><span className={r[3] ? 'is-open' : undefined}>{r[1]}</span><b>{r[2]}</b></div>
       ))}
+      {owed && !owed.estimate && (
+        <div className="nx-off-foot">
+          <span className="nx-off-quiet">Once payroll has paid the vacation, record it. Their balance goes to zero for good.</span>
+          <HoldButton label="Record Vacation Paid" doneLabel="Recorded" icon={Check} onConfirm={vacationPaid} />
+        </div>
+      )}
       {waiting.map((w) => <p key={w} className="nx-off-quiet">{w}.</p>)}
       {rv.egnyteFailed && <Warn>The PDF is in their documents in Nexus, but the Egnyte copy failed: {rv.egnyteError}</Warn>}
       {(!contractor || rows.length > 0) && rv.status !== 'closed' && (

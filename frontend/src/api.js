@@ -5,7 +5,7 @@ import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/stor
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
 import { noteWrite } from './lib/dialogEdits';
-import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead } from './lib/ledgerKeep';
+import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead, wantsNewer } from './lib/ledgerKeep';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -302,6 +302,7 @@ function _networkError(err) {
 let _freshReads = 0;
 const FRESH_PREFIXES = ['/accounting', '/leasing', '/pfs'];
 const freshScoped = (path) => FRESH_PREFIXES.some((p) => path.startsWith(p));
+const asksFresh = (path) => (_freshReads > 0 && freshScoped(path)) || wantsNewer(path);
 export function withFreshReads(fn) {
   _freshReads += 1;
   let out;
@@ -320,7 +321,7 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
   if (attempt > 1 || tokenRefreshed) return send(path, options, attempt, tokenRefreshed);
   if ((options.method || 'GET').toUpperCase() === 'GET') {
     // Accounting opens at once (lib/ledgerKeep.js); a Refresh asks the server.
-    if (options.asSelf || (_freshReads > 0 && freshScoped(path))) return send(path, options, attempt, tokenRefreshed);
+    if (options.asSelf || asksFresh(path)) return send(path, options, attempt, tokenRefreshed);
     const kept = keptReport(path);
     if (kept !== undefined) return JSON.parse(kept);      // its own copy: a screen may change what it is given
     noteRead(path);
@@ -336,7 +337,7 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
 }
 
 async function send(path, options, attempt, tokenRefreshed) {
-  if (_freshReads > 0 && attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && freshScoped(path)) path = freshPath(path);
+  if (attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && asksFresh(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
   const _startedAt = Date.now();   // Build Mode's network buffer (onApiRequest, end of file)
@@ -954,6 +955,16 @@ export const api = {
   leaveSavePolicies:   (policies)   => req('/leave-balances/policies', { method: 'PUT', body: JSON.stringify({ policies }) }),
   leaveImport:         (body)       => req('/leave-balances/import', { method: 'POST', body: JSON.stringify(body) }),
   leaveAdjust:         (body)       => req('/leave-balances/adjust', { method: 'POST', body: JSON.stringify(body) }),
+  // California vacation 2027 (backend/ca_vacation.py, ca_vacation_flow.py).
+  caVacation:          ()           => req('/leave-balances/ca-vacation'),
+  caVacationSave:      (policy)     => req('/leave-balances/ca-vacation', { method: 'PUT', body: JSON.stringify(policy) }),
+  caVacationReport:    ()           => req('/leave-balances/ca-vacation/report'),
+  caVacationExempt:    (body)       => req('/leave-balances/ca-vacation/exempt', { method: 'PUT', body: JSON.stringify(body) }),
+  caVacationSchedule:  (body)       => req('/leave-balances/ca-vacation/schedule', { method: 'PUT', body: JSON.stringify(body) }),
+  caVacationHours:     (body)       => req('/leave-balances/ca-vacation/hours', { method: 'POST', body: JSON.stringify(body) }),
+  caWaiverStart:       (body)       => req('/leave-balances/ca-vacation/waivers', { method: 'POST', body: JSON.stringify(body) }),
+  caWaiverDecide:      (id, body)   => req(`/leave-balances/ca-vacation/waivers/${id}`, { method: 'POST', body: JSON.stringify(body) }),
+  caVacationPaid:      (email)      => req(`/leave-balances/ca-vacation/payout/${encodeURIComponent(email)}`, { method: 'POST' }),
   leaveAssign:         (email, policyId) => req('/leave-balances/assign', { method: 'PUT', body: JSON.stringify({ email, policy_id: policyId }) }),
   leaveRecalculate:    ()           => req('/leave-balances/recalculate', { method: 'POST' }),
   leaveCompareQuickbooks: (file, name = '') => req('/leave-balances/compare-quickbooks', { method: 'POST', body: JSON.stringify({ file, name }) }),
@@ -1378,6 +1389,9 @@ export const api = {
   getAccountingDashNoi: (from, to, book, fresh) => req(`/accounting/dashboard/noi?from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
   getAccountingDashEntities: (fresh) => req(`/accounting/dashboard/entities${fresh ? "?fresh=1" : ""}`),
   getAccountingDashTables: (period, fresh) => req(`/accounting/dashboard/tables?period=${period}${fresh ? "&fresh=1" : ""}`),
+  // Read Intacct now, and how it is going (lib/ledgerSync.js).
+  startLedgerSync: () => req("/accounting/ledger-sync", { method: "POST" }),
+  getLedgerSync: () => req("/accounting/ledger-sync"),
   accountingDashAction: (op, payload = {}) =>
     req("/accounting/dashboard/action", { method: "POST", body: JSON.stringify({ op, payload }) }),
   // Mortgages, loans and credit lines reconciled in Nexus, never sent to
@@ -1790,6 +1804,7 @@ export const api = {
   timeDismissDecidedPunchRequests: () => req('/timeclock/punch-requests/dismiss-decided', { method: 'POST' }),
   // Employee's own bi-weekly pay-period timecard (payroll rows + composition)
   timeMyPayroll:          (start) => req(`/timeclock/my-payroll?start=${start || ''}`),
+  timeOffPayOptions: (params)    => req(`/timeclock/timeoff/pay-options?${new URLSearchParams(params)}`),
   timeOffCreate:     (data)      => req('/timeclock/timeoff', { method: 'POST', body: JSON.stringify(data) }),
   timeOffMine:       ()          => req('/timeclock/timeoff/mine'),
   timeOffList:       (status)    => req(`/timeclock/timeoff?status=${status || ''}`),
@@ -2386,6 +2401,11 @@ export const api = {
   getAccountingPartnerChanges:  (status = '', kind = '') => req(`/accounting/partners/changes?status=${encodeURIComponent(status)}&kind=${encodeURIComponent(kind)}`),
   createAccountingPartnerChange: (body) => req('/accounting/partners/changes', { method: 'POST', body: JSON.stringify(body) }),
   decideAccountingPartnerChange: (id, decision, note = '') => req(`/accounting/partners/changes/${encodeURIComponent(id)}/${decision}`, { method: 'POST', body: JSON.stringify({ note }) }),
+  // Many at once, Clean Up, and Check In Intacct (Neil, 12/29/2026).
+  createAccountingPartnerChanges: (body) => req('/accounting/partners/changes/bulk', { method: 'POST', body: JSON.stringify(body) }),
+  decideAccountingPartnerChanges: (ids, decision, note = '') => req('/accounting/partners/changes/decide', { method: 'POST', body: JSON.stringify({ ids, decision, note }) }),
+  checkAccountingPartnerChange: (id) => req(`/accounting/partners/changes/${encodeURIComponent(id)}/check`, { method: 'POST' }),
+  getAccountingPartnerCleanup:  (kind, check = '') => req(`/accounting/partners/cleanup?kind=${encodeURIComponent(kind)}${check ? `&check=${encodeURIComponent(check)}` : ''}`),
   // format 'intacct' (approved vendors): Intacct's vendor import file (item 15, 10/27).
   exportAccountingPartnerChanges: (status = 'approved', kind = '', format = '') => reqBlob(`/accounting/partners/changes/export.csv?status=${status}${kind ? `&kind=${kind}` : ''}${format ? `&format=${format}` : ''}`),
   // One vendor or customer drilled into (Charmi, 10/16): the record, its

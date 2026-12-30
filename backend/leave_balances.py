@@ -178,10 +178,18 @@ def cutover(db: Session, company_id: str = "") -> str:
 
 
 def cutover_for(db: Session, email: str, emp=None) -> str:
-    """The start date that applies to one person: their company's."""
+    """The start date that applies to one person: their company's. A company
+    with none (nor the organization) never hides a balance the person already
+    has: their own opening balance's date counts (12/29/2026: a move to a
+    company with no start date blanked the mover's balance)."""
     if emp is None:
         emp = employee(db, email)
-    return cutover(db, (getattr(emp, "company", "") or "") if emp else "")
+    return cutover(db, (getattr(emp, "company", "") or "") if emp else "") or opening_day(_rows(db, email))
+
+
+def opening_day(rows: list) -> str:
+    """The day of a person's first imported opening balance ('' = none)."""
+    return min((d for d in (_valid_day(r.effective_date) for r in rows if r.kind == "opening") if d), default="")
 
 
 def company_cutovers(db: Session) -> dict:
@@ -532,6 +540,114 @@ def request_hours(r, hours_per_day: float, db: Session | None = None) -> float:
     return n * hours_per_day
 
 
+def _hours_by_year(r, hours_per_day: float, db: Session) -> dict:
+    """{year: hours} of a request, so each day is charged to its own year."""
+    from types import SimpleNamespace
+    first, last = (r.start_date or "")[:10], (r.end_date or r.start_date or "")[:10]
+    if not first[:4].isdigit() or not last[:4].isdigit():
+        return {}
+    return {y: request_hours(SimpleNamespace(
+                employee_email=r.employee_email, start_time=r.start_time, end_time=r.end_time,
+                start_date=max(first, f"{y}-01-01"), end_date=min(last, f"{y}-12-31")), hours_per_day, db)
+            for y in range(int(first[:4]), int(last[:4]) + 1)}
+
+
+def sick_fit(db: Session, b: dict, r) -> tuple[float, float]:
+    """(hours the request can draw on, hours left after it - negative is what
+    it is short). Sick time is one calendar year's (Neil, 12/29/2026): a 2027
+    day is checked against 2027's hours and never against what 2026 has left."""
+    sick, this_year = b["sick"], int(b["sick"]["expiresOn"][:4])
+    have, lefts = 0.0, []
+    for y, need in _hours_by_year(r, float(b["policy"].get("hoursPerDay") or 8), db).items():
+        if not need:
+            continue
+        if y <= this_year:
+            room = float(sick["available"]) - float(sick["upcoming"])
+        else:
+            room = float(sick["nextYearHours"]) - float((sick["later"].get(str(y)) or {}).get("upcoming") or 0)
+        have += room
+        lefts.append(room - need)
+    short = sum(x for x in lefts if x < 0)
+    return have, short or min(lefts, default=have)
+
+
+PAY_LABELS = {"sick": "My Sick Hours", "sick_vacation": "My Sick Hours, Then Vacation",
+              "vacation": "My Vacation Hours", "unpaid": "Unpaid"}
+
+
+def split_of(r) -> dict | None:
+    """The hours a request was filed to be paid with, None on an older one."""
+    try:
+        return json.loads(getattr(r, "pay_split", "") or "") or None
+    except ValueError:
+        return None
+
+
+def split_words(split: dict | None) -> str:
+    """'4h 00m sick, 12h 00m unpaid'."""
+    out = []
+    for k in ("sick", "vacation", "unpaid"):
+        m = round(float((split or {}).get(k) or 0) * 60)
+        if m:
+            out.append(f"{m // 60}h {m % 60:02d}m {k}")
+    return ", ".join(out)
+
+
+def pay_options(db: Session, email: str, r) -> dict | None:
+    """How personal or sick time may be paid (Neil, 12/29/2026): the EMPLOYEE
+    picks sick, vacation or unpaid. Sick is suggested while there is some and
+    unpaid once there is none - vacation is only ever used because the person
+    asked for it and the request was approved, never by default. None = there
+    is nothing to pick (vacation, protected leave, no balance, India pay)."""
+    import india_contractor_pay
+    b = balances(db, email)
+    if not b.get("live") or b.get("benefitExempt"):
+        return None
+    if bucket_of(r.type, policy_for(db, email, employee(db, email))) != "sick":
+        return None
+    if india_contractor_pay.works_in_india(db, email):
+        return None
+    years = {y: h for y, h in _hours_by_year(r, float(b["policy"].get("hoursPerDay") or 8), db).items() if h}
+    if not years:
+        return None
+    need, year, crosses = sum(years.values()), max(years), len(years) > 1
+    sick, vac = b["sick"], b["vacation"]
+    # Pending requests hold their hours too: two asks never share the same four.
+    if year <= int(sick["expiresOn"][:4]):
+        room = sick["available"] - sick["upcoming"] - sick["pending"]
+    else:
+        booked = sick["later"].get(str(year)) or {}
+        room = sick["nextYearHours"] - booked.get("upcoming", 0) - booked.get("pending", 0)
+    room, vac_left = max(0.0, room), max(0.0, vac["available"] - vac["upcoming"] - vac["pending"])
+    s = 0.0 if crosses else min(need, room)
+    splits = []
+    if s:
+        splits.append(("sick", s, 0.0))
+        if s < need and vac_left:
+            splits.append(("sick_vacation", s, min(vac_left, need - s)))
+    if vac_left:
+        splits.append(("vacation", 0.0, min(vac_left, need)))
+    splits.append(("unpaid", 0.0, 0.0))
+    return {"needed": round(need, 2), "year": year, "sickLeft": round(room, 2), "vacationLeft": round(vac_left, 2),
+            # Sick time is one year's, so a request over New Year cannot use it.
+            "crossesYear": crosses, "suggested": splits[0][0] if s else "unpaid",
+            "options": [{"key": k, "label": PAY_LABELS[k],
+                         "split": {"sick": round(a, 2), "vacation": round(v, 2), "unpaid": round(need - a - v, 2)}}
+                        for k, a, v in splits]}
+
+
+def set_pay(db: Session, email: str, r, choice: str = "") -> None:
+    """Fix how a new request is paid. ValueError when the choice is not (or no
+    longer) one the person has."""
+    opts = pay_options(db, email, r)
+    if opts is None:
+        return
+    pick = next((o for o in opts["options"] if o["key"] == (choice or opts["suggested"])), None)
+    if pick is None:
+        raise ValueError("Your balance does not cover that choice. Pick how these days are paid again.")
+    r.pay_with, r.pay_split = pick["key"], json.dumps(pick["split"])
+
+
 def _after_cut(r, cut: str) -> bool:
     """Does a ledger row count on top of the opening import? The opening is
     what QuickBooks had left at the END of the cutover day, so a pay period's
@@ -634,6 +750,7 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     # today on, and pending requests.
     upcoming = {"vacation": 0.0, "sick": 0.0}
     pending = {"vacation": 0.0, "sick": 0.0}
+    later: dict = {}      # sick booked in a later year: {"2027": {upcoming, pending}}
     hpd = float(pol.get("hoursPerDay") or 8)
     for r in (db.query(models.TimeOffRequest)
               .filter(models.TimeOffRequest.employee_email == email,
@@ -645,8 +762,30 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
         # Bereavement / Reproductive Loss draws only the Vacation or Sick
         # hours the person chose (bereavement.draw_type); unpaid draws none.
         import bereavement
+        split = split_of(r)
+        if split:
+            # Only the hours the person chose to be paid with are booked.
+            dest = upcoming if r.status == "approved" else pending
+            dest["vacation"] += float(split.get("vacation") or 0)
+            y, h = int(r.start_date[:4]), float(split.get("sick") or 0)
+            if y == today.year:
+                dest["sick"] += h
+            elif y > today.year and h:
+                row = later.setdefault(str(y), {"upcoming": 0.0, "pending": 0.0})
+                row["upcoming" if r.status == "approved" else "pending"] += h
+            continue
         b = bucket_of(bereavement.draw_type(r), pol)
         if b not in upcoming:
+            continue
+        if b == "sick":
+            # Use it or lose it: a day next year comes out of next year's
+            # hours, never this year's (Neil, 12/29/2026).
+            for y, h in _hours_by_year(r, hpd, db).items():
+                if y == today.year:
+                    (upcoming if r.status == "approved" else pending)[b] += h
+                elif y > today.year and h:
+                    row = later.setdefault(str(y), {"upcoming": 0.0, "pending": 0.0})
+                    row["upcoming" if r.status == "approved" else "pending"] += h
             continue
         (upcoming if r.status == "approved" else pending)[b] += request_hours(r, hpd, db)
 
@@ -667,6 +806,11 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     out["sick"] = {
         "method": sp.get("method", "none"), "available": round(sick_total, 2),
         "upcoming": round(upcoming["sick"], 2), "pending": round(pending["sick"], 2),
+        "later": later,
+        # shortcut: next year's yearly grant only; add the carryover if a
+        # company ever turns Carry on for sick time.
+        "nextYearHours": (float(sp.get("hours") or 0)
+                          if eligible_on and eligible_on <= f"{today.year + 1}-12-31" else 0.0),
         "grant": sick_grant, "eligibleOn": eligible_on,
         "eligible": bool(eligible and sp.get("method") == "lump" and eligible_on and eligible_on <= today.isoformat()
                          and (float(sp.get("hours") or 0) > 0 or sick_total > 0)),
@@ -709,6 +853,8 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
                               models.TimeOffRequest.status.in_(["approved", "pending"]),
                               models.TimeOffRequest.end_date >= today.isoformat()).all()):
                 import bereavement
+                if split_of(r):
+                    continue   # its hours are booked above, by the split
                 rt = (bereavement.draw_type(r) or "").strip().lower()
                 if any(x and x in rt for x in reasons):
                     hrs = request_hours(r, hpd, db)
@@ -740,11 +886,19 @@ def entry_dict(r) -> dict:
             "at": r.created_at or "", "refId": r.ref_id or ""}
 
 
-def available(db: Session, email: str, bucket: str) -> float | None:
+def available(db: Session, email: str, bucket: str, day: str = "") -> float | None:
     """Hours left in one bucket, or None when balances aren't set up yet.
     Phase 1B: extra types (bereavement, floating_holiday, ...) are read from
-    the `extraTypes` list on the balance payload."""
-    b = balances(db, email)
+    the `extraTypes` list on the balance payload. Sick time for a `day` in
+    another year is that year's, not this one's: a closed year as it stood
+    before its own year end expired it, a later one as of that day."""
+    today, y, ref = _today(db, email), day[:4], ""
+    if bucket == "sick" and y.isdigit() and int(y) != today.year:
+        if int(y) < today.year:
+            import leave_year_end
+            ref = leave_year_end.ref_for("sick", f"{y}-12-31")
+        today = date(int(y), 12, 31) if ref else date.fromisoformat(day[:10])
+    b = balances(db, email, today=today, exclude_ref=ref)
     if not b.get("live"):
         return None
     if bucket in b:
@@ -755,17 +909,52 @@ def available(db: Session, email: str, bucket: str) -> float | None:
     return None
 
 
+def open_sick_hours(db: Session, email: str, day: str, extra=()) -> float:
+    """Sick and Personal hours on the Time Sheet in `day`'s year that no
+    finalized period has taken off the balance yet. `extra`: punches asked
+    for but not on the card (kind, at, local_date, category)."""
+    from routers import timeclock
+    cut, y = cutover_for(db, email), day[:4]
+    finals = (db.query(models.TimeApproval.period_start, models.TimeApproval.period_end)
+              .filter(models.TimeApproval.employee_email == email, models.TimeApproval.kind == "final",
+                      models.TimeApproval.revoked == 0, models.TimeApproval.period_end >= f"{y}-01-01").all())
+    rows = [(p.at, p.kind != "out", p.kind, p.local_date, p.category)
+            for p in timeclock._live_punches(db, email, f"{y}-01-01", f"{int(y) + 1}-01-01")]
+    rows += [(p.at, p.kind != "out", p.kind, p.local_date, p.category) for p in extra]
+    total, start, brk = 0.0, None, None
+    for at, _, kind, ld, cat in sorted(rows, key=lambda r: (r[0] or "", r[1])):
+        if kind == "in":
+            counted = (timeclock._leave_class(cat) in ("sick", "personal") and ld[:4] == y and ld > (cut or "")
+                       and not any(a <= ld <= b for a, b in finals))
+            start, brk = (timeclock._parse_iso(at[:19]) if counted else None), None
+        elif start and kind == "break_start":
+            brk = brk or timeclock._parse_iso(at[:19])
+        elif start and kind == "break_end" and brk:
+            total -= (timeclock._parse_iso(at[:19]) - brk).total_seconds() / 3600
+            brk = None
+        elif start and kind == "out":
+            total += max(0.0, ((brk or timeclock._parse_iso(at[:19])) - start).total_seconds() / 3600)
+            start = brk = None
+    return round(total, 2)
+
+
 # ── Writing ─────────────────────────────────────────────────────────────────
 
 def add_entry(db: Session, email: str, bucket: str, hours: float, kind: str, day: str,
-              note: str = "", by: str = "", ref_id: str = "") -> models.LeaveLedgerEntry:
+              note: str = "", by: str = "", ref_id: str = "", sealed: bool = False) -> models.LeaveLedgerEntry:
     """Phase 1B: `bucket` can be `vacation`, `sick`, or any extra type id a
     saved policy defines (bereavement, floating_holiday, jury_duty, ...).
     Anything else is refused."""
     if bucket not in all_buckets(db):
         raise ValueError(f"bucket must be a configured leave type, got {bucket!r}")
+    # A California vacation entry under the 2027 policy (ca_vacation.py) is
+    # permanent and keeps 8 decimals: 39 periods rounded to 4 miss the cap.
+    if bucket == "vacation" and kind in ("adjust", "opening", "payout") and not sealed:
+        import ca_vacation
+        sealed = ca_vacation.governed(db, email)(day)
     row = models.LeaveLedgerEntry(id=str(uuid.uuid4()), employee_email=(email or "").strip().lower(),
-                                  bucket=bucket, hours=round(float(hours), 4), kind=kind,
+                                  bucket=bucket, hours=round(float(hours), 8 if sealed else 4), kind=kind,
+                                  sealed=1 if sealed else 0,
                                   effective_date=day, ref_id=ref_id, note=(note or "")[:300],
                                   created_by=by, created_at=_now())
     db.add(row)
@@ -789,11 +978,14 @@ def set_opening(db: Session, email: str, vacation: float | None, sick: float | N
     for bucket, hours in pairs:
         if hours is None:
             continue
-        (db.query(models.LeaveLedgerEntry)
-         .filter(models.LeaveLedgerEntry.employee_email == email, models.LeaveLedgerEntry.bucket == bucket,
-                 models.LeaveLedgerEntry.kind == "opening")
-         .delete(synchronize_session=False))
-        out.append(add_entry(db, email, bucket, hours, "opening", cut, "Opening balance (import)", by))
+        rows = (db.query(models.LeaveLedgerEntry)
+                .filter(models.LeaveLedgerEntry.employee_email == email, models.LeaveLedgerEntry.bucket == bucket,
+                        models.LeaveLedgerEntry.kind == "opening"))
+        # A permanent opening is corrected by a second row, never replaced.
+        fixed = sum(float(r.hours or 0) for r in rows if r.sealed)
+        rows.filter(models.LeaveLedgerEntry.sealed == 0).delete(synchronize_session=False)
+        out.append(add_entry(db, email, bucket, hours - fixed, "opening", cut,
+                             "Opening balance corrected (import)" if fixed else "Opening balance (import)", by))
     return out
 
 
@@ -819,12 +1011,23 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     no_ot = False       # some overtime was left out (said in the note)
     on_hours = 0.0      # the hours the accrual was earned on (shown in its note)
     used = {}           # (bucket, year) -> [hours, last day]
+    # Days the 2027 California policy decides are ca_vacation.py's: no
+    # vacation is earned or used on them here. Sick time still is.
+    import ca_vacation
+    theirs = ca_vacation.governed(db, email, emp)
+    earned_to = end
+    if theirs(end):
+        earned_to = max((x for x in (d.get("date") or "" for d in card.get("days") or []) if start <= x and not theirs(x)),
+                        default=start)
     for d in card.get("days") or []:
         ds = d.get("date") or ""
         if not ds or ds <= cut or ds < start or ds > end:
             continue     # the cutover day itself is inside the opening import
         leave = {"sick": (d.get("sickMin") or 0) + (d.get("personalMin") or 0),
                  "vacation": d.get("vacationMin") or 0}
+        ca = theirs(ds)
+        if ca:
+            leave["vacation"] = 0
         ot = (d.get("otMin") or 0) + (d.get("dtMin") or 0)
         worked = (d.get("regMin") or 0) + ot
         if not worked and d.get("workedMin"):
@@ -836,7 +1039,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
             # vacation (Charmi 12/01, the call of 12/02/2026).
             basis_min = worked - ot
             no_ot = no_ot or ot > 0
-        if per_hour and basis_min:
+        if per_hour and basis_min and not ca:
             rate = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds))) / base
             earned += basis_min / 60 * rate
             if rate:
@@ -864,7 +1067,7 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
     out = []
     span = f"{start} - {end}"
     if earned > 0:
-        out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": end,
+        out.append({"bucket": "vacation", "hours": round(earned, 4), "kind": "accrual", "date": earned_to,
                     "note": f"Earned in pay period {span} on {on_hours:z.2f} h "
                             f"{'paid' if paid_basis else 'worked'}"
                             f"{', overtime not counted' if no_ot else ''}"})

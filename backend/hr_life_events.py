@@ -3620,6 +3620,26 @@ def _today() -> str:
     return datetime.now(ZoneInfo(BUSINESS_TZ)).strftime("%Y-%m-%d")
 
 
+def _iso_or_blank(v) -> str:
+    day = str(v or "").strip()[:10]
+    if day:
+        try:
+            datetime.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            raise PacketError("Enter the date they gave notice.")
+    return day
+
+
+def _alert_payroll(db: Session, emp: NexusEmployee, last_day: str) -> None:
+    """California final pay (ca_vacation_flow.py). Never stops an offboarding."""
+    try:
+        import ca_vacation_flow
+        with db.begin_nested():
+            ca_vacation_flow.alert_payroll(db, emp, last_day)
+    except Exception as e:   # noqa: BLE001 - the exit goes on, the statement still shows it
+        print(f"[life-events] payroll not told about {emp.id}'s final pay: {type(e).__name__}: {e}")
+
+
 def _separation_details(inputs: dict) -> dict:
     last = (inputs.get("last_day") or "").strip()[:10]
     try:
@@ -3636,6 +3656,8 @@ def _separation_details(inputs: dict) -> dict:
     return {
         "last_day": last, "exit_type": kind, "reason": (inputs.get("reason") or "").strip()[:1000],
         "immediate": last <= _today(),
+        # When they said they were leaving: California's final pay date turns on it (ca_vacation_flow.final_due).
+        "notice_on": _iso_or_blank(inputs.get("notice_on")),
         "send_package": bool(inputs.get("send_package", True)),
         "start_checklist": bool(inputs.get("start_checklist", True)),
         "offboarding": {
@@ -4122,6 +4144,8 @@ def send_separation(db: Session, user: dict, eid: str, inputs: dict, scope, *, e
     _send_package(db, user, plan, ev, excluded_ack=excluded_ack, ip=ip, user_agent=user_agent)
     if busy is not None and carried.get("checklist_id"):
         _move_checklist(db, ev, d["last_day"], user["email"].lower())
+    db.flush()
+    _alert_payroll(db, emp, d["last_day"])
     db.commit()
     result = {}
     if d["immediate"]:
@@ -4201,6 +4225,7 @@ def change_last_day(db: Session, ev: HrLifeEvent, last_day: str, actor: str) -> 
     db.flush()
     import exit_statement
     exit_statement.move_last_day(db, emp, old, day, actor)
+    _alert_payroll(db, emp, day)
     if now_:
         db.commit()
         return _apply_now_or_defer(db, ev)
@@ -4662,6 +4687,14 @@ async def life_events_loop():
                 print(f"[life-events] leave year end: {ye.get('rows')} rows, {len(ye.get('failed') or [])} failed")
         except Exception as e:
             print(f"[life-events] leave year end failed: {e}")
+        try:
+            # California vacation (ca_vacation.py): once a day. Off until its policy is saved.
+            import ca_vacation
+            cv = await asyncio.to_thread(ca_vacation.run_due)
+            if cv and (cv.get("rows") or cv.get("failed")):
+                print(f"[life-events] California vacation: {cv['rows']} rows, {len(cv['failed'])} failed")
+        except Exception as e:
+            print(f"[life-events] California vacation failed: {e}")
         await asyncio.sleep(LOOP_EVERY_SEC)
 
 

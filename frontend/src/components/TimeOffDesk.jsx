@@ -13,6 +13,7 @@ import { Avatar, AvatarName } from '../tasks/components';
 import { ErrorBanner, SkeletonBlocks } from './AsyncState';
 import { ForChip, ApprovalDelegationsAdmin } from './DelegateApprovals';
 import LeaveBalancesAdmin from './LeaveBalances';
+import CaVacationPanel from './CaliforniaVacation';
 import LeaveHistory from './LeaveHistory';
 
 const TeamLeaveCalendar = lazy(() => import('./TeamLeaveCalendar'));
@@ -36,7 +37,15 @@ const STATUS = {
 // backend/bereavement.py): one quiet line of words under the request - who
 // died and when (for those who may read it), and whether the law protects it.
 function ProtectedLine({ r }) {
-  if (!r.leaveKind) return null;
+  if (!r.leaveKind || r.leaveKind === 'family_medical') {
+    if (!r.payLine && !r.leaveKind) return null;
+    return (
+      <div style={{ fontSize: 12, color: 'var(--tob-dim)', marginTop: 2 }}>
+        {r.payLine}{r.payLine && r.leaveKind ? ' · ' : ''}
+        {r.leaveKind && <span style={{ color: 'var(--tob-amber)', fontWeight: 600 }}>May be protected family or medical leave - ask HR before declining it</span>}
+      </div>
+    );
+  }
   const parts = [];
   if (r.relationshipLabel) parts.push(r.relationshipLabel);
   if (r.lossDate) parts.push(`loss on ${formatDate(r.lossDate)}`);
@@ -95,6 +104,7 @@ function Confidential() {
 
 export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnBehalf, hrPanels, hrTeam, toastOk, toastErr, myEmail }) {
   const [section, setSection] = useState('requests');
+  const [balancesKey, setBalancesKey] = useState(0);     // a California change reads the balances again
   // A section loads once and stays mounted (11/03/2026: Balances took its
   // full load every visit) - switching back is instant.
   const [visited, setVisited] = useState(() => new Set(['requests']));
@@ -401,7 +411,8 @@ export default function TimeOffDesk({ rows, err, onRetry, onDecide, onRequestOnB
               <p>Each person's leave balances, with the year-end carryover preview.</p>
             </div>
             <Suspense fallback={<SkeletonBlocks count={1} height={120} />}><LeaveYearEndPreview toastOk={toastOk} toastErr={toastErr} /></Suspense>
-            <LeaveBalancesAdmin toastOk={toastOk} toastErr={toastErr} />
+            <CaVacationPanel toastOk={toastOk} toastErr={toastErr} onChanged={() => setBalancesKey(k => k + 1)} />
+            <LeaveBalancesAdmin key={balancesKey} toastOk={toastOk} toastErr={toastErr} />
           </div>
           )}
           {visited.has('delegations') && hrPanels && !hrTeam && (

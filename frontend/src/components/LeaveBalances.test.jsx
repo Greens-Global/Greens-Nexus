@@ -8,6 +8,7 @@ const leaveAdmin = vi.fn();
 const leaveImport = vi.fn();
 const leavePersonBalance = vi.fn();
 const leaveCompareQuickbooks = vi.fn();
+const leaveMyBalance = vi.fn();
 vi.mock('../api', () => ({
   api: {
     leaveAdmin: (...a) => leaveAdmin(...a),
@@ -15,11 +16,11 @@ vi.mock('../api', () => ({
     leavePersonBalance: (...a) => leavePersonBalance(...a),
     leaveCompareQuickbooks: (...a) => leaveCompareQuickbooks(...a),
     leaveSetCutover: vi.fn(), leaveSavePolicies: vi.fn(), leaveAdjust: vi.fn(),
-    leaveAssign: vi.fn(), leaveRecalculate: vi.fn(), leaveMyBalance: vi.fn(),
+    leaveAssign: vi.fn(), leaveRecalculate: vi.fn(), leaveMyBalance: (...a) => leaveMyBalance(...a),
   },
 }));
 
-const { default: LeaveBalancesAdmin, LeaveBalanceCard, RequestBalanceHint, bucketOf, fmtLeave, ComparePanel, rateLine, openPeriodsLine } = await import('./LeaveBalances');
+const { default: LeaveBalancesAdmin, LeaveBalanceCard, useMyLeaveBalance, RequestBalanceHint, bucketOf, fmtLeave, ComparePanel, rateLine, openPeriodsLine } = await import('./LeaveBalances');
 
 const POLICY = { id: 'us-ca', name: 'US - California', unit: 'hours', hoursPerDay: 8, assigned: false };
 const BAL = {
@@ -81,6 +82,16 @@ describe('leave balances', () => {
     expect(screen.queryByText('Sick / Personal')).toBeNull();
   });
 
+  it('says a failed load failed, and Retry brings the hours back', async () => {
+    function Mine() { const [bal] = useMyLeaveBalance(); return <LeaveBalanceCard balance={bal} />; }
+    leaveMyBalance.mockReset().mockRejectedValueOnce(new Error('500')).mockResolvedValue(BAL);
+    render(<Mine />);
+    expect((await screen.findByRole('alert')).textContent).toContain('could not be loaded');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findByRole('group', { name: 'Vacation' })).textContent).toContain('4h 46m');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('names the booked day from the requests and keeps History folded', () => {
     const today = new Date();
     const later = new Date(today.getFullYear() + 1, 0, 12);
@@ -136,6 +147,16 @@ describe('leave balances', () => {
   it('warns when a request is bigger than the balance', () => {
     render(<RequestBalanceHint balance={BAL} type="vacation" hours={8} />);
     expect(screen.getByText(/the part over your balance would be unpaid/)).toBeTruthy();
+  });
+
+  it('keeps next year\'s sick days out of this year\'s figure', () => {
+    const balance = { ...BAL, sick: { ...BAL.sick, available: 0, pending: 0, nextYearHours: 40, later: { 2027: { upcoming: 38, pending: 0 } } } };
+    const { rerender } = render(<LeaveBalanceCard balance={balance} requests={[]} />);
+    expect(screen.getByRole('group', { name: 'Sick' }).textContent).toBe('Sick0h 00m38h 00m booked in 2027, from your 2027 sick time');
+    rerender(<RequestBalanceHint balance={balance} type="personal" hours={8} start="2027-03-01" end="2027-03-01" />);
+    expect(screen.getByText(/Sick balance for 2027: 2h 00m available/)).toBeTruthy();
+    rerender(<RequestBalanceHint balance={balance} type="personal" hours={16} start="2026-12-31" end="2027-01-04" />);
+    expect(screen.getByText(/The 2026 days use 2026 sick time and the 2027 days use 2027 sick time/)).toBeTruthy();
   });
 
   it('answers for an extra leave type on the request form (Phase 1D)', () => {

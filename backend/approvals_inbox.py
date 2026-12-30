@@ -507,6 +507,8 @@ A_APPROVE_REMOVE = {"key": "approve_remove", "label": "Approve And Remove Shifts
 # Declining time off always says why (the Team > Requests rule, Oct 30 2026,
 # kept when it moved here 11/04/2026): the employee reads the note.
 A_REJECT_TIMEOFF = {"key": "reject", "label": "Decline", "tone": "plain", "note": "required"}
+A_REJECT_WORK = {"key": "reject_work", "label": "Decline for Work Needs", "tone": "plain", "note": "required"}
+A_REJECT_OTHER = {"key": "reject_other", "label": "Decline for Another Reason", "tone": "plain", "note": "required"}
 # California protected leave is acknowledged, never approved or declined by
 # a manager (bereavement.py) - the same "approve" keys underneath.
 A_ACKNOWLEDGE = {"key": "approve", "label": "Acknowledge", "tone": "primary", "note": "none"}
@@ -523,6 +525,8 @@ def _us_date(iso: str) -> str:
 def _protected_fact(t: dict) -> str:
     if not t.get("leaveKind"):
         return ""
+    if t["leaveKind"] == "family_medical":
+        return "May be protected by law, ask HR before declining - the employee says it is for a serious health condition, theirs or a family member's"
     if t.get("protected"):
         return "Yes - California law protects it; it can't be declined"
     why = " ".join(t.get("protectedWhy") or [])
@@ -530,7 +534,9 @@ def _protected_fact(t: dict) -> str:
 
 
 def _pay_with_fact(t: dict) -> str:
-    if not t.get("leaveKind"):
+    if t.get("payLine"):
+        return t["payLine"]
+    if (t.get("leaveKind") or "family_medical") == "family_medical":
         return ""
     return {"vacation": "Their own Vacation hours", "sick": "Their own Sick hours"}.get(t.get("payWith") or "", "Unpaid")
 
@@ -545,7 +551,7 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     title = f"Time Off - {span}" + (f" ({_plural(days, 'day')})" if days > 1 else "")
     kind = (t.get("type") or "time off").replace("_", " ").title()
     note = "" if t.get("redacted") else _short(t.get("note") or "")
-    detail = f"{kind}{' - ' + note if note else ''}"
+    detail = f"{kind}{' - ' + t['payLine'] if t.get('payLine') else ''}{' - ' + note if note else ''}"
     if inside:
         detail = f"{detail} - {_plural(len(inside), 'shared shift')} inside"
     if kind_key == "time_off_hr":
@@ -567,6 +573,9 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
             actions = tuple(a for a in actions if a["key"] != "reject")
         if t.get("canRefuse"):
             actions = actions + (A_REJECT_TIMEOFF,)
+    if t.get("asksWorkNeeds"):
+        # California vacation (ca_vacation_flow.py): the decline says which.
+        actions = tuple(x for a in actions for x in ((A_REJECT_WORK, A_REJECT_OTHER) if a["key"] == "reject" else (a,)))
     reason = "" if t.get("redacted") else (t.get("note") or "None given")
     out = row(kind_key, t["id"], person_email=t["email"], person_name=t.get("name") or "",
                title=title, detail=detail,
@@ -590,6 +599,7 @@ def _time_off_row(kind_key: str, t: dict, inside: list = ()) -> dict:
     # Bereavement / Reproductive Loss: Decline goes through HR's own route
     # (lib/approvalActions.js), the one door HR holds whatever its tier.
     out["leaveKind"] = t.get("leaveKind") or ""
+    out["viewerIsHr"] = bool(t.get("viewerIsHr"))
     out["context"] = {"email": (t.get("email") or "").lower(), "from": t["startDate"][:10],
                       "to": (t.get("endDate") or t["startDate"])[:10]}
     # Time-off recommendation (Neil, 11/02/2026): the serializer's hint for
@@ -610,6 +620,31 @@ def _time_off_hr(db: Session, user: dict, ctx: dict) -> list:
     team approval rights the manager's PATCH asks for)."""
     from routers.timeclock import timeoff_awaiting_hr
     return [_time_off_row("time_off_hr", t) for t in timeoff_awaiting_hr(user=user, db=db)]
+
+
+@source("vacation_waiver", "Vacation Waivers", "timeoff")
+def _vacation_waivers(db: Session, user: dict, ctx: dict) -> list:
+    """California vacation declined for work needs at or above the warning:
+    HR starts a waiver or says why not (ca_vacation_flow.py), before that
+    payroll closes."""
+    import ca_vacation_flow
+    from routers.timeclock import _pay_period
+    out = []
+    for w, emp, req in ca_vacation_flow.open_for(db, (user.get("email") or "").strip().lower()):
+        span = _span(req.start_date, req.end_date) if req else ""
+        out.append(row("vacation_waiver", w.id, person_email=w.employee_email, person_name=ca_vacation_flow._name(emp),
+                       title="Vacation Waiver", detail=f"Vacation {span} was declined for work needs", created_at=w.created_at,
+                       actions=(A_START_WAIVER, A_NO_WAIVER), link={"view": "hr", "sub": "hr-time-off"},
+                       due=_pay_period(w.denied_on)[1],
+                       facts=(("Vacation Declined", span), ("Declined On", _us_date(w.denied_on)),
+                              ("Reason Given", (req.decide_note or "") if req else ""),
+                              ("Start Waiver", "They keep earning past their limit until HR ends it"),
+                              ("Payroll Closes", _us_date(_pay_period(w.denied_on)[1])))))
+    return out
+
+
+A_START_WAIVER = {"key": "start", "label": "Start Waiver", "tone": "primary", "note": "required"}
+A_NO_WAIVER = {"key": "no_waiver", "label": "No Waiver", "tone": "plain", "note": "required"}
 
 
 # ── Punch fixes and punch-time edits (People > Time > Punch requests) ────────
@@ -1607,43 +1642,55 @@ _PARTNER_FIELDS = {"displayName": "Print As", "name": "Name", "email": "Email", 
 
 @source("accounting_partner_change", "Vendor And Customer Changes", "money")
 def _partner_changes(db: Session, user: dict, ctx: dict) -> list:
-    """Vendor / customer change requests to approve (the decide routes'
-    _decide: a manager who holds the Accounting grant, or its Full level),
-    never the caller's own. Only for a caller with NO entity limit
-    (entity_scope's allowed is None): the Accounting screen holds a limited
-    person to the partners of their entities, which needs the Intacct records
-    - too slow to poll - so they decide on that screen. Approve / Decline
-    (an optional note) through POST /accounting/partners/changes/{id}/..."""
+    """Vendor, customer, item, class and department changes to approve, by the
+    journal entry rule (Neil, 12/29/2026: "just like editing intacct
+    entries"): a bookkeeper's to decide, and one an accountant had Claude
+    propose stands for that accountant alone. Only for a caller with NO entity
+    limit (entity_scope's allowed is None): a limited person decides on the
+    Accounting screen, which reads the records. Asked for together = ONE row,
+    opened there."""
+    import ama_review
     from auth import require_module_grant
     from routers.accounting import entity_scope
-    from routers.accounting_partners import _decide
-    _decide(user={**user}, db=db)
+    from routers.accounting_partners import LABELS
+    me = _me(user)
+    if not ama_review.may_push(db, me):
+        return []
     scope = entity_scope(user=require_module_grant("accounting", "viewer")(user={**user}, db=db), db=db)
     if scope["allowed"] is not None:
         return []
-    me = _me(user)
+    keeper, who_push = ama_review.is_bookkeeper(db, me), {e.lower() for e in ama_review.pushers(db)}
     P = models.AccountingPartnerChange
+    groups: dict[str, list] = {}
+    for r in db.query(P).filter(P.status == "pending").order_by(P.requested_at).limit(2000).all():
+        by = (r.requested_by or "").lower()
+        if by == me or (keeper and by not in who_push):
+            groups.setdefault(r.batch_id or r.id, []).append(r)
     out = []
-    for r in db.query(P).filter(P.status == "pending").order_by(P.requested_at).limit(500).all():
-        if (r.requested_by or "").lower() == me:
+    for rows in groups.values():
+        r, label = rows[0], LABELS.get(rows[0].kind, "Record")
+        who = (r.requested_by or "").lower()
+        link = {"view": "accounting", "sub": "customers" if r.kind == "customer" else "partners"}
+        if len(rows) > 1:
+            out.append(row("accounting_partner_change", r.batch_id, person_email=who, person_name=_name(db, ctx, who) if who else "",
+                           title=f"{len(rows)} {label} Changes", detail=_short(", ".join(x.partner_name or x.partner_id for x in rows[:6])),
+                           created_at=r.requested_at, actions=(a_open("Review"),), link=link, facts=(("Records", str(len(rows))), ("Note", r.note or ""))))
             continue
-        label = "Vendor" if r.kind == "vendor" else "Customer"
         changes = r.changes if isinstance(r.changes, dict) else {}
         names = [_PARTNER_FIELDS.get(f, f) for f in changes]
         # The from -> to values are what the Accounting screen's requests list
         # shows the same (unlimited) people; the tax ID only ever by name.
         values = [(f"{_PARTNER_FIELDS.get(f, f)}", f"{(v or {}).get('from') or '(blank)'} to {(v or {}).get('to') or '(blank)'}")
                   for f, v in changes.items() if f != "taxId" and isinstance(v, dict)]
-        who = (r.requested_by or "").lower()
+        call = r.kind == "vendor" and r.op != "create" and any(f.startswith("address.") for f in changes)
         out.append(row("accounting_partner_change", r.id, person_email=who, person_name=_name(db, ctx, who) if who else "",
-                       title=f"{label} Change - {r.partner_name or r.partner_id}",
+                       title=f"New {label} - {r.partner_name}" if r.op == "create" else f"{label} Change - {r.partner_name or r.partner_id}",
                        detail=_short(", ".join(names)), created_at=r.requested_at,
-                       actions=(A_APPROVE, A_DECLINE),
-                       link={"view": "accounting", "sub": "partners" if r.kind == "vendor" else "customers"},
+                       actions=(A_APPROVE, A_DECLINE), link=link,
                        facts=((label, f"{r.partner_name or ''} ({r.partner_id})" if r.partner_id else r.partner_name or ""),
-                              ("Fields", ", ".join(names)), *values, ("Note", r.note or ""))))
+                              ("Fields", ", ".join(names)), *values, ("Before You Approve", "Call them first, on a number already on file" if call else ""),
+                              ("Last Push", r.push_error or ""), ("Note", r.note or ""))))
     return out
-
 
 
 @source("ama_reclass", "Bookkeeper Approvals", "money")

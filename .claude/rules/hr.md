@@ -207,6 +207,29 @@ paths:
   and Nexus never stores the document - only what HR saw (`proof_kind`).
   Nothing approves, declines or pays by itself; never a second eligibility
   rule.
+- **The employee picks how personal and sick time is paid (Neil, 12/29/2026,
+  `leave_balances.pay_options` / `set_pay`, `components/PayWithField.jsx`).**
+  Pay With on the request form: My Sick Hours (suggested while there is some),
+  My Sick Hours Then Vacation, My Vacation Hours, or Unpaid (suggested once
+  sick time is gone, with a line saying so). Vacation is NEVER used by
+  default - only when the person chose it and the request was approved - and
+  unpaid is a request like any other: a manager still decides it. The split is
+  fixed in hours when the request is filed (`pay_split`) and is what the
+  approver sees and what the balance books; a request with no split (older
+  ones) keeps drawing by its type. A request over New Year cannot use sick
+  time - one request a year. Not for India pay, vacation or protected leave.
+  Nexus still never pays a request: the hours are entered on the Time Sheet.
+- **A serious health condition is the employee's own mark (Neil, 12/29/2026,
+  `bereavement.FAMILY_MEDICAL`).** An OPTIONAL box for California employees,
+  theirs or a family member's condition; never a question - 2 CCR
+  11092(b)(4)(A) bars asking whether paid time off is for a CFRA reason. The
+  manager and HR both see it and either may approve or decline it, always
+  saying why ("let manager and HR also decline it but make sure HR gets a very
+  clear notification"): a manager's decline, or cancel of an approved one, puts a priority notice across the
+  top of HR's screen (`_tell_hr_medical`; none when HR declined it themselves).
+  Always confidential, and no bell or calendar says it is medical. HR decides
+  whether CFRA applies, outside Nexus - Nexus never says a request is
+  protected or counts CFRA weeks.
 - **Employee Handbook (Neil, 12/02/2026, `employee_handbook.py`):** Workday >
   My Documents shows ONE link, the handbook's FOLDER (never a file - a file
   link keeps opening the old handbook), to California EMPLOYEES only: "Only

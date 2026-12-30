@@ -249,6 +249,44 @@ class RefusedOnDevTest(unittest.TestCase):
         with self.assertRaises(ic.IntacctUnsure):
             ic._call(lambda url, body: httpx.Response(403, text="no"), "https://api.intacct.com/x", ENV, "", "<update/>")
 
+class MasterRecordTests(Base):
+    """Vendors, customers, items, classes and departments (12/29/2026)."""
+    LIVE = {"recordNo": "77", "id": "V1", "name": "Acme", "contactName": "Acme(V1)", "countryCode": "US", "address.line1": "1 Main St", "address.city": "Escondido", "address.country": "United States"}
+
+    def test_only_what_changes_is_sent_and_a_line_takes_its_whole_address(self):
+        contact, vendor = ic.master_update_xml("vendor", self.LIVE, {"address.line1": "9 Oak & Elm", "email": "", "terms": "Net 30"})
+        self.assertIn("<CONTACTNAME>Acme(V1)</CONTACTNAME><EMAIL1></EMAIL1><MAILADDRESS><ADDRESS1>9 Oak &amp; Elm</ADDRESS1>", contact)
+        self.assertIn("<CITY>Escondido</CITY>", contact)
+        self.assertIn("<COUNTRYCODE>US</COUNTRYCODE>", contact)
+        self.assertNotIn("PHONE1", contact)
+        self.assertEqual(vendor, "<update><VENDOR><RECORDNO>77</RECORDNO><TERMNAME>Net 30</TERMNAME></VENDOR></update>")
+        self.assertEqual(ic.master_update_xml("department", {"recordNo": "5"}, {"name": "Field"}), ["<update><DEPARTMENT><RECORDNO>5</RECORDNO><TITLE>Field</TITLE></DEPARTMENT></update>"])
+
+    def test_what_it_never_sends(self):
+        for kind, live, to in (("vendor", self.LIVE, {"bankAccount": "1"}), ("vendor", {"recordNo": "77"}, {"email": "a@b.co"}), ("vendor", {**self.LIVE, "recordNo": ""}, {"name": "B"}),
+                               ("class", {"recordNo": "5"}, {"email": "a@b.co"}), ("employee", self.LIVE, {"name": "B"}), ("vendor", self.LIVE, {})):
+            with self.assertRaises(ic.IntacctError):
+                ic.master_update_xml(kind, live, to)
+        asked = ",".join(ic._master_fields("vendor"))
+        for word in ("BANK", "ACH", "PAYMETHOD", "ACCOUNTNO"):
+            self.assertNotIn(word, asked)
+
+    def test_the_calls_themselves(self):
+        row = "<vendor><RECORDNO>77</RECORDNO><VENDORID>V00077</VENDORID><NAME>Acme</NAME><STATUS>active</STATUS><DISPLAYCONTACT.EMAIL1>a@b.co</DISPLAYCONTACT.EMAIL1></vendor>"
+        login = (200, _ok(_session_result()))
+        fake = FakeIntacct([login, (200, _failure("bad field")), (200, _ok(_data("readByQuery", [row])))])
+        got = ic.read_master("vendor", "V00077", post=fake)
+        self.assertEqual((got["recordNo"], got["email"]), ("77", "a@b.co"))
+        self.assertIn("COUNTRYCODE", fake.calls[1][1])
+        self.assertNotIn("COUNTRYCODE", fake.calls[2][1])         # refused with it: asked again without
+        made = "<result><status>success</status><function>create</function><data><vendor><RECORDNO>901</RECORDNO><VENDORID>V09001</VENDORID></vendor></data></result>"
+        fake = FakeIntacct([login, (200, _ok(made))])
+        self.assertEqual(ic.create_master("vendor", {"name": "Cove", "email": "hi@cove.com"}, post=fake), "901")
+        self.assertIn("<create><VENDOR><NAME>Cove</NAME><DISPLAYCONTACT><PRINTAS>Cove</PRINTAS><EMAIL1>hi@cove.com</EMAIL1></DISPLAYCONTACT></VENDOR></create>", fake.calls[1][1])
+
+    def test_a_quote_never_ends_the_query(self):
+        self.assertEqual(ic._said("O'Brien \\"), "O\\'Brien \\\\")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -295,6 +295,8 @@ def _days(sh: Shift, plan: Plan) -> list:
 
 def _write(db: Session, email: str, tz: int, plan: Plan, actor: str, now: str, note: str) -> dict:
     """Put a plan on the card. {request-free add index: new punch id}."""
+    touched = [p.local_date for p in [*(p for p, _at in plan.moves), *plan.gone]]
+    sick = T._open_sick(db, email, touched[0]) if touched else 0.0
     for p, at in plan.moves:
         if not p.original_at:
             p.original_at = p.at
@@ -311,6 +313,9 @@ def _write(db: Session, email: str, tz: int, plan: Plan, actor: str, now: str, n
         db.add(TimePunch(id=made[i], employee_email=email, kind=kind, at=at, local_date=T._local_date(at, tz),
                          tz_offset_min=tz, geo_status="no_location", note=(note or "payroll edit")[:300], source="manual",
                          created_by=actor, created_at=now))
+    if touched:       # a shorter break makes a sick block longer
+        db.flush()
+        T._guard_sick_left(db, email, touched[0], sick)
     return made
 
 

@@ -17,6 +17,7 @@ import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import { showsZero } from '../lib/numberText';
+import { caLine, CaRecordDialog } from './CaliforniaVacation';
 
 // Which balance a leave type draws from - the same rule as the server's
 // leave_balances.bucket_of (sick and personal are one balance). Phase 1D:
@@ -124,7 +125,12 @@ export function openPeriodsLine(periods) {
 
 export function useMyLeaveBalance() {
   const [bal, setBal] = useState(null);
-  const load = useCallback(() => { api.leaveMyBalance().then(setBal).catch(() => setBal({ live: false })); }, []);
+  // A failed load says so, with Retry - it used to read as "not set up" and
+  // the card vanished (12/29/2026). A balance already on screen stays.
+  const load = useCallback(() => {
+    api.leaveMyBalance().then(setBal)
+      .catch(() => setBal(b => (b?.live ? b : { live: false, retry: () => { setBal(null); load(); } })));
+  }, []);
   useEffect(() => { load(); }, [load]);
   return [bal, load];
 }
@@ -149,15 +155,22 @@ const SHORT = { vacation: 'Vacation', sick: 'Sick' };
 function bookedLine(hours, bucket, balance, requests, policy) {
   if (!(hours > 0)) return '';
   const today = new Date().toISOString().slice(0, 10);
+  // Sick is one year's: a day booked next year is not in this figure.
+  const last = bucket === 'sick' ? balance.sick?.expiresOn || '9999' : '9999';
   const dates = (requests || [])
     .filter(r => r && r.status === 'approved' && bucketOf(r.type, balance) === bucket
       && String(r.endDate ?? r.end_date ?? r.startDate ?? r.start_date ?? '').slice(0, 10) >= today)
     .map(r => String(r.startDate ?? r.start_date ?? '').slice(0, 10))
-    .filter(Boolean).sort();
+    .filter(d => d && d <= last).sort();
   const when = dates.length === 1 ? ` for ${day(dates[0])}`
     : dates.length > 1 ? ` for ${day(dates[0])} and ${dates.length - 1} more` : '';
   return `${fmtLeave(hours, policy)} already booked${when}`;
 }
+
+// "38h 00m booked in 2027, from your 2027 sick time".
+const laterLine = (x, policy) => Object.entries(x.later || {})
+  .filter(([, v]) => v.upcoming > 0)
+  .map(([y, v]) => `${fmtLeave(v.upcoming, policy)} booked in ${y}, from your ${y} sick time`).join(' · ');
 
 // "Use by 12/31/2026" - only when unused time expires at the year end, and
 // never under Sick (Neil, 12/12/2026: "We aren't encouraging people to use
@@ -226,6 +239,17 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
   if (balance === null) {
     return <div className={className} style={frame}><SkeletonBlocks count={2} height={22} /></div>;
   }
+  if (balance?.retry) {
+    return (
+      <section className={className} style={frame} aria-label="Time Off">
+        <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--ink)', marginBottom: 10 }}>Time Off</div>
+        <div role="alert" style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 13, color: 'var(--ink)' }}>
+          <span style={{ flex: 1 }}>Your vacation and sick hours could not be loaded. Nothing has changed in your balance.</span>
+          <button type="button" className="secondary-btn" onClick={balance.retry} style={{ fontSize: 12, padding: '5px 12px' }}>Retry</button>
+        </div>
+      </section>
+    );
+  }
   if (!balance?.live) return null;      // HR hasn't set balances up yet
   // US-based contractors are benefit exempt (Visesh, Teams 11/02/2026) -
   // no paid-leave balances at all, instead of zeros they can never earn.
@@ -238,8 +262,10 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
     const upcoming = Number(x.upcoming) || 0;
     const line = [bookedLine(upcoming, k, balance, requests, pol),
       x.pending > 0 ? `${fmtLeave(x.pending, pol)} waiting for approval` : '',
-      expiryLine(balance, k)].filter(Boolean).join(' · ');
-    rows.push({ key: k, name: SHORT[k], figure: fmtLeave((Number(x.available) || 0) - upcoming, pol), line });
+      laterLine(x, pol), expiryLine(balance, k), k === 'vacation' ? caLine(balance.ca) : ''].filter(Boolean).join(' · ');
+    const left = (Number(x.available) || 0) - upcoming;
+    // The California policy counts in hundredths of an hour, never minutes.
+    rows.push({ key: k, name: SHORT[k], figure: k === 'vacation' && balance.ca ? `${left.toFixed(2)} hours` : fmtLeave(left, pol), line });
   }
   // Extra leave types (bereavement, floating holiday, jury duty, ...): the
   // same rows, shown exactly when they were before (Phase 1C) - a
@@ -277,7 +303,7 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
 // The line under the request form's Reason: what this type draws from and
 // whether the request fits (the rest would be unpaid). Phase 1D: an extra
 // leave type (bereavement, floating holiday, jury duty, ...) answers too.
-export function RequestBalanceHint({ balance, type, hours }) {
+export function RequestBalanceHint({ balance, type, hours, start = '', end = '' }) {
   const bucket = bucketOf(type, balance);
   if (!balance?.live || !bucket) return null;
   if (balance.benefitExempt) {
@@ -294,12 +320,23 @@ export function RequestBalanceHint({ balance, type, hours }) {
     }
   }
   const x = extra || balance[bucket];
-  const have = (Number(x.available) || 0) - (Number(x.upcoming) || 0);
+  // Sick time is one calendar year's: next year's days use next year's hours.
+  const y0 = start.slice(0, 4);
+  const y1 = (end || start).slice(0, 4);
+  const thisYear = bucket === 'sick' ? (balance.sick.expiresOn || '').slice(0, 4) : '';
+  if (thisYear && y0 && y1 > y0) {
+    return <div style={{ fontSize: 12, color: 'var(--muted)' }}>This request runs into {y1}. The {y0} days use {y0} sick time and the {y1} days use {y1} sick time.</div>;
+  }
+  const ahead = thisYear && y0 > thisYear;
+  const have = ahead ? (Number(x.nextYearHours) || 0) - (Number(x.later?.[y0]?.upcoming) || 0)
+    : (Number(x.available) || 0) - (Number(x.upcoming) || 0);
   const over = hours > 0 && hours > have + 0.001;
   return (
     <div style={{ fontSize: 12, color: over ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
-      {extra ? extra.name : SHORT[bucket]} balance: {fmtLeave(have, balance.policy)} available.
-      {over && <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>}
+      {extra ? extra.name : SHORT[bucket]} balance{ahead ? ` for ${y0}` : ''}: {fmtLeave(have, balance.policy)} available.
+      {over && (bucket === 'vacation' && balance.ca
+        ? <> This request is {fmtLeave(hours, balance.policy)}. What you earn before then counts too, and Nexus checks it when you send.</>
+        : <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>)}
     </div>
   );
 }
@@ -679,6 +716,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
   const [b, setB] = useState(null);
   const [form, setForm] = useState({ bucket: 'vacation', hours: '', note: '' });
   const [busy, setBusy] = useState(false);
+  const [record, setRecord] = useState(false);
   const load = useCallback(() => api.leavePersonBalance(email).then(setB).catch(() => setB(false)), [email]);
   useEffect(() => { load(); }, [load]);
 
@@ -744,6 +782,11 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
           <button className="secondary-btn" onClick={add} disabled={busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             {busy ? <Spinner size={11} /> : <Plus size={12} />} Adjust
           </button>
+          {b.caPolicy && <button type="button" className="secondary-btn" onClick={() => setRecord(true)} style={{ fontSize: 12 }}>California Vacation...</button>}
+          {record && (
+            <CaRecordDialog email={email} name={b.name || email} onClose={() => setRecord(false)} toastErr={toastErr}
+              onDone={() => { toastOk?.('Saved.'); load(); onChanged?.(); }} />
+          )}
         </div>
       )}
       {lines.length === 0

@@ -87,9 +87,16 @@ paths:
   to a person on ANY journal; the ledger's own sums for a result are never
   given, since a hidden line would be the difference); an entity that is a
   PERSON is left out of every read; a member's capital account (300xx / 310xx
-  / 320xx) leaves as one line a kind; nothing writes to the books; never
+  / 320xx) leaves as one line a kind; nothing posts to the ledger; never
   Employee Compensation, loans, tax returns, PFS, leasing tenants or investor
   books. Opening any of these wider is Neil's call.
+  VENDOR AND CUSTOMER RECORDS (`nexus_mcp_partners.py`, Neil, 12/29/2026:
+  "claude can propose"): `intacct_records` reads the list and the Clean Up
+  checks, `propose_record_changes` files up to 50 at a time for a person to
+  approve in Nexus - never approved, declined or sent from here, never a tax ID,
+  a bank detail or a balance. The person's OWN assistant reads their mail with
+  their own connector and names the email each change came from; Nexus reads no
+  mail. The rules of the push are in `vendors.md`.
   OPERATIONS REPORTS (`nexus_mcp_ops_reports.py`) give dollars at the facility
   and unit-type level (rent roll, revenue, past due by bucket, rates,
   rent increases, move-ins and move-outs) behind `ops_access.reach` - never a

@@ -23,6 +23,7 @@ import { formatDate, formatDateTime, zonedDateTime, zonedInputValue, zonedInputT
 import { takePendingOpen } from '../lib/pendingOpen';
 import TimesheetsToReview from './TimesheetsToReview';
 import TimeOffDesk from './TimeOffDesk';
+import { DeclineVacationDialog } from './CaliforniaVacation';
 import MarkOutSheet from './MarkOutSheet';
 import { TOB_CSS } from './tobTheme';
 import RangePill from './RangePill';
@@ -415,9 +416,16 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   // (mark_out), with hours as well as days.
   const [obo, setObo] = useState(false);
 
+  const [declining, setDeclining] = useState(null);     // a California vacation request: says whether it is for work needs
+  async function declineVacation(note, workNeeds) {
+    const send = declining.awaitingHr ? api.timeOffHrDecide : api.timeOffDecide;
+    try { await send(declining.id, { status: 'rejected', note, work_needs: workNeeds }); toastOk('Request rejected.'); loadTimeoff(); return true; }
+    catch (e) { toastErr(e?.message || 'Could not update the request.'); return false; }
+  }
   async function decideTimeoff(id, status) {
     let note = '';
     const row = timeoff.find(r => r.id === id);
+    if (status === 'rejected' && row?.asksWorkNeeds) { setDeclining(row); return; }
     // Bereavement / Reproductive Loss (12/03/2026): only HR declines one,
     // always saying why, through HR's own route.
     const protectedKind = !!row?.leaveKind;
@@ -429,7 +437,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       if (protectedKind && !note.trim()) { toastErr('Say why - the employee reads it.'); return; }
     }
     try {
-      const out = row?.awaitingHr || (protectedKind && status === 'rejected')
+      const out = row?.awaitingHr || (protectedKind && status === 'rejected' && (row.leaveKind !== 'family_medical' || row.viewerIsHr))
         ? await api.timeOffHrDecide(id, { status, note: note || '' })
         : await api.timeOffDecide(id, { status, note: note || '' });
       toastOk(out?.awaitingHr ? 'Approved - it now waits for HR approval.'
@@ -1121,6 +1129,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           onRequestOnBehalf={mayMarkOut ? () => setObo(true) : undefined}
           hrPanels={hrPanels} hrTeam={hrTeam} toastOk={toastOk} toastErr={toastErr} myEmail={myEmail} />
       )}
+      {declining && <DeclineVacationDialog request={declining} onDecide={declineVacation} onClose={() => setDeclining(null)} />}
       {/* Person time portal - everything time-related for one employee.
           Portaled to <body>: host cards (Manager Dashboard) have transformed
           ancestors that would otherwise trap position:fixed overlays. */}

@@ -162,6 +162,28 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertNotIn("vacation", b)
         self.assertIsNone(lb.available(self.db, A, "sick"))
 
+    def test_a_move_to_a_company_with_no_start_date_keeps_the_balance(self):
+        """12/29/2026: a person moved to a company with no start date
+        lost sight of their vacation and sick hours."""
+        for cid in ("co-has-date", "co-no-date"):
+            self.db.merge(models.HrEntity(id=cid, name=cid))
+        lb.set_cutover(self.db, CUT, HR_EMAIL, "co-has-date")
+        for em in (A, C):
+            lb.employee(self.db, em).company = "co-has-date"
+        self.db.commit()
+        lb.set_opening(self.db, A, vacation=120, sick=40, by=HR_EMAIL)
+        for em in (A, C):
+            lb.employee(self.db, em).company = "co-no-date"
+        self.db.commit()
+        b = lb.balances(self.db, A, today=TODAY)
+        self.assertEqual((b["live"], b["cutover"], b["vacation"]["available"], b["sick"]["available"]),
+                         (True, CUT, 120, 40))
+        table = {p["email"]: p for p in self.client.get("/leave-balances/admin").json()["people"]}
+        self.assertEqual((table[A]["live"], table[A]["vacation"]["available"]), (True, 120))
+        # No opening balance of their own: still nothing until HR sets a date.
+        self.assertFalse(lb.balances(self.db, C, today=TODAY)["live"])
+        self.assertFalse(table[C]["live"])
+
     def test_us_policies_carry_no_extra_types_by_default(self):
         """Neil, 11/02/2026: Bereavement, Floating Holiday and Jury Duty are
         off the US leave card. The machinery stays - IN still ships
@@ -259,6 +281,171 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertEqual(extras["medical_leave"]["upcoming"], 8)
         self.assertEqual(extras["bereavement"]["pending"], 8)
         self.assertEqual(extras["bereavement"]["drawFromReasons"], ["bereavement", "funeral"])
+
+    def test_next_years_sick_days_never_touch_this_years(self):
+        """Neil, 12/29/2026: sick is use it or lose it - a 2027 day comes out
+        of 2027's 40 hours, whatever 2026 has left."""
+        import timeoff_recommend
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 0, "opening", CUT, "", HR_EMAIL)
+        def ask(i, s, e, status="approved"):
+            r = models.TimeOffRequest(id=i, employee_email=A, type="personal", start_date=s, end_date=e,
+                                      status=status, created_at="2026-12-01T00:00:00")
+            self.db.add(r)
+            self.db.commit()
+            return r
+        dec = date(2026, 12, 14)
+        ask("y1", "2027-01-25", "2027-01-26")
+        b = lb.balances(self.db, A, today=dec)
+        self.assertEqual((b["sick"]["available"], b["sick"]["upcoming"]), (0, 0))
+        self.assertEqual((b["sick"]["later"], b["sick"]["nextYearHours"]),
+                         ({"2027": {"upcoming": 16.0, "pending": 0.0}}, 40.0))
+        # The approver is told what 2027 has, not that 2026 is empty.
+        fits = ask("y2", "2027-02-16", "2027-02-17", "pending")
+        self.assertEqual(lb.sick_fit(self.db, b, fits), (24.0, 8.0))
+        self.assertTrue(timeoff_recommend._balance(self.db, fits, timeoff_recommend.working_days(self.db, fits))[0])
+        # Over New Year each day is charged to its own year: 12/30 and 12/31
+        # are 16 h short, 01/04 (a Monday) fits.
+        ask("y3", "2026-12-30", "2027-01-04")
+        b = lb.balances(self.db, A, today=dec)
+        jan1 = 0 if len(timeoff_recommend.working_days(self.db, self.db.get(models.TimeOffRequest, "y3"))) == 3 else 8
+        self.assertEqual((b["sick"]["upcoming"], b["sick"]["later"]["2027"]["upcoming"]), (16, 24 + jan1))
+        # After New Year the 2026 days are gone and the new 40 hours are there.
+        b = lb.balances(self.db, A, today=date(2027, 1, 4))
+        self.assertEqual((b["sick"]["available"], b["sick"]["upcoming"]), (40, 24 + jan1))
+
+    def test_a_late_sick_punch_is_checked_against_its_own_year(self):
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 0, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real, lb._today = lb._today, lambda db, email: date(2027, 1, 4)
+        try:
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-04"), 40)
+            self.assertEqual(lb.available(self.db, A, "sick", "2026-12-28"), 0)
+        finally:
+            lb._today = real
+
+    def _ask(self, who=A, **kw):
+        os.environ["NEXUS_DEV_EMAIL"] = who
+        try:
+            return self.client.post("/timeclock/timeoff", json={"type": "personal", "note": "", **kw})
+        finally:
+            os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+
+    def test_the_employee_picks_how_personal_time_is_paid(self):
+        """Neil, 12/29/2026: sick first, unpaid when it runs out, and vacation
+        only when the person asks for it."""
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 4, "opening", CUT, "", HR_EMAIL)
+        lb.add_entry(self.db, A, "vacation", 20, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real, lb._today = lb._today, lambda db, email: TODAY
+        try:
+            day = {"start_date": "2026-11-03", "end_date": "2026-11-04"}      # 16 h
+            r = self._ask(**day, pay_with="sick_vacation")
+            self.assertEqual((r.status_code, r.json()["payLine"]), (200, "4h 00m sick, 12h 00m vacation"))
+            b = lb.balances(self.db, A)
+            self.assertEqual((b["sick"]["pending"], b["vacation"]["pending"]), (4, 12))
+            real_pol, lb.policy_for = lb.policy_for, lambda *a, _p=lb.policy_for, **k: {**_p(*a, **k), "extraTypes": [
+                {"id": "x", "name": "Sick Extra", "method": "none", "drawFromReasons": ["sick"]}]}
+            try:
+                self.assertEqual([x["pending"] for x in lb.balances(self.db, A).get("extraTypes", [])], [0])
+            finally:
+                lb.policy_for = real_pol
+            # The four sick hours are spoken for: the next one is unpaid by
+            # default, and vacation is offered but never taken.
+            r = self._ask(start_date="2026-11-10", end_date="2026-11-10")
+            self.assertEqual((r.status_code, r.json()["payLine"]), (200, "8h 00m unpaid"))
+            self.assertEqual(lb.balances(self.db, A)["vacation"]["pending"], 12)
+            r = self._ask(start_date="2026-11-12", end_date="2026-11-12", pay_with="sick")
+            self.assertEqual(r.status_code, 400)
+            # 2027 has its own hours; a request over New Year cannot use sick time.
+            r = self._ask(start_date="2027-02-02", end_date="2027-02-02")
+            self.assertEqual(r.json()["payLine"], "8h 00m sick")
+            self.assertEqual(lb.balances(self.db, A)["sick"]["later"]["2027"]["pending"], 8)
+            os.environ["NEXUS_DEV_EMAIL"] = A
+            o = self.client.get("/timeclock/timeoff/pay-options?type=personal&start=2026-12-30&end=2027-01-05").json()
+            self.assertEqual((o["crossesYear"], [x["key"] for x in o["options"]]), (True, ["vacation", "unpaid"]))
+            self.assertEqual(o["suggested"], "unpaid")
+            self.assertEqual(self.client.get("/timeclock/timeoff/pay-options?type=vacation&start=2026-12-01&end=2026-12-01").json(),
+                             {"options": []})
+        finally:
+            lb._today = real
+            os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+
+    def test_the_time_sheet_never_goes_past_the_sick_hours_left(self):
+        """Miranda, 12/2026: 8 h of sick time, 3.5 h used, then a whole 8 h day
+        went in because only the clock-in was checked, against a balance that
+        did not count the open period."""
+        now = datetime.now()
+        d1, d2 = ((now - timedelta(days=n)).strftime("%Y-%m-%d") for n in (3, 2))
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 8, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        def put(day, kind, hhmm, cat=""):
+            return self.client.post("/timeclock/punches", json={"employee_email": A, "kind": kind, "at": _utc(f"{day}T{hhmm}"),
+                                                                "tz_offset_min": PDT, "category": cat})
+        def ask(day, kind, hhmm, cat=""):
+            os.environ["NEXUS_DEV_EMAIL"] = A
+            try:
+                return self.client.post("/timeclock/punch-requests", json={
+                    "action": "add", "punch_kind": kind, "at": _utc(f"{day}T{hhmm}"), "reason": "Out", "tz_offset_min": PDT, "category": cat})
+            finally:
+                os.environ["NEXUS_DEV_EMAIL"] = HR_EMAIL
+        self.assertEqual(put(d1, "in", "09:00", "Personal").status_code, 200)
+        self.assertEqual(put(d1, "out", "12:30").status_code, 200)
+        self.assertEqual(lb.open_sick_hours(self.db, A, d1), 3.5)
+        # The employee's own request, then a manager entering the same day.
+        self.assertEqual(ask(d2, "in", "09:00", "Sick").status_code, 200)
+        r = ask(d2, "out", "17:00")
+        self.assertEqual(r.status_code, 400, r.text)
+        self.assertIn("You have 4h 30m of sick time left", r.json()["detail"])
+        self.db.query(models.PunchRequest).delete(); self.db.commit()
+        i = put(d2, "in", "09:00", "Sick")
+        self.assertEqual(i.status_code, 200, i.text)
+        r = put(d2, "out", "17:00")
+        self.assertEqual(r.status_code, 400, r.text)
+        self.db.expire_all()
+        self.assertEqual(self.db.query(models.TimePunch).filter_by(employee_email=A, kind="out", voided=0).count(), 1)
+        out = put(d2, "out", "13:30")            # exactly what is left
+        self.assertEqual(out.status_code, 200, out.text)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{out.json()['id']}", json={"at": _utc(f"{d2}T14:00")}).status_code, 400)
+        # Vacation is not sick time, and Sick never comes back past the hours.
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{i.json()['id']}", json={"category": "Vacation"}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{out.json()['id']}", json={"at": _utc(f"{d2}T17:00")}).status_code, 200)
+        self.assertEqual(self.client.patch(f"/timeclock/punches/{i.json()['id']}", json={"category": "Sick"}).status_code, 400)
+
+    def test_sick_time_is_checked_against_the_year_of_the_day(self):
+        self._cutover()
+        lb.add_entry(self.db, A, "sick", 20, "opening", CUT, "", HR_EMAIL)
+        self.db.commit()
+        real = lb._today
+        try:
+            lb._today = lambda db, email: date(2026, 12, 29)
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-05"), 40)      # next year's own hours
+            # The year end expired what was left; late December is still open to correct.
+            lb.add_entry(self.db, A, "sick", -20, "expire", "2026-12-31", "", "system", ref_id="yearend:sick:2026-12-31")
+            self.db.commit()
+            lb._today = lambda db, email: date(2027, 1, 4)
+            self.assertEqual(lb.available(self.db, A, "sick", "2026-12-29"), 20)
+            self.assertEqual(lb.available(self.db, A, "sick", "2027-01-04"), 40)
+        finally:
+            lb._today = real
+
+    def test_a_break_inside_a_sick_day_is_not_sick_time(self):
+        self._cutover()
+        for kind, hhmm, cat in (("in", "09:00", "Sick"), ("break_start", "12:00", ""), ("break_end", "13:00", ""), ("out", "17:00", "")):
+            self.db.add(models.TimePunch(id=f"b-{hhmm}", employee_email=A, kind=kind, at=f"2026-12-01T{hhmm}:00",
+                                         local_date="2026-12-01", category=cat, voided=0))
+        self.db.commit()
+        self.assertEqual(lb.open_sick_hours(self.db, A, "2026-12-01"), 7)
+
+    def test_an_older_request_still_draws_by_its_type(self):
+        self._cutover()
+        self.db.add(models.TimeOffRequest(id="old", employee_email=A, type="personal", start_date="2026-10-26",
+                                          end_date="2026-10-26", status="approved", created_at="2026-10-01T00:00:00"))
+        self.db.commit()
+        self.assertEqual(lb.balances(self.db, A, today=TODAY)["sick"]["upcoming"], 8)
 
     def test_adjust_an_extra_type_bucket(self):
         """Phase 1D: HR's Adjust accepts an extra type's bucket; an unknown

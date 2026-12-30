@@ -1053,6 +1053,9 @@ class NexusEmployee(Base):
     # defines in Settings > People & Access (EmployeeCustomField). Never in
     # hr._serialize - hr_custom_fields.py filters HR Only values per caller.
     custom_fields            = Column(JSON, default=dict)
+    # California vacation 2027 (ca_vacation.py): dated answers payroll and HR
+    # give - exempt, full-time, in California - as the record knows only today.
+    vacation_class           = Column(JSON, default=list)
     # Probation (Neil, Oct 27 2026, hr_probation.py): status, start / end
     # dates, a per-person length, the manager's recommendation, the decision,
     # the letter and the history. {} = Not Tracked. New hires get it
@@ -3044,7 +3047,9 @@ class TimeOffRequest(Base):
     leave_kind        = Column(String, default="")   # '' | bereavement | reproductive_loss
     relationship      = Column(String, default="")
     loss_date         = Column(String, default="")   # YYYY-MM-DD
-    pay_with          = Column(String, default="")   # '' (unpaid) | vacation | sick
+    # '' = unpaid on protected leave, "by its type" on anything else; vacation | sick,
+    # and for personal / sick time also unpaid | sick_vacation (leave_balances.pay_options)
+    pay_with          = Column(String, default="")
     protected         = Column(Integer, default=0)
     protected_why     = Column(String, default="")   # sentences, newline-joined, when not protected
     proof_asked_at    = Column(String, default="")
@@ -3052,6 +3057,13 @@ class TimeOffRequest(Base):
     proof_received_at = Column(String, default="")
     proof_received_by = Column(String, default="")
     proof_kind        = Column(String, default="")   # what HR saw: death certificate, obituary, ...
+    # How personal / sick time is paid, in hours, fixed when it was filed
+    # (Neil, 12/29/2026): '{"sick": 4, "vacation": 0, "unpaid": 12}'. '' on
+    # every older request, which keeps drawing by its type.
+    pay_split         = Column(String, default="")
+    # A declined California vacation request (ca_vacation_flow.py): 'yes' = for
+    # work needs, 'no' = another reason, '' = never asked.
+    denied_for_work   = Column(String, default="")
 
 
 class DashboardView(Base):
@@ -5881,7 +5893,7 @@ class AccountingFluxNote(Base):
 class AccountingPartnerChange(Base):
     """A requested change to a vendor or customer record (Charmi and Neil,
     10/01: "edit a vendor, change all the details and get pushed to manager
-    for approval"). Intacct stays the source of truth, one way: the record
+    for approval"). Intacct stays the source of truth: the record
     itself lives there, Nexus keeps the ask. `changes` is {field: {from, to}}
     for the fields edited; `status` runs pending -> approved | declined. An
     approved row shows on the record as its current values with an "Awaiting
@@ -5908,6 +5920,19 @@ class AccountingPartnerChange(Base):
     note         = Column(String, default="")
     intacct_seen_at = Column(String, default="")                 # when a read of Intacct closed it
     intacct_check   = Column(JSON, default=dict)                 # {field: {"state": .., "intacct": ..}}
+    # Nexus writes the change to Intacct itself (Neil, 12/29/2026, partner_push.py).
+    # More kinds: item | class | department. More statuses: pushing (the row IS
+    # the queue), check (sent, and Intacct could not say what happened), failed
+    # (a person's own edit that did not go through; they still have it on screen).
+    op           = Column(String, default="edit")                # edit | create (partner_id is '' until Intacct numbers it)
+    batch_id     = Column(String, default="", index=True)        # proposed together; its bell carries this id
+    source       = Column(JSON, default=None)                    # why: {via, check} or {via, from, date, subject} of an email
+    secret       = Column(Text, default="")                      # a tax ID, encrypted, until it is sent; `changes` holds its last 4
+    push_by      = Column(String, default="", index=True)
+    push_at      = Column(String, default="")                    # when the worker took it, then when it ended
+    push_step    = Column(String, default="")                    # working | sending ("" = waiting for a worker)
+    push_error   = Column(String, default="")
+    push_log     = Column(JSON, default=None)                    # {before, sent, after}: what Intacct held, was sent and holds
 
 
 class AccountingAllocationRun(Base):
@@ -7898,6 +7923,7 @@ class LeaveLedgerEntry(Base):
     effective_date = Column(String, default="")           # YYYY-MM-DD
     ref_id         = Column(String, default="", index=True)  # the finalize row (TimeApproval.id) for accrual / used
     note           = Column(String, default="")
+    sealed         = Column(Integer, default=0)           # 1 = the database refuses an edit or a delete (ca_vacation.py)
     created_by     = Column(String, default="")
     created_at     = Column(String, default="")
 
@@ -11961,3 +11987,60 @@ class AccountingAmaPushJob(Base):
     results     = Column(JSON, default=list)                       # one per entry, as the screen reads it
     worker      = Column(String, default="")
     tries       = Column(Integer, default=0)
+
+
+class VacationWaiver(Base):
+    """California vacation (ca_vacation.py): HR keeps someone earning past the
+    cap while the company cannot give them time off. Active on any day of a pay
+    period = the whole period. New table - create_all builds it; RLS line in
+    main.py."""
+    __tablename__ = "vacation_waivers"
+    id             = Column(String, primary_key=True)             # uuid
+    employee_email = Column(String, nullable=False, index=True)
+    # open = HR has to decide (a denied request); active; ended; dismissed
+    status         = Column(String, default="active")
+    request_id     = Column(String, default="", index=True)       # the denied TimeOffRequest
+    denied_on      = Column(String, default="")
+    starts_on      = Column(String, default="")                   # YYYY-MM-DD
+    ends_on        = Column(String, default="")                   # '' = still on
+    reason         = Column(String, default="")
+    offered_dates  = Column(String, default="")                   # the time off offered when it ended
+    created_by     = Column(String, default="")
+    created_at     = Column(String, default="")
+    ended_by       = Column(String, default="")
+    ended_at       = Column(String, default="")
+
+
+class VacationPeriodHours(Base):
+    """The regular and vacation minutes of one finalized pay period, read from
+    the Time Sheet once per finalize (`source` = the finalize rows) so a
+    recalculation does not price every card again. ca_vacation.py. New table -
+    create_all builds it; RLS line in main.py."""
+    __tablename__ = "vacation_period_hours"
+    id             = Column(String, primary_key=True)             # <email>:<period start>
+    employee_email = Column(String, nullable=False, index=True)
+    period_start   = Column(String, default="")
+    source         = Column(String, default="")
+    days           = Column(JSON, default=dict)                   # {day: [regular minutes worked, vacation minutes]}
+    updated_at     = Column(String, default="")
+
+
+class VacationNotice(Base):
+    """The log of California vacation notices (ca_vacation_flow.py): one row a
+    crossing. `cleared_at` is set when the balance falls back, so the next
+    crossing sends again. New table - create_all builds it; RLS line in
+    main.py."""
+    __tablename__ = "vacation_notices"
+    id             = Column(String, primary_key=True)             # uuid
+    employee_email = Column(String, nullable=False, index=True)
+    kind           = Column(String, default="")                   # warning | cap | restart
+    balance        = Column(Float, default=0)
+    cap            = Column(Float, default=0)
+    body           = Column(String, default="")
+    recipients     = Column(JSON, default=list)
+    method         = Column(String, default="")                   # Nexus notice and email
+    language       = Column(String, default="English")
+    email_status   = Column(String, default="")                   # '' to send | sent | failed | none
+    email_tries    = Column(Integer, default=0)
+    cleared_at     = Column(String, default="")
+    created_at     = Column(String, default="")
