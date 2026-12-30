@@ -11,8 +11,10 @@ entity's lines.
 """
 import os
 import unittest
+from datetime import datetime, timedelta, timezone
 
 import accounting_assumptions as assumptions
+import acct_store
 import ama_review
 import database
 import intacct_client
@@ -215,6 +217,34 @@ class ReclassifyTests(base._Base):
         for bit in ("<ACCOUNTNO>11050</ACCOUNTNO>", "<VENDORID>V100</VENDORID>", "<ITEMID>HC01</ITEMID>", "Moved to Wells"):
             self.assertIn(bit, sent)
         self.assertEqual(self._batches()["batches"][0]["state"], "Pushed - confirmed in Intacct")
+
+    def test_a_pushed_memo_shows_before_the_ledger_copy_catches_up(self):
+        # Urmi, 12/29/2026 (IA-1311867): Intacct had the new memo, Nexus kept the old one.
+        assumptions.AMA_PUSH_TO_INTACCT = True
+        other = self._line("L1")["description"]
+        self._line("L1b")["memo"] = "Period 4"
+        entry = self._line("L1b")["entry_id"]
+
+        def memos():
+            line = self.client.get(f"/accounting/reclassify/lines?account=11000&{PERIOD}").json()["lines"][0]
+            found = self.client.get("/accounting/search?account=11000").json()["rows"][0]
+            opened = {x["line_id"]: x["description"] for x in self.client.get(f"/accounting/entry/{entry}").json()["lines"]}
+            return line["memo"], found["memo"], opened["L1b"], opened["L1"]
+        keep = acct_store.version
+        now = datetime.now(timezone.utc)
+        try:
+            acct_store.version = lambda: (now - timedelta(minutes=20)).isoformat()      # the last sync was before the push
+            st = self._stage(["L1b"], {"memo": "10/2026"})
+            self.assertEqual(memos()[0], "Period 4")                                    # staged is not pushed
+            self._one_press(st["reviewIds"])
+            self.assertEqual(memos(), ("10/2026", "10/2026", "10/2026", other))         # the entry's other line keeps its own
+            self.assertEqual(self._line("L1b")["memo"], "Period 4")                     # the kept answer is never changed
+            acct_store.version = lambda: ""                                             # the last sync is not known
+            self.assertEqual(memos()[0], "10/2026")
+            acct_store.version = lambda: (now + timedelta(minutes=40)).isoformat()      # synced since: the ledger speaks for itself
+            self.assertEqual(memos()[0], "Period 4")
+        finally:
+            acct_store.version = keep
 
     def test_one_press_holds_an_entry_with_a_reason_and_sends_nothing(self):
         assumptions.AMA_PUSH_TO_INTACCT = True
