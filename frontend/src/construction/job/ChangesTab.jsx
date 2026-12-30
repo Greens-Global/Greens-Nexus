@@ -118,7 +118,11 @@ function COSheet({ project, data, from, co, commitments, lines = [], onClose, on
   };
   const [error, setError] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const approvers = [...new Set(project.managerEmails || [])];
+  // The server's list: the job's managers, the company's, and the Super Administrators (12/29/2026).
+  const approvers = data.approvers || [...new Set(project.managerEmails || [])].map((e) => ({ email: e, name: personName(e, project.names) }));
+  // Over the company's limit it needs a second person (construction_change_limit.py; the server refuses it too).
+  const over = data.limit > 0 && Number(f.amount || 0) > data.limit;
+  const needsApprover = over && !f.approver_email;
   const save = async () => {
     setError('');
     const body = { ...f, amount: Number(f.amount || 0), schedule_impact_days: parseInt(f.schedule_impact_days || '0', 10) || 0 };
@@ -181,12 +185,18 @@ function COSheet({ project, data, from, co, commitments, lines = [], onClose, on
             <label className="form-label cj-label">Their Email<input className="form-input" type="email" value={f.signer_email} onChange={set('signer_email')} placeholder="Where Nexus Sign sends it" /></label>
           </div>
         )}
-        <label className="form-label cj-label">{sub ? 'Who Approves It' : 'Approve Inside the Company First (optional)'}
+        <label className="form-label cj-label">{sub ? 'Who Approves It' : over ? 'Approve Inside the Company First' : 'Approve Inside the Company First (optional)'}
           <select className="form-input" aria-label={sub ? 'Who Approves It' : 'Approve Inside the Company First'} value={f.approver_email} onChange={set('approver_email')}>
-            <option value="">{sub ? 'Any job manager' : 'No one - send it straight to the owner'}</option>
-            {approvers.map((e) => <option key={e} value={e}>{personName(e, project.names)}</option>)}
+            <option value="">{over ? 'Pick who approves it' : sub ? 'Any job manager' : 'No one - send it straight to the owner'}</option>
+            {f.approver_email && !approvers.some((a) => a.email === f.approver_email) && <option value={f.approver_email}>{co?.approverName || personName(f.approver_email, project.names)}</option>}
+            {approvers.map((a) => <option key={a.email} value={a.email}>{a.name}</option>)}
           </select>
         </label>
+        {over && (
+          <div data-over-limit="" style={needsApprover ? { fontSize: 13, color: 'hsl(var(--color-red))' } : quiet}>
+            Over the company&apos;s limit of {money(data.limit)}, so someone else must approve it first.{needsApprover ? ' You can save it as a draft until you pick who.' : ''}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -264,7 +274,9 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
   // With a sub there is no signer: it is approved - by the person named (from Draft, or once it was
   // sent to them), or by a job manager straight from Draft when nobody is named. Named and not me:
   // Send for Approval tells them (their bell and their Approvals); it makes no envelope.
-  const subApprove = sub && canPrice && (named ? mineToApprove && ['draft', 'awaiting_approval'].includes(co.status) : co.status === 'draft');
+  // Over the company's limit and nobody named: neither sent nor approved until someone is (12/29/2026).
+  const waitsForName = canPrice && co.overLimit && !named && co.status === 'draft';
+  const subApprove = sub && canPrice && !waitsForName && (named ? mineToApprove && ['draft', 'awaiting_approval'].includes(co.status) : co.status === 'draft');
   const ticket = (data.fieldTickets || []).find((t) => t.id === co.fieldTicketId);
   const sendBack = async () => {
     const note = await dialog.prompt('What should change before it is sent again?', { title: 'Send Back', confirmText: 'Send Back', required: true });
@@ -281,7 +293,7 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
       </div>
       <div style={quiet}>
         {[co.reasonLabel, days(co.scheduleImpactDays), sub ? `With ${co.vendorName || 'a sub'}` : co.signerName ? `Signer ${co.signerName}` : 'No signer yet',
-          co.approverName ? `Approver ${co.approverName}` : '', co.costCode ? `Budget line ${co.costCode}` : '', ticket ? `From ${ticket.number}` : ''].filter(Boolean).join(' · ')}
+          co.approverName ? `Approver ${co.approverName}` : '', co.overLimit ? 'Over the limit' : '', co.costCode ? `Budget line ${co.costCode}` : '', ticket ? `From ${ticket.number}` : ''].filter(Boolean).join(' · ')}
       </div>
       {sub && settled(co) && (
         <div style={quiet} data-co-sub-applied="">Approved{co.approvedAt ? ` ${formatDateTime(co.approvedAt, '')}` : ''}: {co.vendorName ? `${co.vendorName}'s` : 'the'} commitment {co.amount < 0 ? 'fell' : 'rose'} by {money(Math.abs(co.amount))}.</div>
@@ -294,10 +306,11 @@ function COCard({ co, data, me, onChanged, onEdit, canPrice }) {
         </div>
       )}
       {co.declineReason && ['declined', 'draft'].includes(co.status) && <div style={quiet}>{co.status === 'draft' && !co.declinedAt ? 'Sent back' : 'Declined'}: {co.declineReason}</div>}
+      {waitsForName && <div data-needs-approver="" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>Over the company&apos;s limit. Edit it and pick who approves it.</div>}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {canPrice && co.status === 'draft' && <button className="secondary-btn" style={small} onClick={() => onEdit(co)}>Edit</button>}
-        {canPrice && co.status === 'draft' && !subApprove && (
+        {canPrice && co.status === 'draft' && !subApprove && !waitsForName && (
           <LoadingButton style={small} icon={<Send size={13} />} busyLabel="Sending…" doneLabel="Sent" onClick={act(() => api.sendChangeOrder(co.id))}>
             {sub || (named && !co.approvedAt) ? 'Send for Approval' : 'Send for Signature'}
           </LoadingButton>

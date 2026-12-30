@@ -89,7 +89,7 @@ import {
   Megaphone,
   Link2,
   FlaskConical,
-  Landmark,
+  Landmark, HardHat,
 } from 'lucide-react';
 import BoardIcon from '../components/icons/BoardIcon';
 import { api } from '../api';
@@ -189,6 +189,7 @@ const HrLettersSettings = lazy(() => import('../components/HrLetters').then(m =>
 const CaVacationSettings = lazy(() => import('../components/CaliforniaVacation').then(m => ({ default: m.CaVacationSettings })));
 const LeaveSetup = lazy(() => import('../components/LeaveBalances').then(m => ({ default: m.LeaveSetup })));
 // Leave year end and Second Approval By HR (Oct 27 2026, components/LeaveYearEnd.jsx).
+const ChangeOrderLimit = lazy(() => import('../construction/ChangeOrderLimit'));
 const fromLeaveYearEnd = lazyFrom(() => import('../components/LeaveYearEnd'));
 const LeaveYearEndSettings = fromLeaveYearEnd('LeaveYearEndSettings');
 const TimeOffApprovalSettings = fromLeaveYearEnd('TimeOffApprovalSettings');
@@ -296,6 +297,9 @@ const SUBJECTS = [
   // Accounting (Neil, 12/21/2026): what the Loans screen prices a refinance at.
   { key: 'accounting', section: 'ops', label: 'Accounting',          Icon: Landmark, faces: 'org',
     desc: 'The spread Accounting > Loans uses to price a loan coming due.' },
+  // Construction (Neil, 12/29/2026): what a change order may come to before someone else approves it.
+  { key: 'construction', section: 'ops', label: 'Construction',      Icon: HardHat, faces: 'both',
+    desc: 'How large a change order may be before a second person approves it.' },
   // Performance (Oct 27 2026): goals and 1:1s - Workday > Performance.
   { key: 'performance', section: 'work', label: 'Performance',         Icon: Target, faces: 'both',
     desc: 'Goal and 1:1 reminders, the review rating scale and the company values.' },
@@ -664,6 +668,10 @@ const GROUPS = [
     needs: { role: 'administrator', grant: ['operations', 'full'] },
     sub: 'Cubby\'s tasks come into Nexus Tasks after each Cubby sync - each facility\'s into the project you pick here, tasks assigned to people to those people. Completing one in Nexus can complete it in Cubby, behind its own switch.',
     keywords: 'cubby tasks sync facility project map assignee operations to-do workload close complete switch' },
+  { id: 'construction-change-limit', subject: 'construction', face: 'both', scope: 'layered', icon: HardHat, title: 'Change Order Limit', flush: true,
+    needs: { role: 'administrator' },
+    sub: 'A change order over this amount needs someone other than its writer to approve it before it is sent or added to a subcontract.',
+    keywords: 'construction change order limit threshold approval approver over amount dollars subcontract commitment' },
   { id: 'accounting-refi-spread', subject: 'accounting', face: 'org', scope: 'org', icon: Landmark, title: 'Refinance Spread',
     needs: { role: 'administrator', grant: ['accounting', 'full'] },
     sub: 'What a loan coming due would be refinanced at on Accounting > Loans: today\'s 10-Year Treasury plus this spread.',
@@ -973,6 +981,7 @@ const COMPANY_STATE = {
   'time-off-reasons': (cid) => api.timeOffTypes(cid).then(r => ownState(!!r?.hasOverride)),
   'probation': (cid) => api.probationSettings(cid).then(r => ownState(!!r?.override)),
   'headcount-requests': (cid) => api.headcountSettings(cid).then(r => ({ own: !!r?.on, label: r?.on ? 'On' : 'Off' })),
+  'construction-change-limit': (cid) => api.changeOrderLimit(cid).then(r => ownState(!!r?.hasOverride)),
   'leave-year-end': (cid) => api.leaveYearEndSettings(cid).then(r => ownState(!!r?.hasOverride)),
   'timeoff-approval': (cid) => api.timeOffApprovalGet(cid).then(r => ownState(!!r?.hasOverride)),
   'timeoff-outlook': (cid) => api.timeOffOutlookGet(cid).then(r => ownState(!!r?.hasOverride)),
@@ -2284,6 +2293,7 @@ function SettingsBody({ subject, group, company, home = false, onNavigate, onDir
       case 'california-vacation':  return <LazyPanelSection key={key} id={id} Panel={CaVacationSettings} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'leave-policies':       return <LazyPanelSection key={key} id={id} Panel={LeaveSetup} chrome={chrome} toastOk={toastOk} toastErr={toastErr} />;
       case 'time-off-reasons':     return <LazyPanelSection key={key} id={id} Panel={TimeOffReasons} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
+      case 'construction-change-limit': return <LazyPanelSection key={key} id={id} Panel={ChangeOrderLimit} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'leave-year-end':       return <LazyPanelSection key={key} id={id} Panel={LeaveYearEndSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'timeoff-approval':     return <LazyPanelSection key={key} id={id} Panel={TimeOffApprovalSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;
       case 'timeoff-outlook':      return <LazyPanelSection key={key} id={id} Panel={TimeOffOutlookSettings} chrome={chrome} {...layered} toastOk={toastOk} toastErr={toastErr} company={company} />;

@@ -287,6 +287,24 @@ describe('A change order with a sub, by who approves it', () => {
     expect(names(await card(container, 'w1'))).toEqual(['Void, press and hold']);
   });
 
+  it("one over the company's limit waits for a name: no Approve, no Send, and the sheet asks who (12/29/2026)", async () => {
+    offline.loadChanges.mockResolvedValue({ fieldTickets: [], totals: { signed: 0, pending: 0 }, contractValue: 0, targetFinishOn: '', canWrite: true, canPrice: true, today: '2026-12-29',
+      reasons: [{ key: 'other', label: 'Other' }], limit: 25000, approvers: [{ email: 'pat@example.com', name: 'Pat Owner' }], commitments: [],
+      changeOrders: [{ ...base, id: 'big', amount: 30000, overLimit: true, status: 'draft' },
+        { ...base, id: 'ok', amount: 30000, overLimit: true, status: 'draft', approverEmail: 'pat@example.com', approverName: 'Pat Owner' }] });
+    const { container } = render(<ChangesTab project={project} money={money} />);
+    const big = await card(container, 'big');
+    expect(names(big)).toEqual(['Edit', 'Void, press and hold']);
+    expect(big.textContent).toContain('Edit it and pick who approves it');
+    expect(names(await card(container, 'ok'))).toContain('Send for Approval');
+    fireEvent.click(within(big).getByRole('button', { name: 'Edit' }));
+    const who = await screen.findByLabelText('Who Approves It');
+    expect([...who.options].map((o) => o.textContent)).toEqual(['Pick who approves it', 'Pat Owner']);
+    expect(document.querySelector('[data-over-limit]').textContent).toContain('$25,000.00');
+    fireEvent.change(screen.getByLabelText('Amount ($)'), { target: { value: '25000' } });
+    expect(document.querySelector('[data-over-limit]')).toBeNull();         // at the limit is not over it
+  });
+
   it('an approved one reads Approved and can still be voided; nobody named and no longer a draft offers no Approve', async () => {
     load([{ ...base, id: 'a1', status: 'approved', approvedAt: '2026-12-28T18:00:00Z', costCode: '02-100' }, { ...base, id: 'v1', status: 'void' }],
       { signed: 12000, pending: 5000, draft: 900, clientSigned: 12000, clientPending: 3000, subApproved: 900 });
