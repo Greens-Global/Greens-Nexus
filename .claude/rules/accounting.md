@@ -130,9 +130,9 @@ paths:
   "We have accountants in India and we can't have this lack of clarity").** The
   loan's sheet has the green Edit button at the top right, beside the X
   (`LoanSheet.jsx`); the form it opens and the row's "..." say Edit Loan, never
-  Change Loan. A date changed in place is the Nexus `DateField`, typed and shown
-  as MM/DD/YYYY on every computer - never the browser's own date box, and
-  `scripts/check-dates.mjs` now also fails `<input type={x.type}>`. The sheet's
+  Change Loan. A date is PICKED from the Nexus calendar, never typed ("so they can't
+  mess up the date": 06/05 typed in India is May 6), and shown as MM/DD/YYYY on
+  every computer - the journal entry editor's too. The sheet's
   layer (`SHEET_Z`, 440) stays UNDER `.acct-side-panel` (450), so a journal
   entry or the ledger lines opened from it open in front.
 - **An amortization schedule is counted the way the note says (Neil,

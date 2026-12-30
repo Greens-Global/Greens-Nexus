@@ -12,6 +12,7 @@ import { cleanField } from '../model/fields';
 import { fmtMoney } from '../model/format';
 import { TypeBadge, StatusBadge, OpStatusBadge } from '../ui/badges';
 import { PersonTypeahead } from '../ui/PersonTypeahead';
+import { DateInput } from '../../ui/DateInput';
 
 // ── Item Details Panel ────────────────────────────────────────────────────────
 // Ankush: a Details button per item that opens everything NOT in the main table -
@@ -137,9 +138,11 @@ export function ItemDetailsPanel({ item, customFields, canEdit, onClose, onSaved
                     <option value="">-</option>
                     {(f.options || []).map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
+                ) : f.fieldType === 'date' ? (
+                  <DateInput ariaLabel={f.label} style={{ width:'100%' }} value={values[f.fieldKey] ?? ''} onChange={v => setVal(f.fieldKey, v)} />
                 ) : (
                   <input className="form-input" style={{ width:'100%' }}
-                    type={f.fieldType === 'number' ? 'number' : f.fieldType === 'date' ? 'date' : 'text'}
+                    type={f.fieldType === 'number' ? 'number' : 'text'}
                     value={values[f.fieldKey] ?? ''} onChange={e => setVal(f.fieldKey, e.target.value)}
                     placeholder={f.fieldType === 'url' ? 'https://…' : ''} />
                 )}

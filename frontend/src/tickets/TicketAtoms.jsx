@@ -13,6 +13,7 @@ import {
   TICKET_TYPE_META, TICKET_STATUS_META, SLA_META, slaState, toEmailList, fmtDueAt, fmtMoment,
   firstResponseState,
 } from './ticketMeta';
+import { DateInput, DateTimeInput } from '../ui/DateInput';
 
 // The kit dropdown, shaped like the <select> it replaces (same value/onChange,
 // options as [id, label] pairs) so a conversion is one line per call site.
@@ -238,7 +239,7 @@ export function TypeFieldInput({ field: f, value, onChange, people, projects, in
     </div>
   );
   if (f.type === 'date') return <DateField value={value || ''} onChange={(v) => onChange(v || '')} placeholder="Pick a date" style={iStyle} />;
-  if (f.type === 'datetime') return <input type="datetime-local" value={value || ''} onChange={(e) => onChange(e.target.value)} style={{ ...iStyle, appearance: 'auto' }} />;
+  if (f.type === 'datetime') return <DateTimeInput ariaLabel={f.label} keep={false} value={value || ''} onChange={onChange} />;
   if (f.type === 'person') return <PersonSelect value={value || null} onChange={(v) => onChange(v || '')} people={people} placeholder="Select person" />;
   if (f.type === 'multiperson') return <PersonMultiSelect value={toEmailList(value)} onChange={onChange} people={people} placeholder="Select people" />;
   // Projects are alphabetical and searchable: a ticket desk sees the whole
@@ -360,8 +361,9 @@ export function TicketCustomFieldInput({ field, value, onChange }) {
         options={[['', '-'], ...field.options.map((o) => [o, o])]} placeholder="-" />
     );
   }
+  if (field.type === 'date') return <DateInput ariaLabel={field.name || field.label} className="" value={v} onChange={(d) => { setV(d); onChange(d); }} style={style} />;
   return (
-    <input type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'} value={v}
+    <input type={field.type === 'number' ? 'number' : 'text'} value={v}
       onChange={(e) => setV(e.target.value)} onBlur={() => onChange(v)} style={style} />
   );
 }

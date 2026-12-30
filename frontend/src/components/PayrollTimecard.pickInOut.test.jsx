@@ -16,6 +16,11 @@ const CARD = {
 };
 const calls = vi.hoisted(() => []);
 
+// The Nexus date boxes as plain ones, so a test can set a value (the real ones: ui/DateInput.test.jsx).
+vi.mock('../ui/DateInput', () => {
+  const Box = ({ value, onChange, ariaLabel, min, disabled }) => <input data-dateinput="1" aria-label={ariaLabel} value={value || ''} min={min} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
+  return { DateInput: Box, DateTimeInput: Box };
+});
 vi.mock('@azure/msal-react', () => ({ useMsal: () => ({ instance: {}, accounts: [] }) }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   ...(await importOriginal()),

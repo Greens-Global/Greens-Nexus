@@ -18,7 +18,7 @@ import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
 import { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import LoadingButton from '../../ui/LoadingButton';
-import { badDate, useBackdropClose } from './LoanDialogs';
+import { useBackdropClose } from './LoanDialogs';
 
 // Accounting -> Loans & Financing -> Amortization (Charmi and Neil, 10/06:
 // "Add in Amortization schedule for Commercial loans, allow us to build it or
@@ -329,7 +329,6 @@ function Field({ id, title, children, hint }) {
 
 function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
   const [p, setP] = useState(() => ({ ...defaultParams(loan, asOf), ...(initial || {}) }));
-  const box = useRef(null);
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
   const result = useMemo(() => buildSchedule(p), [p]);
   const ok = !result.errors.length;
@@ -348,7 +347,7 @@ function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
   const negative = ok && result.notes.find((n) => n.key === 'negative');
   const select = (id, value, options, field) => <select id={id} value={value} onChange={(e) => set({ [field]: e.target.value })} style={input}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>;
   return (
-    <div ref={box} style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: '1 0 auto' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: '1 0 auto' }}>
       <div style={{ display: 'grid', gap: 12 }}>
         <strong style={{ fontSize: 15 }}>Build Schedule</strong>
         <div style={grid}>
@@ -359,8 +358,8 @@ function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
           </Field>
           {type.key !== 'interest' && !(level && sizing.key === 'typed') && <Field id="am-amort" title="Amortization (Months)" hint="Longer than the term leaves a balloon"><input id="am-amort" type="number" min="1" max="1200" value={p.amortMonths} onChange={(e) => set({ amortMonths: e.target.value })} style={input} /></Field>}
           {type.key !== 'interest' && <Field id="am-io" title="Interest-Only Months"><input id="am-io" type="number" min="0" max="1200" value={p.ioMonths} onChange={(e) => set({ ioMonths: e.target.value })} style={input} /></Field>}
-          <Field id="am-first" title="First Payment Date"><span id="am-first" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField typeable value={p.firstPaymentDate} onChange={(picked) => { const v = picked || ''; return set({ firstPaymentDate: v }); }} placeholder="MM/DD/YYYY" title="First Payment Date" style={{ width: '100%' }} /></span></Field>
-          <Field id="am-start" title="Funding Date" hint="Optional - interest runs from it to the first payment"><span id="am-start" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField typeable value={p.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Funding Date" style={{ width: '100%' }} /></span></Field>
+          <Field id="am-first" title="First Payment Date"><span id="am-first" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField value={p.firstPaymentDate} onChange={(picked) => { const v = picked || ''; return set({ firstPaymentDate: v }); }} placeholder="MM/DD/YYYY" title="First Payment Date" style={{ width: '100%' }} /></span></Field>
+          <Field id="am-start" title="Funding Date" hint="Optional - interest runs from it to the first payment"><span id="am-start" style={{ ...input, display: 'flex', alignItems: 'center' }}><DateField value={p.startDate} onChange={(picked) => { const v = picked || ''; return set({ startDate: v }); }} placeholder="MM/DD/YYYY" title="Funding Date" style={{ width: '100%' }} /></span></Field>
           <Field id="am-freq" title="Payment Frequency">{select('am-freq', f.key, FREQUENCIES, 'frequency')}</Field>
           <Field id="am-day" title="Calculation Method" hint={method.hint}>{select('am-day', method.key, DAY_COUNTS, 'dayCount')}</Field>
           <Field id="am-type" title="Payment Type" hint={type.hint}>{select('am-type', type.key, PAYMENT_TYPES, 'paymentType')}</Field>
@@ -390,7 +389,7 @@ function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
       </div>
       {ok && <ScheduleTable rows={result.rows} />}
       <FormFoot error={error} onCancel={onCancel}>
-        <LoadingButton disabled={!ok} onClick={() => (badDate(box.current) ? undefined : onSave({ source: 'build', params: p, rows: result.rows }))}>Save Schedule</LoadingButton>
+        <LoadingButton disabled={!ok} onClick={() => onSave({ source: 'build', params: p, rows: result.rows })}>Save Schedule</LoadingButton>
       </FormFoot>
     </div>
   );

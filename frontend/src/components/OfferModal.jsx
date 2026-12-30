@@ -32,6 +32,7 @@ import { leadsFor } from './HiringSchedule';
 import { formatTimeIn, seasonZoneName, zonedInputToUtc } from '../lib/datetime';
 import { payFrequencyOptions } from '../lib/payFrequency';
 import { pacificToday } from '../lib/pacificToday';
+import { DateInput } from '../ui/DateInput';
 
 const OTHER_ROLE = '__other__';
 const COUNTRY_NAMES = { US: 'United States', IN: 'India', CA: 'Canada', GB: 'United Kingdom', AE: 'United Arab Emirates', PH: 'Philippines', MX: 'Mexico', AU: 'Australia' };
@@ -657,8 +658,11 @@ export default function OfferModal({ candidate: c, canSeePay, onClose, onStarted
                   <select id={id} className="form-input" style={{ width: '100%' }} disabled={locked} value={answers[q.token] || ''} onChange={e => setAnswers(a => ({ ...a, [q.token]: e.target.value }))}>
                     <option value="">-</option>{q.options.map(o => <option key={o} value={o}>{o}</option>)}
                   </select>
+                ) : q.type === 'date' ? (
+                  <DateInput id={id} ariaLabel={q.label} disabled={locked} value={answers[q.token] || ''} placeholder={locked ? 'Pay & Benefits enters it at review' : 'Pick a date'}
+                    onChange={v => setAnswers(a => ({ ...a, [q.token]: v }))} style={{ width: '100%' }} />
                 ) : (
-                  <input id={id} className="form-input" style={{ width: '100%' }} disabled={locked} type={q.type === 'date' ? 'date' : 'text'}
+                  <input id={id} className="form-input" style={{ width: '100%' }} disabled={locked} type="text"
                     value={answers[q.token] || ''} placeholder={locked ? 'Pay & Benefits enters it at review' : q.default || ''}
                     onChange={e => setAnswers(a => ({ ...a, [q.token]: e.target.value }))} />
                 )}

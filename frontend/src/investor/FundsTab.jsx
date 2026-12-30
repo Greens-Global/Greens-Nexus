@@ -12,6 +12,7 @@ import { DealBooks, ImportFromBooks } from './Books';
 import { DealLegal } from './EntityLegal';
 import FromUnderwriting from './FromUnderwriting';
 import { openPlace } from '../lib/placeIndex';
+import { DateInput } from '../ui/DateInput';
 
 const BLANK = {
   name: '', entityName: '', strategy: '', propertyName: '', status: 'raising',
@@ -373,13 +374,13 @@ export default function FundsTab({ openId = '' }) {
                   onChange={e => setF({ targetMultiple: e.target.value })} />
               </FG>
               <FG label="Inception Date">
-                <input className="form-input" type="date" value={modal.form.inceptionDate} onChange={e => setF({ inceptionDate: e.target.value })} />
+                <DateInput ariaLabel="Inception Date" value={modal.form.inceptionDate} onChange={v => setF({ inceptionDate: v })} />
               </FG>
               <FG label="Close Date">
-                <input className="form-input" type="date" value={modal.form.closeDate} onChange={e => setF({ closeDate: e.target.value })} />
+                <DateInput ariaLabel="Close Date" value={modal.form.closeDate} onChange={v => setF({ closeDate: v })} />
               </FG>
               <FG label="Exit Date">
-                <input className="form-input" type="date" value={modal.form.exitDate} onChange={e => setF({ exitDate: e.target.value })} />
+                <DateInput ariaLabel="Exit Date" value={modal.form.exitDate} onChange={v => setF({ exitDate: v })} />
               </FG>
               <FG label="Deal Manager" full>
                 <PeopleSelect value={modal.form.fundManagerEmail} onChange={v => setF({ fundManagerEmail: v })} people={people} placeholder="Select a deal manager…" />

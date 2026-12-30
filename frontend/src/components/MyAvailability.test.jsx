@@ -8,6 +8,11 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const availabilityMine = vi.fn();
 const availabilitySave = vi.fn();
+// The Nexus date boxes as plain ones, so a test can set a value (the real ones: ui/DateInput.test.jsx).
+vi.mock('../ui/DateInput', () => {
+  const Box = ({ value, onChange, ariaLabel, min, disabled }) => <input data-dateinput="1" aria-label={ariaLabel} value={value || ''} min={min} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
+  return { DateInput: Box, DateTimeInput: Box };
+});
 vi.mock('../api', () => ({ api: { availabilityMine: (...a) => availabilityMine(...a), availabilitySave: (...a) => availabilitySave(...a) } }));
 
 const MyAvailability = (await import('./MyAvailability')).default;
@@ -49,7 +54,7 @@ describe('My Availability - dates and hours', () => {
     // the past date is read-only text, the future one an editable row
     expect(document.querySelectorAll('[data-date-row]')).toHaveLength(1);
     expect(screen.getByLabelText('Date 1').value).toBe(FUTURE);
-    expect(screen.getByLabelText('Date 1').getAttribute('type')).toBe('date');
+    expect(screen.getByLabelText('Date 1').getAttribute('data-dateinput')).toBe('1');   // picked, never the browser's own box
     expect(screen.queryByDisplayValue(PAST)).toBeNull();
     expect(screen.getByText(new RegExp(us(PAST)))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Add Date/ }));
