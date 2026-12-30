@@ -11,7 +11,7 @@ import { readSheetFile, toCsv } from './statementImport';
 import {
   DEFAULT_PAYROLL_MAPPING, HOUR_BUCKETS, ITEM_KINDS, buildIif, buildPayrollEntries, checkBalance, employeeInfo, employeeKey, hoursFromNexus,
   hoursFromPayroll, hoursRows, loadPayrollPrefs, nameList, netPayMismatches, parseHoursFile, parsePayrollSheets, payPeriods, payrollFileProblem, payrollReportProblems, payrollRows,
-  readPayrollSheets, savePayrollPrefs, totalsFromHoursFile, unmappedItems,
+  readPayrollSheets, savePayrollPrefs, switchPayrollEntity, totalsFromHoursFile, unmappedItems,
 } from './payrollConvert';
 import { WarnMark } from './warnMark';
 import { dialog } from '../../ui/dialog';
@@ -68,7 +68,11 @@ function usePrefs({ defaultPeriod = false } = {}) {
     return { ...p, settings: { ...p.settings, periodStart: per.start, periodEnd: per.end } };
   });
   useEffect(() => { savePayrollPrefs(prefs); }, [prefs]);
-  const setSettings = (patch) => setPrefs((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
+  // Another entity brings its own saved setup (MCD and OSM run every pay period).
+  const setSettings = (patch) => setPrefs((p) => {
+    const at = patch.location === undefined ? p : switchPayrollEntity(p, patch.location);
+    return { ...at, settings: { ...at.settings, ...patch } };
+  });
   const setEmployee = (name, patch) => setPrefs((p) => {
     const k = employeeKey(name);
     return { ...p, employees: { ...p.employees, [k]: { ...(p.employees[k] || {}), ...patch } } };
@@ -494,7 +498,9 @@ export function QbPayrollToIntacct() {
   const resetRules = () => {
     const before = prefs.mapping;
     setPrefs((p) => ({ ...p, mapping: DEFAULT_PAYROLL_MAPPING.map((m) => ({ ...m })) }));
-    dialog.undo('The mapping is back to the defaults.', () => setPrefs((p) => ({ ...p, mapping: before })));
+    const entity = s.location;
+    // Never put one entity's mapping back onto another picked meanwhile.
+    dialog.undo('The mapping is back to the defaults.', () => setPrefs((p) => (p.settings.location === entity ? { ...p, mapping: before } : p)));
   };
 
   const unmapped = useMemo(() => unmappedItems(employees, mapping), [employees, mapping]);
@@ -551,12 +557,15 @@ export function QbPayrollToIntacct() {
             <p style={{ ...small, margin: '8px 0 0' }}>
               Earnings debit their expense account; withholdings and deductions credit theirs; employer taxes debit the expense and credit the liability; the net pay closes each entry on the net pay account. The pay period goes on the hours lines.
             </p>
+            <p style={{ ...small, margin: '4px 0 0' }}>
+              Each entity keeps its own journals, prefix, department, account mapping and employees. An entity picked for the first time starts with a copy of what is on screen, without the prefix - check it before the first import.
+            </p>
           </div>
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
               <h3 style={{ ...h3, margin: 0 }}>Payroll Item Mapping</h3>
-              <span style={small}>Remembered in this browser.</span>
+              <span style={small}>Remembered in this browser for each entity.</span>
               <label style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
                 <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show items not on this report
               </label>
@@ -585,7 +594,7 @@ export function QbPayrollToIntacct() {
           </details>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 13 }}>
-            <span><strong>{built.entries.length}</strong> entries</span>
+            <span><strong>{built.entries.length}</strong> entries{s.location ? <> for <strong>{entities.find((e) => e.code === s.location)?.name || 'entity'} ({s.location})</strong></> : ' with no entity picked'}</span>
             <span>Debits <strong>{fmt(balance.debit)}</strong></span>
             <span>Credits <strong>{fmt(balance.credit)}</strong></span>
             {built.entries.length > 0 && (balance.balanced

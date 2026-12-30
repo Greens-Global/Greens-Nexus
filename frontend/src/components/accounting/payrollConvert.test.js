@@ -4,7 +4,7 @@ import { parseCsv, toCsv } from './statementImport';
 import {
   DEFAULT_PAYROLL_MAPPING, INTACCT_HOURS_COLUMNS, INTACCT_PAYROLL_COLUMNS, buildIif, buildPayrollEntries, checkBalance, classifyHoursItem,
   codeFromName, hoursFromNexus, hoursFromPayroll, hoursRows, loadPayrollPrefs, nameList, netPayMismatches, parseHoursFile, parsePayrollSheets,
-  parseQbPayroll, payPeriods, payrollFileProblem, payrollReportProblems, payrollRows, readPayrollSheets, savePayrollPrefs, totalsFromHoursFile, unmappedItems,
+  parseQbPayroll, payPeriods, payrollFileProblem, payrollReportProblems, payrollRows, readPayrollSheets, savePayrollPrefs, switchPayrollEntity, totalsFromHoursFile, unmappedItems,
 } from './payrollConvert';
 
 // Import Hub payroll (Neil, 10/15). Fixtures are made up, shaped like the
@@ -315,6 +315,34 @@ describe('QuickBooks Online payroll to Intacct', () => {
     expect(loaded.mapping.slice(-3).map((m) => m.item)).toEqual(['Hourly', 'Overtime', 'Qualified OT Tracking']);
     savePayrollPrefs({ ...loaded, mapping: loaded.mapping.filter((m) => m.item !== 'Hourly') });
     expect(loadPayrollPrefs().mapping.some((m) => m.item === 'Hourly')).toBe(false); // removed on purpose stays removed
+    localStorage.clear();
+  });
+
+  it('keeps a setup for each entity, so MCD never goes out with the prefix, accounts or departments of OSM', () => {
+    localStorage.clear();
+    const run = { payDate: '2026-12-24', periodStart: '2026-12-06', periodEnd: '2026-12-19' };
+    const first = loadPayrollPrefs();
+    const osm = { ...first, settings: { ...first.settings, ...run, location: '57001', department: '8000', prefix: 'OSM' }, employees: { 'pat lane': { dept: '4100' } } };
+    savePayrollPrefs(osm);
+
+    // The first time: a copy to start from, without the other entity's prefix; the run's dates stay.
+    const copy = switchPayrollEntity(osm, '56000');
+    expect(copy.settings).toMatchObject({ ...run, location: '56000', prefix: '', department: '8000' });
+    const mcd = { ...copy, settings: { ...copy.settings, prefix: 'MCD', department: '5000' }, employees: {}, mapping: copy.mapping.map((m) => (m.item === 'Hourly' ? { ...m, debit: '50100' } : m)) };
+    savePayrollPrefs(mcd);
+
+    const backToOsm = switchPayrollEntity(mcd, '57001');
+    expect(backToOsm.settings).toMatchObject({ ...run, location: '57001', prefix: 'OSM', department: '8000' });
+    expect(backToOsm.mapping.find((m) => m.item === 'Hourly').debit).toBe('61905');
+    expect(backToOsm.employees).toEqual({ 'pat lane': { dept: '4100' } });
+    savePayrollPrefs(backToOsm);
+
+    const backToMcd = switchPayrollEntity(backToOsm, '56000');
+    expect(backToMcd.settings).toMatchObject({ prefix: 'MCD', department: '5000' });
+    expect(backToMcd.mapping.find((m) => m.item === 'Hourly').debit).toBe('50100');
+    const [entry] = buildPayrollEntries([{ name: 'Kim Doe', code: 'E-1', items: [{ item: 'Hourly', hours: 1, amount: 20 }], netPay: 20 }], backToMcd.mapping, backToMcd.settings, backToMcd.employees).entries;
+    expect(entry.description).toBe('MCD Payroll 12/24/2026 - E-1');
+    expect(entry.lines[0]).toMatchObject({ acct: '50100', dept: '5000' });
     localStorage.clear();
   });
 });
