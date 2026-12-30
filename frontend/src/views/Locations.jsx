@@ -306,7 +306,7 @@ export default function Locations({ toastErr, embedded = false }) {
             const active = sel === p.email;
             const g = locStatus(p);
             const c = clockOf(p);
-            const where = p.locStale ? `Last seen · ${g.label}` : g.label;
+            const where = p.locStale ? `Last seen · ${g.label}` : p.live ? `Live · ${g.label}` : g.label;
             const DevIcon = p.device === 'mobile' ? Smartphone : Monitor;
             return (
               <button key={p.email} type="button" className="wfl-row" data-person-row={p.email} aria-selected={active} onClick={() => pick(p.email)}
@@ -425,6 +425,7 @@ export default function Locations({ toastErr, embedded = false }) {
               <span style={{ flex: 1, minWidth: 0 }}>
                 <strong style={{ color: 'var(--ink)' }}>{selP.name}</strong> · {clockOf(selP).label} · {locStatus(selP).label}.
                 {selP.locStale && <span style={{ color: 'var(--dk-amber-ink, #b45309)', fontWeight: 600 }}> Last known location ({ago(selP.at)}) - their current session isn't sharing one.</span>}
+                {selP.live && <span style={{ color: 'var(--ink)', fontWeight: 600 }}> Live from their phone ({ago(selP.at)}).</span>}
                 {' '}Accuracy {formatAccuracy(selP.accuracyM)}
                 {selP.accuracyM > 1000 ? ' - no GPS on this device (a phone punch gives a precise fix).' : '.'}
               </span>

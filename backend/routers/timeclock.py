@@ -7491,6 +7491,32 @@ def geofence_punches(email: str = "", start: str = "", end: str = "",
             "outOfFence": sum(1 for r in rows if r["geoStatus"] == "out_of_fence")}
 
 
+def _live_points(db: Session, emails=None) -> dict:
+    """email -> the newest ping of each person's OPEN live-location session
+    (iPhone app or enrolled device), skipping sessions gone quiet past the
+    idle window (/track/live closes those). One grouped query for everyone,
+    so the Locations map doesn't run a query per person."""
+    from sqlalchemy import func
+    q = (db.query(TrackPing.session_id, func.max(TrackPing.at), func.max(TrackPing.received_at))
+         .join(TrackSession, TrackSession.id == TrackPing.session_id)
+         .filter(TrackSession.ended_at == ""))
+    if emails is not None:
+        q = q.filter(TrackSession.employee_email.in_(list(emails)))
+    now = datetime.now(timezone.utc)
+    newest = {}
+    for sid, at, received in q.group_by(TrackPing.session_id).all():
+        contact = _parse_iso(received or "")
+        if contact is None or (now - contact).total_seconds() > _TRACK_IDLE_STOP_SEC:
+            continue
+        ping = (db.query(TrackPing).filter(TrackPing.session_id == sid, TrackPing.at == at).first())
+        if ping is None:
+            continue
+        email = (ping.employee_email or "").lower()
+        if email not in newest or (ping.at or "") > (newest[email].at or ""):
+            newest[email] = ping
+    return newest
+
+
 @router.get("/locations")
 def team_locations(user: dict = Depends(require_tracking_read), db: Session = Depends(get_db)):
     """Each employee's LATEST punch location, for the Locations map. Scoped to the
@@ -7512,7 +7538,13 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
     punchers = [r[0] for r in db.query(TimePunch.employee_email)
                 .filter(TimePunch.voided == 0, TimePunch.lat.isnot(None), TimePunch.lat != "")
                 .distinct().all()]
-    for email in sorted({(e or "").lower() for e in punchers if e}):
+    # Live location (Sagar, 12/30/2026): while someone is clocked in and their
+    # iPhone is sharing, the newest live point beats the punch spot - a punch
+    # from a desktop with location off otherwise left them on an old pin
+    # reading "Last known location". Sharing people with no located punch at
+    # all are listed too.
+    live = _live_points(db, scope)
+    for email in sorted({(e or "").lower() for e in punchers if e} | set(live)):
         if scope is not None and email not in scope:
             continue
         em = by_email.get(email)
@@ -7527,8 +7559,6 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
                .filter(TimePunch.employee_email == email, TimePunch.voided == 0,
                        TimePunch.lat.isnot(None), TimePunch.lat != "")
                .order_by(TimePunch.at.desc()).first())
-        if not loc:
-            continue
         last = (db.query(TimePunch).filter(TimePunch.employee_email == email, TimePunch.voided == 0)
                 .order_by(TimePunch.at.desc()).first())
         last_kind = last.kind if last else ""
@@ -7536,14 +7566,27 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
         status = ("on_break" if last_kind == "break_start"
                   else "working" if last_kind in ("in", "break_end")
                   else "off")
-        # Device the LOCATION punch came from - a phone gives real GPS, a desktop
-        # only a coarse Wi-Fi/IP fix, so this explains the accuracy at a glance.
-        ua = (loc.user_agent or "").lower()
-        device = "mobile" if any(k in ua for k in ("mobi", "android", "iphone", "ipad", "ipod")) else "desktop"
+        ping = live.get(email) if status != "off" else None
+        if ping is not None and loc is not None and (_parse_iso(ping.at) or datetime.min.replace(tzinfo=timezone.utc)) \
+                <= (_parse_iso(loc.at) or datetime.min.replace(tzinfo=timezone.utc)):
+            ping = None   # a fresher located punch wins
+        if not loc and ping is None:
+            continue
         ent = ents.get(em.company or "")
-        # Judged now against today's allowed sites, like the timecard (Sep 29).
-        g = _live_geo(db, email, [loc]).get(loc.id) or {"geo_status": loc.geo_status or "no_location",
-                                                          "work_site_name": loc.work_site_name or ""}
+        if ping is not None:
+            # A live point: judged against the work sites when it arrived.
+            device = "mobile"
+            g = {"geo_status": ping.geo_status or "no_location", "work_site_name": ping.work_site_name or ""}
+            spot = SimpleNamespace(lat=ping.lat, lng=ping.lng, accuracy_m=ping.accuracy_m, at=ping.at)
+        else:
+            # Device the LOCATION punch came from - a phone gives real GPS, a desktop
+            # only a coarse Wi-Fi/IP fix, so this explains the accuracy at a glance.
+            ua = (loc.user_agent or "").lower()
+            device = "mobile" if any(k in ua for k in ("mobi", "android", "iphone", "ipad", "ipod")) else "desktop"
+            # Judged now against today's allowed sites, like the timecard (Sep 29).
+            g = _live_geo(db, email, [loc]).get(loc.id) or {"geo_status": loc.geo_status or "no_location",
+                                                              "work_site_name": loc.work_site_name or ""}
+            spot = loc
         people.append({
             "email": email,
             "name": f"{em.first_name} {em.last_name}".strip() or email,
@@ -7553,18 +7596,22 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
             "companyId": em.company or "",
             "companyName": (ent.name if ent else ""),
             "country": (ent.country if ent else ""),
-            "lat": loc.lat, "lng": loc.lng, "accuracyM": loc.accuracy_m or 0,
+            "lat": spot.lat, "lng": spot.lng, "accuracyM": spot.accuracy_m or 0,
             "geoStatus": g["geo_status"],
             "workSiteName": g.get("work_site_name") or "",
-            "at": loc.at,
+            "at": spot.at,
             "clockedIn": status != "off",
             "status": status,
             "device": device,
             # The location is STALE when the current (latest) punch carried no
             # coordinates - e.g. clocked in from a desktop that didn't share
             # location - so this pin is a last-known spot, not where they are now.
-            "locStale": bool(last and loc.id != last.id),
-            "statusAt": last.at if last else loc.at,
+            # A live phone point is never stale.
+            "locStale": ping is None and bool(last and loc.id != last.id),
+            # True when the pin is the phone's live location, not a punch.
+            "live": ping is not None,
+            "permission": (ping.permission or "") if ping is not None else "",
+            "statusAt": last.at if last else spot.at,
         })
     return {"people": people}
 
