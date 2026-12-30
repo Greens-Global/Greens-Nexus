@@ -938,9 +938,14 @@ async def _in_time(params: dict, splits: int = MAX_SPLITS) -> dict:
     except accounting.UpstreamError as e:
         if not e.timed_out:
             raise
-        cut = halves(params["from"], params["to"]) if splits else None
-        if not cut:
-            raise HTTPException(status_code=424, detail=LEDGER_BUSY) from None
+    return await in_halves(params, splits)
+
+
+async def in_halves(params: dict, splits: int = MAX_SPLITS) -> dict:
+    """A buckets read the ledger stopped, asked again as two halves of its dates."""
+    cut = halves(params["from"], params["to"]) if splits else None
+    if not cut:
+        raise HTTPException(status_code=424, detail=LEDGER_BUSY)
     one, two = await asyncio.gather(*[_in_time({**params, "from": f, "to": t}, splits - 1) for f, t in cut])
     return add_buckets(one, two)
 

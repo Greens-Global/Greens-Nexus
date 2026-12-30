@@ -5,6 +5,8 @@ export function attentionItems(args) {
     const behind = args.recon.filter((r) => r.status === "Behind" || r.status === "Difference").length;
     if (behind)
         items.push({ severity: 0, text: `${behind} account${behind > 1 ? "s" : ""} behind on reconciliation`, target: "recon" });
+    if (args.reconDown)
+        items.push({ severity: 1, text: "Accounts behind on reconciliation could not be counted", target: "recon" });
     if (args.close && args.close.n) {
         const left = args.close.n - args.close.nDone;
         if (left > 0)

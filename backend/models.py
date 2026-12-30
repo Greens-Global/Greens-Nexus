@@ -3299,6 +3299,10 @@ class TrackPing(Base):
     distance_m     = Column(Integer, default=0)
     battery_pct    = Column(Integer, default=-1)        # -1 = unknown
     source         = Column(String, default="mobile")
+    # The phone's location permission when it took the sample (iPhone app,
+    # 12/30/2026): always | when_in_use | '' (unknown / older apps). The crew
+    # map reads "Location limited" on when_in_use - pings stop in the background.
+    permission     = Column(String, default="")
 
 
 class MonitoringPolicy(Base):

@@ -66,7 +66,7 @@ class TrackMe(unittest.TestCase):
         self.db = database.SessionLocal()
         for m in (models.TimePunch, models.NexusEmployee, models.HrEntity, models.NexusRole, models.AgentDevice,
                   models.TrackPing, models.TrackSession, models.TrackConsent,
-                  models.NexusGroupMember, models.NexusGroup):
+                  models.NexusGroupMember, models.NexusGroup, models.HrWorkSite):
             self.db.query(m).delete()
         self.db.add(models.HrEntity(id=CO, name="Track Co"))
         people = ((EMP, MGR), (PAL, MGR), (MGR, ""), (OUT, MGR), (STALE, MGR), (FAR, "someone.else@greensglobal.com"))
@@ -237,6 +237,84 @@ class TrackMe(unittest.TestCase):
         self.assertEqual([u["email"] for u in body["untracked"]], [EMP])
         sess, = self._sessions()
         self.assertEqual((sess.device_id, sess.ended_reason), (tc.TRACK_APP_DEVICE_ID, "idle"))
+
+    # ── the crew map's site fence and "Location limited" ────────────────────
+
+    def _live_row(self, ping):
+        self._punch(EMP, "in", minutes_ago=40)
+        self.client.post("/timeclock/track/me/consent", json={"granted": True})
+        r = self.client.post("/timeclock/track/me/ping", json={"pings": [ping]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self._as(MGR)
+        row, = self.client.get("/timeclock/track/live").json()["crew"]
+        return row
+
+    def test_live_carries_the_work_sites_real_centre_and_fence(self):
+        self.db.add(models.HrWorkSite(id="site-trackme", name="Murrieta Yard", latitude="33.4940",
+                                      longitude="-117.1480", radius_m=220))
+        self.db.commit()
+        row = self._live_row(HERE)
+        self.assertEqual(row["geoStatus"], "in_fence")
+        self.assertEqual((row["workSiteName"], row["workSiteLat"], row["workSiteLng"], row["workSiteRadiusM"]),
+                         ("Murrieta Yard", "33.4940", "-117.1480", 220))
+
+    def test_a_tiny_or_unset_fence_reads_as_the_judged_radius(self):
+        self.db.add(models.HrWorkSite(id="site-trackme", name="Tiny", latitude="33.4936",
+                                      longitude="-117.1484", radius_m=0))
+        self.db.commit()
+        self.assertEqual(self._live_row(HERE)["workSiteRadiusM"], 150)
+
+    def test_no_site_means_blank_fence_fields(self):
+        row = self._live_row(HERE)
+        self.assertEqual((row["workSiteName"], row["workSiteLat"], row["workSiteLng"], row["workSiteRadiusM"]),
+                         ("", "", "", None))
+
+    def test_the_site_is_read_once_for_the_whole_crew(self):
+        from sqlalchemy import event
+        self.db.add(models.HrWorkSite(id="site-trackme", name="Yard", latitude="33.4936", longitude="-117.1484"))
+        self._punch(EMP, "in", minutes_ago=40)
+        self._punch(PAL, "in", minutes_ago=40)
+        for who in (EMP, PAL):
+            self._as(who)
+            self.client.post("/timeclock/track/me/consent", json={"granted": True})
+            self.client.post("/timeclock/track/me/ping", json={"pings": [HERE]})
+        self._as(MGR)
+        seen = []
+
+        def count(conn, cursor, statement, *a):
+            if "FROM hr_work_sites" in statement:
+                seen.append(statement)
+        event.listen(database.engine, "before_cursor_execute", count)
+        try:
+            crew = self.client.get("/timeclock/track/live").json()["crew"]
+        finally:
+            event.remove(database.engine, "before_cursor_execute", count)
+        self.assertEqual(sorted(c["email"] for c in crew), sorted([EMP, PAL]))
+        self.assertTrue(all(c["workSiteRadiusM"] == 150 for c in crew))
+        self.assertEqual(len(seen), 1, seen)
+
+    def test_the_ping_permission_is_stored_and_the_latest_shows_on_the_map(self):
+        row = self._live_row({**HERE, "permission": "when_in_use"})
+        self.assertEqual(row["permission"], "when_in_use")
+        ping, = self.db.query(models.TrackPing).all()
+        self.assertEqual(ping.permission, "when_in_use")
+        # Granted Always later: the newest ping wins.
+        later = _iso(datetime.now(timezone.utc) + timedelta(seconds=5))
+        self._as(EMP)
+        self.client.post("/timeclock/track/me/ping", json={"pings": [{**HERE, "at": later, "permission": "always"}]})
+        self._as(MGR)
+        self.assertEqual(self.client.get("/timeclock/track/live").json()["crew"][0]["permission"], "always")
+
+    def test_permission_is_optional_and_unknown_values_are_blank(self):
+        self.assertEqual(self._live_row(HERE)["permission"], "")   # older apps send none
+        self._as(EMP)
+        r = self.client.post("/timeclock/track/me/ping", json={"pings": [{**HERE, "permission": "sometimes"}]})
+        self.assertEqual(r.json()["stored"], 1)
+        self.assertEqual({p.permission for p in self.db.query(models.TrackPing).all()}, {""})
+        # The device route takes it too, unchanged otherwise.
+        h = {"X-Agent-Token": DEV_TOKEN}
+        r = self.client.post("/timeclock/track/ping", json={"pings": [{**HERE, "permission": "always"}]}, headers=h)
+        self.assertEqual(r.json()["stored"], 1)
 
 
 if __name__ == "__main__":
