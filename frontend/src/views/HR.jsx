@@ -1,5 +1,5 @@
 /* eslint-disable react-hooks/refs -- the org-chart canvas reads container/zoom refs during render for pan-zoom fit-to-view; safe intentional reads the React-Compiler rule flags */
-import { useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
+import { Fragment, useState, useEffect, useMemo, useRef, useCallback, lazy, Suspense } from 'react';
 import { InterviewPanel, LeaderboardModal } from '../components/Interviews';
 import { SendHiringPacketModal, PacketSigner, PersonLifeEvents, PaperworkStatus, usDay } from '../components/HiringPacket';
 import PacketReview from '../components/PacketReview';
@@ -7,7 +7,6 @@ import SendFederalFormMenu from '../components/SendFederalFormMenu';
 import OfferModal from '../components/OfferModal';
 import { PromoteModal, OffboardModal, RoleChangeModal, ChangeLastDayModal, SeparationPackageModal, sayOffboarded } from '../components/HrPersonActions';
 import { ProbationCard } from '../components/HrProbation';
-import { StatusLabel } from '../components/StatusLabel';
 import PersonActions from '../components/PersonActions';
 import MailboxExportResult from '../components/MailboxExportResult';
 import { RoleChangeRequestCard, RoleChangeDecisionModal, RoleHistory } from '../components/RoleChangeRequests';
@@ -29,6 +28,7 @@ import { api } from '../api';
 import { formatDate, formatWeekday, formatMonthDayNumeric } from '../lib/datetime';
 import { formatDistance, metersToFeet, feetToMeters } from '../lib/distance';
 import { dialog } from '../ui/dialog';
+import { ReadFacts } from '../people/shared';
 import MicrosoftAccountButton, { startLink } from '../people/MicrosoftAccount';
 import { askWorkerType } from '../components/hiring/askWorkerType';
 import HoldButton, { HOLD_MAJOR_MS, HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -786,17 +786,6 @@ function nextExpiry(e) {
 }
 
 // A small fact card: the record's four facts and the Team view's access strip.
-function StatCard({ label, value, sub, tone }) {
-  const color = tone === 'red' ? 'hsl(var(--color-red))' : tone === 'orange' ? 'hsl(var(--color-orange))' : 'var(--ink)';
-  return (
-    <div style={{ flex: '1 1 120px', minWidth: 110, background: 'var(--mist)', border: '1px solid var(--line)', borderRadius: 8, padding: '11px 14px' }}>
-      <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)' }}>{label}</div>
-      <div style={{ fontSize: 15, fontWeight: 700, marginTop: 3, color, lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{value}</div>
-      {sub && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>}
-    </div>
-  );
-}
-
 // "Ask HR" (Neil, Oct 27 2026): requests are confidential HR tickets now, so
 // HR works them on the ticket desk - this is the way in. The open HR tickets
 // of the companies you are HR for, each opening its ticket, a link to the
@@ -808,21 +797,20 @@ function EmployeeRequestsPanel({ toastOk, toastErr }) {
   const { can, myGrantedModules } = useRole();
   const canOpenTickets = can('administrator') || myGrantedModules.has('tickets') || myGrantedModules.has('tasks');
   const [desk, setDesk] = useState(null);             // open HR tickets, null while loading
+  const [failed, setFailed] = useState(false);
   const [reqs, setReqs] = useState([]);               // the old hr_self_requests rows
-  const [showEarlier, setShowEarlier] = useState(false);
   const [resolving, setResolving] = useState(null);   // request id with the reply box open
   const [response, setResponse] = useState('');
   const [busy, setBusy] = useState(false);
   const [filedKind, setFiledKind] = useState('other');
   const [filed, setFiled] = useState({});             // request id -> true once added to docs
   useEffect(() => {
-    api.askHrDesk(true).then(r => setDesk(Array.isArray(r) ? r : [])).catch(() => setDesk([]));
+    api.askHrDesk(true).then(r => setDesk(Array.isArray(r) ? r : [])).catch(() => setFailed(true));
     api.hrSelfRequests().then(r => setReqs(Array.isArray(r) ? r : [])).catch(() => {});
   }, []);
   const stuck = reqs.filter(r => r.status === 'open' && !r.ticketId);   // not moved into a ticket yet
-  const earlier = reqs.filter(r => r.status !== 'open' || r.ticketId);
-  if (desk === null) return <SkeletonBlocks count={1} height={72} />;
-  if (desk.length === 0 && stuck.length === 0 && earlier.length === 0) return null;
+  if (failed) return <div style={{ fontSize: 13, color: 'var(--muted)', margin: '0 6px 14px' }}>Couldn&apos;t load the Ask HR requests.</div>;
+  if (!desk || (desk.length === 0 && stuck.length === 0)) return null;
   const TYPE_LABEL = { document: 'Document update', profile: 'Profile change', question: 'Question', other: 'Request' };
   const openTicket = (id) => {
     const view = canOpenTickets ? 'tickets' : 'support';
@@ -882,99 +870,43 @@ function EmployeeRequestsPanel({ toastOk, toastErr }) {
       )}
     </div>
   );
+  // One quiet line (Neil, 12/29/2026: it was a blue box over the list and over
+  // every person): how many are open, whose, and the way to the desk. Nothing
+  // open = nothing drawn.
+  const open = desk.length + stuck.length;
+  const link = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--ink)', textDecoration: 'underline', textUnderlineOffset: 3 };
   return (
-    <div style={{ border: '1px solid hsla(var(--color-blue),0.25)', borderRadius: 12, background: 'hsla(var(--color-blue),0.03)', padding: '14px 16px', marginBottom: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-        <div style={{ flex: 1, minWidth: 180, fontSize: 12, fontWeight: 700, color: 'hsl(var(--color-blue))', textTransform: 'uppercase', letterSpacing: '.05em' }}>
-          Ask HR - {desk.length + stuck.length ? `${desk.length + stuck.length} open` : 'nothing open'}
-        </div>
-        {canOpenTickets && (
-          <button className="secondary-btn" style={{ fontSize: 12, padding: '5px 12px' }} onClick={openDesk}>
-            Open HR Desk in Tickets
-          </button>
-        )}
-      </div>
-      <div style={{ fontSize: 12, color: 'var(--muted)', margin: '-4px 0 10px' }}>
-        Requests are confidential HR tickets - only the employee, the people on it and HR see them. Reply, assign and resolve on the ticket.
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {desk.map(t => (
-          <button type="button" key={t.id} onClick={() => openTicket(t.id)} className="nx-needs-you--card"
-            style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--card)', padding: '10px 12px', textAlign: 'left', cursor: 'pointer', font: 'inherit', color: 'inherit' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: 200 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{t.requesterName}</span>
-                <span style={{ fontSize: 12, color: 'var(--muted)' }}> · {ASK_HR_KIND[t.askHrKind] || 'HR Request'} · #{t.code} · {formatDate(t.createdAt)}</span>
-                <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 3 }}>{t.subject}</div>
+    <div style={{ fontSize: 13, color: 'var(--muted)', margin: '0 6px 14px', lineHeight: 1.6 }}>
+      <span style={{ fontWeight: 600, color: 'var(--ink)' }}>{open} Ask HR {open === 1 ? 'request' : 'requests'} open</span>
+      {desk.length > 0 && <>{' from '}{desk.slice(0, 3).map((t, n) => (
+        <Fragment key={t.id}>{n > 0 && ', '}<button type="button" style={link} onClick={() => openTicket(t.id)}
+          title={`${ASK_HR_KIND[t.askHrKind] || 'HR Request'} #${t.code}, ${formatDate(t.createdAt)}${t.assigneeId ? '' : ' - unassigned'}`}>{t.requesterName}</button></Fragment>
+      ))}{desk.length > 3 && ` and ${desk.length - 3} more`}</>}
+      {desk.some(t => !t.assigneeId) && `, ${desk.filter(t => !t.assigneeId).length} unassigned`}
+      {canOpenTickets && <>{' - '}<button type="button" style={link} onClick={openDesk}>Open HR Desk</button></>}
+      {/* A request from before Ask HR ran through Tickets: answered right here. */}
+      {stuck.map(r => (
+        <div key={r.id} style={{ borderTop: '1px solid var(--line)', padding: '10px 0', marginTop: 10, color: 'var(--ink)' }}>
+          <span style={{ fontWeight: 600 }}>{r.name}</span><span style={{ color: 'var(--muted)' }}> · {TYPE_LABEL[r.type] || r.type} · {formatDate(r.createdAt)}</span>
+          <div style={{ marginTop: 3 }}>{r.message}</div>
+          {attachmentRow(r)}
+          {resolving !== r.id ? (
+            <button className="secondary-btn" style={{ fontSize: 12, padding: '4px 10px', marginTop: 6 }} onClick={() => { setResolving(r.id); setResponse(''); }}>Resolve</button>
+          ) : (
+            <div style={{ marginTop: 8 }}>
+              <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontSize: 13 }}
+                placeholder="Reply to the employee (they see this in Workday)…" value={response} onChange={e => setResponse(e.target.value)} autoFocus />
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+                <button className="secondary-btn" style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => setResolving(null)} disabled={busy}>Cancel</button>
+                <button className="primary-btn" style={{ fontSize: 12, padding: '5px 14px' }} onClick={() => resolve(r.id)} disabled={busy}>{busy ? 'Resolving…' : 'Mark Resolved'}</button>
               </div>
-              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--muted)', flexShrink: 0 }}>{t.assigneeId ? '' : 'Unassigned · '}Open Ticket</span>
-            </div>
-          </button>
-        ))}
-        {stuck.map(r => (
-          <div key={r.id} className="nx-needs-you--card" style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--card)', padding: '10px 12px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ flex: 1, minWidth: 200 }}>
-                <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{r.name}</span>
-                <span style={{ fontSize: 12, color: 'var(--muted)' }}> · {TYPE_LABEL[r.type] || r.type} · {formatDate(r.createdAt)}</span>
-                <div style={{ fontSize: 13, color: 'var(--ink)', marginTop: 3 }}>{r.message}</div>
-                {attachmentRow(r)}
-              </div>
-              {resolving !== r.id && (
-                <button className="secondary-btn" style={{ fontSize: 12, padding: '5px 12px', flexShrink: 0 }}
-                  onClick={() => { setResolving(r.id); setResponse(''); }}>
-                  Resolve
-                </button>
-              )}
-            </div>
-            {resolving === r.id && (
-              <div style={{ marginTop: 8 }}>
-                <textarea className="form-input" rows={2} style={{ width: '100%', resize: 'vertical', fontSize: 13 }}
-                  placeholder="Reply to the employee (they see this in Workday)…" value={response}
-                  onChange={e => setResponse(e.target.value)} autoFocus />
-                <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
-                  <button className="secondary-btn" style={{ fontSize: 12, padding: '5px 12px' }} onClick={() => setResolving(null)} disabled={busy}>Cancel</button>
-                  <button className="primary-btn" style={{ fontSize: 12, padding: '5px 14px' }} onClick={() => resolve(r.id)} disabled={busy}>
-                    {busy ? 'Resolving…' : 'Mark Resolved'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      {earlier.length > 0 && (
-        <div style={{ marginTop: 12 }}>
-          <button type="button" onClick={() => setShowEarlier(v => !v)}
-            style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-blue))', fontFamily: 'Inter,sans-serif' }}>
-            {showEarlier ? 'Hide Earlier Requests' : `Earlier Requests (${earlier.length})`}
-          </button>
-          {showEarlier && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              {earlier.map(r => (
-                <div key={r.id} style={{ border: '1px solid var(--line)', borderRadius: 10, background: 'var(--card)', padding: '8px 12px' }}>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--ink)' }}>{r.name}</span>
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}> · {TYPE_LABEL[r.type] || r.type} · {formatDate(r.createdAt)}
-                    {' · '}{r.ticketId ? 'Moved to a ticket' : (r.status === 'resolved' ? 'Resolved' : r.status)}</span>
-                  <div style={{ fontSize: 12, color: 'var(--ink)', marginTop: 3 }}>{r.message}</div>
-                  {r.response && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 3 }}><strong>HR:</strong> {r.response}</div>}
-                  {attachmentRow(r)}
-                  {r.ticketId && (
-                    <button type="button" onClick={() => openTicket(r.ticketId)}
-                      style={{ marginTop: 5, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: 12, fontWeight: 600, color: 'hsl(var(--color-blue))', fontFamily: 'Inter,sans-serif' }}>
-                      Open Ticket
-                    </button>
-                  )}
-                </div>
-              ))}
             </div>
           )}
         </div>
-      )}
+      ))}
     </div>
   );
 }
-
 
 // The record's Access tab - people/AccessTab.jsx, the ONE access editor
 // (Neil, 11/03/2026): Settings > People & Access opens the same component.
@@ -1007,13 +939,16 @@ function TeamAccessView({ employee }) {
   if (!data) return <SkeletonBlocks count={3} height={40} />;
   const modName = id => MODULES.find(m => m.id === id)?.label || id;
   const lvl = l => MODULE_LEVELS[l]?.label || titleCase(l);
-  const head = { fontSize: 11, fontWeight: 700, letterSpacing: '.06em', color: 'var(--muted)', textTransform: 'uppercase', textAlign: 'left', padding: '6px 8px' };
-  const cell = { fontSize: 13, padding: '7px 8px', borderTop: '1px solid var(--line)' };
+  const head = { fontSize: 12, fontWeight: 500, color: 'var(--muted)', textAlign: 'left', padding: '6px 8px 6px 0' };
+  const cell = { fontSize: 13, padding: '8px 8px 8px 0', borderTop: '1px solid var(--line)' };
   return (
     <div>
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
-        <StatCard label="Role Tier" value={ROLES[data.tier || 'employee']?.label || titleCase(data.tier)} sub="what their role allows" />
-        <StatCard label="Job Role" value={data.job_role?.name || '-'} sub={data.extra_groups?.length ? `+ ${data.extra_groups.map(g => g.name).join(', ')}` : 'no extra groups'} />
+      <div style={{ marginBottom: 20 }}>
+        <ReadFacts items={[
+          { label: 'Role Tier', value: ROLES[data.tier || 'employee']?.label || titleCase(data.tier) },
+          { label: 'Job Role', value: data.job_role?.name || '' },
+          { label: 'Extra Groups', value: (data.extra_groups || []).map(g => g.name).join(', ') || 'None', keep: true },
+        ]} />
       </div>
       {(data.modules || []).length === 0 ? (
         <div style={{ fontSize: 13, color: 'var(--muted)' }}>No module access beyond what every employee has.</div>
@@ -1265,13 +1200,11 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             {e.identityType && e.identityType !== 'internal' && (
               <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)' }}>{e.identityType === 'guest' ? 'Guest' : 'External'}</span>
             )}
-            {isRemoved
-              ? <StatusLabel label="Removed" color="hsl(var(--color-red))" size="sm" />
-              : teamView
-                ? <StatusLabel label={sm.label} color={sm.fg} size="sm" />
-                : page && e.status === 'active' ? null
-                  : !canEditProfile ? <StatusLabel label={sm.label} color={sm.fg} size="sm" />
-                    : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)"><StatusLabel label={sm.label} color={sm.fg} size="sm" /></button>}
+            {/* A state in words, only when it is not the ordinary one - a manager's view too (Neil, 12/29/2026). */}
+            {isRemoved ? <span style={{ fontSize: 13, fontWeight: 600, color: 'hsl(var(--color-red))' }}>Removed</span>
+              : e.status === 'active' ? null
+                : teamView || !canEditProfile ? <span style={{ fontSize: 13, fontWeight: 600, color: sm.fg }}>{sm.label}</span>
+                  : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)" style={{ fontSize: 13, fontWeight: 600, color: sm.fg }}>{sm.label}</button>}
             {!onSchedule && !isRemoved && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)' }}>Off the Schedule</span>}
             {!isRemoved && <LeavingLine exit={e.scheduledExit} />}
           </div>
@@ -1304,8 +1237,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         </div>
       </div>
       {isRemoved && (
-        <div style={{ marginTop: 12, padding: '10px 12px', borderRadius: 8, background: 'hsla(var(--color-red),0.08)', border: '1px solid hsla(var(--color-red),0.25)', fontSize: 13, color: 'var(--ink)', lineHeight: 1.55 }}>
-          Removed from Nexus{e.deletedBy ? ` by ${e.deletedBy}` : ''}
+        <div style={{ marginTop: 12, fontSize: 13, color: 'var(--ink)', lineHeight: 1.55 }}>
+          <b style={{ fontWeight: 600, color: 'hsl(var(--color-red))' }}>Removed from Nexus</b>{e.deletedBy ? ` by ${e.deletedBy}` : ''}
           {e.deletedAt ? ` on ${formatDate(e.deletedAt)}` : ''}. Their record is kept in full and
           nothing was deleted. Their Microsoft 365 account was never changed.
         </div>
@@ -1872,9 +1805,9 @@ export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSe
         </div>
       )}
       {showInactive && inactive.length > 0 && (
-        <div style={{ marginTop: 16, border: '1px solid var(--line)', borderRadius: 14, padding: 12 }}>
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '.05em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: 8 }}>
-            Inactive - Rejected And Off The Board ({inactive.length})
+        <div style={{ marginTop: 24 }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)', paddingBottom: 8, marginBottom: 12, borderBottom: '1px solid var(--line)' }}>
+            Inactive - Rejected and Off the Board ({inactive.length})
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
             {inactive.map(card)}
@@ -4644,18 +4577,6 @@ export default function HR({ activeSub, onSubChange }) {
             {!isMobile && !hrTeam && (
               <ActionsMenu label="More" icon={<MoreHorizontal size={17} />} items={moreItems} />
             )}
-            {isMobile && hrTeam && (
-              <span title="As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay."
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
-                <Users size={13} /> Showing: Your Team
-              </span>
-            )}
-            {isMobile && isScoped && (
-              <span title="Your People access is limited to these companies - people, time and leave outside them are not shown."
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', fontSize: 12, fontWeight: 700 }}>
-                <Building2 size={13} /> Showing: {scopeNames.length ? scopeNames.join(', ') : 'your companies'}
-              </span>
-            )}
             {/* Sync M365 / Company setup / Work sites moved to the Admin
                 module in full (Pranshu, Sep 9) - no longer buttons here. */}
             {/* Sync Employee Codes From Intacct moved to People > Tools (Neil, 12/16/2026). */}
@@ -4763,7 +4684,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
 
       {sub === 'hr-people' && (<>
-        {!hrTeam && <EmployeeRequestsPanel toastOk={toastOk} toastErr={toastErr} />}
+        {!hrTeam && !selected && <EmployeeRequestsPanel toastOk={toastOk} toastErr={toastErr} />}
         {/* HR letters waiting on HR (Oct 27 2026) - the server decides who sees them: the company's HR contact, administrators, Full HR. */}
         <LetterRequestsPanel toastOk={toastOk} toastErr={toastErr} />
 

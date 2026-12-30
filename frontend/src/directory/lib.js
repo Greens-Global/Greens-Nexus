@@ -38,14 +38,15 @@ export const hueOf = (key) => HUES[String(key || '').split('').reduce((n, c) => 
 // The server says WHAT (state + label + detail); this says how it looks. The
 // dot colors match the app's status palette (tasks/theme.js) rather than
 // inventing new ones.
+// `ink` is the state said in words, dark enough to read at 12px; `color` the dot on a photo.
 export const AVAILABILITY_META = {
-  in:        { color: '#16a34a', tint: 'rgba(22,163,74,0.12)',   short: 'In' },
-  break:     { color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Break' },
-  out:       { color: '#9ca3af', tint: 'rgba(156,163,175,0.18)', short: 'Out' },
-  scheduled: { color: '#2563eb', tint: 'rgba(37,99,235,0.12)',   short: 'Scheduled' },
-  partial:   { color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Partly Out' },
-  off:       { color: '#dc2626', tint: 'rgba(220,38,38,0.12)',   short: 'Off' },
-  holiday:   { color: '#7c3aed', tint: 'rgba(124,58,237,0.12)',  short: 'Holiday' },
+  in:        { ink: 'var(--dk-green-ink, #15803d)', color: '#16a34a', tint: 'rgba(22,163,74,0.12)',   short: 'In' },
+  break:     { ink: 'var(--dk-amber-ink, #b45309)', color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Break' },
+  out:       { ink: 'var(--muted)', color: '#9ca3af', tint: 'rgba(156,163,175,0.18)', short: 'Out' },
+  scheduled: { ink: '#1d4ed8', color: '#2563eb', tint: 'rgba(37,99,235,0.12)',   short: 'Scheduled' },
+  partial:   { ink: 'var(--dk-amber-ink, #b45309)', color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Partly Out' },
+  off:       { ink: '#b91c1c', color: '#dc2626', tint: 'rgba(220,38,38,0.12)',   short: 'Off' },
+  holiday:   { ink: '#6d28d9', color: '#7c3aed', tint: 'rgba(124,58,237,0.12)',  short: 'Holiday' },
 };
 export const isOffToday = (p) => ['off', 'holiday'].includes(p?.availability?.state);
 
