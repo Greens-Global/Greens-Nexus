@@ -26,6 +26,7 @@ import { WarnMark } from './warnMark';
 import { pill } from './dashboard/Bits';
 import { takePendingOpen } from '../../lib/pendingOpen';
 import { VENDOR_OPEN_EVENT, VENDOR_OPEN_KIND } from '../../lib/recordKinds';
+import { formatPhone } from '../../lib/phone';
 const EntryDetail = lazy(() => import('./EntryDetail'));
 
 // A vendor's papers (Construction Round Two item 7, 11/05/2026): the same form
@@ -172,7 +173,7 @@ export function partnersTable(rows, { kind, fromLedger, note = '' }) {
     : [{ label: `${noun} Number`, width: 110 }, { label: 'Name', width: 240 }, { label: 'Email', width: 200 }, { label: 'Phone', width: 120 }, { label: 'City', width: 120 }, { label: 'Terms', width: 90 }, { label: 'Status', width: 80 }, { label: 'Entity', width: 80 }];
   const body = rows.map((r) => (fromLedger
     ? [r.id, r.displayName || r.name || '', r.status || '', Number.isFinite(r.lines) ? r.lines.toLocaleString('en-US') : '']
-    : [r.id, r.displayName || r.name || '', r.email || '', r.phone || '', r.address?.city || '', r.terms || '', r.status || '', r.entity || '']));
+    : [r.id, r.displayName || r.name || '', r.email || '', formatPhone(r.phone), r.address?.city || '', r.terms || '', r.status || '', r.entity || '']));
   const title = KINDS.find((k) => k.key === kind).label;
   return { title, subtitle: [`${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? noun.toLowerCase() : manyOf(kind)}`, note, `As of ${formatDate(iso(new Date()))}`].filter(Boolean).join(' · '), columns, rows: body, totals: null };
 }
@@ -195,7 +196,7 @@ function partnerColumns(kind, fromLedger) {
   }
   return [id, name,
     { key: 'email', label: 'Email', width: 200, text: (r) => r.email || '' },
-    { key: 'phone', label: 'Phone', width: 120, text: (r) => r.phone || '' },
+    { key: 'phone', label: 'Phone', width: 150, text: (r) => formatPhone(r.phone) },   // Intacct's number, shown the one way; room for "+1 (949) 400-3330"
     { key: 'city', label: 'City', width: 120, text: (r) => r.address?.city || '' },
     { key: 'terms', label: 'Terms', width: 90, text: (r) => r.terms || '' },
     status,
@@ -618,7 +619,7 @@ export default function PartnersTab({ initialKind = 'vendor' }) {
                               </td>
                             ),
                             email: <td style={cell('email')}>{r.email}</td>,
-                            phone: <td style={cell('phone')}>{r.phone}</td>,
+                            phone: <td style={cell('phone')}>{formatPhone(r.phone)}</td>,
                             city: <td style={cell('city')}>{r.address?.city}</td>,
                             terms: <td style={cell('terms')}>{r.terms}</td>,
                             status: <td style={cell('status')}>{r.status}</td>,

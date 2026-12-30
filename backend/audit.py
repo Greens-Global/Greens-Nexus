@@ -509,6 +509,10 @@ def _write_change(request: Request, path: str, method: str, resource: str,
         pass
 
 
+def _is_show(path: str) -> bool:
+    return path.startswith("/hr/employees/") and path.endswith("/reveal")
+
+
 class AuditMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         path     = request.url.path
@@ -563,6 +567,11 @@ class AuditMiddleware(BaseHTTPMiddleware):
             # (routers/filing.py) - a generic row here would also pollute the
             # tab's Recent Filings, which reads resource_type='filing'.
             if path in ("/items/audit-undo", "/pdf-tools/events", "/filing/apply"):
+                return response
+            # Show on a person's National ID or bank account number writes its
+            # own row, one a Show (person_secrets.note_shown, Neil 12/29/2026);
+            # a refused one still gets its 403 row below.
+            if _is_show(path) and response.status_code < 400:
                 return response
 
             # The write (and the session / Act As lookups that feed it) is blocking

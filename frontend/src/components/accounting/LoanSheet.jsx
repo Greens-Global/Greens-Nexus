@@ -8,6 +8,7 @@ import LoanDetail, { LoanFolders } from './LoanDetail';
 import { maturityWords } from './loansView';
 import { WarnMark } from './warnMark';
 import { mailto, telHref } from '../../directory/lib';
+import { formatPhone } from '../../lib/phone';
 import { guaranteeWords, recourseLabel } from './loanGuarantee';
 import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay';
 
@@ -115,7 +116,7 @@ function LoanOfficer({ officer, canEdit }) {
     <div aria-label="Loan Officer" role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
       <span><span style={{ color: 'var(--text-secondary)' }}>Loan Officer</span>{' '}
         {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Change Loan' : 'not recorded'}</span>}</span>
-      {o.phone && <a href={telHref(o.phone)}>{o.phone}</a>}
+      {o.phone && <a href={telHref(o.phone)}>{formatPhone(o.phone)}</a>}
       {o.email && <a href={mailto(o.email)} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{o.email}</a>}
     </div>
   );

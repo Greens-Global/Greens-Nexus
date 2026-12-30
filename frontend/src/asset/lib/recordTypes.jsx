@@ -12,6 +12,7 @@
 
 import { formatDate, formatMoney, formatNumber, daysUntil } from './format.js';
 import { inferAssetKind } from './vehicleFields.js';
+import { formatPhone } from '../../lib/phone';
 import { StatusBadge, expirationStatus, dueDateStatus, renewalCellFromDate } from '../components/shared/StatusBadge.jsx';
 
 const byDateDesc = (a, b) => String(b.date || '').localeCompare(String(a.date || ''));
@@ -193,7 +194,7 @@ export const RECORD_TYPES = {
       { k: 'scope', label: 'Scope / Item Covered', req: true },
       { k: 'party', label: 'Name', req: true, type: 'vendor', idKey: 'vendorId' },
       { k: 'contactName', label: 'Contact Name' },
-      { k: 'phone', label: 'Contact Phone' },
+      { k: 'phone', label: 'Contact Phone', type: 'phone' },
       { k: 'email', label: 'Contact Email' },
       { k: 'startDate', label: 'Start Date', type: 'date' },
       { k: 'expiration', label: 'Expiration', type: 'date', req: true },
@@ -208,7 +209,7 @@ export const RECORD_TYPES = {
     // instead of a row of dashes, and the summary counts it in its own bucket.
     cols: [
       { label: 'Scope', main: (r) => r.scope || (r.party ? r.party : 'Incomplete warranty'), sub: (r) => (r.scope ? r.kind : warrantyMissing(r)) },
-      { label: 'Party', main: (r) => r.party || '-', sub: (r) => [r.contactName, r.phone].filter(Boolean).join(' · ') },
+      { label: 'Party', main: (r) => r.party || '-', sub: (r) => [r.contactName, formatPhone(r.phone)].filter(Boolean).join(' · ') },
       { label: 'Expires', mono: (r) => (r.expiration ? formatDate(r.expiration) : '') },
       { label: 'Status', chip: (r) => (r.expiration ? expirationStatus(daysUntil(r.expiration)) : <StatusBadge tone="orange">Incomplete</StatusBadge>) },
     ],
@@ -236,7 +237,7 @@ export const RECORD_TYPES = {
       { k: 'frequency', label: 'Frequency', type: 'select', options: ['Monthly', 'Quarterly', 'Semi-annual', 'Annual', 'Every 3 years', 'Every 5 years', 'One-time'] },
       { k: 'ahjRequired', label: 'Agency Required', type: 'select', options: ['Yes', 'No'] },
       { k: 'vendor', label: 'Vendor' },
-      { k: 'vendorPhone', label: 'Vendor Phone' },
+      { k: 'vendorPhone', label: 'Vendor Phone', type: 'phone' },
       { k: 'lastCompleted', label: 'Last Completed', type: 'date' },
       { k: 'nextDue', label: 'Next Due', type: 'date', req: true },
       { k: 'cost', label: 'Cost ($)', type: 'number' },
@@ -244,7 +245,7 @@ export const RECORD_TYPES = {
     ],
     cols: [
       { label: 'Inspection', main: (r) => r.type, sub: (r) => [r.frequency, r.ahjRequired === 'Yes' && 'Agency required'].filter(Boolean).join(' · ') },
-      { label: 'Vendor', main: (r) => r.vendor || '-', sub: (r) => r.vendorPhone || '' },
+      { label: 'Vendor', main: (r) => r.vendor || '-', sub: (r) => formatPhone(r.vendorPhone) },
       { label: 'Last Done', mono: (r) => formatDate(r.lastCompleted) },
       { label: 'Next Due', mono: (r) => formatDate(r.nextDue) },
       { label: 'Status', chip: (r) => dueDateStatus(daysUntil(r.nextDue)) },
@@ -295,7 +296,7 @@ export const RECORD_TYPES = {
       { k: 'jurisdiction', label: 'Jurisdiction / Agency', req: true },
       { k: 'contactName', label: 'Contact' },
       { k: 'title', label: 'Contact Title' },
-      { k: 'phone', label: 'Phone' },
+      { k: 'phone', label: 'Phone', type: 'phone' },
       { k: 'email', label: 'Email' },
       { k: 'portal', label: 'Portal URL' },
       { k: 'accountOrPermit', label: 'Account / Permit #' },
@@ -304,7 +305,7 @@ export const RECORD_TYPES = {
     ],
     cols: [
       { label: 'Agency', main: (r) => r.authority, sub: (r) => r.jurisdiction },
-      { label: 'Contact', main: (r) => r.contactName || '-', sub: (r) => [r.phone, r.email].filter(Boolean).join(' · ') },
+      { label: 'Contact', main: (r) => r.contactName || '-', sub: (r) => [formatPhone(r.phone), r.email].filter(Boolean).join(' · ') },
       { label: 'Account / Permit', mono: (r) => r.accountOrPermit || '', empty: 'Not set' },
       { label: 'Renewal', chip: (r) => r.renewalDate ? renewalCellFromDate(r.renewalDate) : null },
     ],
@@ -332,7 +333,7 @@ export const RECORD_TYPES = {
       { k: 'serviceAddress', label: 'Service Address', full: true },
       { k: 'autopay', label: 'Autopay', type: 'select', options: ['Yes - Ramp card', 'Yes - ACH', 'No'] },
       { k: 'avgMonthly', label: 'Avg Monthly ($)', type: 'number' },
-      { k: 'contactPhone', label: 'Provider Phone' },
+      { k: 'contactPhone', label: 'Provider Phone', type: 'phone' },
       { k: 'portal', label: 'Portal URL' },
       { k: 'notes', label: 'Notes', type: 'textarea', full: true },
     ],
@@ -340,7 +341,7 @@ export const RECORD_TYPES = {
       { label: 'Service', main: (r) => r.service },
       { label: 'Provider', plain: (r) => r.provider || '-' },
       { label: 'Account', mono: (r) => r.accountNumber || '', sub: (r) => (r.meterNumber ? `Meter ${r.meterNumber}` : ''), empty: 'Not set' },
-      { label: 'Phone', mono: (r) => r.contactPhone || '-' },
+      { label: 'Phone', mono: (r) => formatPhone(r.contactPhone) || '-' },
       { label: 'Autopay', plain: (r) => r.autopay || '-' },
       { label: 'Average a Month', mono: (r) => formatMoney(r.avgMonthly) },
       { label: 'Notes', plain: (r) => r.notes || '-', clip: true },
@@ -368,7 +369,7 @@ export const RECORD_TYPES = {
       // 12/05/2026); a typed name is kept as before. `vendorId` is the picked vendor's id.
       { k: 'company', label: 'Company', req: true, type: 'vendor', idKey: 'vendorId' },
       { k: 'contactName', label: 'Contact' },
-      { k: 'phone', label: 'Phone' },
+      { k: 'phone', label: 'Phone', type: 'phone' },
       { k: 'email', label: 'Email' },
       { k: 'contractStart', label: 'Contract Start', type: 'date' },
       { k: 'contractEnd', label: 'Contract End', type: 'date' },
@@ -378,7 +379,7 @@ export const RECORD_TYPES = {
     ],
     cols: [
       { label: 'Vendor', main: (r) => r.company, sub: (r) => r.category },
-      { label: 'Contact', main: (r) => r.contactName || '-', sub: (r) => [r.phone, r.email].filter(Boolean).join(' · ') },
+      { label: 'Contact', main: (r) => r.contactName || '-', sub: (r) => [formatPhone(r.phone), r.email].filter(Boolean).join(' · ') },
       { label: 'Contract', mono: (r) => formatDate(r.contractStart) + ' - ' + formatDate(r.contractEnd) },
       { label: 'COI', chip: (r) => r.coiExpiration ? renewalCellFromDate(r.coiExpiration) : <StatusBadge tone="red">Missing</StatusBadge> },
       { label: 'Monthly', mono: (r) => formatMoney(r.monthlyCost) },

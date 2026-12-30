@@ -47,7 +47,7 @@ def away(emails: str = "", on: str = "", user: dict = Depends(get_current_user),
     _staff(user)
     if not _DAY.match(on or ""):
         return {"away": {}}
-    return {"away": person_holds.away_on(db, (emails or "").split(","), on)}
+    return {"away": person_holds.away_on(db, (emails or "").split(","), on, reader=user)}
 
 
 @router.get("/me")

@@ -100,4 +100,20 @@ describe('ExternalActivate', () => {
     expect(await screen.findByText('This link is not valid')).toBeTruthy();
     expect(screen.getByText(/ask your Greens Global contact/)).toBeTruthy();
   });
+  // The one phone box (Neil, 12/29/2026): a guest with no number on file
+  // picks a country code, and the number goes out with it.
+  it('a guest with no phone on file types it in the phone box, and it is sent with its country code', async () => {
+    lookupResult = { ...lookupResult, hasPhone: false, phoneMasked: '' };
+    render(<ExternalActivate token="tok-abc" />);
+    const send = await screen.findByText('Text Me a Code');
+    expect(send.disabled).toBe(true);                       // no number yet
+    expect(screen.getByLabelText('Mobile Phone Country Code').value).toBe('+1');
+    const box = screen.getByLabelText('Mobile Phone');
+    fireEvent.change(box, { target: { value: '5555551234' } });
+    expect(box.value).toBe('(555) 555-1234');
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await waitFor(() => expect(calls.some(c => c.url.includes('/activate/send-code')
+      && c.body.phone === '+1 (555) 555-1234' && c.body.token === 'tok-abc')).toBe(true));
+  });
 });

@@ -36,8 +36,9 @@ import OrgChartLens from '../directory/OrgChartLens';
 import { useFlip } from '../lib/motion';
 import {
   searchPeople, groupByDepartment, buildTree, myTeam, isOffToday, teamsChat, teamsCall, mailto,
-  csvOf, downloadText, readPins, writePins, byLastName,
+  downloadDirectoryCsv, readPins, writePins, byLastName,
 } from '../directory/lib';
+import { toDateInputValue } from '../lib/datetime';
 import { exportDirectoryPdf } from '../directory/pdf';
 import { openPersonTasks } from '../lib/personTasksNav';
 import PageTrail from '../components/PageTrail';
@@ -175,13 +176,16 @@ export default function Directory({ embedded = false }) {
     // the list had been scrolled to.
     if (window.matchMedia('(max-width: 820px)').matches) window.scrollTo({ top: 0 });
   }, []);
-  const togglePin = (email) => setPins((prev) => {
+  // The arrow-key cursor is a place in the list: whatever changes the list
+  // (a filter, the search, a pin, a folded group) lets go of it, or Enter
+  // would open whoever now stands there (People review, 12/29/2026).
+  const togglePin = (email) => { setCursor(-1); setPins((prev) => {
     const next = prev.includes(email) ? prev.filter((x) => x !== email) : [...prev, email];
     writePins(next); return next;
-  });
-  const toggleGroup = (key) => setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  }); };
+  const toggleGroup = (key) => { setCursor(-1); setCollapsed((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; }); };
   const goDepartment = (name) => {
-    setLens('dept'); setQuick('all'); setQuery(''); setShowing(false);
+    setLens('dept'); setQuick('all'); setQuery(''); setShowing(false); setCursor(-1);
     setCollapsed((prev) => { const n = new Set(prev); n.delete(name); return n; });
   };
 
@@ -201,6 +205,9 @@ export default function Directory({ embedded = false }) {
   // PDF: anyone - it is the contact sheet of what they already see on screen
   // (Neil, 10/10). CSV stays a manager's tool: bulk, machine-readable data.
   const canExportCsv = can?.('manager');
+  // The guarded writer (directory/lib.js), named with the viewer's own day -
+  // the UTC day is already tomorrow after 4 PM Pacific.
+  const exportCsv = () => downloadDirectoryCsv(`directory-${toDateInputValue(new Date())}.csv`, filtered);
   const [pdfBusy, setPdfBusy] = useState(false);
   const exportPdf = async () => {
     if (pdfBusy) return;
@@ -256,7 +263,7 @@ export default function Directory({ embedded = false }) {
         </button>
       )}
       {canExportCsv && data && filtered.length > 0 && (
-        <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
+        <button type="button" onClick={exportCsv} className="dir-tool" style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
           border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
         }} title={`Export the ${filtered.length} people shown as CSV`}>
@@ -277,7 +284,7 @@ export default function Directory({ embedded = false }) {
           onKeyDown={onListKey} placeholder={chart ? 'Find someone on the chart…' : 'Search name, title, department, office…'} aria-label="Search people"
           style={{ width: '100%', paddingLeft: 30, paddingRight: query ? 30 : 12, fontSize: /* type-ok: iOS zooms a field under 16px */ mobile ? 16 : 13 }} />
         {query && (
-          <button type="button" onClick={() => setQuery('')} aria-label="Clear search" style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'none', color: NX.faint, cursor: 'pointer', padding: 4, display: 'flex' }}>
+          <button type="button" onClick={() => { setQuery(''); setCursor(-1); }} aria-label="Clear search" style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'none', color: NX.faint, cursor: 'pointer', padding: 4, display: 'flex' }}>
             <X size={14} />
           </button>
         )}
@@ -304,13 +311,13 @@ export default function Directory({ embedded = false }) {
       {(companies.length > 1 || offices.length > 1) && (
         <div style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
           {companies.length > 1 && (
-            <FilterSelect value={company} onChange={setCompany} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={company} onChange={(v) => { setCompany(v); setCursor(-1); }} label="Company" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Companies</option>
               {companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </FilterSelect>
           )}
           {offices.length > 1 && (
-            <FilterSelect value={office} onChange={setOffice} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
+            <FilterSelect value={office} onChange={(v) => { setOffice(v); setCursor(-1); }} label="Office" wrapStyle={{ flex: 1, minWidth: 0 }} style={{ width: horizontal ? 150 : '100%', fontSize: 13, padding: '5px 8px' }}>
               <option value="">All Offices</option>
               {offices.map((o) => <option key={o} value={o}>{o}</option>)}
             </FilterSelect>
@@ -382,7 +389,7 @@ export default function Directory({ embedded = false }) {
             </button>
           )}
           {canExportCsv && data && filtered.length > 0 && (
-            <button type="button" onClick={() => downloadText(`directory-${new Date().toISOString().slice(0, 10)}.csv`, csvOf(filtered), 'text/csv')} className="dir-tool" style={{
+            <button type="button" onClick={exportCsv} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
               border: `1px solid ${NX.border}`, background: NX.surface, color: NX.ink, fontSize: 13, fontWeight: 600,
             }} title={`Export the ${filtered.length} people shown as CSV`}>
@@ -499,7 +506,16 @@ function PersonRow({ p, me, active, focused, onSelect, depth = 0, mobile = false
   return (
     <div data-email={p.email} data-flip={flip || p.email} className={`dir-row${active ? ' is-active' : ''}${focused ? ' is-focused' : ''}`}
       role="button" tabIndex={0} onClick={() => onSelect(p.email)}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(p.email); } }}
+      // The row answers its own Enter: left to bubble, the list's key handler
+      // would open whoever the arrow-key cursor stands on instead. A key on
+      // one of the row's links (Chat, Call, Email) is the link's own - the row
+      // used to take it and open the card (People review, 12/29/2026).
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.stopPropagation();
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault(); onSelect(p.email);
+      }}
       style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', paddingLeft: 12 + depth * step, borderBottom: `1px solid ${NX.border}`, cursor: 'pointer', minWidth: 0, minHeight: 52 }}>
       <Avatar p={p} size={34} />
       <div style={{ flex: 1, minWidth: 0 }}>

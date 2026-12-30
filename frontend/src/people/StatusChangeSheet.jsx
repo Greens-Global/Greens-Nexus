@@ -16,6 +16,7 @@ import { api } from '../api';
 import { Spinner } from '../components/AsyncState';
 import { Modal, DateField, PersonSelect } from '../tasks/components';
 import { formatDate } from '../lib/datetime';
+import { isGone } from './lib';
 
 const EXO_MAILBOXES = 'https://admin.exchange.microsoft.com/#/mailboxes';
 const PURVIEW_EXPORT = 'https://compliance.microsoft.com/contentsearchv2';
@@ -55,8 +56,13 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
   const changed = !!status && status !== current;
   const isInactive = status === 'inactive';
   const offerChecklist = changed && isInactive && openKinds !== null && !openKinds.inactive;
-  const colleagues = employees.filter((x) => x.workEmail && x.id !== employee.id);
-  const manager = employees.find((x) => (x.workEmail || '').toLowerCase() === (employee.managerEmail || '').toLowerCase());
+  // Someone who left or is inactive is never offered a mailbox (People review, 12/29/2026).
+  const colleagues = employees.filter((x) => x.workEmail && x.id !== employee.id && !isGone(x));
+  // No manager means no default: two blank emails used to match, and the
+  // sheet named the first person with no work email as "their manager". A
+  // manager who has left is not a default either.
+  const managerEmail = (employee.managerEmail || '').toLowerCase();
+  const manager = managerEmail ? colleagues.find((x) => x.workEmail.toLowerCase() === managerEmail) : undefined;
   const [trustees, setTrustees] = useState(() => (manager?.workEmail ? [manager.workEmail.toLowerCase()] : []));
   const addTrustee = () => { if (pick && !trustees.includes(pick)) setTrustees((t) => [...t, pick]); setPick(''); };
   const nameFor = (em) => { const c = employees.find((x) => (x.workEmail || '').toLowerCase() === em); return c ? fullName(c) : em; };
@@ -130,9 +136,11 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
             )}
           </div>
         </div>
-        <div>
-          <label style={lbl}>Effective Date</label>
+        <div role="group" aria-labelledby="status-effective-label">
+          <label style={lbl} id="status-effective-label">Effective Date</label>
           <DateField value={effectiveDate} onChange={(v) => setEffectiveDate(v || '')} placeholder="MM/DD/YYYY" title="Effective date" style={{ width: '100%' }} />
+          {/* The date schedules nothing: the server sets the status at once and keeps the date in the history. */}
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>The status changes now. This date is recorded in their status history.</div>
         </div>
         <div className="nx-fill" style={{ display: 'flex', flexDirection: 'column' }}>
           <label style={lbl} htmlFor="status-reason">Reason</label>

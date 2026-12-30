@@ -15,6 +15,7 @@ import {
   chainUp, directReports, byLastName, localTimeLabel, offsetFromViewer, vCardOf, downloadText, safeFileName,
 } from './lib';
 import UiCopyButton from '../ui/CopyButton';
+import { formatPhone } from '../lib/phone';
 import LocalTimeHint from '../components/LocalTimeHint';
 import { formatHHMM } from '../lib/datetime';
 
@@ -219,11 +220,14 @@ export default function ProfilePanel({
         </div>
       </div>
 
-      {/* Teams first, email beside it. */}
+      {/* Teams first, email beside it. Never Teams on your own card or an
+          outside guest's, as on the list's rows (People review, 12/29/2026). */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 7, marginTop: 16 }}>
-        <a href={teamsChat(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><MessageSquare size={17} />Chat</a>
-        <a href={teamsCall(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><Phone size={17} />Call</a>
-        <a href={teamsVideo(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><Video size={17} />Video</a>
+        {p.email !== me && !p.external && <>
+          <a href={teamsChat(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><MessageSquare size={17} />Chat</a>
+          <a href={teamsCall(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><Phone size={17} />Call</a>
+          <a href={teamsVideo(p.email)} target="_blank" rel="noreferrer" style={PRIMARY} className="dir-action"><Video size={17} />Video</a>
+        </>}
         <a href={mailto(p.email)} target="_blank" rel="noreferrer" style={SECONDARY} className="dir-action"><Mail size={17} />Email</a>
       </div>
 
@@ -234,20 +238,20 @@ export default function ProfilePanel({
         </Row>
         {p.officePhone && (
           <Row icon={Phone} label="Work">
-            <a href={telHref(p.officePhone)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{p.officePhone}</a>
-            <CopyButton value={p.officePhone} label="work phone" />
+            <a href={telHref(p.officePhone, p.country)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{formatPhone(p.officePhone, p.country)}</a>
+            <CopyButton value={formatPhone(p.officePhone, p.country)} label="work phone" />
           </Row>
         )}
         {p.mobile && (
           <Row icon={Smartphone} label="Mobile">
-            <a href={telHref(p.mobile)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{p.mobile}</a>
-            <CopyButton value={p.mobile} label="mobile" />
+            <a href={telHref(p.mobile, p.country)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{formatPhone(p.mobile, p.country)}</a>
+            <CopyButton value={formatPhone(p.mobile, p.country)} label="mobile" />
           </Row>
         )}
         {(p.otherPhones || []).map((x) => (
           <Row key={x.number} icon={Phone} label={x.kind}>
-            <a href={telHref(x.number)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{x.number}</a>
-            <CopyButton value={x.number} label={x.kind.toLowerCase()} />
+            <a href={telHref(x.number, p.country)} style={{ color: mobile ? NX.primaryInk : NX.ink, textDecoration: 'none' }}>{formatPhone(x.number, p.country)}</a>
+            <CopyButton value={formatPhone(x.number, p.country)} label={x.kind.toLowerCase()} />
           </Row>
         ))}
         {(p.location || place || p.country) && (

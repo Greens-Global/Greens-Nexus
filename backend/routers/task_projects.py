@@ -1038,6 +1038,12 @@ def resolve_handover_target(db: Session, email: str, requested: str = "") -> str
     return ""
 
 
+def _business_today() -> date:
+    """Today on the company's clock (hr_checklists._today - Pacific), never the server's UTC day."""
+    import hr_checklists
+    return hr_checklists._today()
+
+
 def handover_person(db: Session, email: str, to_email: str, include_completed: bool = False,
                     actor: str = "") -> dict:
     """Hand a departing person's task work to someone else. Called by HR
@@ -1167,7 +1173,9 @@ def handover_person(db: Session, email: str, to_email: str, include_completed: b
             section_id="", team_id="", parent_task_id="", subtask_ids=[],
             blocked_by_ids=[], blocking_ids=[], dependency_types={}, tags=[],
             custom_field_values={},
-            start_on="", due_on=(date.today() + timedelta(days=7)).isoformat(),
+            # A week from today where the company works - the server's own
+            # day is UTC, tomorrow from 4 PM Pacific (People review, 12/29/2026).
+            start_on="", due_on=(_business_today() + timedelta(days=7)).isoformat(),
             approval_status="none", completed=False, completed_at="",
             comment_ids=[], attachment_ids=[], activity_ids=[],
             created_at=now, modified_at=now, created_by=actor or to_email,

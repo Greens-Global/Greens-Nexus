@@ -55,6 +55,7 @@ from app_url import app_url
 import email_theme
 from database import SessionLocal
 from models import AuditLog, ExternalLoginCode, NexusEmployee
+from phone_format import standard
 import security_config as _sec
 
 router = APIRouter(prefix="/external-auth", tags=["External Auth"])
@@ -559,6 +560,9 @@ def activate_send_code(body: ActivateSendIn, request: Request):
             return JSONResponse(status_code=429, content={"detail": "Too many attempts - wait a bit and try again."})
         phone = re.sub(r"[^\d+]", "", body.phone or "")
         if phone:
+            # Kept in the one standard form (Neil, 12/29/2026). A number typed
+            # with no country code takes the code its text is sent to.
+            phone = standard(sentdm.normalize_phone(phone) or phone)
             emp.phone = phone
             emp.phone_verified_at = ""      # a NEW number is unverified until its code lands
             db.commit()

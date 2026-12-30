@@ -4,6 +4,9 @@ import { fetchPublicIntake, submitPublicIntake, publicIntake } from '../api';
 import { formatDate } from '../lib/datetime';
 import { Spinner, LoadingState } from '../components/AsyncState';
 import DetailsFormFields from '../components/DetailsFormFields';
+import PhoneField from '../components/PhoneField';
+import { countryOfZone } from '../lib/phone';
+import { LOCAL_TZ } from '../lib/worldClockZones';
 import { applyMask } from '../lib/fieldFormats';
 import { GENDERS } from '../lib/genders';
 import HireUploads from './HireUploads';
@@ -66,6 +69,10 @@ const ink = 'var(--ink, #111827)';
 const muted = 'var(--muted, #6b7280)';
 const lbl = { fontSize: 12, fontWeight: 700, color: muted, display: 'block', margin: '12px 0 5px' };
 const input = { width: '100%', boxSizing: 'border-box', border: '1px solid var(--line, #d1d5db)', borderRadius: 10, padding: '11px 12px', fontSize: /* type-ok: iOS zooms a field under 16px */ 16, fontFamily: 'Inter,sans-serif', background: 'var(--card, #fff)', color: ink };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const phoneField = { ...input, background: undefined, backgroundColor: 'var(--card, #fff)' };
+// The page has no record to say their country: a phone's code starts where they are.
+const HERE = countryOfZone(LOCAL_TZ);
 const head = { fontSize: 15, fontWeight: 800, color: ink, margin: '22px 0 2px', paddingTop: 14, borderTop: '1px solid var(--line, #e5e7eb)' };
 const moveBtn = { background: 'none', border: 0, padding: 6, cursor: 'pointer', color: muted, display: 'flex' };
 
@@ -212,8 +219,12 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
           <option value="">Choose...</option>
           {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
         </select>
+      ) : key.endsWith('phone') ? (
+        // The one phone box (Neil, 12/29/2026); the code starts where they are.
+        <PhoneField id={id} value={v[key] || ''} onChange={x => set({ [key]: x })} fieldStyle={phoneField} defaultCountry={HERE}
+          ariaLabel={`${label(key)}${need ? '' : ' (optional)'}`} compact inputProps={{ required: need, autoComplete: AUTO[key] ? 'tel-national' : 'off' }} />
       ) : (
-        <input id={id} style={input} value={v[key] || ''} required={need} type={key.endsWith('phone') ? 'tel' : 'text'}
+        <input id={id} style={input} value={v[key] || ''} required={need} type="text"
           autoComplete={AUTO[key] || 'off'} onChange={e => set({ [key]: e.target.value })} />
       )}
     </>);
@@ -228,7 +239,7 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
   const question = (key) => {
     const body = std.has(key) ? standardField(key) : own.has(key) ? (
       <DetailsFormFields form={[own.get(key)]} values={v.answers} idPrefix="a" onChange={answers => set({ answers })}
-        inputStyle={input} labelStyle={lbl} gridMin={0} />
+        inputStyle={input} labelStyle={lbl} gridMin={0} phoneCountry={HERE} />
     ) : null;
     if (!body) return null;
     const wide = WIDE.includes(key) || own.get(key)?.type === 'longtext';

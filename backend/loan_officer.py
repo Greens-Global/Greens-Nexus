@@ -7,6 +7,8 @@ is typed, never picked from Nexus People. None = nobody recorded.
 import re
 from typing import Optional
 
+from phone_format import standard
+
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -20,6 +22,7 @@ def clean(value) -> Optional[dict]:
     if not isinstance(value, dict):
         raise OfficerError("The loan officer was not understood.")
     out = {k: " ".join(str(value.get(k) or "").split())[:n] for k, n in (("name", 120), ("phone", 40), ("email", 200))}
+    out["phone"] = standard(out["phone"])   # the one standard form (Neil, 12/29/2026)
     if out["email"] and not _EMAIL.match(out["email"]):
         raise OfficerError("The loan officer's email is not an email address.")
     return out if any(out.values()) else None

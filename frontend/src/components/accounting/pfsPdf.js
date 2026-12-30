@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { formatDate } from '../../lib/datetime';
+import { formatPhone } from '../../lib/phone';
 import { BAND, BRAND, INK, MARGIN, MUTED, RULE, clean, fit } from './reportPdf';
 import { conditionOf, refSuffix } from './pfsCondition';
 import { pfsExtraPdf } from './pfsAffiliatedExport';
@@ -213,7 +214,7 @@ export async function buildPfsPdf({ statement, photo = '', coPhoto = null, prepa
   const d = normalizePfsDetails(profile.details);
   const facts = [
     ['Name', name], ['Statement Type', KIND[profile.kind] || 'Individual'], ['Address', addressLine(d)],
-    ['Phone', d.phone], ['Email', d.email], ['Date of Birth', d.date_of_birth ? formatDate(d.date_of_birth) : ''], ['Marital Status', d.marital_status],
+    ['Phone', formatPhone(d.phone)], ['Email', d.email], ['Date of Birth', d.date_of_birth ? formatDate(d.date_of_birth) : ''], ['Marital Status', d.marital_status],
     ['Employer', d.employer], ['Title', d.title], ['Social Security Number', d.ssn_last4 ? `XXX-XX-${d.ssn_last4}` : ''],
   ].filter(([, v]) => v);
   facts.forEach(([k, v]) => {
@@ -227,7 +228,7 @@ export async function buildPfsPdf({ statement, photo = '', coPhoto = null, prepa
   if (co.name) {
     heading('Co-Borrower');
     [
-      ['Name', co.name], ['Address', addressLine(co)], ['Phone', co.phone], ['Email', co.email],
+      ['Name', co.name], ['Address', addressLine(co)], ['Phone', formatPhone(co.phone)], ['Email', co.email],
       ['Date of Birth', co.date_of_birth ? formatDate(co.date_of_birth) : ''], ['Marital Status', co.marital_status], ['Employer', co.employer], ['Title', co.title],
       ['Social Security Number', co.ssn_last4 ? `XXX-XX-${co.ssn_last4}` : ''],
     ].filter(([, v]) => v).forEach(([k, v]) => {

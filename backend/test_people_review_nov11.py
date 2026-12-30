@@ -163,7 +163,9 @@ class PeopleReviewTests(unittest.TestCase):
         db.query(models.NexusEmployee).filter_by(id="e-ben").update({"m365_id": "m-ben"})
         db.commit()
         db.close()
-        with mock.patch("routers.hr._run_mailbox_export") as run:
+        # Only production reads a real mailbox out (People review, 12/29/2026): as there.
+        with mock.patch("routers.hr._run_mailbox_export") as run, \
+             mock.patch("routers.hr._entra_writes_enabled", return_value=True):
             r = self.client.post("/hr/employees/e-ben/mailbox-export")
             self.assertEqual(r.status_code, 409, r.text)
             run.assert_not_called()

@@ -7,8 +7,7 @@
 // field and a sentence, which the signing screen shows under the box.
 // Nothing here decides validity - only what the box lets through.
 
-import { splitPhone, joinPhone } from './countryCodes';
-import { formatPhoneRest } from '../components/PhoneField';
+import { maskPhone, countryOfZone } from './phone';
 import { LOCAL_TZ } from './worldClockZones';
 
 const DIGIT_MASKS = {
@@ -43,22 +42,11 @@ export const FORMAT_KEYS = Object.keys(SPEC);
 export const fieldFormat = (f) => f?.format
   || (/\b(tele)?phone\b|\bmobile\b/i.test(f?.label || '') && !/\btype\b|\bext/i.test(f.label) ? 'phone' : '');
 
-// "+1 (555) 123-4567", the way HR's own phone boxes keep it. With no "+" the
-// country is where the signer is: India's grouping there, else the US one.
-// Letters ("N/A", an extension) are left as typed.
-function maskPhone(text) {
-  const t = text.trim();
-  if (/[a-z]/i.test(t)) return text;
-  if (/^\+\d{0,3}$/.test(t)) return t;          // still typing the country code
-  if (t.startsWith('+')) {
-    const { dial, rest } = splitPhone(t);
-    return joinPhone(dial, formatPhoneRest(dial, dial === '+1' ? digitsOf(rest).replace(/^1/, '') : rest));
-  }
-  const d = digitsOf(t);
-  return /Kolkata|Calcutta/.test(LOCAL_TZ)
-    ? joinPhone('+91', formatPhoneRest('+91', d.length > 10 ? d.replace(/^91/, '') : d))
-    : joinPhone('+1', formatPhoneRest('+1', d.replace(/^1(?=\d)/, '')));
-}
+// "+1 (555) 123-4567", the way HR's own phone boxes keep it (lib/phone.js
+// has the mask; the single phone box types through the same one). With no
+// "+" the country is where the signer is: India's grouping there, else the
+// US one. Letters ("N/A", an extension) are left as typed.
+const signerCountry = countryOfZone(LOCAL_TZ);
 
 const digitsOf = (raw) => String(raw ?? '').replace(/\D/g, '');
 
@@ -97,7 +85,7 @@ export function applyMask(format, raw) {
     if (format === 'percent' && Number(out) > 100) return '100';
     return out;
   }
-  if (format === 'phone') return maskPhone(text);
+  if (format === 'phone') return maskPhone(text, signerCountry);
   if (format === 'number') {
     // Digits, commas, one decimal point and a leading minus - nothing else.
     const sign = text.trim().startsWith('-') ? '-' : '';

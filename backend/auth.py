@@ -294,7 +294,8 @@ def _email_from_session(request: Request) -> str:
 # get_current_user runs on every request, so the external lookup is cached the
 # same way the role is. The cache stores one of:
 #   None              → no nexus_employees row for this email at all
-#   {"external": False}   → an internal employee row (normal user)
+#   {"external": False}   → an internal employee row (normal user); "left" when
+#                           every row says Left, or the only row was removed
 #   {"external": True, ...} → a guest/external allowlist row + its status/expiry
 _EXT_CACHE_TTL = 60.0
 _ext_cache: dict[str, tuple] = {}
@@ -318,9 +319,23 @@ def _external_record(email: str):
         # role and Access Groups they had. Only when EVERY People row for the
         # address says so: a rehire's new row lets them in.
         left = bool(rows) and all((r.status or "") == "offboarded" for r in rows)
+        # Removed From Nexus ends access the way Offboard does (Neil,
+        # 12/29/2026). A removed row is hidden from every read, so the address
+        # looked like one People had never heard of and was let in as an
+        # employee. Only when no live row is left: adding the person again,
+        # or Restore, makes one and lets them back in.
+        removed = [] if rows else [r[0] for r in (
+            db.query(NexusEmployee.identity_type).execution_options(include_deleted=True)
+            .filter(func.lower(NexusEmployee.work_email) == key,
+                    NexusEmployee.deleted_at != "", NexusEmployee.deleted_at.isnot(None)).all())]
     finally:
         db.close()
-    if not emp:
+    if removed and all((k or "internal") in ("guest", "external") for k in removed):
+        # A removed guest stays a guest: refused by the guest's own rule, Act As included.
+        rec = {"external": True, "status": "removed", "expires_at": ""}
+    elif removed:
+        rec = {"external": False, "left": True, "removed": True}
+    elif not emp:
         rec = None
     elif (emp.identity_type or "internal") in ("guest", "external"):
         rec = {"external": True, "status": emp.status or "active",
@@ -442,7 +457,9 @@ def apply_external_policy(request: Request, user: dict) -> dict:
         if rec.get("left") and not user.get("real_email"):
             raise HTTPException(
                 status_code=403,
-                detail="Your Nexus access ended when you left. Contact HR if this is a mistake.")
+                detail=("This account was removed from Nexus. Contact HR if this is a mistake."
+                        if rec.get("removed") else
+                        "Your Nexus access ended when you left. Contact HR if this is a mistake."))
         return user
 
     # 'staged' (Neil, Aug 25: test accounts fully before releasing) is treated

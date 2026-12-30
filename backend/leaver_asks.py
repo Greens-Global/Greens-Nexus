@@ -37,6 +37,7 @@ never deleted. Never raises: an offboarding never fails on a notice."""
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -78,6 +79,20 @@ def _send_on(db, row, to: str, why: str) -> None:
              priority=int(row.priority or 0)))
 
 
+def _left_day(emp) -> str:
+    """The day they left, YYYY-MM-DD: the last day on their record (the newest
+    Left entry of the status log), else today where the company works. Never
+    the UTC date, which is a day ahead from 4 PM Pacific (People review,
+    12/29/2026)."""
+    import exit_statement
+    import hr_life_events
+    try:
+        day = str(exit_statement._left_entry(emp).get("effectiveDate") or "")[:10]
+    except Exception:   # noqa: BLE001 - a record with no log reads as today
+        day = ""
+    return day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else hr_life_events._today()
+
+
 def hand_on(db, emp, to: str, actor: str = "") -> dict:
     """Send `emp`'s open asks to `to` and settle theirs. The caller commits.
     Returns counts for the exit's record."""
@@ -91,7 +106,7 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
         from hr_life_events import person_name
         from timesheet_review import us_date
         name = person_name(db, leaver) or leaver
-        why = f"Was waiting on {name}, who left on {us_date(_now()[:10])}."
+        why = f"Was waiting on {name}, who left on {us_date(_left_day(emp))}."
         N = models.NexusNotification
         mine = (db.query(N).filter(func.lower(N.recipient) == leaver,
                                    or_(N.actioned == False, N.actioned.is_(None)))   # noqa: E712

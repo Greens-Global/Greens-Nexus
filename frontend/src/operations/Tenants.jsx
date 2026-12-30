@@ -24,6 +24,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import { count, money } from './model';
 import { isThirdParty } from './thirdParty';
 import TenantSheet from './TenantSheet';
+import { formatPhone, telHref } from '../lib/phone';
 
 const PAGE = 50;
 const WAIT_MS = 250;
@@ -36,7 +37,6 @@ function atWords(iso, now = new Date()) {
   return d.toDateString() === now.toDateString() ? `at ${formatTime(d)}` : `on ${formatDateTime(d)}`;
 }
 
-const telHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
 const stop = (e) => e.stopPropagation();
 const muted = { color: 'var(--muted)', fontSize: FS.label };
 
@@ -166,7 +166,7 @@ export default function Tenants({ facility = null, within = null, many = false }
                         </div>
                       </td>
                       <td data-th="Phone">
-                        {r.phone ? <a className="ops-name" href={telHref(r.phone)} onClick={stop} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{r.phone}</a> : '-'}
+                        {r.phone ? <a className="ops-name" href={telHref(r.phone)} onClick={stop} style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatPhone(r.phone)}</a> : '-'}
                       </td>
                       <td data-th="Email">
                         {r.email ? <a className="ops-name" href={`mailto:${r.email}`} onClick={stop} style={{ overflowWrap: 'anywhere' }}>{r.email}</a> : '-'}

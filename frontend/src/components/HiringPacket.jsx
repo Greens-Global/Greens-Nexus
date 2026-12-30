@@ -29,6 +29,7 @@ import { payFrequencyOptions } from '../lib/payFrequency';
 import { REPORTS_TO } from './OfferModal';
 import { SignModal } from './ESign';
 import DetailsFormFields from './DetailsFormFields';
+import PhoneField from './PhoneField';
 import WantedDocsCard from './hiring/WantedDocs';
 import { GENDERS } from '../lib/genders';
 import { PacketEditor, describeRoles } from './PacketTemplates';
@@ -669,9 +670,12 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
                 <div style={hint}>{c.firstName || 'They'} gets an email at {c.email || 'their personal email'} with a link to enter their legal name, date of birth, gender, address, phone and an emergency contact. The documents are generated the moment they send them, and HR is asked to verify.</div>
               ) : <div style={hint}>Printed in the documents and saved on People when they sign. Use their legal name.</div>}
               {fills === 'hr' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0 14px' }}>
-                {[['Legal First Name', 'first_name'], ['Legal Last Name', 'last_name'], ['Preferred Name (optional)', 'preferred_name'], ['Phone', 'phone']].map(([l, k]) => (
+                {[['Legal First Name', 'first_name'], ['Legal Last Name', 'last_name'], ['Preferred Name (optional)', 'preferred_name']].map(([l, k]) => (
                   <div key={k}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
+                {/* The one phone box (Neil, 12/29/2026); its code starts at the country they work in. */}
+                <div><label style={lbl} htmlFor="hp-phone">Phone</label>
+                  <PhoneField id="hp-phone" value={details.phone} onChange={x => setD('phone', x)} defaultCountry={opts.country} ariaLabel="Phone" compact /></div>
                 <div><label style={lbl}>Date of Birth (optional)</label>
                   <div className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
                     <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="MM/DD/YYYY" title="Date of birth" style={{ width: '100%' }} />
@@ -684,15 +688,17 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
                 {[['Current Address', 'address'], ['Permanent Address (optional)', 'permanent_address']].map(([l, k]) => (
                   <div key={k} style={{ gridColumn: '1 / -1' }}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
-                {[['Emergency Contact (optional)', 'emergency_name'], ['Relationship (optional)', 'emergency_relationship'], ['Emergency Phone (optional)', 'emergency_phone']].map(([l, k]) => (
+                {[['Emergency Contact (optional)', 'emergency_name'], ['Relationship (optional)', 'emergency_relationship']].map(([l, k]) => (
                   <div key={k}><label style={lbl}>{l}</label><input className="form-input" style={{ width: '100%' }} value={details[k]} onChange={e => setD(k, e.target.value)} /></div>
                 ))}
+                <div><label style={lbl} htmlFor="hp-emergency-phone">Emergency Phone (optional)</label>
+                  <PhoneField id="hp-emergency-phone" value={details.emergency_phone} onChange={x => setD('emergency_phone', x)} defaultCountry={opts.country} ariaLabel="Emergency Phone (optional)" compact /></div>
               </div>}
               {fills === 'hr' && (chosen?.detailsForm || []).length > 0 && (
                 // The packet's own Details Form (Oct 14). Anything left empty
                 // shows on the review, and a required one blocks sending.
                 <DetailsFormFields form={chosen.detailsForm} values={answers} onChange={setAnswers}
-                  className="form-input" labelStyle={lbl} gridMin={200} idPrefix="hp" />
+                  className="form-input" labelStyle={lbl} gridMin={200} idPrefix="hp" phoneCountry={opts.country} />
               )}
               {fills === 'candidate' && (chosen?.detailsForm || []).length > 0 && (
                 <div style={hint}>The link also asks for: {chosen.detailsForm.filter(f => f.type !== 'heading').map(f => f.label).join(', ')}.</div>

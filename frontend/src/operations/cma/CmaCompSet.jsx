@@ -13,6 +13,8 @@ import { ErrorBanner, LoadingState } from '../../components/AsyncState';
 import { DateField, Modal } from '../../tasks/components';
 import { formatDate } from '../../lib/datetime';
 import Market from '../Market';
+import { PhoneBox } from '../../components/PhoneField';
+import { formatPhone } from '../../lib/phone';
 import { IMPORT_COLUMNS, dash, downloadImportTemplate, exportRows, nearestType, sheetToObjects, usd } from './cmaModel';
 
 const BADGE = { website: 'Website', manual: 'Manual', closed: 'Closed' };
@@ -24,7 +26,7 @@ const COMPSET_COLUMNS = [
   { header: 'Status', get: (x) => BADGE[x.c.badge], width: 10 },
   { header: 'Distance (Mi)', get: (x) => (x.c.distanceMiles == null ? '' : x.c.distanceMiles), width: 12 },
   { header: 'Address', get: (x) => x.c.address, width: 30 },
-  { header: 'Phone', get: (x) => x.c.phone, width: 14 },
+  { header: 'Phone', get: (x) => formatPhone(x.c.phone), width: 18 },   // room for "+1 (760) 555-0101"
   { header: 'Their Size', get: (x) => x.r?.theirSize || '', width: 12 },
   { header: 'Surface / Access', get: (x) => x.r?.access || '', width: 18 },
   { header: 'Street Rate', get: (x) => (x.r ? usd(x.r.street) : ''), width: 12 },
@@ -240,7 +242,8 @@ function AddCompetitorModal({ data, onClose, onSaved }) {
       <div className="cma-form">
         <label>Name<input className="form-input" value={f.name} maxLength={120} onChange={set('name')} placeholder="Sav On Storage" /></label>
         <label>Address<input className="form-input" value={f.address} maxLength={240} onChange={set('address')} /></label>
-        <label>Phone<input className="form-input" value={f.phone} maxLength={40} onChange={set('phone')} /></label>
+        {/* A narrow cell: the one self-formatting box (Neil, 12/29/2026). */}
+        <label>Phone<PhoneBox value={f.phone} maxLength={40} onChange={(v) => setF({ ...f, phone: v })} /></label>
         <label>Website<input className="form-input" value={f.website} maxLength={300} onChange={set('website')} placeholder="Optional" /></label>
         <label>Miles Away<input className="form-input" type="number" min="0" step="0.1" value={f.distance} onChange={set('distance')} /></label>
         <label>Property Type<input className="form-input" value={f.type} maxLength={80} onChange={set('type')} placeholder="Self-Storage & RV Storage" /></label>
@@ -405,7 +408,7 @@ export default function CmaCompSet({ facility }) {
             <div className="cma-panel-head">
               <div>
                 <h3 className="cma-h3" style={sel.closed ? { textDecoration: 'line-through' } : undefined}>{sel.name}</h3>
-                <div className="cma-sub">{[sel.address, sel.phone, sel.propertyType].filter(Boolean).join(' · ') || 'No address or phone on file'}</div>
+                <div className="cma-sub">{[sel.address, formatPhone(sel.phone), sel.propertyType].filter(Boolean).join(' · ') || 'No address or phone on file'}</div>
                 {sel.closed && <div className="cma-sub">Closed{sel.closedNote ? ` - ${sel.closedNote}` : ''}. Excluded from every average, kept for history.</div>}
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

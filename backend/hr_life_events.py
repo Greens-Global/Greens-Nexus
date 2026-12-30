@@ -2107,6 +2107,18 @@ def reopen_intake(db: Session, ev: HrLifeEvent, by: str) -> str:
     return token
 
 
+def _phone(db: Session, value, company: str, own: str = "") -> str:
+    """A typed phone in the one standard form (Neil, 12/29/2026,
+    phone_format.py); no code = the person's country, else the company's."""
+    from phone_format import standard
+    if not str(value or "").strip():
+        return ""
+    country = (own or "").strip()
+    if not country and company:
+        country = db.query(HrEntity.country).filter(HrEntity.id == company).scalar() or ""
+    return standard(str(value), country)
+
+
 def card_from_intake(db: Session, ev: HrLifeEvent) -> None:
     """The legal name and phone given for the packet become the candidate
     card's, so the hire is created with what the person signs as."""
@@ -2117,7 +2129,7 @@ def card_from_intake(db: Session, ev: HrLifeEvent) -> None:
     if cand is not None:
         cand.first_name = i.get("first_name") or cand.first_name
         cand.last_name = i.get("last_name") or cand.last_name
-        cand.phone = i.get("phone") or cand.phone
+        cand.phone = _phone(db, i.get("phone"), cand.company) or cand.phone
         cand.updated_at = _now()
 
 
@@ -2875,6 +2887,12 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
                 continue                                   # the profile keeps a real date or nothing
         if field == "gender":
             v = next((g for g in _GENDERS if g.lower() == v.lower()), v)
+        if field == "nationalId":
+            # Kept sealed (Neil, 12/29/2026, person_secrets.py); the number
+            # already on file keeps the form it has.
+            import person_secrets
+            personal[field] = person_secrets.keep_or_seal(personal.get(field), v[:120])
+            continue
         personal[field] = v[:120]
     _add_to_address(personal, [next((named[k] for k in keys if named.get(k)), "") for keys in (_CITY_KEYS, _ZIP_KEYS)])
     named = _named(fields, answers, set())
@@ -2887,8 +2905,10 @@ def _profile_from_answers(fields: list, answers: dict, personal: dict, bank: lis
     t = (acc.get("type") or "").lower()
     acc["type"] = next((x for x in ("savings", "current", "checking") if x in t), "checking")
     acc = {"holder": holder, "bankName": "", "routingOrIfsc": "", **acc}
-    if not any(str(b.get("number") or "") == acc["number"] for b in bank if isinstance(b, dict)):
-        bank.append(acc)
+    # The same account never twice; its number is sealed where it is kept
+    # (Neil, 12/29/2026, person_secrets.py).
+    import person_secrets
+    person_secrets.bank_add(bank, acc)
 
 
 _FILL_ID = re.compile(r"(?:^|-)fill\d+$")
@@ -2940,7 +2960,7 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
         personal["emergency"] = {**dict(personal.get("emergency") or {}),
                                  "name": str(i.get("emergency_name") or "").strip(),
                                  "relationship": str(i.get("emergency_relationship") or "").strip(),
-                                 "phone": str(i.get("emergency_phone") or "").strip()}
+                                 "phone": _phone(db, i.get("emergency_phone"), emp.company, emp.country)}
     # The packet's Details Form and what was typed while signing: date of
     # birth, gender and national ID reach Personal Details, city and ZIP the
     # Current Address, the bank account Pay & Benefits, PAN Compliance; every
@@ -2957,7 +2977,7 @@ def _apply_hire_details(db: Session, ev: HrLifeEvent, emp: NexusEmployee) -> Non
     personal.pop("packetDetails", None)                   # the old Hiring Details rows (Oct 14-16)
     emp.personal = personal
     if str(i.get("phone") or "").strip():
-        emp.phone = str(i["phone"]).strip()
+        emp.phone = _phone(db, i["phone"], emp.company, emp.country)
     ids = [d.get("documentId") for d in (ev.documents or []) if d.get("documentId")]
     if ids:
         db.query(Document).filter(Document.id.in_(ids)).update({"employee_id": emp.id}, synchronize_session=False)
@@ -3698,6 +3718,27 @@ def direct_reports(db: Session, emp: NexusEmployee) -> list:
     return out
 
 
+def _works_here(db: Session, email: str, leaving: NexusEmployee, *, internal: bool = False,
+                active: bool = False) -> bool:
+    """Is `email` someone on the People list who is staying - a live row that
+    is not Left and is not the leaver's own. A rehire's old Left row beside a
+    working one does not count against them. `internal`: never a guest or an
+    external; `active`: not Inactive either."""
+    em = (email or "").strip().lower()
+    if not em:
+        return False
+    out = ("offboarded", "inactive") if active else ("offboarded",)
+    rows = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == em).all()
+    return any(r.id != leaving.id and (r.status or "") not in out
+               and (not internal or (r.identity_type or "internal") == "internal") for r in rows)
+
+
+def _takes_handover(db: Session, email: str, leaving: NexusEmployee) -> bool:
+    """May `email` be named on Offboard to take the leaver's work: on the
+    People list, working here, not a guest (Offboarding Handover's rule)."""
+    return _works_here(db, email, leaving, internal=True, active=True)
+
+
 def roles_held(db: Session, email: str) -> list:
     """The approver / owner settings that name them (Neil, 11/14/2026): the
     Review step lists each with where it is changed - nothing is changed
@@ -3789,6 +3830,11 @@ def plan_separation(db: Session, user: dict, eid: str, inputs: dict, scope, lock
                                                  NexusEmployee.status != "offboarded").first())
             if mgr is None or mgr.id == emp.id:
                 raise PacketError("Pick someone in Nexus People who is staying to take over their direct reports.")
+        # Whoever takes their work is a person who can receive it - the
+        # backstop setting's own test (hr_handover.put_handover). The form
+        # sent any address at all (People review, 12/29/2026).
+        if d["offboarding"]["handoverTo"] and not _takes_handover(db, d["offboarding"]["handoverTo"], emp):
+            raise PacketError("Pick someone on the People list who works here to take over their work.")
     name = (emp.display_name or f"{emp.first_name} {emp.last_name}").strip()
     entity = db.query(HrEntity).filter(HrEntity.id == emp.company).first() if emp.company else None
     company = entity.name if entity else "their company"
@@ -3878,6 +3924,19 @@ def _separation_status_body(ev: HrLifeEvent):
                           offboarding=d.get("offboarding") or None)
 
 
+_LEFT_RESULT = ("m365", "items", "handover", "teamsLeft", "cleared", "access", "problems")
+
+
+def _still_waiting(db: Session, ev: HrLifeEvent, was: str) -> bool:
+    """Lock the offboarding and read it again: is it still waiting to be
+    applied, as it was (`was`) when this try began. The status change commits
+    part way, which lets the lock go, and the pass and a person's own press
+    can both be on one exit - only one of them runs the steps after it."""
+    row = (db.query(HrLifeEvent).filter(HrLifeEvent.id == ev.id)
+           .with_for_update().populate_existing().first())
+    return row is not None and (row.apply_status or "") == was
+
+
 def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
     """Run the status change (Left) for an offboarding. Commits."""
     from routers.hr import apply_status_change
@@ -3886,11 +3945,37 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         ev.apply_status, ev.apply_note = "canceled", "The employee record is gone."
         db.commit()
         return {}
+    retry, known, was = False, True, ev.apply_status or ""
     if emp.status == "offboarded":
-        ev.apply_status, ev.applied_at, ev.apply_note = "applied", _now(), "Already marked Left."
+        if ev.apply_status != "scheduled":
+            ev.apply_status, ev.applied_at, ev.apply_note = "applied", _now(), "Already marked Left."
+            db.commit()
+            return {}
+        # Left, but THIS offboarding never finished: an earlier try marked them
+        # Left (apply_status_change commits that first) and a later step threw,
+        # so the event stayed scheduled. This branch used to say "Already
+        # marked Left" and stop - the reports kept naming the leaver and their
+        # open asks were never handed on. Every step below only acts on what
+        # is still outstanding, so it runs again here (People review, 12/29/2026).
+        if not _still_waiting(db, ev, was):
+            return {}
+        retry, known = True, "left_result" in (ev.inputs or {})
+        out = dict((ev.inputs or {}).get("left_result") or {})
+    else:
+        out = apply_status_change(db, emp, _separation_status_body(ev), ev.created_by)
+        # What the status change did is kept on the event at once, so a retry
+        # can still say it - items to return, a Microsoft 365 problem - when a
+        # step below throws. Dropped again once the offboarding has applied.
+        try:
+            kept = json.loads(json.dumps({k: (out or {}).get(k) for k in _LEFT_RESULT if (out or {}).get(k)},
+                                         default=str))
+        except (TypeError, ValueError):
+            kept = {}
+        if _still_waiting(db, ev, was):
+            ev.inputs = {**(ev.inputs or {}), "left_result": kept}
         db.commit()
-        return {}
-    out = apply_status_change(db, emp, _separation_status_body(ev), ev.created_by)
+        if not _still_waiting(db, ev, was):
+            return out
     # Started when the exit was scheduled (Neil, 11/14/2026) - only an exit
     # that applies at once, or one scheduled before that, starts it here.
     start_exit_checklist(db, emp, ev)
@@ -3906,13 +3991,16 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         from routers.task_projects import resolve_handover_target
         to = resolve_handover_target(db, emp.work_email or "",
                                      (((ev.inputs or {}).get("offboarding") or {}).get("handoverTo") or ""))
-        handed = leaver_asks.hand_on(db, emp, to, ev.created_by)
+        # Its own savepoint: a database error inside it must not take the
+        # reports that just moved, or the rest of the offboarding, with it.
+        with db.begin_nested():
+            handed = leaver_asks.hand_on(db, emp, to, ev.created_by)
     except Exception as e:   # noqa: BLE001 - the offboarding goes on
         print(f"[life-events] open asks not handed on for {emp.id}: {e}")
     ev.apply_status, ev.applied_at = "applied", _now()
     ho = (out or {}).get("handover") or {}
     it = (out or {}).get("items") or {}
-    bits = ["Marked Left"]
+    bits = ["Finished the steps a first try left" if retry else "Marked Left"]
     if it.get("returnPending"):
         bits.append(f"{it['returnPending']} item(s) to return")
     if ho.get("reassigned"):
@@ -3944,6 +4032,13 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         exit_statement.flag(db, emp, "m365_issue", f"M365 issue: {m['error']}", event=ev)
     elif m.get("none"):
         bits.append(f"M365: {m['none']}")
+    # Leaver steps that did not happen are said and flagged, each one (People
+    # review, 12/29/2026): shifts not removed, logins not handed over, sessions
+    # not ended. They were printed to the server log and nowhere else.
+    problems = [str(p).strip() for p in ((out or {}).get("problems") or []) if str(p or "").strip()]
+    for i, p in enumerate(problems, 1):
+        bits.append(p)
+        exit_statement.flag(db, emp, f"{exit_statement.STEP_CODE}:{i}", p, event=ev)
     rerouted = _package_follows_the_leaver(db, ev, emp)
     if rerouted:
         bits.append(rerouted)
@@ -3952,6 +4047,14 @@ def apply_separation_now(db: Session, ev: HrLifeEvent) -> dict:
         rerouted = _package_follows_the_leaver(db, pk, emp)
         if rerouted:
             bits.append(rerouted)
+    if retry and not known:
+        # The first try never said how the status change went, so its
+        # Microsoft 365 steps cannot be vouched for.
+        p = ("Microsoft 365 was not confirmed on the first try - check their sign-in is blocked and their "
+             "licenses are released")
+        bits.append(p)
+        exit_statement.flag(db, emp, f"{exit_statement.STEP_CODE}:m365", p, event=ev)
+    ev.inputs = {k: v for k, v in (ev.inputs or {}).items() if k != "left_result"}
     ev.apply_note = "; ".join(bits)
     ev.updated_at = _now()
     db.flush()
@@ -3989,7 +4092,8 @@ def reassign_reports(db: Session, emp: NexusEmployee, ev: HrLifeEvent) -> str:
     11/14/2026), and whom they covered as Backup Manager goes back to the
     default backup. Runs when they become Left; the rows are locked (a
     People save racing it must not undo it). Recorded on the exit's
-    activity. Returns the note for the record ('' = nothing moved)."""
+    activity. Returns the note for the record ('' = nothing moved). Only
+    rows that still name the leaver are touched, so it is safe to run again."""
     em = (emp.work_email or "").strip().lower()
     to = (((ev.inputs or {}).get("offboarding") or {}).get("reportsTo") or "").strip().lower()
     if not em:
@@ -4001,22 +4105,57 @@ def reassign_reports(db: Session, emp: NexusEmployee, ev: HrLifeEvent) -> str:
             .order_by(NexusEmployee.id).with_for_update().all())
     if not rows:
         return ""
-    now, moved, cleared = _now(), [], []
+    import exit_statement
+
+    def named(r) -> str:
+        return (r.display_name or f"{r.first_name or ''} {r.last_name or ''}").strip() or r.work_email
+
+    # The leaver's own manager, when that person is staying.
+    above = (emp.manager_email or "").strip().lower()
+    above = above if above != em and _works_here(db, above, emp) else ""
+    bits, trouble = [], ""
+    has_reports = any((r.manager_email or "").strip().lower() == em for r in rows)
+    # The pick was checked when the exit was scheduled, not on the last day:
+    # by now that person may have left too (People review, 12/29/2026).
+    if to and has_reports and not _works_here(db, to, emp):
+        gone = person_name(db, to) or to
+        if above:
+            trouble = (f"{gone} was picked to take their direct reports but no longer works here - they went to "
+                       f"{person_name(db, above) or above} instead")
+        else:
+            trouble = (f"{gone} was picked to take their direct reports but no longer works here - their reports "
+                       f"still need a manager")
+        to = above
+    now, moved, cleared, lifted = _now(), [], [], []
     for r in rows:
-        if (r.manager_email or "").strip().lower() == em and to and to != (r.work_email or "").lower():
+        mine = (r.work_email or "").strip().lower()
+        if (r.manager_email or "").strip().lower() == em and to and to != mine:
             r.manager_email, r.updated_at = to, now
-            moved.append((r.display_name or f"{r.first_name or ''} {r.last_name or ''}").strip() or r.work_email)
+            moved.append(named(r))
+        elif (r.manager_email or "").strip().lower() == em and to:
+            # The new manager was one of the leaver's own reports: they go up
+            # to the leaver's manager. Skipped, they kept the leaver as their
+            # manager and the offboarding never finished (People review, 12/29/2026).
+            up = above if above != mine else ""
+            r.manager_email, r.updated_at = up, now
+            first = (r.first_name or "").strip() or named(r)
+            lifted.append(f"{first} now reports to {person_name(db, up) or up}" if up
+                          else f"{first} has no manager now")
         if (r.backup_manager_email or "").strip().lower() == em:
             r.backup_manager_email, r.updated_at = "", now
-            cleared.append((r.display_name or f"{r.first_name or ''} {r.last_name or ''}").strip() or r.work_email)
+            cleared.append(named(r))
     db.flush()
-    import exit_statement
-    bits = []
     if moved:
         who = person_name(db, to) or to
         note = f"{len(moved)} direct report(s) now report to {who}: {', '.join(sorted(moved))}"
         exit_statement.record(db, emp, ev.created_by, "reports_moved", note)
         bits.append(f"{len(moved)} direct report(s) moved to {who}")
+    for line in lifted:
+        exit_statement.record(db, emp, ev.created_by, "reports_moved", line)
+        bits.append(line)
+    if trouble:
+        exit_statement.flag(db, emp, exit_statement.REPORTS_CODE, trouble, event=ev)
+        bits.append(trouble)
     if cleared:
         exit_statement.record(db, emp, ev.created_by, "backups_cleared",
                               f"No longer Backup Manager for: {', '.join(sorted(cleared))} - the default backup applies")
@@ -4108,10 +4247,24 @@ def _send_package(db: Session, user: dict, plan: dict, ev: HrLifeEvent, *, exclu
             ev.status = "sent"
 
 
+def may_offboard(db: Session, user: dict, emp: NexusEmployee, details: Optional[dict] = None,
+                 doing: str = "offboard") -> None:
+    """Who may offboard this person (Neil, 12/29/2026): never someone above the
+    caller's tier, an Administrator or themselves (people_guard.refuse_above),
+    and Export Mailbox ticked on the form asks the standalone export's own
+    rule - Offboard used to skip both. Raises a 403."""
+    import people_guard
+    people_guard.refuse_above(db, user, emp, doing)
+    if ((details or {}).get("offboarding") or {}).get("exportRequested"):
+        from routers.hr import _assert_may_export
+        _assert_may_export(db, user, emp)
+
+
 def send_separation(db: Session, user: dict, eid: str, inputs: dict, scope, *, excluded_ack: bool,
                     ip: str = "", user_agent: str = "") -> tuple:
     plan = plan_separation(db, user, eid, inputs, scope, lock=True)
     emp, d = plan["employee"], plan["details"]
+    may_offboard(db, user, emp, d)      # before anything is scheduled or applied
     if plan["unresolved"]:
         raise PacketError("Fill in: " + ", ".join(plan["unresolved"]) + ".")
     busy = (db.query(HrLifeEvent).filter(HrLifeEvent.employee_id == emp.id, HrLifeEvent.kind == "separation",
@@ -4876,8 +5029,8 @@ def _bank_from_direct_deposit(db: Session, req: HrSignRequest, fields: list, emp
                 acc["amountPerPay"] = amount
             elif percent:
                 acc["percent"] = percent
-        if not any(str(b.get("number") or "") == number for b in bank):
-            bank.append(acc)
+        import person_secrets
+        if person_secrets.bank_add(bank, acc):      # sealed, and never the same account twice
             added = True
     if added:
         emp.bank = bank

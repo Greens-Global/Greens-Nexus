@@ -17,6 +17,11 @@ it (the common ancestor):
     when both moved, Nexus wins - HR is the source of truth for people
   - no base yet (first sync) -> an empty Nexus field takes M365's value, a
     filled one is pushed
+A phone is compared as a NUMBER, never as a string (Neil, 12/29/2026,
+phone_format.py): the same number in another dress is not a move. Microsoft
+is handed Nexus's standard form once; if it keeps its own dress - or refuses,
+as it does for an Entra admin's phones - both are left alone. A number that
+comes in from Microsoft is stored in the standard form.
 Writes to Entra follow the same switch as every other one
 (hr._entra_writes_enabled - production only); pulling is allowed everywhere.
 Nothing here runs on the event loop: the loop hands each pass to a thread.
@@ -29,6 +34,7 @@ import httpx
 
 from countries import country_code, country_name
 import job_switch
+from phone_format import same_number, standard
 
 SYNC_EVERY_SEC = 15 * 60
 
@@ -46,6 +52,7 @@ FIELDS = (
     ("department", "department"),
 )
 CONTACT_COLUMNS = frozenset(f for f, _ in FIELDS)
+PHONE_FIELDS = frozenset(("phone", "office_phone"))
 _SELECT = "id," + ",".join(a for _, a in FIELDS)
 _SELECT_ALL = _SELECT + ",mail,userPrincipalName,displayName,givenName,surname"   # what photo_accounts matches on
 LABELS = {"phone": "Mobile phone", "office_phone": "Office phone", "location": "Office",
@@ -107,9 +114,72 @@ def _save_state(emp, base: dict, error: str = "") -> None:
     emp.m365_sync = {**_state(emp), "base": base, "at": _now(), "error": error[:300]}
 
 
-def merge(emp, g: dict) -> tuple[dict, set]:
+def _same_state(was: dict, now: dict) -> bool:
+    """Did a pass leave a person's saved state as it found it - the same
+    base, the same error - so there is nothing to write but a new time?"""
+    return bool(was.get("at")) and was.get("base") == now.get("base") \
+        and (was.get("error") or "") == (now.get("error") or "")
+
+
+def _has_changes(db) -> bool:
+    """Is there anything in this session a commit would write?"""
+    return bool(db.new or db.deleted) or any(db.is_modified(o) for o in db.dirty)
+
+
+# When the last pass over everyone finished - ONE nexus_settings row a pass,
+# never a time on each person (Neil, 12/29/2026). A person's own
+# m365_sync["at"] moves only when something of theirs did, so their page
+# shows the later of the two.
+LAST_PASS_KEY = "m365_contact_sync.last_pass"
+
+
+def last_pass_at(db) -> str:
+    """When the last pass over every linked person finished: UTC ISO, ''
+    before the first one. Someone the pass leaves out (they left, their
+    account is gone) was not checked by it."""
+    from models import NexusSetting
+    row = db.get(NexusSetting, LAST_PASS_KEY)
+    return (row.value or "") if row is not None else ""
+
+
+def _note_pass(db) -> None:
+    from models import NexusSetting
+    now = _now()
+    row = db.get(NexusSetting, LAST_PASS_KEY)
+    if row is None:
+        db.add(NexusSetting(key=LAST_PASS_KEY, value=now, updated_by="microsoft365-sync", updated_at=now))
+    else:
+        row.value, row.updated_at = now, now
+    db.commit()
+
+
+def _own_country(emp) -> str:
+    return (getattr(emp, "country", "") or "").strip().upper()
+
+
+def phone_country(db, emp, g: dict) -> str:
+    """The country that reads a phone with no code of its own: the person's,
+    else their company's. The company is asked of the database only when such
+    a number is there - once the numbers are standard, never."""
+    own = _own_country(emp)
+    if own:
+        return own
+    base = _base(emp)
+    held = [v for field, attr in FIELDS if field in PHONE_FIELDS
+            for v in (remote_value(g, attr), local_value(emp, field), base.get(field) or "")]
+    company = (getattr(emp, "company", "") or "").strip()
+    if not company or all(not v or v.startswith("+") for v in held):
+        return ""
+    from holiday_policies import company_countries
+    return company_countries(db, [company]).get(company, "")
+
+
+def merge(emp, g: dict, country: str = "") -> tuple[dict, set]:
     """Apply what changed in Microsoft 365 to `emp`; say what Nexus must push.
-    Returns ({field: (old, new)} pulled into Nexus, {fields to push})."""
+    Returns ({field: (old, new)} pulled into Nexus, {fields to push}).
+    `country` reads a phone with no code of its own (`phone_country`); left
+    out, it is the person's own."""
+    country = country or _own_country(emp)
     base = _base(emp)
     pulled, to_push = {}, set()
     for field, attr in FIELDS:
@@ -119,16 +189,27 @@ def merge(emp, g: dict) -> tuple[dict, set]:
             base[field] = r
             continue
         b = base.get(field)
+        phone = field in PHONE_FIELDS
+        if phone and r and loc and same_number(r, loc, country):
+            # The same number in another dress. Microsoft is handed the
+            # standard form once (the base then says so); a dress it keeps, or
+            # one Nexus holds as typed, is nobody's move.
+            if b != loc and loc == standard(loc, country):
+                to_push.add(field)
+            continue
         if b is None:   # first sync: fill an empty Nexus field, otherwise Nexus wins
             m365_moved, nexus_moved = (not loc and bool(r)), bool(loc)
+        elif phone:     # a new dress of the same number is not a move
+            m365_moved, nexus_moved = not same_number(r, b, country), not same_number(loc, b, country)
         else:
             m365_moved, nexus_moved = r != b, loc != b
         if m365_moved and not nexus_moved:
             if field == "country" and r and len(r) != 2:
                 continue   # a country Nexus has no code for - leave Nexus as is
             old = getattr(emp, field, "") or ""
-            setattr(emp, field, r)
-            pulled[field] = (old, r)
+            new = standard(r, country) if phone else r
+            setattr(emp, field, new)
+            pulled[field] = (old, new)
             base[field] = r
         elif nexus_moved:
             to_push.add(field)
@@ -167,10 +248,13 @@ def patch_user(token: str, m365_id: str, payload: dict) -> list:
     raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
 
 
-def push(token: str, emp, fields) -> list:
+def push(token: str, emp, fields, country: str = "") -> list:
     """PATCH these fields onto the person's Entra account - an emptied field
     clears it there too - and record the ones that landed as the new base (an
-    admin's phones stay waiting, with the reason). Raises on failure."""
+    admin's phones stay waiting, with the reason). Raises on failure.
+    A refused phone that is the number Microsoft already has, in another
+    dress, is not asked again and raises no note (Neil, 12/29/2026)."""
+    country = country or _own_country(emp)
     fields = [f for f in fields if f in CONTACT_COLUMNS]
     if not fields:
         return []
@@ -181,14 +265,17 @@ def push(token: str, emp, fields) -> list:
     left_out = patch_user(token, emp.m365_id, payload)
     landed = [f for f, a in FIELDS if f in fields and a not in left_out]
     base = _base(emp)
-    for f in landed:
+    same = [f for f, a in FIELDS if f in fields and a in left_out and f in PHONE_FIELDS
+            and base.get(f) and same_number(local_value(emp, f), base[f], country)]
+    for f in landed + same:
         base[f] = local_value(emp, f)
-    _save_state(emp, base, ADMIN_LOCKED_NOTE if left_out else "")
+    _save_state(emp, base, ADMIN_LOCKED_NOTE if len(left_out) > len(same) else "")
     return [a for f, a in FIELDS if f in landed]
 
 
 def fetch_user(token: str, m365_id: str) -> dict:
-    r = httpx.get(f"https://graph.microsoft.com/v1.0/users/{m365_id}?$select={_SELECT}",
+    # With the name fields, so not_a_person can tell a mailbox from a person.
+    r = httpx.get(f"https://graph.microsoft.com/v1.0/users/{m365_id}?$select={_SELECT_ALL}",
                   headers={"Authorization": f"Bearer {token}"}, timeout=20)
     if not r.is_success:
         raise RuntimeError(f"Graph {r.status_code}: {r.text[:180]}")
@@ -209,6 +296,23 @@ def _fetch_all(token: str) -> dict:
     return out
 
 
+# A People row can stay linked to a shared mailbox or a room: the directory
+# sync lists those for a person to settle and no longer removes them (Neil,
+# 12/29/2026). Until someone does, nothing here writes a person's profile
+# onto that account or its details onto the person.
+NOT_A_PERSON = ("That Microsoft 365 account is a shared mailbox, a room or the account of someone who left - "
+                "not a person's. Nothing was synced.")
+
+
+def not_a_person(g: dict) -> bool:
+    """Is this account something other than a person's (hr._is_non_person:
+    no first and last name, a room's or mailbox's name, "#Inactive")? Said
+    only of an answer that carries the name fields - one that was not asked
+    for them cannot tell, and is treated as a person's."""
+    from routers.hr import _is_non_person
+    return "givenName" in g and "surname" in g and _is_non_person(g)
+
+
 def _audit(db, emp, pulled: dict) -> None:
     from models import AuditLog
     db.add(AuditLog(timestamp=_now(), user_email="microsoft365-sync", user_role="system",
@@ -218,15 +322,20 @@ def _audit(db, emp, pulled: dict) -> None:
 
 
 def sync_one(db, token: str, emp, g: dict, writes: bool) -> dict:
-    """Merge one person and push what Nexus owns. Commits nothing."""
-    pulled, to_push = merge(emp, g)
+    """Merge one person and push what Nexus owns. Commits nothing. An
+    account that is not a person's is left alone (`skipped`): no pull, no
+    push, nothing saved."""
+    if not_a_person(g):
+        return {"pulled": [], "pushed": [], "error": "", "waiting": [], "skipped": "not_a_person"}
+    country = phone_country(db, emp, g)
+    pulled, to_push = merge(emp, g, country=country)
     if pulled:
         emp.updated_at = _now()
         _audit(db, emp, pulled)
     pushed, error = [], ""
     if to_push and writes:
         try:
-            pushed = push(token, emp, to_push)
+            pushed = push(token, emp, to_push, country=country)
         except Exception as e:   # noqa: BLE001 - recorded on the row, the run goes on
             error = str(e)[:300]
             _save_state(emp, _base(emp), error)
@@ -240,7 +349,10 @@ def sync_person(db, emp) -> dict:
     if not (emp.m365_id or "").strip():
         return {"pulled": [], "pushed": [], "error": "Not linked to a Microsoft 365 account."}
     token = _graph_token()
-    out = sync_one(db, token, emp, fetch_user(token, emp.m365_id), _entra_writes_enabled())
+    g = fetch_user(token, emp.m365_id)
+    if not_a_person(g):   # said, never a quiet "already in step"; no photo either
+        return {"pulled": [], "pushed": [], "error": NOT_A_PERSON}
+    out = sync_one(db, token, emp, g, _entra_writes_enabled())
     db.commit()
     sync_photos(db, token, [(emp, emp.m365_id)])
     return out
@@ -254,7 +366,7 @@ def sync_all() -> dict:
     from models import NexusEmployee
     from routers.hr import _entra_writes_enabled, _graph_token
     db = SessionLocal()
-    stats = {"checked": 0, "pulled": 0, "pushed": 0, "failed": 0}
+    stats = {"checked": 0, "pulled": 0, "pushed": 0, "failed": 0, "notPeople": 0}
     try:
         people = db.query(NexusEmployee).all()
         if not people:
@@ -267,18 +379,35 @@ def sync_all() -> dict:
             g = remote.get((emp.m365_id or "").lower())
             if not g:
                 continue   # account gone - the directory sync owns unlinking
+            if not_a_person(g):
+                # Counted, so a working person whose account only lacks a
+                # first and last name is never left out without a trace.
+                stats["notPeople"] += 1
+                continue
             stats["checked"] += 1
             try:
+                was = _state(emp)
                 r = sync_one(db, token, emp, g, writes)
                 stats["pulled"] += bool(r["pulled"])
                 stats["pushed"] += bool(r["pushed"])
                 stats["failed"] += bool(r["error"])
-                db.commit()
+                # Someone nothing moved for is left exactly as they were
+                # (People review, 12/29/2026): every pass used to write a new
+                # time on every linked person and commit each one, which also
+                # dropped the people lists everybody reads. So `at` is the last
+                # time something moved, failed or was asked for by a person
+                # (Sync Now, a save, a link) - not the last pass.
+                if not r["pulled"] and not r["pushed"] and _same_state(was, _state(emp)):
+                    emp.m365_sync = was
+                if _has_changes(db):
+                    db.commit()
             except Exception as e:   # noqa: BLE001 - one person never stops the rest
                 db.rollback()
                 stats["failed"] += 1
                 print(f"[m365-contact] {emp.work_email}: {type(e).__name__}: {str(e)[:200]}")
         stats["photos"] = sync_photos(db, token, photo_accounts(db, people, remote))
+        # Last, so a pass that moved nothing sends this one write and no more.
+        _note_pass(db)
         return stats
     finally:
         db.close()
@@ -300,7 +429,8 @@ def photo_accounts(db, people, remote: dict) -> list:
     out = []
     for emp, addr in zip(here, emails):
         if (emp.m365_id or "").strip():
-            out.append((emp, emp.m365_id))
+            if not not_a_person(remote.get(emp.m365_id.lower()) or {}):   # never a mailbox's picture
+                out.append((emp, emp.m365_id))
             continue
         found = accounts.get(addr, [])
         if (len(found) == 1 and emails.count(addr) == 1 and _in_company_domain(addr, domains)
@@ -374,7 +504,7 @@ async def m365_contact_sync_loop():
     while True:
         try:
             s = await asyncio.to_thread(sync_all)
-            if s.get("pulled") or s.get("pushed") or s.get("failed"):
+            if s.get("pulled") or s.get("pushed") or s.get("failed") or s.get("notPeople"):
                 print(f"[m365-contact] {s}")
         except Exception as e:   # noqa: BLE001
             print(f"[m365-contact] pass failed: {type(e).__name__}: {e}")

@@ -54,6 +54,33 @@ describe('PersonSearchSelect', () => {
     expect(onPick).toHaveBeenLastCalledWith('owner@gmail.com');
   });
 
+  // People review, 12/29/2026: past the eighth row the highlight used to
+  // leave the list's window, and Enter picked someone out of sight.
+  it('the arrow keys bring the highlighted person into view; the mouse does not move the list', () => {
+    const real = Element.prototype.scrollIntoView;
+    const shown = [];
+    Element.prototype.scrollIntoView = function (opts) { shown.push([this.textContent, opts]); };
+    try {
+      const onPick = vi.fn();
+      const many = Array.from({ length: 12 }, (_, i) => ({ email: `p${i}@x.com`, name: `Person ${String(i).padStart(2, '0')}` }));
+      render(<PersonSearchSelect groups={[{ label: 'Nexus People', people: many }]} onPick={onPick} placeholder="pick one" />);
+      const input = screen.getByPlaceholderText('pick one');
+      fireEvent.focus(input);
+      for (let i = 0; i < 10; i++) fireEvent.keyDown(input, { key: 'ArrowDown' });
+      expect(shown.at(-1)).toEqual(['Person 10p10@x.com', { block: 'nearest' }]);
+      expect(screen.getAllByRole('option')[10].getAttribute('aria-selected')).toBe('true');
+      fireEvent.keyDown(input, { key: 'ArrowUp' });
+      expect(shown.at(-1)[0]).toBe('Person 09p9@x.com');
+      const before = shown.length;
+      fireEvent.mouseEnter(screen.getAllByRole('option')[3]);       // the pointer's highlight never scrolls the list
+      expect(shown.length).toBe(before);
+      fireEvent.keyDown(input, { key: 'ArrowDown' });               // from where the mouse left it
+      expect(shown.at(-1)[0]).toBe('Person 04p4@x.com');
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(onPick).toHaveBeenLastCalledWith('p4@x.com');
+    } finally { Element.prototype.scrollIntoView = real; }
+  });
+
   it('says so when nothing matches', () => {
     const { input } = setup();
     fireEvent.change(input, { target: { value: 'zzz' } });
