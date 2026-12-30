@@ -591,7 +591,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
             {(f.exit_type === 'resignation' || f.exit_type === 'retirement') && (
               <div><label style={lbl}>Notice Given On</label>
                 <DateField value={f.notice_on} onChange={v => set('notice_on', v || '')} placeholder="MM/DD/YYYY" title="Notice given on" style={{ width: '100%' }} />
-                <div style={hint}>Leave empty for today. In California the final pay date turns on it.</div></div>
+                <div style={hint}>Leave empty for today. The final pay date for California staff turns on it.</div></div>
             )}
           </div>
           {f.last_day ? (
