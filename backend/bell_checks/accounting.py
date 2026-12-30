@@ -78,13 +78,23 @@ def _partner_change(db, row, memo):
     from routers.accounting_partners import _deciders
     if not row.ref_id:
         return None
-    ch = db.get(models.AccountingPartnerChange, row.ref_id)
-    if ch is None or (ch.status or "") != "pending":
+    P = models.AccountingPartnerChange
+    # ref_id = one change, or the batch it was asked in (12/29/2026).
+    waiting = db.query(P.requested_by).filter((P.id == row.ref_id) | (P.batch_id == row.ref_id), P.status == "pending").first()
+    if waiting is None:
         return False
-    if row.recipient == (ch.requested_by or "").lower():
+    if row.recipient == (waiting[0] or "").lower():
         return None
     deciders = _memo(memo, "partner_deciders", lambda: set(_deciders(db)))
     return True if row.recipient in deciders else None
+
+
+@check("accounting_partner_push", lambda N: N.type == "acct_partner_push")
+def _partner_push(db, row, memo):
+    """Changes this person approved that did not reach Intacct (partner_push.py)."""
+    import models
+    P = models.AccountingPartnerChange
+    return db.query(P.id).filter(P.push_by == row.recipient, P.push_error != "", P.status.in_(("pending", "check"))).first() is not None
 
 
 # ── Ask My Accountant: the question ──────────────────────────────────────────

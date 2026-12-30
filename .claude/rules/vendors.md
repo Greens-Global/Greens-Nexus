@@ -5,7 +5,11 @@ paths:
   - "frontend/src/components/VendorPick.jsx"
   - "frontend/src/components/accounting/VendorWork.jsx"
   - "frontend/src/components/accounting/PartnersTab.jsx"
+  - "frontend/src/components/accounting/PartnersCleanup.jsx"
   - "backend/routers/accounting_partners.py"
+  - "backend/partner_push.py"
+  - "backend/partner_cleanup.py"
+  - "backend/nexus_mcp_partners.py"
   - "backend/routers/requisitions.py"
   - "frontend/src/components/PurchaseRequest*.jsx"
   - "frontend/src/construction/VendorCompliance.jsx"
@@ -42,3 +46,29 @@ paths:
   expected cost and property (the ticket picker's properties,
   `property_links.require_linkable`). A new place that names a vendor uses
   `VendorPick` and `clean_pick` - never a second picker or a typed-only box.
+- **Nexus writes vendors, customers, items, classes and departments to
+  Intacct (Neil, 12/29/2026: "edit vendors directly in nexus and push it back
+  to intacct"; `backend/partner_push.py`, `routers/accounting_partners.py`).**
+  One path: every change, whoever makes it and however many at once, is an
+  `accounting_partner_changes` row, and only `partner_push` sends one.
+  WHO approves is the journal entry rule, `ama_review.may_push`, inside the
+  person's entities ("just like editing intacct entries"); their OWN edit goes
+  straight in with no second person, address changes included (Neil), and
+  everyone else's waits. A CLAUDE OR ANY ASSISTANT ONLY PROPOSES (Neil:
+  "claude can propose"): what it files is always Pending, even for someone who
+  may push, and nothing in the MCP approves or sends.
+  Sending: Intacct is read first (changed there meanwhile, an open balance on
+  a record going inactive, or a contact card another record shares = not sent,
+  with the reason); only the fields that differ go, ONCE; then it is read back.
+  No answer = read, never sent again (Check In Intacct). A duplicate or unused
+  record is made INACTIVE, never deleted; Put Back is a change of its own.
+  BANK AND PAYMENT DETAILS ARE NEVER READ, SHOWN OR CHANGED HERE - no field,
+  no import, no assistant. A tax ID is kept encrypted until it is sent, shown
+  by its last 4, and never through an assistant. An address change on a vendor
+  says "Call them first, on a number already on file" - a warning, never a
+  block. Unused = no ledger line in 3 years (Neil), read from the ledger, never
+  from Intacct's modified date (one import in May 2026 touched nearly all).
+  Many asked for in one press = ONE bell and ONE row in Approvals. Employees
+  stay in People; entities and GL accounts stay in Intacct.
+  `NEXUS_PARTNER_PUSH=true` turns the sending on (production only: dev never
+  writes to Intacct); while off, an approved change waits as before.
