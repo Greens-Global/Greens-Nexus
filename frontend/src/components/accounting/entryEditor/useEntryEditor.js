@@ -43,7 +43,7 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
     setError('');
     // A new entry (`start`) is its draft until Intacct has made it; from then on it is the entry with that number.
     const { made } = s.current;
-    const ask = start && !made ? api.newEntryEdit({ draftId: s.current.id || start.draftId || '', journal: start.journal || '' })
+    const ask = start && !made ? api.newEntryEdit({ draftId: s.current.id || start.draftId || '', journal: start.journal || '', copyOf: start.copyOf || '', reverseOf: start.reverseOf || '', templateId: start.templateId || '' })
       : api.openEntryEdit({ entryId: made?.entryId || entryId, entryNo: made?.entryNo || entryNo, chargeLine, charge: s.current.charge, fresh });
     return ask.then((d) => {
       if (!s.current.alive) return null;

@@ -71,6 +71,8 @@ const EntitiesTab = screen(() => import('../components/accounting/entities/Entit
 const EntityPage = screen(() => import('../components/accounting/entities/EntityPage'));
 const GlAccountsTab = screen(() => import('../components/accounting/RecordsLists').then((m) => ({ default: m.GlAccountsTab })));
 const JournalTab = screen(() => import('../components/accounting/JournalTab'));
+// 12/30/2026 (Neil): the place to write a journal entry - drafts, templates, what was posted from here.
+const JournalEntries = screen(() => import('../components/accounting/JournalEntries'));
 const ManualJournalEntries = screen(() => import('../components/accounting/ManualJournalEntries'));
 const PayrollSummary = screen(() => import('../components/accounting/PayrollSummary'));
 const SCREEN_LOADING = <div style={{ marginTop: 8 }}><SkeletonBlocks count={3} /></div>;
@@ -248,6 +250,9 @@ const BASE_TABS = [
     // 12/22/2026 (Neil, 12/18; Urmi): QuickBooks' Reclassify Transactions - any
     // account's lines, many at once, through AMA's own preview and push.
     // Accounting at Full only. 12/24/2026 (Neil): moved here from Trackers, first.
+    // 12/30/2026 (Neil): a new journal entry, first in Tools - only for the people who may post.
+    // (`write-entries`, never `journal-...`: that is a journal's own page.)
+    { key: 'write-entries', label: 'Journal Entries', Icon: BookOpen },
     { key: 'reclassify', label: 'Reclassify Transactions', Icon: Shuffle },
     { key: 'data', label: 'Reference Data', Icon: Database },
     { key: 'access', label: 'Access', Icon: ShieldCheck },
@@ -323,7 +328,7 @@ const SCREEN_OF = {
   intercompany: DataTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
   customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab, reclassify: ReclassifyTab, [AMA_PUSH]: AmaPushPage,
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
-  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, recurring: RecurringOverview,
+  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, 'write-entries': JournalEntries, recurring: RecurringOverview,
 };
 const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : manualJeOf(key) ? ManualJournalEntries : SCREEN_OF[key]);
 
@@ -365,7 +370,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   useEffect(() => {
     let alive = true;
     api.getMyAccountingAccess()
-      .then((d) => { if (alive) setAccess({ limited: !!d?.limited }); })
+      .then((d) => { if (alive) setAccess({ limited: !!d?.limited, mayPost: !!d?.mayPost }); })
       .catch(() => { if (alive) setAccess({ limited: false }); });
     return () => { alive = false; };
   }, []);
@@ -385,7 +390,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
   // Data, Intercompany and Investments are the editable reference grids (editors and up).
-  const allowed = (key) => (key === 'pfs' ? canPfs : journalOf(key) || entityOf(key) ? true : limited ? LIMITED_TABS.includes(key) || !!reportOf(key)
+  const allowed = (key) => (key === 'write-entries' ? !!access?.mayPost : key === 'pfs' ? canPfs : journalOf(key) || entityOf(key) ? true : limited ? LIMITED_TABS.includes(key) || !!reportOf(key)
     : (!['data', 'intercompany', 'investments'].includes(key) || canEdit) && (key !== 'access' || canManage) && (key !== 'compensation' || canManage) && (key !== 'reclassify' || canManage) && (key !== 'payroll-summary' || canPayrollSummary));
   // Groups (and the flyouts inside them) keep only the items this person may
   // open; an empty one goes, and a top-level group left with one item is a
@@ -489,6 +494,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       {entityOf(sub) && <EntityPage key={sub} code={entityOf(sub)} onSubChange={onSubChange} />}
       {isTax(sub) && <TaxReturns sub={sub} onSubChange={onSubChange} canEdit={canEdit} limited={limited} />}
       {journalOf(sub) && <JournalTab key={sub} symbol={journalOf(sub)} />}
+      {sub === 'write-entries' && <JournalEntries />}
       {(sub === 'manual-je' || manualJeOf(sub)) && <ManualJournalEntries key={sub} open={manualJeOf(sub) || ''} />}
     </>
   );
