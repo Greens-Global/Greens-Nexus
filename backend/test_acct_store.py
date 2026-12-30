@@ -223,6 +223,18 @@ class StoreTests(unittest.TestCase):
             accounting._acct_get_sync, accounting.start_sync = saved
         self.assertEqual(len(started), 1)
 
+    def test_a_refresh_with_no_accounting_service_is_a_424_never_a_500(self):
+        base = accounting._ACCT_BASE
+        try:
+            for url in ("", "http://127.0.0.1:9"):          # not set up (dev), and not answering
+                accounting._ACCT_BASE = url
+                for ask in (accounting.ledger_sync_start, accounting.ledger_sync_status):
+                    with self.assertRaises(accounting.HTTPException) as e:
+                        ask()
+                    self.assertEqual(e.exception.status_code, 424)
+        finally:
+            accounting._ACCT_BASE = base
+
     def test_an_accounting_service_that_cannot_be_asked_changes_nothing(self):
         store.set_version("A")
 
