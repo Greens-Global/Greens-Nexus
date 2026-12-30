@@ -19,6 +19,11 @@ const ROW = {
   },
 };
 
+// The Nexus date boxes as plain ones, so a test can set a value (the real ones: ui/DateInput.test.jsx).
+vi.mock('../ui/DateInput', () => {
+  const Box = ({ value, onChange, ariaLabel, min, disabled }) => <input data-dateinput="1" aria-label={ariaLabel} value={value || ''} min={min} disabled={disabled} onChange={(e) => onChange(e.target.value)} />;
+  return { DateInput: Box, DateTimeInput: Box };
+});
 vi.mock('../api', () => ({
   api: {
     timeTeam: () => Promise.resolve({ rows: [ROW] }),
@@ -76,7 +81,7 @@ describe("People > Time reads and edits punches on the employee's clock", () => 
   it("adds a punch typed on the employee's clock with their zone's offset on that date", async () => {
     await openRow();
     fireEvent.click(await screen.findByText(/Add punch/));
-    const inputs = document.querySelectorAll('input[type="datetime-local"]');
+    const inputs = document.querySelectorAll('[data-dateinput]');
     fireEvent.change(inputs[inputs.length - 1], { target: { value: '2026-12-01T09:00' } });
     fireEvent.click(screen.getByRole('button', { name: /^Add$/ }));
     await waitFor(() => expect(add).toHaveBeenCalled());

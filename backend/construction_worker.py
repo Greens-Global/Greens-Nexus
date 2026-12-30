@@ -907,6 +907,7 @@ def week_has_anything(db, project, week_start: str) -> bool:
     import construction_company
     import construction_labor
     import construction_tasks
+    from construction_field import local_day_of
     pid, first = project.id, date.fromisoformat(week_start[:10])
     end = first + timedelta(days=7)
     # The week's edges as UTC timestamps, as every *_at column is stored.
@@ -921,7 +922,7 @@ def week_has_anything(db, project, week_start: str) -> bool:
                              (T.voided == 0) | (T.voided.is_(None)),
                              T.local_date >= first.isoformat(), T.local_date < end.isoformat()).first():
         return True
-    if any(lo <= (taken or up or "") < hi for taken, up in
+    if any(first.isoformat() <= local_day_of(taken or up or "", zone) < end.isoformat() for taken, up in
            db.query(M.taken_at, M.uploaded_at).filter(M.project_id == pid, M.deleted_at == "",
                                                       M.daily_log_id == "", M.kind.in_(("photo", "video"))).all()):
         return True

@@ -11,6 +11,7 @@
 // `saved`: the mask of a private answer kept from an earlier visit - the box
 // stays empty and says so; typing replaces it.
 import { useState } from 'react';
+import { UsDateInput } from '../../ui/DateInput';
 import { applyMask, fieldFormat, formatCount, formatPlaceholder, formatInputMode } from '../../lib/fieldFormats';
 
 // Where the note sits: under the box, left-aligned with it on the left half
@@ -28,15 +29,23 @@ export default function SignTextField({ field: f, value, onChange, disabled = fa
   const note = error || count;
   const mode = formatInputMode(fmt);
   const label = f.label || 'Text';
+  const box = { ...(inputStyle || style), border: `2.2px ${error ? 'solid #dc2626' : 'dashed #fbbf24'}`,
+    background: error ? 'rgba(220,38,38,0.06)' : 'rgba(251,191,36,0.1)', borderRadius: 6, padding: '0 6px' };
   return (
     <>
-      <input ref={innerRef} value={value || ''} disabled={disabled} aria-label={label} aria-invalid={error ? 'true' : undefined}
+      {/* A date on a paper is picked, never typed (Neil, 12/30/2026): 05/06 typed in
+          India is June 5. It is kept as MM/DD/YYYY, as the paper prints it. */}
+      {fmt === 'date_mmddyyyy' ? (
+        <span ref={(el) => innerRef?.(el?.querySelector('button') || el)}>
+          <UsDateInput ariaLabel={label} className="" birth={/\bbirth\b/i.test(label)} value={value || ''} disabled={disabled} onChange={onChange}
+            placeholder={saved ? `Saved ${saved}` : 'Pick a date'} style={{ ...box, display: 'flex', overflow: 'hidden' }} />
+        </span>
+      ) : <input ref={innerRef} value={value || ''} disabled={disabled} aria-label={label} aria-invalid={error ? 'true' : undefined}
         placeholder={saved ? `Saved ${saved}` : formatPlaceholder(fmt) || f.label || 'Text'} inputMode={mode || undefined}
         autoComplete={f.sensitive ? 'off' : undefined}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={e => onChange(fmt ? applyMask(fmt, e.target.value) : e.target.value)}
-        style={{ ...(inputStyle || style), border: `2.2px ${error ? 'solid #dc2626' : 'dashed #fbbf24'}`,
-          background: error ? 'rgba(220,38,38,0.06)' : 'rgba(251,191,36,0.1)', borderRadius: 6, padding: '0 6px' }} />
+        style={box} />}
       {note && (
         <span role={error ? 'alert' : undefined}
           style={{ position: 'absolute', ...noteAnchor(style), zIndex: 2, maxWidth: 'min(60ch, 100%)', boxSizing: 'border-box',

@@ -1,48 +1,11 @@
 {
-  "asset/components/asset/TimelineStatusModal.jsx": {
-    "type=\"date\"": 1
-  },
-  "asset/components/maintenance/MaintenanceLogFilters.jsx": {
-    "type=\"date\"": 2
-  },
-  "asset/components/maintenance/MaintenanceReview.jsx": {
-    "type=\"date\"": 1
-  },
-  "asset/components/manage/ActivityLog.jsx": {
-    "type=\"date\"": 2
-  },
-  "asset/components/shared/CollectionTable.jsx": {
-    "type=\"date\"": 1
-  },
-  "asset/components/shared/FieldInput.jsx": {
-    "type=\"date\"": 2
-  },
-  "components/accounting/AskAccountantTab.jsx": {
-    "type=\"date\"": 2
-  },
-  "components/accounting/LeasingTab.jsx": {
-    "type=\"date\"": 4
-  },
-  "components/AddTimeModal.jsx": {
-    "type=\"date\"": 2
-  },
-  "components/audit/AuditLog.jsx": {
-    "type=\"date\"": 2
-  },
   "components/BodModal.jsx": {
     "toLocaleDateString(": 2
   },
   "components/DayTimeline.jsx": {
     "toLocaleTimeString(": 2
   },
-  "components/DefineMergeFieldModal.jsx": {
-    "type=\"date\"": 2
-  },
-  "components/DelegateApprovals.jsx": {
-    "type=\"date\"": 2
-  },
   "components/ESign.jsx": {
-    "type=\"date\"": 1,
     "toLocaleDateString(": 1
   },
   "components/GeofencePunchModal.jsx": {
@@ -51,72 +14,23 @@
   "components/ImageLightbox.jsx": {
     "toLocaleTimeString(": 1
   },
-  "components/LeaveBalances.jsx": {
-    "type=\"date\"": 1
-  },
-  "components/LiveCrewMap.jsx": {
-    "type=\"date\"": 1
-  },
-  "components/MyAvailability.jsx": {
-    "type=\"date\"": 1
-  },
   "components/PayrollTimecard.jsx": {
-    "toLocaleDateString(": 6,
-    "type=\"datetime-local\"": 5
-  },
-  "components/Reimbursements.jsx": {
-    "type=\"date\"": 1
-  },
-  "components/RetroPayReport.jsx": {
-    "type=\"date\"": 2
+    "toLocaleDateString(": 3
   },
   "components/ScreenshotsAdmin.jsx": {
-    "type=\"date\"": 1,
     "toLocaleTimeString(": 1
   },
-  "components/shifts/ScheduleDialogs.jsx": {
-    "type=\"date\"": 7
-  },
-  "components/shifts/ScheduleToolbar.jsx": {
-    "type=\"date\"": 3
-  },
-  "components/shifts/ShiftPanel.jsx": {
-    "type=\"date\"": 2
-  },
   "components/TimeAdmin.jsx": {
-    "type=\"date\"": 4,
-    "toLocaleDateString(": 4,
-    "type=\"datetime-local\"": 2
+    "toLocaleDateString(": 4
   },
   "components/TimeInsights.jsx": {
     "toLocaleTimeString(": 1
-  },
-  "components/TimeTrackingAdmin.jsx": {
-    "type=\"date\"": 1
-  },
-  "components/TypedFieldInput.jsx": {
-    "type=\"date\"": 1
-  },
-  "dashboard/essentials/Announcements.jsx": {
-    "type=\"date\"": 1
   },
   "dashboard/panels.jsx": {
     "Intl.DateTimeFormat(": 1
   },
   "directory/lib.js": {
-    "Intl.DateTimeFormat(": 4
-  },
-  "investor/CapitalCallsTab.jsx": {
-    "type=\"date\"": 3
-  },
-  "investor/CommitmentsTab.jsx": {
-    "type=\"date\"": 1
-  },
-  "investor/DistributionsTab.jsx": {
-    "type=\"date\"": 2
-  },
-  "investor/FundsTab.jsx": {
-    "type=\"date\"": 3
+    "Intl.DateTimeFormat(": 3
   },
   "lib/addTime.js": {
     "toLocaleDateString(": 1
@@ -127,51 +41,16 @@
   "m365.js": {
     "Intl.DateTimeFormat(": 1
   },
+  "sheets/panels.jsx": {
+    "<input placeholder=\"MM/DD/YYYY\">": 3
+  },
   "tasks/components.jsx": {
     "type=\"date\"": 2
-  },
-  "tasks/HomeView.jsx": {
-    "type=\"date\"": 1,
-    "toLocaleDateString(": 3
-  },
-  "tickets/TicketReports.jsx": {
-    "type=\"date\"": 2
-  },
-  "views/ExternalUsersPanel.jsx": {
-    "type=\"date\"": 1
-  },
-  "inventory/manage/ItemDetailsPanel.jsx": {
-    "type={...date...}": 1
   },
   "views/IT.jsx": {
     "toLocaleTimeString(": 2
   },
   "views/Locations.jsx": {
     "toLocaleTimeString(": 1
-  },
-  "views/SOP.jsx": {
-    "type=\"date\"": 2
-  },
-  "views/Testing.jsx": {
-    "type=\"date\"": 1
-  },
-  "components/Interviews.jsx": {
-    "type=\"datetime-local\"": 1
-  },
-  "dashboard/QuickActionModals.jsx": {
-    "type=\"datetime-local\"": 2
-  },
-  "tickets/TicketAtoms.jsx": {
-    "type=\"datetime-local\"": 1,
-    "type={...date...}": 1
-  },
-  "asset/components/asset/AssetDetailForm.jsx": {
-    "type={...date...}": 1
-  },
-  "components/OfferModal.jsx": {
-    "type={...date...}": 1
-  },
-  "components/DetailsFormFields.jsx": {
-    "type={...date...}": 1
   }
 }

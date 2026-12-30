@@ -3,6 +3,7 @@ import { X, Plus, Trash2 } from 'lucide-react';
 import TypedFieldInput from './TypedFieldInput';
 import { FIELD_SOURCES, FIELD_TYPES, VALIDATION_KEYS, OPTION_TYPES, slugifyToken, isValidToken,
   FORM_TYPE_OPTIONS, FORM_ONLY_TYPES, SHOW_IF_OPS } from '../lib/mergeFieldTypes';
+import { DateInput } from '../ui/DateInput';
 
 const overlayStyle = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1300, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 };
 const cardStyle = { background: 'var(--card)', borderRadius: 16, overflowY: 'auto', boxShadow: 'var(--shadow-lg)' };
@@ -295,11 +296,11 @@ export default function DefineMergeFieldModal({ initialLabel = '', existingDef =
                   <div style={{ display: 'flex', gap: 10 }}>
                     <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                       Earliest
-                      <input type="date" className="form-input" value={validation.minDate ?? ''} onChange={(e) => setV('minDate', e.target.value)} />
+                      <DateInput ariaLabel="Earliest Date" value={validation.minDate ?? ''} onChange={(v) => setV('minDate', v)} />
                     </label>
                     <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4, flex: 1 }}>
                       Latest
-                      <input type="date" className="form-input" value={validation.maxDate ?? ''} onChange={(e) => setV('maxDate', e.target.value)} />
+                      <DateInput ariaLabel="Latest Date" value={validation.maxDate ?? ''} onChange={(v) => setV('maxDate', v)} />
                     </label>
                   </div>
                 )}

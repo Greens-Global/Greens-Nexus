@@ -35,6 +35,8 @@ import { WarnMark } from './warnMark';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { createPortal } from 'react-dom';
 import { useMarketRates } from '../../lib/marketRates';
+import { DateField } from '../../tasks/components';
+import { noteCancel } from '../../lib/dialogEdits';
 import { formatPhone } from '../../lib/phone';
 
 // Accounting -> Loans & Financing (Neil and Charmi, 10/02: "Nothing has been
@@ -55,7 +57,7 @@ import { formatPhone } from '../../lib/phone';
 //     on hover), no Month Ago / Year Ago.
 //   - Principal paid = the debits to the loan's liability account in the
 //     period; interest paid = its own interest expense account (wired under
-//     Change Loan, or matched by title) - read from the ledger, not derived.
+//     Edit Loan, or matched by title) - read from the ledger, not derived.
 //   - Click a loan: the payments in the period (every entry opens), and the
 //     whole payment history in a section that opens and closes.
 //   - Export as Reports does it: Excel, CSV, PDF, Email, Save to Files.
@@ -81,7 +83,7 @@ import { formatPhone } from '../../lib/phone';
 //   - The period opens on the last closed month, not month-to-date (six days
 //     into a month nothing has posted, so every loan read "-"); a period with
 //     nothing posted says so ("No payments posted <range>").
-//   - Draws only for a Line of Credit (Loan Type under Change Loan, guessed
+//   - Draws only for a Line of Credit (Loan Type under Edit Loan, guessed
 //     from the GL title); the type shows beside the lender.
 //   - Loans | Stress Test: the portfolio stress test is its own full-width
 //     sub-tab (LoanStress.jsx) instead of a pop-up. Loan Planning (Charmi,
@@ -107,7 +109,7 @@ import { formatPhone } from '../../lib/phone';
 //     note on hover) instead of the bare asterisk.
 //   - Rate, Maturity and Monthly Payment are typed, not from Intacct: an
 //     editor changes them right in the row (click the figure), as well as
-//     under Change Loan.
+//     under Edit Loan.
 //   - + Add > From the Ledger reads active entities only and no longer
 //     follows Customize > Show Historical Entities (a Reports preference);
 //     the scan window has its own Include Historical Entities box, off.
@@ -115,12 +117,12 @@ import { formatPhone } from '../../lib/phone';
 // Oct 22 (Charmi):
 //   - "These are GL codes, Loan # will be different": GL Code is its own
 //     column (the principal account); Loan # is the loan's real number, typed
-//     under Change Loan ("-" until it is). A loan set up from the ledger had
+//     under Edit Loan ("-" until it is). A loan set up from the ledger had
 //     its account stored as its number - that no longer shows as Loan #.
 //   - No "Interest Shared" tag under the lender; the Interest Paid hover says
 //     how the figure was read, and why when it is negative.
 //   - Vendor wiring: a loan wired to its lender's vendor counts only that
-//     vendor's lines (Change Loan > Vendor; shown in the row detail).
+//     vendor's lines (Edit Loan > Vendor; shown in the row detail).
 
 // 11/19/2026 Loans clean-up (Charmi: "very hard to work with"): no bordered box
 // around each part - a hairline above it, the page's own background.
@@ -158,9 +160,9 @@ export function debitLine(rows) {
 /** How a row's Interest Paid was read, for its hover (Oct 22: the "Interest
  *  Shared" tag is gone, the hover still says it; a negative figure says why). */
 export function interestTitle(r) {
-  if (!r.interestAccounts?.length) return 'No interest account - wire one under Change Loan';
+  if (!r.interestAccounts?.length) return 'No interest account - wire one under Edit Loan';
   const how = `GL ${r.interestAccounts.map((a) => `${a.code} ${a.title}`).join(', ')} - ${INTEREST_SOURCE[r.interestSource] || ''}`;
-  const shared = r.interestSource === 'shared' ? ` (with ${r.interestSharedWith || 'other'} more loans, by balance - wire the loan's vendor or its own interest account under Change Loan)` : '';
+  const shared = r.interestSource === 'shared' ? ` (with ${r.interestSharedWith || 'other'} more loans, by balance - wire the loan's vendor or its own interest account under Edit Loan)` : '';
   const vendor = r.interestSource === 'vendor' && r.vendorId ? ` (${r.vendorName || r.vendorId})` : '';
   const negative = Number(r.interestPaid) < -0.005 ? '. Negative: more was credited to the interest account than debited in the period (a reversal or a reclass to principal) - open the lines to check' : '';
   return `${how}${shared}${vendor}${negative}`;
@@ -328,13 +330,15 @@ export const nothingPosted = (rows) => rows.length > 0 && rows.every((r) => !(Ma
 
 // Rate, Maturity and Monthly Payment are typed by hand (the ledger cannot say
 // them - Charmi, 10/14): an editor clicks the figure to change it in place.
-// Enter or leaving the field saves, Escape keeps the old value.
+// Enter or leaving the field saves, Escape keeps the old value. Maturity opens
+// the calendar and a day picked saves - never typed. It is the Nexus date box (12/30/2026, Neil): the browser's own one follows the computer's
+// region, so an accountant in India saw 30-06-2027 on a date saved as 06/30/2027.
 const TERMS = {
-  ratePct: { label: 'Rate', type: 'number', start: (l) => (l.ratePct == null ? '' : String(l.ratePct)) },
-  maturity: { label: 'Maturity', type: 'date', start: (l) => l.maturity || '' },
-  monthlyPayment: { label: 'Monthly Payment', type: 'text', start: (l) => (l.monthlyPayment == null ? '' : formatAmount(l.monthlyPayment)) },
+  ratePct: { label: 'Rate', start: (l) => (l.ratePct == null ? '' : String(l.ratePct)) },
+  maturity: { label: 'Maturity', start: (l) => l.maturity || '' },
+  monthlyPayment: { label: 'Monthly Payment', start: (l) => (l.monthlyPayment == null ? '' : formatAmount(l.monthlyPayment)) },
   // 11/21/2026: the loan's own DSCR covenant, on its sheet. Not typed = the default applies.
-  covenantMin: { label: 'Covenant Minimum', type: 'number', start: (l) => (l.covenantTyped ? String(l.covenantMin) : '') },
+  covenantMin: { label: 'Covenant Minimum', start: (l) => (l.covenantTyped ? String(l.covenantMin) : '') },
 };
 /** The PUT body for a typed term, or { error }; null when nothing changed. */
 export function termBody(field, text, loan) {
@@ -356,19 +360,25 @@ export function termBody(field, text, loan) {
   return v != null && v >= 0 ? { monthlyPayment: v } : { error: 'The monthly payment is an amount, like 5,995.51.' };
 }
 
+// Escape in a box changed in place drops what was typed, in the box only. The box
+// carries data-nx-esc-layer, so the popup guard leaves the key to it: its question
+// took the focus, and the box saved what it held on the way (12/30/2026).
+const dropTyped = (e) => { e.stopPropagation(); noteCancel(e.currentTarget.closest('.modal-overlay')); };
+
 // 11/19/2026 (Charmi: Loans "very hard to work with"; Neil 11/12: 14 loans
 // missing their terms): a term not typed yet reads "Add" for an editor, so
 // the empty ones are found and filled where they are; a save says so.
 function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, addLabel = 'Add', children }) {
   const [text, setText] = useState(null);   // null = not editing
   const [busy, setBusy] = useState(false);
+  const dropped = useRef(false);            // Escape: the browser blurs a box as it goes, and a blur saves
   if (!canEdit) return children;
   const term = TERMS[field];
   const name = loan.lender || loan.loanNo;
   const stop = (e) => e.stopPropagation();
-  const save = () => {
-    if (busy || text == null) return;
-    const body = termBody(field, text, loan);
+  const save = (value = text) => {
+    if (busy || value == null || dropped.current) return;
+    const body = termBody(field, value, loan);
     if (!body) { setText(null); return; }
     if (body.error) { onError(body.error); setText(null); return; }
     setBusy(true);
@@ -377,19 +387,28 @@ function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, addLa
       .catch((e) => { onError(e?.message || `Could not save the ${term.label.toLowerCase()}.`); setText(null); })
       .finally(() => setBusy(false));
   };
-  if (text != null) {
+  if (field === 'maturity') {
     return (
-      <input autoFocus type={term.type} value={text} disabled={busy} aria-label={`${term.label} of ${name}`} onClick={stop}
-        step={field === 'ratePct' ? '0.001' : field === 'covenantMin' ? '0.01' : undefined} min={term.type === 'number' ? '0' : undefined}
-        onChange={(e) => setText(e.target.value)} onBlur={save}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') setText(null); }}
-        style={{ ...control, height: 26, width: field === 'maturity' ? 132 : 104, textAlign: field === 'maturity' ? 'left' : 'right', fontVariantNumeric: 'tabular-nums' }} />
+      <span className={`acct-term-date${loan.maturity ? '' : ' acct-term-add'}`} role="presentation" onClick={stop}>
+        <DateField compact={!!loan.maturity} value={busy ? text || '' : loan.maturity || ''} disabled={busy} placeholder={addLabel} title={`Change ${term.label} of ${name}`}
+          onChange={(v) => { setText(v || ''); save(v || ''); }} />
+      </span>
     );
   }
-  const empty = field === 'maturity' ? !loan.maturity : field === 'covenantMin' ? !loan.covenantTyped : loan[field] == null;
+  if (text != null) {
+    const figure = field !== 'monthlyPayment';
+    return (
+      <input autoFocus data-nx-esc-layer="" type={figure ? 'number' : 'text'} value={text} disabled={busy} aria-label={`${term.label} of ${name}`} onClick={stop}
+        step={field === 'ratePct' ? '0.001' : field === 'covenantMin' ? '0.01' : undefined} min={figure ? '0' : undefined}
+        onChange={(e) => setText(e.target.value)} onBlur={() => save()}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); save(); } if (e.key === 'Escape') { dropTyped(e); dropped.current = true; setText(null); } }}
+        style={{ ...control, height: 26, width: 104, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
+    );
+  }
+  const empty = field === 'covenantMin' ? !loan.covenantTyped : loan[field] == null;
   return (
     <button type="button" className={`acct-term${empty ? ' acct-term-add' : ''}`} aria-label={`Change ${term.label} of ${name}`} title={`${term.label} is typed, not read from Intacct - click to ${empty ? 'add it' : 'change'}`}
-      onClick={(e) => { stop(e); setText(term.start(loan)); }}>{empty ? addLabel : children}</button>
+      onClick={(e) => { stop(e); dropped.current = false; setText(term.start(loan)); }}>{empty ? addLabel : children}</button>
   );
 }
 
@@ -405,7 +424,7 @@ function FilterSelect({ label, value, onChange, options, title = undefined, plai
   );
 }
 
-// 12/02/2026 (Neil): a row's actions under one "..." - Change Loan, the
+// 12/02/2026 (Neil): a row's actions under one "..." - Edit Loan, the
 // amortization schedule, the stress test, and Remove (still a hold to
 // confirm, right in the menu - Neil 10/30/2026).
 const MENU_ITEM = { display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '7px 10px', border: 'none', background: 'none', font: 'inherit', fontSize: 13, color: 'var(--text-primary)', cursor: 'pointer', borderRadius: 6, textAlign: 'left' };
@@ -416,14 +435,14 @@ function RowMenu({ loan, onEdit, onPlan, onRemove }) {
   const pick = (fn) => (e) => { e.stopPropagation(); setOpen(false); fn(); };
   return (
     <>
-      <button ref={btn} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${name}`} title="Change Loan, Amortization, Stress Test, Remove"
+      <button ref={btn} type="button" className="icon-btn" aria-haspopup="menu" aria-expanded={open} aria-label={`Actions for ${name}`} title="Edit Loan, Amortization, Stress Test, Remove"
         onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }} style={{ padding: 4, color: 'var(--text-muted)', background: 'none', border: 'none', cursor: 'pointer', display: 'inline-flex' }}>
         <MoreHorizontal size={16} />
       </button>
       <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} align="end" aria-label={`Actions for ${name}`}
         style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 10, boxShadow: 'var(--shadow-md, 0 8px 24px rgba(0,0,0,.12))', padding: 4, minWidth: 200 }}>
         <div role="none" onClick={(e) => e.stopPropagation()}>
-          <button type="button" role="menuitem" className="acct-loan-menu-item" style={MENU_ITEM} onClick={pick(onEdit)}><Pencil size={14} /> Change Loan</button>
+          <button type="button" role="menuitem" className="acct-loan-menu-item" style={MENU_ITEM} onClick={pick(onEdit)}><Pencil size={14} /> Edit Loan</button>
           <button type="button" role="menuitem" className="acct-loan-menu-item" style={MENU_ITEM} onClick={pick(() => onPlan('amortization'))}><Calculator size={14} /> Amortization Schedule</button>
           <button type="button" role="menuitem" className="acct-loan-menu-item" style={MENU_ITEM} onClick={pick(() => onPlan('stress'))}><Gauge size={14} /> Stress Test</button>
           <div role="separator" style={{ borderTop: '1px solid var(--border-color)', margin: '4px 0' }} />
@@ -769,7 +788,7 @@ export default function LoansTab({ canEdit = false }) {
               <Flags loan={r} style={{ display: 'inline-flex' }} />
             </span>
           </td>,
-          loanNo: <td style={cell('loanNo', false)} title={r.loanNo ? undefined : 'No loan number yet - type it under Change Loan'}>{r.loanNo || dash}</td>,
+          loanNo: <td style={cell('loanNo', false)} title={r.loanNo ? undefined : 'No loan number yet - type it under Edit Loan'}>{r.loanNo || dash}</td>,
           glCode: <td style={cell('glCode', false)} title={r.glTitle || undefined}>{r.glCode || r.glAccount || dash}</td>,
           entity: <td className={mw('entity') ? undefined : 'loan-name'} style={cell('entity', false)} title={mw('entity') ? r.entityName : undefined}>{r.entityName}</td>,
           monthly: <td style={cell('monthly', true)}><TermCell loan={r} field="monthlyPayment" {...term}>{r.monthlyPayment == null ? dash : <Amount value={r.monthlyPayment} />}</TermCell></td>,
@@ -848,6 +867,8 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
+        .acct-loans .acct-term-date button { color: inherit; font-variant-numeric: tabular-nums; border-bottom: 1px dotted var(--border-color); }
+        .acct-loans .acct-term-date button:hover { color: var(--wk-brand-ink, #2b45e1); border-bottom-color: var(--wk-brand, #2b45e1); }
         /* Neil, 12/11/2026: in the list a typed term shows its underline only on its row's hover or focus. */
         table.acct-loans .acct-term { text-decoration-color: transparent; }
         table.acct-loans tr:hover .acct-term, table.acct-loans .acct-term:focus-visible { text-decoration-color: var(--border-color); }
@@ -1091,10 +1112,10 @@ export default function LoansTab({ canEdit = false }) {
       {(dialog === 'manual' || dialog === 'line') && <ManualLoanDialog loanType={dialog === 'line' ? 'line_of_credit' : 'term'} entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {/* Over the loan's sheet: portalled after it, so they paint on top. */}
-      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} month={to.slice(0, 7)} onClose={() => setDialog(null)} />, document.body)}
+      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} asOf={to} onClose={() => setDialog(null)} />, document.body)}
       {dialog?.plan === 'stress' && createPortal(<LoanStressDialog loan={dialog.loan} canEdit={canEdit} onClose={() => setDialog(null)} />, document.body)}
-      {entry && <EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />}
-      {lines && <LinesPanel label={lines.title} title={lines.title} caption={lines.caption} queries={lines.queries} widthsKey="loans-lines" onClose={() => setLines(null)} />}
+      {entry && createPortal(<EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />, document.body)}
+      {lines && createPortal(<LinesPanel label={lines.title} title={lines.title} caption={lines.caption} queries={lines.queries} widthsKey="loans-lines" onClose={() => setLines(null)} />, document.body)}
       {sending && (
         <SendReportDialog mode={sending} title="Loans & Financing" baseName={`Loans & Financing - ${entityLabel} - ${formatDate(to).replace(/\//g, '-')}`.replace(/[\\/:*?"<>|]+/g, ' ')} what="loan list"
           makeFile={async (format, name) => linesFile(table(), format, name)}

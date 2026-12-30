@@ -1,4 +1,5 @@
 import { RESERVED_TYPES, placeholderLabel } from '../lib/mergeFieldTypes';
+import { DateInput } from '../ui/DateInput';
 
 // Template Builder (Phase 13) - one control per merge-field type, shared by
 // DefineMergeFieldModal (editing a field's Default Value) and
@@ -33,9 +34,8 @@ export default function TypedFieldInput({ def, value, onChange, error }) {
         </div>
       );
     case 'date':
-      return <input type="date" className="form-input" style={inputStyle} value={value ?? ''}
-        min={def.validation?.minDate || undefined} max={def.validation?.maxDate || undefined}
-        onChange={(e) => onChange(e.target.value)} />;
+      return <DateInput ariaLabel={def.label} style={inputStyle} value={value ?? ''}
+        min={def.validation?.minDate} max={def.validation?.maxDate} onChange={onChange} />;
     case 'time':
       return <input type="time" className="form-input" style={inputStyle} value={value ?? ''}
         onChange={(e) => onChange(e.target.value)} />;

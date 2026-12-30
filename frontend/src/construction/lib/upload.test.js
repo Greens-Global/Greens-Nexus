@@ -15,6 +15,21 @@ const photo = (bytes = 8, name = 'site.jpg', type = 'image/jpeg') =>
 
 beforeEach(() => vi.clearAllMocks());
 
+// Two one-segment JPEGs whose camera clock says 10/15/2026 9:13:22 AM: one names
+// its zone (-07:00), one does not. The server reads the plain one on the
+// jobsite's clock, so this computer's zone must never get into it.
+const CAMERA = '/9j/4QBIRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAAZADAAIAAAAUAAAALAAAAAAyMDI2OjEwOjE1IDA5OjEzOjIyAP/Z';
+const CAMERA_ZONED = '/9j/4QBcRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAApADAAIAAAAUAAAAOJARAAIAAAAHAAAATAAAAAAyMDI2OjEwOjE1IDA5OjEzOjIyAC0wNzowMAAA/9k=';
+const jpeg = (b64) => new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'IMG_1.jpg', { type: 'image/jpeg' });
+
+describe('the date a photo was taken', () => {
+  it('goes up as the camera wrote it, whatever this computer\'s clock is', async () => {
+    expect((await uploadConstructionMedia(jpeg(CAMERA), { projectId: 'p1' })).payload.taken_at).toBe('2026-10-15T09:13:22');
+    expect((await uploadConstructionMedia(jpeg(CAMERA_ZONED), { projectId: 'p1' })).payload.taken_at).toBe('2026-10-15T09:13:22-07:00');
+    expect((await uploadConstructionMedia(photo(), { projectId: 'p1' })).payload.taken_at).toBe('');
+  });
+});
+
 describe('uploadConstructionMedia with no storage configured', () => {
   it('inlines a small photo as a data URL', async () => {
     const { payload, error } = await uploadConstructionMedia(photo(), { projectId: 'p1' });

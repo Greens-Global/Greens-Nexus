@@ -451,7 +451,7 @@ const sameYMD = (a, b) => !!a && !!b && a.getFullYear() === b.getFullYear() && a
 // On a day the arrows move by day and by week, Page Up / Page Down by month,
 // Enter or Space picks; Tab stays inside the calendar; Escape closes it and
 // hands focus back to the date box. A mouse or a finger never moves focus.
-function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min = '', max = '', repeat = null, monthOnly = false, autoFocus = false, quick = false }) {
+function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min = '', max = '', repeat = null, monthOnly = false, autoFocus = false, quick = false, birth = false }) {
   const selected = value ? isoToDate(value) : null;
   const today = new Date();
   const today0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());
@@ -468,13 +468,13 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
   // The day the arrow keys are on. Only the keyboard ever sets it.
   const [focusDay, setFocusDay] = useState(() => (autoFocus && !monthOnly ? clampDay(selected || today0) : null));
   const keyed = useRef(autoFocus);
-  const [cursor, setCursor] = useState(() => { const b = focusDay || selected || today; return new Date(b.getFullYear(), b.getMonth(), 1); });
+  const [cursor, setCursor] = useState(() => { const b = focusDay || selected || (birth ? new Date(today.getFullYear() - 35, 0, 1) : today); return new Date(b.getFullYear(), b.getMonth(), 1); });
   // Zoom level, iOS-style: days -> months -> years. Clicking the month in the
   // title zooms out to that year's months, clicking the year zooms out to a
   // page of years, and picking one zooms straight back in. Lets you cross
   // years in two clicks instead of paging a month at a time.
   // monthOnly (11/11/2026): a month box - opens on the months, a month is the pick.
-  const [zoom, setZoom] = useState(monthOnly ? 'months' : 'days');
+  const [zoom, setZoom] = useState(monthOnly ? 'months' : birth && !selected && !autoFocus ? 'years' : 'days');
   // 'repeat': the footer's Repeat button swapped the days for the repeat
   // panel the caller supplied (`repeat.render`).
   const [panel, setPanel] = useState('days');
@@ -718,22 +718,6 @@ function CalendarPopover({ value, onChange, onClose, anchorRect, anchorRef, min 
   );
 }
 
-/** A date typed by a person, read as MM/DD/YYYY - "09/19/1967",
- *  "9/19/1967", "9-19-1967", "9.19.1967" or "09191967" - to YYYY-MM-DD.
- *  Anything else (a two-digit year, a day the month does not have, 13/01)
- *  is null: never guessed. */
-export function parseTypedDate(text) {
-  const t = String(text || '').trim();
-  let m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(t);
-  if (!m) m = /^(\d{2})(\d{2})(\d{4})$/.exec(t);
-  if (!m) return null;
-  const mo = Number(m[1]), d = Number(m[2]), y = Number(m[3]);
-  if (y < 1000 || mo < 1 || mo > 12 || d < 1) return null;
-  const dt = new Date(y, mo - 1, d);
-  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
-  return `${y}-${pad2(mo)}-${pad2(d)}`;
-}
-
 // `compact` = a table/list cell rather than a form field (My Tasks, the rich
 // Task List, the Task Detail drawer's Due Date row, Data Quality): an unset
 // date shows Asana's own empty-state - a calendar glyph inside a dashed
@@ -746,19 +730,15 @@ export function parseTypedDate(text) {
 // displays as it is; it just cannot be moved to another past day.
 // `repeat`: { on, label, render({ back, close }) } adds a Repeat button to the
 // calendar's footer that opens the caller's repeat controls in its place.
-// `typeable` (Charmi, 12/18/2026: "easier if we can add DOB by typing"): the
-// date is a text box as well - 09/19/1967, 9/19/1967 or 09191967 is read as
-// MM/DD/YYYY on Enter or when the box is left; the calendar icon still opens
-// the calendar. A date that cannot be read is never handed on: the box turns
-// red and says how to type it (Escape puts the saved date back).
-export function DateField({ value, onChange: onChangeRaw, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false, typeable = false }) {
+// `birth` (12/30/2026): a Date of Birth. Every date is PICKED, never typed (Neil:
+// "so they can't mess up the date"), so an empty one opens on the years, around
+// 35 years back - a year, a month, a day - instead of paging from today.
+export function DateField({ value, onChange: onChangeRaw, placeholder = '-', color, style, title, disabled, compact = false, noPast = false, max = '', repeat = null, min: minDate = '', monthOnly = false, relative = false, quick = false, cell = false, birth = false }) {
   // Not a form field, so the popup it sits in is told what was picked (lib/dialogEdits.js).
   const onChange = (v) => { noteEdit(btnRef.current, value, v); onChangeRaw(v); };
   // `min` (YYYY-MM-DD, Items return dates 11/02/2026): the earliest pickable day; noPast is today.
   const min = minDate && (!noPast || minDate > localTodayISO()) ? minDate : noPast ? localTodayISO() : '';
   const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(null); // typed words, null = showing the saved date
-  const [bad, setBad] = useState(false);
   const [rect, setRect] = useState(null);
   const btnRef = useRef(null);
   // Opened with Enter / Space on the box (not a mouse, not a finger): focus
@@ -796,44 +776,6 @@ export function DateField({ value, onChange: onChangeRaw, placeholder = '-', col
     );
   }
 
-  if (typeable && !monthOnly && !compact) {
-    const shown = draft ?? (value ? fmtDate(value) : '');
-    const commit = () => {
-      if (draft === null) return;
-      const typed = draft.trim();
-      if (!typed) { setDraft(null); setBad(false); if (value) onChange(null); return; }
-      const iso = parseTypedDate(typed);
-      if (!iso || (min && iso < min) || (max && iso > max)) { setBad(true); return; }
-      setDraft(null); setBad(false);
-      if (iso !== value) onChange(iso);
-    };
-    const hint = min && max ? `between ${fmtDate(min)} and ${fmtDate(max)}` : min ? `on or after ${fmtDate(min)}` : max ? `on or before ${fmtDate(max)}` : '';
-    return (
-      <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', ...style, ...(bad ? { boxShadow: `inset 0 0 0 1px ${NX.red}` } : null) }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-          <input type="text" inputMode="numeric" autoComplete="off" disabled={disabled}
-            aria-label={title || 'Date'} aria-invalid={bad || undefined} placeholder={placeholder === '-' ? 'MM/DD/YYYY' : placeholder}
-            value={shown}
-            onChange={(e) => { setDraft(e.target.value); if (bad) setBad(false); }}
-            onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') { e.preventDefault(); commit(); }
-              else if (e.key === 'Escape' && draft !== null) { e.stopPropagation(); setDraft(null); setBad(false); }
-            }}
-            style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', padding: 0, margin: 0,
-              fontFamily: FONT, fontSize: 'inherit', fontWeight: 'inherit', color: bad ? NX.red : (color || NX.ink) }} />
-          <button ref={btnRef} type="button" title="Pick from a calendar" aria-label="Pick from a calendar" disabled={disabled}
-            onClick={toggle} onKeyDown={onKeyDown} onPointerDown={onPointerDown}
-            style={{ display: 'inline-flex', border: 'none', background: 'transparent', padding: 0, margin: 0, cursor: disabled ? 'default' : 'pointer', color: NX.faint }}>
-            <CalendarDays size={15} strokeWidth={2} aria-hidden="true" />
-          </button>
-        </span>
-        {bad && <span role="alert" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 2, fontSize: 12, color: NX.red, whiteSpace: 'nowrap' }}>Type the date as MM/DD/YYYY{hint ? `, ${hint}` : ''}</span>}
-        {open && rect && <CalendarPopover value={value} onChange={(v) => { setDraft(null); setBad(false); onChange(v); }} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} autoFocus={keyed} quick={quick} />}
-      </span>
-    );
-  }
-
   if (compact && !value) {
     return (
       <span style={{ position: 'relative', display: 'inline-flex', ...style }}>
@@ -867,7 +809,7 @@ export function DateField({ value, onChange: onChangeRaw, placeholder = '-', col
             to the label's first button, which closed it again - a flicker. */}
         {!(compact && value) && <CalendarDays size={15} strokeWidth={2} color={NX.faint} style={{ flexShrink: 0 }} aria-hidden="true" />}
       </button>
-      {open && rect && <CalendarPopover value={monthOnly && value ? `${value}-01` : value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} monthOnly={monthOnly} autoFocus={keyed} quick={quick} />}
+      {open && rect && <CalendarPopover value={monthOnly && value ? `${value}-01` : value} onChange={onChange} onClose={() => setOpen(false)} anchorRect={rect} anchorRef={btnRef} min={min} max={max} repeat={repeat} monthOnly={monthOnly} autoFocus={keyed} quick={quick} birth={birth} />}
     </span>
   );
 }
