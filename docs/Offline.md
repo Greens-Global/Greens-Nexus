@@ -355,6 +355,17 @@ Changes tab, the logs and the jobsites; the Job page and Site Activity save
 them while there is signal (`prefetchJob`). The job page, its field tabs,
 Site Activity and the capture sheet are in `OFFLINE_SCREENS`. Tests:
 `src/construction/field.offline.test.jsx` (fake-indexeddb).
+
+The daily log, 12/29/2026: a second Start for the same job and day REOPENS the
+log this phone already holds (or the person's own saved draft) - it never
+makes a second log whose empty edit would land last. A log held on the phone
+is listed on Daily Logs before it sends. Every log photo goes through
+`addLogPhoto` from its first try (one key), and a Start resends the same body.
+A save carries the `modifiedAt` the sheet opened with: a log saved by someone
+else since is a 409 with the saved log, kept for Keep Mine / Use Theirs. After
+a queued Submit the sheet is locked and closes; closing a sheet nobody typed
+in discards its draft (the outbox entries for a log that never left the
+phone). Tests: `src/construction/dailyLog.test.jsx`.
 - Rate limiting is unchanged: a resend counts like any request.
 
 **Release (RLS):** `create_all` makes `nexus_idempotency_keys` at startup and

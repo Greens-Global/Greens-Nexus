@@ -92,7 +92,7 @@ export const MODULE_CAPABILITIES = {
     full:   'Same as Viewer.',
   },
   ops: {
-    viewer: 'Open Construction. Reach is per jobsite and company; money needs the Accounting grant. Everyone has it; the grant matters only for external guests.',
+    viewer: 'Open Construction. Reach is per jobsite and company: the jobs you are on, and a jobsite on a day you are clocked in or scheduled there. A job\'s managers keep its budget, commitments and change orders; cost read from the books needs the Accounting grant. Everyone has it; the grant matters only for external guests, and an outside executive gets published weekly reports only.',
     editor: 'Same as Viewer.',
     full:   'Same as Viewer.',
   },

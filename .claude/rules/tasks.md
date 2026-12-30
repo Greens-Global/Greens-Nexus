@@ -127,3 +127,9 @@ paths:
   Calendar). A comment with no reactions has no reaction line: Add Reaction
   waits in the comment's hover tools, and the reactions show under the
   comment once there is one.
+- **A job's schedule is the job's (Neil, 12/29/2026, `construction_tasks.py`).**
+  A task project a live Construction job points at cannot be deleted, its
+  Punch section cannot be renamed, deleted or emptied, and only someone who
+  may review the job sets or takes back Verified on a punch item - asked in
+  Tasks' own write paths through `construction_tasks.guard_task_change`, one
+  extra statement and only for a task with a project and a section.
