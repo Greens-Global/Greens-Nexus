@@ -76,9 +76,6 @@ export default function BudgetLines({ budget, total, canEdit, onOpen, onDrill })
         </div>
       ) : (
         <>
-          <div style={quiet}>
-            Kept in Nexus by cost code. Committed is the subcontracts and purchase orders coded to the line; Actual to Date is posted, from the books, and opens its ledger lines. Left and Over are worked out.
-          </div>
           <div className="acct-report-wrap" style={{ maxHeight: 'none' }}>
             <table className="acct-report" aria-label="Budget lines" style={{ width: '100%' }}>
               <thead>

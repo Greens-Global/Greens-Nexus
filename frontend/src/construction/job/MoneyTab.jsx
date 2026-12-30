@@ -180,7 +180,7 @@ export default function MoneyTab({ project, money, onEdit }) {
         </div>
         {!m.mapped && books && (
           <div data-money-unmapped="" style={quiet}>
-            This job is not linked to the books yet. Map it to its Intacct Project-Job on Edit Job to read its actual cost; until then only what is kept in Nexus shows here.
+            Not linked to the books yet, so only what is kept in Nexus shows here.
           </div>
         )}
         {/* Retry reads past the 60-second cache (lib/money.useJobMoney): it used to hand back the same failure. */}
@@ -327,9 +327,6 @@ export default function MoneyTab({ project, money, onEdit }) {
               </button>
             )}
           </div>
-          <div style={quiet}>
-            Subcontracts and purchase orders with Intacct&apos;s vendors. Billed to Date is read from the books - this Project-Job&apos;s lines for the vendor - and opens them; Remaining and Retainage Held are worked out.
-          </div>
           {commits.rows.length === 0 ? <div style={quiet}>No commitment yet. Add the signed subcontracts and purchase orders so Committed and the forecast are real.</div> : (
             <Table tableKey="construction-money-commitments" label="Commitments" cols={COMMIT_COLS}>
               {(w) => commits.rows.map((c) => {
@@ -387,7 +384,7 @@ export default function MoneyTab({ project, money, onEdit }) {
       <div style={{ ...CARD, marginBottom: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <h3 style={h3}>Tagged to This Job</h3>
         <div style={quiet}>
-          Purchase requests and reimbursements raised for this job in Nexus, reimbursements once their approver approved them. Only Requested, Not Yet Billed counts in the forecast; Approved, Posting Soon and Paid may already be in the books, so they are listed, never added.
+          Purchase requests and reimbursements raised for this job. Only what is requested and not yet billed counts in the forecast.
         </div>
         {spend.reimbursements.length === 0 && spend.purchaseRequests.length === 0 && (
           <div style={quiet}>Nothing is tagged to this job yet. Pick the job on a purchase request or a reimbursement.</div>

@@ -89,7 +89,7 @@ function AddSub({ project, onAdded }) {
         <input className="form-input" aria-label="Trade" placeholder="Trade (e.g. Plumbing)" value={trade} onChange={(e) => setTrade(e.target.value)} style={{ flex: '1 1 160px' }} />
         <LoadingButton type="submit" busy={busy} done={added && !pick} disabled={!pick} icon={<Plus size={14} />} busyLabel="Adding…" doneLabel="Added">Add Sub</LoadingButton>
       </div>
-      <div style={quiet}>A sub not on the list is added in Accounting &gt; Vendors &amp; Customers first - the vendor record is Intacct&apos;s.</div>
+      <div style={quiet}>Not on the list? Add the vendor in Accounting &gt; Vendors &amp; Customers first.</div>
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
     </form>
   );
@@ -122,7 +122,6 @@ export default function SubsTab({ project, money = null }) {
     <section style={CARD} aria-label="Subs">
       <p className="cj-say" style={{ margin: '0 0 12px' }}>
         {subs.length === 0 ? <b>No subcontractor on this job yet. </b> : <><b>{subs.length} on the job</b>{lapsed ? <>, <span className="cj-bad" style={{ fontWeight: 600 }}>{lapsed} with papers out of date</span></> : ''}. </>}
-        Each sub is an Intacct vendor; their papers are kept once and shared with Accounting. Managers are belled 30 and 7 days before a paper lapses.
       </p>
       {subs.map((s) => (
         <div key={s.linkId} data-sub={s.vendorId} style={{ padding: '9px 0', borderTop: '1px solid var(--border-color)' }}>

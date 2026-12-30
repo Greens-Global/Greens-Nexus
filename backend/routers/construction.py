@@ -2803,6 +2803,7 @@ _DOLLARS = re.compile(r"-?\(?\$\s?[\d,]+(?:\.\d+)?\)?")
 # (entity kind, type) -> the words. "{}" takes the row's own detail; a pair
 # not listed says its type in words, then the detail.
 _HISTORY = {
+    ("closeout", "created"): "{}",    # the row already says it: "added a permit: Building Permit - Building A"
     ("project", "created"): "Started the job", ("project", "edited"): "Edited the job: {}",
     ("project", "target_moved"): "{}", ("project", "company_placed"): "The job was {}",
     ("log", "submitted"): "Filed the daily log{day} - {}", ("log", "approve"): "Approved the daily log{day}",

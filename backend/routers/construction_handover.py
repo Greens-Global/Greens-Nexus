@@ -922,7 +922,7 @@ def add_closeout_record(job_id: str, body: RecordBody, user: dict = Depends(get_
     _apply_record(db, user, p, r, body.model_dump(exclude_unset=True))
     db.add(r)
     _log_activity(db, project_id=p.id, entity_kind="closeout", entity_id=r.id, type="created",
-                  actor_email=_me(user), detail=f"added a {r.kind} to the closeout")
+                  actor_email=_me(user), detail=f"added a {r.kind}: {(r.title or '').strip()[:120]}" if (r.title or "").strip() else f"added a {r.kind}")
     if r.kind in ("permit", "inspection"):   # one list, the property's (Round Two item 6, construction_permits.py)
         import construction_permits
         construction_permits.sync(db, user, p, r)

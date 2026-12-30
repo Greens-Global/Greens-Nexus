@@ -546,7 +546,7 @@ export default function Registers({ project, canReview, onChanged, onOpenChanges
       <div className="cj-line">
         <ChoicePills label={title} options={kinds.map((k) => REGISTERS[k].label)} value={cfg.label}
           onChange={(label) => { setKind(kinds.find((k) => REGISTERS[k].label === label) || kinds[0]); setError(''); }} />
-        <div className="cj-say">{list?.length ? <><b>{list.filter((r) => isOpen(kind, r)).length} open</b> of {list.length}. </> : ''}{cfg.blurb}{mayDrop && kind === 'rfis' ? ' Drop PDFs here to make one RFI each.' : ''}</div>
+        <div className="cj-say">{list?.length ? <><b>{list.filter((r) => isOpen(kind, r)).length} open</b> of {list.length}.</> : cfg.blurb}{mayDrop && kind === 'rfis' ? ' Drop PDFs here to make one RFI each.' : ''}</div>
         {canReview && (
           <NewButton
             items={[...kinds.map((k) => ({ key: k, label: REGISTERS[k].noun, Icon: REGISTERS[k].icon })),

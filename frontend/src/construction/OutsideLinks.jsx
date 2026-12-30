@@ -103,9 +103,6 @@ export function OutsideLinksSection({ project, refresh = 0 }) {
   return (
     <section data-outside-links="" style={CARD} aria-label="Outside Links">
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><Link2 size={16} />Outside Links</h3>
-      <p style={{ ...quiet, margin: '0 0 10px' }}>
-        Links sent to people outside the company - an RFI to answer, a sub's punch list. Each reaches one thing, needs no sign-in and runs as the person who sent it.
-      </p>
       {links.length === 0 ? <div style={quiet}>No links sent yet. Send one from an RFI or a sub above.</div> : links.map((l) => (
         <div key={l.id} data-outside-link={l.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--border-color)' }}>
           <div style={{ flex: '1 1 240px', minWidth: 0 }}>
