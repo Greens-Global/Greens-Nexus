@@ -400,30 +400,17 @@ describe('AskAccountantTab', () => {
     expect(screen.queryByText(/Every Entity: Ann Accountant/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.saveAskSettings).toHaveBeenCalled());
-    expect(api.saveAskSettings.mock.calls[0][0]).toEqual({ accounts: ['99999'], accountants: { '': [ACCT], '15000': [OTHER] }, bookkeepers: [], closedThrough: '' });
+    expect(api.saveAskSettings.mock.calls[0][0]).toEqual({ accounts: ['99999'], accountants: { '': [ACCT], '15000': [OTHER] }, closedThrough: '' });
   });
 
-  // CR-13: the bookkeepers are kept with the settings; the server's own list
-  // shows while none is set here and is never re-sent as if picked.
-  it('keeps the bookkeepers list', async () => {
-    const s = { ...settingsWith(), bookkeepers: [{ email: ACCT, name: 'Ann Accountant' }], bookkeepersFromEnv: false };
-    render(<SettingsDialog settings={s} entities={ents} limited={false} onClose={() => {}} onSaved={() => {}} />);
-    await waitFor(() => expect(screen.getByLabelText(/^Bookkeeper 1:/)).toHaveTextContent('Ann Accountant'));
-    fireEvent.click(screen.getByRole('button', { name: /Add Bookkeeper/ }));
-    fireEvent.click(screen.getByLabelText(/^Bookkeeper 2:/));
-    fireEvent.change(screen.getByPlaceholderText('Search people…'), { target: { value: 'val' } });
-    fireEvent.click(within(screen.getByRole('listbox')).getByText('Val Viewer'));
+  // Neil, 12/30/2026: "The settings should really not be in ask my accountant".
+  it('says where who may post is set, and keeps no list of its own', async () => {
+    render(<SettingsDialog settings={{ ...settingsWith(), bookkeepers: [{ email: ACCT, name: 'Ann Accountant' }] }} entities={ents} limited={false} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByText(/Who may post to Intacct is set in Settings, under Roles & Access/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Bookkeeper/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Roles & Access' })).toBeNull();          // only for whoever can open it
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.saveAskSettings).toHaveBeenCalled());
-    expect(api.saveAskSettings.mock.calls[0][0].bookkeepers).toEqual([ACCT, ME]);
-  });
-
-  it('shows the server list of bookkeepers without sending it back', async () => {
-    const s = { ...settingsWith(), bookkeepers: [{ email: ACCT, name: 'Ann Accountant' }], bookkeepersFromEnv: true };
-    render(<SettingsDialog settings={s} entities={ents} limited={false} onClose={() => {}} onSaved={() => {}} />);
-    expect(screen.getByText(/From the server's settings: Ann Accountant/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.saveAskSettings).toHaveBeenCalled());
-    expect(api.saveAskSettings.mock.calls[0][0].bookkeepers).toEqual([]);
+    expect('bookkeepers' in api.saveAskSettings.mock.calls[0][0]).toBe(false);
   });
 });

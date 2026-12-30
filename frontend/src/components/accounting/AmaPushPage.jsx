@@ -220,7 +220,7 @@ function ReadyView({ view, setView, period, setPeriod, custom, setCustom, from, 
     return (
       <div style={{ display: 'grid', gap: 10 }}>
         <ControlBar keepWords style={barStyle}><ViewSwitch value={view} onChange={setView} /></ControlBar>
-        <div style={{ ...muted, fontSize: 13, padding: '0 2px' }}>Only a bookkeeper (the Bookkeepers list in Ask My Accountant settings) can push reclasses to Intacct.</div>
+        <div style={{ ...muted, fontSize: 13, padding: '0 2px' }}>Only a bookkeeper can push reclasses to Intacct. Who that is stands in Settings, under Roles & Access (Post To Intacct).</div>
       </div>
     );
   }

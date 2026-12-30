@@ -364,8 +364,6 @@ def _settings(db: Session) -> dict:
     return {
         "accounts": [str(a) for a in (base.accounts if base and isinstance(base.accounts, list) else [])],
         "accountants": {(r.entity_code or ""): [str(e).lower() for e in (r.accountants or []) if e] for r in rows if r.accountants},
-        # CR-13: who approves and pushes a reclass (the '' row; [] = the env fallback).
-        "bookkeepers": [str(e).lower() for e in ((base.bookkeepers if base else None) or []) if e],
     }
 
 
@@ -574,7 +572,6 @@ class RelinkBody(BaseModel):
 class SettingsBody(BaseModel):
     accounts: Optional[list[str]] = None                 # None = leave as is; [] = find by title
     accountants: Optional[dict[str, list[str]]] = None   # {entity ('' = every entity): [emails]}
-    bookkeepers: Optional[list[str]] = None              # CR-13: None = leave as is; [] = the env fallback / the team's names
     closedThrough: Optional[str] = None                  # CR-13 rework: None = leave as is; '' = the server default
 
 
@@ -957,25 +954,18 @@ async def get_settings(who: dict = Depends(caller)):
             last = (db.query(models.AccountingAmaThread.accountant_email).filter(models.AccountingAmaThread.asked_by == me)
                     .order_by(models.AccountingAmaThread.asked_at.desc()).first())
             effective = ama_review.bookkeepers(db)
-            source = ama_review.bookkeeper_source(db)
-            unmatched = ama_review.seed_bookkeepers(db)[1] if source == "seed" else []
             people = {e for v in s["accountants"].values() for e in v} | ({last[0]} if last and last[0] else set()) | set(effective)
             row = db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == "").first()
-            return s, (last[0] if last else ""), _names(db, people), effective, source, unmatched, (row.closed_through if row else "") or ""
+            return s, (last[0] if last else ""), _names(db, people), effective, (row.closed_through if row else "") or ""
         finally:
             db.close()
-    s, last, names, effective, source, unmatched, closed = await asyncio.to_thread(work)
+    s, last, names, effective, closed = await asyncio.to_thread(work)
     accounts, error = await _accounts(who, s["accounts"])
     accountants = {k: [{"email": e, "name": names.get(e, "")} for e in v] for k, v in s["accountants"].items() if k == "" or _in(reach, k)}
     return {"accounts": accounts, "configured": s["accounts"], "autoDetected": not s["accounts"], "ledgerError": error,
             "accountants": accountants, "lastAccountant": last, "lastAccountantName": names.get(last, ""), "canEdit": who["editor"],
-            # CR-13: the bookkeepers - the list kept here, else the environment's.
-            "bookkeepers": [{"email": e, "name": names.get(e, "")} for e in effective],
-            "bookkeepersFromEnv": not s["bookkeepers"] and bool(effective), "isBookkeeper": me in effective,
-            # CR-13 rework (23 Oct): where the list comes from (settings | env |
-            # seed - the team's names matched on the People list), the names
-            # that matched nobody or several people, and the push guards.
-            "bookkeeperSource": source, "unmatchedBookkeepers": unmatched,
+            # The bookkeepers, to read: who they are is set in Roles & Access (Neil, 12/30/2026).
+            "bookkeepers": [{"email": e, "name": names.get(e, "")} for e in effective], "isBookkeeper": me in effective,
             "closedThrough": closed, "closedThroughDefault": assumptions.AMA_BOOKS_CLOSED_THROUGH,
             "reclassMode": assumptions.AMA_RECLASS_MODE, "pushBatchLimit": assumptions.AMA_PUSH_BATCH_LIMIT,
             "pushToIntacct": bool(assumptions.AMA_PUSH_TO_INTACCT)}
@@ -1035,21 +1025,6 @@ async def put_settings(body: SettingsBody, who: dict = Depends(caller)):
         if per_entity[""] and set(per_entity[""]) != set(stored):
             raise HTTPException(status_code=403, detail="Your accounting access is limited to certain entities; set the accountants of those entities.")
         per_entity.pop("")
-    keepers = None
-    if body.bookkeepers is not None:
-        # CR-13: who approves and pushes reclasses, for every entity - so it
-        # takes unlimited access, like the AMA accounts.
-        if limited:
-            raise HTTPException(status_code=403, detail="Your accounting access is limited to certain entities, and the bookkeepers approve for all of them.")
-        keepers = []
-        for e in body.bookkeepers:
-            e = (e or "").strip().lower()
-            if not e:
-                continue
-            if not _EMAIL.match(e):
-                raise HTTPException(status_code=400, detail=f"{e!r} is not an email address.")
-            if e not in keepers:
-                keepers.append(e)
     closed = None
     if body.closedThrough is not None:
         # CR-13 rework: no AMA push edits an entry dated on or before this day.
@@ -1063,12 +1038,12 @@ async def put_settings(body: SettingsBody, who: dict = Depends(caller)):
     def work():
         db = SessionLocal()
         try:
-            for e in {x for v in per_entity.values() for x in v} | set(keepers or []):
+            for e in {x for v in per_entity.values() for x in v}:
                 if not db.query(models.NexusEmployee).filter(func.lower(models.NexusEmployee.work_email) == e).first():
                     raise HTTPException(status_code=400, detail=f"{e} is not on the Nexus People list.")
             now = _now()
             touched = dict(per_entity)
-            if accounts is not None or keepers is not None or closed is not None:
+            if accounts is not None or closed is not None:
                 touched.setdefault("", None)
             for ent, emails in touched.items():
                 row = db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == ent).with_for_update().first()
@@ -1077,8 +1052,6 @@ async def put_settings(body: SettingsBody, who: dict = Depends(caller)):
                     db.add(row)
                 if ent == "" and accounts is not None:
                     row.accounts = accounts
-                if ent == "" and keepers is not None:
-                    row.bookkeepers = keepers
                 if ent == "" and closed is not None:
                     row.closed_through = closed
                 if emails is not None:

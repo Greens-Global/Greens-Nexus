@@ -625,6 +625,12 @@ class InboxCase(unittest.TestCase):
         self.db.commit()
         cache.module_grants.invalidate()
 
+    def _posts(self, *emails):
+        """These people hold Post To Intacct at Full (Roles & Access)."""
+        self.db.query(models.NexusGroupMember).filter_by(group_id="g-post").delete()
+        self.db.merge(models.NexusGroup(id="g-post", name="Bookkeepers", allowed_modules="intacct-post:full"))
+        self.db.add_all([models.NexusGroupMember(group_id="g-post", email=e) for e in emails])
+
     def _admin(self):
         self.db.add(models.NexusEmployee(id="id-Ada", work_email=ADM, first_name="Ada", last_name="Test",
                                          status="active", company=ENTITY))
@@ -842,7 +848,7 @@ class InboxCase(unittest.TestCase):
         self.db.commit()
         self._grant("g-ai-acct", HRC, "accounting:full")
         self.assertEqual(self._rows(HRC, "accounting_partner_change"), [])      # the Full level alone does not decide (12/29/2026)
-        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC]))
+        self._posts(HRC)
         for i in range(3):                                                      # asked for together = one row, opened on the screen
             self.db.add(models.AccountingPartnerChange(id=f"b{i}", kind="vendor", partner_id=f"V-20{i}", partner_name=f"Old {i}", requested_by=EMP, batch_id="batch1",
                                                        changes={"status": {"from": "active", "to": "inactive"}}, status="pending", requested_at="2026-10-23T08:00:00+00:00"))
@@ -876,7 +882,7 @@ class InboxCase(unittest.TestCase):
                 entry_date="2026-11-23", to_account="63106", to_account_title="General (R&M)", reclass_status=st,
                 reclass_ref=f"R-{rid}", proposed_by=EMP, proposed_at="2026-12-14T20:14:00+00:00",
                 push_error="read back differently" if st == ama_review.CHECK else "", field_changes={}, history=[]))
-        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC]))
+        self._posts(HRC)
         self.db.commit()
         self._grant("g-ai-acct", HRC, "accounting:viewer")
         rows = self._rows(HRC, "ama_reclass")
@@ -909,7 +915,7 @@ class InboxCase(unittest.TestCase):
                 entry_date="2026-11-23", to_account="63106", reclass_status=st, reclass_ref=f"R-{rid}",
                 proposed_by=by, proposed_at="2026-12-17T20:14:00+00:00", approved_by=pushed_by, field_changes={}, history=[]))
         self.db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == "").delete()
-        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC, MGR]))
+        self._posts(HRC, MGR)
         self.db.commit()
         self._grant("g-own-acct", HRC, "accounting:viewer")
         self._grant("g-own-acct2", MGR, "accounting:viewer")

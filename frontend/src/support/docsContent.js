@@ -2181,7 +2181,7 @@ export const DOCS = [
       points: [
         'Editors maintain Data, Intercompany and Investments, record close ticks, marks and flux notes, mark flux lines Reviewed, save planned loans and keep the AMA Settings (the AMA accounts and the accountant for each entity). Your name is saved with each change.',
         'The Full level opens Access, Compensation, Reclassify Transactions and Keep Run on Allocations.',
-        'Only the people on the Bookkeepers list (Ask My Accountant > Settings) push reclasses to Intacct.',
+        'Only the people with Post To Intacct post journal entries, reclasses and vendor changes. A Super Administrator gives it in Settings > People & Access > Roles & Access; Accounting at Full does not include it.',
         'Vendor and customer change requests are decided by a manager with the Accounting grant, or anyone at the Full level.',
         'A person limited to certain entities sees only those entities, and no Dashboard, Data, Access, Allocations or Compensation.',
         'The same close ticks and notes appear in the Nexus Accounting app.',

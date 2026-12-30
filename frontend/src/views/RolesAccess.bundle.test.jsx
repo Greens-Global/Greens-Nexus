@@ -37,4 +37,19 @@ describe('Role editor - module bundle', () => {
     fireEvent.click(within(group).getAllByRole('button', { pressed: false })[0]);
     expect(screen.getAllByRole('button', { name: /^Remove .* access$/ })).toHaveLength(1);
   });
+
+  // Neil, 12/30/2026: posting to Intacct is given on purpose, one row at a time.
+  it('Check All and Set All leave Post To Intacct as it is', () => {
+    const role = { id: 'r1', name: 'Analyst', tier: 'manager', department: '', description: '', allowed_modules: [] };
+    render(<RoleEditor role={role} jobRoles={[role]} onClose={() => {}} onSaved={() => {}} onErr={() => {}} />);
+    const level = () => within(screen.getByRole('group', { name: 'Accounting - Post To Intacct level' })).queryByRole('button', { pressed: true })?.textContent || '';
+    fireEvent.click(screen.getByRole('button', { name: 'Check All' }));
+    expect(level()).toBe('');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Accounting - Post To Intacct level' })).getByRole('button', { name: 'Editor' }));
+    fireEvent.change(screen.getByLabelText('Set every checked screen to one level'), { target: { value: 'full' } });
+    expect(level()).toBe('Editor');
+    expect(within(screen.getByRole('group', { name: 'Accounting level' })).getByRole('button', { pressed: true }).textContent).toBe('Full');
+    fireEvent.click(screen.getByRole('button', { name: 'Check All' }));
+    expect(level()).toBe('Editor');
+  });
 });

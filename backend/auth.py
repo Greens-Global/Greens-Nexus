@@ -807,7 +807,9 @@ def require_level_or_modules(min_level: int, module_grants):
 # BY TIER with no grant at all since the Owner grant level was retired
 # (require_owner; Pranshu, 11/12/2026), so `hr` / `workflows` no longer
 # register here - an Administrator may give hr:full / workflows:full.
-OWNER_ONLY_GRANTS: dict[str, int] = {"pfs": 1}
+# Posting to Intacct (Neil, 12/30/2026) is listed too: no tier opens it, so an
+# Administrator could otherwise give it to themself. Its Viewer opens nothing.
+OWNER_ONLY_GRANTS: dict[str, int] = {"pfs": 1, "intacct-post": 2}
 
 
 def _note_owner_only(module_ids, min_module_level: str, bypass_level: str) -> None:

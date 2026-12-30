@@ -18,7 +18,7 @@ bookkeeper's own change needs none); at most AMA_PUSH_BATCH_LIMIT lines a
 push (the setting, 200 at the most); every bulk change recorded - what, who,
 when (accounting_reclass_batches); Controller and up may Undo it or Edit &
 Push Again. Nexus has no Controller role: "Controller and up" is the people
-AMA lets push (ama_review.pushers - the Bookkeepers list in AMA Settings).
+AMA lets push (ama_review.pushers - Post To Intacct in Roles & Access).
 Opening the screen takes Accounting at Full (Visesh, 12/22/2026); staging,
 Undo and Edit take a pusher.
 
@@ -77,7 +77,7 @@ def _dates(from_: Optional[str], to: Optional[str]) -> tuple[str, str]:
 
 def _must_push(db: Session, me: str) -> None:
     if not ama_review.may_push(db, me):
-        raise HTTPException(status_code=403, detail="Only a bookkeeper (the Bookkeepers list in AMA Settings) can reclassify lines.")
+        raise HTTPException(status_code=403, detail="Only a bookkeeper (Post To Intacct in Roles & Access) can reclassify lines.")
 
 
 def _may_push(me: str) -> bool:

@@ -5034,6 +5034,14 @@ def _tier_seeds():
             db.rollback()
             print(f"[startup] Build Mode access seed skipped: {e}")
         try:
+            import post_access_seed   # who may post to Intacct is an access of its own (Neil, 12/30/2026)
+            res = post_access_seed.apply_once(db)
+            if res is not None:
+                print(f"[startup] Post To Intacct access set - {len(res['bookkeepers'])} bookkeeper(s), {len(res['others'])} other(s)")
+        except Exception as e:
+            db.rollback()
+            print(f"[startup] Post To Intacct access seed skipped: {e}")
+        try:
             import hr_setup_send   # new-hire training paths, and the day first day emails begin (Neil, 12/24/2026)
             res = hr_setup_send.apply_once(db)
             if res is not None:
