@@ -7171,6 +7171,7 @@ def _track_ping_for(db: Session, email: str, device_id: str, pings: list) -> dic
             lat=(p.lat or "").strip()[:24], lng=(p.lng or "").strip()[:24],
             accuracy_m=max(0, int(p.accuracy_m or 0)),
             battery_pct=int(p.battery_pct if p.battery_pct is not None else -1),
+            permission=_ping_permission(getattr(p, "permission", "")),
             source="mobile", **geo))
         stored += 1
     db.commit()
@@ -7211,6 +7212,17 @@ class PingItem(BaseModel):
     at: Optional[str] = ""          # device capture time (UTC ISO); server time if blank
     battery_pct: Optional[int] = -1
     tz_offset_min: Optional[int] = 0
+    # The phone's location permission: always | when_in_use | '' (unknown -
+    # the desktop/device agents and older apps send none).
+    permission: Optional[str] = ""
+
+
+_PING_PERMISSIONS = ("always", "when_in_use")
+
+
+def _ping_permission(value) -> str:
+    v = (value or "").strip().lower()
+    return v if v in _PING_PERMISSIONS else ""
 
 
 class PingBatch(BaseModel):
@@ -7344,7 +7356,7 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
     names = {(e.work_email or "").lower(): f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
     now = datetime.now(timezone.utc)
-    crew = []
+    crew, site_ids = [], set()
     for s in q.all():
         # Latest POSITION is the newest device-capture time; LIVENESS is the last
         # time we heard from the device (received_at). They differ when a device
@@ -7359,6 +7371,9 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
             s.ended_at = _now_iso()
             s.ended_reason = "idle"
             continue
+        site_id = (last.work_site_id or "").strip()
+        if site_id:
+            site_ids.add(site_id)
         crew.append({
             "email": s.employee_email,
             "name": names.get(s.employee_email) or s.employee_email.split("@")[0].replace(".", " ").title(),
@@ -7366,8 +7381,26 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
             "geoStatus": last.geo_status, "workSiteName": last.work_site_name or "",
             "distanceM": last.distance_m or 0, "batteryPct": last.battery_pct,
             "sessionStart": s.started_at,
+            # The latest ping's phone permission: when_in_use reads "Location
+            # limited" on the map (pings stop once the app is in the background).
+            "permission": last.permission or "",
+            "_siteId": site_id,
         })
     db.commit()
+    # The work site each row was judged against (the ping's work_site_id, the
+    # same HrWorkSite _geofence matched), drawn at its real centre and fence
+    # (Sagar, 12/30/2026: the app guessed it from the people's positions).
+    # Read in one query for the whole crew; the radius is _judge's. Text like
+    # lat/lng; '' / null when the site is gone or has no coordinates.
+    fences = {}
+    if site_ids:
+        for st in db.query(HrWorkSite).filter(HrWorkSite.id.in_(list(site_ids))).all():
+            if _has_fence(st):
+                fences[st.id] = (str(st.latitude).strip(), str(st.longitude).strip(),
+                                 max(25, int(st.radius_m or 150)))
+    for c in crew:
+        lat, lng, radius = fences.get(c.pop("_siteId"), ("", "", None))
+        c.update({"workSiteLat": lat, "workSiteLng": lng, "workSiteRadiusM": radius})
     # Clocked in with no live session (Sagar, 12/30/2026): the map lists them
     # as "Location off" - no consent, tracking stopped, or a phone gone quiet
     # past the idle window above. Who they are and when they clocked in only;

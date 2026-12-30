@@ -1866,6 +1866,8 @@ def _run_migrations():
             "ALTER TABLE vacation_waivers ADD COLUMN request_id VARCHAR DEFAULT ''",
             "ALTER TABLE vacation_waivers ADD COLUMN denied_on VARCHAR DEFAULT ''",
             "ALTER TABLE time_off_requests ADD COLUMN denied_for_work VARCHAR DEFAULT ''",
+            # The phone's location permission per ping (iPhone app, 12/30/2026) - see the Postgres list.
+            "ALTER TABLE track_pings ADD COLUMN permission VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4491,6 +4493,9 @@ def _run_migrations():
         "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS denied_on VARCHAR DEFAULT ''",
         "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS denied_for_work VARCHAR DEFAULT ''",
         "ALTER TABLE vacation_notices ENABLE ROW LEVEL SECURITY",
+        # The phone's location permission per ping, for the crew map's "Location limited"
+        # (iPhone app, 12/30/2026). models.TrackPing.permission.
+        "ALTER TABLE track_pings ADD COLUMN IF NOT EXISTS permission VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
