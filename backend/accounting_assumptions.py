@@ -226,24 +226,16 @@ MANUAL_JE_CACHE_SECONDS = _env_int("NEXUS_MANUAL_JE_CACHE_SECONDS", 300)
 # on the other end. CAREFUL TO GET THIS RIGHT ... needs to be validated with 1
 # entry at a time, then 4 at a time, then 10 at a time".
 
-# CR-13 (confirmed by team, 23 Oct): who counts as a "bookkeeper" - the
-# Bookkeepers list in AMA Settings (people on the Nexus People list; anyone
-# can be added there later). While that list is empty, the emails in
-# NEXUS_AMA_BOOKKEEPERS (comma-separated); while THAT is empty too, the names
-# below, each matched at run time to exactly one active person on the Nexus
-# People list (full name when a last name is given, else first name) - a name
-# that matches nobody or more than one person is left out and shown as
-# unmatched in AMA Settings, never guessed. Names only: no email is invented
-# here. Saving the Bookkeepers list in AMA Settings replaces this seed.
+# Who may post to Intacct is the "Post To Intacct" access in Settings > People &
+# Access > Roles & Access since 12/30/2026 (ama_review.pushers). The names below
+# and NEXUS_AMA_BOOKKEEPERS are read ONCE, by post_access_seed.py, to give that
+# access to the people who had it before - changing them changes nothing after.
 AMA_BOOKKEEPERS_ENV = "NEXUS_AMA_BOOKKEEPERS"
 AMA_BOOKKEEPERS_FALLBACK = _emails(AMA_BOOKKEEPERS_ENV)
 AMA_BOOKKEEPER_SEED_NAMES = ("Charmi Desai", "Urmi", "Priyanka", "Vinod")
 # Neil, 12/17/2026: "bookkeepers are Charmi, Priyanka, Urmi, Vinod right now.
 # Neil is the managing principal but should be allowed to push changes if he
-# wants." People who may PUSH as a bookkeeper does (their own changes need no
-# approval, and they may push anyone's) without being a bookkeeper: nothing
-# is belled to them and nothing waits on them in Approvals. Matched to the
-# People list like the seed above - names only, never an email.
+# wants." They post like a bookkeeper; nothing is belled to them.
 AMA_ALSO_PUSH_NAMES = ("Neil Kadakia",)
 
 # CR-13 (assumption, Charmi to confirm): may a bookkeeper approve and push a

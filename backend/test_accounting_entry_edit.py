@@ -678,8 +678,7 @@ class Editor(base._Base):
         base.accounting._acct_get = gone
         self.open(424)
         self.assertEqual(self.open(entryNo="IA-5001")["base"]["lines"][0]["record"], "9001")
-        _as(base.EDITOR)
-        self.client.put("/accounting/ask/settings", json={"bookkeepers": [BOOK, BOOK2, base.LIMITED]})
+        base.posts(BOOK, BOOK2, base.LIMITED)
         _as(base.LIMITED)
         self.open(403, entryNo="IA-5001")
 
@@ -715,8 +714,7 @@ class Editor(base._Base):
         self.assertEqual(self.open(charge="802")["kind"], "card")
 
     def test_a_person_limited_to_other_entities_cannot_open_it(self):
-        _as(base.EDITOR)
-        self.client.put("/accounting/ask/settings", json={"bookkeepers": [BOOK, BOOK2, base.LIMITED]})
+        base.posts(BOOK, BOOK2, base.LIMITED)
         _as(base.LIMITED)
         self.open(403)
 
@@ -731,8 +729,7 @@ class Editor(base._Base):
         for x in self.lines:
             x["location"] = "56000" if x["entry_id"] == self.eid else x["location"]
         vid = self.versions()[0].id
-        _as(base.EDITOR)
-        self.client.put("/accounting/ask/settings", json={"bookkeepers": [BOOK, BOOK2, base.LIMITED]})
+        base.posts(BOOK, BOOK2, base.LIMITED)
         _as(base.LIMITED)
         d = self.open()
         self.assertEqual(self.call(f"{d['id']}/history", method="get")["rows"], [])          # it was another entity's then

@@ -58,7 +58,7 @@ const FAMILIES = [
   // dropdown), but it still gets its own audit column here for a clean review.
   { id: 'everyday', label: 'Everyday',      modules: ['dashboard', 'manager-dashboard', 'timeclock', 'myhr', 'tasks', 'tickets'] },
   { id: 'company',  label: 'Company',       modules: ['sop', 'hr', 'documents', 'external-links', 'support'] },
-  { id: 'money',    label: 'Money',         modules: ['accounting', 'investor-relations', 'underwriting'] },
+  { id: 'money',    label: 'Money',         modules: ['accounting', 'intacct-post', 'investor-relations', 'underwriting'] },
   { id: 'field',    label: 'Field & assets', modules: ['inventory', 'property-asset', 'ops', 'operations'] },
   { id: 'growth',   label: 'Growth',        modules: ['marketing'] },
   { id: 'adminit',  label: 'Admin & IT',    modules: ['it', 'testing', 'credvault', 'admin-console', 'status'] },
@@ -1175,6 +1175,8 @@ function BundleEditor({ bundle, setBundle, inheritSources = [], listMaxHeight = 
   // everyone, which is exactly the accidental-over-grant this UI exists to
   // prevent.
   const visibleIds = GRANTABLE.filter(m => m.id !== 'manager-dashboard').map(m => m.id);
+  // Given on purpose, one row at a time: Check All and "Set all checked to" leave it as it is.
+  const bulkIds = visibleIds.filter(id => id !== 'intacct-post');
   const checkedCount = visibleIds.filter(id => bundle[id] || (id === 'dashboard' && bundle['manager-dashboard'])).length;
   return (
     <div>
@@ -1184,7 +1186,8 @@ function BundleEditor({ bundle, setBundle, inheritSources = [], listMaxHeight = 
             // Preserve an existing Manager Dashboard scope choice (it's not a
             // visible row, so it must be carried over explicitly or Check All
             // would silently drop it).
-            const n = Object.fromEntries(visibleIds.map(id => [id, b[id] || 'viewer']));
+            const n = Object.fromEntries(bulkIds.map(id => [id, b[id] || 'viewer']));
+            if (b['intacct-post']) n['intacct-post'] = b['intacct-post'];
             if (b['manager-dashboard']) n['manager-dashboard'] = b['manager-dashboard'];
             return n;
           })}>Check All</button>
@@ -1204,7 +1207,7 @@ function BundleEditor({ bundle, setBundle, inheritSources = [], listMaxHeight = 
           </select>
         )}
         <span style={{ flex: 1 }} />
-        <select value={bulk} onChange={e => { const l = e.target.value; setBulk(''); if (l) setBundle(b => Object.fromEntries(Object.keys(b).map(id => [id, l]))); }}
+        <select value={bulk} onChange={e => { const l = e.target.value; setBulk(''); if (l) setBundle(b => Object.fromEntries(Object.keys(b).map(id => [id, id === 'intacct-post' ? b[id] : l]))); }}
           disabled={!checkedCount} aria-label="Set every checked screen to one level"
           style={{ ...input, width: 'auto', padding: '5px 8px', fontSize: 12, opacity: checkedCount ? 1 : 0.5 }}>
           <option value="">Set all checked to…</option>
