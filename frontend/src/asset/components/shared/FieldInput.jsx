@@ -2,6 +2,7 @@ import { useState, useEffect, useId } from 'react';
 import { Upload, FileText, Plus, X } from 'lucide-react';
 import { storeAssetDocument } from '../../lib/upload.js';
 import { DateField } from '../../../tasks/components.jsx';
+import { UsDateInput } from '../../../ui/DateInput.jsx';
 import VendorPick from '../../../components/VendorPick.jsx';
 import PhoneField from '../../../components/PhoneField';
 
@@ -14,21 +15,9 @@ export function toIsoDay(v) {
   return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : '';
 }
 
-// Format free typing into mm/dd/yyyy as the user goes; validate the final shape.
-// A native <input type="date"> was rejected here: its displayed format follows the
-// browser LOCALE (e.g. en-IN shows dd-mm-yyyy), but the requirement is an explicit
-// mm/dd/yyyy field for everyone - so this is a masked text input, locale-independent.
-const fmtMdy = (raw) => {
-  const d = String(raw).replace(/\D/g, '').slice(0, 8);   // digits only, MMDDYYYY
-  if (d.length <= 2) return d;
-  if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`;
-  return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`;
-};
-const isValidMdy = (s) => /^(0[1-9]|1[0-2])\/(0[1-9]|[12]\d|3[01])\/\d{4}$/.test(String(s).trim());
-
 /**
- * Multi-date field (`type: 'dates'`) - one or more dates, each typed in explicit
- * mm/dd/yyyy (auto-slashing as you go, validated on the spot). Stored as a
+ * Multi-date field (`type: 'dates'`) - one or more dates, each picked from the
+ * calendar (Neil, 12/30/2026: never typed) and shown as MM/DD/YYYY. Stored as a
  * comma-separated string ("11/01/2025, 02/01/2026"), keeping existing values
  * readable. Property taxes fall due in installments, so a single input would drop
  * the second date - hence the add/remove rows.
@@ -52,20 +41,9 @@ export function MultiDateInput({ value, onChange, readOnly }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {rows.map((r, i) => {
-        const invalid = r.trim() && !isValidMdy(r);
         return (
           <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input
-              type="text"
-              inputMode="numeric"
-              placeholder="mm/dd/yyyy"
-              maxLength={10}
-              className="form-input"
-              value={r}
-              readOnly={readOnly}
-              onChange={(e) => setRow(i, fmtMdy(e.target.value))}
-              style={{ fontSize: 13, flex: 1, ...(invalid ? { borderColor: 'hsl(var(--color-red))' } : {}) }}
-            />
+            <UsDateInput ariaLabel={`Date ${i + 1}`} value={r} disabled={readOnly} onChange={(v) => setRow(i, v)} style={{ fontSize: 13, flex: 1 }} />
             {!readOnly && (rows.length > 1 || r) && (
               <button type="button" className="secondary-btn" onClick={() => removeRow(i)}
                 title="Remove this date" style={{ padding: '5px 8px', lineHeight: 0 }}>

@@ -51,7 +51,7 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
               <PhoneBox {...common(f)} style={undefined} fieldStyle={common(f).style} autoComplete="off" defaultCountry={phoneCountry}
                 onChange={val => set(f.key, val)} />
             ) : f.type === 'date' ? (
-              <DateInput id={common(f).id} ariaLabel={f.label} className={className || ''} style={{ ...common(f).style, display: 'flex' }} value={v[f.key] || ''} disabled={!!f.locked}
+              <DateInput id={common(f).id} birth={/\bbirth\b/i.test(f.label || '')} ariaLabel={f.label} className={className || ''} style={{ ...common(f).style, display: 'flex' }} value={v[f.key] || ''} disabled={!!f.locked}
                 required={common(f).required} placeholder={common(f).placeholder?.replace('type to change it', 'pick to change it') || 'Pick a date'} onChange={val => set(f.key, val)} />
             ) : (
               <input {...common(f)}

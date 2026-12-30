@@ -30,6 +30,9 @@ const PATTERNS = {
   // Loans maturity changed in place slipped through this way and showed
   // 30-06-2027 on computers set to India (Neil, 12/30/2026).
   '<input type={x.type}': /<input\b[^>]*?\btype=\{[^}'"]*\btype\}/g,
+  // A date typed into a text box: 06/05 is two different days (Neil, 12/30/2026:
+  // dates are picked). DateInput / DateField instead.
+  '<input placeholder="MM/DD/YYYY">': /<input\b[^>]*?mm\/dd\/yyyy/gi,
   'toLocaleDateString(': /\.toLocaleDateString\(/g,
   'toLocaleTimeString(': /\.toLocaleTimeString\(/g,
   'Intl.DateTimeFormat(': /Intl\.DateTimeFormat\(/g,

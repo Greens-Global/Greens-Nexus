@@ -37,6 +37,21 @@ describe('DateInput', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  // Neil, 12/30/2026: "Make date of birth picker only too".
+  it('a Date of Birth opens on the years, then the month, then the day', () => {
+    const onChange = vi.fn();
+    const { container } = render(<DateInput ariaLabel="Date of Birth" birth value="" max="2026-12-30" onChange={onChange} />);
+    expect(container.querySelector('input')).toBeNull();
+    fireEvent.click(screen.getByText('Pick a date'));
+    expect(document.querySelector('[data-day]')).toBeNull();
+    const cal = document.querySelector('[data-nx-calendar]');
+    const year = String(new Date().getFullYear() - 35);
+    fireEvent.click([...cal.querySelectorAll('button')].find((b) => b.textContent === year));
+    fireEvent.click([...cal.querySelectorAll('button')].find((b) => b.textContent === 'Sep'));
+    fireEvent.click(document.querySelector(`[data-day="${year}-09-19"]`));
+    expect(onChange).toHaveBeenCalledWith(`${year}-09-19`);
+  });
+
   it('a required one holds the form until a day is picked', () => {
     const { container, rerender } = render(<form><DateInput required value="" onChange={() => {}} /></form>);
     expect(container.querySelector('form').checkValidity()).toBe(false);
