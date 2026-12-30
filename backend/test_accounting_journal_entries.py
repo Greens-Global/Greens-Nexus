@@ -195,6 +195,18 @@ class Page(base.Editor):
         d["draft"]["header"]["reverse"] = "13/45"
         self.save(d, d["draft"], expect=400)
 
+    def test_a_draft_begun_before_the_release_still_posts(self):
+        d, s = self.fresh()
+        db = database.SessionLocal()
+        row = db.get(models.AccountingEntryDraft, d["id"])
+        row.draft = {**row.draft, "header": {k: v for k, v in row.draft["header"].items() if k not in ("reverse", "attach")}}
+        row.origin = None
+        db.commit()
+        db.close()
+        self.assertEqual(len(self.home()["drafts"]), 1)
+        self.send(d, s["rev"])
+        self.assertEqual(self.home()["posted"][0]["reverseOn"], "")
+
     # ── Support files ──
     def with_file(self, **head):
         d, s = self.fresh(**head)

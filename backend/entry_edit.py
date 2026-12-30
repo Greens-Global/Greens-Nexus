@@ -378,8 +378,8 @@ def changes(batch: dict, draft: dict) -> dict:
     needs a reason), `clears` (a field is emptied)."""
     base = base_draft(batch)
     was = {ln["record"]: ln for ln in base["lines"]}
-    head = [{"key": k, "label": w, "before": base["header"][k], "after": draft["header"][k]}
-            for k, w in _labels(batch).items() if draft["header"][k] != base["header"][k]]
+    said = {**base["header"], **draft["header"]}          # a draft kept before a field existed has it as it starts
+    head = [{"key": k, "label": w, "before": base["header"][k], "after": said[k]} for k, w in _labels(batch).items() if said[k] != base["header"][k]]
     rows, amounts, lines, clears = [], False, False, False
     for ln in draft["lines"]:
         b = was.get(ln["record"])
