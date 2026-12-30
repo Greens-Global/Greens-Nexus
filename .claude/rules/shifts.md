@@ -112,4 +112,10 @@ paths:
   and back stays itself (`_moved_back_onto`), a named Scheduler of a team may
   change and share that team's open shifts whoever posted them, a manager's
   Assign ends the claims on that open shift, and create / move / assign take
-  `_lock_shift_day` before `_dup_check`. `test_shift_review_fixes.py` pins it.
+  `_lock_shift_day` before `_dup_check`. ONE LOCK ORDER, everywhere: the
+  requests about a shift (`shift_requests.lock_requests_for_shifts`), then the
+  shift - and a locked read is `populate_existing` (`_locked_shift`,
+  `_locked_to_share`), or a session that read the row before a Share acts on
+  the old copy. Races are proved on Postgres; SQLite has no row locks. An open
+  shift gives up a slot by one rule (`take_open_slot`), and one left with none
+  goes when its edit is discarded. `test_shift_review_fixes.py` pins it.

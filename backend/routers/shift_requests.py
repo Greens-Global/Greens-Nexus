@@ -588,7 +588,7 @@ def _live_shift(db: Session, shift_id: str, lock: bool = False):
         return None
     q = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == shift_id)
     if lock:
-        q = q.with_for_update()
+        q = q.populate_existing().with_for_update()   # as it is now, not as this session read it earlier (12/29/2026)
     r = q.first()
     if not r or not r.published or r.pending_delete:
         return None
@@ -932,8 +932,9 @@ def lock_requests_for_shifts(db: Session, shift_ids, also_id: str = "") -> list:
 
     Never the other way round, and never a request picked up after a shift
     is held. Whoever means to change a shift AND the requests about it calls
-    this first: `decide` (below), an instant release (`create_request`) and
-    a manager's assign (routers/timeclock.assign_open_shift). Two of them on
+    this first: `decide` (below), an instant release (`create_request`), a
+    manager's assign (routers/timeclock.assign_open_shift), a Share
+    (`_locked_to_share`) and a weather call (weather_call.decide). Two of them on
     the same shift then meet here, holding nothing; the one that waits reads
     the rows as the winner left them and answers its ordinary refusal (409 /
     404), never a deadlock. `_end_others` afterwards only touches rows this
@@ -948,7 +949,7 @@ def lock_requests_for_shifts(db: Session, shift_ids, also_id: str = "") -> list:
     if not conds:
         return []
     return (db.query(models.ShiftRequest).filter(or_(*conds))
-            .order_by(models.ShiftRequest.id).with_for_update().all())
+            .order_by(models.ShiftRequest.id).populate_existing().with_for_update().all())
 
 
 def _own(db: Session, req_id: str, lock: bool = False):
@@ -1114,6 +1115,32 @@ def _check_new_owner(db: Session, email: str, shift, skip_ids: set, force: bool)
                             + " Approve anyway to go ahead.")
 
 
+def take_open_slot(shift) -> tuple:
+    """(slots staff can still ask for, whether the shift is all gone) after one
+    slot of an open shift was given to somebody - by a manager's assign or an
+    approved claim, by one rule (12/29/2026): what STAFF see follows the
+    SHARED count, and an unshared edit stays an unshared edit. An approval
+    used to delete a shift whose edit still had slots to share. The caller
+    deletes the row when it is all gone."""
+    try:
+        pend = json.loads(shift.pending_json or "") if shift.published else {}
+    except ValueError:
+        pend = {}
+    pend = pend if isinstance(pend, dict) else {}
+    shared = int(shift.open_slots or 0)
+    seen_left = int(pend.get("openSlots", shared) or 0) - 1
+    shift.open_slots = left = max(0, shared - 1)
+    if not pend:
+        return left, left <= 0
+    if seen_left > 0:
+        shift.pending_json = json.dumps({**pend, "openSlots": seen_left})
+        return left, False
+    if left > 0:
+        shift.pending_delete, shift.pending_json = 1, ""
+        return left, False
+    return left, True
+
+
 def _apply(db: Session, r: models.ShiftRequest, actor: str, force: bool = False) -> list:
     """Make the approved change on the schedule. Returns the shift ids that
     changed hands, so other open requests on them can be declined. Raises
@@ -1141,15 +1168,16 @@ def _apply(db: Session, r: models.ShiftRequest, actor: str, force: bool = False)
             created_by=actor, created_at=_now())
         db.add(claimed)
         was_open = shift_log.snapshot(shift)
-        shift.open_slots = int(shift.open_slots or 1) - 1
+        left, gone = take_open_slot(shift)
         shift_log.record(db, "claimed", claimed, actor, before=was_open, after=shift_log.snapshot(claimed),
                          reason=f"Open shift request by {r.requester_email}")
         shift_log.record(db, "claimed", shift, actor, before=was_open, after=shift_log.snapshot(shift),
                          reason=f"Open shift request by {r.requester_email}")
         import shift_calendar
         shift_calendar.enqueue(db, [claimed.id])   # onto the new owner's Outlook calendar (Phase 3a)
-        if shift.open_slots <= 0:
+        if gone:
             db.delete(shift)
+        if left <= 0:
             return [shift.id]    # filled: other asks for it can no longer be met
         return []                # slots left: other people's asks still stand
     if not shift or (shift.employee_email or "").lower() != r.requester_email:

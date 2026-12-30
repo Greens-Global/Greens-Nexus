@@ -1323,5 +1323,93 @@ class WeekReadTests(_Base):
             db.close()
 
 
+# ── the second review (12/29/2026) ──────────────────────────────────────────
+def _edit_json(slots):
+    return json.dumps({"shiftId": "", "start": "08:30", "end": "17:00", "label": "", "note": "", "openSlots": slots,
+                       "breakMin": 0, "activities": [], "color": ""})
+
+
+class SecondReviewTests(_Base):
+    """Found by reviewing the fixes above. The races themselves were run on a
+    real Postgres; what SQLite can show of each is pinned here."""
+
+    def _held(self, call):
+        """`call(db, id)` on a session that read a draft BEFORE a Share published it."""
+        sid = self._add(ANA)
+        db = database.SessionLocal()
+        try:
+            kept = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == sid).first()
+            self.assertEqual(kept.published, 0)
+            db.commit()                       # the read is over; SQLite would hold the file otherwise
+            db.expire_on_commit = False
+            kept = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == sid).first()
+            db.connection().connection.commit()
+            self._share(MON)
+            call(db, sid)
+        finally:
+            db.close()
+        return sid
+
+    def _user(self):
+        return {"email": ADMIN, "role": "administrator", "level": 4, "name": "Ada Lee"}
+
+    def test_a_remove_that_read_the_draft_before_it_was_shared_marks_it_and_never_deletes_it(self):
+        sid = self._held(lambda db, i: tc.delete_scheduled(i, user=self._user(), db=db))
+        self.assertIsNotNone(self._row(sid))
+        self.assertEqual((self._row(sid).published, self._row(sid).pending_delete), (1, 1))
+
+    def test_an_edit_that_read_the_draft_before_it_was_shared_waits_as_an_edit(self):
+        sid = self._held(lambda db, i: tc.update_scheduled(i, tc.ScheduledShiftIn(
+            employee_email=ANA, work_date=MON, start_hhmm="11:00", end_hhmm="19:00"), user=self._user(), db=db))
+        row = self._row(sid)
+        self.assertEqual((row.published, row.start_hhmm, json.loads(row.pending_json)["start"]), (1, "08:30", "11:00"))
+
+    def test_a_share_locks_the_requests_it_may_cancel_before_the_shifts(self):
+        sid = self._seed("s-edit", ANA, pending_json=_edit_json(0))
+        db = database.SessionLocal()
+        try:
+            db.add(models.ShiftRequest(id="rq", kind="offer", status="pending_manager", requester_email=ANA,
+                                       target_email=BEN, shift_id=sid, shift_date=MON, shift_start="08:30",
+                                       shift_end="17:00", created_at="2026"))
+            db.commit()
+        finally:
+            db.close()
+        _, seen = _lock_reads(lambda: self._share(MON, reason="ok"))
+        self.assertEqual([t for t, _ in seen][:2], ["shift_requests", "scheduled_shifts"])
+
+    def _emptied(self):
+        """1 slot shared, an unshared edit to 3, and the shared one given to Ana."""
+        sid = self._seed("o-edit", "", open_slots=1, pending_json=_edit_json(3))
+        self.assertEqual(self.client.post(f"/timeclock/schedule/{sid}/assign", json={"employee_email": ANA}).status_code, 200)
+        self.assertEqual(self._row(sid).open_slots, 0)
+        return sid
+
+    def test_discarding_the_edit_of_an_emptied_open_shift_leaves_no_ghost(self):
+        for discard in (lambda sid: self.client.post(f"/timeclock/schedule/{sid}/discard"),
+                        lambda sid: self.client.post("/timeclock/schedule/discard-all",
+                                                     json={"start_date": MON, "end_date": MON, "include_drafts": True})):
+            with self.subTest(discard=discard):
+                self.setUp()
+                sid = self._emptied()
+                self.assertEqual(discard(sid).status_code, 200)
+                self.assertIsNone(self._row(sid))
+
+    def test_an_approved_claim_keeps_the_slots_still_to_be_shared(self):
+        sid = self._seed("o-claim", "", open_slots=1, pending_json=_edit_json(3))
+        db = database.SessionLocal()
+        try:
+            db.merge(models.NexusSetting(key=sr._settings_key(""), value=json.dumps({"openShifts": True})))
+            db.add(models.ShiftRequest(id="rq", kind="open", status="pending_manager", requester_email=BEN, shift_id=sid,
+                                       shift_date=MON, shift_start="08:30", shift_end="17:00", created_at="2026"))
+            db.commit()
+        finally:
+            db.close()
+        r = self.client.post("/timeclock/shift-requests/rq/decide", json={"approve": True, "force": True})
+        self.assertEqual(r.status_code, 200, r.text)
+        row = self._row(sid)
+        self.assertEqual((row.open_slots, json.loads(row.pending_json)["openSlots"]), (0, 2))
+        self.assertEqual([x.published for x in self._rows(employee_email=BEN)], [1])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -170,7 +170,7 @@ def day_shifts(db: Session, g, day: str, member_emails: list, lock: bool = False
                      and_(or_(S.group_id == "", S.group_id == None),   # noqa: E711 - older rows with no group
                           func.lower(S.employee_email).in_(list(member_emails) or ["-"])))))
     if lock:
-        q = q.with_for_update()   # these rows only - never the whole day's schedule
+        q = q.populate_existing().with_for_update()   # these rows only - never the whole day's schedule
     sc = weather_scope.scope(db)
     rows = [r for r in q.all() if not r.employee_email or sc.person_on(r.employee_email)]
     if place is None:
@@ -460,7 +460,12 @@ def decide(db: Session, user: dict, g, day: str, body: dict, defer=None, place: 
     cat = jobsites.Catalog(db)
     if place and cat.get(place) is None:
         raise ValueError("That jobsite is not on record.")
-    rows = day_shifts(db, g, day, _members(db, g.id), lock=True, place=place, cat=cat)
+    # The one lock order: the shift requests a call cancels first, then the
+    # shifts (shift_requests.lock_requests_for_shifts; second review, 12/29/2026).
+    from routers.shift_requests import lock_requests_for_shifts
+    crew = _members(db, g.id)
+    lock_requests_for_shifts(db, [r.id for r in day_shifts(db, g, day, crew, place=place, cat=cat)])
+    rows = day_shifts(db, g, day, crew, lock=True, place=place, cat=cat)
     if not rows:
         raise ValueError("Nobody is scheduled for this group there that day." if place
                          else "Nobody is scheduled for this group that day.")

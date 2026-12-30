@@ -973,3 +973,46 @@ def test_fill_a_shift_is_a_ready_made_command_for_whoever_may_change_the_planner
                 ).json()["result"]["messages"][0]["content"]["text"]
     assert "Maria, Friday 8 to 4 at Riverside" in text and "shareNext" in text and "Only after my yes" in text
     assert "\u2014" not in text
+
+
+# ── the second review (12/29/2026) ───────────────────────────────────────────
+def _shared_monday(mia, **more):
+    out = _add(mia, "Maria", start="8am", end="4pm", **more)
+    assert not _share_next(mia, out)[0]
+    return out["shifts"][0]["id"]
+
+
+def test_a_shift_moved_back_home_says_so_and_every_undo_after_it_still_works():
+    mia = _connect(MIA)
+    _add(mia, "Bo", date=DAY2)                                          # an earlier draft of hers
+    sid = _shared_monday(mia)
+    away = _tool(mia, "schedule_change_shift", id=sid, move_to_date=DAY2)[1]
+    err, back = _tool(mia, "schedule_change_shift", id=away["id"], move_to_date=DAY)
+    assert not err and "back to" in back["summary"] and "nothing left to share" in back["summary"]
+    assert "as a draft" not in back["summary"] and "shareNext" not in back
+    assert _rows(MARIA) == [(MARIA, DAY, "08:00", "16:00", True, "", 0)]
+    assert _tool(mia, "undo_last")[1]["done"]                           # away again: a draft there, the old one waiting to go
+    assert sorted((r[1], r[4]) for r in _rows(MARIA)) == [(DAY, True), (DAY2, False)]
+    assert _tool(mia, "undo_last")[1]["done"]                           # and never moved at all
+    assert _rows(MARIA) == [(MARIA, DAY, "08:00", "16:00", True, "", 0)]
+
+
+def test_a_preview_shows_the_activities_the_worker_will_read():
+    mia = _connect(MIA)
+    out = _add(mia, "Maria", start="8am", end="4pm")
+    _set(out["shifts"][0]["id"], activities_json=json.dumps(
+        [{"start": "09:00", "end": "10:00", "label": "Gate check", "paid": True},
+         {"start": "12:00", "end": "12:30", "label": "Lunch", "paid": False}]))
+    err, p = _tool(mia, "schedule_share", start=DAY, end=DAY, people=["Maria"])
+    assert not err and "activities: Gate check 9:00 AM - 10:00 AM, Lunch 12:00 PM - 12:30 PM (unpaid)" in p["wouldDo"]
+
+
+def test_a_draft_an_undo_makes_again_keeps_the_name_of_whoever_made_it():
+    mia = _connect(MIA)
+    sid = _add(mia, "Maria")["shifts"][0]["id"]
+    _set(sid, created_by=NEIL)
+    assert not _tool(mia, "schedule_remove_shifts", ids=[sid])[0]
+    assert _tool(mia, "undo_last")[1]["done"]
+    with database.SessionLocal() as db:
+        assert [r.created_by for r in db.query(m.ScheduledShift).all()] == [NEIL]
+    assert _tool(mia, "undo_last")[1]["done"] and _rows() == []         # the add before it, though the shift has a new id

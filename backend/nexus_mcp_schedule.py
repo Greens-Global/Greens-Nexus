@@ -736,7 +736,7 @@ def _review(db: Session, u: dict, a, b, team, lock: bool = False, people=None) -
     tc = _tc()
     gid, emails = team.id if team is not None else "", list(people or [])
     q = tc._unshared_query(db, u, a.isoformat(), b.isoformat(), gid, emails)
-    rows = (q.with_for_update() if lock else q).all()
+    rows = tc._locked_to_share(db, q) if lock else q.all()       # the route's own lock, in its own order
     return tc._publish_review(db, u, a.isoformat(), b.isoformat(), gid, emails, rows=rows), rows
 
 
@@ -853,6 +853,12 @@ def _only_previewed(db: Session, u: dict, a, b, team, people, review: dict, rows
     return review, keep, reqs, len(rows) - len(keep)
 
 
+def _doing(acts) -> str:
+    """The activities inside a shift, as its person reads them."""
+    return ", ".join(f"{a.get('label') or 'Activity'} {_hours(a['start'], a['end'])}" + (" (unpaid)" if a.get("paid") is False else "")
+                     for a in acts or [] if a.get("start") and a.get("end"))
+
+
 def _shown(db: Session, rows) -> dict:
     """{shift id: (where it is worked, what else its person will see)} for the rows of a review - as each
     will stand once shared: the shift type, how many an open shift needs, the unpaid break and the note,
@@ -878,6 +884,9 @@ def _shown(db: Session, rows) -> dict:
         brk, had = int(e.get("breakMin") or 0), int(r.break_min or 0)
         if brk or (waits and brk != had):
             bits.append(f"{brk} min unpaid break" + now(f"{had} min", f"{brk} min"))
+        doing, did = _doing(e.get("activities")), _doing(tc._acts(r))
+        if doing or (waits and did != doing):
+            bits.append((f"activities: {doing}" if doing else "no activities") + now(did or "none", doing or "none"))
         note, old = (e.get("note") or "").strip(), (r.note or "").strip()
         if note or (waits and note != old):
             bits.append((f"note: \"{note}\"" if note else "no note") + now(f"\"{old}\"" if old else "no note", f"\"{note}\"" if note else "no note"))
@@ -1080,7 +1089,7 @@ def _snap(row) -> dict:
     return {"id": row.id, "email": (row.employee_email or "").lower(), "date": row.work_date,
             "published": bool(row.published), "pendingDelete": bool(row.pending_delete), "eff": _effective(row),
             "groupId": getattr(row, "group_id", "") or "", "timezone": getattr(row, "timezone", "") or "",
-            "jobsite": getattr(row, "jobsite", "") or ""}
+            "jobsite": getattr(row, "jobsite", "") or "", "by": row.created_by or ""}
 
 
 def _print(row) -> str:
@@ -1094,11 +1103,15 @@ def _print(row) -> str:
     return hashlib.sha256(json.dumps(body).encode()).hexdigest()[:24]
 
 
-def _row(db: Session, u: dict, shift_id: str):
+def _row(db: Session, u: dict, shift_id: str, lock: bool = False):
     """The shift when it is one the caller may change - else "not found",
-    which does not say it exists."""
+    which does not say it exists. `lock` holds it, as it is NOW, until the
+    change is made (12/29/2026, the second review): a Share landing between
+    this read and the change made the answer - "a draft, nobody has been
+    told" - untrue, and the undo wrong."""
     tc = _tc()
-    row = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == shift_id).first()
+    row = (tc._locked_shift(db, shift_id) if lock
+           else db.query(models.ScheduledShift).filter(models.ScheduledShift.id == shift_id).first())
     if row is None or not tc._row_in_scope(row, tc._visible_emails(db, u), u):
         raise HTTPException(404, GONE)
     return row
@@ -1297,7 +1310,10 @@ def change_shift(args, user, db, bg, app: str = ""):
     import nexus_mcp_write as W
     u, tc, me = _builder(user, db), _tc(), _me(user)
     H.check(db, me, DRAFT_TOOLS, 1, H.drafts_daily(), "draft schedule changes")
-    row = _row(db, u, args["id"])
+    if args.get("move_to_person"):          # filling an open shift: the requests about it first, then the shift (the one lock order)
+        from routers.shift_requests import lock_requests_for_shifts
+        lock_requests_for_shifts(db, [args["id"]])
+    row = _row(db, u, args["id"], lock=True)
     H.changeable(H.day(row.work_date))
     moving = bool(args.get("move_to_date") or args.get("move_to_person"))
     editing = any(k in args for k in ("start", "end", "shift_type", "jobsite", "label", "note", "break_min"))
@@ -1323,11 +1339,23 @@ def change_shift(args, user, db, bg, app: str = ""):
             raise HTTPException(422, "That is where the shift already is.")
         new = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == got["shift"]["id"]).first()
         _via(db, me, app, [before["id"], new.id], since)
+        # Back onto the shared shift it came from (timeclock._moved_back_onto): not a draft (second review, 12/29/2026).
+        home = bool(new.published)
         _record(db, user, "schedule_change_shift", new.id, 1,
-                {"kind": "sched", "items": [{"op": "moved", "new": new.id, "print": _print(new), "before": before}]})
+                {"kind": "sched", "items": [{"op": "moved", "new": new.id, "print": _print(new), "before": before,
+                                             **({"home": True} if home else {})}]})
         warn = _warnings_for(db, u, [new.id], [day])
         # What a share must carry: the new shift, and - for one the team already saw - its removal where it was.
         touched = 2 if got.get("sourcePending") else 1
+        if home and not got.get("sourcePending"):
+            waits = bool(tc._pending(new))
+            return W._done(f"Moved {who}'s shift back to " + _line(names.get(target, target) if target else "Open shift", new.work_date,
+                                                                 _effective(new)["start"], _effective(new)["end"],
+                                                                 at=places.name(new.jobsite or "", new.group_id or ""))
+                           + ", where the team already sees it. " + ("Your other changes to it wait to be shared." if waits
+                                                                      else "There is nothing left to share. Nobody has been told."),
+                           id=new.id, **({"warnings": warn[new.id]} if new.id in warn else {}),
+                           **({"shareNext": _share_offer(user, db, bg, [target], [day], 1)} if waits else {}))
         return W._done(f"Moved {who}'s shift of {H.us(before['date'])} to "
                        + _line(names.get(target, target) if target else "Open shift", new.work_date, new.start_hhmm, new.end_hhmm,
                                at=places.name(new.jobsite or "", new.group_id or ""))
@@ -1384,14 +1412,20 @@ def remove_shifts(args, user, db, bg, app: str = ""):
         rows.append(row)
     names, since = tc._employee_names(db), shift_log._now()
     items, lines = [], []
-    for row in rows:
-        before = _snap(row)
+    for sid in [r.id for r in rows]:
+        try:
+            before = _snap(_row(db, u, sid, lock=True))     # as it is now: it may have been shared since the check above
+        except HTTPException:
+            lines.append("one was already gone")
+            continue
         who = names.get(before["email"], before["email"]) if before["email"] else "Open shift"
         got = tc.delete_scheduled(before["id"], user=u, db=db)
         items.append({"op": "removed", "before": before})
         lines.append(_line(who, before["date"], before["eff"]["start"], before["eff"]["end"]) + " - "
                      + ("marked for removal; the team still sees it until that is shared" if got.get("pending")
                         else "a draft, deleted"))
+    if not items:
+        raise HTTPException(404, GONE)
     _via(db, me, app, [x["before"]["id"] for x in items], since)
     _record(db, user, "schedule_remove_shifts", items[0]["before"]["id"], len(items), {"kind": "sched", "items": items})
     return W._done(f"Removed {len(items)} shift{'' if len(items) == 1 else 's'}. Nobody has been told.", shifts=lines)
@@ -1411,23 +1445,33 @@ def _restore(db: Session, u: dict, row, b: dict) -> None:
         tc.delete_scheduled(row.id, user=u, db=db)
 
 
-def _remake(db: Session, u: dict, b: dict) -> None:
-    """A draft the assistant deleted, made again as it was."""
+def _remake(db: Session, u: dict, b: dict, aka: dict) -> None:
+    """A draft the assistant deleted, made again as it was - under the name of whoever made it, not
+    of whoever asked for the undo. It has a new id: `aka` says so to the undo of an earlier change
+    to the same shift (12/29/2026)."""
     tc, e = _tc(), b["eff"]
-    tc.create_scheduled(tc.ScheduledShiftIn(
+    made = tc.create_scheduled(tc.ScheduledShiftIn(
         employee_email=b["email"], work_date=b["date"], shift_id=e["shiftId"], start_hhmm=e["start"], end_hhmm=e["end"],
         label=e["label"] or "", note=e["note"] or "", open_slots=(e["openSlots"] or 1) if not b["email"] else None,
         break_min=int(e.get("breakMin") or 0), activities=e.get("activities") or None, color=e.get("color") or None,
         group_id=b["groupId"] or None, timezone=b["timezone"] or None, jobsite=b["jobsite"] or None), user=u, db=db)
+    aka[b["id"]] = made["id"]
+    if b.get("by"):
+        db.query(models.ScheduledShift).filter(models.ScheduledShift.id == made["id"]).update({"created_by": b["by"]})
+        db.commit()
 
 
-def undo(items: list, user: dict, db: Session) -> int:
+def undo(items: list, user: dict, db: Session, aka: dict | None = None) -> int:
     """Take the assistant's draft changes back, newest first. A shift
-    somebody changed or shared since is left alone. Returns how many were left."""
+    somebody changed or shared since is left alone. Returns how many were left.
+    `aka` = {a shift's old id: the id an undo gave it when it made it again}, read and added to."""
+    aka = {} if aka is None else aka
     u, tc, missed = _builder(user, db), _tc(), 0
     S = models.ScheduledShift
 
     def get(sid):
+        for _ in range(len(aka)):
+            sid = aka.get(sid, sid)
         return db.query(S).filter(S.id == sid).first()
     for x in reversed(items):
         try:
@@ -1455,7 +1499,7 @@ def undo(items: list, user: dict, db: Session) -> int:
                     continue
                 tc.delete_scheduled(new.id, user=u, db=db)
                 if row is None:                             # it was the last slot, so the open shift went with it
-                    _remake(db, u, {**b, "eff": {**b["eff"], "openSlots": 1}})
+                    _remake(db, u, {**b, "eff": {**b["eff"], "openSlots": 1}}, aka)
                 else:
                     e = _effective(row)
                     tc.update_scheduled(row.id, tc.ScheduledShiftIn(
@@ -1465,7 +1509,8 @@ def undo(items: list, user: dict, db: Session) -> int:
                 b = x["before"]
                 if op == "moved":
                     new = get(x["new"])
-                    if new is None or new.published or _print(new) != x["print"]:
+                    # `home`: it went back onto its shared shift, and goes back to waiting for removal there.
+                    if new is None or bool(new.published) != bool(x.get("home")) or _print(new) != x["print"]:
                         missed += 1
                         continue
                     tc.delete_scheduled(new.id, user=u, db=db)
@@ -1476,7 +1521,7 @@ def undo(items: list, user: dict, db: Session) -> int:
                     else:
                         _restore(db, u, row, b)
                 elif row is None:
-                    _remake(db, u, b)
+                    _remake(db, u, b, aka)
                 else:
                     missed += 1
         except HTTPException:

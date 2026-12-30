@@ -8930,6 +8930,37 @@ def _can_write_schedule(user: dict, db: Session) -> bool:
     return can_build_schedule(user)
 
 
+def _locked_shift(db: Session, sched_id: str):
+    """One shift, locked, AS IT IS NOW - or None. `populate_existing` matters
+    (12/29/2026, the second review): when the session already held the shift -
+    the assistant reads it before it calls these routes - the locked read
+    waited for a Share to finish and then handed back the copy from BEFORE it,
+    and a shift just shared was deleted, or changed live, as if a draft."""
+    return (db.query(ScheduledShift).filter(ScheduledShift.id == sched_id)
+            .populate_existing().with_for_update().first())
+
+
+def _locked_to_share(db: Session, query) -> list:
+    """The rows of `query` (`_unshared_query`) locked for a Share, as they are
+    now. A Share cancels the shift requests about what it edits or removes,
+    so it follows the one lock order (shift_requests.lock_requests_for_shifts):
+    those requests first, then the shifts. It used to take the shifts first
+    and could deadlock with an Approve or an Assign - the share failed whole
+    (second review, 12/29/2026)."""
+    from routers.shift_requests import lock_requests_for_shifts
+    seen = query.filter(ScheduledShift.published == 1).with_entities(ScheduledShift.id).all()
+    if seen:
+        lock_requests_for_shifts(db, [i for (i,) in seen])
+    return query.order_by(ScheduledShift.id).populate_existing().with_for_update().all()
+
+
+def _emptied_open_shift(row) -> bool:
+    """An open shift with no slot left for anyone. One can stand while an
+    unshared edit adds slots to it (assign_open_shift); without that edit it
+    is nothing - staff cannot ask for it and nobody can be put on it."""
+    return not (row.employee_email or "").strip() and int(row.open_slots or 0) < 1 and not _pending(row)
+
+
 SCHEDULE_BUSY = ("Some of these shifts are being shared or changed by someone else right now. "
                  "Nothing was changed - try again in a moment.")
 
@@ -9114,7 +9145,9 @@ def read_schedule(start: str, end: str, user: dict = Depends(require_schedule_re
                       (ScheduledShift.group_id.in_(group_ids) | (func.lower(ScheduledShift.created_by) == me))))
     if not can_write:
         q = q.filter(ScheduledShift.published == 1)   # staff see only SHARED shifts
-    rows = [r for r in q.all() if not r.employee_email or (r.employee_email or "").lower() in people]
+    # Whoever only reads the schedule sees an open shift while it has a slot shared (12/29/2026).
+    rows = [r for r in q.all() if ((r.employee_email or "").lower() in people if r.employee_email
+                                   else can_write or int(r.open_slots or 0) > 0)]
     scheduled = [_sched_dict(r, presets, effective=can_write, team_tz=team_tz) for r in rows]
     for r, sd in zip(rows, scheduled):
         # Another manager's open slot, or another team's shift, shows but is
@@ -9886,12 +9919,12 @@ def assign_open_shift(sched_id: str, body: AssignOpenIn,
     # while an approval held a request and reached for the shift: a deadlock
     # on Postgres. Now the two meet at the requests, and whoever waits reads
     # what the other left - a 404 / 409 here, a 409 there.
-    from routers.shift_requests import end_requests_for_assigned_shift, lock_requests_for_shifts
+    from routers.shift_requests import end_requests_for_assigned_shift, lock_requests_for_shifts, take_open_slot
     asks = lock_requests_for_shifts(db, [sched_id])
     # Row lock (Oct 2, B2-4): two managers assigning the last slot at once
     # both passed the count check. SQLite ignores FOR UPDATE; Postgres
     # serializes them so the second sees 0 slots.
-    row = db.query(ScheduledShift).filter(ScheduledShift.id == sched_id).with_for_update().first()
+    row = _locked_shift(db, sched_id)
     if not row:
         raise HTTPException(404, "Shift not found")
     if (row.employee_email or "").strip():
@@ -9947,17 +9980,8 @@ def assign_open_shift(sched_id: str, body: AssignOpenIn,
     #                                   to be shared, with none for staff
     #                                   (they can ask for nothing until Share).
     #   no edit, or a draft             as always: gone with its last slot.
-    row.open_slots = shared_left = max(0, shared - 1)
-    seen_left = seen - 1
-    gone = False
-    if not pend:
-        gone = shared_left <= 0
-    elif seen_left > 0:
-        row.pending_json = json.dumps({**pend, "openSlots": seen_left})
-    elif shared_left > 0:
-        row.pending_delete, row.pending_json = 1, ""
-    else:
-        gone = True
+    # (shift_requests.take_open_slot - an approved claim takes a slot the same way.)
+    shared_left, gone = take_open_slot(row)
     shift_log.record(db, "assigned", assigned, user["email"], before=was_open, after=shift_log.snapshot(assigned))
     shift_log.record(db, "assigned", row, user["email"], before=was_open,
                      after=shift_log.snapshot(row, **({"pendingDelete": True} if row.pending_delete else {})))
@@ -10425,7 +10449,8 @@ def copy_schedule(body: CopyScheduleIn, user: dict = Depends(require_schedule_wr
     sources = [(src, r) for src, r in sources if not src["email"] or src["email"] in active]
     # An open shift is copied only into a team that still has open shifts on (Oct 28).
     open_on = {g.id for g in db.query(ShiftGroup).all() if _open_shifts_on(g)}
-    sources = [(src, r) for src, r in sources if src["email"] or (r.group_id or "") in open_on]
+    # ... and only with a slot to give (a filled one kept for an unshared edit has none, 12/29/2026).
+    sources = [(src, r) for src, r in sources if src["email"] or ((r.group_id or "") in open_on and int(src["openSlots"] or 0) > 0)]
     people = {src["email"] for src, _ in sources if src["email"]}
 
     lo, hi = t0.isoformat(), t_last.isoformat()
@@ -10581,7 +10606,7 @@ def move_scheduled(sched_id: str, body: MoveIn, user: dict = Depends(require_sch
     # Row lock (12/29/2026, the planner review): Share locks the rows it is
     # about to publish; a move read its row with no lock and could change a
     # shift in the middle of a share. Now it waits, then sees what was shared.
-    row = db.query(ScheduledShift).filter(ScheduledShift.id == sched_id).with_for_update().first()
+    row = _locked_shift(db, sched_id)
     if not row:
         raise HTTPException(404, "Shift not found")
     scope = _visible_emails(db, user)
@@ -10721,7 +10746,7 @@ def _moved_back_onto(db: Session, row, eff: dict, target: str, day: str, gid: st
          .filter(func.lower(ScheduledShift.employee_email) == target, ScheduledShift.work_date == day,
                  ScheduledShift.published == 1, ScheduledShift.pending_delete == 1,
                  ScheduledShift.group_id == gid, ScheduledShift.id != row.id)
-         .order_by(ScheduledShift.created_at, ScheduledShift.id).with_for_update(skip_locked=True))
+         .order_by(ScheduledShift.created_at, ScheduledShift.id).populate_existing().with_for_update(skip_locked=True))
     landing = _edit_values(eff, slots)
     for twin in q.all():
         if not _row_in_scope(twin, scope, user) or _weather_touched(twin):
@@ -10834,7 +10859,10 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
                                                            if not r.pending_delete else r, pendingDelete=bool(r.pending_delete)),
                                  after=shift_log.snapshot(r), companies=companies)
                 r.pending_json, r.pending_delete = "", 0
-                restored.append(r.id)
+                if _emptied_open_shift(r):   # as discard_scheduled_changes
+                    db.delete(r)
+                else:
+                    restored.append(r.id)
             n += 1
     shift_calendar.enqueue(db, restored)
     db.commit()
@@ -11152,7 +11180,7 @@ def update_scheduled(sched_id: str, body: ScheduledShiftIn,
     # publishing, and an edit that read its row with no lock could be saved
     # over a share in flight - the edit lost, or the share undone. Now the
     # edit waits for the share and lands on what was shared.
-    row = db.query(ScheduledShift).filter(ScheduledShift.id == sched_id).with_for_update().first()
+    row = _locked_shift(db, sched_id)
     if not row:
         raise HTTPException(404, "Shift not found")
     scope = _visible_emails(db, user)
@@ -11281,7 +11309,7 @@ def delete_scheduled(sched_id: str, user: dict = Depends(require_schedule_write)
     and Discard Changes brings it back (QA D2, Sep 28 - it used to vanish from
     the employee's schedule the instant it was clicked)."""
     # Row lock, as update_scheduled (12/29/2026, the planner review).
-    row = db.query(ScheduledShift).filter(ScheduledShift.id == sched_id).with_for_update().first()
+    row = _locked_shift(db, sched_id)
     if not row:
         return {"ok": True, "pending": False}
     scope = _visible_emails(db, user)
@@ -11309,7 +11337,7 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
     """Drop a published shift's unshared edit and/or pending removal, back to
     what staff see (Teams "Discard changes")."""
     # Row lock, as update_scheduled (12/29/2026, the planner review).
-    row = db.query(ScheduledShift).filter(ScheduledShift.id == sched_id).with_for_update().first()
+    row = _locked_shift(db, sched_id)
     if not row:
         raise HTTPException(404, "Shift not found")
     scope = _visible_emails(db, user)
@@ -11324,6 +11352,11 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
                          after=shift_log.snapshot(row))
     row.pending_json, row.pending_delete = "", 0
     import shift_calendar
+    if _emptied_open_shift(row):   # its last shared slot was given away while the edit waited: nothing is left of it
+        out = _sched_dict(row, {}, effective=True, team_tz=_team_tz(db))
+        db.delete(row)
+        db.commit()
+        return {**out, "gone": True}
     shift_calendar.enqueue(db, [row.id])   # back to what staff see: the Outlook event follows (Phase 3a)
     db.commit()
     preset = db.query(Shift).filter(Shift.id == row.shift_id).first() if row.shift_id else None
@@ -11371,8 +11404,7 @@ def publish_schedule(body: PublishScheduleIn, bt: BackgroundTasks, user: dict = 
                    if m.employee_email}
     # Row locks (Oct 2, B2-4): two publishes of the same week used to both
     # count and bell every change. SQLite ignores FOR UPDATE.
-    q = _unshared_query(db, user, d0, d1, body.group_id, body.emails).with_for_update()
-    rows = q.all()
+    rows = _locked_to_share(db, _unshared_query(db, user, d0, d1, body.group_id, body.emails))
     # Only what was previewed (12/29/2026, the planner review): a preview is
     # read, the manager says yes, and this route reads the unshared rows
     # again - a draft somebody added in between was shared without anyone
