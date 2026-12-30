@@ -462,7 +462,7 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const { data: people = [] } = usePeopleDirectory();
   // The Last Day starts EMPTY (Neil, 11/14/2026): today is one tap, never
   // the default - a slip of the finger used to end someone's access.
-  const [f, setF] = useState({ last_day: '', exit_type: initial?.exit_type || '', reason: initial?.reason || '', send_package: true, start_checklist: true });
+  const [f, setF] = useState({ last_day: '', notice_on: '', exit_type: initial?.exit_type || '', reason: initial?.reason || '', send_package: true, start_checklist: true });
   // Their direct reports, the settings that name them and the server's own
   // "today" (the business zone, not this computer's date).
   const [ctx, setCtx] = useState(null);
@@ -593,6 +593,11 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
                 <option value="">- pick one -</option>
                 {EXIT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select></div>
+            {(f.exit_type === 'resignation' || f.exit_type === 'retirement') && (
+              <div><label style={lbl}>Notice Given On</label>
+                <DateField value={f.notice_on} onChange={v => set('notice_on', v || '')} placeholder="MM/DD/YYYY" title="Notice given on" style={{ width: '100%' }} />
+                <div style={hint}>Leave empty for today. The final pay date for California staff turns on it.</div></div>
+            )}
           </div>
           {f.last_day ? (
             <div style={{ marginTop: 10, borderRadius: 10, padding: '9px 12px', fontSize: 13,

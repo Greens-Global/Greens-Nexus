@@ -210,7 +210,7 @@ describe('AdminConsole', () => {
     const { rerender } = render(<AdminConsole activeSub="leave" onSubChange={() => {}} />);
     const links = within(rail()).getByLabelText('Time Off & Leave settings');
     expect(within(links).getAllByRole('button').map(b => b.textContent))
-      .toEqual(['Leave Policies', 'Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End', 'Holiday Policies']);
+      .toEqual(['Leave Policies', 'California Vacation', 'Time Off Reasons', 'Time Off Approval', 'Time Off in Outlook', 'Leave Year-End', 'Holiday Policies']);
     expect(await find('Leave policies panel')).toBeInTheDocument();
     expect(await find('Holiday policies panel')).toBeInTheDocument();
 

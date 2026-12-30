@@ -17,6 +17,7 @@ import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import { showsZero } from '../lib/numberText';
+import { caLine, CaRecordDialog } from './CaliforniaVacation';
 
 // Which balance a leave type draws from - the same rule as the server's
 // leave_balances.bucket_of (sick and personal are one balance). Phase 1D:
@@ -261,8 +262,10 @@ export function LeaveBalanceCard({ balance, requests = null, history = false, on
     const upcoming = Number(x.upcoming) || 0;
     const line = [bookedLine(upcoming, k, balance, requests, pol),
       x.pending > 0 ? `${fmtLeave(x.pending, pol)} waiting for approval` : '',
-      laterLine(x, pol), expiryLine(balance, k)].filter(Boolean).join(' · ');
-    rows.push({ key: k, name: SHORT[k], figure: fmtLeave((Number(x.available) || 0) - upcoming, pol), line });
+      laterLine(x, pol), expiryLine(balance, k), k === 'vacation' ? caLine(balance.ca) : ''].filter(Boolean).join(' · ');
+    const left = (Number(x.available) || 0) - upcoming;
+    // The California policy counts in hundredths of an hour, never minutes.
+    rows.push({ key: k, name: SHORT[k], figure: k === 'vacation' && balance.ca ? `${left.toFixed(2)} hours` : fmtLeave(left, pol), line });
   }
   // Extra leave types (bereavement, floating holiday, jury duty, ...): the
   // same rows, shown exactly when they were before (Phase 1C) - a
@@ -331,7 +334,9 @@ export function RequestBalanceHint({ balance, type, hours, start = '', end = '' 
   return (
     <div style={{ fontSize: 12, color: over ? 'var(--dk-amber-ink, #b45309)' : 'var(--muted)' }}>
       {extra ? extra.name : SHORT[bucket]} balance{ahead ? ` for ${y0}` : ''}: {fmtLeave(have, balance.policy)} available.
-      {over && <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>}
+      {over && (bucket === 'vacation' && balance.ca
+        ? <> This request is {fmtLeave(hours, balance.policy)}. What you earn before then counts too, and Nexus checks it when you send.</>
+        : <> This request is {fmtLeave(hours, balance.policy)} - the part over your balance would be unpaid.</>)}
     </div>
   );
 }
@@ -711,6 +716,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
   const [b, setB] = useState(null);
   const [form, setForm] = useState({ bucket: 'vacation', hours: '', note: '' });
   const [busy, setBusy] = useState(false);
+  const [record, setRecord] = useState(false);
   const load = useCallback(() => api.leavePersonBalance(email).then(setB).catch(() => setB(false)), [email]);
   useEffect(() => { load(); }, [load]);
 
@@ -776,6 +782,11 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
           <button className="secondary-btn" onClick={add} disabled={busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             {busy ? <Spinner size={11} /> : <Plus size={12} />} Adjust
           </button>
+          {b.caPolicy && <button type="button" className="secondary-btn" onClick={() => setRecord(true)} style={{ fontSize: 12 }}>California Vacation...</button>}
+          {record && (
+            <CaRecordDialog email={email} name={b.name || email} onClose={() => setRecord(false)} toastErr={toastErr}
+              onDone={() => { toastOk?.('Saved.'); load(); onChanged?.(); }} />
+          )}
         </div>
       )}
       {lines.length === 0

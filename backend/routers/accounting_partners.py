@@ -10,9 +10,21 @@ an edit on the screen becomes a pending row with {field: {from, to}}; a
 manager who holds the Accounting grant (or anyone at the Full level on it)
 approves or declines it, and the requester gets a bell either way. An
 approved change shows on the record as its current values with an
-"Awaiting Intacct" badge, and the CSV of approved changes is what gets
-keyed into Intacct - Intacct stays the source of truth, one way; nothing is
-written back.
+"Awaiting Intacct" badge until Intacct holds it.
+
+12/29/2026 (Neil: "edit vendors directly in nexus and push it back to
+intacct"; "approvals ... just like editing intacct entries"):
+- Who decides = who may push a journal entry (ama_review.may_push), inside
+  their entities. Their own edit needs nobody else; what Claude proposed for
+  them waits for them like anyone's. Everyone else asks.
+- An approved change is WRITTEN to Intacct by partner_push.py (status
+  `pushing`), while accounting_assumptions.PARTNER_PUSH is on. Off, it waits
+  as before and leaves by the import file.
+- Items, classes and departments are changed the same way (name and status);
+  their lists are Intacct's own, read directly. New vendors and customers are
+  a request with op `create`.
+- Bank details are never here. A tax ID is kept encrypted until it is sent and
+  shown by its last 4.
 
 Until the accounting app ships the partners route it answers 404; that is
 passed on as 501 so the screen can say "not available yet". The requests
@@ -32,10 +44,6 @@ in Intacct and use the Sync option but it still did not update on Nexus"):
   is ("Intacct data as of", from the accounting app's sync-status).
 - Export Approved CSV for vendors is Intacct's vendor import file
   (INTACCT_VENDOR_TEMPLATE), one row per vendor.
-- Two-way sync (Charmi: "once the vendor is approved in Nexus, it should
-  auto sync with Intacct") is NOT built: it needs Nexus to write to Intacct,
-  which waits on Neil's decision to enable direct write. Nothing in this
-  module calls Intacct at all; it reads the accounting app's copy.
 """
 import asyncio
 import csv
@@ -43,7 +51,7 @@ import io
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -51,8 +59,13 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+import accounting_assumptions as assumptions
 import acct_store
+import ama_review
+import intacct_client
 import models
+import partner_push
+import secret_box
 from auth import company_of, require_module_grant
 from database import get_db
 from routers import accounting as acct
@@ -67,12 +80,18 @@ router = APIRouter(
 _PATH = "/api/internal/partners"
 _NOT_READY = "Not available yet - the accounting app needs its update."
 _KINDS = ("vendor", "customer")
-_STATUSES = ("pending", "approved", "in_intacct", "intacct_changed", "declined")
+_LIST_KINDS = ("item", "class", "department")      # company-wide lists, read from Intacct itself
+LABELS = {"vendor": "Vendor", "customer": "Customer", "item": "Item", "class": "Class", "department": "Department"}
+_STATUSES = ("pending", "approved", "pushing", "check", "in_intacct", "intacct_changed", "declined", "failed")
+# Nobody files a second change for a record while one of these stands.
+_OPEN = ("pending", "pushing", "check")
+_EMAIL = re.compile(r"^[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+$")
 # Approved and since seen in Intacct (item 15): still read for which change
 # came last on a field, never laid over the record again.
 _SEEN = ("in_intacct", "intacct_changed")
 # The fields a request may change, in the order the export lists them.
 FIELDS = ("displayName", "name", "email", "phone", "address.line1", "address.line2", "address.city", "address.state", "address.zip", "address.country", "terms", "status", "taxId")
+_LIST_FIELDS = ("name", "status")
 # Approved vendors checked against Intacct per requests read or export.
 _SETTLE_MAX = 200
 
@@ -137,9 +156,8 @@ _CACHE: dict[str, tuple[float, list]] = {}
 _TTL = 120.0
 _NOTE_MAX = 1000
 _VALUE_MAX = 300
-
-# Deciding a request: a manager with the grant, or the Full level on it.
-_decide = require_module_grant("accounting", "full", bypass_level="manager")
+_LISTS: dict[str, tuple[float, list]] = {}
+_JUST_PUSHED = timedelta(hours=2)      # the accounting app's copy is behind by half an hour at most
 
 
 def _now() -> str:
@@ -148,9 +166,14 @@ def _now() -> str:
 
 def _kind(v: str) -> str:
     k = (v or "vendor").strip().lower()
-    if k not in _KINDS:
-        raise HTTPException(status_code=400, detail="kind must be vendor or customer")
+    if k not in LABELS:
+        raise HTTPException(status_code=400, detail="kind must be vendor, customer, item, class or department")
     return k
+
+
+def _must_decide(db: Session, email: str) -> None:
+    if not ama_review.may_push(db, email):
+        raise HTTPException(status_code=403, detail="Only the people who may push entries to Intacct approve these changes (Accounting > AMA Settings > Bookkeepers).")
 
 
 # ── The records, from the accounting app ─────────────────────────────────────
@@ -169,8 +192,32 @@ def _get_sync(params: dict) -> list:
     return data if isinstance(data, list) else []
 
 
+_APP_CAP = 5000         # the accounting app answers this many at most, and says nothing about the rest
+
+
+def _get_all(clean: dict) -> list:
+    """The whole list. Intacct holds 8,910 vendors and the accounting app stops
+    at 5,000 (found 12/29/2026), so past its cap the rest is read a thousand
+    numbers at a time: V00, V01 ... until a thousand is empty.
+    shortcut: relies on ids being a letter and digits given out in order; the
+    fix is paging in the accounting app."""
+    rows = _get_sync(clean)
+    if clean.get("q") or len(rows) < _APP_CAP:
+        return rows
+    letters = re.match(r"[A-Za-z]*", str(rows[0].get("id") or "")).group(0)
+    got = {str(r.get("id") or ""): r for r in rows}
+    for i in range(100):
+        more = _get_sync({**clean, "q": f"{letters}{i:02d}"})
+        if not more:
+            break
+        got.update({str(r.get("id") or ""): r for r in more})
+    return list(got.values())
+
+
 async def _get(params: dict) -> list:
     """Tests replace this. Short cache per kind and search."""
+    if params.get("kind") in _LIST_KINDS:
+        return await _intacct_list(params["kind"], str(params.get("q") or ""))
     if not acct._ACCT_BASE or not acct._ACCT_KEY:
         raise HTTPException(status_code=503, detail="Accounting service is not configured (ACCOUNTING_BASE_URL / ACCOUNTING_INTERNAL_KEY)")
     clean = {k: v for k, v in params.items() if v not in (None, "")}
@@ -198,10 +245,27 @@ async def _get(params: dict) -> list:
     return await read_live(clean)
 
 
+async def _intacct_list(kind: str, q: str) -> list:
+    """Items, classes or departments, from Intacct itself: the accounting app
+    keeps no full list of them. Kept two minutes, like the vendor list."""
+    hit, now = _LISTS.get(kind), time.monotonic()
+    if not hit or now - hit[0] >= acct.fresh_ttl(_TTL):
+        if not intacct_client.configured():
+            raise HTTPException(status_code=503, detail=f"Intacct is not set up on this server, so the {LABELS[kind].lower()} list cannot be read.")
+        try:
+            hit = (now, await asyncio.to_thread(intacct_client.list_master, kind))
+        except intacct_client.IntacctError as e:
+            raise HTTPException(status_code=424, detail=str(e))
+        _LISTS[kind] = hit
+    needle = q.strip().lower()
+    return [{"id": r["id"], "kind": kind, "name": r["name"], "status": r["status"]} for r in hit[1]
+            if not needle or needle in r["id"].lower() or needle in r["name"].lower()]
+
+
 async def read_live(clean: dict) -> list:
     """Ask the accounting app, and keep a whole list for every worker."""
     ver, now, seen = acct_store.writing(), time.monotonic(), acct_store.changes(_PATH, clean)
-    data = await asyncio.to_thread(_get_sync, clean)
+    data = await asyncio.to_thread(_get_all, clean)
     acct_store.took(_PATH, clean, (time.monotonic() - now) * 1000)
     await acct_store.put(_PATH, clean, ver, data, seen)
     if not acct_store.preparing():
@@ -317,7 +381,8 @@ def _overlay(records: list[dict], db: Session, kind: str, check: bool = True) ->
     ids = [r["id"] for r in records if r["id"]]
     if not ids:
         return records
-    wanted = ("pending", "approved", *_SEEN) if check else ("pending", "approved")
+    wanted = (*_OPEN, "approved", *_SEEN) if check else (*_OPEN, "approved")
+    just = (datetime.now(timezone.utc) - _JUST_PUSHED).isoformat()
     rows = (db.query(models.AccountingPartnerChange)
             .filter(models.AccountingPartnerChange.kind == kind, models.AccountingPartnerChange.partner_id.in_(ids),
                     models.AccountingPartnerChange.status.in_(wanted))
@@ -329,10 +394,11 @@ def _overlay(records: list[dict], db: Session, kind: str, check: bool = True) ->
     for rec in records:
         changes = by_id.get(rec["id"]) or []
         rec["awaitingIntacct"] = False
-        rec["pendingChange"] = any(ch.status == "pending" for ch in changes)
+        rec["pendingChange"] = any(ch.status in _OPEN for ch in changes)
+        rec["openStatus"] = next((ch.status for ch in changes if ch.status in _OPEN), "")
         rec["intacctValues"] = {}
         rec["intacctChanged"] = {}
-        live = [ch for ch in changes if ch.status != "pending"]
+        live = [ch for ch in changes if ch.status not in _OPEN]
         checks = _check_rows(rec, live) if check else {}
         overlay: dict[str, str] = {}
         for ch in live:                                   # oldest first: a later change wins the field
@@ -355,6 +421,8 @@ def _overlay(records: list[dict], db: Session, kind: str, check: bool = True) ->
                     continue
                 if f["state"] == "awaiting" and ch.status == "approved":
                     overlay[field] = fx.get("to", "")
+                elif f["state"] == "awaiting" and ch.status == "in_intacct" and (ch.push_at or "") > just:
+                    _set_field(rec, field, fx.get("to", ""))        # Nexus put it in Intacct minutes ago: the copy is behind
                 elif f["state"] == "changed" and ch.status in ("approved", "intacct_changed"):
                     rec["intacctChanged"][field] = {"intacct": f["intacct"], "approved": fx.get("to", ""), "approvedAt": ch.decided_at or ""}
         for field, value in overlay.items():
@@ -450,6 +518,8 @@ async def list_partners(kind: str = "vendor", q: str = "", scope: dict = Depends
     `intacctAsOf` - how fresh the accounting app's copy of Intacct is."""
     k = _kind(kind)
     text = (q or "").strip()[:120]
+    _whole_list(k, scope)
+    can = await asyncio.to_thread(_can, db, scope)
     try:
         raw = await _get({"kind": k, "q": text})
     except HTTPException as e:
@@ -460,7 +530,7 @@ async def list_partners(kind: str = "vendor", q: str = "", scope: dict = Depends
         # production, so every read here was a 501 and the screen only said
         # "not available yet". Until it ships, the list is the ledger's own
         # vendor / customer codes (number, name, status) - read-only.
-        return await _ledger_partners(k, text, scope, db)
+        return {**await _ledger_partners(k, text, scope, db), **can}
     records = [_record(p) for p in raw if isinstance(p, dict)]
     for r in records:
         r["kind"] = r["kind"] or k
@@ -468,7 +538,17 @@ async def list_partners(kind: str = "vendor", q: str = "", scope: dict = Depends
         reach = await _with_children(scope["allowed"]) if scope["allowed"] else set()
         records = [r for r in records if not r["entity"] or r["entity"] in reach]
     partners = await asyncio.to_thread(_overlay, records, db, k)
-    return {"kind": k, "source": "intacct", "intacctAsOf": await _intacct_as_of(), "partners": partners}
+    return {"kind": k, "source": "intacct", "intacctAsOf": await _intacct_as_of() if k in _KINDS else "", "partners": partners, **can}
+
+
+def _can(db: Session, scope: dict) -> dict:
+    """What this person may do here, for the screen: the routes ask again."""
+    return {"mayPush": ama_review.may_push(db, scope["user"]["email"]), "pushOn": partner_push.on()}
+
+
+def _whole_list(kind: str, scope: dict) -> None:
+    if kind in _LIST_KINDS and scope["allowed"] is not None:
+        raise HTTPException(status_code=403, detail=f"Your accounting access is limited to certain entities. The {LABELS[kind].lower()} list covers every entity, so it is not available to you.")
 
 
 # ── Change requests ──────────────────────────────────────────────────────────
@@ -479,9 +559,31 @@ class ChangeRequestBody(BaseModel):
     partnerName: str = ""
     changes: dict[str, dict]
     note: str = ""
+    op: str = "edit"                    # edit | create (partnerId is left empty)
+    duplicateOk: bool = False           # a new record whose name is already on the list
+
+
+class BulkItem(BaseModel):
+    partnerId: str = ""
+    partnerName: str = ""
+    changes: dict[str, dict]
+    source: dict | None = None
+
+
+class BulkBody(BaseModel):
+    kind: str
+    items: list[BulkItem]
+    check: str = ""                     # the Clean Up check they came from
+    note: str = ""
 
 
 class DecisionBody(BaseModel):
+    note: str = ""
+
+
+class DecideBody(BaseModel):
+    ids: list[str]
+    decision: str                       # approve | decline
     note: str = ""
 
 
@@ -489,7 +591,10 @@ def _out(r: models.AccountingPartnerChange, db: Session) -> dict:
     return {"id": r.id, "kind": r.kind, "partnerId": r.partner_id, "partnerName": r.partner_name, "changes": r.changes or {},
             "status": r.status, "requestedBy": r.requested_by, "requestedByName": _display_name(r.requested_by, db), "requestedAt": r.requested_at,
             "decidedBy": r.decided_by, "decidedByName": _display_name(r.decided_by, db) if r.decided_by else "", "decidedAt": r.decided_at, "note": r.note or "",
-            "intacctSeenAt": r.intacct_seen_at or "", "intacctCheck": r.intacct_check or {}}
+            "intacctSeenAt": r.intacct_seen_at or "", "intacctCheck": r.intacct_check or {}, "op": r.op or "edit", "source": r.source or None,
+            "pushError": r.push_error or "", "pushedAt": (r.push_at or "") if r.status == "in_intacct" else "",
+            # An address is where a check goes (Neil's plan, 12/29/2026): said on every one, never a block.
+            "callFirst": r.kind == "vendor" and (r.op or "edit") == "edit" and any(f.startswith("address.") for f in r.changes or {})}
 
 
 def _notify(db: Session, *, type: str, recipient: str, title: str, body: str, ref_id: str, requested_by: str) -> None:
@@ -501,24 +606,9 @@ def _notify(db: Session, *, type: str, recipient: str, title: str, body: str, re
 
 
 def _deciders(db: Session) -> list[str]:
-    """Who gets the bell for a new request: everyone at the Full level on the
-    Accounting grant, plus managers who hold it at all (the same people
-    `_decide` admits), administrators and owners left out."""
-    from auth import _MODULE_LEVEL_RANK
-    rows = (db.query(models.NexusGroupMember.email, models.NexusGroup.allowed_modules)
-            .join(models.NexusGroup, models.NexusGroup.id == models.NexusGroupMember.group_id)
-            .filter(models.NexusGroup.allowed_modules.like("%accounting%")).all())
-    level: dict[str, int] = {}
-    for email, modules in rows:
-        for part in (modules or "").split(","):
-            mid, _, lvl = part.strip().partition(":")
-            if mid == "accounting" and email:
-                level[email.lower()] = max(level.get(email.lower(), 0), _MODULE_LEVEL_RANK.get(lvl, 1))
-    if not level:
-        return []
-    managers = {e.lower() for (e,) in db.query(models.NexusRole.email).filter(models.NexusRole.role == "manager").all() if e}
-    full = _MODULE_LEVEL_RANK["full"]
-    return sorted(e for e, lvl in level.items() if lvl >= full or e in managers)
+    """Who gets the bell for a new request: the bookkeepers, as for a journal
+    entry somebody else changed (Neil, 12/17/2026; 12/29/2026)."""
+    return ama_review.bookkeepers(db)
 
 
 async def _visible_partners(scope: dict, kinds: tuple[str, ...]) -> set[tuple[str, str]] | None:
@@ -563,20 +653,24 @@ async def list_changes(status: str = "", kind: str = "", scope: dict = Depends(e
     within their reach. Approved ones Intacct now holds are closed first
     (item 15), so "Approved - Awaiting Intacct" means what it says."""
     if status and status not in _STATUSES:
-        raise HTTPException(status_code=400, detail="status must be pending, approved, in_intacct, intacct_changed or declined")
+        raise HTTPException(status_code=400, detail=f"status must be one of {', '.join(_STATUSES)}")
     k = _kind(kind) if kind else ""
-    await _settle(db, (k,) if k else _KINDS)
-    visible = await _visible_partners(scope, (k,) if k else _KINDS)
+    asked = (k,) if k in _KINDS else () if k else _KINDS
+    await _settle(db, asked)
+    visible = await _visible_partners(scope, asked)
 
     def _read() -> dict:
-        q = db.query(models.AccountingPartnerChange)
+        P = models.AccountingPartnerChange
+        q = db.query(P)
         if status:
-            q = q.filter(models.AccountingPartnerChange.status == status)
+            # One to check in Intacct waits on a person too: it stands with the pending ones.
+            q = q.filter(P.status.in_(("pending", "check") if status == "pending" else (status,)))
         if k:
             q = q.filter(models.AccountingPartnerChange.kind == k)
         q = q.order_by(models.AccountingPartnerChange.requested_at.desc())
         rows = q.limit(500).all() if visible is None else _within(q.all(), visible)[:500]
-        return {"changes": [_out(r, db) for r in rows]}
+        going = db.query(P).filter(P.status == "pushing", *((P.kind == k,) if k else ())).count()
+        return {"changes": [_out(r, db) for r in rows], "pushing": going, **_can(db, scope)}
     out = await asyncio.to_thread(_read)
     out["intacctAsOf"] = await _intacct_as_of()
     return out
@@ -587,100 +681,317 @@ async def list_changes(status: str = "", kind: str = "", scope: dict = Depends(e
 _PENDING_LOCK_NS = 517309284
 
 
-def _lock_partner(db: Session, kind: str, pid: str) -> None:
-    """Serialize creates for one record until this transaction ends, so two
-    concurrent posts cannot both pass the one-pending-request check - a row
-    lock alone cannot cover a row that does not exist yet. CAST as in
-    daily_briefing._acquire_employee_lock. No-op on SQLite (one writer)."""
-    if db.bind.dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(CAST(:ns AS integer), hashtext(:key))"),
-                   {"ns": _PENDING_LOCK_NS, "key": f"{kind}:{pid}"})
+def _lock_partners(db: Session, kind: str, keys: list[str]) -> None:
+    """Serialize creates for these records until this transaction ends, so two
+    concurrent posts cannot both pass the one-open-change check - a row
+    lock alone cannot cover a row that does not exist yet. One statement, in
+    one order for everybody (two presses never wait on each other in a ring).
+    No-op on SQLite (one writer)."""
+    if keys and db.bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(CAST(:ns AS integer), hashtext(k)) FROM (SELECT unnest(CAST(:keys AS text[])) AS k ORDER BY 1) t"),
+                   {"ns": _PENDING_LOCK_NS, "keys": sorted({f"{kind}:{k}" for k in keys})})
+
+
+def _key_of(pid: str, name: str) -> str:
+    return pid or f"new:{plain_name(name)}"
+
+
+def _open_changes(db: Session, kind: str, keys: list[str]) -> dict:
+    """{key: the open change} of these records, under their locks, in ONE read."""
+    _lock_partners(db, kind, keys)
+    P = models.AccountingPartnerChange
+    q = db.query(P).filter(P.kind == kind, P.status.in_(_OPEN))
+    if not any(k.startswith("new:") for k in keys):
+        q = q.filter(P.partner_id.in_(keys))
+    return {_key_of(r.partner_id, r.partner_name): r for r in q.with_for_update().all()}
+
+
+def _clean(kind: str, op: str, changes: dict) -> tuple[dict, str]:
+    """(the fields that differ, the tax ID encrypted). Refuses what Intacct could never take."""
+    out, secret = {}, ""
+    for field, fx in (changes or {}).items():
+        if field not in (FIELDS if kind in _KINDS else _LIST_FIELDS) or not isinstance(fx, dict):
+            continue
+        frm = "" if op == "create" else str(fx.get("from") if fx.get("from") is not None else "")[:_VALUE_MAX]
+        to = str(fx.get("to") if fx.get("to") is not None else "").strip()[:_VALUE_MAX]
+        if frm.strip() == to:
+            continue
+        if field == "taxId":
+            if len(re.sub(r"[^0-9A-Za-z]", "", to)) < 9:
+                raise HTTPException(status_code=400, detail="Type the whole tax ID, all nine digits.")
+            secret, to = secret_box.encrypt(to), f"*****{_norm('taxId', to)}"
+            frm = f"*****{_norm('taxId', frm)}" if frm.strip() else ""
+        out[field] = {"from": frm, "to": to}
+    name, status, email = (out.get(f, {}).get("to") for f in ("name", "status", "email"))
+    if name == "" or (op == "create" and not name):
+        raise HTTPException(status_code=400, detail="The name cannot be empty.")
+    if status is not None and status.lower() not in (("active", "inactive", "active non-posting") if kind == "department" else ("active", "inactive")):
+        raise HTTPException(status_code=400, detail="The status is Active or Inactive.")
+    if email and not _EMAIL.match(email):
+        raise HTTPException(status_code=400, detail=f"{email} is not an email address.")
+    return out, secret
+
+
+def plain_name(name: str) -> str:
+    """A name as compared for duplicates: Inc, LLC, "The" and punctuation set aside."""
+    s = re.sub(r"\b(inc|llc|corp|corporation|co|company|ltd|the|lp)\b", " ", (name or "").lower().replace(".", ""))
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def file_change(db: Session, user: dict, kind: str, pid: str, name: str, changes: dict, secret: str, taken: dict, *, op: str = "edit", note: str = "",
+                source: dict | None = None, batch: str = "", direct: bool = False) -> models.AccountingPartnerChange:
+    """One change row, in the caller's transaction; `taken` = _open_changes.
+    `direct` = made by someone who may push, on the screen: it needs nobody
+    else. 409 while another change for the same record is open."""
+    open_row = taken.get(_key_of(pid, name))
+    if open_row:
+        raise HTTPException(status_code=409, detail="A change for this record is already waiting for approval." if open_row.status == "pending"
+                            else "A change for this record is on its way to Intacct." if open_row.status == "pushing" else "The last change for this record still has to be checked in Intacct.")
+    row = models.AccountingPartnerChange(
+        id=str(uuid.uuid4()), kind=kind, partner_id=pid, partner_name=(name or "").strip()[:200], changes=changes, status="pending",
+        requested_by=user["email"], requested_at=_now(), note=(note or "").strip()[:_NOTE_MAX], op=op, source=source, batch_id=batch, secret=secret,
+        decided_by="", decided_at="", push_by="", push_at="", push_step="", push_error="")
+    db.add(row)
+    if direct:
+        _approve(row, user["email"])
+    taken[_key_of(pid, name)] = row
+    return row
+
+
+def _approve(row: models.AccountingPartnerChange, email: str) -> None:
+    row.decided_by, row.decided_at, row.push_error, row.push_step = email, _now(), "", ""
+    row.status, row.push_by = ("pushing", email) if partner_push.on() else ("approved", "")
+
+
+def ring_deciders(db: Session, user: dict, rows: list, ref: str) -> None:
+    """ONE bell a decider for what was asked in one press."""
+    if not rows:
+        return
+    first, label, who = rows[0], LABELS[rows[0].kind], _display_name(user["email"], db)
+    if len(rows) == 1:
+        title = f"{'New ' + label if first.op == 'create' else label + ' Change'} to Approve: {first.partner_name or first.partner_id}"
+        what = f"add {first.partner_name}" if first.op == "create" else f"change {', '.join((first.changes or {}).keys())}"
+    else:
+        title, what = f"{len(rows)} {label} Changes to Approve", f"change {len(rows)} records"
+    for em in _deciders(db):
+        if em != user["email"].lower():
+            _notify(db, type="acct_partner_change", recipient=em, title=title, ref_id=ref, requested_by=user["email"],
+                    body=f"{who} asked to {what}. Approve or decline under Accounting > Vendors & Customers > Requests.")
+
+
+async def _reachable(scope: dict, kind: str):
+    """What this caller may ask about or decide: a set of (kind, id), None = everything."""
+    _whole_list(kind, scope)
+    return await _visible_partners(scope, (kind,) if kind in _KINDS else ())
 
 
 @router.post("/changes", status_code=201)
 async def create_change(body: ChangeRequestBody, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
-    """An edit becomes a request: only the fields that differ, each with the
-    value Intacct has and the value asked for. One pending request per
-    record at a time. A caller limited to certain entities may only ask
-    about a partner within their reach (403 otherwise)."""
-    user = scope["user"]
-    kind = _kind(body.kind)
-    pid = (body.partnerId or "").strip()[:60]
-    if not pid:
+    """An edit, or a new vendor or customer: only the fields that differ, each
+    with the value Intacct has and the value asked for. From someone who may
+    push it goes to Intacct at once and the answer says what came of it; from
+    anyone else it waits for approval. One open change per record at a time
+    (_open_changes: a row lock under an advisory lock). A caller limited
+    to certain entities may only ask about a partner within their reach."""
+    user, kind, op = scope["user"], _kind(body.kind), "create" if body.op == "create" else "edit"
+    pid = "" if op == "create" else (body.partnerId or "").strip()[:60]
+    if op == "create" and kind not in _KINDS:
+        raise HTTPException(status_code=400, detail="New items, classes and departments are made in Intacct.")
+    if not pid and op == "edit":
         raise HTTPException(status_code=400, detail="Which vendor or customer?")
-    changes = {}
-    for field, fx in (body.changes or {}).items():
-        if field not in FIELDS or not isinstance(fx, dict):
-            continue
-        frm = str(fx.get("from") if fx.get("from") is not None else "")[:_VALUE_MAX]
-        to = str(fx.get("to") if fx.get("to") is not None else "")[:_VALUE_MAX]
-        if frm.strip() != to.strip():
-            changes[field] = {"from": frm, "to": to}
+    changes, secret = _clean(kind, op, body.changes)
     if not changes:
         raise HTTPException(status_code=400, detail="Nothing changed.")
-    visible = await _visible_partners(scope, (kind,))
-    if visible is not None and (kind, pid) not in visible:
+    visible = await _reachable(scope, kind)
+    if visible is not None and pid and (kind, pid) not in visible:
         raise HTTPException(status_code=403, detail="Your accounting access does not include this vendor or customer's entity.")
+    name = changes["name"]["to"] if op == "create" else body.partnerName
+    if op == "create" and not body.duplicateOk:
+        same = await already_there(kind, name)
+        if same:
+            raise HTTPException(status_code=409, detail=f"Already on the list: {', '.join(same[:3])}.")
 
     def _write() -> dict:
-        _lock_partner(db, kind, pid)
-        open_row = (db.query(models.AccountingPartnerChange)
-                    .filter(models.AccountingPartnerChange.kind == kind, models.AccountingPartnerChange.partner_id == pid,
-                            models.AccountingPartnerChange.status == "pending").with_for_update().first())
-        if open_row:
-            raise HTTPException(status_code=409, detail="A change for this record is already waiting for approval.")
-        row = models.AccountingPartnerChange(
-            id=str(uuid.uuid4()), kind=kind, partner_id=pid, partner_name=(body.partnerName or "").strip()[:200], changes=changes,
-            status="pending", requested_by=user["email"], requested_at=_now(), note=(body.note or "").strip()[:_NOTE_MAX],
-        )
-        db.add(row)
-        who = _display_name(user["email"], db)
-        label = "Vendor" if kind == "vendor" else "Customer"
-        fields = ", ".join(changes.keys())
-        for em in _deciders(db):
-            if em == user["email"].lower():
-                continue
-            _notify(db, type="acct_partner_change", recipient=em, title=f"{label} Change to Approve: {row.partner_name or pid}",
-                    body=f"{who} asked to change {fields}. Approve or decline it under Accounting > Vendors & Customers.",
-                    ref_id=row.id, requested_by=user["email"])
+        direct = ama_review.may_push(db, user["email"])
+        row = file_change(db, user, kind, pid, name, changes, secret, _open_changes(db, kind, [_key_of(pid, name)]), op=op, note=body.note, direct=direct)
+        if not direct:
+            ring_deciders(db, user, [row], row.id)
         db.commit()
         return _out(row, db)
-    return await asyncio.to_thread(_write)
+    out = await asyncio.to_thread(_write)
+    if out["status"] != "pushing":
+        return out
+    # On its own task: a browser that closes never leaves it sent and not written down.
+    await asyncio.shield(asyncio.create_task(partner_push.process(out["id"])))
+    return await asyncio.to_thread(_read_again, db, out["id"])
 
 
-def _decide_row(db: Session, change_id: str, status: str, note: str, user: dict) -> dict:
-    row = db.query(models.AccountingPartnerChange).filter(models.AccountingPartnerChange.id == change_id).with_for_update().first()
+def _read_again(db: Session, change_id: str) -> dict:
+    db.expire_all()
+    row = db.query(models.AccountingPartnerChange).filter(models.AccountingPartnerChange.id == change_id).first()
     if not row:
         raise HTTPException(status_code=404, detail="That request is gone.")
-    if row.status != "pending":
-        raise HTTPException(status_code=409, detail=f"Already {row.status}.")
-    row.status, row.decided_by, row.decided_at = status, user["email"], _now()
-    from bell_checks import accounting as bell_accounting
-    bell_accounting.settle_partner_change(db, row.id)       # every decider's ask; the requester's news below stays
-    if note:
-        row.note = ((row.note + "\n") if row.note else "") + f"Decision: {note[:_NOTE_MAX]}"
-    who = _display_name(user["email"], db)
-    label = "Vendor" if row.kind == "vendor" else "Customer"
-    if status == "approved":
-        title = f"{label} Change Approved: {row.partner_name or row.partner_id}"
-        body = f"{who} approved it. It shows as the record's current values until it is keyed into Intacct."
-    else:
-        title = f"{label} Change Declined: {row.partner_name or row.partner_id}"
-        body = f"{who} declined it." + (f" Note: {note[:300]}" if note else "")
-    if row.requested_by and row.requested_by.lower() != user["email"].lower():
-        _notify(db, type="acct_partner_decision", recipient=row.requested_by, title=title, body=body, ref_id=row.id, requested_by=user["email"])
-    db.commit()
     return _out(row, db)
 
 
+async def already_there(kind: str, name: str) -> list[str]:
+    """The records on the list whose name is this one, once Inc, LLC and punctuation are set aside."""
+    want = plain_name(name)
+    return [f"{r['id']} {r['name']}" for r in (_record(p) for p in await _get({"kind": kind}) if isinstance(p, dict)) if want and plain_name(r["name"]) == want]
+
+
+@router.post("/changes/bulk", status_code=201)
+async def create_changes(body: BulkBody, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
+    """Many records in one press (Clean Up). A record that cannot take one now is left out and named."""
+    user, kind = scope["user"], _kind(body.kind)
+    if not body.items or len(body.items) > assumptions.PARTNER_BULK_MAX:
+        raise HTTPException(status_code=400, detail=f"Pick between 1 and {assumptions.PARTNER_BULK_MAX} records.")
+    visible = await _reachable(scope, kind)
+    source = {"via": "clean-up", "check": body.check[:80]} if body.check else None
+    out = await asyncio.to_thread(file_many, db, user, kind, [i.model_dump() for i in body.items], visible, body.note, source, True)
+    if partner_push.on():
+        partner_push.kick()
+    return out
+
+
+def file_many(db: Session, user: dict, kind: str, items: list, visible, note: str, source: dict | None, own: bool) -> dict:
+    """`own` = made on the screen, so it needs nobody else when they may push.
+    False for what an assistant proposes: that ALWAYS waits for a person (Neil,
+    12/29/2026: "claude can propose")."""
+    direct, batch = own and ama_review.may_push(db, user["email"]), str(uuid.uuid4())
+    rows, skipped = [], []
+    taken = _open_changes(db, kind, [_key_of((i.get("partnerId") or "").strip()[:60], i.get("partnerName") or "") for i in items])
+    for i in items:
+        pid, name = (i.get("partnerId") or "").strip()[:60], i.get("partnerName") or ""
+        op = i.get("op") or "edit"
+        try:
+            changes, secret = _clean(kind, op, i["changes"])
+            if not changes or (op == "edit" and not pid):
+                raise HTTPException(status_code=400, detail="Nothing changed.")
+            if visible is not None and pid and (kind, pid) not in visible:
+                raise HTTPException(status_code=403, detail="Not one of your entities.")
+            rows.append(file_change(db, user, kind, pid, name, changes, secret, taken, op=op, note=note, source=i.get("source") or source, batch=batch, direct=direct))
+        except HTTPException as e:
+            skipped.append({"partnerId": pid, "partnerName": name, "why": str(e.detail)})
+    out = {"batchId": batch, "filed": len(rows), "ids": [r.id for r in rows], "status": rows[0].status if rows else "", "skipped": skipped}
+    if rows and not direct and not ama_review.may_push(db, user["email"]):
+        ring_deciders(db, user, rows, batch)
+    db.commit()
+    return out
+
+
+def tell_requester(db: Session, rows: list, status: str, by: dict | None = None, note: str = "") -> None:
+    """ONE bell a requester for what was decided in one press, or reached Intacct."""
+    for email in {(r.requested_by or "").lower() for r in rows}:
+        mine = [r for r in rows if (r.requested_by or "").lower() == email]
+        first, label = mine[0], LABELS[mine[0].kind]
+        who = _display_name(by["email"], db) if by else ""
+        if not email or email == ((by or {}).get("email") or first.push_by or "").lower():
+            continue
+        name = f"{len(mine)} Records" if len(mine) > 1 else first.partner_name or first.partner_id
+        if status == "in_intacct":
+            if first.batch_id:
+                continue                        # a batch's news is its approval, never one bell a record
+            title, body = f"{label} Change Is In Intacct: {name}", "Your change was approved and Intacct holds it now."
+        elif status == "declined":
+            title, body = f"{label} Change Declined: {name}", f"{who} declined it." + (f" Note: {note[:300]}" if note else "")
+        elif status == "pushing":
+            title, body = f"{label} Change Approved: {name}", f"{who} approved it. It is on its way to Intacct."
+        else:
+            title, body = f"{label} Change Approved: {name}", f"{who} approved it. It shows as the record's current values until it is keyed into Intacct."
+        _notify(db, type="acct_partner_decision", recipient=email, title=title, body=body, ref_id=first.id, requested_by=(by or {}).get("email") or "")
+
+
+def _decidable() -> tuple:
+    """Pending - and, once the push is on, what was approved while it was off and still waits to be keyed."""
+    return ("pending", "approved") if partner_push.on() else ("pending",)
+
+
+def _decide_rows(db: Session, ids: list[str], decision: str, note: str, user: dict, visible=None) -> list[dict]:
+    """Approve or decline what is still pending, in one transaction."""
+    from bell_checks import accounting as bell_accounting
+    P = models.AccountingPartnerChange
+    rows = _within(db.query(P).filter(P.id.in_(ids), P.status.in_(_decidable())).order_by(P.id).with_for_update().all(), visible)
+    pushed_by = {r.push_by for r in rows if r.push_error and r.push_by}
+    for row in rows:
+        if decision == "declined":
+            row.status, row.decided_by, row.decided_at, row.secret, row.push_error = "declined", user["email"], _now(), "", ""
+        else:
+            _approve(row, user["email"])
+        if note:
+            row.note = ((row.note + "\n") if row.note else "") + f"Decision: {note[:_NOTE_MAX]}"
+    db.flush()
+    left = {b for (b,) in db.query(P.batch_id).filter(P.batch_id.in_({r.batch_id for r in rows if r.batch_id}), P.status == "pending").distinct()}
+    for ref in {r.batch_id or r.id for r in rows} - left:
+        bell_accounting.settle_partner_change(db, ref)           # every decider's ask; the requester's news below stays
+    for em in pushed_by:
+        partner_push._bell(db, em)
+    if rows:
+        tell_requester(db, rows, rows[0].status, user, note)
+    out = [{"id": r.id, "status": r.status} for r in rows]
+    db.commit()
+    return out
+
+
+def _decide_row(db: Session, change_id: str, status: str, note: str, user: dict, visible=None) -> dict:
+    row = db.query(models.AccountingPartnerChange).filter(models.AccountingPartnerChange.id == change_id).first()
+    if not row or not _within([row], visible):
+        raise HTTPException(status_code=404, detail="That request is gone.")
+    if row.status not in _decidable() or not _decide_rows(db, [change_id], status, note, user, visible):
+        raise HTTPException(status_code=409, detail=f"Already {row.status.replace('_', ' ')}.")
+    return _out(row, db)
+
+
+async def _decide(scope: dict, db: Session, ids: list[str], decision: str, note: str) -> list[dict]:
+    """The one door for a decision: who may push, inside their entities; then the push starts behind them."""
+    user = scope["user"]
+    await asyncio.to_thread(_must_decide, db, user["email"])
+    visible = await _visible_partners(scope, _KINDS)
+
+    def work():
+        if len(ids) == 1:
+            return [_decide_row(db, ids[0], decision, note, user, visible)]
+        return _decide_rows(db, ids, decision, note, user, visible)
+    out = await asyncio.to_thread(work)
+    if any(r["status"] == "pushing" for r in out):
+        partner_push.kick()
+    return out
+
+
+@router.post("/changes/decide")
+async def decide_changes(body: DecideBody, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
+    if body.decision not in ("approve", "decline"):
+        raise HTTPException(status_code=400, detail="decision must be approve or decline")
+    ids = list(dict.fromkeys(body.ids))
+    if not ids or len(ids) > assumptions.PARTNER_BULK_MAX:
+        raise HTTPException(status_code=400, detail=f"Pick between 1 and {assumptions.PARTNER_BULK_MAX} requests.")
+    rows = await _decide(scope, db, ids, "approved" if body.decision == "approve" else "declined", (body.note or "").strip())
+    return {"decided": len(rows), "status": rows[0]["status"] if rows else ""}
+
+
 @router.post("/changes/{change_id}/approve")
-def approve_change(change_id: str, body: DecisionBody, user: dict = Depends(_decide), db: Session = Depends(get_db)):
-    return _decide_row(db, change_id, "approved", (body.note or "").strip(), user)
+async def approve_change(change_id: str, body: DecisionBody, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
+    return (await _decide(scope, db, [change_id], "approved", (body.note or "").strip()))[0]
 
 
 @router.post("/changes/{change_id}/decline")
-def decline_change(change_id: str, body: DecisionBody, user: dict = Depends(_decide), db: Session = Depends(get_db)):
-    return _decide_row(db, change_id, "declined", (body.note or "").strip(), user)
+async def decline_change(change_id: str, body: DecisionBody, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
+    return (await _decide(scope, db, [change_id], "declined", (body.note or "").strip()))[0]
+
+
+@router.post("/changes/{change_id}/check")
+async def check_change(change_id: str, scope: dict = Depends(entity_scope), db: Session = Depends(get_db)):
+    """Check In Intacct: read the record again. Nothing is sent."""
+    await asyncio.to_thread(_must_decide, db, scope["user"]["email"])
+    visible = await _visible_partners(scope, _KINDS)
+    row = await asyncio.to_thread(lambda: db.query(models.AccountingPartnerChange).filter(models.AccountingPartnerChange.id == change_id).first())
+    if not row or not _within([row], visible):
+        raise HTTPException(status_code=404, detail="That request is gone.")
+    try:
+        await partner_push.look_again(change_id)
+    except intacct_client.IntacctError as e:
+        raise HTTPException(status_code=424, detail=str(e))
+    return await asyncio.to_thread(_read_again, db, change_id)
 
 
 @router.get("/changes/export.csv")
@@ -692,17 +1003,19 @@ async def export_changes(status: str = Query("approved"), kind: str = "", format
     (`_intacct_vendor_csv`). Held to the caller's entity reach, like the
     list."""
     if status not in _STATUSES:
-        raise HTTPException(status_code=400, detail="status must be pending, approved, in_intacct, intacct_changed or declined")
+        raise HTTPException(status_code=400, detail=f"status must be one of {', '.join(_STATUSES)}")
     if format not in ("review", "intacct"):
         raise HTTPException(status_code=400, detail="format must be review or intacct")
     k = _kind(kind) if kind else ""
-    await _settle(db, (k,) if k else _KINDS)
-    visible = await _visible_partners(scope, (k,) if k else _KINDS)
+    asked = (k,) if k in _KINDS else () if k else _KINDS
+    await _settle(db, asked)
+    visible = await _visible_partners(scope, asked)
     if format == "intacct":
         if k != "vendor" or status != "approved":
             raise HTTPException(status_code=400, detail="The Intacct import file is for approved vendor changes. Customer changes export as the change list until Intacct's customer template is set up.")
         return await _intacct_vendor_csv(db, visible)
-    return await asyncio.to_thread(_export_csv, db, status, k, visible)
+    whole = await asyncio.to_thread(ama_review.may_push, db, scope["user"]["email"])
+    return await asyncio.to_thread(_export_csv, db, status, k, visible, whole)
 
 
 async def _intacct_vendor_csv(db: Session, visible: set[tuple[str, str]] | None) -> StreamingResponse:
@@ -723,7 +1036,7 @@ async def _intacct_vendor_csv(db: Session, visible: set[tuple[str, str]] | None)
              .order_by(models.AccountingPartnerChange.decided_at.asc()))
         return _within(q.all(), visible)
     rows = await asyncio.to_thread(waiting)
-    pids = list(dict.fromkeys(r.partner_id for r in rows if _IMPORT_FIELDS & set((r.changes or {}).keys())))
+    pids = list(dict.fromkeys(r.partner_id for r in rows if r.partner_id and _IMPORT_FIELDS & set((r.changes or {}).keys())))
     records, missing = [], []
     for pid in pids:
         try:
@@ -753,7 +1066,8 @@ async def _intacct_vendor_csv(db: Session, visible: set[tuple[str, str]] | None)
     return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={fname}"})
 
 
-def _export_csv(db: Session, status: str, kind: str, visible: set[tuple[str, str]] | None) -> StreamingResponse:
+def _export_csv(db: Session, status: str, kind: str, visible: set[tuple[str, str]] | None, whole: bool = False) -> StreamingResponse:
+    """`whole` = a new tax ID in full, for whoever keys it into Intacct by hand; everyone else gets its last 4."""
     q = db.query(models.AccountingPartnerChange).filter(models.AccountingPartnerChange.status == status)
     if kind:
         q = q.filter(models.AccountingPartnerChange.kind == kind)
@@ -771,7 +1085,7 @@ def _export_csv(db: Session, status: str, kind: str, visible: set[tuple[str, str
             fx = (r.changes or {}).get(field)
             if not isinstance(fx, dict):
                 continue
-            w.writerow([r.kind, r.partner_id, r.partner_name, field, fx.get("from", ""), fx.get("to", ""),
+            w.writerow([r.kind, r.partner_id, r.partner_name, field, fx.get("from", ""), secret_box.decrypt(r.secret) if whole and field == "taxId" and r.secret else fx.get("to", ""),
                         _display_name(r.requested_by, db), _mdy(r.requested_at), _display_name(r.decided_by, db) if r.decided_by else "",
                         _mdy(r.decided_at), r.status, (r.note or "").replace("\n", " ")])
     fname = f"partner-changes-{status}{('-' + kind) if kind else ''}-{datetime.now(timezone.utc).strftime('%Y%m%d')}.csv"
@@ -828,6 +1142,7 @@ async def partner_record(kind: str, partner_id: str, scope: dict = Depends(entit
     pid = (partner_id or "").strip()[:60]
     if not pid:
         raise HTTPException(status_code=400, detail="Which vendor or customer?")
+    _whole_list(k, scope)
     source = "intacct"
     try:
         raw = await _get({"kind": k, "q": pid})
@@ -857,7 +1172,8 @@ async def partner_record(kind: str, partner_id: str, scope: dict = Depends(entit
     rec, history = await asyncio.to_thread(work)
     activity, activity_error = None, ""
     try:
-        activity = await _activity(k, pid, scope)
+        if k in _KINDS:
+            activity = await _activity(k, pid, scope)
     except HTTPException as e:
         activity_error = str(e.detail)
     return {"kind": k, "source": source, "record": rec, "history": history, "activity": activity, "activityError": activity_error}

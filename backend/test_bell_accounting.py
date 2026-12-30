@@ -123,6 +123,7 @@ class PartnerChangeTests(Base):
                                              changes={"email": {"from": "a@x.com", "to": "b@x.com"}}, status="pending",
                                              requested_by=ASKER, requested_at=_now(), note="")
         db.add(row)
+        db.merge(models.AccountingAmaSetting(entity_code="", bookkeepers=[MGR, MGR2]))     # who decides (12/29/2026)
         db.commit()
         asks = [self.bell(em, "Vendor Change to Approve: Acme Plumbing", row.id, BA.PARTNER_ASK) for em in (MGR, MGR2)]
         return row.id, asks

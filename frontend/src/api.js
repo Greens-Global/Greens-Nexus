@@ -955,6 +955,16 @@ export const api = {
   leaveSavePolicies:   (policies)   => req('/leave-balances/policies', { method: 'PUT', body: JSON.stringify({ policies }) }),
   leaveImport:         (body)       => req('/leave-balances/import', { method: 'POST', body: JSON.stringify(body) }),
   leaveAdjust:         (body)       => req('/leave-balances/adjust', { method: 'POST', body: JSON.stringify(body) }),
+  // California vacation 2027 (backend/ca_vacation.py, ca_vacation_flow.py).
+  caVacation:          ()           => req('/leave-balances/ca-vacation'),
+  caVacationSave:      (policy)     => req('/leave-balances/ca-vacation', { method: 'PUT', body: JSON.stringify(policy) }),
+  caVacationReport:    ()           => req('/leave-balances/ca-vacation/report'),
+  caVacationExempt:    (body)       => req('/leave-balances/ca-vacation/exempt', { method: 'PUT', body: JSON.stringify(body) }),
+  caVacationSchedule:  (body)       => req('/leave-balances/ca-vacation/schedule', { method: 'PUT', body: JSON.stringify(body) }),
+  caVacationHours:     (body)       => req('/leave-balances/ca-vacation/hours', { method: 'POST', body: JSON.stringify(body) }),
+  caWaiverStart:       (body)       => req('/leave-balances/ca-vacation/waivers', { method: 'POST', body: JSON.stringify(body) }),
+  caWaiverDecide:      (id, body)   => req(`/leave-balances/ca-vacation/waivers/${id}`, { method: 'POST', body: JSON.stringify(body) }),
+  caVacationPaid:      (email)      => req(`/leave-balances/ca-vacation/payout/${encodeURIComponent(email)}`, { method: 'POST' }),
   leaveAssign:         (email, policyId) => req('/leave-balances/assign', { method: 'PUT', body: JSON.stringify({ email, policy_id: policyId }) }),
   leaveRecalculate:    ()           => req('/leave-balances/recalculate', { method: 'POST' }),
   leaveCompareQuickbooks: (file, name = '') => req('/leave-balances/compare-quickbooks', { method: 'POST', body: JSON.stringify({ file, name }) }),
@@ -2395,6 +2405,11 @@ export const api = {
   getAccountingPartnerChanges:  (status = '', kind = '') => req(`/accounting/partners/changes?status=${encodeURIComponent(status)}&kind=${encodeURIComponent(kind)}`),
   createAccountingPartnerChange: (body) => req('/accounting/partners/changes', { method: 'POST', body: JSON.stringify(body) }),
   decideAccountingPartnerChange: (id, decision, note = '') => req(`/accounting/partners/changes/${encodeURIComponent(id)}/${decision}`, { method: 'POST', body: JSON.stringify({ note }) }),
+  // Many at once, Clean Up, and Check In Intacct (Neil, 12/29/2026).
+  createAccountingPartnerChanges: (body) => req('/accounting/partners/changes/bulk', { method: 'POST', body: JSON.stringify(body) }),
+  decideAccountingPartnerChanges: (ids, decision, note = '') => req('/accounting/partners/changes/decide', { method: 'POST', body: JSON.stringify({ ids, decision, note }) }),
+  checkAccountingPartnerChange: (id) => req(`/accounting/partners/changes/${encodeURIComponent(id)}/check`, { method: 'POST' }),
+  getAccountingPartnerCleanup:  (kind, check = '') => req(`/accounting/partners/cleanup?kind=${encodeURIComponent(kind)}${check ? `&check=${encodeURIComponent(check)}` : ''}`),
   // format 'intacct' (approved vendors): Intacct's vendor import file (item 15, 10/27).
   exportAccountingPartnerChanges: (status = 'approved', kind = '', format = '') => reqBlob(`/accounting/partners/changes/export.csv?status=${status}${kind ? `&kind=${kind}` : ''}${format ? `&format=${format}` : ''}`),
   // One vendor or customer drilled into (Charmi, 10/16): the record, its

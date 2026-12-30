@@ -605,9 +605,13 @@ def _leave(db: Session, emp: NexusEmployee, email: str, last_day: str, show_mone
            "hoursPerDay": hpd, "buckets": [], "payouts": [], "payoutLaw": law}
     if not lb.get("live"):
         return out
+    import ca_vacation_flow
+    ca = ca_vacation_flow.final_pay(db, emp, last_day)
+    if ca:
+        law = out["payoutLaw"] = PAYOUT_REQUIRED_STATES["CA"]
     for key, label in (("vacation", "Vacation"), ("sick", "Sick")):
         b = lb.get(key) or {}
-        hours = r2(b.get("available"))
+        hours = r2(ca["hours"] if ca and key == "vacation" else b.get("available"))
         row = {"bucket": key, "label": label, "hours": hours, "days": r2(hours / hpd),
                "upcomingHours": r2(b.get("upcoming")), "payout": NOT_PAID}
         if key == "vacation" and law:
@@ -617,6 +621,10 @@ def _leave(db: Session, emp: NexusEmployee, email: str, last_day: str, show_mone
                 rate, cur, how = _hourly_rate(db, email, last_day)
                 line.update({"rate": rate, "currency": cur, "rateBasis": how,
                              "amount": r2(max(0.0, hours) * rate)})
+            if ca:      # California 2027: unrounded hours x unrounded rate, and the day it is due
+                line.update({"dueOn": ca["dueOn"], "estimate": ca["estimate"]})
+                if show_money:
+                    line.update({"rate": round(float(ca["rate"]), 4), "rateBasis": ca["rateBasis"], "amount": float(ca["amount"])})
             out["payouts"].append(line)
         out["buckets"].append(row)
     return out
@@ -869,6 +877,9 @@ def content(st: dict, reviewed_by: str, reviewed_at: str, letterhead: bool) -> d
                 nodes.append(_p(_t(f"{p['label']} ({p['flag']}): ", True),
                                 f"{p['hours']:z,.2f} h x {money(p['rate'], p['currency'])} per hour = "
                                 f"{money(p['amount'], p['currency'])} ({p['rateBasis']})"))
+            if p.get("dueOn"):
+                nodes.append(_p(_t("Final Pay Due: ", True), us_date(p["dueOn"]) + (
+                    " (the last Time Sheet is not finalized, so the hours can still change)" if p["estimate"] else "")))
         nodes.append(_p("Greens' leave policy is use it or lose it: unused leave is not paid out unless the law "
                         "requires it."))
     else:

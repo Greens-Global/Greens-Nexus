@@ -92,7 +92,7 @@ export function useCloseState() {
 const markRow = (m) => ({ ...m, thru_date: m.thru_date ? String(m.thru_date).slice(0, 10) : null, stmt_balance: m.stmt_balance == null || m.stmt_balance === '' ? null : Number(m.stmt_balance) });
 
 export function useRecon() {
-  const { period, scope, ix, ledger, reconAccounts, reconAccountsLoading, liabilityRecons } = useDash();
+  const { period, scope, ix, ledger, reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons } = useDash();
   const st = useTableState();
   const banks = useTable('banks');
   const recons = useTable('recons');
@@ -116,7 +116,7 @@ export function useRecon() {
     return applyLiabilityRecons(list, { period, status: liabilityRecons, loans });
   }, [period, scope, ix, ledger, banks, recons, loans, holdingsRaw, marksRaw, latestRaw, reconAccounts, liabilityRecons]);
   const reconciled = rows.filter((r) => r.status === 'Reconciled').length;
-  return { rows, reconciled, remaining: rows.length - reconciled, behind: rows.filter((r) => r.status === 'Behind' || r.status === 'Difference').length, isLoading: st.isLoading || reconAccountsLoading, failed: st.failed };
+  return { rows, reconciled, remaining: rows.length - reconciled, behind: rows.filter((r) => r.status === 'Behind' || r.status === 'Difference').length, isLoading: st.isLoading || reconAccountsLoading, incomplete: !!reconAccountsDown, failed: st.failed };
 }
 
 export function useNotes() {
@@ -239,13 +239,17 @@ export function usePerf() {
   return useMemo(() => (ledger ? { tiles: perfTiles(ledger, period, fromKey), variances: variances(ledger, period, fromKey), ytd: ytdVariance(ledger, period) } : null), [ledger, period, fromKey]);
 }
 
+const NO_RECON = [];
 export function useAttention() {
   const { period, lines } = useDash();
-  const { rows: recon } = useRecon();
+  // Until the bank and card accounts are in, the list is the loans alone: "30 behind" that was really 89 (12/29/2026).
+  const { rows, isLoading, incomplete } = useRecon();
+  const recon = isLoading || incomplete ? NO_RECON : rows;
+  const reconDown = !isLoading && incomplete;
   const { state: close } = useCloseState();
   const { rows: ic } = useIntercompany();
   const { loans } = useLoans();
   const { feed } = useFeed();
   const { months, fixed } = useRunway();
-  return useMemo(() => attentionItems({ period, recon, close, ic, loans, lines, feed, runway: fixed > 0 ? months : null }), [period, recon, close, ic, loans, lines, feed, months, fixed]);
+  return useMemo(() => attentionItems({ period, recon, reconDown, close, ic, loans, lines, feed, runway: fixed > 0 ? months : null }), [period, recon, reconDown, close, ic, loans, lines, feed, months, fixed]);
 }

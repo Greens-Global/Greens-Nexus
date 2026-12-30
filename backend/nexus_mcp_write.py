@@ -67,6 +67,7 @@ import nexus_mcp_approvals as A
 import nexus_mcp_areas as H
 import nexus_mcp_args as A_
 import nexus_mcp_marketing as M
+import nexus_mcp_partners as RP
 import nexus_mcp_requests as RQ
 import nexus_mcp_schedule as S
 import nexus_mcp_timeoff as TO
@@ -280,7 +281,7 @@ TOOLS = [
     # Marketing (Neil, 12/22/2026): public Google replies, by Marketing's own access rules.
     *M.WRITE_TOOLS,
     # The Shift Planner and time off (Neil, 12/24/2026), by the planner's and the approver's own rules.
-    *S.WRITE_TOOLS, *A.WRITE_TOOLS, *TO.WRITE_TOOLS, *RQ.WRITE_TOOLS,
+    *S.WRITE_TOOLS, *A.WRITE_TOOLS, *TO.WRITE_TOOLS, *RQ.WRITE_TOOLS, *RP.WRITE_TOOLS,
     _tool("undo_last", "Undo Last Change", 1,
           f"Take back the caller's latest change made through this connection, within {UNDO_MIN} minutes. "
           "Tasks go to the Trash; fields go back; a comment is removed; a Google review reply comes off Google; a "
@@ -1306,9 +1307,9 @@ _LEVEL1 = {"create_my_task": _create_my_task, "complete_task": lambda a, u, d, b
 _CONFIRMED = {"create_task": _create_task, "update_task": _update_task, "file_ticket": _file_ticket,
               "update_ticket": _update_ticket, "reply_to_ticket": _reply_to_ticket, "import_tasks": _import_tasks, "post_to_teams": _post_to_teams,
               "reply_to_review": M.reply_to_review, "reply_to_reviews": M.reply_to_reviews,
-              **S.CONFIRMED, **A.CONFIRMED, **TO.CONFIRMED, **RQ.CONFIRMED}
+              **S.CONFIRMED, **A.CONFIRMED, **TO.CONFIRMED, **RQ.CONFIRMED, **RP.CONFIRMED}
 # The schedule and approvals count against their own daily limits (nexus_mcp_areas.py), inside their tools.
-_OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED) | set(TO.CONFIRMED)
+_OWN_LIMITS = set(S.CONFIRMED) | set(A.CONFIRMED) | set(TO.CONFIRMED) | set(RP.CONFIRMED)
 
 
 def _count(name: str, args: dict) -> int:

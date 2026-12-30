@@ -7171,6 +7171,7 @@ def _track_ping_for(db: Session, email: str, device_id: str, pings: list) -> dic
             lat=(p.lat or "").strip()[:24], lng=(p.lng or "").strip()[:24],
             accuracy_m=max(0, int(p.accuracy_m or 0)),
             battery_pct=int(p.battery_pct if p.battery_pct is not None else -1),
+            permission=_ping_permission(getattr(p, "permission", "")),
             source="mobile", **geo))
         stored += 1
     db.commit()
@@ -7211,6 +7212,17 @@ class PingItem(BaseModel):
     at: Optional[str] = ""          # device capture time (UTC ISO); server time if blank
     battery_pct: Optional[int] = -1
     tz_offset_min: Optional[int] = 0
+    # The phone's location permission: always | when_in_use | '' (unknown -
+    # the desktop/device agents and older apps send none).
+    permission: Optional[str] = ""
+
+
+_PING_PERMISSIONS = ("always", "when_in_use")
+
+
+def _ping_permission(value) -> str:
+    v = (value or "").strip().lower()
+    return v if v in _PING_PERMISSIONS else ""
 
 
 class PingBatch(BaseModel):
@@ -7344,7 +7356,7 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
     names = {(e.work_email or "").lower(): f"{e.first_name} {e.last_name}".strip()
              for e in db.query(NexusEmployee).all() if e.work_email}
     now = datetime.now(timezone.utc)
-    crew = []
+    crew, site_ids = [], set()
     for s in q.all():
         # Latest POSITION is the newest device-capture time; LIVENESS is the last
         # time we heard from the device (received_at). They differ when a device
@@ -7359,6 +7371,9 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
             s.ended_at = _now_iso()
             s.ended_reason = "idle"
             continue
+        site_id = (last.work_site_id or "").strip()
+        if site_id:
+            site_ids.add(site_id)
         crew.append({
             "email": s.employee_email,
             "name": names.get(s.employee_email) or s.employee_email.split("@")[0].replace(".", " ").title(),
@@ -7366,8 +7381,26 @@ def track_live(user: dict = Depends(require_tracking_read), db: Session = Depend
             "geoStatus": last.geo_status, "workSiteName": last.work_site_name or "",
             "distanceM": last.distance_m or 0, "batteryPct": last.battery_pct,
             "sessionStart": s.started_at,
+            # The latest ping's phone permission: when_in_use reads "Location
+            # limited" on the map (pings stop once the app is in the background).
+            "permission": last.permission or "",
+            "_siteId": site_id,
         })
     db.commit()
+    # The work site each row was judged against (the ping's work_site_id, the
+    # same HrWorkSite _geofence matched), drawn at its real centre and fence
+    # (Sagar, 12/30/2026: the app guessed it from the people's positions).
+    # Read in one query for the whole crew; the radius is _judge's. Text like
+    # lat/lng; '' / null when the site is gone or has no coordinates.
+    fences = {}
+    if site_ids:
+        for st in db.query(HrWorkSite).filter(HrWorkSite.id.in_(list(site_ids))).all():
+            if _has_fence(st):
+                fences[st.id] = (str(st.latitude).strip(), str(st.longitude).strip(),
+                                 max(25, int(st.radius_m or 150)))
+    for c in crew:
+        lat, lng, radius = fences.get(c.pop("_siteId"), ("", "", None))
+        c.update({"workSiteLat": lat, "workSiteLng": lng, "workSiteRadiusM": radius})
     # Clocked in with no live session (Sagar, 12/30/2026): the map lists them
     # as "Location off" - no consent, tracking stopped, or a phone gone quiet
     # past the idle window above. Who they are and when they clocked in only;
@@ -10122,11 +10155,17 @@ def _copy_timeoff(db: Session, user: dict, body, s0: date, s1: date, span: int, 
             b = (datetime.strptime(t.end_date, "%Y-%m-%d").date() + offset).isoformat()
             if any(x <= b and a <= y for x, y in held.get(t.employee_email, [])):
                 continue
-            db.add(TimeOffRequest(id=str(uuid.uuid4()), employee_email=t.employee_email, type=t.type,
-                                  start_date=a, end_date=b, start_time=getattr(t, "start_time", "") or "",
-                                  end_time=getattr(t, "end_time", "") or "", note=t.note or "",
-                                  status="pending", created_at=now, requested_by=user["email"],
-                                  confidential=1 if _is_confidential(t) else 0))
+            row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=t.employee_email, type=t.type,
+                                 start_date=a, end_date=b, start_time=getattr(t, "start_time", "") or "",
+                                 end_time=getattr(t, "end_time", "") or "", note=t.note or "",
+                                 status="pending", created_at=now, requested_by=user["email"],
+                                 confidential=1 if _is_confidential(t) else 0)
+            db.flush()                    # the copies before this one hold their hours
+            try:
+                _check_ca_vacation(db, row)
+            except HTTPException:
+                continue                  # past their vacation hours: not copied, like an overlap
+            db.add(row)
             held.setdefault(t.employee_email, []).append((a, b))
             n += 1
     return n
@@ -14528,6 +14567,9 @@ def _ser_timeoff(r: TimeOffRequest, names: dict = None, priv: "_TimeoffPrivacy" 
             rec = timeoff_recommend.for_decider(priv.db, r, priv.recommend_memo()) if getattr(priv, "hints", True) else None
             if rec:
                 out["recommendation"] = rec
+            if getattr(priv, "hints", True):
+                import ca_vacation_flow
+                out["asksWorkNeeds"] = ca_vacation_flow.asks_work_needs(priv.db, r)
         # Who decides it, whenever the viewer cannot: a confidential request,
         # or the viewer's own (nobody approves their own time off - Visesh,
         # 09/30: "no approval or decline for me"; the approvers are named).
@@ -14747,6 +14789,7 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
         _apply_protected(db, row, body, protected, user["email"])
     else:
         _apply_pay(db, row, body, user["email"])
+    _check_ca_vacation(db, row)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"])
     who = _display_name(db, user["email"])
@@ -14762,6 +14805,13 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
                                          *_skip_level_manager(db, user["email"])])
     db.commit()
     return _ser_timeoff(row, priv=_TimeoffPrivacy(db, user["email"]))
+
+
+def _check_ca_vacation(db: Session, row, filing: bool = True) -> None:
+    """California 2027 policy: never past the vacation hours the person will
+    have on those days (ca_vacation_flow.py). Nothing for anyone else."""
+    import ca_vacation_flow
+    ca_vacation_flow.check_request(db, row, filing=filing)
 
 
 def _leave_balance_note(db: Session, email: str, row) -> str:
@@ -14857,6 +14907,7 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
         _apply_protected(db, row, body, protected, target)
     else:
         _apply_pay(db, row, body, target)
+    _check_ca_vacation(db, row)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=user["email"], extra={"onBehalf": True})
     filer = _display_name(db, user["email"])
@@ -14894,6 +14945,7 @@ def _mark_out(db: Session, user: dict, body, emp, target: str, st: str, et: str,
                          note=(body.note or "").strip()[:400], created_at=now,
                          requested_by=me, confidential=1 if body.confidential else 0,
                          status="approved", approver=me, decided_at=now, decide_note="")
+    _check_ca_vacation(db, row)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=me, extra={"onBehalf": True, "markOut": True})
     workflows.emit(db, "time_off.decided", subject=row, actor=me, changes={"status": ("pending", "approved")},
@@ -14981,6 +15033,7 @@ class TimeOffDecision(BaseModel):
     status: str                      # approved | rejected
     note: Optional[str] = ""
     remove_shifts: bool = False      # approving: mark the published shifts inside the leave for removal
+    work_needs: Optional[bool] = None   # declining California vacation: was it for work needs? (ca_vacation_flow.py)
 
 
 def _with_holidays(db: Session, rows: list, out: list) -> list:
@@ -15118,6 +15171,7 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
             return out
         raise HTTPException(409, f"Already {row.status}")
     _guard_protected_refusal(db, row, body, user["email"])
+    _ca_vacation_decision(db, row, body, user["email"])
     # Second Approval By HR (Oct 27 2026): the company wants HR to approve
     # too - the manager's approval moves it to HR, unless the manager IS HR
     # for this person (their one approval is HR's). Protected Bereavement /
@@ -15424,6 +15478,14 @@ def _hr_level_recipients(db: Session, employee_email: str, actor: str) -> list:
     return out
 
 
+def _ca_vacation_decision(db: Session, row, body, me: str) -> None:
+    if body.status == "approved":
+        _check_ca_vacation(db, row, filing=False)
+    else:
+        import ca_vacation_flow
+        ca_vacation_flow.denied(db, row, body.work_needs, me)
+
+
 def _notify_in_place(db: Session, recipient: str, ref_id: str, match_title: str, title: str, body: str,
                      action: Optional[dict] = None) -> None:
     """One bell per workflow: update the recipient's notice for this request
@@ -15491,6 +15553,7 @@ def _decide_hr_level(db: Session, user: dict, row, body) -> dict:
             raise HTTPException(403, "You approved the first level - HR approves the second.")
         raise HTTPException(403, "This request waits for HR approval - HR decides it.")
     _guard_protected_refusal(db, row, body, me)
+    _ca_vacation_decision(db, row, body, me)
     row.status = body.status
     row.approver = me
     row.decided_at = _now_iso()
