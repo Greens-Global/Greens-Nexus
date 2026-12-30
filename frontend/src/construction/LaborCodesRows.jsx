@@ -37,7 +37,7 @@ export default function LaborCodesRows({ labor }) {
                 <span key={c.code} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 4px 3px 10px', border: '1px solid var(--border-color)', borderRadius: 999, fontSize: 13 }}>
                   {c.name ? `${c.code} - ${c.name}` : c.code}
                   <button type="button" aria-label={`Remove ${c.code}`} onClick={() => patch({ codes: draft.codes.filter((x) => x.code !== c.code) })}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 2, display: 'inline-flex', color: 'var(--text-secondary)' }}><X size={12} /></button>
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}><X size={14} /></button>
                 </span>
               ))}
             </div>

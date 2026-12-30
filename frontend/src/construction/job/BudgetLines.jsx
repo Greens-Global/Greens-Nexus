@@ -30,6 +30,11 @@ const COLS = [
 ];
 const dash = '-';
 const name = (r) => (r.code && r.label !== r.code ? <><span className="acct-code">{r.code}</span>{r.label}</> : r.label);
+// A line's budget is its own amount with the approved changes carried on it (`budget`, 12/29/2026):
+// what Left and Over are measured against. An answer from before that has the amount alone.
+const budgetOf = (r) => r.budget ?? r.amount;
+const budgetWhy = (r) => (r.changes ? `The line's ${usd(r.amount)} with ${usd(r.changes)} of approved changes`
+  : r.amount !== r.originalAmount ? `Changed from ${usd(r.originalAmount)}` : undefined);
 
 function Actual({ row, onDrill }) {
   if (row.actual == null) return dash;
@@ -87,12 +92,13 @@ export default function BudgetLines({ budget, total, canEdit, onOpen, onDrill })
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id} data-budget-line={r.code || r.label}>
-                    <td style={cell('line')} title={r.notes || r.label}>
-                      {canEdit ? <button type="button" className="acct-drill" onClick={() => onOpen(r.id)} aria-label={`Open the budget line ${r.label}`} title="Open this budget line" style={{ textAlign: 'left' }}>{name(r)}</button> : name(r)}
+                  <tr key={r.id} data-budget-line={r.code || r.label} data-budget-carried={r.carried ? '' : undefined}>
+                    <td style={cell('line')} title={r.carried ? 'Approved change orders with no budget line of their own are carried here.' : r.notes || r.label}>
+                      {/* The line that carries approved changes is the server's, never opened or edited. */}
+                      {canEdit && !r.carried ? <button type="button" className="acct-drill" onClick={() => onOpen(r.id)} aria-label={`Open the budget line ${r.label}`} title="Open this budget line" style={{ textAlign: 'left' }}>{name(r)}</button> : name(r)}
                     </td>
-                    <td className="acct-num" style={cell('original')}><Amount value={r.originalAmount} /></td>
-                    <td className="acct-num" style={cell('amount')} title={r.amount !== r.originalAmount ? `Changed from ${usd(r.originalAmount)}` : undefined}><Amount value={r.amount} /></td>
+                    <td className="acct-num" style={cell('original')}>{r.carried ? dash : <Amount value={r.originalAmount} />}</td>
+                    <td className="acct-num" style={cell('amount')} title={budgetWhy(r)}><Amount value={budgetOf(r)} /></td>
                     <td className="acct-num" style={cell('committed')} title="Kept in Nexus: the subcontracts and purchase orders coded here"><Amount value={r.committed} zero="dash" /></td>
                     <td className="acct-num" style={cell('actual')}><Actual row={r} onDrill={onDrill} /></td>
                     <td className="acct-num" style={cell('left')} title={overWhy(r) || 'Worked out: the line less its actual to date'}>
@@ -103,7 +109,7 @@ export default function BudgetLines({ budget, total, canEdit, onOpen, onDrill })
                 <tr className="acct-grand">
                   <td className="acct-label">Total</td>
                   <td className="acct-num"><Amount value={t.original} /></td>
-                  <td className="acct-num"><Amount value={t.amount} /></td>
+                  <td className="acct-num"><Amount value={t.budget ?? t.amount} /></td>
                   <td className="acct-num"><Amount value={t.committed} zero="dash" /></td>
                   <td className="acct-num">{t.actual == null ? dash : <Amount value={t.actual} zero="dash" />}</td>
                   <td className="acct-num" title="Worked out">{t.left == null ? dash : <Amount value={t.left} />}</td>
@@ -124,7 +130,9 @@ export default function BudgetLines({ budget, total, canEdit, onOpen, onDrill })
               </tbody>
             </table>
           </div>
-          {total?.source === 'lines' && total.approvedChanges !== 0 && (
+          {/* The server's own line about how the budget is made up, when it sends one; else the older sentence. */}
+          {budget?.note && <div data-budget-note="" style={quiet}>{budget.note}</div>}
+          {!budget?.note && total?.source === 'lines' && total.approvedChanges !== 0 && (
             <div data-budget-sum="" style={quiet}>
               {`The budget is ${usd(total.amount)}: the lines' ${usd(total.linesTotal)} plus approved changes of ${usd(total.approvedChanges)}. An approved change is added on top - do not add it to a line as well.`}
             </div>

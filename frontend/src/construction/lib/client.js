@@ -29,8 +29,9 @@ export function useClientDraft(project, show = true) {
 
 // The job's labor cost codes (Round Three item 3, 11/11/2026): the short list
 // of Intacct items its crew picks from at punch-in, kept by the job's
-// managers who may see its money (shown with the Books rows - `show`), saved
-// by its own call under Edit Job's one Save.
+// managers (`show` - the money answer's `canEdit`, with or without the
+// Accounting grant since 12/29/2026), saved by its own call under Edit Job's
+// one Save.
 export function useLaborCodesDraft(project, show) {
   const saved = useMemo(() => ({ codes: project.laborCodes || [] }), [project]);
   const { draft, patch, dirty, reset } = useDraft(saved);

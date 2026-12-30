@@ -22,24 +22,30 @@ import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { CARD, TONE } from '../ui';
 import Empty from '../Empty';
-import { useLoad } from '../lib/job';
+import { needTab, useLoad } from '../lib/job';
+import LoadingButton from '../../ui/LoadingButton';
+import '../construction.css';
 import { SetUp } from './PunchTab';
 import HandoverRecords from './HandoverRecords';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
-const SIGNOFF = { sending: ['Sending', TONE.slate], sent: ['Sent', TONE.blue], signed: ['Signed', TONE.green], declined: ['Declined', TONE.red], void: ['Void', TONE.gray] };
+const SIGNOFF = { sending: ['Sending', TONE.slate], sent: ['Sent', TONE.blue], signed: ['Signed', TONE.green], declined: ['Declined', TONE.red], void: ['Void', TONE.gray], expired: ['Expired', TONE.red] };
+// A sign-off that is out can be taken back by a job manager (12/29/2026); one that was declined, voided or ran out is sent again.
+const OUT = ['sending', 'sent'];
+const AGAIN = ['declined', 'void', 'expired'];
+const DO = { punch: 'Open Punch List', permits: 'Open Permits', closeout: 'Open Closeout', schedule: 'Open Schedule', rfis: 'Open RFIs', subs: 'Open Subs', changes: 'Open Changes' };
 
 function Signoff({ project, data, onChanged }) {
   const so = data.closeout?.signoff || null;
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [busy, setBusy] = useState(false);
+  // Who signs starts as the job's client contact, as on a field ticket and a change order.
+  const [name, setName] = useState(project.clientContactName || '');
+  const [email, setEmail] = useState(project.clientContactEmail || '');
   const [error, setError] = useState('');
   const send = async () => {
-    setBusy(true); setError('');
-    try { await api.sendOwnerSignoff(project.id, { signer_name: name, signer_email: email }); onChanged(); }
-    catch (e) { setError(e.message || 'Could not send it.'); }
-    setBusy(false);
+    setError('');
+    try { await api.sendOwnerSignoff(project.id, { signer_name: name, signer_email: email }); }
+    catch (e) { setError(e.message || 'Could not send it.'); throw e; }
+    return () => onChanged();
   };
   const st = so ? SIGNOFF[so.status] : null;
   return (
@@ -49,14 +55,21 @@ function Signoff({ project, data, onChanged }) {
       {so && st && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 10 }}>
           <StatusLabel size="sm" label={st[0]} color={st[1]} />
-          <span style={quiet}>{so.signerName}{so.status === 'signed' && so.signedAt ? ` signed ${formatDateTime(so.signedAt, '')}` : so.sentAt ? ` - sent ${formatDateTime(so.sentAt, '')}` : ''}</span>
+          <span style={quiet}>{so.signerName}{so.status === 'signed' && so.signedAt ? ` signed ${formatDateTime(so.signedAt, '')}` : so.sentAt ? ` - sent ${formatDateTime(so.sentAt, '')}` : ''}
+            {/* A sign-off runs out (12/29/2026): the day is said while it is out, and once it has passed. */}
+            {so.expiresOn && OUT.includes(so.status) ? ` - expires ${formatDate(so.expiresOn, so.expiresOn)}` : so.expiresOn && so.status === 'expired' ? ` - ran out ${formatDate(so.expiresOn, so.expiresOn)}` : ''}</span>
+          {data.canClose && OUT.includes(so.status) && (
+            <HoldButton label="Void Sign-Off" doneLabel="Voided" holdMs={HOLD_RECORD_MS} size="sm"
+              onConfirm={() => api.voidOwnerSignoff(project.id).then(onChanged)}
+              fallbackMessage={`Void the sign-off sent to ${so.signerName || 'the owner'}? The signing request is voided; it can be sent again.`} />
+          )}
         </div>
       )}
-      {data.canClose && (!so || ['declined', 'void'].includes(so.status)) && (
+      {data.canClose && (!so || AGAIN.includes(so.status)) && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <label className="form-label" style={{ margin: 0, flex: '1 1 180px' }}>Owner or Client<input className="form-input" value={name} onChange={(e) => setName(e.target.value)} /></label>
           <label className="form-label" style={{ margin: 0, flex: '1 1 200px' }}>Their Email<input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-          <button className="primary-btn" onClick={send} disabled={busy || !name.trim() || !email.trim()}>{busy ? 'Sending…' : 'Send for Signature'}</button>
+          <LoadingButton onClick={send} disabled={!name.trim() || !email.trim()} busyLabel="Sending…" doneLabel="Sent">Send for Signature</LoadingButton>
         </div>
       )}
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 6 }}>{error}</div>}
@@ -64,22 +77,21 @@ function Signoff({ project, data, onChanged }) {
   );
 }
 
-export default function CloseoutTab({ project, onChanged }) {
+export default function CloseoutTab({ project, onChanged, onTab, tabOpts }) {
   const { data, error, reload } = useLoad(() => api.getJobCloseout(project.id), project.id);
-  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
   if (!data) return <SkeletonBlocks count={3} height={56} borderRadius={8} />;
   const closed = !!data.closeout?.closedOutAt;
   const unsent = (data.records || []).filter((r) => !r.written?.asset);
   const closeOut = async () => {
-    setBusy(true); setMsg('');
+    setMsg('');
     try {
       const out = await api.closeOutJob(project.id);
       const failed = (out.records || []).filter((r) => r.written?.error);
       setMsg(failed.length ? `${failed.length} record${failed.length === 1 ? '' : 's'} could not be handed over - see each one.` : '');
       reload(); onChanged?.();
-    } catch (e) { setMsg(e.message || 'Could not close the job out.'); throw e; } finally { setBusy(false); }
+    } catch (e) { setMsg(e.message || 'Could not close the job out.'); throw e; }
   };
 
   return (
@@ -106,6 +118,26 @@ export default function CloseoutTab({ project, onChanged }) {
 
       <Signoff project={project} data={data} onChanged={reload} />
 
+      {/* What is still open on the job (12/29/2026), each with the place that settles it. Close Out
+          still closes on the hold: the list is there to be read first, not to stand in the way. */}
+      {data.canClose && !closed && (data.open || []).length > 0 && (
+        <section style={CARD} aria-label="Still Open" data-closeout-open="">
+          <h3 style={{ fontSize: 18, marginBottom: 4 }}>Still Open</h3>
+          <p style={{ ...quiet, margin: '0 0 8px' }}>Closing out now leaves these as they are.</p>
+          {data.open.map((x) => {
+            const tab = needTab(project.jobType, x.tab, tabOpts);
+            const go = tab && tab !== 'closeout' && onTab ? () => onTab(tab) : undefined;
+            const Tag = go ? 'button' : 'div';
+            return (
+              <Tag key={x.key} className="cj-row" data-open-item={x.key} {...(go ? { type: 'button', onClick: go } : {})}>
+                <span className="cj-row-main">{x.text}</span>
+                {go && <span className="cj-row-end">{tab === 'punch' && project.jobType === 'work_order' ? 'Open Tasks' : DO[tab] || 'Open'}</span>}
+              </Tag>
+            );
+          })}
+        </section>
+      )}
+
       {data.canClose && (
         <section style={{ ...CARD, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }} aria-label="Close Out">
           <div style={{ flex: '1 1 260px' }}>
@@ -118,7 +150,7 @@ export default function CloseoutTab({ project, onChanged }) {
             <HoldButton label="Close Out" doneLabel="Closed Out" icon={ClipboardCheck} holdMs={HOLD_RECORD_MS} onConfirm={closeOut}
               fallbackMessage={`Close ${project.name} out? The records go to Asset Management and the job is marked Complete.`} />
           ) : unsent.length > 0 && (
-            <button className="secondary-btn" disabled={busy} onClick={() => closeOut().catch(() => {})}>{busy ? 'Sending…' : 'Send to Asset Management'}</button>
+            <LoadingButton className="secondary-btn" onClick={closeOut} busyLabel="Sending…" doneLabel="Sent">Send to Asset Management</LoadingButton>
           )}
         </section>
       )}

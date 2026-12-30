@@ -5,19 +5,18 @@
 // form, two doors: the job's Subs tab and the vendor record's Compliance
 // tab (components/accounting/PartnersTab.jsx) both draw this. The state
 // words come from the server (backend/vendor_compliance.py - the one rule).
+//
+// 12/29/2026: papers that could not be read show the reason and Try Again,
+// never the form - it opened blank, and saving one date into it erased the
+// other dates, the W-9 mark and the notes that were on file.
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { StatusLabel } from './StateWord';
 import { DateField } from '../tasks/components';
+import { SkeletonBlocks } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import { formatDate } from '../lib/datetime';
-import { TONE } from './ui';
-
-export const PAPERS = {
-  ok: ['Papers Current', TONE.green],
-  expiring: ['Expiring Soon', TONE.yellow],
-  expired: ['Expired', TONE.red],
-  missing: ['No Insurance On File', TONE.slate],
-};
+import { PAPERS } from './ui';
 
 export function PapersLabel({ compliance, size = 'sm' }) {
   const [label, color] = PAPERS[compliance?.state] || PAPERS.missing;
@@ -35,37 +34,48 @@ export default function VendorCompliance({ vendorId, initial = null, onSaved }) 
   const [c, setC] = useState(initial);
   const [draft, setDraft] = useState(() => draftOf(initial));
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     if (initial) return undefined;
     let live = true;
     api.getVendorCompliance(vendorId)
-      .then((d) => { if (live) { setC(d.compliance); setDraft(draftOf(d.compliance)); } })
+      .then((d) => { if (live) { setC(d.compliance); setDraft(draftOf(d.compliance)); setError(''); } })
       .catch((e) => { if (live) setError(e?.message || 'Could not read the papers.'); });
     return () => { live = false; };
-  }, [vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [vendorId, again]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(c));
-  const save = async (e) => {
-    e.preventDefault();
-    setBusy(true); setError('');
+  // For the Save button (and Enter in a box): rejects when the save was refused.
+  const save = async () => {
+    if (!dirty) return false;
+    setError('');
     try {
       const d = await api.saveVendorCompliance(vendorId, {
         coi_expires_on: draft.coiExpiresOn, wc_expires_on: draft.wcExpiresOn, license_expires_on: draft.licenseExpiresOn,
         license_number: draft.licenseNumber, w9_on_file: draft.w9OnFile, notes: draft.notes,
       });
       setC(d.compliance); setDraft(draftOf(d.compliance)); onSaved?.(d.compliance);
-    } catch (err) { setError(err?.message || 'Could not save the papers.'); }
-    setBusy(false);
+      return true;
+    } catch (err) {
+      setError(err?.message || 'Could not save the papers.');
+      throw err;
+    }
   };
-  if (!c && !error) return <div style={quiet}>Reading the papers…</div>;
+  // Nothing read yet: the skeleton, or why it could not be read - never an
+  // empty form over papers that are on file.
+  if (!c) {
+    return error ? (
+      <div role="alert" data-papers-unread="" style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap', fontSize: 13 }}>
+        <span style={{ color: 'hsl(var(--color-red))' }}>{error}</span>
+        <button type="button" className="cj-link" onClick={() => { setError(''); setAgain((n) => n + 1); }}>Try Again</button>
+      </div>
+    ) : <SkeletonBlocks count={1} height={64} />;
+  }
   return (
-    <form onSubmit={save} aria-label={`Papers of ${c?.vendorName || vendorId}`} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {c && (
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <PapersLabel compliance={c} />
-          <span style={quiet}>{c.issues?.length ? c.issues.join(' ') : 'Every paper on file is current.'}</span>
-        </div>
-      )}
+    <form onSubmit={(e) => { e.preventDefault(); save().catch(() => {}); }} aria-label={`Papers of ${c?.vendorName || vendorId}`} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <PapersLabel compliance={c} />
+        <span style={quiet}>{c.issues?.length ? c.issues.join(' ') : 'Every paper on file is current.'}</span>
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
         {DATES.map(([k, label]) => (
           <div key={k}><span className="form-label" style={{ display: 'block' }}>{label}</span>
@@ -80,7 +90,7 @@ export default function VendorCompliance({ vendorId, initial = null, onSaved }) 
         <input className="form-input" value={draft.notes} placeholder="e.g. COI names Greens as additional insured" onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} /></label>
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="submit" className="primary-btn" disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save Papers'}</button>
+        <LoadingButton onClick={save} disabled={!dirty}>Save Papers</LoadingButton>
         {c?.updatedAt && <span style={quiet}>Updated {formatDate(c.updatedAt)}{c.updatedBy ? ` by ${c.updatedBy}` : ''}</span>}
       </div>
     </form>

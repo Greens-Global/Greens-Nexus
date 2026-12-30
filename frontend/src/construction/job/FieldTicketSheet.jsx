@@ -9,10 +9,10 @@
 // the phone and the outbox sends it once (constructionOffline.sendFieldTicket).
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Camera, PenTool, Plus, Trash2, X, Clock } from 'lucide-react';
+import { DateField, Modal } from '../../tasks/components';
 import { api } from '../../api';
 import DictateButton from '../../components/DictateButton';
 import SyncState from '../../components/offline/SyncState';
-import { DateField } from '../../tasks/components';
 import { isOffline } from '../../lib/offline/store';
 import { clientId } from '../lib/job';
 import { validate, filesFromPaste } from '../lib/upload';
@@ -78,7 +78,7 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
   const isMobile = useIsMobile();
   // Ctrl+V adds a pasted picture while the sheet is open; a text field keeps its own paste.
   const addRef = useRef(addPhotos);
-  addRef.current = addPhotos;
+  useEffect(() => { addRef.current = addPhotos; });
   useEffect(() => {
     const onPaste = (e) => {
       const t = e.target;
@@ -116,29 +116,35 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
     } catch (e) { setError(e.message || 'Could not send the field ticket.'); setBusy(false); throw e; }
   };
 
+  // The shared sheet (12/29/2026): Escape closes it, focus stays inside it, and
+  // a ticket half written - its photos and the signature too, which no field
+  // shows - is asked about before it is thrown away. Once it is saved on the
+  // phone there is nothing left to lose.
+  const dirty = !queued && !!(description.trim() || photos.length || signature || labor.length || materials.some((m) => m.description.trim()));
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-content nx-popup" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Field Ticket"
-        style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '20px 22px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-          <div>
-            <h3 style={{ margin: 0 }}>Field Ticket</h3>
-            <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-              Extra work on {project.name}: what was done, the hours and materials, signed by the customer. A manager prices it later.
-            </p>
-          </div>
-          <button className="secondary-btn" onClick={onClose} aria-label="Close" style={{ padding: 8, minWidth: 40, minHeight: 40, alignSelf: 'flex-start' }}><X size={18} /></button>
-        </div>
-        {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
+    <Modal title="Field Ticket" onClose={onClose} width={720} isDirty={dirty} noguard={!!queued} saveText={null}
+      footer={queued ? null : (
+        <>
+          <button type="button" className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
+          <LoadingButton onClick={send} disabled={!canSend} busyLabel="Sending…" doneLabel="Sent"
+            title={!description.trim() ? 'Say what was done' : !signature ? 'The customer signs first' : !customer.trim() ? 'Name the customer' : ''}>
+            Send Field Ticket
+          </LoadingButton>
+        </>
+      )}>
+        <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)', flexShrink: 0 }}>
+          Extra work on {project.name}: what was done, the hours and materials, signed by the customer. A manager prices it later.
+        </p>
+        {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', flexShrink: 0, marginBottom: 8 }}>{error}</div>}
         {queued ? (
-          <div style={{ padding: 16, border: '1px solid var(--border-color)', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flexShrink: 0 }}>
             <b>Saved on This Phone</b>
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>The ticket, its photos and the signature are kept here and go out when there is signal.</span>
             <SyncState id={queued} />
             <div><button data-nx-keeps="" className="primary-btn" onClick={() => onSent?.(null)}>Done</button></div>
           </div>
         ) : (
-          <div className="nx-scroll nx-fill" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, minHeight: 0 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flexShrink: 0 }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <label className="form-label" htmlFor="ft-desc" style={{ margin: 0 }}>What Was Done</label>
@@ -195,7 +201,8 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
                   <span key={i} style={{ position: 'relative' }}>
                     <img src={previewOf(f)} alt={`Photo ${i + 1}`} style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 6 }} />
                     <button type="button" aria-label="Remove this photo" onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}
-                      style={{ position: 'absolute', top: 2, right: 2, background: 'rgba(0,0,0,.55)', color: '#fff', border: 'none', borderRadius: 4, padding: 2 }}><X size={11} /></button>
+                      style={{ position: 'absolute', top: -8, right: -8, width: isMobile ? 44 : 28, height: isMobile ? 44 : 28, display: 'grid', placeItems: 'center', background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}>
+                      <span style={{ display: 'grid', placeItems: 'center', width: 22, height: 22, borderRadius: 11, background: 'rgba(0,0,0,.6)', color: '#fff' }}><X size={13} /></span></button>
                   </span>
                 ))}
                 <button type="button" className="secondary-btn" onClick={() => camRef.current?.click()}><Camera size={14} />{isMobile ? 'Take a Photo' : 'Add Photo'}</button>
@@ -224,21 +231,11 @@ export default function FieldTicketSheet({ project, today, onClose, onSent }) {
             </div>
           </div>
         )}
-        {!queued && (
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', borderTop: '1px solid var(--border-color)', paddingTop: 12 }}>
-            <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
-            <LoadingButton onClick={send} disabled={!canSend} busyLabel="Sending…" doneLabel="Sent"
-              title={!description.trim() ? 'Say what was done' : !signature ? 'The customer signs first' : !customer.trim() ? 'Name the customer' : ''}>
-              Send Field Ticket
-            </LoadingButton>
-          </div>
-        )}
         {padOpen && (
           <Suspense fallback={null}>
             <SignaturePad name={customer} onAdopt={adopt} onClose={() => setPadOpen(false)} zIndex={4300} />
           </Suspense>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

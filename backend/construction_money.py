@@ -13,13 +13,17 @@ Nexus (the Leasing rule).
 This file holds the pure rules and the Nexus-side reads; the routes and the
 accounting calls are routers/construction_money.py.
 
-  WHO      managers and above (role level 3+) who may read the job and see
-           its contract value (the job's own managers, or a manager by role
-           inside its company - routers/construction._may_see_cost), AND who
-           hold the Accounting grant with the job's entity inside their
-           entity access (routers/accounting.allowed_entities - the same
-           limit every report read obeys). Anyone else never sees the tab or
-           a figure.
+  WHO      (Neil, 12/29/2026) what is KEPT IN NEXUS - budget lines,
+           commitments, labor codes, change orders, the contract value - is
+           for whoever may see the job's contract value (the job's own
+           managers, or a manager by role inside its company -
+           routers/construction._may_see_cost; cost_gate). What is READ FROM
+           THE BOOKS - actual cost, billed to date, the client side, a draw's
+           proposal - also needs the Accounting grant with the job's entity
+           inside the caller's entity access (books_gate, then
+           routers/accounting.allowed_entities - the same limit every report
+           read obeys). Without it those figures are null and the screen
+           says one line; anyone else never sees the tab or a figure.
   ACTUAL   posted ledger lines (accrual book) for the Project-Job on the
            entity, from the start of the books to the jobsite's today, on
            cost accounts only: cost of sales, operating and other expenses,
@@ -45,8 +49,10 @@ accounting calls are routers/construction_money.py.
            employee's and never shown here. Purchase requests carry no
            amount: counted, not summed.
   CHANGES  phase 3's change orders (construction_change_orders), read
-           through job_changes(): Signed = approved, Awaiting Approval / Sent =
-           pending; draft, declined and void left out.
+           through job_changes() and summed by change_figures() - the one sum
+           for Changes, Money and the weekly report: Signed (with the client)
+           or Approved (with a sub) = approved, Awaiting Approval / Sent =
+           pending, a draft is said apart; declined and void left out.
   FORECAST worked out, the standard estimate at completion: the larger of the
            budget with its pending changes (it already holds the approved
            ones) and actual + requested-not-billed. A worked-out figure
@@ -61,7 +67,6 @@ from sqlalchemy.orm import Session
 import models
 
 # ── Who may see a job's money ───────────────────────────────────────────────
-MIN_LEVEL = 3   # manager (auth._LEVELS)
 
 
 def has_accounting_grant(user: dict, db: Session) -> bool:
@@ -73,19 +78,37 @@ def has_accounting_grant(user: dict, db: Session) -> bool:
     return _module_level(user["email"], "accounting", db) >= _MODULE_LEVEL_RANK["viewer"]
 
 
-def money_gate(db: Session, user: dict, p) -> str:
-    """'' when the caller may open this job's Money (the entity check, which
-    needs the accounting app's entity tree, comes after), else why not."""
+def cost_gate(db: Session, user: dict, p) -> str:
+    """'' when the caller may open this job's Money, else why not. Neil,
+    12/29/2026: the figures KEPT IN NEXUS - the budget lines, the
+    commitments, the labor codes, the change orders and the contract value -
+    follow the contract value's own rule and nothing else (a job's managers,
+    or a manager by role inside its company): no tier floor, no Accounting
+    grant. What is READ FROM THE BOOKS is books_gate's."""
     from routers.construction import _may_read, _may_see_cost
-    if int(user.get("level") or 0) < MIN_LEVEL:
-        return "Money is for managers and above."
     if not _may_read(db, user, p) or not _may_see_cost(db, user, p):
-        # The contract value rule: the job's own managers, or a manager by
-        # role inside the job's company.
         return "You do not have access to this job's money."
-    if not has_accounting_grant(user, db):
-        return "Money needs Accounting access."
     return ""
+
+
+BOOKS_NEED = "Actual cost needs Accounting access."
+BOOKS_ENTITY = "This job books to an entity outside your accounting access."
+
+
+def books_gate(db: Session, user: dict) -> str:
+    """'' when the caller may read figures from the books (actual cost,
+    billed to date, a draw's proposal): the Accounting grant, as on every
+    report. The entity check, which needs the accounting app's entity tree,
+    comes after (routers/construction_money._entity_ok)."""
+    return "" if has_accounting_grant(user, db) else BOOKS_NEED
+
+
+def money_gate(db: Session, user: dict, p) -> str:
+    """'' when the caller may see the job's cost AND read the books (the
+    Client picker's Intacct contacts, mapping a job to its Project-Job), else
+    why not. The tier floor went with Neil's 12/29/2026 decision: a job's own
+    manager with Accounting access passes whatever their tier."""
+    return cost_gate(db, user, p) or ("Money needs Accounting access." if books_gate(db, user) else "")
 
 
 # ── Cost accounts and grouping ──────────────────────────────────────────────
@@ -272,21 +295,40 @@ def cost_by_project(rows: list, chart: dict | None = None) -> dict:
 
 
 # ── Change orders (phase 3, construction_models.ConstructionChangeOrder) ───
-# Signed through Nexus Sign = approved (signing is what moves the contract);
-# waiting on the internal approver or sent for the owner's signature =
-# pending. Draft, declined and void change orders are left out.
-APPROVED_CHANGE = {"signed"}
+# One with the CLIENT is approved once it is signed through Nexus Sign
+# (signing is what moves the contract); one with a SUB (Neil, 12/29/2026) once
+# it is approved inside, which raises that commitment. Waiting on the internal
+# approver or out for the owner's signature = pending. A draft is nobody's to
+# decide yet, and a declined or void one is left out.
+APPROVED_CHANGE = {"signed", "approved"}
 PENDING_CHANGE = {"awaiting_approval", "sending", "sent"}   # sending = its envelope is being made
 
 
 def job_changes(db: Session, project_id: str) -> list:
     """The job's change orders as [{id, number, title, status, state:
-    approved|pending, amount, applied}] - read only, from
-    construction_change_orders (phase 3, routers/construction_handover.py owns
-    every write). `applied`: signing already moved the job's contract value
-    by it (construction_changes.apply); a job with no contract value holds
-    none."""
+    approved|pending|draft, amount, days, applied, kind: client|sub,
+    costCode, inContract}] - read only, from construction_change_orders
+    (routers/construction_handover.py owns every write). `inContract`: one
+    with the client whose signing already moved the job's contract value
+    (construction_changes.apply); a job with no contract value holds none,
+    and one with a sub never is."""
     return changes_by_job(db, [project_id]).get(project_id, [])
+
+
+def change_row(r) -> dict:
+    """One change order as the money rules read it; None when it counts for
+    nothing (declined, void). The status is the one it rests at - a send that
+    never finished is back where Send was pressed."""
+    import construction_changes
+    st = construction_changes.resting(r)
+    state = "approved" if st in APPROVED_CHANGE else "pending" if st in PENDING_CHANGE else "draft" if st == "draft" else ""
+    if not state:
+        return None
+    kind = "sub" if (getattr(r, "commitment_id", "") or "") else "client"
+    return {"id": r.id, "title": r.title or "", "number": r.number or "", "status": st, "state": state,
+            "amount": round(float(r.amount or 0.0), 2), "days": int(r.schedule_impact_days or 0),
+            "applied": bool(r.applied_at), "kind": kind, "costCode": (getattr(r, "cost_code", "") or "").strip(),
+            "inContract": kind == "client" and bool(r.applied_at)}
 
 
 def changes_by_job(db: Session, job_ids) -> dict:
@@ -297,13 +339,40 @@ def changes_by_job(db: Session, job_ids) -> dict:
     if not ids:
         return out
     for r in (db.query(co)
-              .filter(co.project_id.in_(ids), co.deleted_at == "", co.status.in_(APPROVED_CHANGE | PENDING_CHANGE))
+              .filter(co.project_id.in_(ids), co.deleted_at == "", co.status.in_(APPROVED_CHANGE | PENDING_CHANGE | {"draft"}))
               .order_by(co.number, co.created_at).all()):
-        out.setdefault(r.project_id, []).append({
-            "id": r.id, "title": r.title or "", "number": r.number or "",
-            "status": r.status, "state": "approved" if r.status in APPROVED_CHANGE else "pending",
-            "amount": round(float(r.amount or 0.0), 2), "applied": bool(r.applied_at)})
+        row = change_row(r)
+        if row is not None:
+            out.setdefault(r.project_id, []).append(row)
     return out
+
+
+def change_figures(changes: list) -> dict:
+    """What the job's changes come to - the ONE sum the Changes tab, Money
+    and the weekly report read (12/29/2026: Changes counted a draft as
+    pending and Money did not, so the two said different figures).
+    {approved, pending, draft, approvedDays, pendingDays, clientApproved,
+    clientPending, subApproved, count}: approved and pending are both kinds
+    together; the client* figures are the ones that move the contract; days
+    are the client's (a sub's change moves no finish date)."""
+    rows = changes or []
+
+    def total(state, kind=None):
+        return round(sum(c["amount"] for c in rows if c["state"] == state and (kind is None or c["kind"] == kind)), 2)
+
+    def days(state):
+        return sum(c.get("days") or 0 for c in rows if c["state"] == state and c["kind"] == "client")
+    return {"approved": total("approved"), "pending": total("pending"), "draft": total("draft"),
+            "approvedDays": days("approved"), "pendingDays": days("pending"),
+            "clientApproved": total("approved", "client"), "clientPending": total("pending", "client"),
+            "subApproved": total("approved", "sub"), "count": len(rows)}
+
+
+def contract_of(p, changes: list) -> float:
+    """The client's contract as it stands: the job's contract value with the
+    client changes it does not hold yet. 0 for a job with no contract value."""
+    cv = round(float(getattr(p, "contract_value", 0) or 0), 2)
+    return round(cv + unapplied_approved(changes), 2) if cv else 0.0
 
 
 # ── Spend tagged to the job in Nexus ────────────────────────────────────────
@@ -410,40 +479,49 @@ def worked_out(*, actual: float | None, budget: float, committed: float, pending
     """The figures worked out from the others - never posted, never drillable.
     Forecast at completion is the standard one: the larger of the budget with
     its pending changes (it already holds the approved ones) and what is
-    spent and requested. With no actual from the books (not mapped, or the
-    books unreadable) nothing is worked out - a forecast without the actual
-    would read as a job that has spent nothing."""
+    spent and committed. Variance is that same budget-with-pending less the
+    forecast (12/29/2026: a pending change alone read as a job running over),
+    so it is zero until spending passes it. `overBy` is how far actual and
+    committed run past the budget, never below zero - the one figure "Over
+    Budget By" shows. With no actual from the books (not mapped, no
+    Accounting access, or the books unreadable) nothing is worked out - a
+    forecast without the actual would read as a job that has spent nothing."""
     if actual is None:
-        return {"forecast": None, "variance": None, "percentSpent": None, "overBudget": False}
+        return {"forecast": None, "variance": None, "percentSpent": None, "overBudget": False, "overBy": None}
     act = float(actual)
     forecast = round(max(budget + pending, act + committed), 2)
-    return {"forecast": forecast, "variance": round(budget - forecast, 2) if budget else None,
+    over = round(max(0.0, act + committed - budget), 2) if budget else 0.0
+    return {"forecast": forecast, "variance": round(budget + pending - forecast, 2) if budget else None,
             "percentSpent": round(act / budget, 4) if budget else None,
-            "overBudget": bool(budget) and (act + committed) > budget}
+            "overBudget": bool(budget) and over > 0, "overBy": over}
 
 
 def unapplied_approved(changes: list) -> float:
-    """Approved change orders the job's contract value does not hold yet.
-    Signing a change order adds its amount to the contract value
-    (construction_changes.apply), so one that is applied is already in the
-    budget - adding it again counted it twice (found 11/28/2026)."""
-    return round(sum(c["amount"] for c in changes or [] if c["state"] == "approved" and not c.get("applied")), 2)
+    """Approved client change orders the job's contract value does not hold
+    yet. Signing one adds its amount to the contract value
+    (construction_changes.apply), so one that is applied is already in it -
+    adding it again counted it twice (found 11/28/2026)."""
+    return round(sum(c["amount"] for c in changes or []
+                     if c["state"] == "approved" and c.get("kind", "client") == "client" and not c.get("inContract", c.get("applied"))), 2)
 
 
-def budget_of(p, approved_changes: float, not_in_contract: float | None = None, lines_total: float | None = None) -> dict:
-    """The job's budget. With budget lines (construction_budget, 11/28/2026):
-    their total plus every approved change (`source: lines`) - the contract
-    value is then the client's side only. Without: the contract value plus
-    the approved changes that value does not hold yet (`not_in_contract`;
-    None = all of them, for a caller that has not read which are applied).
-    `approvedChanges` is every approved change, for the screen."""
+def budget_of(p, changes: list, lines_total: float | None = None) -> dict:
+    """The job's budget - the ONE figure Money, Draws and the dashboard read.
+    With budget lines (construction_budget, 11/28/2026): their total plus
+    every approved change (`source: lines`; construction_budget.rows carries
+    each change on its line) - the contract value is then the client's side
+    only. Without: the contract value plus the approved changes that value
+    does not hold yet - a client change signed before a contract value was
+    typed, and every change with a sub. `approvedChanges` is every approved
+    change, for the screen."""
     cv = round(float(getattr(p, "contract_value", 0) or 0), 2)
+    approved = round(sum(c["amount"] for c in changes or [] if c["state"] == "approved"), 2)
     if lines_total:
-        return {"amount": round(lines_total + approved_changes, 2), "contractValue": cv,
-                "approvedChanges": round(approved_changes, 2), "source": "lines", "linesTotal": round(lines_total, 2)}
-    extra = approved_changes if not_in_contract is None else not_in_contract
+        return {"amount": round(lines_total + approved, 2), "contractValue": cv,
+                "approvedChanges": approved, "source": "lines", "linesTotal": round(lines_total, 2)}
+    extra = round(sum(c["amount"] for c in changes or [] if c["state"] == "approved" and not c.get("inContract")), 2)
     return {"amount": round(cv + extra, 2) if cv else 0.0, "contractValue": cv,
-            "approvedChanges": round(approved_changes, 2), "source": "contract"}
+            "approvedChanges": approved, "source": "contract"}
 
 
 # ── Tagging a request to a job ──────────────────────────────────────────────
@@ -545,12 +623,32 @@ def last_waiver(c) -> dict | None:
     return max(ws, key=lambda w: (str(w.get("throughOn") or ""), str(w.get("at") or ""))) if ws else None
 
 
+def waiver_gap(cs: list, billed: float | None) -> float | None:
+    """How much a vendor has billed past the lien waivers on file for its
+    commitments on the job (12/29/2026: one waiver from the first month kept
+    the warning quiet however much was billed after it). None when it cannot
+    be told - the books were not read, or nothing was billed. A final waiver
+    covers everything; else the waivers' amounts are added up (a waiver kept
+    with no amount covers nothing it can be measured by, so it only counts
+    as "one is on file")."""
+    if billed is None or billed <= 0:
+        return None
+    ws = [w for c in cs for w in live_waivers(c)]
+    if any(str(w.get("kind") or "").endswith("_final") for w in ws):
+        return 0.0
+    covered = sum(float(w.get("amount") or 0) for w in ws)
+    if ws and covered <= 0:
+        return 0.0                      # on file, no amount typed: nothing to compare
+    return round(max(0.0, billed - covered), 2)
+
+
 def commitments_view(commitments, billed: dict | None) -> dict:
     """The Money tab's commitments: each row with Billed to Date (None when the
     books were not read), Remaining and Retainage Held (worked out, only when
     the vendor has one commitment on the job - two share the vendor's lines),
     and its last waiver. `total` = the live commitments' amounts; `open` =
-    committed, not yet billed (what the forecast adds)."""
+    committed, not yet billed (what the forecast adds). `waiverMissing` and
+    `waiverGap` are the vendor's, over all its commitments on the job."""
     by_vendor: dict[str, list] = {}
     figures = committed_amounts(commitments, billed)
     for c in commitments:
@@ -565,6 +663,7 @@ def commitments_view(commitments, billed: dict | None) -> dict:
             on_closed = sum(figures.get(c.id, 0.0) for c in cs if c.status != "active")
             open_total += max(0.0, amt - max(0.0, b - on_closed)) if b is not None else amt
         shared = len(cs) > 1
+        gap = waiver_gap(cs, b)
         for c in cs:
             amount = round(float(c.amount or 0), 2)
             alone = b is not None and not shared
@@ -582,8 +681,11 @@ def commitments_view(commitments, billed: dict | None) -> dict:
                 "remaining": remaining,
                 "retainageHeld": round(b * float(c.retainage_pct or 0) / 100, 2) if alone and c.retainage_pct else None,
                 "waivers": live_waivers(c), "lastWaiver": lw,
-                # A vendor that billed with no waiver on file is the lien risk.
-                "waiverMissing": bool(b and b > 0 and lw is None),
+                # A vendor that billed with no waiver on file is the lien risk;
+                # one that billed past its waivers is the same risk for the
+                # difference (`waiverGap`, the vendor's, in dollars).
+                "waiverMissing": bool(b and b > 0 and not any(live_waivers(x) for x in cs)),
+                "waiverGap": gap or 0.0,
             })
     rows.sort(key=lambda r: (r["number"], r["vendorName"]))
     return {"rows": rows, "total": round(sum(figures.values()), 2), "open": round(open_total, 2),

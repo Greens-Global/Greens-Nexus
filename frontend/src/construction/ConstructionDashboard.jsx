@@ -24,9 +24,9 @@ import { readThrough } from '../lib/offline/store';
 // Shared rather than local copies: AsyncState is the codebase's one loading /
 // error idiom, and a fourth hand-rolled banner is a fourth thing to restyle.
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
-import { useUnsavedGuard } from '../lib/useUnsavedGuard';
-import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 import { useIsMobile } from '../lib/useIsMobile';
+import { formatDateTime } from '../lib/datetime';
+import LoadingButton from '../ui/LoadingButton';
 // Shared with SiteActivity, which draws the same cards and status chips.
 import { tagLabel } from './ui';
 import Empty from './Empty';
@@ -34,7 +34,7 @@ import ReviewQueue from './ReviewQueue';
 import { useNexusPeople, useProperties } from './lib/jobForm';
 import { JOB_TYPE, clientId } from './lib/job';
 import ChoicePills from '../components/ChoicePills';
-import { PersonMultiSelect } from '../tasks/components';
+import { Modal, PersonMultiSelect } from '../tasks/components';
 import WorkSiteLinkPanel from '../components/WorkSiteLinkPanel';
 import WorkSiteAddressMap from '../components/WorkSiteAddressMap';
 import { googleMapsUrl } from '../lib/addressSearch';
@@ -87,44 +87,50 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
   const [managers, setManagers] = useState([]);
   const [loc, setLoc] = useState({ lat: '', lng: '', point: null, link: '', manual: false, adjusted: false });
   const [focus, setFocus] = useState(null);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const people = useNexusPeople();
   const hasPoint = loc.lat !== '' && loc.lng !== '';
 
-  const save = async (e) => {
-    e.preventDefault();
-    if (!form.name.trim() || saving) return;
-    setSaving(true); setError('');
+  // For the Create button: what it gets back opens the job once its check has
+  // been seen. The id is made here, so a second press never makes a second job.
+  const create = async () => {
+    if (!form.name.trim()) return false;
+    setError('');
     try {
-      onCreated(await api.createConstructionProject({ ...form, id: newId, job_type: jobType,
+      const made = await api.createConstructionProject({ ...form, id: newId, job_type: jobType,
         ...(propertyId ? { property_id: propertyId } : {}),
         ...(templateId ? { task_template_id: templateId } : {}),
         ...(crew.length ? { worker_emails: crew } : {}),
         ...(managers.length ? { manager_emails: managers } : {}),
-        ...(hasPoint ? { latitude: Number(loc.lat), longitude: Number(loc.lng) } : {}) }));
+        ...(hasPoint ? { latitude: Number(loc.lat), longitude: Number(loc.lng) } : {}) });
+      return () => onCreated(made);
     } catch (err) {
-      setSaving(false);
       setError(err.message || 'Could not create the job.');
+      throw err;
     }
   };
+  const createNow = () => create().then((done) => { if (done) done(); }).catch(() => {});
 
-  const dirty = !!(form.name.trim() || form.address.trim() || form.phase.trim() || hasPoint || crew.length || managers.length);
-  const guard = useUnsavedGuard(dirty, onClose, form.name.trim() ? () => save({ preventDefault() {} }) : undefined);
+  const dirty = !!(form.name.trim() || form.address.trim() || form.phase.trim() || hasPoint || crew.length || managers.length
+    || templateId || propertyId !== (initialPropertyId || '') || jobType !== 'project');
   const status = hasPoint
     ? `${loc.adjusted ? 'Pin fine-tuned on the map.' : 'Placed from the Google Maps link.'} The weather is read at this exact point.`
     : form.address.trim() ? 'No exact point yet - Nexus will look this address up for its weather. A Google Maps link is exact.'
     : propertyId ? "Left empty, the job stands at its property's address and map point. Paste a link only for a jobsite somewhere else."
     : 'Not placed yet. Paste the Google Maps link of the jobsite.';
 
+  // The shared sheet (12/29/2026): a dialog with its focus kept inside, and
+  // the one question about unsaved work every other sheet asks.
   return (
-    <div className="modal-overlay" onClick={guard.requestClose}>
-      <div className="modal-content nx-popup" onClick={(e) => e.stopPropagation()}>
-        {/* .modal-content has no padding of its own (it expects modal-header /
-            modal-body), so the form brings its own - it sat flush to the edges. */}
-        <form onSubmit={save} style={{ padding: '22px 24px 20px' }}>
-          <h3 style={{ marginBottom: 4 }}>New Job</h3>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 20 }}>
+    <Modal title="New Job" onClose={onClose} width={980} isDirty={dirty} onSave={form.name.trim() ? createNow : undefined} saveText="Create Job"
+      footer={(
+        <>
+          <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
+          <LoadingButton onClick={create} disabled={!form.name.trim()} busyLabel="Creating…" doneLabel="Created">Create Job</LoadingButton>
+        </>
+      )}>
+        <form onSubmit={(e) => { e.preventDefault(); createNow(); }} style={{ flexShrink: 0 }}>
+          <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 20px' }}>
             A work order or a project at a jobsite. With no managers picked you are its manager, so you can review logs straight away.
           </p>
           {error && <ErrorBanner message={error} onRetry={() => setError('')} />}
@@ -204,18 +210,10 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
                 onAdjust={({ lat, lng }) => setLoc((l) => ({ ...l, lat: lat.toFixed(6), lng: lng.toFixed(6), adjusted: true }))} />
             </div>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 24 }}>
-            <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-            <button type="submit" className="primary-btn" disabled={!form.name.trim() || saving}>
-              {saving ? 'Creating…' : 'Create Job'}
-            </button>
-          </div>
+          {/* Enter in a box creates the job, as before. */}
+          <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
         </form>
-      </div>
-      {guard.confirming && (
-        <UnsavedChangesPrompt onKeepEditing={guard.keepEditing} onDiscard={onClose} onSave={form.name.trim() ? guard.saveAndClose : undefined} saving={saving} />
-      )}
-    </div>
+    </Modal>
   );
 }
 
@@ -223,6 +221,7 @@ function NewProjectModal({ onClose, onCreated, initialPropertyId = '' }) {
 export default function ConstructionDashboard({ projectId = '', jobTab = 'overview', onOpenProject, newJobAsk = null }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [savedAt, setSavedAt] = useState('');
   const [localId, setLocalId] = useState('');
   const [localTab, setLocalTab] = useState('overview');
   const [single, setSingle] = useState(null);
@@ -252,12 +251,15 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
   };
 
   const load = useCallback(() => {
-    setError('');
+    setError(''); setSavedAt('');
     // Through the phone (field offline, 11/03/2026): with no signal the jobs
-    // open from what this phone saved.
-    readThrough('construction:overview', () => api.getConstructionOverview())
+    // open from what this phone saved - and the page says so. A read that
+    // failed keeps what was on screen (or the loading state) under the error:
+    // "No jobs yet" with a New Job button sent people off to make a job that
+    // already exists (12/29/2026).
+    readThrough('construction:overview', () => api.getConstructionOverview(), { onCache: setSavedAt })
       .then(setData)
-      .catch((e) => { setData({ projects: [] }); setError(e.message || 'Could not load construction data.'); });
+      .catch((e) => setError(e.message || 'Could not load construction data.'));
   }, []);
 
   useEffect(load, [load]);
@@ -301,7 +303,10 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
     if (project) {
       return (
         <Suspense fallback={<SkeletonBlocks count={3} height={110} borderRadius={8} />}>
-          <JobPage project={project} tab={tab} onTab={(t) => open(project.id, t)}
+          {/* Keyed by the job: one opened straight from another (the header
+              search, a record link) starts clean - it used to keep the first
+              job's lists on screen under the second job's name. */}
+          <JobPage key={project.id} project={project} tab={tab} onTab={(t) => open(project.id, t)}
             onBack={() => { open(''); load(); }} onChanged={() => { load(); loadSingle(); }} />
         </Suspense>
       );
@@ -324,6 +329,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
 
   return (
     <>
+      {savedAt && <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>Opened from this phone (saved {formatDateTime(savedAt, '')}).</p>}
       {error && <ErrorBanner message={error} onRetry={load} />}
       {(data === null || projects.length > 0) && (
         <div className="cj-line" data-jobs-line="">
@@ -336,7 +342,7 @@ export default function ConstructionDashboard({ projectId = '', jobTab = 'overvi
           <NewButton items={[{ key: 'job', label: 'Job' }]} onPick={start} />
         </div>
       )}
-      {data === null ? <SkeletonBlocks count={3} height={90} borderRadius={8} />
+      {data === null ? (error ? null : <SkeletonBlocks count={3} height={90} borderRadius={8} />)
         : projects.length === 0 ? (
           <Empty icon={Folder} title="No jobs yet"
             hint="Create a job - a work order or a project - to schedule the crew and collect daily logs from the field."

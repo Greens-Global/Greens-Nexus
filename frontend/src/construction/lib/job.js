@@ -29,6 +29,8 @@ const ALL = [
   { key: 'changes', label: 'Changes' },
   { key: 'closeout', label: 'Closeout' },
 ];
+// Who changed what on the job (12/29/2026): the job's managers only, under More.
+const HISTORY = { key: 'history', label: 'History' };
 
 // Field and Closeout (11/03/2026, phase 3): Photos (the timeline) and Changes
 // (field tickets and change orders) on both sizes - a work order's extra work
@@ -43,12 +45,23 @@ const withMoney = (tabs, money) => {
   return at < 0 ? [...tabs, MONEY] : [...tabs.slice(0, at), MONEY, ...tabs.slice(at)];
 };
 
-export function jobTabs(jobType, { money = false } = {}) {
-  if (jobType === 'work_order') {
-    return withMoney(ALL.filter((t) => WORK_ORDER.includes(t.key))
-      .map((t) => (t.key === 'punch' ? { ...t, label: 'Tasks' } : t)), money);
-  }
-  return withMoney(ALL, money);
+export function jobTabs(jobType, { money = false, history = false } = {}) {
+  const base = jobType === 'work_order'
+    ? ALL.filter((t) => WORK_ORDER.includes(t.key)).map((t) => (t.key === 'punch' ? { ...t, label: 'Tasks' } : t))
+    : ALL;
+  return [...withMoney(base, money), ...(history ? [HISTORY] : [])];
+}
+
+// Where a need on the Overview is fixed, on THIS size of job. A work order has
+// no Schedule, Permits, RFIs or Subs tab: its steps are on Tasks and its
+// permits on Closeout. '' = the job has no place for it (the row is words).
+const ON_WORK_ORDER = { schedule: 'punch', permits: 'closeout' };
+export function needTab(jobType, tab, opts = {}) {
+  if (!tab || tab === 'log' || tab === 'edit') return tab || '';
+  const has = (k) => jobTabs(jobType, opts).some((t) => t.key === k);
+  if (has(tab)) return tab;
+  const other = jobType === 'work_order' ? ON_WORK_ORDER[tab] : '';
+  return other && has(other) ? other : '';
 }
 
 // The tab bar is what a job uses every week; the rest sit under More
@@ -126,6 +139,40 @@ export function useLoad(fn, key) {
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   const mine = state.key === key;
   return { data: mine ? state.data : null, error: mine ? state.error : '', reload };
+}
+
+// What this phone still holds for the job's punch list (lib/offline/outbox.js):
+// items added, and items marked Done or Verified, that have not been sent.
+// The list is drawn from the saved schedule, which knows none of it - so a
+// change made with no signal used to vanish when the tab was left and opened
+// again, and was made a second time.
+export function waitingPunch(entries, jobId) {
+  const mine = (entries || []).filter((e) => e.group === `construction:punch:${jobId}` && e.state !== 'sent')
+    .sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  const added = [];
+  const over = {};
+  for (const e of mine) {
+    const p = e.payload || {};
+    if (p.body?.id) added.push({ ...p.body, entryId: e.id });
+    else if (p.taskId && typeof p.done === 'boolean') over[p.taskId] = { ...(over[p.taskId] || {}), state: p.done ? 'done' : 'open', entryId: e.id };
+    else if (p.taskId && typeof p.verified === 'boolean') over[p.taskId] = { ...(over[p.taskId] || {}), state: p.verified ? 'verified' : 'done', entryId: e.id };
+  }
+  return { added, over };
+}
+
+// A drawing file's name read as a sheet (12/29/2026, several sheets added at
+// once): "A-201 First Floor Plan Rev 3.pdf" is sheet A-201, "First Floor
+// Plan", revision 3. The sheet number is the leading run that looks like one
+// (letters, then digits, with a dash or a dot between); a name with no such
+// start is the sheet number whole. Each is a suggestion the person can change.
+export function sheetFromFileName(name) {
+  let rest = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/[_]+/g, ' ').trim();
+  let revision = '';
+  const rev = /(?:^|[\s\-(])rev(?:ision)?[\s.\-_]*([A-Za-z0-9]{1,6})\)?\s*$/i.exec(rest);
+  if (rev) { revision = rev[1].toUpperCase(); rest = rest.slice(0, rev.index).trim(); }
+  const m = /^([A-Za-z]{1,4}[\s.-]?\d{1,4}(?:[.-]\d{1,3})?[A-Za-z]?)(?=$|[\s-])[\s-]*(.*)$/.exec(rest);
+  if (!m) return { sheet: rest.toUpperCase().slice(0, 40), title: '', revision };
+  return { sheet: m[1].replace(/\s+/g, '-').toUpperCase().slice(0, 40), title: m[2].trim().slice(0, 200), revision };
 }
 
 // A phone-made id for a field write the offline outbox may resend.

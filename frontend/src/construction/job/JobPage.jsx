@@ -8,8 +8,9 @@
 // The tab is in the URL (/construction/project:<id>:<tab>) so Back works and
 // an Approvals row lands on RFIs And Submittals. Lazy: its own chunk, and the
 // Schedule tab (the Tasks timeline) a chunk of its own beyond that.
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronDown, Megaphone, MoreHorizontal, Pencil, Plus } from 'lucide-react';
+import LoadingButton from '../../ui/LoadingButton';
 import { ErrorBanner, ModalLoading, SkeletonBlocks } from '../../components/AsyncState';
 import AnchoredMenu from '../../components/AnchoredMenu';
 import ViewErrorBoundary from '../../components/ViewErrorBoundary';
@@ -39,6 +40,9 @@ const SubsTab = lazy(() => import('./SubsTab'));
 const DrawingsTab = lazy(() => import('./DrawingsTab'));
 // Money (phase 4): its own chunk with the Accounting side panel.
 const MoneyTab = lazy(() => import('./MoneyTab'));
+// History (12/29/2026): who changed what, for the job's managers - its own chunk under More.
+const HistoryTab = lazy(() => import('./HistoryTab'));
+const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
 const tabWait = <SkeletonBlocks count={3} height={120} borderRadius={12} />;
 
 
@@ -56,8 +60,9 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
   // straight to the tab waits for that answer instead of falling to Overview.
   const money = useJobMoney(project);
   const moneyOn = !!money.data?.allowed || (tab === 'money' && !money.data && !money.error);
-  const tabs = jobTabs(project.jobType, { money: moneyOn });
-  const active = tabFor(project.jobType, tab, { money: moneyOn });
+  const tabOpts = { money: moneyOn, history: !!project.canEdit };
+  const tabs = jobTabs(project.jobType, tabOpts);
+  const active = tabFor(project.jobType, tab, tabOpts);
   const type = JOB_TYPE[project.jobType] || JOB_TYPE.project;
   const status = PROJECT_STATUS[project.status];
   const { shown, more } = splitTabs(tabs, active);
@@ -69,23 +74,61 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
   const [starting, setStarting] = useState(false);
   const [logError, setLogError] = useState('');
   const startToday = async () => {
-    if (starting) return;
+    if (starting) return false;
     setStarting(true); setLogError('');
     try {
       let pre = null;
       try { pre = await loadPrefill(project.id, project.today); } catch { /* none saved */ }
       setLog(await startLog(project, project.today, pre));
-    } catch (e) { setLogError(e.message || 'Could not start a daily log.'); }
-    setStarting(false);
+      return true;
+    } catch (e) { setLogError(e.message || 'Could not start a daily log.'); throw e; } finally { setStarting(false); }
   };
+  // Today's log is offered to the people the server lets file one, on a job
+  // still open (12/29/2026): an executive or a manager off the job pressed it
+  // and was refused. A copy of the job saved before `canLog` existed keeps it.
+  const closedOut = !!project.closeout?.closedOutAt;
+  const mayLog = project.canLog !== false && !closedOut && !project.reportsOnly;
+  // What the Overview reads is read again after Edit Job saves and after a
+  // log is filed: the need that was just fixed leaves the list.
+  const [stamp, setStamp] = useState(0);
+  const jobChanged = useCallback(() => { setStamp((n) => n + 1); onChanged?.(); }, [onChanged]);
+  // Money is read again when its tab is opened and after work on Changes - a
+  // change order made a minute ago is in Pending Changes and the forecast.
+  const reloadMoney = money.reload;
+  const tabChanged = useCallback(() => { reloadMoney(); onChanged?.(); }, [reloadMoney, onChanged]);
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!opened.current) { opened.current = true; return; }
+    if (tab === 'money') reloadMoney();
+  }, [tab, reloadMoney]);
   const health = HEALTH[project.health?.state];
   const under = [String(project.address || 'No address').replace(/\s+\d{5}(-\d{4})?$/, ''), project.jobType === 'work_order' ? type.label : '', project.phase,
-    status && project.status !== 'active' ? status.label : '', project.superintendentEmail ? `${personName(project.superintendentEmail, project.names)} runs the site` : ''].filter(Boolean).join(' · ');
+    status && project.status !== 'active' ? status.label : '', (project.superintendentName || project.superintendentEmail) ? `${project.superintendentName || personName(project.superintendentEmail, project.names)} runs the site` : ''].filter(Boolean).join(' · ');
   // Keep what the field needs on the phone while there is signal (the punch
   // list, today's log prefill, the photos, the changes) - offline tomorrow.
-  useEffect(() => { prefetchJob(project); }, [project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!project.reportsOnly) prefetchJob(project); }, [project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // CONSTRUCTION / PROJECT DASHBOARD over the job's name (the page trail).
   useTrailCrumbs([{ label: 'Jobs', onClick: onBack }]);
+
+  // An executive who is an outside guest receives the published weekly
+  // reports and nothing else (Neil, 12/29/2026): the job's name, one line
+  // that says so, and the way to the reports - no tab asks the server.
+  if (project.reportsOnly) {
+    return (
+      <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }} data-job-page={project.id} data-job-reports-only="">
+        <div className="view-header" style={{ marginBottom: 12, borderBottom: 'none', paddingBottom: 0 }}>
+          <div className="view-title-group" style={{ minWidth: 0 }}>
+            <PageTrail title={project.name} />
+            <h2><span style={{ overflowWrap: 'anywhere' }}>{project.name}</span></h2>
+            <p style={{ whiteSpace: 'normal' }}>{under}</p>
+          </div>
+        </div>
+        <p className="cj-quiet" style={{ maxWidth: 640 }}>
+          You receive this job&apos;s published weekly reports. <button type="button" className="cj-link" onClick={() => go('ops', `activity:${project.id}`)}>Open Weekly Reports</button>
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }} data-job-page={project.id}>
@@ -99,7 +142,7 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
           <p style={{ whiteSpace: 'normal' }}>{under}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button type="button" className="primary-btn" onClick={startToday} disabled={starting}><Plus size={15} />{starting ? 'Starting…' : "Start Today's Log"}</button>
+          {mayLog && <LoadingButton onClick={startToday} icon={<Plus size={15} />} busyLabel="Starting…" doneLabel="Started">Start Today&apos;s Log</LoadingButton>}
           {project.canEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)}><Pencil size={14} />Edit Job</button>}
           {project.canEdit && (
             <button ref={jobRef} type="button" className="secondary-btn" aria-label="More" aria-haspopup="menu" aria-expanded={menu === 'job'} style={{ padding: 9 }} onClick={() => setMenu(menu === 'job' ? '' : 'job')}><MoreHorizontal size={16} /></button>
@@ -111,7 +154,7 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
           </AnchoredMenu>
         </div>
       </div>
-      {logError && <ErrorBanner message={logError} onRetry={startToday} />}
+      {logError && <ErrorBanner message={logError} onRetry={() => { startToday().catch(() => {}); }} />}
 
       <div className="scroll-tabs" role="tablist" aria-label="Job sections"
         style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border-color)', marginBottom: 20 }}>
@@ -124,32 +167,34 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
 
       <div className="cj-tab">
       <ViewErrorBoundary resetKey={`${project.id}:${active}`}>
-        {active === 'overview' && <OverviewTab project={project} onTab={onTab} money={money} onStartLog={startToday} onEdit={project.canEdit ? () => setEditing(true) : undefined} />}
+        {active === 'overview' && <OverviewTab project={project} onTab={onTab} money={money} refresh={stamp} tabOpts={tabOpts}
+          onStartLog={mayLog ? () => { startToday().catch(() => {}); } : undefined} onEdit={project.canEdit ? () => setEditing(true) : undefined} />}
         {active === 'schedule' && (
           <Suspense fallback={<SkeletonBlocks count={3} height={120} borderRadius={12} />}>
-            <ScheduleTab project={project} onChanged={onChanged} />
+            <ScheduleTab project={project} />
           </Suspense>
         )}
         {active === 'punch' && <PunchTab project={project} />}
         {active === 'photos' && <Suspense fallback={tabWait}><PhotosTab project={project} /></Suspense>}
-        {active === 'changes' && <Suspense fallback={tabWait}><ChangesTab project={project} /></Suspense>}
+        {active === 'changes' && <Suspense fallback={tabWait}><ChangesTab project={project} money={money} onChanged={tabChanged} onEdit={project.canEdit ? () => setEditing(true) : undefined} /></Suspense>}
         {active === 'field' && <FieldTab project={project} />}
         {active === 'rfis' && (
           <Registers project={project} canReview={!!project.canEdit} onChanged={onChanged} onOpenChanges={() => onTab('changes')} />
         )}
         {active === 'permits' && <Suspense fallback={tabWait}><PermitsTab project={project} /></Suspense>}
-        {active === 'subs' && <Suspense fallback={tabWait}><SubsTab project={project} /></Suspense>}
+        {active === 'subs' && <Suspense fallback={tabWait}><SubsTab project={project} money={money} /></Suspense>}
         {active === 'drawings' && <Suspense fallback={tabWait}><DrawingsTab project={project} /></Suspense>}
         {active === 'money' && (
           <Suspense fallback={tabWait}>
             <MoneyTab project={project} money={money} onEdit={project.canEdit ? () => setEditing(true) : null} />
           </Suspense>
         )}
-        {active === 'closeout' && <Suspense fallback={tabWait}><CloseoutTab project={project} onChanged={onChanged} /></Suspense>}
+        {active === 'closeout' && <Suspense fallback={tabWait}><CloseoutTab project={project} onChanged={onChanged} onTab={onTab} tabOpts={tabOpts} /></Suspense>}
+        {active === 'history' && <Suspense fallback={tabWait}><HistoryTab project={project} /></Suspense>}
       </ViewErrorBoundary>
       </div>
 
-      {log && <DailyLogCapture log={log} project={project} onClose={() => { setLog(null); onChanged?.(); }} onSubmitted={() => { setLog(null); onChanged?.(); }} />}
+      {log && <DailyLogCapture log={log} project={project} onClose={() => { setLog(null); jobChanged(); }} onSubmitted={() => { setLog(null); jobChanged(); }} />}
       {posting && (
         <Suspense fallback={<ModalLoading />}>
           <StatusSheet mode="new" kind="incident" scope="job" jobId={project.id} canNexus={false}
@@ -159,7 +204,7 @@ export default function JobPage({ project, tab = 'overview', onTab, onBack, onCh
       )}
       {editing && (
         <EditJobSheet project={project} money={money} onClose={() => setEditing(false)}
-          onSaved={() => { setEditing(false); money.reload(); onChanged?.(); }} />
+          onSaved={() => { setEditing(false); money.reload(); jobChanged(); }} />
       )}
     </div>
   );

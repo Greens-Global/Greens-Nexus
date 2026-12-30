@@ -1800,33 +1800,39 @@ def _kb_reviews(db: Session, user: dict, ctx: dict) -> list:
 
 @source("construction_log_review", "Daily Log Reviews", "work")
 def _construction_logs(db: Session, user: dict, ctx: dict) -> list:
-    """Daily logs submitted on a jobsite where the caller is one of its
-    reviewers (construction_notify.reviewers - the project's named managers,
-    else the manager tier of its company: exactly who the "Daily Log Ready to
-    Review" bell goes to), still to approve - the review queue's statuses,
-    and only projects the caller may review (_may_review, inside their
+    """Daily logs waiting for a decision that the caller is asked to review
+    (construction_notify.log_reviewers - the job's named managers who are
+    still here, else the manager tier of its company, and that tier too when
+    the log's author is the only one on the job's lists, 12/29/2026: exactly
+    who the "Daily Log Ready to Review" bell goes to) - the review queue's
+    statuses, and only jobs the caller may review (_may_review, inside their
     company wall). Never the caller's own log. A manager by role reviews any
-    project of their company on the review queue; only the reviewers are
-    asked, so only theirs wait here."""
+    job of their company on the review queue; only the reviewers are asked,
+    so only theirs wait here. The reviewers are worked out for the jobs that
+    HAVE a log waiting, once a job and author - not for every job there is."""
     import construction_ai
-    from construction_notify import reviewers
+    import construction_field
+    from construction_notify import log_reviewers
     from routers.construction import _may_review, _tags, _visible_projects
     me = _me(user)
     if not me:
         return []
-    P, L = models.ConstructionProject, models.ConstructionDailyLog
-    named = [p for p in db.query(P).filter(P.deleted_at == "").all() if me in reviewers(db, p)]
-    if not named:
-        return []
-    projects = {p.id: p for p in _visible_projects(db, user)
-                if p.id in {n.id for n in named} and _may_review(db, user, p)}
+    L = models.ConstructionDailyLog
+    projects = {p.id: p for p in _visible_projects(db, user) if _may_review(db, user, p)}
     if not projects:
         return []
+    asked: dict = {}
+
+    def mine(lg) -> bool:
+        key = (lg.project_id, (lg.author_email or "").lower())
+        if key not in asked:
+            asked[key] = me in log_reviewers(db, projects[lg.project_id], lg)
+        return asked[key]
     ai_on = construction_ai.configured()
     out = []
     for lg in (db.query(L).filter(L.project_id.in_(sorted(projects)), L.status.in_(("submitted", "processed")),
                                   L.deleted_at == "").order_by(L.log_date).all()):
-        if (lg.author_email or "").lower() == me:
+        if (lg.author_email or "").lower() == me or not mine(lg):
             continue
         p = projects[lg.project_id]
         who = (lg.author_email or "").lower()
@@ -1841,7 +1847,8 @@ def _construction_logs(db: Session, user: dict, ctx: dict) -> list:
                        link={"view": "ops", "sub": f"activity:{p.id}"},
                        facts=(("Jobsite", p.name or ""), ("Day", _us_day(lg.log_date)),
                               ("Crew", str(lg.crew_size) if lg.crew_size else ""),
-                              ("Hours", f"{lg.hours_worked:g}" if lg.hours_worked else ""),
+                              # Hours and minutes, never 7.5 (Neil, 11/04/2026).
+                              ("Hours", construction_field.hours_words(lg.hours_worked) if lg.hours_worked else ""),
                               ("Weather", lg.weather or ""),
                               ("Flagged", tags),
                               ("Safety Flags", str(flags) if flags else ""),
@@ -1924,6 +1931,13 @@ def _construction_change_orders(db: Session, user: dict, ctx: dict) -> list:
     rows = db.query(C).filter(C.approver_email == me, C.status == "awaiting_approval", C.deleted_at == "").all()
     jobs = {p.id: p for p in db.query(P).filter(P.id.in_(sorted({c.project_id for c in rows}) or [""]),
                                                  P.deleted_at == "").all()}
+    # A change order against a sub's commitment (12/29/2026) goes to nobody
+    # for a signature: approving it raises that commitment. Its card names the
+    # sub and says so - never "the owner", never a signer. One read for all.
+    K = models.ConstructionCommitment
+    with_sub = sorted({getattr(c, "commitment_id", "") or "" for c in rows} - {""})
+    subs = ({k.id: (k.vendor_name or "") for k in db.query(K.id, K.vendor_name).filter(K.id.in_(with_sub)).all()}
+            if with_sub else {})
     out = []
     for c in rows:
         p = jobs.get(c.project_id)
@@ -1933,15 +1947,23 @@ def _construction_change_orders(db: Session, user: dict, ctx: dict) -> list:
         who = (c.created_by or "").lower()
         body = f"{abs(c.amount or 0):,.2f}"
         amount = f"{minus(c.amount, body)}${body}"
+        kid = getattr(c, "commitment_id", "") or ""
+        if kid:
+            sub = subs.get(kid) or "the sub"
+            detail = f"{amount} on {p.name}. Approve it to add it to the commitment with {sub}."
+            with_whom = ("Sub", subs.get(kid) or "")
+        else:
+            detail = f"{amount} on {p.name}. Approve it to send it to {c.signer_name or 'the owner'} for signature."
+            with_whom = ("Signer", c.signer_name or "")
         out.append(row("construction_change_order", c.id, person_email=who,
                        person_name=_name(db, ctx, who) if who else "",
                        title=" - ".join(x for x in ("Change Order", c.number or "", c.title or "") if x),
-                       detail=f"{amount} on {p.name}. Approve it to send it to {c.signer_name or 'the owner'} for signature.",
+                       detail=detail,
                        created_at=c.modified_at or c.created_at, actions=(a_open("Review"),),
                        link={"view": "ops", "sub": f"project:{p.id}:changes"},
                        facts=(("Job", p.name or ""), ("Amount", amount),
                               ("Schedule Impact", f"{c.schedule_impact_days:+d} days" if c.schedule_impact_days else ""),
-                              ("Signer", c.signer_name or ""), ("Reason", (c.reason or "").replace("_", " ").title()))))
+                              with_whom, ("Reason", (c.reason or "").replace("_", " ").title()))))
     return out
 
 

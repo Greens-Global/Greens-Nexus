@@ -119,7 +119,7 @@ class LeavingTheJob(Base):
         # an edit that touches nobody says nothing about the superintendent
         self.patch_job({"worker_emails": [CREW, CREW2]})
         act = self.db.query(models.ConstructionActivity).filter_by(type="edited").order_by(models.ConstructionActivity.at).all()
-        self.assertEqual(act[-1].detail, "worker_emails")
+        self.assertEqual(act[-1].detail, "changed Crew")
 
 
 class Sweep(Base):
@@ -657,7 +657,9 @@ class Verified(Base):
         self.assertEqual((meta["verifiedBy"], meta["verifiedAt"]), ("", ""))
         counts = self.client.get(f"{P}/pa/schedule").json()["punch"]
         self.assertEqual((counts["open"], counts["verified"]), (1, 0))
-        self.client.post(f"/construction/punch/{t}/done", json={"done": True})
+        # Done again needs a new photo (12/29/2026): reopening took the old one off the item.
+        photo = {"url": "data:image/png;base64,iVBORw0KGgo=", "mime_type": "image/png", "size_bytes": 8}
+        self.assertEqual(self.client.post(f"/construction/punch/{t}/done", json={"done": True, "photo": photo}).status_code, 200)
         before = self.db.query(models.WorkflowEvent).count()
         self.assertEqual(self.client.post(f"/construction/punch/{t}/verify", json={"verified": True}).status_code, 200)
         m = self.fresh(models.ConstructionPunchMeta, t)

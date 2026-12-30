@@ -1642,6 +1642,9 @@ def _land_completion(db: Session, t: models.Task, new_completed: bool, prev_comp
         import construction_tasks
         if construction_tasks.punch_needs_photo(db, t):
             raise HTTPException(status_code=422, detail=construction_tasks.PUNCH_PHOTO_NEEDED)
+    elif prev_completed and not new_completed:
+        import construction_tasks
+        construction_tasks.punch_reopened(db, t)   # the next Done needs a new photo (12/29/2026)
     _apply_completion(t, new_completed, prev_completed, prev_status)
     if bool(new_completed) != bool(prev_completed):
         import hr_checklists
@@ -3603,6 +3606,11 @@ def update_task(task_id: str, upd: TaskUpdate, background_tasks: BackgroundTasks
         # Every reader takes a blank level as org, so the checks must too.
         data["access_level"] = data["access_level"] or "org"
     validate_task_payload(db, data, task_id=task_id)
+    # A construction job's punch list keeps its two rules from this door too
+    # (12/29/2026): Verified is the job manager's, and an item leaves the
+    # punch list only by one. Nothing is asked for any other task.
+    import construction_tasks
+    construction_tasks.guard_task_change(db, t, user, data)
     if "subtask_order" in data and data["subtask_order"] not in ("", "manual"):
         data["subtask_order"] = ""
     # Show On Card (Oct 22 2026): a picked image must be one of THIS task's
@@ -4920,7 +4928,9 @@ def bulk_update(body: BulkUpdate, user: dict = Depends(get_current_user), db: Se
         _require_destination_projects(db, user, [dest])
     if patch.get("section_id") and "project_id" in patch:
         _check_move_section(db, patch["section_id"], dest)
+    import construction_tasks
     for t in rows:
+        construction_tasks.guard_task_change(db, t, user, patch)   # a job's punch list, as update_task asks
         if dest and (t.project_id or "") != dest:
             _require_open_up_for_refile(db, user, t, [dest])
         current = task_assignees(t)
@@ -7704,6 +7714,8 @@ def update_section(section_id: str, body: SectionBody, user: dict = Depends(get_
         raise HTTPException(404, "Section not found")
     _require_section_editor(db, user, s.project_id or "")
     if body.name:
+        import construction_tasks
+        construction_tasks.guard_section(db, s, body.name)   # a job's punch list keeps its name (12/29/2026)
         s.name = body.name
     # Only a position that was sent: the default would put a rename first.
     if "position" in body.model_fields_set and body.position is not None:
@@ -7720,6 +7732,8 @@ def delete_section(section_id: str, user: dict = Depends(get_current_user),
     if not s:
         return
     _require_section_editor(db, user, s.project_id or "")
+    import construction_tasks
+    construction_tasks.guard_section(db, s)   # a job's punch list is never deleted (12/29/2026)
     # Release the tasks that were filed here. Deleting the row alone left them
     # pointing at a section that no longer resolves, so they vanished from any
     # view that groups by a known section - present in the data, invisible in

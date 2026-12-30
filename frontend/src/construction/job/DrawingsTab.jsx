@@ -6,7 +6,7 @@
 // construction-media bucket) and the Egnyte sweep files it under the job's
 // Drawings folder; once there, a PDF opens in PDF Tools.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Plus, Upload, X } from 'lucide-react';
 import { api } from '../../api';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
 import { StatusLabel } from '../StateWord';
@@ -17,7 +17,8 @@ import { formatDate } from '../../lib/datetime';
 import { isPdfName, openEgnyteInPdfTools } from '../../lib/pdfToolsHandoff';
 import { CARD, TONE } from '../ui';
 import '../construction.css';
-import { useLoad } from '../lib/job';
+import { sheetFromFileName, useLoad } from '../lib/job';
+import LoadingButton from '../../ui/LoadingButton';
 import { filesFromPaste, uploadConstructionMedia, validate } from '../lib/upload';
 
 const DISCIPLINES = ['Architectural', 'Structural', 'Civil', 'Mechanical', 'Electrical', 'Plumbing', 'Fire Protection', 'Landscape', 'Other'];
@@ -90,8 +91,123 @@ function DrawingSheet({ project, base, onClose, onSaved }) {
           <span style={quiet}>{file ? <b style={{ color: 'var(--text-primary)' }}>{file.name}</b> : 'A PDF or a scan of the sheet. Drop it here, choose it, or press Ctrl+V to paste it.'}</span>
         </div>
         {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
-        <div><button type="submit" className="primary-btn" disabled={busy}><Plus size={14} />{busy ? 'Uploading…' : base ? 'Add Revision' : 'Add Sheet'}</button></div>
+        <div><LoadingButton type="submit" busy={busy} icon={<Plus size={14} />} busyLabel="Uploading…" doneLabel="Added">{base ? 'Add Revision' : 'Add Sheet'}</LoadingButton></div>
       </form>
+    </Modal>
+  );
+}
+
+// Add Sheets (12/29/2026): a drawing set arrives as many files, and one form
+// per sheet meant sixty forms for sixty sheets. Every file chosen, dropped or
+// pasted becomes one row - its sheet number, title and revision read from the
+// file's name, each still the person's to change - and one press adds them
+// all, counted as they go. A row that did not go stays, with the reason.
+let rowSeq = 0;
+function AddSheets({ project, onClose, onSaved, onAdded }) {
+  const [rows, setRows] = useState([]);          // [{ key, file, sheet, revision, title }]
+  const [all, setAll] = useState({ revision: '', revisionOn: '', discipline: '' });
+  const [over, setOver] = useState(false);
+  const [going, setGoing] = useState(null);      // { at, of } while the sheets go up
+  const [error, setError] = useState('');
+  const [failed, setFailed] = useState({});      // row key -> why it did not go
+  const inputRef = useRef(null);
+  const take = useCallback((files) => {
+    const add = [];
+    let bad = '';
+    for (const f of Array.from(files || [])) {
+      const why = validate(f, 'drawing');
+      if (why) { bad = `${f.name || 'That file'}: ${why}`; continue; }
+      rowSeq += 1;
+      add.push({ key: `r${rowSeq}`, file: f, ...sheetFromFileName(f.name) });
+    }
+    setError(bad);
+    if (add.length) setRows((x) => [...x, ...add]);
+  }, []);
+  // Ctrl+V anywhere in the sheet but a text box (the house upload rule).
+  useEffect(() => {
+    const onPaste = (e) => {
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const files = filesFromPaste(e);
+      if (files.length) { e.preventDefault(); take(files); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [take]);
+  const patch = (key, p) => setRows((x) => x.map((r) => (r.key === key ? { ...r, ...p } : r)));
+  const revOf = (r) => (r.revision || all.revision || '').trim();
+  const missing = !rows.length ? 'Choose the sheets\' files.'
+    : rows.some((r) => !r.sheet.trim()) ? 'Give every sheet its number.'
+      : rows.some((r) => !revOf(r)) ? 'Give the revision - one for all, or on each sheet.' : '';
+  const save = async () => {
+    if (going || missing) return false;
+    setError(''); setFailed({});
+    const bad = {};
+    const list = rows;
+    let done = 0;
+    for (let i = 0; i < list.length; i += 1) {
+      const r = list[i];
+      setGoing({ at: i + 1, of: list.length });
+      const { payload, error: upErr } = await uploadConstructionMedia(r.file, { projectId: project.id, kind: 'drawing' });
+      if (upErr) { bad[r.key] = upErr; continue; }
+      try {
+        await api.addJobDrawing(project.id, { sheet_number: r.sheet, title: r.title, discipline: all.discipline, revision: revOf(r), revision_on: all.revisionOn, file: payload });
+        done += 1;
+      } catch (err) { bad[r.key] = err?.message || 'Could not add that sheet.'; }
+    }
+    setGoing(null);
+    setRows(list.filter((r) => bad[r.key]));
+    setFailed(bad);
+    if (done) onAdded?.();
+    if (Object.keys(bad).length) throw new Error('Some sheets were not added.');
+    return () => onSaved();
+  };
+  const left = Object.keys(failed).length;
+  return (
+    <Modal title="Add Sheets" onClose={onClose} width={860} isDirty={rows.length > 0} onSave={() => save().then((f) => f && f()).catch(() => {})}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flexShrink: 0 }} data-add-sheets="">
+        <div style={quiet}>Choose every file of the set at once. Each becomes a sheet, its number and title read from the file&apos;s name - change any that are wrong. A sheet number already on the job becomes its new revision.</div>
+        <div onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+          onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer?.files); }}
+          style={{ border: `1px dashed ${over ? 'var(--color-primary, #16a34a)' : 'var(--border-color)'}`, borderRadius: 8, padding: 16, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <button type="button" className="secondary-btn" disabled={!!going} onClick={() => inputRef.current?.click()}><Upload size={14} />Choose Files</button>
+          <input ref={inputRef} type="file" multiple accept="application/pdf,image/png,image/jpeg" aria-label="Sheet Files" style={{ display: 'none' }}
+            onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+          <span style={quiet}>PDFs or scans, one sheet each. Drop them here, choose them, or press Ctrl+V to paste one.</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+          <label className="form-label" style={{ margin: 0 }}>Revision for All<input className="form-input" value={all.revision} placeholder="e.g. 0" maxLength={20}
+            onChange={(e) => setAll((x) => ({ ...x, revision: e.target.value }))} /></label>
+          <div><span className="form-label" style={{ display: 'block' }}>Revision Date</span><DateField value={all.revisionOn} onChange={(v) => setAll((x) => ({ ...x, revisionOn: v || '' }))} title="Revision Date" /></div>
+          <label className="form-label" style={{ margin: 0 }}>Discipline
+            <select className="form-input" value={all.discipline} onChange={(e) => setAll((x) => ({ ...x, discipline: e.target.value }))}>
+              <option value="">Not Set</option>
+              {DISCIPLINES.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          </label>
+        </div>
+        {rows.map((r) => (
+          <div key={r.key} data-sheet-row={r.file.name} style={{ borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1fr) minmax(80px, .6fr) minmax(160px, 2fr) auto', gap: 8, alignItems: 'end' }}>
+              <label className="form-label" style={{ margin: 0 }}>Sheet Number<input className="form-input" aria-label={`Sheet Number for ${r.file.name}`} value={r.sheet} maxLength={40} onChange={(e) => patch(r.key, { sheet: e.target.value })} /></label>
+              <label className="form-label" style={{ margin: 0 }}>Revision<input className="form-input" aria-label={`Revision for ${r.file.name}`} value={r.revision} maxLength={20} placeholder={all.revision || ''} onChange={(e) => patch(r.key, { revision: e.target.value })} /></label>
+              <label className="form-label" style={{ margin: 0 }}>Title<input className="form-input" aria-label={`Title for ${r.file.name}`} value={r.title} maxLength={200} onChange={(e) => patch(r.key, { title: e.target.value })} /></label>
+              <button type="button" className="secondary-btn" aria-label={`Leave out ${r.file.name}`} disabled={!!going} style={{ padding: 9 }} onClick={() => setRows((x) => x.filter((y) => y.key !== r.key))}><X size={14} /></button>
+            </div>
+            <div style={{ ...quiet, fontSize: 12, marginTop: 2, overflowWrap: 'anywhere' }}>{r.file.name}</div>
+            {failed[r.key] && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{failed[r.key]}</div>}
+          </div>
+        ))}
+        {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
+        {left > 0 && !going && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{left === 1 ? '1 sheet was not added - it is still listed above with the reason.' : `${left} sheets were not added - they are still listed above with the reason.`}</div>}
+        {going && <div role="status" data-sheets-going="" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-live-ink, var(--text-primary))' }}>Adding {going.at} of {going.of}…</div>}
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <LoadingButton onClick={save} disabled={!!missing} icon={<Plus size={14} />} busyLabel="Uploading…" doneLabel="Added">
+            {rows.length > 1 ? `Add ${rows.length} Sheets` : 'Add Sheet'}
+          </LoadingButton>
+          {missing && rows.length > 0 && <span style={quiet}>{missing}</span>}
+        </div>
+      </div>
     </Modal>
   );
 }
@@ -115,7 +231,7 @@ export default function DrawingsTab({ project }) {
           Build from the current sheet only - a new revision supersedes the one before and tells the crew and the managers.
         </div>
         {old > 0 && <button type="button" className="secondary-btn" aria-pressed={showOld} onClick={() => setShowOld((v) => !v)}>{showOld ? 'Hide Superseded' : 'Show Superseded'}</button>}
-        {data.canEdit && <NewButton items={[{ key: 'sheet', label: 'Sheet' }]} onPick={() => setSheet({})} />}
+        {data.canEdit && <NewButton items={[{ key: 'sheet', label: 'Sheets' }]} onPick={() => setSheet({})} />}
       </div>
       {shown.map((d) => {
         const live = d.status === 'current';
@@ -141,7 +257,8 @@ export default function DrawingsTab({ project }) {
           </div>
         );
       })}
-      {sheet && <DrawingSheet project={project} base={sheet.id ? sheet : null} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); reload(); }} />}
+      {sheet && sheet.id && <DrawingSheet project={project} base={sheet} onClose={() => setSheet(null)} onSaved={() => { setSheet(null); reload(); }} />}
+      {sheet && !sheet.id && <AddSheets project={project} onClose={() => setSheet(null)} onAdded={reload} onSaved={() => { setSheet(null); reload(); }} />}
     </section>
   );
 }

@@ -7,7 +7,8 @@
 // only when opened); Open Money goes to the tab.
 import { lazy, Suspense, useState } from 'react';
 import ProgressTrack from '../../ui/ProgressTrack';
-import { spendTrack, usd } from '../lib/money';
+import { ModalLoading } from '../../components/AsyncState';
+import { booksAllowed, booksReason, spendTrack, usd } from '../lib/money';
 
 const ActualLines = lazy(() => import('./ActualLines'));
 
@@ -30,7 +31,8 @@ export default function MoneyLine({ money, onOpen }) {
       title="See the ledger lines behind this amount">{usd(m.actual.amount)}</button>
   ) : null;
   let words;
-  if (!m.mapped) words = 'Not linked to the books yet.';
+  if (!booksAllowed(m)) words = booksReason(m);
+  else if (!m.mapped) words = 'Not linked to the books yet.';
   else if (!m.actual) words = 'The books could not be read just now.';
   else if (!track) words = <>{actual} actual to date. No budget set.</>;
   else words = null;
@@ -44,10 +46,10 @@ export default function MoneyLine({ money, onOpen }) {
       {track && (
         <ProgressTrack size="sm" value={track.value} state={track.state} label="Actual against budget"
           start={<>Actual {actual}</>} end={`Budget ${usd(track.budget)}`}
-          note={track.over ? <><b>Over Budget</b> by {usd(track.by)} with requests not yet billed</> : <><b>{Math.round(track.value * 100)}% of budget</b> spent</>} />
+          note={track.over ? <><b>Over Budget</b> by {usd(track.by)} with what is committed and requested</> : <><b>{Math.round(track.value * 100)}% of budget</b> spent</>} />
       )}
       {lines && (
-        <Suspense fallback={null}>
+        <Suspense fallback={<ModalLoading />}>
           <ActualLines money={m} onClose={() => setLines(false)} />
         </Suspense>
       )}

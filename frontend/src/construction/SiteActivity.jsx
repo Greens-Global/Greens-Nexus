@@ -19,6 +19,17 @@
 // it; the review queue shows only the picked jobsite; "today" is the
 // jobsite's own date (the server's clock for it); names, never addresses;
 // nothing about AI while AI is off; an approved log reopens only with a reason.
+//
+// 12/29/2026 (Neil: "do it all as one build"): a log can be filed for a day
+// that is OWED, not only today - the missing-log bell and My Work ask for
+// yesterday's and their link starts that day's (activity:<id>:<day>); the
+// days owed are offered here by date. Weekly Reports stands ABOVE the logs,
+// which show the latest ten. Every log opens: a draft in the capture sheet,
+// anything else in the read-only view. A draft can be discarded (held). Logs
+// that only this phone holds are listed with how far they have got. A
+// jobsite switched while its logs were still on their way never shows the
+// other jobsite's; a read that failed says so and can be tried again - it no
+// longer reads as "No jobs yet".
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardList, Folder, MapPin, Plus, RotateCcw } from 'lucide-react';
 import { useRole } from '../contexts/RoleContext';
@@ -26,45 +37,62 @@ import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { StatusLabel } from './StateWord';
 import { dialog } from '../ui/dialog';
+import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
+import LoadingButton from '../ui/LoadingButton';
+import SyncState from '../components/offline/SyncState';
+import { DateField } from '../tasks/components';
 import { CARD, LOG_STATUS, TAG_COLOR, editable, personName, tagLabel } from './ui';
 import Empty from './Empty';
 import ReviewQueue from './ReviewQueue';
 import DailyLogCapture from './DailyLogCapture';
+import LogView from './LogView';
 import WeeklyReports from './WeeklyReports';
 import SearchPicker from './SearchPicker';
 import { useConstructionMeta } from './lib/meta';
+import { browserTodayISO } from './lib/registers';
 import { formatDate, formatDateTime } from '../lib/datetime';
-import { loadLogs as loadLogsThroughPhone, prefetchJob, startLog, loadPrefill } from './constructionOffline';
+import { loadLogs as loadLogsThroughPhone, prefetchJob, startLog, loadPrefill, localLogs, discardLog } from './constructionOffline';
 import { readThrough } from '../lib/offline/store';
 import './construction.css';
 import { formatHoursWords } from '../lib/hoursText';
 
-// The browser's own date - only when the server has not said the jobsite's.
-function browserToday() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const SHOWN = 10;          // the latest logs; the rest are one press away
+const OWED_SHOWN = 3;      // the newest days that still owe a log
+const EVERYTHING = '2000-01-01';
 
-export default function SiteActivity({ projectId: routeId = '', onProjectChange, startSignal = 0 }) {
-  const { can } = useRole();
+export default function SiteActivity({ projectId: routeId = '', onProjectChange, startSignal = 0, logDay = '', reportWeek = '' }) {
+  const { myEmail } = useRole() || {};
+  const me = String(myEmail || '').toLowerCase();
   const { aiEnabled } = useConstructionMeta();
 
   const [projects, setProjects] = useState(null);
+  const [jobsError, setJobsError] = useState('');
   const [pickedId, setPickedId] = useState('');
-  const [logs, setLogs] = useState(null);
+  // The logs on screen and the jobsite they belong to: an answer for another
+  // jobsite (one picked a moment ago, still on its way) is never shown.
+  const [logs, setLogs] = useState({ id: '', rows: null, older: false });
+  const [onPhone, setOnPhone] = useState([]);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busyDay, setBusyDay] = useState('');
   const [capturing, setCapturing] = useState(null);
+  const [viewing, setViewing] = useState(null);
   const [queueKey, setQueueKey] = useState(0);
-  const [savedAt, setSavedAt] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const [pickFirst, setPickFirst] = useState(false);
+  // "Opened from this phone": true only for the read that is on screen - a
+  // later answer from the server clears it.
+  const [jobsSaved, setJobsSaved] = useState('');
+  const [logsSaved, setLogsSaved] = useState('');
 
   // Through the phone (field offline, 11/03/2026): with no signal the jobsites
   // and their logs open from what this phone saved.
-  useEffect(() => {
-    readThrough('construction:overview', () => api.getConstructionOverview(), { onCache: setSavedAt })
+  const loadJobs = useCallback(() => {
+    setJobsError(''); setJobsSaved('');
+    readThrough('construction:overview', () => api.getConstructionOverview(), { onCache: setJobsSaved })
       .then((d) => setProjects(d?.projects || []))
-      .catch((e) => { setProjects([]); setError(e.message || 'Could not load projects.'); });
+      .catch((e) => setJobsError(e.message || 'Could not load the jobs.'));
   }, []);
+  useEffect(loadJobs, [loadJobs]);
 
   // The URL's jobsite wins; else the one picked here; else the first - one
   // jobsite is the common case, and a worker opening this tab wants today's log.
@@ -72,45 +100,59 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
   const projectId = (routeId && list.some((p) => p.id === routeId) ? routeId : '')
     || (pickedId && list.some((p) => p.id === pickedId) ? pickedId : '') || list[0]?.id || '';
   const project = list.find((p) => p.id === projectId) || null;
-  const canReview = !!project?.canEdit || !!can?.('manager');
+  // The server's word on who reviews this job, and who may file on it; an
+  // outside executive receives its published reports only (12/29/2026).
+  const canReview = !!project?.canEdit;
+  const canLog = !!project && project.canLog !== false && !project.reportsOnly;
+  const reportsOnly = !!project?.reportsOnly;
+  const today = project?.today || browserTodayISO();
 
   const pick = (id) => {
     setPickedId(id);
+    setPickFirst(false);
     if (onProjectChange) onProjectChange(id);
   };
 
-  const loadLogs = useCallback(() => {
-    if (!projectId) { setLogs([]); return; }
-    setError('');
-    setLogs(null);
-    loadLogsThroughPhone(projectId, { onCache: setSavedAt })
-      .then(setLogs)
-      .catch((e) => { setLogs([]); setError(e.message || 'Could not load daily logs.'); });
-  }, [projectId]);
+  const asked = useRef(0);
+  const loadLogs = useCallback((older = false) => {
+    asked.current += 1;
+    const mine = asked.current;
+    const id = projectId;
+    if (!id || reportsOnly) { setLogs({ id, rows: [], older: false }); setOnPhone([]); return; }
+    setError(''); setLogsSaved('');
+    setLogs((cur) => (cur.id === id ? cur : { id, rows: null, older: false }));
+    const read = older ? api.getConstructionLogsFrom(id, EVERYTHING) : loadLogsThroughPhone(id, { onCache: (at) => { if (asked.current === mine) setLogsSaved(at); } });
+    Promise.resolve(read)
+      .then((rows) => { if (asked.current === mine) setLogs({ id, rows: Array.isArray(rows) ? rows : [], older }); })
+      .catch((e) => { if (asked.current === mine) { setLogs((cur) => (cur.id === id && cur.rows ? cur : { id, rows: [], older: false })); setError(e.message || 'Could not load daily logs.'); } });
+    // What only this phone holds for the jobsite (started with no signal).
+    localLogs(id).then((rows) => { if (asked.current === mine) setOnPhone(rows); }).catch(() => {});
+  }, [projectId, reportsOnly]);
 
-  useEffect(loadLogs, [loadLogs]);
+  useEffect(() => { setShowAll(false); loadLogs(); }, [loadLogs]);
   // Keep today's prefill and the job's field lists on the phone while there is signal.
-  useEffect(() => { if (project) prefetchJob(project); }, [project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (project && canLog) prefetchJob(project, { logs: false }); }, [project?.id, canLog]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const startToday = async () => {
-    if (!project) return;
-    setBusy(true);
+  // Start the log for a day - today, or a day that is owed. The JOBSITE's
+  // date (the server's clock for it, construction_company), not UTC and not
+  // the phone's: a log filed at 6 PM on a Pacific site must not land on
+  // tomorrow. The server is asked first; the phone's saved prefill is read
+  // only when it does not answer, and then the log starts on this phone and
+  // goes to the server when there is signal (constructionOffline).
+  const startDay = async (day) => {
+    if (!project || busyDay) return false;
+    setBusyDay(day); setError('');
     try {
-      // The JOBSITE's date (the server's clock for it, construction_company),
-      // not UTC and not the phone's: a log filed at 6 PM on a Pacific site must
-      // not land on tomorrow.
-      // With no signal the log starts on this phone from its saved prefill
-      // and goes to the server when there is signal (constructionOffline).
-      const day = project.today || browserToday();
-      let pre = null;
-      try { pre = await loadPrefill(project.id, day); } catch { /* none saved */ }
-      setCapturing(await startLog(project, day, pre));
+      setCapturing(await startLog(project, day, () => loadPrefill(project.id, day)));
+      return true;
     } catch (e) {
       setError(e.message || 'Could not start a daily log.');
+      throw e;
     } finally {
-      setBusy(false);
+      setBusyDay('');
     }
   };
+  const startQuiet = (day) => startDay(day).catch(() => {});
 
   // Quick Actions > New > Daily Log: once the jobsites are in, start today's
   // log - only when the person is on ONE jobsite; with several they pick the
@@ -119,8 +161,21 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
   useEffect(() => {
     if (!startSignal || handledSignal.current === startSignal || projects === null) return;
     handledSignal.current = startSignal;
-    if (projects.length === 1) startToday();
+    if (projects.length === 1) startQuiet(projects[0].today || browserTodayISO());
+    else if (projects.length > 1) setPickFirst(true);
   }, [startSignal, projects]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A link that names a day (the missing-log bell, My Work, an owed day on a
+  // job's Overview): that day's log starts once per arrival, on that job, and
+  // the address goes back to the jobsite.
+  const handledDay = useRef('');
+  useEffect(() => {
+    const key = `${routeId}:${logDay}`;
+    if (!logDay || !routeId || projects === null || handledDay.current === key) return;
+    handledDay.current = key;
+    if (project?.id === routeId && canLog && logDay <= today) startQuiet(logDay);
+    onProjectChange?.(routeId);
+  }, [logDay, routeId, projects]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The one way back from Approved: a manager, with a reason on the record.
   const reopen = async (l) => {
@@ -130,12 +185,23 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
     if (!reason) return;
     try {
       await api.reopenConstructionLog(l.id, reason);
-      loadLogs();
+      loadLogs(logs.older);
       setQueueKey((k) => k + 1);
     } catch (e) {
       setError(e.message || 'Could not reopen the log.');
     }
   };
+
+  const mine = (l) => !!l.local || (!!me && String(l.authorEmail || '').toLowerCase() === me);
+  // A draft or a sent-back log opens where it is finished (its author's, or a
+  // reviewer's to help with); everything else opens to be read.
+  const openLog = (l) => (editable(l) && (mine(l) || canReview) ? setCapturing(l) : setViewing(l));
+
+  const loaded = logs.id === projectId ? logs.rows : null;
+  const rows = loaded === null ? null : [...onPhone.filter((l) => !loaded.some((x) => x.id === l.id)), ...loaded];
+  const owed = canLog ? ((project?.attention || []).find((x) => x.key === 'log')?.days || [])
+    .filter((d) => d < today).slice().sort().reverse().slice(0, OWED_SHOWN) : [];
+  const savedAt = jobsSaved || logsSaved;
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
@@ -143,10 +209,14 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
           Today's Log rides its right end. */}
       {savedAt && <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 12px' }}>Opened from this phone (saved {formatDateTime(savedAt, '')}).</p>}
 
-      {error && <ErrorBanner message={error} onRetry={loadLogs} />}
+      {jobsError && <ErrorBanner message={jobsError} onRetry={loadJobs} />}
+      {error && <ErrorBanner message={error} onRetry={() => loadLogs(logs.older)} />}
 
       {projects === null ? (
-        <SkeletonBlocks count={2} height={110} borderRadius={8} />
+        // Still on their way, or the read failed (said above, with Retry) -
+        // never the empty state: "No jobs yet" for a failed read sends people
+        // off to create a job that already exists.
+        jobsError ? null : <SkeletonBlocks count={2} height={110} borderRadius={8} />
       ) : projects.length === 0 ? (
         <div style={CARD}>
           <Empty
@@ -164,104 +234,135 @@ export default function SiteActivity({ projectId: routeId = '', onProjectChange,
                 options={projects.slice().sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'en', { sensitivity: 'base' }))
                   .map((p) => ({ id: p.id, label: p.name, hint: p.phase || '' }))} />
             ) : <b style={{ fontSize: 15 }}>{project?.name}</b>}
-            <div className="cj-say">{logs === null ? '' : `${logs.length || 'No'} daily log${logs.length === 1 ? '' : 's'}`}{logs === null ? '' : '. '}{(project?.attention || []).filter((x) => x.key === 'log').map((x) => <span key="l" className="cj-bad" style={{ fontWeight: 600 }}>{x.text}.</span>)}</div>
-            {project && <button type="button" className="primary-btn" onClick={startToday} disabled={busy}><Plus size={16} />{busy ? 'Starting…' : "Start Today's Log"}</button>}
+            <div className="cj-say">
+              {pickFirst && <b role="status">Pick the job, then start its log. </b>}
+              {reportsOnly ? 'You receive this job\'s published weekly reports.'
+                : rows === null ? '' : `${rows.length || 'No'} daily log${rows.length === 1 ? '' : 's'}${logs.older ? '' : ' in the last 60 days'}. `}
+              {!reportsOnly && (project?.attention || []).filter((x) => x.key === 'log').map((x) => <span key="l" className="cj-bad" style={{ fontWeight: 600 }}>{x.text}. </span>)}
+              {owed.map((d) => (
+                <button key={d} type="button" className="cj-link" data-owed-day={d} disabled={!!busyDay} onClick={() => startQuiet(d)} style={{ marginRight: 12 }}>
+                  {busyDay === d ? 'Starting…' : `File ${formatDate(d, d)}`}
+                </button>
+              ))}
+            </div>
+            {canLog && (
+              <DateField value="" onChange={(d) => { if (d) startQuiet(d); }} placeholder="Another Day" max={today}
+                title="File a log for another day" compact disabled={!!busyDay} />
+            )}
+            {canLog && (
+              <LoadingButton onClick={() => startDay(today)} disabled={!!busyDay && busyDay !== today} icon={<Plus size={16} />}
+                busyLabel="Starting…" doneLabel="Started">Start Today&apos;s Log</LoadingButton>
+            )}
           </div>
 
           {/* Managers first: what is waiting on them outranks the archive -
               this jobsite's logs only (11/03/2026). */}
           {canReview && project && (
-            <ReviewQueue key={`${project.id}-${queueKey}`} projectId={project.id} quietWhenEmpty
-              onDecided={loadLogs} />
+            <ReviewQueue key={`${project.id}-${queueKey}`} projectId={project.id} quietWhenEmpty project={project}
+              onDecided={() => loadLogs(logs.older)} />
           )}
 
-          <div className="cj-sec">
-            <h3 className="cj-h">Daily Logs</h3>
+          {/* The week before the days (12/29/2026): the report is what a
+              manager comes for, and it used to sit under every log ever filed. */}
+          {project && <WeeklyReports key={project.id} project={project} canReview={canReview} openWeek={reportWeek} />}
 
-            {logs === null ? (
-              <SkeletonBlocks count={3} height={96} borderRadius={8} />
-            ) : logs.length === 0 ? (
-              <Empty
-                icon={ClipboardList}
-                title="No daily logs yet"
-                hint="A log is one worker, one day on this site. Start one and attach photos, video or a voice note as the day goes."
-              />
-            ) : (
-              <div>
-                {logs.map((l) => {
-                  const s = LOG_STATUS[l.status] || LOG_STATUS.draft;
-                  const text = (aiEnabled && l.aiSummary) || l.notes;
-                  return (
-                    <div key={l.id} style={{ borderTop: '1px solid var(--border-color)', padding: '12px 0', display: 'flex', flexDirection: 'column', gap: 6, cursor: editable(l) ? 'pointer' : 'default' }} role={editable(l) ? 'button' : undefined}
-                      tabIndex={editable(l) ? 0 : undefined}
-                      onClick={() => editable(l) && setCapturing(l)}
-                      onKeyDown={(e) => { if (editable(l) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setCapturing(l); } }}
-                      title={editable(l) ? 'Add photos, video or a voice note' : undefined}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: 15 }}>{formatDate(l.logDate, l.logDate)}</strong>
+          {!reportsOnly && (
+            <div className="cj-sec" data-logs-list="">
+              <h3 className="cj-h">Logs</h3>
+
+              {rows === null ? (
+                <SkeletonBlocks count={3} height={96} borderRadius={8} />
+              ) : rows.length === 0 ? (
+                <Empty
+                  icon={ClipboardList}
+                  title={project?.health?.lastLogDate && !logs.older ? 'No daily logs in the last 60 days' : 'No daily logs yet'}
+                  hint="A log is one worker, one day on this site. Start one and attach photos, video or a voice note as the day goes."
+                />
+              ) : (
+                <div>
+                  {rows.slice(0, showAll ? undefined : SHOWN).map((l) => {
+                    const s = LOG_STATUS[l.status] || LOG_STATUS.draft;
+                    const text = (aiEnabled && l.aiSummary) || l.notes;
+                    const open = editable(l) && (mine(l) || canReview);
+                    return (
+                      <div key={l.id} className="cj-rec" data-log-row={l.id}>
+                        <button type="button" className="cj-rec-main" onClick={() => openLog(l)}
+                          aria-label={`${open ? 'Finish' : 'Open'} the daily log of ${formatDate(l.logDate, l.logDate)}`}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="cj-rec-title">{formatDate(l.logDate, l.logDate)}</span>
                             <StatusLabel size="sm" label={s.label} color={s.color} />
                             {(l.tags || []).map((t) => <StatusLabel key={t} size="sm" label={tagLabel(t)} color={TAG_COLOR[t]} />)}
                             {/* Advisory, never enforced - see _within_geofence. Shown so a
                                 manager can weigh it, not to accuse anyone. */}
-                            {!l.geofenceOk && (
-                              <span title="Recorded outside the jobsite geofence" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600 }}>
+                            {l.geofenceOk === false && (
+                              <span title="Recorded outside the jobsite geofence" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}>
                                 <MapPin size={11} />Off-Site
                               </span>
                             )}
-                          </div>
-                          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
-                            {l.authorName || personName(l.authorEmail)}
-                            {l.crewSize ? ` · crew of ${l.crewSize}` : ''}
-                            {l.hoursWorked ? ` · ${formatHoursWords(l.hoursWorked, { compact: true })}` : ''}
-                          </div>
-                        </div>
-                        {canReview && l.status === 'approved' && (
-                          <button type="button" className="secondary-btn" style={{ fontSize: 13, flexShrink: 0 }}
-                            onClick={(e) => { e.stopPropagation(); reopen(l); }}>
-                            <RotateCcw size={13} />Reopen
-                          </button>
-                        )}
+                            {l.local && <span className="cj-quiet">On this phone</span>}
+                          </span>
+                          <span className="cj-quiet" style={{ display: 'block', marginTop: 4 }}>
+                            {[l.local ? 'You' : (l.authorName || personName(l.authorEmail, project?.names)),
+                              l.crewSize ? `crew of ${l.crewSize}` : '',
+                              l.hoursWorked ? formatHoursWords(l.hoursWorked, { compact: true }) : '',
+                              (l.delays || []).length ? `${l.delays.length} delay${l.delays.length === 1 ? '' : 's'}` : '',
+                              (l.subs || []).length ? `${l.subs.length} sub${l.subs.length === 1 ? '' : 's'} on site` : ''].filter(Boolean).join(' · ')}
+                          </span>
+                          {/* The AI summary when AI is on and it exists, the worker's own
+                              words otherwise. Never both - the summary is derived from the
+                              notes and showing the pair just makes the row twice as tall. */}
+                          {text && <span className="cj-quiet" style={{ display: 'block', marginTop: 4 }}>{text}</span>}
+                          {l.status === 'needs_info' && l.reviewNote && (
+                            <span style={{ display: 'block', marginTop: 4, fontSize: 13, color: 'var(--text-primary)' }}>
+                              <strong>{l.reviewedByName || personName(l.reviewedBy, project?.names) || 'Your manager'} asks:</strong> {l.reviewNote}
+                            </span>
+                          )}
+                          {aiEnabled && l.status === 'submitted' && !l.aiProcessedAt && (
+                            <span style={{ display: 'block', fontSize: 12, color: 'var(--text-secondary)', fontStyle: 'italic' }}>Queued for AI processing</span>
+                          )}
+                        </button>
+                        <span className="cj-rec-end">
+                          {l.local && <SyncState id={l.createEntryId} />}
+                          {canReview && l.status === 'approved' && (
+                            <button type="button" className="secondary-btn" style={{ fontSize: 13 }} onClick={() => reopen(l)}>
+                              <RotateCcw size={13} />Reopen
+                            </button>
+                          )}
+                          {/* An accidental Start used to leave an empty draft for good. */}
+                          {l.status === 'draft' && !l.submittedAt && mine(l) && (
+                            <HoldButton label="Discard Draft" doneLabel="Discarded" holdMs={HOLD_RECORD_MS} size="sm"
+                              ariaLabel={`Discard the draft of ${formatDate(l.logDate, l.logDate)}`}
+                              onConfirm={() => discardLog(l).then((gone) => {
+                                if (!gone) throw new Error('This draft is on the server - discard it when there is signal.');
+                                loadLogs(logs.older);
+                              })}
+                              fallbackMessage="Discard this draft? Its photos and notes go with it." />
+                          )}
+                        </span>
                       </div>
-                      {/* The AI summary when AI is on and it exists, the worker's own
-                          words otherwise. Never both - the summary is derived from the
-                          notes and showing the pair just makes the row twice as tall. */}
-                      {text && (
-                        <p style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
-                          {text}
-                        </p>
-                      )}
-                      {l.status === 'needs_info' && l.reviewNote && (
-                        <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-                          <strong>{l.reviewedByName || personName(l.reviewedBy) || 'Your manager'} asks:</strong> {l.reviewNote}
-                        </div>
-                      )}
-                      {aiEnabled && l.status === 'submitted' && !l.aiProcessedAt && (
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                          Queued for AI processing
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Below the logs, in the order the week runs: the crew files logs, the
-              report is cut from them. */}
-          {project && <WeeklyReports key={project.id} project={project} canReview={canReview} />}
+                    );
+                  })}
+                  {(rows.length > SHOWN && !showAll) && (
+                    <div className="cj-row"><button type="button" className="cj-link" onClick={() => setShowAll(true)}>Show {rows.length - SHOWN} More</button></div>
+                  )}
+                </div>
+              )}
+              {rows !== null && !logs.older && (
+                <div className="cj-row"><button type="button" className="cj-link" data-show-older="" onClick={() => { setShowAll(true); loadLogs(true); }}>Show Older</button></div>
+              )}
+            </div>
+          )}
         </>
       )}
 
       {capturing && project && (
         <DailyLogCapture
           log={capturing} project={project}
-          onClose={() => { setCapturing(null); loadLogs(); }}
-          onSubmitted={() => { setCapturing(null); loadLogs(); setQueueKey((k) => k + 1); }}
+          onClose={() => { setCapturing(null); loadLogs(logs.older); }}
+          onSubmitted={() => { setCapturing(null); loadLogs(logs.older); setQueueKey((k) => k + 1); }}
         />
       )}
+      {viewing && project && <LogView log={viewing} project={project} onClose={() => setViewing(null)} />}
     </div>
   );
 }

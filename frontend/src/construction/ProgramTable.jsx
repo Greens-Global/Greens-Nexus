@@ -18,6 +18,7 @@ import { ColumnResizer } from '../components/accounting/reportControls';
 import { useTableValue } from '../tasks/tableCols';
 import { formatDate } from '../lib/datetime';
 import { HEALTH, daysWords, lastLogWords } from './lib/health';
+import { dayDiff } from './lib/registers';
 import { JOB_TYPE } from './lib/job';
 import { usd } from './lib/money';
 
@@ -96,11 +97,6 @@ function useWidths(cols, box) {
   return { width, resizer };
 }
 
-const dayGap = (fromISO, toISO) => {
-  const a = Date.parse(`${String(fromISO || '').slice(0, 10)}T00:00:00Z`);
-  const b = Date.parse(`${String(toISO || '').slice(0, 10)}T00:00:00Z`);
-  return Number.isNaN(a) || Number.isNaN(b) ? null : Math.round((b - a) / 86400000);
-};
 // Whole dollars in the table; the exact figure is the cell's hover.
 const whole = (v) => {
   const n = Math.round(Number(v) || 0);
@@ -143,7 +139,7 @@ export default function ProgramTable({ projects, flags = {}, onOpen }) {
               const h = p.health || {};
               const f = flags?.[p.id] || {};
               const meta = HEALTH[h.state] || HEALTH.on_track;
-              const days = p.targetFinishOn ? dayGap(p.today, p.targetFinishOn) : null;
+              const days = p.targetFinishOn ? dayDiff(p.today, p.targetFinishOn) : null;
               const moves = (p.targetMoves || []).length;
               const cell = (k, body, extra = null) => (
                 <td key={k} className={cols.find((c) => c.key === k)?.num ? 'acct-num' : undefined} style={{ ...(cols.find((c) => c.key === k)?.num ? FIG : BODY), ...(extra || {}) }}>{body}</td>
@@ -153,7 +149,9 @@ export default function ProgramTable({ projects, flags = {}, onOpen }) {
                 f.forecast != null && p.units > 0 ? `${whole(f.forecast / p.units)} / unit` : '',
               ].filter(Boolean);
               const cells = {
-                name: <Two top={<b>{p.name}</b>} sub={(JOB_TYPE[p.jobType] || JOB_TYPE.project).label} />,
+                // The job's name is the row's button: a keyboard or a screen
+                // reader opens the job from it (a focusable row said nothing).
+                name: <Two top={<button type="button" className="cj-link" style={{ color: 'inherit' }} onClick={(e) => { e.stopPropagation(); onOpen(p.id); }}>{p.name}</button>} sub={(JOB_TYPE[p.jobType] || JOB_TYPE.project).label} />,
                 health: (
                   <>
                     <StatusLabel size="sm" label={meta.label} color={meta.color} />
@@ -178,9 +176,7 @@ export default function ProgramTable({ projects, flags = {}, onOpen }) {
                 unitCost: unitCost.length ? unitCost.map((t) => <span key={t} style={{ display: 'block' }}>{t}</span>) : '-',
               };
               return (
-                <tr key={p.id} data-program-row={p.id} tabIndex={0} style={{ cursor: 'pointer' }}
-                  onClick={() => onOpen(p.id)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(p.id); } }}>
+                <tr key={p.id} data-program-row={p.id} style={{ cursor: 'pointer' }} onClick={() => onOpen(p.id)}>
                   {cols.map((c) => cell(c.key, cells[c.key]))}
                 </tr>
               );

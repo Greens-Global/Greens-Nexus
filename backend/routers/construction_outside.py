@@ -28,12 +28,15 @@ job's files are short signed URLs (construction_storage.fetch_url).
 
 The public routes are /construction-outside/<token>: SENSITIVE_PREFIXES
 (30 a minute per IP), TOKEN_PATH_PREFIXES (the trip log never records a
-token) and a body cap in middleware_hardening. They are sync routes, so the
-storage upload and the queries run in FastAPI's threadpool, never on the
-event loop.
+token) and a body cap in middleware_hardening, counted as the body arrives.
+The token is checked before an upload is read (_TokenFirst). They are sync
+routes, so the storage upload and the queries run in FastAPI's threadpool,
+never on the event loop. An uploaded file is what its first bytes say it is
+(storage.sniff), and each one is a media row the Egnyte sweep files.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 import secrets
@@ -42,7 +45,8 @@ from datetime import datetime, timedelta, timezone
 from html import escape
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -57,7 +61,29 @@ from routers.construction import _log_activity, _may_review, _me, _project, now_
 from services import construction_storage as storage
 
 router = APIRouter(prefix="/construction", tags=["Construction"], dependencies=[Depends(get_current_user)])
-public_router = APIRouter(prefix="/construction-outside", tags=["Construction Outside Links"])
+
+
+class _TokenFirst(APIRoute):
+    """The link is checked BEFORE the upload is read (12/29/2026). FastAPI
+    reads a route's form - its files spooled to disk - before the route's own
+    code runs, so a made-up token still had 60 MB taken from it, 30 times a
+    minute. Here the token is looked up first (in a thread - it is a database
+    read), and a link that is unknown, expired, turned off or of the other
+    kind is answered before a byte of the body is asked for. The route then
+    checks it again, under its own transaction, as before."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def checked(request: Request):
+            if request.method == "POST":
+                await asyncio.to_thread(_gate, request.path_params.get("token") or "",
+                                        "rfi" if request.url.path.endswith("/answer") else "sub")
+            return await handler(request)
+        return checked
+
+
+public_router = APIRouter(prefix="/construction-outside", tags=["Construction Outside Links"], route_class=_TokenFirst)
 
 KINDS = ("rfi", "sub")
 DEFAULT_DAYS, MAX_DAYS = 14, 60
@@ -95,9 +121,19 @@ def is_live(link, now: datetime | None = None) -> bool:
     return not link.revoked_at and exp is not None and exp > (now or datetime.now(timezone.utc))
 
 
-def link_to_dict(link, names: dict | None = None) -> dict:
+def _local_day(db: Session, p, at: str) -> str:
+    """The jobsite's own day (YYYY-MM-DD) of a moment - what a "works until"
+    or a "done" date shows (12/29/2026: the screens cut the day off the UTC
+    time, a day later than the email said and than the link really stopped)."""
+    import construction_field
+    return construction_field.local_day_of(at or "", construction_field._zone(db, p)) if at else ""
+
+
+def link_to_dict(link, names: dict | None = None, expires_on: str = "") -> dict:
+    """`expires_on`: the last day the link works, on the jobsite's clock."""
     names = names or {}
-    return {"id": link.id, "projectId": link.project_id, "kind": link.kind, "refId": link.ref_id,
+    return {"expiresOn": expires_on,
+            "id": link.id, "projectId": link.project_id, "kind": link.kind, "refId": link.ref_id,
             "name": link.name or "", "email": link.email or "", "createdBy": link.created_by or "",
             "createdByName": names.get((link.created_by or "").lower(), ""), "createdAt": link.created_at or "",
             "expiresAt": link.expires_at or "", "revokedAt": link.revoked_at or "", "uses": link.uses or 0,
@@ -183,7 +219,7 @@ def send_link(job_id: str, body: LinkIn, background_tasks: BackgroundTasks,
         # The day it stops working where the job is (12/27/2026: UTC's day said one too many).
         from construction_changes import local_us
         background_tasks.add_task(_mail, link, p, token, what, sender, local_us(db, p, link.expires_at))
-    return {**link_to_dict(link), "url": link_url(token), "what": what}
+    return {**link_to_dict(link, expires_on=_local_day(db, p, link.expires_at)), "url": link_url(token), "what": what}
 
 
 @router.get("/projects/{job_id}/outside-links")
@@ -194,7 +230,7 @@ def list_links(job_id: str, user: dict = Depends(get_current_user), db: Session 
     L = models.ConstructionOutsideLink
     rows = db.query(L).filter(L.project_id == p.id).order_by(L.created_at.desc()).all()
     names = construction_company.people_names(db, {(r.created_by or "").lower() for r in rows})
-    return {"links": [link_to_dict(r, names) for r in rows]}
+    return {"links": [link_to_dict(r, names, _local_day(db, p, r.expires_at)) for r in rows]}
 
 
 @router.post("/outside-links/{link_id}/revoke")
@@ -210,7 +246,7 @@ def revoke_link(link_id: str, user: dict = Depends(get_current_user), db: Sessio
         _log_activity(db, project_id=p.id, entity_kind="outside_link", entity_id=link.id, type="outside_link_revoked",
                       actor_email=_me(user), detail=f"turned off the link for {link.name or link.email or 'an outside person'}")
         db.commit()
-    return link_to_dict(link)
+    return link_to_dict(link, expires_on=_local_day(db, p, link.expires_at))
 
 
 class PunchSubIn(BaseModel):
@@ -259,6 +295,17 @@ def _resolve(db: Session, token: str, kind: str | None = None):
     return link, p, sender
 
 
+def _gate(token: str, kind: str) -> None:
+    """The check `_TokenFirst` runs before an upload is read: `_resolve` on a
+    session of its own (404 / 410 exactly as the route would answer)."""
+    from database import SessionLocal
+    db = SessionLocal()
+    try:
+        _resolve(db, token, kind)
+    finally:
+        db.close()
+
+
 def _touch(link) -> None:
     link.uses = int(link.uses or 0) + 1
     link.last_used_at = now_iso()
@@ -305,7 +352,8 @@ def outside_page(token: str, db: Session = Depends(get_db)):
     _touch(link)
     db.commit()
     out = {"kind": link.kind, "job": {"name": p.name or "", "address": p.address or ""},
-           "for": link.name or "", "expiresAt": link.expires_at, "today": construction_company.local_today(db, p).isoformat()}
+           "for": link.name or "", "expiresAt": link.expires_at, "expiresOn": _local_day(db, p, link.expires_at),
+           "today": construction_company.local_today(db, p).isoformat()}
     if link.kind == "rfi":
         r = db.get(models.ConstructionRfi, link.ref_id)
         if r is None or r.deleted_at:
@@ -320,22 +368,27 @@ def outside_page(token: str, db: Session = Depends(get_db)):
         out["sub"] = {"name": (row.vendor_name if row is not None else "") or link.ref_id}
         out["items"] = [{"id": t.id, "title": t.title or "", "notes": (t.description or "")[:1000],
                          "location": m.location_text or "", "dueOn": t.due_on or "", "done": bool(t.completed),
-                         "doneAt": m.done_at or "", "photoUrl": _signed(m.done_photo_url, p.id) if m.done_photo_url else ""}
+                         "doneAt": m.done_at or "", "doneOn": _local_day(db, p, m.done_at),
+                         "photoUrl": _signed(m.done_photo_url, p.id) if m.done_photo_url else ""}
                         for t, m in _punch_items(db, p, link.ref_id)]
     return out
 
 
 def _read(f: UploadFile, types: dict) -> dict:
-    """One uploaded file, checked (type, size) and read - nothing stored yet,
-    so a bad file later in the same request leaves nothing behind."""
-    ctype = (f.content_type or "").lower().split(";")[0].strip()
-    if ctype not in types:
-        raise HTTPException(422, "Attach a PDF or a photo." if "application/pdf" in types else "Attach a photo.")
+    """One uploaded file, checked (size, and what it really is) and read -
+    nothing stored yet, so a bad file later in the same request leaves
+    nothing behind. The type is the one the file's own first bytes say
+    (storage.sniff, 12/29/2026), never the one its sender wrote on it: a
+    program sent as "application/pdf" was filed as a PDF."""
     data = f.file.read(MAX_FILE_BYTES + 1)
     if not data:
         raise HTTPException(422, "That file is empty.")
     if len(data) > MAX_FILE_BYTES:
         raise HTTPException(413, "Each file can be at most 20 MB.")
+    ctype = storage.sniff(data)
+    if ctype not in types:
+        raise HTTPException(422, "Attach a PDF or a photo (JPEG, PNG, WebP or HEIC)." if "application/pdf" in types
+                            else "Attach a photo (JPEG, PNG, WebP or HEIC).")
     return {"data": data, "mime": ctype, "ext": types[ctype],
             "name": re.sub(r"[^A-Za-z0-9 ._-]", "_", f.filename or "")[-120:]}
 
@@ -372,6 +425,16 @@ def outside_answer(token: str, answer: str = Form(""), files: List[UploadFile] =
     checked = [_read(f, FILE_TYPES) for f in (files or []) if f is not None and (f.filename or f.content_type)]
     stored = [_put(p, g) for g in checked]
     today = construction_company.local_today(db, p).isoformat()
+    # Each file is a record of the job (12/29/2026): a media row of kind
+    # `document`, so the one Egnyte sweep files it under the job's RFIs
+    # folder. They were links on the RFI and nothing else.
+    from routers.construction_field import JobMediaBody, make_media
+    label = " ".join(x for x in ((r.number or "").strip(), (r.subject or "").strip()) if x) or "RFI"
+    for st in stored:
+        make_media(db, sender, p, JobMediaBody(kind="document", url=st["url"], storage_path=st["path"],
+                                               mime_type=st["mime"], size_bytes=st["size"], original_name=st["name"],
+                                               description=f"{label} answer from {link.name or link.email or 'outside'}"[:500]),
+                   extra_tags=("rfi",))
     r.answer, r.status, r.answered_on = text[:6000], "answered", today
     r.answered_by = _who(link)[:200]
     r.document_urls = list(r.document_urls or []) + [s["url"] for s in stored]
@@ -405,7 +468,11 @@ def outside_done(token: str, task_id: str, background_tasks: BackgroundTasks, ph
         raise HTTPException(404, "That punch item is not on your list.")
     # One Done per item however often the phone resends (review, 11/11/2026):
     # the task row is locked before it is read as not done.
-    t = db.query(models.Task).filter(models.Task.id == task_id).with_for_update().first()
+    # ... and read AGAIN under the lock (populate_existing, 12/29/2026): the
+    # list above already holds this task, and without it the locked query
+    # handed back that earlier copy - a second tap saw "not done" and filed a
+    # second photo.
+    t = db.query(models.Task).filter(models.Task.id == task_id).with_for_update().populate_existing().first()
     if t is None or t.completed:
         raise HTTPException(409, "That punch item is already done.")
     s = _put(p, _read(photo, PHOTO_TYPES))

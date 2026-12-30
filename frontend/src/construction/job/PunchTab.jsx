@@ -10,8 +10,8 @@
 //   * it all works with no signal: the list opens from the phone
 //     (constructionOffline.loadSchedule) and every change goes into the
 //     outbox, shown beside the row (SyncState) until it is sent.
-import { useMemo, useRef, useState } from 'react';
-import { Plus, CheckSquare, ExternalLink, Camera, MapPin } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, CheckSquare, Camera, MapPin } from 'lucide-react';
 import { api } from '../../api';
 import { useRole } from '../../contexts/RoleContext';
 import { useIsMobile } from '../../lib/useIsMobile';
@@ -24,11 +24,14 @@ import { dialog } from '../../ui/dialog';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import { CARD, LINE, personName } from '../ui';
 import Empty from '../Empty';
-import { PUNCH_STATE, assigneesOf, clientId, punchState, splitSchedule, useLoad } from '../lib/job';
+import { PUNCH_STATE, assigneesOf, clientId, punchState, splitSchedule, useLoad, waitingPunch } from '../lib/job';
 import { addPunch, loadSchedule, markPunchDone, markPunchVerified } from '../constructionOffline';
+import { listEntries } from '../../lib/offline/outbox';
+import { filesFromPaste } from '../lib/upload';
+import { openTaskProject } from '../../tasks/openTask';
+import LoadingButton from '../../ui/LoadingButton';
 
 export function SetUp({ view, project, onDone }) {
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   return (
     <div style={CARD}>
@@ -36,18 +39,20 @@ export function SetUp({ view, project, onDone }) {
       <Empty icon={CheckSquare} title="No schedule yet"
         hint="This job has no task project yet. Setting it up adds the job type's sections, the Punch list and the closeout checklist."
         action={view?.canStamp ? (
-          <button className="primary-btn" disabled={busy} onClick={async () => {
-            setBusy(true); setError('');
-            try { await api.makeJobTaskProject(project.id); onDone(); } catch (e) { setError(e.message || 'Could not set it up.'); setBusy(false); }
-          }}>{busy ? 'Setting Up…' : 'Set Up Schedule'}</button>
+          <LoadingButton busyLabel="Setting Up…" doneLabel="Set Up" onClick={async () => {
+            setError('');
+            try { await api.makeJobTaskProject(project.id); } catch (e) { setError(e.message || 'Could not set it up.'); throw e; }
+            return () => onDone();
+          }}>Set Up Schedule</LoadingButton>
         ) : null} />
     </div>
   );
 }
 
 const small = { padding: '6px 12px', fontSize: 13, minHeight: 36 };
+const thumb = { minHeight: 44 };   // a phone's buttons are a thumb wide
 
-function Row({ t, view, project, onChanged, canVerify, canLog, names, showState = true, local, setLocal, isPunch, subs = [] }) {
+function Row({ t, view, project, onChanged, canVerify, canLog, names, showState = true, local, setLocal, isPunch, subs = [], armed = false, onArm }) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const camRef = useRef(null);
@@ -63,20 +68,40 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
     try {
       const out = await fn();
       if (out?.queued) remember({ ...optimistic, entryId: out.queued.id });
-      else { remember({ state: undefined, entryId: '' }); onChanged(); }
+      // Done taken back clears its photo (12/29/2026): the next Done asks for a new one.
+      else { remember({ state: undefined, entryId: '', ...(key === 'undone' ? { photoUrl: '' } : {}) }); onChanged(); }
       return out;
     } catch (e) { setError(e.message || 'Could not save that.'); return null; } finally { setBusy(''); }
   };
   const done = (file) => {
     const preview = file && typeof URL !== 'undefined' && URL.createObjectURL ? URL.createObjectURL(file) : '';
+    onArm?.('');
     return run('done', () => markPunchDone(project.id, t.id, true, file), { state: 'done', photoUrl: preview });
   };
   const askDone = () => {
     if (!isPunch || photo) { done(null); return; }
+    onArm?.(t.id);
     camRef.current?.click();
   };
   const libRef = useRef(null);
   const isMobile = useIsMobile();
+  const size = isMobile ? { ...small, ...thumb } : small;
+  // Ctrl+V gives the Done photo too (the house rule for every picture): the
+  // row whose Mark Done was pressed last takes a pasted picture, anywhere on
+  // the page but a text box.
+  const doneRef = useRef(done);
+  useEffect(() => { doneRef.current = done; });
+  useEffect(() => {
+    if (!armed) return undefined;
+    const onPaste = (e) => {
+      const el = e.target;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      const f = filesFromPaste(e).find((x) => (x.type || '').startsWith('image/'));
+      if (f) { e.preventDefault(); doneRef.current(f); }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [armed]);
   const verify = async () => {
     const out = await run('verify', () => markPunchVerified(project.id, t.id, true), { state: 'verified' });
     if (out) dialog.undo(`Verified: ${t.title}`, () => run('verify', () => markPunchVerified(project.id, t.id, false), { state: 'done' }));
@@ -112,6 +137,7 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
           {[subName ? `Sub: ${subName}` : (who || 'No one assigned'), t.dueOn ? `Due ${formatDate(t.dueOn, t.dueOn)}` : '',
             state === 'verified' && meta.verifiedByName ? `Verified by ${meta.verifiedByName}${meta.verifiedAt ? ` ${formatDateTime(meta.verifiedAt, '')}` : ''}` : ''].filter(Boolean).join(' · ')}
         </div>
+        {armed && state === 'open' && !isMobile && <div data-done-paste="" style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>Choose the photo of the finished work, or press Ctrl+V to paste it.</div>}
         {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 4 }}>{error}</div>}
       </div>
       {over.entryId && <SyncState id={over.entryId} />}
@@ -125,22 +151,22 @@ function Row({ t, view, project, onChanged, canVerify, canLog, names, showState 
           </select>
         )}
         {canLog && state === 'open' && (
-          <button className="secondary-btn" disabled={!!busy} style={small} onClick={askDone}>
+          <button className="secondary-btn" disabled={!!busy} style={size} onClick={askDone}>
             {isPunch && !photo ? <><Camera size={14} />Mark Done</> : 'Mark Done'}
           </button>
         )}
         {canLog && state === 'open' && isPunch && !photo && isMobile && (
-          <button type="button" className="cj-link" disabled={!!busy} style={{ fontSize: 13 }} onClick={() => libRef.current?.click()}>Pick a Photo</button>
+          <button type="button" className="cj-link" disabled={!!busy} style={{ fontSize: 13, minHeight: 44, padding: '0 6px' }} onClick={() => libRef.current?.click()}>Pick a Photo</button>
         )}
         {canLog && state === 'done' && (
-          <button className="secondary-btn" disabled={!!busy} style={small}
-            onClick={() => run('undone', () => markPunchDone(project.id, t.id, false, null), { state: 'open' })}>Not Done</button>
+          <button className="secondary-btn" disabled={!!busy} style={size}
+            onClick={() => run('undone', () => markPunchDone(project.id, t.id, false, null), { state: 'open', photoUrl: '' })}>Not Done</button>
         )}
         {canVerify && state === 'done' && (
-          <button className="primary-btn" disabled={!!busy} style={small} onClick={verify}>Verify</button>
+          <button className="primary-btn" disabled={!!busy} style={size} onClick={verify}>Verify</button>
         )}
         {canVerify && state === 'verified' && (
-          <button className="secondary-btn" disabled={!!busy} style={small}
+          <button className="secondary-btn" disabled={!!busy} style={size}
             onClick={() => run('verify', () => markPunchVerified(project.id, t.id, false), { state: 'done' })}>Unverify</button>
         )}
       </div>
@@ -158,15 +184,16 @@ function AddItem({ project, people, onAdded }) {
   const [who, setWho] = useState('');
   const [due, setDue] = useState('');
   const [busy, setBusy] = useState(false);
+  const [added, setAdded] = useState(false);   // the button's check, until the next one is typed
   const [error, setError] = useState('');
   const add = async (e) => {
     e.preventDefault();
     if (!title.trim() || busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setAdded(false);
     const body = { id: clientId('punch'), title: title.trim(), assignee_emails: who ? [who] : [], due_on: due, location_text: spot.trim() };
     try {
       const out = await addPunch(project.id, body);
-      setTitle(''); setDue(''); setSpot('');
+      setTitle(''); setDue(''); setSpot(''); setAdded(true);
       onAdded(out?.queued ? { ...body, entryId: out.queued.id } : null);
     } catch (err) { setError(err.message || 'Could not add that.'); }
     setBusy(false);
@@ -182,7 +209,7 @@ function AddItem({ project, people, onAdded }) {
         {people.map((p) => <option key={p.email} value={p.email}>{p.name}</option>)}
       </select>
       <DateField value={due} onChange={(v) => setDue(v || '')} placeholder="Due Date" title="Due Date" />
-      <button type="submit" className="primary-btn" disabled={!title.trim() || busy}><Plus size={14} />{busy ? 'Adding…' : 'Add Item'}</button>
+      <LoadingButton type="submit" busy={busy} done={added && !title.trim()} disabled={!title.trim()} icon={<Plus size={14} />} busyLabel="Adding…" doneLabel="Added">Add Item</LoadingButton>
       {error && <div role="alert" style={{ width: '100%', fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
     </form>
   );
@@ -201,6 +228,19 @@ export default function PunchTab({ project }) {
   const [who, setWho] = useState('');
   const [local, setLocal] = useState({});
   const [pending, setPending] = useState([]);   // items added with no signal, until the list has them
+  const [armed, setArmed] = useState('');       // the item whose Mark Done waits for its photo (a paste goes to it)
+  // What was changed here with no signal and is still on the phone comes back
+  // with the tab: laid over the saved list, each with its Waiting to Send.
+  useEffect(() => {
+    let live = true;
+    Promise.resolve().then(() => listEntries()).then((all) => {
+      if (!live) return;
+      const { added, over } = waitingPunch(all, project.id);
+      if (added.length) setPending((x) => [...added.filter((a) => !x.some((y) => y.id === a.id)), ...x]);
+      if (Object.keys(over).length) setLocal((m) => ({ ...over, ...m }));
+    }).catch(() => { /* nothing kept on this phone */ });
+    return () => { live = false; };
+  }, [project.id]);
   // The job's subs (Round Three item 4): a punch item may be given to one. Read quietly - offline or
   // unreadable, the list simply offers no sub.
   const { data: subsData } = useLoad(() => api.getJobSubs(project.id).catch(() => ({ subs: [] })), project.id);
@@ -234,7 +274,7 @@ export default function PunchTab({ project }) {
     border: `1px solid ${on ? 'var(--wk-brand, #2b45e1)' : 'var(--border-color)'}`, background: on ? 'color-mix(in srgb, var(--wk-brand, #2b45e1) 10%, transparent)' : 'var(--bg-card)',
     color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)',
   });
-  const rowProps = { view, project, onChanged: reload, names: project.names, local, setLocal, subs: subsData?.subs || [] };
+  const rowProps = { view, project, onChanged: reload, names: project.names, local, setLocal, subs: subsData?.subs || [], onArm: setArmed };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
@@ -255,10 +295,9 @@ export default function PunchTab({ project }) {
             {assignees.filter((a) => a.email !== me).map((a) => <option key={a.email} value={a.email}>{a.name}</option>)}
           </select>
         )}
-        <a href={`/tasks/projects?project=${encodeURIComponent(view.taskProject.id)}`} className="secondary-btn"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', fontSize: 13, textDecoration: 'none' }}>
-          Open in Tasks <ExternalLink size={12} />
-        </a>
+        {/* Inside the app (it was a plain link that loaded Nexus again from the start). */}
+        <button type="button" className="secondary-btn" data-open-tasks="" onClick={() => openTaskProject(view.taskProject.id)}
+          style={{ padding: '7px 12px', fontSize: 13 }}>Open in Tasks</button>
       </div>
 
       {isWorkOrder && (
@@ -289,7 +328,7 @@ export default function PunchTab({ project }) {
                 </div>
                 <SyncState id={t.entryId} />
               </div>
-            ) : <Row key={t.id} t={t} {...rowProps} canLog={canLog} canVerify={canVerify} isPunch />))}
+            ) : <Row key={t.id} t={t} {...rowProps} canLog={canLog} canVerify={canVerify} isPunch armed={armed === t.id} />))}
           </div>
         )}
       </div>

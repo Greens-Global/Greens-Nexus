@@ -779,6 +779,11 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     if not p:
         raise HTTPException(404, "Project not found")
     require_project_access(db, user, p, "owner")
+    # A construction job's schedule is not binned from here (12/29/2026): the
+    # job lost its milestones and punch list, and the next punch item built a
+    # second project beside the one in the bin.
+    import construction_tasks
+    construction_tasks.guard_project_delete(db, p)
 
     # Soft delete (Sept 2026). The project, and its tasks with it - the hard
     # delete took them, and a project restored empty is not a restore.

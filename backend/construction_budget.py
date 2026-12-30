@@ -14,7 +14,11 @@ construction_models.ConstructionBudgetLine.
             change orders - the same shape as before (contract value plus
             approved changes), so the forecast, variance and Over Budget
             rules in construction_money are unchanged. An approved change is
-            added on top: never fold one into a line as well.
+            CARRIED ON A LINE (12/29/2026, rows()): the line of its cost code
+            when it has one and the job has that line, else one line
+            "Approved Changes" - so Money and Draws read one budget and the
+            change's money can be drawn. A line's own amount never includes
+            it: never type one into a line as well.
   BESIDE    per line: Committed (the commitments coded to it, kept in Nexus)
             and Actual to Date (posted, from the books, drillable). Left is
             worked out: the line less its actual. Over is worked out: what the
@@ -45,6 +49,63 @@ def total(lines) -> float:
     return round(sum(float(b.amount or 0) for b in lines or []), 2)
 
 
+CHANGES_LINE = "approved-changes"       # the id of the line that carries changes with no line of their own
+CHANGES_LABEL = "Approved Changes"
+
+
+class Row:
+    """A budget line as it is drawn on and read: `amount` is what the line
+    comes to WITH the approved changes it carries; `base` is the line's own
+    amount and `changes` what was added. The same names as the stored line
+    (id, cost_code, label, amount), so the draw rules read either."""
+    __slots__ = ("id", "cost_code", "label", "amount", "base", "changes", "original_amount", "notes", "carried")
+
+    def __init__(self, **kw):
+        for k in self.__slots__:
+            setattr(self, k, kw.get(k))
+
+
+def rows(lines, changes) -> list:
+    """The job's budget, line by line, with every approved change order on
+    it (Neil, 12/29/2026: one budget for Money and Draws). `changes` is
+    construction_money.job_changes. A change goes on the live line of its
+    cost code; one with no code, or a code the job has no line for, goes on
+    one line "Approved Changes" at the foot (id CHANGES_LINE), present only
+    while it comes to something. A job with no lines has no rows."""
+    lines = list(lines or [])
+    if not lines:
+        return []
+    coded = {(b.cost_code or "").strip() for b in lines if (b.cost_code or "").strip()}
+    by_code: dict[str, float] = {}
+    loose = 0.0
+    for c in changes or []:
+        if c.get("state") != "approved":
+            continue
+        code = (c.get("costCode") or "").strip()
+        if code and code in coded:
+            by_code[code] = round(by_code.get(code, 0.0) + c["amount"], 2)
+        else:
+            loose = round(loose + c["amount"], 2)
+    out = []
+    for b in lines:
+        base = round(float(b.amount or 0), 2)
+        add = by_code.get((b.cost_code or "").strip(), 0.0)
+        out.append(Row(id=b.id, cost_code=(b.cost_code or "").strip(), label=b.label or b.cost_code or "",
+                       amount=round(base + add, 2), base=base, changes=add,
+                       original_amount=round(float(b.original_amount or 0), 2), notes=b.notes or "", carried=False))
+    if loose:
+        out.append(Row(id=CHANGES_LINE, cost_code="", label=CHANGES_LABEL, amount=loose, base=0.0, changes=loose,
+                       original_amount=0.0, notes="", carried=True))
+    return out
+
+
+def job_rows(db: Session, project_id: str, lines=None, changes=None) -> list:
+    """rows() for one job, reading what was not handed in."""
+    import construction_money
+    return rows(job_lines(db, project_id) if lines is None else lines,
+                construction_money.job_changes(db, project_id) if changes is None else changes)
+
+
 def totals_by_job(db: Session, job_ids) -> dict:
     """{job id: the lines' total} for many jobs in ONE read (the dashboard's
     Over Budget flags). A job with no lines is absent."""
@@ -62,29 +123,48 @@ def _over(amount: float, actual: float | None, committed: float) -> float:
     return round(max(0.0, max(actual or 0.0, committed) - amount), 2)
 
 
-def view(lines, actual: dict | None, committed_by_code: dict | None) -> dict:
-    """The Money tab's budget: {rows, notIn, totals, by}. `actual` is
+UNCODED = ("Cost on this job is not coded by cost code in the books, so no line reads its actual. Code the bills to "
+           "the job's cost codes, or give a line the GL account number as its cost code.")
+
+
+def uncoded(lines, actual: dict | None) -> bool:
+    """The books carry cost on the job with no cost code on any of it, and no
+    line is keyed to one of its GL accounts: every line would read $0 and a
+    draw would propose nothing (12/29/2026: say so, in words)."""
+    if not actual or actual.get("by") != "account" or not actual.get("amount"):
+        return False
+    accounts = {str(r.get("code") or "") for r in actual.get("rows") or []}
+    return not any((b.cost_code or "").strip() in accounts for b in lines or [])
+
+
+def view(lines, actual: dict | None, committed_by_code: dict | None, changes: list | None = None) -> dict:
+    """The Money tab's budget: {rows, notIn, totals, by, note}. `actual` is
     construction_money.actual_from_buckets (None = the books were not read:
     every actual and left is then None, never 0). Each row: {id, code, label,
-    originalAmount, amount, notes, committed, actual, left, over, key,
-    accounts} - `key` and `accounts` are the actual row's, for the drill.
-    `notIn`: codes with cost or commitments and no line."""
+    originalAmount, amount, changes, budget, carried, notes, committed,
+    actual, left, over, key, accounts} - `amount` is the line's own figure,
+    `changes` the approved change orders it carries and `budget` the two
+    together (what Left, Over and a draw are measured against); `carried`
+    marks the "Approved Changes" line, which is not a stored line and cannot
+    be edited. `key` and `accounts` are the actual row's, for the drill.
+    `notIn`: codes with cost or commitments and no line. `note`: words when
+    the lines cannot read their actual (uncoded)."""
     committed_by_code = committed_by_code or {}
     by_code = {str(r.get("code") or ""): r for r in (actual or {}).get("rows") or []}
     known = actual is not None
-    rows, seen = [], set()
-    for b in lines or []:
-        code = (b.cost_code or "").strip()
+    out, seen = [], set()
+    for b in rows(lines, changes):
+        code = b.cost_code
         got = by_code.get(code) if code else None
         if code:
             seen.add(code)
-        amount = round(float(b.amount or 0), 2)
         act = (round(float(got["amount"]), 2) if got else 0.0) if known else None
         com = round(float(committed_by_code.get(code, 0.0)), 2) if code else 0.0
-        rows.append({
-            "id": b.id, "code": code, "label": b.label or code, "originalAmount": round(float(b.original_amount or 0), 2),
-            "amount": amount, "notes": b.notes or "", "committed": com, "actual": act,
-            "left": round(amount - act, 2) if act is not None else None, "over": _over(amount, act, com),
+        out.append({
+            "id": b.id, "code": code, "label": b.label or code, "originalAmount": b.original_amount,
+            "amount": b.base, "changes": b.changes, "budget": b.amount, "carried": bool(b.carried),
+            "notes": b.notes or "", "committed": com, "actual": act,
+            "left": round(b.amount - act, 2) if act is not None else None, "over": _over(b.amount, act, com),
             "key": (got or {}).get("key") or "", "accounts": (got or {}).get("accounts") or [],
         })
     not_in = []
@@ -100,12 +180,15 @@ def view(lines, actual: dict | None, committed_by_code: dict | None) -> dict:
         not_in.append({"code": code, "label": code or "No Cost Code", "actual": 0.0 if known else None,
                        "committed": round(float(com), 2), "key": "", "accounts": []})
     not_in.sort(key=lambda r: (not r["code"], r["code"]))
-    budget = round(sum(r["amount"] for r in rows), 2)
-    act_total = round(sum(r["actual"] or 0 for r in rows), 2) if known else None
+    budget = round(sum(r["budget"] for r in out), 2)
+    act_total = round(sum(r["actual"] or 0 for r in out), 2) if known else None
     return {
-        "rows": rows, "notIn": not_in, "by": (actual or {}).get("by") or "item",
-        "totals": {"original": round(sum(r["originalAmount"] for r in rows), 2), "amount": budget,
-                   "committed": round(sum(r["committed"] for r in rows), 2), "actual": act_total,
+        "rows": out, "notIn": not_in, "by": (actual or {}).get("by") or "item",
+        "note": UNCODED if uncoded(lines, actual) else "",
+        "totals": {"original": round(sum(r["originalAmount"] for r in out), 2),
+                   "amount": round(sum(r["amount"] for r in out), 2),
+                   "changes": round(sum(r["changes"] for r in out), 2), "budget": budget,
+                   "committed": round(sum(r["committed"] for r in out), 2), "actual": act_total,
                    "left": round(budget - act_total, 2) if act_total is not None else None,
                    "notInActual": round(sum(r["actual"] or 0 for r in not_in), 2) if known else None,
                    "notInCommitted": round(sum(r["committed"] for r in not_in), 2)},

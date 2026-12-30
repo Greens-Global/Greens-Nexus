@@ -139,8 +139,9 @@ class BudgetTests(JobsBase):
         # Cost and commitments on a code with no line are shown, never hidden.
         self.assertEqual([(r["code"], r["label"], r["actual"], r["committed"]) for r in bl["notIn"]],
                          [("16-000", "16-000", 0.0, 2000.0), ("", "No Cost Code", 500.0, 0.0)])
-        self.assertEqual(bl["totals"], {"original": 55000.0, "amount": 55000.0, "committed": 45000.0, "actual": 42000.0, "left": 13000.0,
-                                        "notInActual": 500.0, "notInCommitted": 2000.0})
+        # 12/29/2026: `budget` is the lines with the approved changes they carry (none here).
+        self.assertEqual(bl["totals"], {"original": 55000.0, "amount": 55000.0, "changes": 0.0, "budget": 55000.0, "committed": 45000.0,
+                                        "actual": 42000.0, "left": 13000.0, "notInActual": 500.0, "notInCommitted": 2000.0})
         # The forecast follows the lines: max(55,000 + 0, 42,500 actual + 47,000 open).
         self.assertEqual((body["actual"]["amount"], body["forecast"], body["overBudget"]), (42500.0, 89500.0, True))
 

@@ -467,13 +467,21 @@ def visible_project_ids(db: Session, user_or_email) -> set[str]:
         # row through, it never drops one the exact check would have kept.
         q = q.filter(or_(func.lower(Task.assignee_email).like(f"%{email}%"),
                          func.lower(cast(Task.assignee_emails, String)).like(f"%{email}%")))
+    given: set[str] = set()
     for project_id, project_ids, assignee_email, assignee_emails in q.all():
         # Every assignee, not just the first - being given the work is what
         # grants the sight of the project it lives in.
         if email in task_assignees(_AssigneeColumns(assignee_emails, assignee_email)):
-            ids.add(project_id)
-            ids.update(p for p in (project_ids or []) if p)
-    return ids
+            given.add(project_id)
+            given.update(p for p in (project_ids or []) if p)
+    given -= ids
+    if external and given:
+        # An outside guest taken off a construction job (12/29/2026): work they
+        # finished there stays in their name, and no longer shows them the
+        # job's whole schedule. Asked for a guest only - one small statement.
+        import construction_tasks
+        given -= construction_tasks.off_job_projects(db, email, given)
+    return ids | given
 
 
 class _AssigneeColumns:

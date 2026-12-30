@@ -179,8 +179,12 @@ def _open_punch(jobs: list, db: Session) -> dict:
     if not by_tp:
         return {}
     S, T = models.TaskSection, models.Task
-    secs: dict = {}
-    for s in db.query(S).filter(S.project_id.in_(sorted(by_tp))).all():
+    # The Punch section by the id each job keeps (12/29/2026); by name only
+    # for a job from before it kept one.
+    secs: dict = {p.task_project_id: p.punch_section_id for p in jobs
+                  if (p.task_project_id or "") and (getattr(p, "punch_section_id", "") or "")}
+    unknown = sorted(set(by_tp) - set(secs))
+    for s in (db.query(S).filter(S.project_id.in_(unknown)).all() if unknown else []):
         if (s.name or "").strip().lower() == construction_tasks.PUNCH.lower():
             secs.setdefault(s.project_id, s.id)
     if not secs:
@@ -270,6 +274,7 @@ def construction_jobs(args: dict, user: dict, db: Session) -> dict:
 def construction_job(args: dict, user: dict, db: Session) -> dict:
     import construction_company
     import construction_health
+    import construction_tasks
     from routers import construction_drawings as DR
     from routers import construction_jobs as J
     from routers import construction_subs as SUBS
@@ -289,7 +294,9 @@ def construction_job(args: dict, user: dict, db: Session) -> dict:
         "start": (p.start_on or "")[:10], "units": p.units or 0, "squareFeet": p.square_feet or 0,
         "description": _cut(p.description, 2000), "today": today,
         "targetFinishMoves": [{"from": (m["from"] or "")[:10], "to": (m["to"] or "")[:10], "reason": _cut(m["reason"], 500),
-                               "on": (m["at"] or "")[:10], "by": names.get((m["by"] or "").lower()) or m["by"] or ""}
+                               # The jobsite's own day, never UTC's (12/29/2026).
+                               "on": construction_tasks._job_day(db, p, m["at"] or ""),
+                               "by": names.get((m["by"] or "").lower()) or m["by"] or ""}
                               for m in moves],
         "counts": {"punchOpen": punch.get("open", 0), "punchWaitingToBeVerified": punch.get("done", 0),
                    "punchVerified": punch.get("verified", 0),
