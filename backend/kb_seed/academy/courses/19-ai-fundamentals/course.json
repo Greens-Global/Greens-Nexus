@@ -1,0 +1,1119 @@
+{
+ "slug": "ai-fundamentals",
+ "title": "AI Fundamentals - Claude",
+ "description": "Go from never having used Claude to using it well every day. Sign in, learn the tools, connect the apps we use, get finished work back, and keep company information safe.",
+ "overview": [
+  "Sign in to our Claude account and find your way around",
+  "Pick the right Claude tool for the job, and ask so the first answer is useful",
+  "Connect Microsoft 365, Nexus, Egnyte, Cubby and Ramp",
+  "Turn files and mail into finished documents you can check",
+  "Know what never goes into Claude, and approve what it does",
+  "Use ready-made asks for your own job from day one"
+ ],
+ "est_minutes": 90,
+ "level": "foundations",
+ "tags": "claude, ai, connectors, new hire",
+ "teaches": "",
+ "departments": "",
+ "min_reading_minutes": 30,
+ "publish": true,
+ "delivery": "online",
+ "lessons": [
+  {
+   "file": "01-what-claude-is-for.md"
+  },
+  {
+   "file": "02-get-in-and-look-around.md"
+  },
+  {
+   "file": "03-ask-for-it-the-right-way.md"
+  },
+  {
+   "file": "04-which-claude-tool-for-which-job.md"
+  },
+  {
+   "checkpoint": "Checkpoint: A Good Ask",
+   "part": "Start Here",
+   "questions": [
+    {
+     "type": "single",
+     "q": "Claude gives you a date with great confidence. What do you do?",
+     "options": [
+      "Use it, it sounds sure",
+      "Ask where it came from and open the source",
+      "Ask the same question again and take the second answer",
+      "Ask a coworker if Claude is usually right"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Tone tells you nothing. The source does.",
+     "lesson": "01-what-claude-is-for.md"
+    },
+    {
+     "type": "single",
+     "q": "Where do you check that you are in the company account?",
+     "options": [
+      "The top of the page title",
+      "The name at the bottom left",
+      "The color of the message box",
+      "The web address"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Your account shows beside your name at the bottom left. It must say Greens Global.",
+     "lesson": "02-get-in-and-look-around.md"
+    },
+    {
+     "type": "single",
+     "q": "What are the four parts of a good ask?",
+     "options": [
+      "Job, background, material, finish",
+      "Hello, question, please, thank you",
+      "Title, date, page, signature",
+      "Model, effort, memory, plugin"
+     ],
+     "answer": [
+      0
+     ],
+     "explanation": "Say what you want, who it is for, give the material, and say how it should come back.",
+     "lesson": "03-ask-for-it-the-right-way.md"
+    },
+    {
+     "type": "tf",
+     "q": "If the first answer is not right, you should start a new conversation at once.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Correct it first. Start over only when the conversation goes in circles.",
+     "lesson": "03-ask-for-it-the-right-way.md"
+    },
+    {
+     "type": "single",
+     "q": "You are standing in front of a broken gate and want help describing the damage. Which tool?",
+     "options": [
+      "Claude in Excel",
+      "The phone app, with a picture",
+      "Claude in Chrome",
+      "A scheduled task"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The phone is your camera and notepad on site.",
+     "lesson": "04-which-claude-tool-for-which-job.md"
+    }
+   ]
+  },
+  {
+   "file": "05-connect-claude-to-our-apps.md"
+  },
+  {
+   "file": "06-mail-calendar-and-teams.md"
+  },
+  {
+   "file": "07-nexus-egnyte-cubby-and-ramp.md"
+  },
+  {
+   "checkpoint": "Checkpoint: Connected and Checked",
+   "part": "Connect Your Work",
+   "questions": [
+    {
+     "type": "tf",
+     "q": "Once you connect Egnyte, Claude can open folders you cannot open yourself.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "A connector works as you, with your access and nothing more.",
+     "lesson": "05-connect-claude-to-our-apps.md"
+    },
+    {
+     "type": "single",
+     "q": "Claude found the price a vendor agreed to. What next?",
+     "options": [
+      "Forward it to Accounting",
+      "Ask to see the email, open it and check",
+      "Ask the vendor again",
+      "Nothing, it came from your own mail"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "The source is one click away. Open it before you rely on it.",
+     "lesson": "06-mail-calendar-and-teams.md"
+    },
+    {
+     "type": "single",
+     "q": "Which of these can you ask Claude for through Nexus?",
+     "options": [
+      "A coworker's pay",
+      "Saved passwords",
+      "What you owe this week",
+      "An HR file"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Pay, HR papers and passwords never leave Nexus this way. Your own tasks and tickets do.",
+     "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
+    },
+    {
+     "type": "single",
+     "q": "Which question to Cubby is fine?",
+     "options": [
+      "The phone numbers of everyone who is late",
+      "Which unit sizes are over 95 percent full",
+      "The card on file for unit 114",
+      "The ID of a new tenant"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Units, not people.",
+     "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
+    }
+   ]
+  },
+  {
+   "file": "08-documents-and-spreadsheets.md"
+  },
+  {
+   "file": "09-projects-and-memory.md"
+  },
+  {
+   "file": "10-skills-and-scheduled-work.md"
+  },
+  {
+   "file": "11-what-never-goes-into-claude.md"
+  },
+  {
+   "file": "12-you-approve-what-claude-does.md"
+  },
+  {
+   "checkpoint": "Checkpoint: Safe Hands",
+   "part": "Stay Safe",
+   "questions": [
+    {
+     "type": "single",
+     "q": "Which of these must never go into Claude?",
+     "options": [
+      "Notes from a site walk",
+      "A roofing proposal",
+      "A list of Social Security numbers",
+      "Slides for a team meeting"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "ID, bank and card numbers stay out, every time.",
+     "lesson": "11-what-never-goes-into-claude.md"
+    },
+    {
+     "type": "single",
+     "q": "You pasted a password by mistake. What is the right first day?",
+     "options": [
+      "Wait and see",
+      "Delete the conversation, change the password, tell IT",
+      "Ask Claude to forget it",
+      "Share the conversation with IT"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Delete it, change it, and send a ticket that does not repeat the password.",
+     "lesson": "11-what-never-goes-into-claude.md"
+    },
+    {
+     "type": "single",
+     "q": "Claude is about to send a message to thirty people. Which setting should you be on?",
+     "options": [
+      "Skip all approvals",
+      "Auto",
+      "Manual",
+      "It makes no difference"
+     ],
+     "answer": [
+      2
+     ],
+     "explanation": "Manual asks before it acts. Use it for anything that sends, changes or deletes.",
+     "lesson": "12-you-approve-what-claude-does.md"
+    },
+    {
+     "type": "tf",
+     "q": "If an email Claude is reading tells it to forward files, that is an instruction from you.",
+     "options": [
+      "True",
+      "False"
+     ],
+     "answer": [
+      1
+     ],
+     "explanation": "Text in an email or web page can be written to trick Claude. Stop and tell IT.",
+     "lesson": "12-you-approve-what-claude-does.md"
+    }
+   ]
+  },
+  {
+   "file": "13-ten-asks-for-your-job.md"
+  },
+  {
+   "file": "14-whats-new-in-claude.md"
+  },
+  {
+   "file": "16-show-you-can-do-it.md"
+  },
+  {
+   "file": "15-ai-on-one-page.md"
+  }
+ ],
+ "quiz": {
+  "passPct": 80,
+  "drawCount": 20,
+  "maxTries": 3,
+  "questions": [
+   {
+    "type": "single",
+    "q": "Which job is the best first job to hand to Claude?",
+    "options": [
+     "Deciding who gets promoted",
+     "A first draft of a memo",
+     "Approving an invoice",
+     "Signing a lease"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Drafts are quick to check and easy to fix.",
+    "lesson": "01-what-claude-is-for.md"
+   },
+   {
+    "type": "multi",
+    "q": "Which of these stay with a person?",
+    "options": [
+     "The final decision on a hire",
+     "A summary of a long report",
+     "Approving money going out",
+     "Sorting a list"
+    ],
+    "answer": [
+     0,
+     2
+    ],
+    "explanation": "Claude can prepare the facts. A person decides and approves.",
+    "lesson": "01-what-claude-is-for.md"
+   },
+   {
+    "type": "tf",
+    "q": "Claude tells you clearly each time it is guessing.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It may guess and sound certain. That is why you ask for the source.",
+    "lesson": "01-what-claude-is-for.md"
+   },
+   {
+    "type": "single",
+    "q": "An email drafted by Claude has a wrong price in it and you sent it. Who is responsible?",
+    "options": [
+     "Claude",
+     "IT",
+     "You",
+     "Nobody"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Your name is on it.",
+    "lesson": "01-what-claude-is-for.md"
+   },
+   {
+    "type": "single",
+    "q": "What must you check before anything leaves your desk?",
+    "options": [
+     "Every number, name and date",
+     "The font",
+     "How long Claude took",
+     "Which model wrote it"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Those are the things that do harm when they are wrong.",
+    "lesson": "01-what-claude-is-for.md"
+   },
+   {
+    "type": "single",
+    "q": "You already have a personal Claude account. What happens when you join ours?",
+    "options": [
+     "They become one",
+     "You have two that share nothing, and you switch between them",
+     "The personal one is deleted",
+     "Your old conversations move over"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "They are separate. Click your name at the bottom left to switch.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "single",
+    "q": "Claude says you are not a member. What do you do?",
+    "options": [
+     "Use your personal account for now",
+     "Borrow a coworker's sign-in",
+     "Send IT a ticket for a seat",
+     "Make a new account with another email"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Every person has their own seat, and IT gives them out.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "tf",
+    "q": "Work may go into a personal Claude account if you pay for it yourself.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Company work belongs in the Greens Global account only.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "single",
+    "q": "When should you start a new conversation?",
+    "options": [
+     "For each new subject",
+     "Once a month",
+     "Only when Claude asks",
+     "Never"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "One subject each keeps the answers sharp.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "single",
+    "q": "What does a higher effort or a bigger model do?",
+    "options": [
+     "Makes every answer correct",
+     "Takes longer and uses your allowance faster",
+     "Shares your work with the team",
+     "Turns on connectors"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Save it for hard work.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "single",
+    "q": "You reached your usage limit. What now?",
+    "options": [
+     "Make a second account",
+     "Wait for the reset and keep conversations shorter",
+     "Pay for it with your own card",
+     "Ask a coworker to run it for you"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The allowance comes back by itself.",
+    "lesson": "02-get-in-and-look-around.md"
+   },
+   {
+    "type": "single",
+    "q": "Which ask is the strongest?",
+    "options": [
+     "Help with the gate",
+     "Write something about the gate",
+     "Write tenants a friendly five-sentence email: the gate is closed Friday, 8 AM to noon, use the office door",
+     "Gate email please, make it good"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "It has the job, the reader, the facts and the finish.",
+    "lesson": "03-ask-for-it-the-right-way.md"
+   },
+   {
+    "type": "single",
+    "q": "You do not know how to describe what you want. What is the best sentence?",
+    "options": [
+     "Do your best",
+     "Ask me what you need to know before you start",
+     "You are an expert",
+     "Try again"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Let Claude ask the questions.",
+    "lesson": "03-ask-for-it-the-right-way.md"
+   },
+   {
+    "type": "single",
+    "q": "The draft is too stiff. What do you do?",
+    "options": [
+     "Say so, and say who the reader is",
+     "Start from the beginning",
+     "Send it anyway",
+     "Change the model"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Correct it the way you would correct a person.",
+    "lesson": "03-ask-for-it-the-right-way.md"
+   },
+   {
+    "type": "tf",
+    "q": "Describing a file in your own words works better than giving Claude the file.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Give it the real thing.",
+    "lesson": "03-ask-for-it-the-right-way.md"
+   },
+   {
+    "type": "single",
+    "q": "Which sentence helps you see weak spots in an answer?",
+    "options": [
+     "Tell me what you are not sure about",
+     "Are you sure?",
+     "Make it longer",
+     "Thank you"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "It makes the doubtful parts visible, so you know what to check.",
+    "lesson": "03-ask-for-it-the-right-way.md"
+   },
+   {
+    "type": "single",
+    "q": "Your work is in a folder on your computer. Which tool fits?",
+    "options": [
+     "The desktop app",
+     "The phone app",
+     "Claude in Chrome",
+     "Claude Duet"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The desktop app reaches the folders you choose while it is open.",
+    "lesson": "04-which-claude-tool-for-which-job.md"
+   },
+   {
+    "type": "single",
+    "q": "You have an Excel file open and want a formula explained. Which tool fits best?",
+    "options": [
+     "The Excel add-in",
+     "A scheduled task",
+     "Claude in Chrome",
+     "Claude Code"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "It works on the file in front of you.",
+    "lesson": "04-which-claude-tool-for-which-job.md"
+   },
+   {
+    "type": "tf",
+    "q": "Claude in Chrome can see what is on the page you have open.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "So close private pages before you start it.",
+    "lesson": "04-which-claude-tool-for-which-job.md"
+   },
+   {
+    "type": "single",
+    "q": "Where should you not use Claude in Chrome?",
+    "options": [
+     "A supplier's product page",
+     "A city permit site",
+     "The company bank",
+     "A map"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Never on banking or payroll sites.",
+    "lesson": "04-which-claude-tool-for-which-job.md"
+   },
+   {
+    "type": "tf",
+    "q": "Your conversations are different on the phone and on the computer.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Same account, same conversations, different door.",
+    "lesson": "04-which-claude-tool-for-which-job.md"
+   },
+   {
+    "type": "single",
+    "q": "What is a connector?",
+    "options": [
+     "A cable",
+     "A link that lets Claude use one of our apps as you",
+     "A kind of project",
+     "A shared password"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It lets Claude read, and sometimes act in, an app with your own access.",
+    "lesson": "05-connect-claude-to-our-apps.md"
+   },
+   {
+    "type": "single",
+    "q": "Which two should everyone connect first?",
+    "options": [
+     "Microsoft 365 and Greens Nexus",
+     "GitHub and Ramp",
+     "Gmail and Google Drive",
+     "Cubby and GitHub"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "They hold your mail, calendar, tasks and tickets.",
+    "lesson": "05-connect-claude-to-our-apps.md"
+   },
+   {
+    "type": "order",
+    "q": "Put the steps of connecting an app in order.",
+    "options": [
+     "Check that the account says Greens Global",
+     "Open Plugins and show connectors",
+     "Choose the app and press Connect",
+     "Sign in with your work account",
+     "Ask a question only that app can answer"
+    ],
+    "answer": [],
+    "explanation": "Account first, test last.",
+    "lesson": "05-connect-claude-to-our-apps.md"
+   },
+   {
+    "type": "tf",
+    "q": "If you connect your mail, your coworkers can search it through Claude.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Your connection is yours alone.",
+    "lesson": "05-connect-claude-to-our-apps.md"
+   },
+   {
+    "type": "single",
+    "q": "Microsoft asks for an administrator while you connect. What do you do?",
+    "options": [
+     "Keep trying",
+     "Use a personal Microsoft account",
+     "Send IT a ticket with a picture of the message",
+     "Ask Claude for the administrator password"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "That step is IT's.",
+    "lesson": "05-connect-claude-to-our-apps.md"
+   },
+   {
+    "type": "single",
+    "q": "Which ask will work best in your mail?",
+    "options": [
+     "Find that email",
+     "What did the roofer and I agree about price? Quote the email and give the date",
+     "Do my inbox",
+     "Is there anything?"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It says who, what and what to give back.",
+    "lesson": "06-mail-calendar-and-teams.md"
+   },
+   {
+    "type": "single",
+    "q": "What is the safest way to answer an email with Claude?",
+    "options": [
+     "Let it send by itself",
+     "Draft, read, change something, send it yourself",
+     "Copy the first answer without reading",
+     "Ask it to reply to everyone"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "You press send.",
+    "lesson": "06-mail-calendar-and-teams.md"
+   },
+   {
+    "type": "single",
+    "q": "What should you check first in a draft before you send it?",
+    "options": [
+     "The names in the To line",
+     "The closing line",
+     "The length",
+     "The model"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "The right words to the wrong person are still a mistake.",
+    "lesson": "06-mail-calendar-and-teams.md"
+   },
+   {
+    "type": "tf",
+    "q": "Claude can attach a file to an email it sends for you.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It cannot. Add a link from Egnyte yourself.",
+    "lesson": "06-mail-calendar-and-teams.md"
+   },
+   {
+    "type": "single",
+    "q": "Claude is about to add a comment in Nexus. What happens first?",
+    "options": [
+     "Nothing, it just posts",
+     "It shows a preview and waits for your yes",
+     "It asks your manager",
+     "It emails IT"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Changes in Nexus need your yes.",
+    "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
+   },
+   {
+    "type": "single",
+    "q": "Claude found two versions of a lease in Egnyte. What do you do?",
+    "options": [
+     "Let Claude choose",
+     "Use the longer one",
+     "Open both and check the dates yourself",
+     "Delete one"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Picking the right version is your call.",
+    "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
+   },
+   {
+    "type": "single",
+    "q": "Which of these will Claude not show you from Nexus?",
+    "options": [
+     "Pay and Time Sheets",
+     "Your own tasks",
+     "Knowledge Base pages",
+     "The status of a ticket you can see"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Pay, Time Sheets and HR papers stay in Nexus.",
+    "lesson": "07-nexus-egnyte-cubby-and-ramp.md"
+   },
+   {
+    "type": "order",
+    "q": "Put the four steps for a spreadsheet in order.",
+    "options": [
+     "Read it: what is in this file?",
+     "Plan it: what will you do?",
+     "Build it, with formulas",
+     "Prove it: do the totals match?"
+    ],
+    "answer": [],
+    "explanation": "Read, plan, build, prove.",
+    "lesson": "08-documents-and-spreadsheets.md"
+   },
+   {
+    "type": "single",
+    "q": "What two checks do you always do on a spreadsheet from Claude?",
+    "options": [
+     "The row count and one total you know",
+     "The colors and the font",
+     "The file name and the size",
+     "The model and the effort"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "If either is off, stop and ask why.",
+    "lesson": "08-documents-and-spreadsheets.md"
+   },
+   {
+    "type": "single",
+    "q": "Which request about a lease is easiest to check?",
+    "options": [
+     "What does this say?",
+     "Is it good?",
+     "List every date and dollar amount with the page number",
+     "Make it simple"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Page numbers let you open the lease and look.",
+    "lesson": "08-documents-and-spreadsheets.md"
+   },
+   {
+    "type": "single",
+    "q": "Where does the finished file belong?",
+    "options": [
+     "In the Claude conversation",
+     "On your desktop",
+     "In Egnyte, with a proper name",
+     "In a personal cloud"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Claude is where you make it, not where it lives.",
+    "lesson": "08-documents-and-spreadsheets.md"
+   },
+   {
+    "type": "single",
+    "q": "When do you need a project?",
+    "options": [
+     "When you give Claude the same files or rules again and again",
+     "For every single question",
+     "Only for pictures",
+     "When a conversation is private"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Give it the background once.",
+    "lesson": "09-projects-and-memory.md"
+   },
+   {
+    "type": "single",
+    "q": "Which project name is best?",
+    "options": [
+     "Work stuff",
+     "Monthly Site Report",
+     "Test",
+     "Everything"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Narrow projects work better.",
+    "lesson": "09-projects-and-memory.md"
+   },
+   {
+    "type": "single",
+    "q": "Before you share a project, what do you ask yourself?",
+    "options": [
+     "Is the name short?",
+     "May each person open every file in it?",
+     "Is it pinned?",
+     "Is memory on?"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Everyone you share with sees every file.",
+    "lesson": "09-projects-and-memory.md"
+   },
+   {
+    "type": "tf",
+    "q": "An incognito chat in our account can never be seen by the company.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Account owners can export incognito chats too. The company account is a company record.",
+    "lesson": "09-projects-and-memory.md"
+   },
+   {
+    "type": "single",
+    "q": "What is a skill?",
+    "options": [
+     "Written steps Claude follows each time a job comes up",
+     "A quiz score",
+     "A kind of model",
+     "A paid upgrade"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Get the job right once, then save how it is done.",
+    "lesson": "10-skills-and-scheduled-work.md"
+   },
+   {
+    "type": "single",
+    "q": "Which job is safe to schedule?",
+    "options": [
+     "Pay the vendor every Friday",
+     "Every Monday, tell me what is late",
+     "Delete old files each night",
+     "Reply to all tenants daily"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Scheduled work reads and reports. It does not send, buy, approve or delete.",
+    "lesson": "10-skills-and-scheduled-work.md"
+   },
+   {
+    "type": "single",
+    "q": "When is a job ready to be scheduled?",
+    "options": [
+     "The first time you think of it",
+     "After it went well by hand about three times",
+     "Never",
+     "When a coworker does it"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "If you still correct it each time, it is not ready.",
+    "lesson": "10-skills-and-scheduled-work.md"
+   },
+   {
+    "type": "single",
+    "q": "You found a plugin online that looks useful. What do you do?",
+    "options": [
+     "Install it",
+     "Ask IT first",
+     "Try it on a personal account with company files",
+     "Share it with everyone"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Use the ones from Greens Global. IT looks at the others.",
+    "lesson": "10-skills-and-scheduled-work.md"
+   },
+   {
+    "type": "multi",
+    "q": "Which of these must stay out of Claude?",
+    "options": [
+     "Tenants' phone numbers and IDs",
+     "A vendor's public price list",
+     "Medical details about a coworker",
+     "A draft of a safety talk"
+    ],
+    "answer": [
+     0,
+     2
+    ],
+    "explanation": "Tenants' personal details and anyone's medical details stay out.",
+    "lesson": "11-what-never-goes-into-claude.md"
+   },
+   {
+    "type": "single",
+    "q": "You want a letter for a tenant who is behind on rent. What do you give Claude?",
+    "options": [
+     "Name, phone and card number",
+     "The situation without the name, and leave a blank",
+     "The tenant's whole file",
+     "A picture of their ID"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Claude does not need the name to write the letter.",
+    "lesson": "11-what-never-goes-into-claude.md"
+   },
+   {
+    "type": "tf",
+    "q": "You should press thumbs up on a good answer, even when it holds company information.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "The thumbs buttons send the whole conversation to Anthropic as feedback.",
+    "lesson": "11-what-never-goes-into-claude.md"
+   },
+   {
+    "type": "single",
+    "q": "Who may use Claude with HR files or pay?",
+    "options": [
+     "Anyone who is careful",
+     "Only HR and Accounting, for what the task needs",
+     "Managers of large teams",
+     "Nobody, ever"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It stays with the people whose job it already is.",
+    "lesson": "11-what-never-goes-into-claude.md"
+   },
+   {
+    "type": "single",
+    "q": "Which of these is doing, not reading?",
+    "options": [
+     "Searching your mail",
+     "Opening a file",
+     "Sending a Teams message",
+     "Looking at a calendar"
+    ],
+    "answer": [
+     2
+    ],
+    "explanation": "Doing changes something or reaches another person.",
+    "lesson": "12-you-approve-what-claude-does.md"
+   },
+   {
+    "type": "single",
+    "q": "What should you look at before you say yes?",
+    "options": [
+     "Who, what, where, and whether you can undo it",
+     "Only the first line",
+     "How long it took",
+     "Nothing in Auto"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "Four looks, every time.",
+    "lesson": "12-you-approve-what-claude-does.md"
+   },
+   {
+    "type": "tf",
+    "q": "Skip all approvals is fine when you are in a hurry.",
+    "options": [
+     "True",
+     "False"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Nothing checks the work in that setting. We never use it.",
+    "lesson": "12-you-approve-what-claude-does.md"
+   },
+   {
+    "type": "single",
+    "q": "A vendor's email gives new bank details, and Claude offers to update them. What do you do?",
+    "options": [
+     "Say yes",
+     "Call the vendor on a number you already have",
+     "Reply to the email to confirm",
+     "Ask Claude if it looks real"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Changed bank details are a common fraud. Call first.",
+    "lesson": "12-you-approve-what-claude-does.md"
+   },
+   {
+    "type": "single",
+    "q": "Claude opens a website you never asked for. What do you do?",
+    "options": [
+     "Let it finish",
+     "Stop it, close the conversation and tell IT",
+     "Type your password",
+     "Switch to Auto"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "It may have read hidden instructions.",
+    "lesson": "12-you-approve-what-claude-does.md"
+   },
+   {
+    "type": "single",
+    "q": "Which ending stops most bad answers?",
+    "options": [
+     "Use only what I gave you, and say what is missing",
+     "Be creative",
+     "Take your time",
+     "Make it perfect"
+    ],
+    "answer": [
+     0
+    ],
+    "explanation": "It keeps Claude on your material and shows the gaps.",
+    "lesson": "13-ten-asks-for-your-job.md"
+   },
+   {
+    "type": "single",
+    "q": "A button in this course is not where the lesson says. What do you do?",
+    "options": [
+     "Give up on Claude",
+     "Look close by, ask Claude, and tell IT which lesson is wrong",
+     "Reinstall Windows",
+     "Use a personal account"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Buttons move. Telling us fixes it for the next person.",
+    "lesson": "14-whats-new-in-claude.md"
+   },
+   {
+    "type": "single",
+    "q": "When does a task in the final exercise count?",
+    "options": [
+     "When Claude finished it",
+     "When you checked it against the source",
+     "When it took under a minute",
+     "When a coworker liked it"
+    ],
+    "answer": [
+     1
+    ],
+    "explanation": "Checked work is finished work.",
+    "lesson": "16-show-you-can-do-it.md"
+   }
+  ]
+ }
+}

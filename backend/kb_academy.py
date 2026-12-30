@@ -19,7 +19,8 @@ ORDER = ["nexus-fundamentals", "self-storage-fundamentals", "cubby-fundamentals"
          "property-vendor-management",   # the seventh course (Neil, 11/07/2026) is for managers, not on the new-hire plan
          "fundamentals-of-accounting", "intacct-fundamentals", "leading-with-nexus",   # 11/07/2026: accounting, Intacct, leaders
          # 12/24/2026: the new-hire courses the onboarding paths name (hr_onboarding_training.PATHS)
-         "nexus-tasks", "nexus-tickets", "egnyte", "nexus-operations", "it-fundamentals", "networking-fundamentals", "nexus-it", "nexus-accounting"]
+         "nexus-tasks", "nexus-tickets", "egnyte", "nexus-operations", "it-fundamentals", "networking-fundamentals", "nexus-it", "nexus-accounting",
+         "ai-fundamentals"]   # 12/30/2026: Claude at work, refreshed monthly (docs/AI-Course-Updates.md)
 
 
 @dataclass
@@ -192,12 +193,12 @@ MIN_READING = {"nexus-fundamentals": 50, "self-storage-fundamentals": 100, "rv-b
                "cubby-fundamentals": 80, "customer-service-sales-fundamentals": 90, "hands-on-check": 5,
                "property-vendor-management": 60, "fundamentals-of-accounting": 50, "intacct-fundamentals": 35, "leading-with-nexus": 45,
                "nexus-tasks": 11, "nexus-tickets": 11, "egnyte": 11, "nexus-operations": 11, "it-fundamentals": 11,
-               "networking-fundamentals": 11, "nexus-it": 11, "nexus-accounting": 11}
+               "networking-fundamentals": 11, "nexus-it": 11, "nexus-accounting": 11, "ai-fundamentals": 30}
 EST_MINUTES = {"nexus-fundamentals": 100, "self-storage-fundamentals": 170, "rv-boat-storage-fundamentals": 140,
                "cubby-fundamentals": 150, "customer-service-sales-fundamentals": 170, "hands-on-check": 90,
                "property-vendor-management": 120, "fundamentals-of-accounting": 100, "intacct-fundamentals": 80, "leading-with-nexus": 90,
                "nexus-tasks": 30, "nexus-tickets": 30, "egnyte": 30, "nexus-operations": 30, "it-fundamentals": 30,
-               "networking-fundamentals": 30, "nexus-it": 30, "nexus-accounting": 30}
+               "networking-fundamentals": 30, "nexus-it": 30, "nexus-accounting": 30, "ai-fundamentals": 90}
 
 
 def _title_case(t: str) -> bool:

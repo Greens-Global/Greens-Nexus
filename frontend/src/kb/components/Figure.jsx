@@ -1,6 +1,6 @@
 // Figures (Neil, 11/07/2026: "graphics and visual elements in the courses").
 // A figure is a diagram drawn from DATA in the page's blocks - never an
-// image file - so it is crisp at any width, follows light and dark mode,
+// image file, but for `shot` - so it is crisp at any width, follows light and dark mode,
 // needs no storage and carries no license. Eight kinds, each a small shape
 // (backend/kb_blocks.py FIGURE_KINDS keeps the same list):
 //
@@ -15,6 +15,9 @@
 //   drawing   { title, caption, draw, label, note, callouts: [{ label, note }] }  one line drawing (drawings.jsx), large; callouts number its parts
 //   drawings  { title, caption, items: [{ draw, label, note }] }      a gallery of drawings
 //   screen    { title, caption, device, module, tabs, tab, actions, parts, callouts }  a realistic Nexus screen (Screen.jsx)
+//   shot      { title, caption, src, alt, w, h, callouts: [{ x, y, w, h, text }] }  a REAL screenshot of another product (AI Fundamentals);
+//             w and h are the picture's pixels, each callout a box in those pixels, numbered in order;
+//             the number stands left of the box, or `at`: top | right | bottom | in (inside, at the right end)
 //
 // tone: '' | 'ok' (green) | 'live' (the live accent) | 'warn' (amber) | 'bad' (red)
 import { ChevronRight } from 'lucide-react';
@@ -212,7 +215,30 @@ function Drawings({ d }) {
   );
 }
 
-const KINDS = { steps: Steps, timeline: Timeline, compare: Compare, sizes: Sizes, bars: Bars, stats: Stats, layout: Layout, cycle: Cycle, drawing: OneDrawing, drawings: Drawings, screen: Screen };
+// The outlines are drawn over the picture, not into it: they stay crisp, and a
+// new screenshot or a moved button is a change of numbers, not of artwork.
+function Shot({ d }) {
+  if (!d.src || !(d.w > 0) || !(d.h > 0)) return null;
+  const marks = d.callouts || [];
+  const pct = (v, of) => `${((Number(v) || 0) / of) * 100}%`;
+  return (
+    <div className="kb-shot">
+      <a className="kb-shot-pic" href={d.src} target="_blank" rel="noopener noreferrer" title="Open the full-size picture" style={{ maxWidth: d.w }}>
+        <img src={d.src} alt={d.alt || d.title || ''} width={d.w} height={d.h} loading="lazy" />
+        {marks.map((m, i) => (
+          <span key={i} className={`kb-shot-mark${m.at ? ` ${m.at}` : ''}`} aria-hidden="true" style={{ left: pct(m.x, d.w), top: pct(m.y, d.h), width: pct(m.w, d.w), height: pct(m.h, d.h) }}><i>{i + 1}</i></span>
+        ))}
+      </a>
+      {marks.length > 0 && (
+        <ol className="kb-fig-key">
+          {marks.map((m, i) => <li key={i}><i aria-hidden="true">{i + 1}</i><span className="kb-fig-text">{m.text}</span></li>)}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+const KINDS = { steps: Steps, timeline: Timeline, compare: Compare, sizes: Sizes, bars: Bars, stats: Stats, layout: Layout, cycle: Cycle, drawing: OneDrawing, drawings: Drawings, screen: Screen, shot: Shot };
 
 export default function Figure({ kind, data }) {
   const Body = KINDS[kind];
@@ -236,5 +262,6 @@ export const FIGURE_TEMPLATES = {
   screen: { title: 'The Time Clock', device: 'computer', module: 'Workday', tabs: ['Overview', 'Time Sheet', 'Time Off', 'Performance'], tab: 'Overview', badge: 2,
     parts: [{ kind: 'clock', state: 'in', value: '3h 12m', label: 'Punched in at 8:02 AM', tabs: ['Today', 'This Week', 'Pay Period'], tab: 'Today', buttons: [{ label: 'Start Break', n: 1 }, { label: 'Punch Out', primary: true, n: 2 }] }],
     callouts: [{ n: 1, text: 'Start Break pauses your paid time.' }, { n: 2, text: 'Punch Out ends your day.' }] },
+  shot: { title: 'Claude\'s Menu', src: '/course-shots/ai-fundamentals/menu.webp', alt: 'The left menu in Claude', w: 352, h: 440, callouts: [{ x: 10, y: 60, w: 332, h: 40, text: 'New starts a fresh conversation.' }] },
 };
 export const FIGURE_KINDS = Object.keys(KINDS);
