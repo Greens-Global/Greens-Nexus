@@ -1,7 +1,7 @@
 """Accounting > Vendors & Customers change requests (Charmi and Neil, 10/01).
 
 An edit becomes a pending request holding only the fields that differ; a
-manager with the Accounting grant (or the Full level on it) approves or
+bookkeeper (who may push a journal entry) approves or
 declines it and the requester gets a bell; an approved request shows on
 the record as its current values with the Awaiting Intacct flag; the CSV
 of approved changes is one row per field. The accounting service is
@@ -257,7 +257,7 @@ class PartnerChangeTests(unittest.TestCase):
         for pid, name in (("V00012", "Acme Plumbing"), ("V00013", "Bay Electric"), ("V00014", "No Entity Supply")):
             _as(REQUESTER)
             r = self.client.post("/accounting/partners/changes", json={"kind": "vendor", "partnerId": pid, "partnerName": name,
-                                                                       "changes": {"taxId": {"from": "1", "to": "2"}}})
+                                                                       "changes": {"phone": {"from": "1", "to": "2"}}})
             self.assertEqual(r.status_code, 201, r.text)
         _as(REQUESTER)
         self.assertEqual(sorted(c["partnerId"] for c in self.client.get("/accounting/partners/changes").json()["changes"]),
@@ -495,12 +495,12 @@ class PartnerChangeTests(unittest.TestCase):
 
             def execute(self, stmt, params):
                 seen.append((str(stmt), params))
-        accounting_partners._lock_partner(FakeDb(), "vendor", "V00012")
+        accounting_partners._lock_partners(FakeDb(), "vendor", ["V00012"])
         self.assertEqual(len(seen), 1)
         self.assertIn("pg_advisory_xact_lock", seen[0][0])
-        self.assertEqual(seen[0][1]["key"], "vendor:V00012")
+        self.assertEqual(seen[0][1]["keys"], ["vendor:V00012"])
         import inspect
-        self.assertIn("with_for_update()", inspect.getsource(accounting_partners.create_change))
+        self.assertIn("with_for_update()", inspect.getsource(accounting_partners._open_changes))
 
 
 if __name__ == "__main__":

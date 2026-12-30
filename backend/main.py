@@ -1386,6 +1386,16 @@ def _run_migrations():
             "ALTER TABLE dev_notes ADD COLUMN dispatched_by VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_partner_changes ADD COLUMN intacct_seen_at VARCHAR DEFAULT ''",
             "ALTER TABLE accounting_partner_changes ADD COLUMN intacct_check JSON",
+            # Vendor and customer changes pushed to Intacct (12/29/2026, partner_push.py).
+            "ALTER TABLE accounting_partner_changes ADD COLUMN op VARCHAR DEFAULT 'edit'",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN batch_id VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN source JSON",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN secret TEXT DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_by VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_at VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_step VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_error VARCHAR DEFAULT ''",
+            "ALTER TABLE accounting_partner_changes ADD COLUMN push_log JSON",
             # Employee custom fields (Oct 27 2026) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN custom_fields JSON",
             # Duplicate Day (Oct 27) - see the Postgres list. models.TimePunch.
@@ -3629,6 +3639,16 @@ def _run_migrations():
         "ALTER TABLE accounting_tax_lines ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS intacct_seen_at VARCHAR DEFAULT ''",
         "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS intacct_check JSON",
+        # Vendor and customer changes pushed to Intacct (12/29/2026, partner_push.py).
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS op VARCHAR DEFAULT 'edit'",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS batch_id VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS source JSON",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS secret TEXT DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_by VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_at VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_step VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_error VARCHAR DEFAULT ''",
+        "ALTER TABLE accounting_partner_changes ADD COLUMN IF NOT EXISTS push_log JSON",
         # Employee custom fields (Neil, Oct 27 2026, hr_custom_fields.py): the
         # values on each person, and the definitions table (new - explicit RLS).
         # models.NexusEmployee.custom_fields, models.EmployeeCustomField.
@@ -5829,6 +5849,15 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"[startup] recurring stale check skipped: {e}")
         try:
+            # Vendor and customer changes on their way to Intacct: what a
+            # stopped server left is taken up here (partner_push.py).
+            from leader import is_deployed_worker
+            if is_deployed_worker():
+                from partner_push import partner_push_loop
+                _tasks.append(_a.create_task(partner_push_loop()))
+        except Exception as e:
+            print(f"[startup] vendor push skipped: {e}")
+        try:
             # Pushes to Intacct pressed on a server that then stopped are
             # finished by this one (ama_push_queue.py). Never on a laptop.
             from leader import is_deployed_worker
@@ -6686,6 +6715,8 @@ app.include_router(accounting_flux.router)  # Accounting > Reports > Flux Analys
 from routers import accounting_budgets, accounting_partners, accounting_allocations  # noqa: E402
 app.include_router(accounting_budgets.router)      # Accounting > Budget: the budget grid through the accounting app (Oct 2)
 app.include_router(accounting_partners.router)     # Accounting > Vendors & Customers: records + change requests for approval (Oct 2)
+import partner_cleanup  # noqa: E402
+app.include_router(partner_cleanup.router)         # Accounting > Vendors & Customers > Clean Up (12/29/2026)
 app.include_router(accounting_allocations.router)  # Accounting > Allocations: monthly payroll allocation entry from Time Clock hours (Oct 2)
 from routers import accounting_loans, accounting_leasing  # noqa: E402
 app.include_router(accounting_loans.router)        # Accounting > Loans & Financing: loans set up from the ledger, DSCR review (Oct 2)
