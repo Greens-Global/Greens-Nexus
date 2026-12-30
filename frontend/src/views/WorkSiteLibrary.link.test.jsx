@@ -30,7 +30,7 @@ const api = {
   updateWorkSite: vi.fn(async (id, b) => ({ id, ...b })),
 };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_, k) => api[k] || (async () => []) }) }));
-const { WorkSiteLibrary } = await import('./HR');
+const { WorkSiteLibrary } = await import('../components/settings/WorkSites');
 
 afterEach(() => { vi.clearAllMocks(); try { localStorage.clear(); } catch { /* none */ } });
 

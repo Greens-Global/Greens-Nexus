@@ -16,7 +16,7 @@ const answer = { logs: LOGS, closed: {} };
 vi.mock('../api', () => ({
   api: new Proxy({}, { get: (_, k) => (k === 'getEmployeeBod' ? async () => ({ ...answer }) : async () => []) }),
 }));
-const { WorkLogsSection } = await import('./HR');
+const { WorkLogsSection } = await import('../people/WorkLogsSection');
 
 describe('Work Logs - every message of a day', () => {
   it('shows both EODs on one day, oldest first, each with its send time', async () => {

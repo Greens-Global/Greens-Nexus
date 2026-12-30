@@ -1833,7 +1833,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .dir-card-actions { opacity: 0; transition: opacity .12s; }
 .dir-card:hover .dir-card-actions, .dir-card.is-active .dir-card-actions, .dir-card:focus-within .dir-card-actions { opacity: 1; }
 @media (hover: none) { .dir-card-actions { opacity: 1; } }
-/* People > Organizational Chart cards (views/HR.jsx OrgNodeCard, 11/03/2026):
+/* People > Organizational Chart cards (people/OrgChartTab.jsx OrgNodeCard, 11/03/2026):
    a focus ring for the keyboard, and the × that takes a person out of the
    reporting line shown only on hover or focus - on every card at once it
    read as a page of delete buttons. Touch keeps it in view. */

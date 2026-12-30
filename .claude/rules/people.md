@@ -9,6 +9,8 @@ paths:
   - "frontend/src/components/Offboard*.jsx"
   - "frontend/src/components/PeopleReports.jsx"
   - "frontend/src/views/HR.jsx"
+  - "frontend/src/components/settings/CompanySetup.jsx"
+  - "frontend/src/components/settings/WorkSites.jsx"
   - "frontend/src/views/Directory.jsx"
   - "backend/person_*.py"
   - "backend/leaver_*.py"

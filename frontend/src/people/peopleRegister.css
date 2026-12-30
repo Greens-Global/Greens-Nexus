@@ -1,5 +1,5 @@
 /* The People register and a person's own page (Neil, 12/27/2026;
-   people/PeopleRegister.jsx, views/HR.jsx). Rows across the page with
+   people/PeopleRegister.jsx, people/PersonRecord.jsx). Rows across the page with
    hairlines between them; hierarchy from type and whitespace - no card, no
    pill, no dot (the 11/17 rule). Computers only: a phone keeps its own list. */
 .ppl-reg-wrap { container-type: inline-size; min-width: 0; }

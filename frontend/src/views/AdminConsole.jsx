@@ -135,8 +135,7 @@ function lazyFrom(load) {
 const fromInventory = lazyFrom(() => import('./InventoryManagement'));
 const ManageTypesModal = fromInventory('ManageTypesModal');
 const CustomFieldsAdminModal = fromInventory('CustomFieldsAdminModal');
-const fromHR = lazyFrom(() => import('./HR'));
-const CompanySetupPage = fromHR('CompanySetupPage');
+const CompanySetupPage = lazy(() => import('../components/settings/CompanySetup').then(m => ({ default: m.CompanySetupPage })));
 // Hiring setup (Neil, Oct 14): "these are all settings ... I don't want anyone
 // editing anything here" - moved off the Hiring board into Settings.
 const PacketsModal = lazy(() => import('../components/HiringPacket').then(m => ({ default: m.PacketsModal })));
@@ -155,7 +154,7 @@ const OffboardHandoverSettings = lazy(() => import('../components/OffboardHandov
 const HeadcountSwitch = lazy(() => import('../components/hiring/HeadcountSwitch'));
 // Federal Forms (Neil, 11/02/2026): the edition of each form built into Nexus, read-only.
 const FederalFormsStatus = lazy(() => import('../components/settings/FederalFormsStatus'));
-const WorkSiteLibrary = fromHR('WorkSiteLibrary');
+const WorkSiteLibrary = lazy(() => import('../components/settings/WorkSites').then(m => ({ default: m.WorkSiteLibrary })));
 // Roles & Access moved here whole (Pranshu, Sep 9) - was a People tab
 // (HR.jsx's old 'hr-access' sub), now a top-level tab of Admin instead.
 // `embedded` skips its own page header, since it gets one from the tab here.
@@ -1297,7 +1296,7 @@ function LazyPanelSection({ id, Panel, chrome, report, footer, toastOk, toastErr
 // Workforce Analytics Policy moved OUT of here (Sep 19, Pranshu: "all
 // companies have their different workforce analytics policy") - it's no
 // longer one shared setting, so it lives on each company's own tab in
-// Settings -> Company Setup instead. See HR.jsx's CompanySetupPage.
+// Settings -> Company Setup instead. See components/settings/CompanySetup.jsx.
 
 // ── Email Signature (Pranshu, Sep 16) ──────────────────────────────────────────
 // Template + sign-off are a company-wide admin choice here, not a personal one
@@ -1934,7 +1933,7 @@ function WorkSiteLibrarySection({ toastOk, toastErr, chrome }) {
 }
 
 // ── Company page ─────────────────────────────────────────────────────────────
-// The old Company Settings page (HR.jsx's CompanySetupPage), reused whole: at
+// The old Company Settings page (components/settings/CompanySetup.jsx), reused whole: at
 // "Every company" it is the company list (Group Manager, Add Company); with a
 // company picked it opens on that company and shows only the tabs the
 // subject asked for, so Profile / Departments / Holiday Calendar sit under

@@ -3,7 +3,7 @@ import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // The People review (12/29/2026), the pieces Settings and a person's Work
-// Logs tab draw from views/HR.jsx: deleting a department or a location is a
+// Logs tab draw from the split-out Settings and People files: deleting a department or a location is a
 // press and hold (neither can be brought back), a failed Location Library
 // read says so, a group manager that did not save goes back to who it was,
 // and Work Logs says when its read failed and drops an older range's answer.
@@ -26,7 +26,9 @@ vi.mock('../api', () => {
   return { api, default: api };
 });
 
-const { CompanyDepartments, CompanySetupPage, WorkSiteLibrary, WorkLogsSection } = await import('./HR');
+const { CompanyDepartments, CompanySetupPage } = await import('../components/settings/CompanySetup');
+const { WorkSiteLibrary } = await import('../components/settings/WorkSites');
+const { WorkLogsSection } = await import('../people/WorkLogsSection');
 const { DialogHost } = await import('../ui/dialog');
 const { HOLD_MAJOR_MS } = await import('../ui/HoldButton');
 

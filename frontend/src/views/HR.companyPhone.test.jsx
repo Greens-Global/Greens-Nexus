@@ -18,7 +18,7 @@ vi.mock('../api', () => {
   return { api, default: api };
 });
 
-const { CompanySetupPage } = await import('./HR');
+const { CompanySetupPage } = await import('../components/settings/CompanySetup');
 
 afterEach(() => { cleanup(); for (const k of Object.keys(fn)) delete fn[k]; });
 

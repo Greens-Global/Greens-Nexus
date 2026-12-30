@@ -14,6 +14,8 @@ paths:
   - "backend/exit_statement.py"
   - "frontend/src/incidents/**"
   - "frontend/src/views/HR.jsx"
+  - "frontend/src/components/settings/CompanySetup.jsx"
+  - "frontend/src/components/settings/WorkSites.jsx"
   - "frontend/src/views/MyHR.jsx"
   - "backend/routers/myhr.py"
   - "frontend/src/components/hiring/**"
