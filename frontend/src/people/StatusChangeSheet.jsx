@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle, ChevronRight, FileText, Mail, X, LogOut } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import { Modal, DateField, PersonSelect } from '../tasks/components';
 import { formatDate } from '../lib/datetime';
 import { isGone } from './lib';
@@ -78,9 +78,13 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
     .then(() => toastOk('PowerShell copied to clipboard.'))
     .catch(() => toastErr('Copy failed - select the text and copy manually.'));
 
-  async function save() {
-    if (busy || !canApply) return;
-    if (isInactive && trustees.length === 0 && !exportRequested && !changed) { toastErr('Pick who should get mailbox access.'); return; }
+  function save() {
+    // Answers the button: false = nothing was sent, a function = once its check has been seen.
+    if (busy || !canApply) return false;
+    if (isInactive && trustees.length === 0 && !exportRequested && !changed) { toastErr('Pick who should get mailbox access.'); return false; }
+    return apply();
+  }
+  async function apply() {
     setBusy(true);
     try {
       const offboarding = isInactive
@@ -104,8 +108,8 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
       const auto = bits.length ? ` · ${bits.join(', ')}` : '';
       const manual = psScript ? ' Run the PowerShell to finish mailbox access.' : '';
       toastOk(`Status set to ${LABEL[status] || status}.${auto}${manual}`);
-      onClose();
-    } catch (e) { toastErr(e?.message || 'Could not change status.'); setBusy(false); }
+      return onClose;
+    } catch (e) { toastErr(e?.message || 'Could not change status.'); setBusy(false); throw e; }
   }
 
   return (
@@ -113,10 +117,7 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
       isDirty={(changed || !!reason.trim()) && !busy}
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="primary-btn" onClick={save} disabled={busy || !canApply}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (busy || !canApply) ? 0.6 : 1 }}>
-          {busy ? <Spinner size={14} /> : <CheckCircle size={14} />} Apply
-        </button>
+        <LoadingButton onClick={save} disabled={!canApply} icon={<CheckCircle size={14} />} busyLabel="Applying…" doneLabel="Applied">Apply</LoadingButton>
       </>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, flex: 1, fontFamily: 'Inter,sans-serif' }}>
         <div>

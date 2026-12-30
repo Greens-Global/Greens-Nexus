@@ -18,7 +18,7 @@
 import { useEffect, useState } from 'react';
 import { Shield, Plus, X } from 'lucide-react';
 import { api } from '../api';
-import { Spinner, ErrorBanner } from '../components/AsyncState';
+import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
 import { useRole, MODULES, MODULE_LEVELS, ROLES } from '../contexts/RoleContext';
@@ -104,7 +104,7 @@ export default function AccessTab({
 
   if (!email) return <div style={{ color: 'var(--muted)', fontSize: 13, padding: '20px 4px' }}>This person has no work email yet - provision their account first to manage access.</div>;
   if (!data && loadError) return <ErrorBanner message={loadError} onRetry={() => { setLoadErr({ email, v: '' }); load(); }} />;
-  if (!data) return <div style={{ padding: 30, textAlign: 'center', color: 'var(--muted)' }}><Spinner size="inline" /></div>;
+  if (!data) return <SkeletonBlocks count={4} height={40} />;
 
   const refresh = () => { load(); onChanged?.(); };
   const entityName = (id) => entities.find((en) => en.id === id)?.name || id;

@@ -249,7 +249,7 @@ export default function Directory({ embedded = false }) {
       {managing && gaps && gapCount > 0 && (
         <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
           display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-          border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
+          border: 'none', background: 'none', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
         }}>
           <AlertTriangle size={14} /> {gapCount} to complete
         </button>
@@ -300,11 +300,12 @@ export default function Directory({ embedded = false }) {
           }}><Icon size={13} /> {lab}</button>
         ))}
       </div>
-      <div className="scroll-tabs" style={{ display: 'flex', gap: 6, flex: horizontal ? '0 0 auto' : undefined }}>
+      <div className="scroll-tabs" style={{ display: 'flex', gap: 16, flex: horizontal ? '0 0 auto' : undefined }}>
         {QUICK.filter(([k]) => k !== 'pinned' || pins.length).map(([k, lab]) => (
           <button key={k} type="button" aria-pressed={quick === k} onClick={() => { setQuick(k); setCursor(-1); }} style={{
-            fontFamily: FONT, fontSize: 12, fontWeight: 600, padding: '4px 10px', borderRadius: 999, whiteSpace: 'nowrap', cursor: 'pointer',
-            border: `1px solid ${quick === k ? 'transparent' : NX.border}`, background: quick === k ? 'rgba(37,99,235,0.12)' : NX.surface, color: quick === k ? NX.blueInk : NX.dim,
+            // Words, the picked one underlined - the People list's own way to narrow (Neil, 12/29/2026).
+            fontFamily: FONT, fontSize: 13, fontWeight: quick === k ? 600 : 500, padding: '3px 0', whiteSpace: 'nowrap', cursor: 'pointer',
+            border: 'none', borderBottom: `2px solid ${quick === k ? 'var(--ink)' : 'transparent'}`, background: 'none', color: quick === k ? NX.ink : NX.dim,
           }}>{k === 'pinned' ? <Star size={11} style={{ verticalAlign: -1, marginRight: 4 }} /> : null}{lab}</button>
         ))}
       </div>
@@ -375,7 +376,7 @@ export default function Directory({ embedded = false }) {
           {managing && gaps && gapCount > 0 && (
             <button type="button" onClick={() => setGapsOpen((v) => !v)} aria-expanded={gapsOpen} className="dir-tool" style={{
               display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, cursor: 'pointer', fontFamily: FONT,
-              border: '1px solid rgba(217,119,6,0.35)', background: 'rgba(217,119,6,0.10)', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
+              border: 'none', background: 'none', color: 'var(--dk-amber-ink, #b45309)', fontSize: 13, fontWeight: 700,
             }}>
               <AlertTriangle size={14} /> {gapCount} to complete
             </button>
@@ -581,13 +582,13 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
       <div style={{ fontSize: 13, color: NX.dim, marginBottom: 12 }}>
         The directory is only as good as these fields. Titles, departments, offices and phones sync both ways with Microsoft 365; photos come from Entra automatically once a person has one there.
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '20px 28px' }}>
         {Object.entries(GAP_LABELS).map(([key, label]) => {
           const rows = gaps[key] || [];
           if (!rows.length) return null;
           return (
-            <div key={key} style={{ border: `1px solid ${NX.border}`, borderRadius: 10, padding: 10 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>{label} <span style={{ color: NX.faint, fontWeight: 600 }}>{rows.length}</span></div>
+            <div key={key}>
+              <div style={{ fontSize: 13, fontWeight: 600, paddingBottom: 6, marginBottom: 6, borderBottom: `1px solid ${NX.border}` }}>{label} <span style={{ color: NX.faint, fontWeight: 500 }}>{rows.length}</span></div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 2, maxHeight: 160, overflowY: 'auto' }}>
                 {rows.map((em) => key === 'departmentLead' ? (
                   <div key={em} style={{ fontSize: 13, color: NX.ink }}>{em}</div>
@@ -605,7 +606,7 @@ function GapsPanel({ gaps, byEmail, presenceOff, onClose, onOpen }) {
       <div style={{ fontSize: 12, color: NX.faint, marginTop: 10, display: 'flex', alignItems: 'center', gap: 6 }}><MapPin size={12} /> Department heads are set in Settings &gt; Companies &gt; the company &gt; Departments.</div>
       {/* Only administrators are sent the reason; everyone else just sees no Teams status. */}
       {presenceOff && (
-        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8, padding: '8px 10px', borderRadius: 8, background: NX.surface2, border: `1px solid ${NX.border}` }}>
+        <div style={{ fontSize: 12, color: NX.dim, marginTop: 8 }}>
           <strong style={{ color: NX.ink }}>Teams status is off.</strong> {presenceOff}
         </div>
       )}

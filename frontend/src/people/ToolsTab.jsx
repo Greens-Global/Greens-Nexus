@@ -102,14 +102,9 @@ export default function ToolsTab({ entityName = () => '', canSyncCodes = false, 
   const first = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 auto', minWidth: 0, order: 0 }}>
       {tools.length > 1 && (
-        <div role="tablist" aria-label="Tool" style={{ display: 'inline-flex', padding: 3, borderRadius: 10, background: 'var(--bg-secondary)', border: '1px solid var(--line)', gap: 2 }}>
+        <div className="wk-seg" role="tablist" aria-label="Tool">
           {tools.map(t => (
-            <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} onClick={() => setTool(t.key)}
-              style={{ padding: '5px 12px', borderRadius: 8, border: 'none', cursor: 'pointer', fontFamily: 'inherit', fontSize: 13, whiteSpace: 'nowrap',
-                fontWeight: shown === t.key ? 600 : 500, background: shown === t.key ? 'var(--card)' : 'transparent',
-                color: shown === t.key ? 'var(--ink)' : 'var(--muted)', boxShadow: shown === t.key ? 'var(--shadow-sm)' : 'none' }}>
-              {t.label}
-            </button>
+            <button key={t.key} type="button" role="tab" aria-selected={shown === t.key} className={shown === t.key ? 'on' : undefined} onClick={() => setTool(t.key)}>{t.label}</button>
           ))}
         </div>
       )}

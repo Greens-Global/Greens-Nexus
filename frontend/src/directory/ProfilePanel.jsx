@@ -48,54 +48,33 @@ export function Avatar({ p, size = 40, radius }) {
   );
 }
 
+// A state is said in words, in its own color, never in a pill (Neil,
+// 12/29/2026: the Directory reads like the rest of People; the 11/17/2026 rule).
+const WORDS = { fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' };
+
 export function RoleBadge({ role }) {
   if (!role) return null;
-  const lead = role === 'lead';
-  return (
-    <span style={{
-      fontSize: 11, fontWeight: 700, letterSpacing: '.03em', padding: '1px 7px', borderRadius: 999, marginLeft: 6, verticalAlign: 'middle',
-      background: lead ? 'rgba(22,163,74,0.12)' : NX.border2, color: lead ? 'var(--dk-green-ink, #15803d)' : NX.dim,
-    }}>{lead ? 'Lead' : 'Backup'}</span>
-  );
+  return <span style={{ ...WORDS, color: role === 'lead' ? 'var(--dk-green-ink, #15803d)' : NX.dim, marginLeft: 8 }}>{role === 'lead' ? 'Lead' : 'Backup'}</span>;
 }
 
-export function AvailabilityChip({ availability, size = 'sm' }) {
+export function AvailabilityChip({ availability }) {
   if (!availability) return null;
   const m = AVAILABILITY_META[availability.state] || AVAILABILITY_META.out;
-  const big = size === 'lg';
-  return (
-    <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: 6, padding: big ? '6px 12px' : '2px 8px', borderRadius: 999,
-      background: m.tint, color: m.color, fontSize: big ? 13 : 11, fontWeight: 700, whiteSpace: big ? 'normal' : 'nowrap',
-      flexWrap: big ? 'wrap' : 'nowrap', maxWidth: '100%',
-    }}>
-      <span style={{ width: 7, height: 7, borderRadius: '50%', background: m.color, flexShrink: 0 }} />
-      {availability.label}
-      {big && availability.detail && <span style={{ fontWeight: 500, opacity: 0.9 }}>{availability.detail}</span>}
-    </span>
-  );
+  return <span style={{ ...WORDS, color: m.ink }}>{availability.label}</span>;
 }
 
 // The two things a list row says about someone right now (Neil, 10/13): are
 // they on shift (Nexus Time Clock / schedule / leave) and what Teams says.
 // Each half is left out when there is nothing to say - a person who never
-// punches has no shift state, and no Teams dots until Graph is allowed.
+// punches has no shift state, and no Teams word until Graph is allowed.
 export function StatusPills({ p }) {
   const pr = presenceOf(p.presence);
   const av = p.availability ? AVAILABILITY_META[p.availability.state] || AVAILABILITY_META.out : null;
   if (!pr && !av) return null;
-  const pill = (color, tint, label, title) => (
-    <span title={title} style={{
-      display: 'inline-flex', alignItems: 'center', gap: 4, padding: '1px 7px', borderRadius: 999, fontSize: 11, fontWeight: 700,
-      background: tint, color, whiteSpace: 'nowrap', flexShrink: 0, lineHeight: '16px',
-    }}>
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: color, flexShrink: 0 }} />{label}
-    </span>
-  );
   return (
-    <span style={{ display: 'inline-flex', gap: 4, flexShrink: 0, alignItems: 'center' }}>
-      {av && pill(av.color, av.tint, p.availability.label, [p.availability.label, p.availability.detail].filter(Boolean).join(' - '))}
-      {pr && pill(pr.color, 'rgba(91,95,199,0.10)', pr.label, `Teams: ${pr.label}`)}
+    <span style={{ display: 'inline-flex', gap: 10, flexShrink: 0, alignItems: 'center' }}>
+      {av && <span style={{ ...WORDS, color: av.ink }} title={[p.availability.label, p.availability.detail].filter(Boolean).join(' - ')}>{p.availability.label}</span>}
+      {pr && <span style={{ ...WORDS, fontWeight: 500, color: NX.dim }} title={`Teams: ${pr.label}`}>{pr.label}</span>}
     </span>
   );
 }
@@ -114,8 +93,8 @@ const SECONDARY = { ...PRIMARY, background: NX.surface2, color: NX.ink, border: 
 function Person({ p, onSelect, me }) {
   return (
     <button type="button" onClick={() => onSelect(p.email)} className="dir-pill" title={p.jobTitle || p.email} style={{
-      display: 'inline-flex', alignItems: 'center', gap: 7, padding: '3px 10px 3px 3px', borderRadius: 999, cursor: 'pointer',
-      border: `1px solid ${p.email === me ? NX.primary : NX.border}`, background: NX.surface, fontFamily: FONT, fontSize: 13, fontWeight: 600,
+      display: 'inline-flex', alignItems: 'center', gap: 7, padding: '3px 0', cursor: 'pointer',
+      border: 'none', background: 'none', fontFamily: FONT, fontSize: 13, fontWeight: 500,
       color: NX.ink, maxWidth: '100%',
     }}>
       <Avatar p={p} size={22} radius={7} />
@@ -199,23 +178,13 @@ export default function ProfilePanel({
             {p.division && <span>· {p.division}</span>}
             {p.companyName && <span>· {p.companyName}</span>}
           </div>
-          <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            {presenceOf(p.presence) && (
-              <span title="Teams status" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 999, fontSize: 13, fontWeight: 700,
-                background: 'rgba(91,95,199,0.12)', color: '#4b53bc',
-              }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: presenceOf(p.presence).color, flexShrink: 0 }} />
-                <span style={{ fontWeight: 500, opacity: 0.85 }}>Teams:</span> {presenceOf(p.presence).label}
-              </span>
-            )}
-            {p.availability
-              ? <AvailabilityChip availability={p.availability} size="lg" />
-              : p.status === 'onboarding'
-                ? <span style={{ fontSize: 12, fontWeight: 700, color: NX.blueInk, background: 'rgba(37,99,235,0.10)', padding: '4px 10px', borderRadius: 999 }}>Starting Soon</span>
-                : p.status === 'inactive'
-                  ? <span style={{ fontSize: 12, fontWeight: 700, color: NX.dim, background: NX.border2, padding: '4px 10px', borderRadius: 999 }}>Inactive</span>
-                  : null}
+          {/* Right now, in one line of words (Neil, 12/29/2026). */}
+          <div style={{ marginTop: 6, fontSize: 13, display: 'flex', flexWrap: 'wrap', gap: '2px 14px', color: NX.dim }}>
+            {p.availability ? (
+              <span><b style={{ fontWeight: 600, color: (AVAILABILITY_META[p.availability.state] || AVAILABILITY_META.out).ink }}>{p.availability.label}</b>{p.availability.detail ? ` ${p.availability.detail}` : ''}</span>
+            ) : p.status === 'onboarding' ? <b style={{ fontWeight: 600, color: NX.blueInk }}>Starting Soon</b>
+              : p.status === 'inactive' ? <span>Inactive</span> : null}
+            {presenceOf(p.presence) && <span title="Teams status">Teams: <span>{presenceOf(p.presence).label}</span></span>}
           </div>
         </div>
       </div>
@@ -276,7 +245,7 @@ export default function ProfilePanel({
         {p.companyName && <Row icon={Building2} label="Company"><span>{p.companyName}</span></Row>}
       </dl>
 
-      <Section icon={Network} title="Reports To">
+      <Section title="Reports To">
         {up.length
           ? up.map((m, i) => (
             <span key={m.email} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, maxWidth: '100%' }}>
@@ -287,12 +256,12 @@ export default function ProfilePanel({
           : <span style={{ color: NX.faint, fontSize: 13 }}>No manager on record</span>}
       </Section>
       {reports.length > 0 && (
-        <Section icon={Users} title={`Direct Reports (${reports.length})`}>
+        <Section title={`Direct Reports (${reports.length})`}>
           {reports.map((r) => <Person key={r.email} p={r} onSelect={onSelect} me={me} />)}
         </Section>
       )}
       {peers.length > 0 && (
-        <Section icon={Building2} title={`Also in ${p.department}`}>
+        <Section title={`Also in ${p.department}`}>
           {peers.slice(0, 12).map((r) => <Person key={r.email} p={r} onSelect={onSelect} me={me} />)}
           {peers.length > 12 && (
             <button type="button" onClick={() => onDepartment?.(p.department)} style={{ border: 'none', background: 'none', color: NX.primaryInk, fontFamily: FONT, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
@@ -312,13 +281,11 @@ export default function ProfilePanel({
   );
 }
 
-function Section({ icon: Icon, title, children }) {
+function Section({ title, children }) {
   return (
-    <div style={{ marginTop: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 700, letterSpacing: '.06em', textTransform: 'uppercase', color: NX.faint, marginBottom: 8 }}>
-        <Icon size={12} /> {title}
-      </div>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>{children}</div>
+    <div style={{ marginTop: 18, paddingTop: 12, borderTop: `1px solid ${NX.border}` }}>
+      <div style={{ fontSize: 13, fontWeight: 600, color: NX.ink, marginBottom: 6 }}>{title}</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 18px', alignItems: 'center' }}>{children}</div>
     </div>
   );
 }

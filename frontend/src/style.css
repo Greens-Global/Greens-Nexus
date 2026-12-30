@@ -1816,7 +1816,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
    layout is inline like the rest of the module. */
 .dir-row:hover { background: var(--nx-hover); }
 .dir-row.is-active { background: color-mix(in srgb, var(--wk-brand) 12%, var(--card)); }
-.dir-row.is-focused { box-shadow: inset 2px 0 0 var(--wk-brand); }
+.dir-row.is-focused { background: var(--nx-hover); outline: 2px solid var(--fern); outline-offset: -2px; }
 .dir-row:focus-visible { outline: 2px solid var(--fern); outline-offset: -2px; }
 .dir-row-actions { opacity: 0.55; transition: opacity .12s; }
 .dir-row:hover .dir-row-actions, .dir-row.is-active .dir-row-actions, .dir-row:focus-within .dir-row-actions { opacity: 1; }
@@ -11823,7 +11823,7 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .fh-words { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 .fh-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fh-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fh-stage { font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 999px; color: hsl(var(--fh-hue)); background: hsla(var(--fh-hue), .1); }
+.fh-stage { font-size: 12px; font-weight: 600; color: hsl(var(--fh-hue)); }
 .fh-go { color: var(--muted); flex-shrink: 0; }
 .fh-empty { padding: 28px 12px; text-align: center; font-size: 13px; color: var(--muted); line-height: 1.6; }
 .fh-empty strong { display: block; color: var(--ink); font-size: 14px; margin-bottom: 2px; }

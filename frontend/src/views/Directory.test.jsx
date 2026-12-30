@@ -66,15 +66,15 @@ describe('Contact Directory', () => {
     expect(screen.queryByText('Chat')).toBeNull();
     expect(screen.queryByText('Call')).toBeNull();
     expect(screen.queryByText('Video')).toBeNull();
-    expect(screen.getAllByText('On Shift').length).toBe(2);       // row pill + card chip
+    expect(screen.getAllByText('On Shift').length).toBe(2);       // row + card
     // Email opens Outlook on the web in a new tab, never in place of Nexus.
     const email = screen.getByText('Email', { selector: 'a' });
     expect(email.getAttribute('target')).toBe('_blank');
     expect(email.getAttribute('href')).toContain('outlook.office.com/mail/deeplink/compose?to=sam%40x.com');
     expect(screen.queryByText('LinkedIn')).toBeNull();
     expect(screen.getByText('Reports To')).toBeTruthy();
-    // Teams presence from Graph shows on the manager's pill dot and, once
-    // his card is open, as a chip.
+    // Teams presence from Graph shows on the manager's row and, once
+    // his card is open, there too.
     fireEvent.click(document.querySelectorAll('.dir-row')[0]);
     expect((await screen.findAllByText('On a Call')).length).toBe(2);   // row + card
     // Someone else's card leads with Teams, from the one Teams helper (lib/teamsLinks.js, 11/02/2026).

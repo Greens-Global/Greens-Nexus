@@ -7,6 +7,7 @@ import { timeTrackingText } from '../lib/timeTracking';
 import { useNameResolver } from '../lib/useNameResolver';
 import { DateField } from '../tasks/components';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { ensureStepUp, isStepUpRequired, StepUpNeeded } from '../stepup/StepUp';
 import MealWaiverCard from '../components/MealWaiverCard';
@@ -80,6 +81,7 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
   const [stubs, setStubs] = useState([]);
   const [stubPeriod, setStubPeriod] = useState('');
   const [stubBusy, setStubBusy] = useState(false);
+  const [stubDone, setStubDone] = useState(false);
   const [stubOpen, setStubOpen] = useState(false);   // the upload row opens from the title's line
   const [stepLocked, setStepLocked] = useState(false);   // comp/bank need a fresh step-up
   // A failed read is an error with Retry, never an empty record (11/11/2026):
@@ -229,14 +231,14 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
 
   const uploadStub = async (file) => {
     if (!file) return;
-    setStubBusy(true);
+    setStubBusy(true); setStubDone(false);
     try {
       const form = new FormData();
       form.append('file', file);
       form.append('period', stubPeriod);
       const created = await api.hrPaystubUpload(employee.id, form);
       setStubs(s => [created, ...s]);
-      setStubPeriod('');
+      setStubPeriod(''); setStubDone(true);
     } catch (e) { toastErr?.(e?.message || 'Could not upload the paystub.'); }
     finally { setStubBusy(false); if (stubFileRef.current) stubFileRef.current.value = ''; }
   };
@@ -432,10 +434,8 @@ export default function PayTab({ employee, readOnly = false, onGoCompliance, toa
               <input className="form-input" placeholder='Pay period, e.g. "Jun 16 - Jun 30, 2026"' value={stubPeriod} data-nx-noguard=""
                 onChange={ev => setStubPeriod(ev.target.value)} style={{ flex: 1, minWidth: 200, fontSize: 13 }} aria-label="Pay Period" />
               <input ref={stubFileRef} type="file" accept="application/pdf" style={{ display: 'none' }} onChange={ev => uploadStub(ev.target.files?.[0])} />
-              <button type="button" className="secondary-btn" disabled={stubBusy} onClick={() => stubFileRef.current?.click()}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-                {stubBusy ? 'Uploading…' : 'Upload PDF'}
-              </button>
+              <LoadingButton className="secondary-btn" busy={stubBusy} done={stubDone} onClick={() => stubFileRef.current?.click()}
+                busyLabel="Uploading…" doneLabel="Uploaded" style={{ fontSize: 13 }}>Upload PDF</LoadingButton>
             </div>
           )}
           {stubsFailed && <ReadFailed what="paystubs" onRetry={() => setStubTry(n => n + 1)} />}
