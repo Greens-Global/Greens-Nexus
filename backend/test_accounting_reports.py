@@ -55,6 +55,10 @@ class ReportsProxyTests(unittest.TestCase):
 
         async def fake_get(path, params):
             self.calls.append((path, dict(params)))
+            if getattr(self, "too_long", lambda p: False)(params):
+                raise accounting.UpstreamError(500, accounting.TOO_MANY_LINES)
+            if path == "/api/internal/reports/buckets" and params.get("journals") == "PYRJ":
+                return {"ok": True, "to": params["to"], "labels": {}, "rows": [{"account_no": "61901", "bucket": "E-1", "debit": 10.1, "credit": 0}]}
             if path == "/api/internal/books" and getattr(self, "books_missing", False):
                 raise accounting.UpstreamError(404, "Accounting service returned 404")
             if path == "/api/internal/books":
@@ -101,6 +105,18 @@ class ReportsProxyTests(unittest.TestCase):
             db.close()
 
     # CR-12: Records > General Ledger Accounts.
+    def test_a_year_past_the_time_limit_is_added_up_from_halves(self):
+        url = "/accounting/reports/buckets?by=employee&journals=PYRJ&from=2026-01-01&to=2026-12-31"
+        self.too_long = lambda p: (p["from"], p["to"]) == ("2026-01-01", "2026-12-31")
+        r = self.client.get(url)
+        self.assertEqual((r.status_code, r.json()["rows"][0]["debit"], r.json()["to"]), (200, 20.2, "2026-12-31"))
+        self.assertEqual([(p["from"], p["to"]) for _, p in self.calls],
+                         [("2026-01-01", "2026-12-31"), ("2026-01-01", "2026-07-02"), ("2026-07-03", "2026-12-31")])
+        # No start date (a balance sheet column): nothing to halve, the reason stands.
+        self.too_long = lambda p: True
+        r = self.client.get("/accounting/reports/buckets?by=total&to=2026-12-31")
+        self.assertEqual((r.status_code, r.json()["detail"]), (424, accounting.TOO_MANY_LINES))
+
     def test_accounts_list_the_chart_and_fall_back_to_the_ledger(self):
         r = self.client.get("/accounting/accounts")
         self.assertEqual(r.status_code, 200, r.text)
