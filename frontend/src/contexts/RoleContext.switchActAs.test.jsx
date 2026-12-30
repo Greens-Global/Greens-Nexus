@@ -25,6 +25,7 @@ vi.mock('../api', () => ({
   }),
   setActAsSessionId: (...a) => { calls.push(['setId', ...a]); setId(...a); },
   getActAsSessionId: () => 'old-session',
+  renewActAsSessionId: (...a) => calls.push(['renew', ...a]),
 }));
 
 const { RoleProvider, useRole } = await import('./RoleContext');
@@ -71,5 +72,24 @@ describe('switchActAs', () => {
     expect(stopAsSelf).not.toHaveBeenCalled();
     expect(setId).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+// Keep Acting (12/30/2026): the same person again, with the page and what is typed in it left alone.
+describe('keepActingAs', () => {
+  it('starts a new session for the same person without reloading or clearing anything', async () => {
+    sessionStorage.setItem('nexus:act-as-info', JSON.stringify({ sessionId: 'old-session', targetEmail: 'bo@greensglobal.com', targetName: 'Bo Diaz', expiresAt: new Date(Date.now() + 60_000).toISOString() }));
+    startAsSelf.mockResolvedValue({ session_id: 'new-session', target_email: 'bo@greensglobal.com', target_name: 'Bo Diaz', expires_at: '2099-12-31T02:00:00Z' });
+    stopAsSelf.mockResolvedValue({ ok: true });
+    render(<RoleProvider><Probe /></RoleProvider>);
+    await waitFor(() => expect(screen.getByTestId('ready').textContent).toBe('ok'));
+    setId.mockClear();
+    await waitFor(() => api.keepActingAs());
+    expect(startAsSelf).toHaveBeenCalledWith('bo@greensglobal.com');
+    expect(calls).toContainEqual(['renew', 'new-session']);
+    expect(stopAsSelf).toHaveBeenCalledWith('old-session');
+    expect(setId).not.toHaveBeenCalled();                 // that one empties every cache
+    expect(assign).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.actingAs.expiresAt).toBe('2099-12-31T02:00:00Z'));
   });
 });

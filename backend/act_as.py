@@ -55,7 +55,16 @@ SESSION_TTL_HOURS = 4
 # carries the session header, so without a short cache this would add a DB
 # round trip to every single request for the whole time they're acting.
 _SESSION_CACHE_TTL = 20.0
-_session_cache: dict[str, tuple[Optional[dict], float]] = {}
+_session_cache: dict[str, tuple[Optional[dict], float, str]] = {}   # (identity, read at, the session's end)
+
+# A request that carries a session which is over is REFUSED (Neil, 12/30/2026:
+# "it still looks like you are acting as but you are actually being served your
+# own account"). It used to be answered as the real person: a tab left open past
+# the end kept the bar with the employee's name while everything it saved was
+# the administrator's own. The screen knows this refusal by these words
+# (frontend/src/lib/actAsEnd.js; test_act_as_expiry.py keeps the two in step).
+ENDED = "Your Act As session has ended. Reload the page to go on as yourself."
+STOP_PATH = "/act-as/stop"          # the one request an ended session may still make
 
 _act_as_gate = require_level_or_module(_LEVELS["manager"], "act-as", "viewer")
 
@@ -101,7 +110,8 @@ def resolve_target(session_id: str, real_email: str, db: Session) -> Optional[di
     cache_key = f"{session_id}:{real_email.lower()}"
     cached = _session_cache.get(cache_key)
     if cached and time.time() - cached[1] < _SESSION_CACHE_TTL:
-        return cached[0]
+        # Kept only for as long as the session itself: never a few seconds past its end.
+        return cached[0] if cached[2] > _iso(_now()) else None
 
     row = db.query(ActAsSession).filter(ActAsSession.id == session_id).first()
     result = None
@@ -114,7 +124,7 @@ def resolve_target(session_id: str, real_email: str, db: Session) -> Optional[di
             "acting_as": True, "real_email": row.real_email,
             "real_level": _role_for(row.real_email, db)[1],
         }
-    _session_cache[cache_key] = (result, time.time())
+    _session_cache[cache_key] = (result, time.time(), row.expires_at if result else "")
     return result
 
 
