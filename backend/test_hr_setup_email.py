@@ -250,6 +250,25 @@ class Training(Base_):
         self.assertEqual([c["title"] for c in tr.required(self.db, self.person())], ["Nexus Fundamentals"])      # a draft is never asked for
         self.assertEqual(tr.seed_paths(self.db, ME), {"paths": [], "drafts": []})
 
+    def test_ai_fundamentals_reaches_offices_managers_and_principals_once(self):
+        course = KbCourse(id="ai", title=tr.AI_COURSE, status="draft", lessons="[]")
+        self.db.add(course)
+        self.db.commit()
+        self.assertIsNone(tr.seed_ai_paths_once(self.db, ME))     # never before the course is live
+        course.status = "published"
+        who = [("Accounting", "Bookkeeper", True), ("IT", "IT Associate", True), ("Development", "Development Manager", True),
+               ("Administration", "Principal", True), ("Operations", "Site Manager I", True), ("Construction", "Construction Manager", True),
+               ("Education", "Managing Principal", True), ("", "Principal", True),
+               ("Operations", "Assistant Site Manager I", False), ("Construction", "Construction Associate", False), ("Medical", "Medical Assistant", False)]
+        for i, (dept, title, _) in enumerate(who):
+            self.person(id=f"p{i}", department=dept, job_title=title, work_email=f"p{i}@greensglobal.com", start_date="2020-01-06", status="active")
+        self.assertEqual(len(tr.seed_ai_paths_once(self.db, ME)), 2)
+        self.assertIsNone(tr.seed_ai_paths_once(self.db, ME))
+        kb_daily.run_rules(self.db)
+        asked = sorted(a.user_email for a in self.db.query(KbPlanAssignment).all())
+        self.assertEqual(asked, sorted(f"p{i}@greensglobal.com" for i, w in enumerate(who) if w[2]))   # each once, and nobody else
+        self.assertEqual({a.course_id for a in self.db.query(KbCourseAssignment).all()}, {"ai"})
+
     def test_the_facility_path_keeps_its_own_courses(self):
         self.db.add_all([KbCourse(id=i, title=t, status="published", lessons="[]") for i, t in (("nf", "Nexus Fundamentals"), ("cs", "Customer Service"))])
         self.db.add(KbTrainingPlan(id="p", name="New Hire: Facility Team", kind="onboarding", active=True, due_days=30, created_by=ME, created_at="2026-11-05",
