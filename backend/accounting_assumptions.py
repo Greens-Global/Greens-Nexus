@@ -339,6 +339,15 @@ AMA_EDIT_CARD = _flag("NEXUS_AMA_EDIT_CARD", True)
 # Bookkeeper - nothing reaches Intacct.
 AMA_PUSH_TO_INTACCT = _flag("NEXUS_AMA_INTACCT_PUSH", False)
 
+# Vendors, customers, items, classes and departments (Neil, 12/29/2026): an
+# approved change is written to Intacct by Nexus. OFF until the first one is
+# tried on a test vendor in production (dev can never write to Intacct);
+# NEXUS_PARTNER_PUSH=true turns it on. While off an approved change waits as
+# "Approved - Awaiting Intacct" and leaves by the import file, as before.
+PARTNER_PUSH = _flag("NEXUS_PARTNER_PUSH", False)
+PARTNER_BULK_MAX = 500          # records in one press
+PARTNER_UNUSED_YEARS = 3        # Neil: "let's do 3 years"
+
 # CR-13 (assumption, Charmi to confirm) - 'new_entry' mode only: the journal
 # the reclass entry posts to (GJ), its date ('original' = the AMA line's own
 # date, or 'today') and the state it is created in (Posted).

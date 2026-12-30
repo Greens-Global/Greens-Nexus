@@ -169,6 +169,7 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "search_nexus", "resolve_refs", "find_vendors", "get_vendor",
         "sign_requests", "sign_request", "whats_new", "announcements",
         "my_items", "find_items", "my_purchase_requests", "my_reimbursements",
+        "intacct_records",          # vendor, customer, item, class and department records (Neil, 12/29/2026)
         # The two ChatGPT's deep research and company knowledge look for by name (Neil, 12/28/2026).
         "search", "fetch"}
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
