@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -457,6 +457,48 @@ describe('CompensationReport', () => {
 // 10/27: a filter box under every heading (columnFilters.jsx, as on MRE):
 // typing narrows the rows, the Total line follows, Export writes only what
 // the boxes leave, and nothing left is the shared row with its gray link.
+describe('CompensationReport - paid only a year before (Neil, 12/30/2026)', () => {
+  // One paycheck last December, never added to People: nothing in this period.
+  const once = { ...lee, code: 'E-0900', name: 'Once Paid', company: '', companyName: '', department: '', title: '', inPeople: false, active: true, priorOnly: true,
+    cur: totals(), prior: totals({ payroll: 1000, pjGross: 1000 }), accounts: { cur: {}, prior: { payroll: [acct('61905', 'Hourly Payroll', 1000)] } } };
+  // The same, but People has them working here: they stay on the list and say so.
+  const known = { ...once, code: 'E-0901', name: 'Known Person', email: 'known@x.com', inPeople: true };
+  const lists = (...people) => api.getCompensationReport.mockResolvedValue({ ...report, people });
+  afterEach(() => { api.getCompensationReport.mockImplementation(async () => report); });
+
+  it('is off the list, is not counted, and what they cost stays in the year before', async () => {
+    lists(valinda, once);
+    render(<CompensationReport />);
+    await screen.findByText('Valinda Cranfill');
+    expect(screen.queryByText('Once Paid')).toBeNull();
+    const says = screen.getByTestId('comp-sentence').textContent;
+    expect(says).toContain(', 1 person.');
+    expect(says).toContain("1 person paid only a year before is not listed; what they cost is in that year's total.");
+    // 58,096.87 against 60,676.84 + 1,000.00 = 6% less; without them it would read 4% less.
+    expect(says).toContain('6% less than');
+    fireEvent.click(screen.getByTitle('Open the compensation report for everyone listed'));
+    expect((await screen.findAllByText('61,676.84')).length).toBeGreaterThan(0);
+  });
+
+  it('keeps a person People has, even with nothing in this period', async () => {
+    lists(valinda, known);
+    render(<CompensationReport />);
+    await screen.findByText('Known Person');
+    expect(screen.getByText('Nothing in this period')).toBeTruthy();
+    expect(screen.getByTestId('comp-sentence').textContent).not.toContain('paid only a year before');
+  });
+
+  it('Customize > Show Inactive Employees lists them again', async () => {
+    lists(valinda, once);
+    render(<CompensationReport />);
+    await screen.findByText('Valinda Cranfill');
+    fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
+    fireEvent.click(await screen.findByLabelText(/Show Inactive Employees/));
+    expect(await screen.findByText('Once Paid')).toBeTruthy();
+    expect(screen.getByTestId('comp-sentence').textContent).not.toContain('paid only a year before');
+  });
+});
+
 describe('CompensationReport - column filter boxes (10/27)', () => {
   it('a text box and an amount box narrow the rows, the Total follows, and Export writes only them', async () => {
     api.getCompensationReport.mockResolvedValueOnce({ ...report, people: [valinda, lee] });
