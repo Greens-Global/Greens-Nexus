@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Building2, Check, ChevronDown, CircleHelp, ExternalLink, FolderOpen, FolderUp, Home, Landmark, Mail, Pencil, Plus, RefreshCw, Tags, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { api, withFreshReads } from '../../api';
+import { syncLedger } from '../../lib/ledgerSync';
 import { useRightAway } from './rightAway';
 import Amount, { formatAmount } from './Amount';
 import AsyncSection, { SkeletonBlocks } from '../AsyncState';
@@ -605,6 +606,7 @@ function LeasingTabBody({ canEdit = false, canDelete = false }) {
       .then((d) => { setSynced(d); return withFreshReads(reload); })   // item 13 (10/23): past the server's cache
       .catch((e) => setError(e?.message || 'Could not sync with the ledger.'))
       .finally(() => setSyncing(false));
+    syncLedger().then((newer) => { if (newer) withFreshReads(reload); });
   };
   const linked = [...(roll?.linked || []), ...(synced?.linked || [])];
   const possiblyEnded = rollRows.filter((r) => r.lease?.possiblyEnded).length;

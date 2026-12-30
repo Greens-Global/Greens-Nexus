@@ -10,6 +10,7 @@ import { DateField } from '../../tasks/components';
 import { MAX as MAX_COL, dragWidth, measureColumn, nextFit, tipFor } from './columnFit';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { useIsMobile } from '../../lib/useIsMobile';
+import { syncLedger, useLedgerSync } from '../../lib/ledgerSync';
 
 // The Reports toolbar's controls (Neil and Charmi, Sep 25): everything is a
 // dropdown on ONE slim row, so the statement starts high on the page - no
@@ -1645,11 +1646,26 @@ export function PickText({ text, base, fold = true }) {
  * - stays as it is, because the rows are swapped in place, never cleared.
  * `what` names the table in the tooltip and, when a screen has several tables,
  * in the button's name ("Refresh Runs").
+ *
+ * It also reads Intacct itself (Neil, 12/29/2026): the table is read at once,
+ * the button keeps turning while the sync runs, and the table is read again
+ * when it is done (lib/ledgerSync.js; LedgerSyncNote says how it went).
+ * `ledger={false}` for a table with nothing from Intacct in it.
  */
-export function SyncButton({ onSync, busy = false, syncedAt = null, what = '', title = '' }) {
+export function SyncButton({ onSync, busy: reading = false, syncedAt = null, what = '', title = '', ledger = true }) {
+  const syncing = useLedgerSync().phase === 'syncing' && ledger;
+  const busy = reading || syncing;
+  // The last one drawn: the period may have changed since the press, and the
+  // button may have gone back into the More menu.
+  const again = useRef(onSync);
+  useEffect(() => { again.current = onSync; }, [onSync]);
+  const press = () => {
+    if (busy) return;
+    onSync();
+    if (ledger) syncLedger().then((newer) => { if (newer) again.current(); });
+  };
   // Step 2 of the 12/06/2026 plan: the button reads "Refresh" on every
   // Accounting screen (the Dashboard's said Refresh, the tables said Sync).
-  // It reads the table again; it does not start an Intacct sync.
   const name = what ? `Refresh ${what}` : 'Refresh';
   const when = syncedAt ? ` Last refreshed ${formatTime(syncedAt)}.` : '';
   // Neil, 12/15/2026: "remove the word Refresh and just show the icon" - on a
@@ -1657,8 +1673,8 @@ export function SyncButton({ onSync, busy = false, syncedAt = null, what = '', t
   // Refresh, and the icon turns while it reads); the More menu, a list of
   // words, still says it (.acct-refresh-word in style.css).
   return (
-    <button type="button" style={{ ...button(false), cursor: busy ? 'default' : 'pointer' }} onClick={() => { if (!busy) onSync(); }} aria-busy={busy || undefined}
-      aria-label={name} title={busy ? 'Refreshing...' : title || `${name} - read ${what ? `the ${what.toLowerCase()}` : 'this table'} again from the ledger. Nothing else on the screen reloads.${when}`}>
+    <button type="button" style={{ ...button(false), cursor: busy ? 'default' : 'pointer' }} onClick={press} aria-busy={busy || undefined}
+      aria-label={name} title={syncing ? 'Syncing from Intacct...' : busy ? 'Refreshing...' : title || `${name} - read ${what ? `the ${what.toLowerCase()}` : 'this table'} again${ledger ? ', with the latest from Intacct' : ''}. Nothing else on the screen reloads.${when}`}>
       <RefreshCw size={14} className={busy ? 'spin' : undefined} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
       <span className="acct-refresh-word">Refresh</span>
     </button>
