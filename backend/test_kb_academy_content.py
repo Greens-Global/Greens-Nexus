@@ -215,3 +215,28 @@ def test_every_course_has_the_fundamentals_shape():
             heads = {"".join(t.get("text", "") for t in b.get("content", [])) for b in L["blocks"]["content"] if b.get("type") == "heading"}
             wrong += [f"{c.title}: {L['title']} has no {h}" for h in ("Try It Now", "Key Points") if h not in heads]
     assert wrong == []
+
+
+def test_every_screenshot_is_there_and_its_marks_stand_on_it():
+    """A shot names a file the app ships, says its true size, and marks nothing outside it."""
+    import re
+    import struct
+    from pathlib import Path
+    root = Path(__file__).resolve().parent
+    seen = 0
+    for md in (root / "kb_seed" / "academy").rglob("*.md"):
+        for raw in re.findall(r"```figure\n(.*?)\n```", md.read_text(encoding="utf-8").replace("\r\n", "\n"), flags=re.S):
+            if md.name == "README.md":
+                continue
+            d = json.loads(raw)
+            if d["kind"] != "shot":
+                continue
+            seen += 1
+            head = (root.parent / "frontend" / "public" / d["src"].lstrip("/")).read_bytes()[:30]
+            assert head[12:16] == b"VP8 ", d["src"]   # lossy webp: the size sits at byte 26
+            w, h = struct.unpack("<HH", head[26:30])
+            assert (w & 0x3FFF, h & 0x3FFF) == (d["w"], d["h"]), d["src"]
+            assert d["alt"] and d["callouts"]
+            for m in d["callouts"]:
+                assert m["x"] >= 0 and m["y"] >= 0 and m["x"] + m["w"] <= d["w"] and m["y"] + m["h"] <= d["h"], (md.name, m["text"])
+    assert seen

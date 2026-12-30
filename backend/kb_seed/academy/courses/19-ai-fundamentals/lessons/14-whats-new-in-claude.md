@@ -1,0 +1,46 @@
+---
+title: What's New in Claude This Month
+summary: See what changed in Claude lately, what it means for you here, and what you can ignore.
+part: Make It a Habit
+---
+
+Claude changes nearly every week. You do not have to follow it. Once a month we go through the official list, update this course and write the few things that matter to us on this page.
+
+Last checked: 12/30/2026.
+
+## What Changed
+
+| Since | What is new | What it means for you |
+|---|---|---|
+| 12/21/2026 | New models, Opus 5.6 and Sonnet 5.6 | Nothing to do. They are better at everyday work, and Opus 5.6 is better at reading charts and diagrams. |
+| 12/21/2026 | You can choose the model in Claude Duet, where our settings allow it | Leave it alone unless Duet feels too slow or too shallow. |
+| 12/18/2026 | On a browser task, Claude can look for a sign-in code in your email and use it after you say yes | Type the code yourself. That keeps codes out of your conversation. |
+| 12/11/2026 | You can ask for a document, slides or a spreadsheet while you talk to Claude | Handy in the truck. Say it, then check the file at your desk. |
+
+## What Is Coming
+
+- On 02/16/2027, older versions of the Claude desktop app may lose Auto mode. Say yes when the app asks to update.
+
+## Not Switched On Here
+
+You may read about these online. They are off in our account, so do not look for them:
+
+- Letting Claude control your whole computer.
+- Moving files in and out of connected apps through Claude. Save the file and put it in Egnyte yourself.
+- Sharing a conversation with people outside the company.
+
+## If Your Screen Does Not Match
+
+Buttons move. Look for the same word somewhere close by, or ask Claude: "Where did Projects go?" If a lesson in this course is wrong, tell us, so that the next person does not get stuck. Send IT a ticket and name the lesson.
+
+## Try It Now
+
+- [ ] Pick one line from the table and try it.
+- [ ] Update the Claude app on your computer and your phone.
+
+## Key Points
+
+- This page is checked every month against the official list.
+- You can ignore most changes.
+- Keep the apps up to date.
+- Something here is wrong? Tell IT which lesson.

@@ -33,6 +33,16 @@ describe('Figure', () => {
     expect(fills[1].style.width).toBe('50%');
     expect(screen.getByText('25 to 75')).toBeTruthy();
   });
+  it('lays numbered outlines over a real screenshot and explains each below', () => {
+    const { container } = render(<Figure kind="shot" data={{ title: 'Menu', src: '/course-shots/a/b.webp', alt: 'The menu', w: 200, h: 100, callouts: [{ x: 50, y: 25, w: 100, h: 50, text: 'Press New.' }] }} />);
+    expect(screen.getByAltText('The menu').getAttribute('src')).toBe('/course-shots/a/b.webp');
+    const { left, top, width, height } = container.querySelector('.kb-shot-mark').style;
+    expect([left, top, width, height]).toEqual(['25%', '25%', '50%', '50%']);
+    expect(container.querySelector('.kb-fig-key li').textContent).toBe('1Press New.');
+    cleanup();
+    render(<Figure kind="shot" data={{ title: 'No picture', w: 200, h: 100 }} />);
+    expect(document.querySelector('img')).toBeNull();
+  });
   it('numbers the parts of a drawing and names each in the key', () => {
     const { container } = render(<Figure kind="drawing" data={{ title: 'Door', draw: 'door-roll-up', callouts: [{ label: 'Hood', note: 'Covers the drum.' }, { label: 'Guides' }, { label: 'Curtain' }] }} />);
     expect(container.querySelectorAll('.kb-drawing-marks text').length).toBe(3);
