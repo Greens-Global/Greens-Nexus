@@ -27,6 +27,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import construction_change_limit as change_limit
 import construction_changes as cc
 import construction_closeout as cx
 import construction_company
@@ -125,6 +126,9 @@ def job_changes(job_id: str, user: dict = Depends(get_current_user), db: Session
     cos = db.query(C).filter(C.project_id == p.id, C.deleted_at == "").order_by(C.created_at.desc()).all() if money else []
     names = _names(db, [t.created_by for t in tickets] + [c.created_by for c in cos] + [c.approver_email for c in cos])
     full = _may_review(db, user, p)
+    limit = change_limit.limit_for(db, p.company_id or "") if money else 0
+    may_be_named = [e for e in change_limit.approvers(db, p) if e != _me(user)] if money and full else []
+    approver_names = _names(db, may_be_named) if may_be_named else {}
     # A ticket whose change order was voided or declined before that freed it
     # (12/27/2026) reads as signed: it can be priced again.
     held = [t.change_order_id for t in tickets if t.status == "priced" and t.change_order_id]
@@ -138,7 +142,10 @@ def job_changes(job_id: str, user: dict = Depends(get_current_user), db: Session
         # Each person's hours only for a job reviewer (review M4): the crew
         # sees one total line - the hours-only rule of the labor tab.
         "fieldTickets": [_t(t) for t in tickets],
-        "changeOrders": [cc.co_to_dict(c, names) for c in cos],
+        "changeOrders": [{**cc.co_to_dict(c, names), "overLimit": change_limit.over(c.amount, limit)} for c in cos],
+        # The company's change order limit (12/29/2026) and who may be named to
+        # approve one - for the people who price them.
+        "limit": limit, "approvers": [{"email": e, "name": approver_names.get(e, "") or e} for e in may_be_named],
         # The same sums Money reads (12/29/2026): `pending` is waiting on an
         # approver or out for signature, a draft is `draft`; `contractValue` is
         # the client's contract as it stands, the signed changes it does not
@@ -384,8 +391,11 @@ def _apply_co(db, user, p, c, data: dict) -> None:
         if em:
             if em == _me(user):
                 raise HTTPException(422, "The approver must be someone else.")
-            from routers.construction import _check_people
-            _check_people(db, user, [em])
+            # A Super Administrator works in one company and may approve in any
+            # (12/29/2026): offered on the list, so taken from it.
+            if em not in change_limit.approvers(db, p):
+                from routers.construction import _check_people
+                _check_people(db, user, [em])
             # Review M2: the approver reads the amount, so they must be a job
             # reviewer who may see the contract value.
             if not cc.may_approve(db, em, p):
@@ -558,6 +568,11 @@ def _ready_to_send(db, p, c) -> None:
         raise HTTPException(422, "Give the change order a title.")
     if c.approver_email and not c.approved_at and not cc.may_approve(db, c.approver_email, p):
         raise HTTPException(422, "Its approver can no longer approve it. Edit it and pick someone else.")
+    # Over the company's limit (Neil, 12/29/2026): never out without a second person.
+    if not c.approved_at:
+        no = change_limit.refusal(db, p, c)
+        if no:
+            raise HTTPException(422, no)
 
 
 def _send(db, user, p, c, back: str, **undo) -> models.ConstructionChangeOrder:
@@ -607,6 +622,7 @@ def send_change_order(co_id: str, body: COBody = None, user: dict = Depends(get_
         _claim_co(db, c, "draft", "awaiting_approval")
         cc.ask_approval(db, p, c)
         cc._activity(db, p, c, "approval_asked", _me(user), f"asked {c.approver_email} to approve {c.number}")
+        _emit(db, "change_order.approval_asked", c, user, extra={"job_id": p.id})
         return _finish(idem, db, user, cc.co_to_dict(c))
     db.flush()
     _claim_co(db, c, "draft", "sending")
@@ -663,6 +679,9 @@ def _approve_sub(db, user, p, c) -> dict:
         raise HTTPException(409, "This change order is not waiting for approval.")
     if not (c.title or "").strip():
         raise HTTPException(422, "Give the change order a title.")
+    no = change_limit.refusal(db, p, c)
+    if no:
+        raise HTTPException(422, no)
     c.status, c.approved_by, c.approved_at, c.modified_at = "approved", me, cc.now(), cc.now()
     cc.apply_sub(db, p, c, me)
     if c.approver_email:
@@ -1166,3 +1185,53 @@ def void_signoff(job_id: str, user: dict = Depends(get_current_user), db: Sessio
     if not _may_review(db, user, p):
         raise HTTPException(403, "Only a job manager can void the sign-off.")
     return {"signoff": cx.void_signoff(db, user, p.id)}
+
+
+# ── The change order limit (Neil, 12/29/2026, construction_change_limit.py) ──
+
+class LimitIn(BaseModel):
+    amount: Optional[float] = 0          # 0 = no limit
+    reset: bool = False                  # a company: drop its own and follow the default
+
+
+def _limit_company(db: Session, user: dict, company: str) -> str:
+    """Settings > Construction is an Administrator's; one limited to certain
+    companies sets those, never the default everyone follows."""
+    from auth import company_ok, company_scope
+    from routers.construction import _level
+    if _level(user) < 4:
+        raise HTTPException(403, "Only an administrator can open the change order limit.")
+    cid = (company or "").strip()
+    if cid and db.get(models.HrEntity, cid) is None:
+        raise HTTPException(404, "That company was not found.")
+    scope = company_scope(user, db)
+    if scope is not None and (not cid or not company_ok(cid, scope)):
+        raise HTTPException(403, "The change order limit of that company is outside your access.")
+    return cid
+
+
+def _limit_out(db: Session, cid: str) -> dict:
+    return {"amount": change_limit.limit_for(db, cid), "company": cid,
+            "hasOverride": change_limit.scoped_settings.has_override(db, change_limit.SETTING_KEY, cid)}
+
+
+@router.get("/change-order-limit")
+def get_change_order_limit(company: str = "", user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _limit_out(db, _limit_company(db, user, company))
+
+
+@router.put("/change-order-limit")
+def save_change_order_limit(body: LimitIn, company: str = "", user: dict = Depends(get_current_user),
+                            db: Session = Depends(get_db)):
+    """The limit for every company (company '') or one company's own."""
+    import math
+    cid = _limit_company(db, user, company)
+    if body.reset and cid:
+        change_limit.scoped_settings.reset(db, change_limit.SETTING_KEY, cid)
+    else:
+        n = float(body.amount or 0)
+        if not math.isfinite(n) or n < 0 or n > change_limit.MOST:
+            raise HTTPException(422, "The limit is a dollar amount, or 0 for none.")
+        change_limit.scoped_settings.save(db, change_limit.SETTING_KEY, cid, {"amount": round(n, 2)}, _me(user))
+    db.commit()
+    return _limit_out(db, cid)

@@ -970,6 +970,8 @@ export const api = {
   leaveCompareQuickbooks: (file, name = '') => req('/leave-balances/compare-quickbooks', { method: 'POST', body: JSON.stringify({ file, name }) }),
   // Leave year end (Oct 27 2026, leave_year_end.py): Use It Or Lose It by
   // default, carry options per company; HR previews before it applies.
+  changeOrderLimit:         (company = '') => req(`/construction/change-order-limit${company ? `?company=${encodeURIComponent(company)}` : ''}`),
+  changeOrderLimitSave:     (body, company = '') => req(`/construction/change-order-limit${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   leaveYearEndSettings:     (company = '') => req(`/leave-balances/year-end/settings${company ? `?company=${encodeURIComponent(company)}` : ''}`),
   leaveYearEndSettingsSave: (body, company = '') => req(`/leave-balances/year-end/settings${company ? `?company=${encodeURIComponent(company)}` : ''}`, { method: 'PUT', body: JSON.stringify(body) }),
   leaveYearEndPreview:      (company = '', period = 'next') => req(`/leave-balances/year-end/preview?company=${encodeURIComponent(company)}&period=${period}`),

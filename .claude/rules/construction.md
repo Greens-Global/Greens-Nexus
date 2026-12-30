@@ -169,8 +169,18 @@ paths:
   funded short carries the difference. A change order WITH A SUB
   (`commitment_id`) needs no signer: Approve raises that commitment once,
   Void takes it back. A change order's envelope opens only for cost viewers,
-  its sender and signer, and carries no amount. A threshold for approval
-  stays an automation rule (not built: the amount is kept out of Workflows).
+  its sender and signer, and carries no amount.
+  THE CHANGE ORDER LIMIT (Neil, 12/29/2026: "Go with your recommendations",
+  `construction_change_limit.py`): one amount per company in Settings >
+  Construction, off until an administrator sets it, never a number in code.
+  Over it a change order is neither sent nor approved until someone other
+  than its writer is named and approves it; the people offered are the job's
+  managers, the company's manager tier and the Super Administrators.
+  Workflows reads only a yes or no, Over the Limit, and
+  `change_order.approval_asked` fires before anything goes out - the amount
+  and the limit stay out of it. An employee taken off a job keeps seeing its
+  project in Tasks where finished work there is theirs (his call, 12/29/2026);
+  an outside guest does not.
   RECORDS: one number a register row, never cleared, continued after the
   highest in use; an RFI entered with its answer is Answered. A job's permit
   writes the property's status only from a result or date of its own, and a

@@ -20,10 +20,14 @@ transaction (`_emit`):
                          rule above); the days it moves the finish are.
 
 Round Two (11/05/2026) - the rest of the job, so "a change order over
-$25,000 waits for Neil" is a rule an administrator sets, never code:
+$25,000 waits for Neil" is a rule an administrator sets, never code (the
+limit is Settings > Construction, 12/29/2026):
   punch.verified         construction_jobs.punch_verify (subject: the job;
                          extra task_id / title)
   field_ticket.signed    construction_handover.sign_field_ticket
+  change_order.approval_asked  a named approver was asked, before anything is
+                         sent or approved (12/29/2026) - with Over the Limit,
+                         a yes or no (construction_change_limit.py)
   change_order.sent      sent to the owner or client for signature
   change_order.approved  the internal approver approved it (then sent)
   change_order.sent_back the internal approver sent it back (extra note)
@@ -86,6 +90,11 @@ def _job_name(row) -> str:
     return str(j[1] or "") if j is not None else ""
 
 
+def _over_limit(row) -> bool:
+    import construction_change_limit
+    return construction_change_limit.over_on(_conn(row), _child_company(row), getattr(row, "amount", 0))
+
+
 def _visible(db, user, row) -> bool:
     if not user or row is None:
         return False
@@ -140,6 +149,7 @@ attach_property(models.ConstructionDailyLog, "wf_job_name", _job_name)
 attach_property(models.ConstructionRfi, "wf_job_name", _job_name)
 attach_property(models.ConstructionSubmittal, "wf_job_name", _job_name)
 attach_property(models.ConstructionChangeOrder, "wf_job_name", _job_name)
+attach_property(models.ConstructionChangeOrder, "wf_over_limit", _over_limit)
 attach_property(models.ConstructionFieldTicket, "wf_job_name", _job_name)
 attach_property(models.ConstructionWeeklyReport, "wf_job_name", _job_name)
 
@@ -233,8 +243,8 @@ entity("submittal", label="Submittal", model=models.ConstructionSubmittal, modul
        visible_to=_visible)
 
 
-CO_STATUSES = [("draft", "Draft"), ("awaiting_approval", "Awaiting Approval"), ("sent", "Sent"),
-               ("signed", "Signed"), ("declined", "Declined"), ("void", "Void")]
+CO_STATUSES = [("draft", "Draft"), ("awaiting_approval", "Awaiting Approval"), ("approved", "Approved"),
+               ("sent", "Sent"), ("signed", "Signed"), ("declined", "Declined"), ("void", "Void")]
 CO_REASONS = [("owner_request", "Owner Request"), ("unforeseen", "Unforeseen Condition"),
               ("design", "Design Change"), ("code", "Code Requirement"), ("other", "Other")]
 
@@ -249,6 +259,8 @@ entity("change_order", label="Change Order", model=models.ConstructionChangeOrde
            F("title", "Title", "text"),
            F("reason", "Reason", "select", options=CO_REASONS),
            F("status", "Status", "select", options=CO_STATUSES),
+           # Yes or no only (Neil, 12/29/2026): the amount and the limit stay out.
+           F("over_limit", "Over the Limit", "bool", path="wf_over_limit"),
            F("schedule_impact_days", "Schedule Impact (Days)", "number"),
            F("signer_name", "Signed By", "text"),
            F("signed_at", "Signed At", "datetime"),
@@ -312,7 +324,7 @@ SAMPLE_RFI = {"job": "Temecula Phase 2 - Building C", "number": "RFI-014", "subj
               "status": "open", "ball_in_court": "Architect", "responder_email": "marcus.ruiz@greensglobal.com",
               "due_on": "2026-11-10", "answered_on": "", "schedule_impact_days": 0}
 SAMPLE_CO = {"job": "Temecula Phase 2 - Building C", "number": "CO-003", "title": "Extra footing at grid D-2",
-             "reason": "unforeseen", "status": "signed", "schedule_impact_days": 2, "signer_name": "Dana Owens",
+             "reason": "unforeseen", "status": "signed", "over_limit": True, "schedule_impact_days": 2, "signer_name": "Dana Owens",
              "signed_at": "2026-11-05T18:20:00+00:00"}
 SAMPLE_SUBMITTAL = {"job": "Temecula Phase 2 - Building C", "number": "SUB-031", "title": "Roof membrane",
                     "spec_section": "07 54 00", "status": "approved_as_noted", "revision": 1,
@@ -366,6 +378,10 @@ event("punch.verified", entity="job", label="Punch Item Is Verified", module=MOD
                                     actor="marcus.ruiz@greensglobal.com"))
 event("field_ticket.signed", entity="field_ticket", label="Field Ticket Is Signed", module=MODULE, group="Construction",
       may_use=may_use, sample=_full(SAMPLE_FT, extra={"job_id": "temecula-c"}, actor="ana.lopez@greensglobal.com"))
+event("change_order.approval_asked", entity="change_order", label="Change Order Needs Approval", module=MODULE,
+      group="Construction", may_use=may_use,
+      sample=_full(dict(SAMPLE_CO, status="awaiting_approval", signer_name="", signed_at=""), extra={"job_id": "temecula-c"},
+                   actor="marcus.ruiz@greensglobal.com"))
 event("change_order.sent", entity="change_order", label="Change Order Is Sent for Signature", module=MODULE,
       group="Construction", may_use=may_use,
       sample=_full(dict(SAMPLE_CO, status="sent", signer_name="", signed_at=""), extra={"job_id": "temecula-c"},
