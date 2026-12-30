@@ -317,5 +317,73 @@ class TrackMe(unittest.TestCase):
         self.assertEqual(r.json()["stored"], 1)
 
 
+    # ── the Locations map (/timeclock/locations) ─────────────────────────────
+
+    def _locate(self, email, kind, minutes_ago, lat="33.0000", lng="-117.0000"):
+        at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        self.db.add(models.TimePunch(id=f"pl-{email}-{kind}-{minutes_ago}", employee_email=email, kind=kind,
+                                     at=_iso(at), local_date=at.strftime("%Y-%m-%d"), tz_offset_min=0,
+                                     voided=0, source="web", created_by=email, created_at=_iso(at),
+                                     lat=lat, lng=lng, accuracy_m=30))
+        self.db.commit()
+
+    def _locations(self):
+        self._as(MGR)
+        return {p["email"]: p for p in self.client.get("/timeclock/locations").json()["people"]}
+
+    def _share(self, ping):
+        self._as(EMP)
+        self.client.post("/timeclock/track/me/consent", json={"granted": True})
+        r = self.client.post("/timeclock/track/me/ping", json={"pings": [ping]})
+        self.assertEqual(r.json()["stored"], 1, r.text)
+
+    def test_locations_shows_the_phones_live_point_over_an_older_punch(self):
+        self._locate(EMP, "in", 300)             # this morning, with a location
+        self._punch(EMP, "out", minutes_ago=200)
+        self._punch(EMP, "in", minutes_ago=40)   # clocked in again from a desktop, no location
+        self.assertTrue(self._locations()[EMP]["locStale"])
+        self._share({**HERE, "permission": "always"})
+        row = self._locations()[EMP]
+        self.assertEqual((row["lat"], row["lng"], row["accuracyM"]), (HERE["lat"], HERE["lng"], 12))
+        self.assertEqual((row["live"], row["locStale"], row["device"], row["permission"]),
+                         (True, False, "mobile", "always"))
+        self.assertEqual(row["status"], "working")
+
+    def test_locations_lists_a_sharing_person_with_no_located_punch(self):
+        self._punch(EMP, "in", minutes_ago=40)
+        self.assertNotIn(EMP, self._locations())
+        self._share(HERE)
+        self.assertTrue(self._locations()[EMP]["live"])
+
+    def test_a_newer_located_punch_beats_the_live_point(self):
+        self._punch(EMP, "in", minutes_ago=40)
+        self._share({**HERE, "at": _iso(datetime.now(timezone.utc) - timedelta(minutes=20))})
+        self._locate(EMP, "break_start", 5)
+        row = self._locations()[EMP]
+        self.assertEqual((row["lat"], row["live"]), ("33.0000", False))
+
+    def test_clocked_out_or_quiet_sessions_never_read_live(self):
+        self._locate(EMP, "in", 300)
+        self._share(HERE)
+        self.assertTrue(self._locations()[EMP]["live"])
+        # Gone quiet past the idle window: back to the punch spot.
+        old = _iso(datetime.now(timezone.utc) - timedelta(seconds=tc._TRACK_IDLE_STOP_SEC + 60))
+        self.db.query(models.TrackPing).update({models.TrackPing.received_at: old})
+        self.db.commit()
+        self.assertFalse(self._locations()[EMP]["live"])
+        # Clocked out: never live, whatever the session says.
+        self.db.query(models.TrackPing).update({models.TrackPing.received_at: _iso(datetime.now(timezone.utc))})
+        self.db.commit()
+        self._locate(EMP, "out", 1)
+        self.assertFalse(self._locations()[EMP]["live"])
+
+    def test_live_points_stay_inside_the_viewers_team(self):
+        self._as(FAR)
+        self._punch(FAR, "in", minutes_ago=40)
+        self.client.post("/timeclock/track/me/consent", json={"granted": True})
+        self.client.post("/timeclock/track/me/ping", json={"pings": [HERE]})
+        self.assertNotIn(FAR, self._locations())
+
+
 if __name__ == "__main__":
     unittest.main()
