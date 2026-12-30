@@ -196,6 +196,7 @@ paths:
   in Manage > Learning Paths. It shows REAL screenshots with numbered outlines
   laid over them (the `shot` figure, `public/course-shots`; public files, so
   made-up names and work only); a Nexus screen stays a drawn `screen`. It is
-  checked against Claude every month by `docs/AI-Course-Updates.md`: a pull
+  checked against Claude once a year by `docs/AI-Course-Updates.md` (a yearly
+  task assigned to Pranshu): a pull
   request Neil approves, never an automatic publish, and never the Anthropic
   API key.

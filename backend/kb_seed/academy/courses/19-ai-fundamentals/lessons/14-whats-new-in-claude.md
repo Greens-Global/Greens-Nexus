@@ -1,10 +1,10 @@
 ---
-title: What's New in Claude This Month
+title: What's New in Claude
 summary: See what changed in Claude lately, what it means for you here, and what you can ignore.
 part: Make It a Habit
 ---
 
-Claude changes nearly every week. You do not have to follow it. Once a month we go through the official list, update this course and write the few things that matter to us on this page.
+Claude changes nearly every week. You do not have to follow it. Once a year we go through the official list, update this course and write the few things that matter to us on this page. In between, your screen may be ahead of the pictures here.
 
 Last checked: 12/30/2026.
 
@@ -40,7 +40,7 @@ Buttons move. Look for the same word somewhere close by, or ask Claude: "Where d
 
 ## Key Points
 
-- This page is checked every month against the official list.
+- This course is checked once a year against the official list, so trust your screen first.
 - You can ignore most changes.
 - Keep the apps up to date.
 - Something here is wrong? Tell IT which lesson.

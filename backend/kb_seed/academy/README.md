@@ -10,7 +10,7 @@ courses `07-property-and-vendor-management`, `08-fundamentals-of-accounting`,
 `09-intacct-fundamentals` and `10-leading-with-nexus`, then `11` to `18`, the
 short courses the onboarding paths name (`hr_onboarding_training.PATHS`; about
 30 minutes each, one page to keep at the end), and `19-ai-fundamentals`, which teaches
-Claude and is checked against Claude every month (`docs/AI-Course-Updates.md`). None after the sixth is on the
+Claude and is checked against Claude every year (`docs/AI-Course-Updates.md`). None after the sixth is on the
 plan; `plan.json` may list any subsequence of `kb_academy.ORDER`. A course.json may carry
 `teaches` (the Nexus modules it teaches, for Keeps Up and the Help panel) and
 `departments` (the department it shelves under; the Academy's by default); a
