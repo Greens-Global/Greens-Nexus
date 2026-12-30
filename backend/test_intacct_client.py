@@ -284,6 +284,26 @@ class MasterRecordTests(Base):
         self.assertEqual(ic.create_master("vendor", {"name": "Cove", "email": "hi@cove.com"}, post=fake), "901")
         self.assertIn("<create><VENDOR><NAME>Cove</NAME><DISPLAYCONTACT><PRINTAS>Cove</PRINTAS><EMAIL1>hi@cove.com</EMAIL1></DISPLAYCONTACT></VENDOR></create>", fake.calls[1][1])
 
+    def test_who_else_is_on_a_contact_card(self):
+        def row(i, contact, tag="vendor"):
+            return f"<{tag.upper()}><{tag.upper()}ID>{i}</{tag.upper()}ID><NAME>N{i}</NAME><DISPLAYCONTACT.CONTACTNAME>{contact}</DISPLAYCONTACT.CONTACTNAME></{tag.upper()}>"
+        login, both = (200, _ok(_session_result())), [("vendor", "V1", "NV1"), ("customer", "C1", "NC1")]
+        fake = FakeIntacct([login, (200, _ok(_data("query", [row("V1", "O'Hara &amp; Co(V1)")]))), (200, _ok(_data("query", [row("C1", "O'Hara &amp; Co(V1)", "customer")])))])
+        self.assertEqual(ic.contact_users("O'Hara & Co(V1)", post=fake), both)
+        self.assertIn("<filter><equalto><field>DISPLAYCONTACT.CONTACTNAME</field><value>O'Hara &amp; Co(V1)</value></equalto></filter>", fake.calls[1][1])
+        self.assertNotIn("readByQuery", fake.calls[1][1])         # it refuses a linked record's field (live, 12/29/2026)
+        # The filter refused: every record is read, to the last page, and compared here.
+        nobody = (200, _ok(_data("query", [])))
+        for first in ([(200, _failure("no"))], [nobody, nobody]):
+            fake = FakeIntacct([login, *first, (200, _ok(_data("query", [row("V0", "Other")], remaining=1))), (200, _ok(_data("query", [row("V1", "O'Hara &amp; Co(V1)")]))),
+                                (200, _ok(_data("query", [row("C1", "O'Hara &amp; Co(V1)", "customer")])))])
+            self.assertEqual(ic.contact_users("O'Hara & Co(V1)", post=fake), both)
+            self.assertIn("<offset>1</offset>", fake.calls[-2][1])
+        # Not the whole list, or no answer: never "nobody else".
+        for bad in ((200, _ok(_data("query", [], remaining=5))), (500, "")):
+            with self.assertRaises(ic.IntacctError):
+                ic.contact_users("X", post=FakeIntacct([login, bad, bad, bad]))
+
     def test_a_quote_never_ends_the_query(self):
         self.assertEqual(ic._said("O'Brien \\"), "O\\'Brien \\\\")
 
