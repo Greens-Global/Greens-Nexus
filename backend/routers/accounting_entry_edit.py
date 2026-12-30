@@ -54,6 +54,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
@@ -956,6 +957,26 @@ async def _check_new(c: SimpleNamespace, res: dict) -> None:
         res["outcome"], res["error"] = "failed", "Intacct did not make the entry. You can post it again."
 
 
+def _file_bytes(url: str, room: int) -> Optional[bytes]:
+    """One support file from our own private storage; None when it is more
+    than `room` bytes. A failure never repeats the signed address."""
+    from routers import files as F
+    if not url.startswith(_STORAGE) or not F.parse_public_url(url):
+        _no(400, "it is not in this module's storage")
+    got = bytearray()
+    try:
+        with httpx.stream("GET", F.fetchable_url(url), timeout=40) as r:      # no redirects: storage answers with the file
+            if r.status_code != 200:
+                _no(424, "storage did not open it")
+            for chunk in r.iter_bytes():
+                got += chunk
+                if len(got) > room:
+                    return None
+    except httpx.HTTPError:
+        _no(424, "storage did not answer")
+    return bytes(got)
+
+
 async def _attach(c: SimpleNamespace, update: dict) -> tuple[str, str]:
     """(the id the entry names its files by, why they could not go). The same
     files are never sent twice: a post tried again uses what is there."""
@@ -963,7 +984,6 @@ async def _attach(c: SimpleNamespace, update: dict) -> tuple[str, str]:
     held = c.origin.get("supdoc") or {}
     if held.get("id") and held.get("urls") == urls:
         return held["id"], ""
-    from nexus_mcp_files import _bytes
     tries = int(held.get("tries") or 0) + 1
     name = f"NX-{c.id[:8]}" + (f"-{tries}" if tries > 1 else "")      # a try that got no answer may be there: never the same name again
     await asyncio.to_thread(_note_origin, c, {"supdoc": {"tries": tries}})
@@ -971,11 +991,11 @@ async def _attach(c: SimpleNamespace, update: dict) -> tuple[str, str]:
     try:
         files, total = [], 0
         for f in update["files"]:
-            data = await asyncio.to_thread(_bytes, f["url"])
+            data = await asyncio.to_thread(_file_bytes, f["url"], ATTACH_MAX - total)
+            if data is None:
+                return "", f"The files are more than {ATTACH_MAX // 1048576} MB together, the most Nexus sends Intacct. The entry was not sent. {how}"
             total += len(data)
             files.append((f["name"], data))
-        if total > ATTACH_MAX:
-            return "", f"The files are {total // 1048576} MB together, and Nexus sends Intacct {ATTACH_MAX // 1048576} MB at most. The entry was not sent. {how}"
         supdoc = await asyncio.to_thread(intacct_client.create_attachments, name, update["header"]["BATCH_TITLE"], files)
     except HTTPException as e:
         return "", f"A support file could not be read: {e.detail}. The entry was not sent. {how}"

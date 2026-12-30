@@ -19,7 +19,6 @@ import entry_edit as ee
 import entry_templates as et
 import intacct_client
 import models
-import nexus_mcp_files
 import test_accounting_entry_edit as base
 from routers import accounting, accounting_entry_edit as ed
 from test_accounting_ask_review import ANSWER, BOOK, BOOK2, LIMITED, _as
@@ -123,7 +122,7 @@ class Page(base.Editor):
         self.fake = Intacct()
         intacct_client._default_post = self.fake
         intacct_client._folder_made = False
-        self._bytes, nexus_mcp_files._bytes = nexus_mcp_files._bytes, lambda url: b"%PDF-1.4"
+        self._bytes, ed._file_bytes = ed._file_bytes, lambda url, room: b"%PDF-1.4"
         ed._DUE.clear()
         self._parents = ed._location_parents
 
@@ -132,7 +131,7 @@ class Page(base.Editor):
         ed._location_parents = parents
 
     def tearDown(self):
-        nexus_mcp_files._bytes, ed._location_parents = self._bytes, self._parents
+        ed._file_bytes, ed._location_parents = self._bytes, self._parents
         super().tearDown()
 
     def _wipe(self):
@@ -233,6 +232,21 @@ class Page(base.Editor):
         self.send(d, s["rev"])
         self.assertNotIn("SUPDOCID", self.fake.creates()[0])
         self.assertEqual(self.versions()[-1].files, [FILE])
+
+    def test_files_too_big_or_not_opened_send_nothing(self):
+        d, s = self.with_file()
+        ed._file_bytes = lambda url, room: None
+        got = self.send(d, s["rev"], outcome="failed")
+        self.assertIn("more than 25 MB together", got["error"])
+        keep, ed.httpx.stream = ed.httpx.stream, lambda *a, **k: (_ for _ in ()).throw(httpx.ConnectError("https://signed?token=secret"))
+        ed._file_bytes = self._bytes                            # the real one, with storage not answering
+        try:
+            got = self.send(d, got["rev"], outcome="failed")
+        finally:
+            ed.httpx.stream = keep
+        self.assertIn("could not be read", got["error"])
+        self.assertNotIn("token", got["error"])
+        self.assertEqual((self.fake.creates(), self.fake.docs), ([], {}))
 
     def test_files_that_got_no_answer_never_go_twice_under_one_name(self):
         self.fake.lose_files = True
