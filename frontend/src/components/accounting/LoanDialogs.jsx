@@ -16,10 +16,10 @@ import { isBypassing } from '../../lib/dialogGuard';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
 import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
 
-// Accounting -> Loans & Financing: Change Loan and + Add > Manual (Charmi and
+// Accounting -> Loans & Financing: Edit Loan and + Add > Manual (Charmi and
 // Neil, 10/03-10/04).
 //
-// Change Loan edits one fin_loans row - the same row Data > Loans keeps - and
+// Edit Loan edits one fin_loans row - the same row Data > Loans keeps - and
 // what Nexus keeps beside it:
 //   Loan Name and Loan #     editable; the GL wiring stays as it is
 //   Loan Type                Term Loan or Line of Credit (Oct 7: Draws show
@@ -252,7 +252,7 @@ const typeOptions = (
   </>
 );
 
-/** Change Loan's fields as the dialog opens on a loan. */
+/** Edit Loan's fields as the dialog opens on a loan. */
 export function editStart(loan) {
   return {
     lender: loan.lender || '', loanNumber: loan.loanNo || '', glAccount: loan.glAccount || '',
@@ -280,7 +280,7 @@ export function cleanOfficer(o) {
 const numOr = (v, empty) => (v === '' || v == null ? empty : Number(v));
 
 /**
- * The PUT body for Change Loan: ONLY the fields changed since the dialog
+ * The PUT body for Edit Loan: ONLY the fields changed since the dialog
  * opened (Oct 22). It used to send every field, so wiring a folder - kept by
  * Nexus - also re-saved the whole fin_loans row through the accounting app;
  * a slow accounting app then ran the save past the browser's limit and the
@@ -413,7 +413,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   };
 
   return (
-    <Dialog title="Change Loan" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Save" error={error} dirty={Object.keys(editBody(loan, start, d)).length > 0}
+    <Dialog title="Edit Loan" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Save" error={error} dirty={Object.keys(editBody(loan, start, d)).length > 0}
       sub={<>{loan.entityName} ({loan.entityCode}) · balance <Amount value={loan.balance} /> as of {formatDate(to)}. The same loan as Accounting &gt; Data &gt; Loans.</>}>
       <div style={grid}>
         <div>
@@ -627,7 +627,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
   const [error, setError] = useState('');
   const set = (patch) => setD((x) => ({ ...x, ...patch }));
   const [fieldErr, setFieldErr] = useState({});
-  // The entity's accounts, as Change Loan reads them (12/15/2026, Charmi: the
+  // The entity's accounts, as Edit Loan reads them (12/15/2026, Charmi: the
   // principal account and GL code picked on the way in). null = reading.
   const [accounts, setAccounts] = useState({ principal: [], interest: [] });
   useEffect(() => {
@@ -694,7 +694,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
         <div>
           <label style={label} htmlFor="manual-gl">Principal Account (GL Code)</label>
           <GlAccountPick id="manual-gl" accounts={principalList} value={d.glAccount} onChange={(v) => set({ glAccount: v })} none="None - kept by hand" disabled={!d.entityCode || accounts === null} />
-          <div style={hint}>{!d.entityCode ? 'Pick the entity first.' : accounts === null ? 'Reading the entity\'s accounts...' : accounts.failed ? 'Could not read the accounts - add it now and wire it under Change Loan.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid are read from it.'}</div>
+          <div style={hint}>{!d.entityCode ? 'Pick the entity first.' : accounts === null ? 'Reading the entity\'s accounts...' : accounts.failed ? 'Could not read the accounts - add it now and wire it under Edit Loan.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid are read from it.'}</div>
         </div>
         <div>
           <label style={label} htmlFor="manual-interest">Interest Account</label>

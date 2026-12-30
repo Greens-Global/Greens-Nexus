@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent, screen } from '@testing-library/react';
 import { DateField, parseTypedDate } from './components';
+import { setDateFormat } from '../lib/datetime';
 
 // Typing a date (Charmi, 12/18/2026: "It will be easier if we can have the
 // ability to add DOB by typing"). A typed date is read as MM/DD/YYYY and handed
@@ -31,6 +32,15 @@ describe('DateField typeable', () => {
     fireEvent.change(box(), { target: { value: '9/19/1967' } });
     fireEvent.blur(box());
     expect(onChange).toHaveBeenCalledWith('1967-09-19');
+  });
+
+  // Neil, 12/30/2026: what is typed as MM/DD/YYYY is shown that way to everyone.
+  it('shows MM/DD/YYYY whatever date order the person picked', () => {
+    setDateFormat('DD/MM/YYYY');
+    try {
+      render(<DateField typeable title="Date of Birth" value="1980-01-02" onChange={() => {}} />);
+      expect(box().value).toBe('01/02/1980');
+    } finally { setDateFormat('MM/DD/YYYY'); }
   });
 
   it('reads digits only on Enter', () => {

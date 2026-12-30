@@ -1,7 +1,7 @@
 import { formatDate } from '../../lib/datetime';
 
 // Accounting > Loans: the prepayment penalty on a loan (Neil, 12/28/2026) -
-// what paying it off early costs, typed under Change Loan and read on the
+// what paying it off early costs, typed under Edit Loan and read on the
 // loan's sheet. The server's one shape is backend/loan_prepayment.py.
 //
 // A step-down is typed the way the loan documents say it - the percent of each
@@ -18,7 +18,7 @@ export const prepayLabel = (k) => (PREPAY_KINDS.find(([v]) => v === k) || [null,
 /** Is there a penalty to describe? */
 export const hasPenalty = (k) => !!k && k !== 'none';
 
-/** The record as Change Loan's fields (a copy; a step-down starts with three empty years). */
+/** The record as Edit Loan's fields (a copy; a step-down starts with three empty years). */
 export function prepayStart(loan) {
   const p = loan?.prepayment || {};
   return { kind: p.kind || '', percent: p.percent ?? '', ends: p.ends || '', starts: p.starts || '', steps: p.steps?.length ? [...p.steps] : ['', '', ''], terms: p.terms || '' };

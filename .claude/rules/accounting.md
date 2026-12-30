@@ -116,16 +116,36 @@ paths:
   `require_unlimited`.
 - **A loan's prepayment penalty and a line of credit (Neil, 12/28/2026,
   `backend/loan_prepayment.py`, `components/accounting/loanPrepay.js`).** The
-  penalty is typed under Change Loan only (never on the form that adds a loan)
+  penalty is typed under Edit Loan only (never on the form that adds a loan)
   and kept beside the loan, never in a guarantor's Burn-Off box. A step-down is
   the percent of each loan YEAR from the loan date, as the documents say it.
   The dollars if paid off today are worked out for a flat percent and a
   step-down; yield maintenance, defeasance and swap breakage are the lender's
   to quote, never estimated. The Loan Officer (name, phone, email; `loan_officer.py`)
-  works for the lender: typed under Change Loan, never a people picker. "Not recorded" is never shown as no penalty. A
+  works for the lender: typed under Edit Loan, never a people picker. "Not recorded" is never shown as no penalty. A
   line of credit has its own row under + New; it carries a credit limit and
   Left to Draw, needs no monthly payment, and stays open at a zero balance once
   its limit is typed.
+- **A loan is edited one way, and nothing opens behind it (Neil, 12/30/2026:
+  "We have accountants in India and we can't have this lack of clarity").** The
+  loan's sheet has the green Edit button at the top right, beside the X
+  (`LoanSheet.jsx`); the form it opens and the row's "..." say Edit Loan, never
+  Change Loan. A date changed in place is the Nexus `DateField`, typed and shown
+  as MM/DD/YYYY on every computer - never the browser's own date box, and
+  `scripts/check-dates.mjs` now also fails `<input type={x.type}>`. The sheet's
+  layer (`SHEET_Z`, 440) stays UNDER `.acct-side-panel` (450), so a journal
+  entry or the ledger lines opened from it open in front.
+- **An amortization schedule is counted the way the note says (Neil,
+  12/30/2026: "we need an actual/360 option ... make sure all possible methods
+  are added and audit the accuracy"; `loanMath.js` `buildSchedule`).** Five
+  calculation methods (30/360, Actual/360, Actual/365, Actual/Actual, 30E/360),
+  three payment types (level, fixed principal, interest only), three ways to
+  size a level payment (standard 30/360, Pays Off Exactly, From the Note) and
+  four frequencies - a new one is a row in those lists plus its line in
+  `periodYears`, never a second calculator. What a payment leaves owing is a
+  balloon in plain sight, never folded into the last payment. Any change to the
+  math is checked to the cent against a calculator written apart from it, and
+  against what a lender posted (the fixtures in `loanMath.test.js`).
 - **Accounting reads are ready before they are asked for (Visesh, 12/28/2026,
   `backend/acct_store.py`, `components/accounting/reportKeep.js`).** The
   ledger's VERSION is when the accounting app's last Intacct sync finished. A

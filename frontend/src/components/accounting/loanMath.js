@@ -6,7 +6,15 @@
 // covered by loanMath.test.js. Amounts are rounded to cents per period, the
 // way a bank's schedule is.
 
-export const round2 = (v) => Math.round((Number(v) || 0) * 100 + Number.EPSILON * 100) / 100;
+// Half a cent rounds up, away from zero. A figure that is exactly half a cent is
+// held a hair under it (8333.335 is 8333.33499...), so it is read to 14 digits
+// first: without that 68 of 2,400 audited schedules drifted by a cent or more
+// (12/30/2026).
+export const round2 = (v) => {
+  const n = Number(v) || 0;
+  const cents = Math.round(Number((Math.abs(n) * 100).toPrecision(14))) / 100;
+  return n < 0 && cents ? -cents : cents;
+};
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /** The loan row as either shape comes in: the Loans review row ({ ratePct,
@@ -58,12 +66,15 @@ export function actualDays(a, b) {
   return Math.round((Date.UTC(pb.y, pb.m - 1, pb.d) - Date.UTC(pa.y, pa.m - 1, pa.d)) / 86400000);
 }
 
-/** US 30/360 (bond basis): every month counts 30 days. */
+/** US 30/360 (bond basis): every month counts 30 days. The last day of February
+ *  starts a period as the 30th, as Excel's YEARFRAC and DAYS360 read it. */
 export function days360(a, b) {
   const pa = parseIso(a); const pb = parseIso(b);
   if (!pa || !pb) return 0;
   let d1 = pa.d; let d2 = pb.d;
-  if (d1 === 31) d1 = 30;
+  const febEnd = (x) => x.m === 2 && x.d === daysInMonth(x.y, 2);
+  if (febEnd(pa) && febEnd(pb)) d2 = 30;
+  if (d1 === 31 || febEnd(pa)) d1 = 30;
   if (d2 === 31 && d1 === 30) d2 = 30;
   return (pb.y - pa.y) * 360 + (pb.m - pa.m) * 30 + (d2 - d1);
 }
@@ -88,13 +99,75 @@ export function impliedRemainingMonths(balance, ratePct, monthlyPayment) {
   return Math.ceil(-Math.log(1 - (b * r) / p) / Math.log(1 + r));
 }
 
+/** The European 30/360 (30E/360): a 31st is always read as the 30th. */
+export function days30E360(a, b) {
+  const pa = parseIso(a); const pb = parseIso(b);
+  if (!pa || !pb) return 0;
+  return (pb.y - pa.y) * 360 + (pb.m - pa.m) * 30 + (Math.min(pb.d, 30) - Math.min(pa.d, 30));
+}
+const isLeap = (y) => daysInMonth(y, 2) === 29;
+/** Actual/Actual (ISDA): the days in a leap year over 366, the others over 365. */
+export function actualActualYears(a, b) {
+  const pa = parseIso(a); const pb = parseIso(b);
+  if (!pa || !pb) return 0;
+  let years = 0;
+  for (let y = pa.y; y <= pb.y; y += 1) {
+    const from = y === pa.y ? a : iso(y, 1, 1);
+    const to = y === pb.y ? b : iso(y + 1, 1, 1);
+    years += actualDays(from, to) / (isLeap(y) ? 366 : 365);
+  }
+  return years;
+}
+
+// How interest is counted between two payments (Neil, 12/30/2026: "we need an
+// actual/360 option ... make sure all possible methods are added"): the five
+// conventions loan documents name, the same five Excel's YEARFRAC knows.
+// `hint` is what the form says under the picker.
 export const DAY_COUNTS = [
-  { key: '30/360', label: '30/360' },
-  { key: 'actual/365', label: 'Actual/365' },
+  { key: '30/360', label: '30/360', hint: 'Every month is 30 days: the same interest whatever the month. Most home loans' },
+  { key: 'actual/360', label: 'Actual/360', hint: 'The days in the period over 360: about 5 more days of interest a year. Most bank commercial loans' },
+  { key: 'actual/365', label: 'Actual/365', hint: 'The days in the period over 365, leap years too' },
+  { key: 'actual/actual', label: 'Actual/Actual', hint: 'The days in the period over the days in the year: 366 in a leap year' },
+  { key: '30e/360', label: '30E/360 (European)', hint: 'As 30/360, with a 31st always read as the 30th. Differs only in a first period that is not a whole month' },
+];
+export const dayCountOf = (key) => DAY_COUNTS.find((d) => d.key === key) || DAY_COUNTS[0];
+
+// How each payment pays the principal down.
+export const PAYMENT_TYPES = [
+  { key: 'level', label: 'Level Payment', hint: 'Principal and interest, the same amount each time' },
+  { key: 'principal', label: 'Fixed Principal Plus Interest', hint: 'The same principal each time; the payment falls as the interest does' },
+  { key: 'interest', label: 'Interest Only', hint: 'The whole principal is due at maturity' },
+];
+// What the level payment is worked out from.
+export const PAYMENT_SIZING = [
+  { key: 'standard', label: 'Standard (30/360)', hint: 'How most notes set it. With Actual/360 it leaves a balance at the end' },
+  { key: 'exact', label: 'Pays Off Exactly', hint: 'Sized on the day count, so nothing is left at the end of the amortization' },
+  { key: 'typed', label: 'From the Note', hint: 'Type the payment in the loan documents' },
 ];
 
+/** How a built schedule was worked out, in words: "Actual/360, Level Payment". */
+export function methodWords(params = {}) {
+  const type = PAYMENT_TYPES.find((t) => t.key === params.paymentType) || PAYMENT_TYPES[0];
+  const sized = type.key === 'level' && (params.paymentSizing === 'exact' || params.paymentSizing === 'typed') ? PAYMENT_SIZING.find((t) => t.key === params.paymentSizing).label : '';
+  const f = frequencyOf(params.frequency);
+  return [dayCountOf(params.dayCount).label, type.label, sized, f.months > 1 ? f.label : ''].filter(Boolean).join(', ');
+}
+
+/** The years of interest between two payment dates under a day count. `whole`:
+ *  the period is whole months (`months` of them), which is 30 days each under
+ *  the 30/360 methods whatever the dates - Jan 31 to Feb 28 is a full month. */
+export function periodYears(dayCount, from, to, whole = false, months = 1) {
+  switch (dayCount) {
+    case 'actual/360': return actualDays(from, to) / 360;
+    case 'actual/365': return actualDays(from, to) / 365;
+    case 'actual/actual': return actualActualYears(from, to);
+    case '30e/360': return whole ? months / 12 : days30E360(from, to) / 360;
+    default: return whole ? months / 12 : days360(from, to) / 360;
+  }
+}
+
 /**
- * The schedule of a monthly-pay loan.
+ * The schedule of a loan.
  *   principal         the amount funded
  *   ratePct           annual note rate, %
  *   termMonths        months to maturity (the last payment)
@@ -103,75 +176,104 @@ export const DAY_COUNTS = [
  *                     30-year amortization); defaults to the term
  *   ioMonths          interest-only months first; the amortizing payment is
  *                     then sized over amortMonths from the end of them
+ *   frequency         monthly (default) | quarterly | semiannual | annual; the
+ *                     months above are whole payments
  *   firstPaymentDate  YYYY-MM-DD, then the same day each month
  *   startDate         YYYY-MM-DD the loan funded (interest runs from it to the
- *                     first payment); default a month before the first payment
- *   dayCount          '30/360' (interest = rate / 12 on a full month) or
- *                     'actual/365' (the days in each period over 365, the
- *                     payment still level - the usual commercial note, so
- *                     the balloon comes out a little higher than 30/360)
+ *                     first payment); default one period before it
+ *   dayCount          one of DAY_COUNTS
+ *   paymentType       one of PAYMENT_TYPES (level when not said)
+ *   paymentSizing     one of PAYMENT_SIZING (level payments only); 'typed'
+ *                     takes paymentAmount
+ * Interest is the balance x the rate x the period's years, to the cent. What a
+ * level payment leaves at the end of the amortization is shown as a balloon -
+ * never hidden in the last payment - unless it is only the rounding to cents.
  * Returns { rows: [{ n, date, payment, interest, principal, balloon,
- * balance }], payment, ioPayment, totalInterest, totalPaid, balloon, errors }.
+ * balance }], payment, ioPayment, totalInterest, totalPaid, balloon, notes,
+ * errors }.
  */
 export function buildSchedule(params = {}) {
   const principal = Number(params.principal) || 0;
   const ratePct = Number(params.ratePct) || 0;
-  const term = Math.floor(Number(params.termMonths) || 0);
-  const amort = Math.floor(Number(params.amortMonths) || 0) || term;
-  const io = Math.max(0, Math.floor(Number(params.ioMonths) || 0));
+  const f = frequencyOf(params.frequency);
+  const termMonths = Math.floor(Number(params.termMonths) || 0);
+  const amortMonths = Math.floor(Number(params.amortMonths) || 0) || termMonths;
+  const type = PAYMENT_TYPES.some((t) => t.key === params.paymentType) ? params.paymentType : 'level';
+  const ioMonths = type === 'interest' ? termMonths : Math.max(0, Math.floor(Number(params.ioMonths) || 0));
+  const sizing = PAYMENT_SIZING.some((t) => t.key === params.paymentSizing) ? params.paymentSizing : 'standard';
   const first = params.firstPaymentDate || '';
-  const dayCount = params.dayCount === 'actual/365' ? 'actual/365' : '30/360';
+  const dayCount = dayCountOf(params.dayCount).key;
   const errors = [];
   if (!(principal > 0)) errors.push('Enter the principal.');
   if (ratePct < 0 || ratePct > 50) errors.push('The rate must be between 0% and 50%.');
-  if (!(term >= 1 && term <= 1200)) errors.push('The term must be 1 to 1,200 months.');
-  if (!(amort >= 1 && amort <= 1200)) errors.push('The amortization must be 1 to 1,200 months.');
-  if (amort < term - io) errors.push('The amortization cannot be shorter than the amortizing part of the term.');
-  if (io > term) errors.push('Interest-only months cannot exceed the term.');
+  if (!(termMonths >= 1 && termMonths <= 1200)) errors.push('The term must be 1 to 1,200 months.');
+  if (type !== 'interest') {
+    if (!(amortMonths >= 1 && amortMonths <= 1200)) errors.push('The amortization must be 1 to 1,200 months.');
+    if (amortMonths < termMonths - ioMonths) errors.push('The amortization cannot be shorter than the amortizing part of the term.');
+    if (ioMonths > termMonths) errors.push('Interest-only months cannot exceed the term.');
+  }
+  if (f.months > 1 && [termMonths, type === 'interest' ? 0 : amortMonths, ioMonths].some((m) => m % f.months)) errors.push(`With ${f.label.toLowerCase()} payments the months must be a multiple of ${f.months}.`);
   if (!parseIso(first)) errors.push('Enter the first payment date.');
-  const start = params.startDate && parseIso(params.startDate) ? params.startDate : addMonths(first, -1);
-  if (parseIso(first) && params.startDate && parseIso(params.startDate) && actualDays(start, first) <= 0) errors.push('The first payment must come after the funding date.');
-  const empty = { rows: [], payment: 0, ioPayment: 0, totalInterest: 0, totalPaid: 0, balloon: 0, errors };
+  const funded = params.startDate && parseIso(params.startDate) ? params.startDate : '';
+  if (parseIso(first) && funded && actualDays(funded, first) <= 0) errors.push('The first payment must come after the funding date.');
+  const typed = Number(params.paymentAmount) || 0;
+  if (type === 'level' && sizing === 'typed' && !(typed > 0)) errors.push('Enter the payment from the note.');
+  const empty = { rows: [], payment: 0, ioPayment: 0, totalInterest: 0, totalPaid: 0, balloon: 0, notes: [], errors };
   if (errors.length) return empty;
 
+  const term = termMonths / f.months; const amort = amortMonths / f.months; const io = ioMonths / f.months;
   const rate = ratePct / 100;
-  const level = round2(pmt(principal, rate / 12, amort));
-  const fullyAmortizing = io + amort <= term;
+  const start = funded || addMonths(first, -f.months);
+  const dateOf = (k) => (k ? addMonths(first, (k - 1) * f.months) : start);
+  const yearsOf = (k) => periodYears(dayCount, dateOf(k - 1), dateOf(k), k > 1 || start === addMonths(first, -f.months), f.months);
+
+  let level = 0;
+  if (type === 'principal') level = round2(principal / amort);
+  else if (type === 'level') {
+    if (sizing === 'typed') level = round2(typed);
+    else if (sizing === 'exact') {
+      // The payment whose value today, period by period, is the principal.
+      let discount = 1; let worth = 0;
+      for (let k = io + 1; k <= io + amort; k += 1) { discount /= 1 + rate * yearsOf(k); worth += discount; }
+      level = round2(principal / worth);
+    } else level = round2(pmt(principal, rate / f.perYear, amort));
+  }
   const rows = [];
+  const notes = [];
   let bal = principal;
-  let prev = start;
   let ioPayment = 0;
   for (let k = 1; k <= term && bal > 0.004; k += 1) {
-    const date = addMonths(first, k - 1);
-    const days = dayCount === 'actual/365' ? actualDays(prev, date) : days360(prev, date);
-    const interest = round2(bal * rate * days / (dayCount === 'actual/365' ? 365 : 360));
+    const interest = round2(bal * rate * yearsOf(k));
     let principalPart; let payment;
     if (k <= io) {
       principalPart = 0;
       payment = interest;
       if (!ioPayment) ioPayment = interest;
     } else {
-      payment = level;
-      principalPart = round2(payment - interest);
-      if (principalPart > bal || (k === term && fullyAmortizing)) {
-        // The last payment of a fully amortizing loan (or one that overpays)
-        // clears what the cents left behind.
+      principalPart = type === 'principal' ? level : round2(level - interest);
+      payment = type === 'principal' ? round2(level + interest) : level;
+      // The payment that finishes the loan: it owes no more than the balance, and
+      // it takes the cents that rounding left behind (at most 2% of a payment).
+      const left = round2(bal - principalPart);
+      if (left < 0 || (k === term && left <= Math.max(1, level * 0.02))) {
         principalPart = round2(bal);
         payment = round2(interest + principalPart);
       }
     }
+    if (principalPart < 0 && !notes.length) notes.push({ key: 'negative', n: k, amount: -principalPart });
     bal = round2(bal - principalPart);
     let balloon = 0;
     if (k === term && bal > 0.004) {
       balloon = bal;
       bal = 0;
     }
-    rows.push({ n: k, date, payment, interest, principal: principalPart, balloon, balance: bal });
-    prev = date;
+    rows.push({ n: k, date: dateOf(k), payment, interest, principal: principalPart, balloon, balance: bal });
   }
   const totalInterest = round2(rows.reduce((s, r) => s + r.interest, 0));
   const totalPaid = round2(rows.reduce((s, r) => s + r.payment + r.balloon, 0));
-  return { rows, payment: level, ioPayment, totalInterest, totalPaid, balloon: rows.length ? rows[rows.length - 1].balloon : 0, errors };
+  const balloon = rows.length ? rows[rows.length - 1].balloon : 0;
+  const paying = rows[io];
+  return { rows, payment: type === 'principal' ? paying?.payment || 0 : level, principalPayment: type === 'principal' ? level : 0, ioPayment, totalInterest, totalPaid, balloon, notes, errors };
 }
 
 /** Totals of a schedule's columns (any source). */

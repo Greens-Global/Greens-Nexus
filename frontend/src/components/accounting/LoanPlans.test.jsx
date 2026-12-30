@@ -49,6 +49,33 @@ describe('LoanAmortization', () => {
     expect(screen.getByRole('link', { name: /bank.xlsx/ })).toBeInTheDocument();
   });
 
+  // Neil, 12/30/2026: Actual/360, and every other way loan documents name.
+  it('Actual/360: says what is left at maturity, Pays Off Exactly clears it, and the method is kept in words', async () => {
+    render(<LoanAmortization loan={{ ...loan, balance: 1000000 }} canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Term (Months)'), { target: { value: '360' } });
+    fireEvent.change(screen.getByLabelText('Calculation Method'), { target: { value: 'actual/360' } });
+    expect(screen.getByText(/interest over the term than 30\/360/)).toBeInTheDocument();
+    expect(screen.getByText(/is still owed at maturity/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: 'exact' } });
+    expect(screen.queryByText(/is still owed at maturity/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }));
+    await waitFor(() => expect(api.saveLoanSchedule).toHaveBeenCalled());
+    expect(api.saveLoanSchedule.mock.calls[0][1].params).toMatchObject({ dayCount: 'actual/360', paymentType: 'level', paymentSizing: 'exact' });
+    expect(await screen.findByText(/Actual\/360, Level Payment, Pays Off Exactly/)).toBeInTheDocument();
+  });
+
+  it('Interest Only asks for no amortization; the payment on the note is typed', async () => {
+    render(<LoanAmortization loan={loan} canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: 'typed' } });
+    expect(screen.getByLabelText('Payment on the Note')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Payment Type'), { target: { value: 'interest' } });
+    expect(screen.queryByLabelText('Amortization (Months)')).toBeNull();
+    expect(screen.queryByLabelText('Payment Amount')).toBeNull();
+    expect(screen.getByText('Interest-Only Payment')).toBeInTheDocument();
+  });
+
   it('builds a schedule and saves it', async () => {
     render(<LoanAmortization loan={loan} canEdit />);
     fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
