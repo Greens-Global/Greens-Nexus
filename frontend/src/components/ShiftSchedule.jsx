@@ -911,7 +911,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       settle: (r) => ({ removes: [{ id, pending: !!r?.pending }] }),
     })).finally(() => { deleting.current.delete(id); gone(); });
   };
-  const discardCell = (id) => run(() => api.timeSchedDiscard(id), { ok: 'Changes discarded.', fail: 'Could not discard the changes.', inSheet: true });
+  const discardCell = (id) => run(() => api.timeSchedDiscard(id), { ok: (r) => (r?.gone ? 'Shift removed. This person has left.' : 'Changes discarded.'), fail: 'Could not discard the changes.', inSheet: true });
   // An open shift given to a person - the panel's Assign, a drop on their
   // day, Assign To in its menu - shows at once like every other change
   // (12/29/2026). Undo only for an open shift the team has not seen: the
@@ -1038,7 +1038,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // inside the dialog that says what goes. The dialog waits for the server
   // and shows a refusal under the button.
   function discardAll() {
-    return dialog.confirm(`Discard ${unsharedCount} unsaved change${unsharedCount === 1 ? '' : 's'}? New shifts you placed are removed, and edited or removed shifts go back to what the team sees now. This covers every week, not just the one on screen.`,
+    return dialog.confirm(`Discard ${unsharedCount} unsaved change${unsharedCount === 1 ? '' : 's'}? New shifts you placed are removed, and edited or removed shifts go back to what the team sees now. Shifts of someone who has left are removed for good. This covers every week, not just the one on screen.`,
       { title: 'Discard Changes', confirmText: 'Discard', doneText: 'Discarded', hold: true, holdIcon: RotateCcw, danger: true,
         onConfirm: async () => {
           dropUndo();

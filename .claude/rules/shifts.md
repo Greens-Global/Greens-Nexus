@@ -67,7 +67,8 @@ paths:
   has it off. Never rename the key back to `outlookCalendar` (every settings
   save stored that one as true), `routers/shift_ical.py` is the signed personal feed,
   `shift_confirm.py` the confirm-my-schedule ask and nudge,
-  `shift_offboard.py` clears a leaver's future shifts. Weather (the
+  `shift_offboard.py` clears a leaver's future shifts, and a Discard finishes
+  those removals, never restores them (12/30/2026). Weather (the
   `weather_watch.py` advisory, the `weather_call.py` call and its notices)
   applies ONLY to people in departments with Weather Calls on
   (`hr_departments.weather`, Settings > Companies > Departments; on for
