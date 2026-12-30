@@ -19,6 +19,7 @@ import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 import { PersonalLinkComposer } from '../links/personalLinkModal.jsx';
 import { useVisualViewport } from '../lib/useVisualViewport';
 import { useIsMobile } from '../lib/useIsMobile';
+import { DateTimeInput } from '../ui/DateInput';
 
 // Portaled to <body>: the composers are opened from inside a dashboard tile,
 // and a fixed overlay rendered there is boxed in by the card (and painted
@@ -185,7 +186,7 @@ function defaultWindow() {
 }
 
 function EventModal({ onClose }) {
-  // Two datetime-local inputs side by side need ~420px; a phone stacks them.
+  // Two date-and-time boxes side by side need ~420px; a phone stacks them.
   const isPhone = useIsMobile();
   const people = usePeopleDirectory();
   const [defStart, defEnd] = useMemo(() => defaultWindow(), []);
@@ -221,11 +222,11 @@ function EventModal({ onClose }) {
           <div style={{ display: 'grid', gridTemplateColumns: isPhone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,1fr)', gap: 12 }}>
             <div>
               <Label>Starts</Label>
-              <input type="datetime-local" className="form-input" value={start} onChange={(e) => onStart(e.target.value)} style={{ width: '100%' }} />
+              <DateTimeInput ariaLabel="Starts" value={start} onChange={onStart} />
             </div>
             <div>
               <Label>Ends</Label>
-              <input type="datetime-local" className="form-input" value={end} onChange={(e) => setEnd(e.target.value)} style={{ width: '100%' }} />
+              <DateTimeInput ariaLabel="Ends" value={end} onChange={setEnd} />
             </div>
           </div>
           <div>

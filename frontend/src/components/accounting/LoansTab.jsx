@@ -330,8 +330,8 @@ export const nothingPosted = (rows) => rows.length > 0 && rows.every((r) => !(Ma
 
 // Rate, Maturity and Monthly Payment are typed by hand (the ledger cannot say
 // them - Charmi, 10/14): an editor clicks the figure to change it in place.
-// Enter or leaving the field saves, Escape keeps the old value. Maturity is the
-// Nexus date box (12/30/2026, Neil): the browser's own one follows the computer's
+// Enter or leaving the field saves, Escape keeps the old value. Maturity opens
+// the calendar and a day picked saves - never typed. It is the Nexus date box (12/30/2026, Neil): the browser's own one follows the computer's
 // region, so an accountant in India saw 30-06-2027 on a date saved as 06/30/2027.
 const TERMS = {
   ratePct: { label: 'Rate', start: (l) => (l.ratePct == null ? '' : String(l.ratePct)) },
@@ -365,40 +365,6 @@ export function termBody(field, text, loan) {
 // took the focus, and the box saved what it held on the way (12/30/2026).
 const dropTyped = (e) => { e.stopPropagation(); noteCancel(e.currentTarget.closest('.modal-overlay')); };
 
-/** A date changed in place: typed as MM/DD/YYYY or picked from the calendar. A
- *  picked or typed date saves; leaving it alone, or Escape, closes the box. A
- *  date that cannot be read keeps the box open with its hint - never dropped. */
-function DateInPlace({ value, title, disabled, onSave, onCancel }) {
-  const wrap = useRef(null);
-  const live = useRef({ onCancel, saving: false, dropped: false });
-  useEffect(() => { live.current.onCancel = onCancel; });
-  const calendarOpen = () => !!document.querySelector('[data-nx-calendar]');
-  // After the field's own blur or Enter has handed its date on.
-  const leave = (now = false) => setTimeout(() => {
-    const el = wrap.current;
-    if (!el || live.current.saving || calendarOpen() || el.querySelector('[aria-invalid="true"]')) return;
-    if (now || !el.contains(document.activeElement)) live.current.onCancel();
-  }, 0);
-  useEffect(() => {
-    const box = wrap.current?.querySelector('input');
-    box?.focus();
-    box?.select?.();
-    // A press outside once the calendar has gone: nothing holds focus, so no blur comes.
-    const onDown = (e) => { if (!wrap.current?.contains(e.target) && !e.target.closest?.('[data-nx-calendar]')) leave(); };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- `leave` reads refs only
-  return (
-    <span ref={wrap} role="presentation" className="acct-term-date" data-nx-esc-layer="" onClick={(e) => e.stopPropagation()} onBlur={() => leave()}
-      onKeyDownCapture={(e) => { if (e.key === 'Escape' && !calendarOpen()) { dropTyped(e); live.current.dropped = true; onCancel(); } }}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'INPUT') leave(true); }}
-      style={{ ...control, height: 26, width: 140, display: 'inline-flex', alignItems: 'center', fontVariantNumeric: 'tabular-nums' }}>
-      <DateField typeable value={value} title={title} placeholder="MM/DD/YYYY" disabled={disabled} style={{ width: '100%' }}
-        onChange={(picked) => { if (live.current.dropped) return; live.current.saving = true; onSave(picked || ''); }} />
-    </span>
-  );
-}
-
 // 11/19/2026 (Charmi: Loans "very hard to work with"; Neil 11/12: 14 loans
 // missing their terms): a term not typed yet reads "Add" for an editor, so
 // the empty ones are found and filled where they are; a save says so.
@@ -421,7 +387,14 @@ function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, addLa
       .catch((e) => { onError(e?.message || `Could not save the ${term.label.toLowerCase()}.`); setText(null); })
       .finally(() => setBusy(false));
   };
-  if (text != null && field === 'maturity') return <DateInPlace value={text} title={`${term.label} of ${name}`} disabled={busy} onSave={(v) => { setText(v); save(v); }} onCancel={() => setText(null)} />;
+  if (field === 'maturity') {
+    return (
+      <span className={`acct-term-date${loan.maturity ? '' : ' acct-term-add'}`} role="presentation" onClick={stop}>
+        <DateField compact={!!loan.maturity} value={busy ? text || '' : loan.maturity || ''} disabled={busy} placeholder={addLabel} title={`Change ${term.label} of ${name}`}
+          onChange={(v) => { setText(v || ''); save(v || ''); }} />
+      </span>
+    );
+  }
   if (text != null) {
     const figure = field !== 'monthlyPayment';
     return (
@@ -432,7 +405,7 @@ function TermCell({ loan, field, canEdit, onSaved, onError, onDone = null, addLa
         style={{ ...control, height: 26, width: 104, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} />
     );
   }
-  const empty = field === 'maturity' ? !loan.maturity : field === 'covenantMin' ? !loan.covenantTyped : loan[field] == null;
+  const empty = field === 'covenantMin' ? !loan.covenantTyped : loan[field] == null;
   return (
     <button type="button" className={`acct-term${empty ? ' acct-term-add' : ''}`} aria-label={`Change ${term.label} of ${name}`} title={`${term.label} is typed, not read from Intacct - click to ${empty ? 'add it' : 'change'}`}
       onClick={(e) => { stop(e); dropped.current = false; setText(term.start(loan)); }}>{empty ? addLabel : children}</button>
@@ -894,8 +867,8 @@ export default function LoansTab({ canEdit = false }) {
         .acct-loans .loan-group-toggle svg { flex-shrink: 0; margin-top: 2px; }
         .acct-loans .acct-term { border: none; background: none; padding: 0; margin: 0; font: inherit; color: inherit; line-height: inherit; cursor: pointer; display: inline; text-align: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-color); }
         .acct-loans .acct-term { text-decoration-style: dotted; }
-        .acct-term-date:focus-within { outline: 2px solid var(--wk-brand, #2b45e1); outline-offset: -1px; }
-        .acct-term-date input:focus { outline: none; box-shadow: none; }
+        .acct-loans .acct-term-date button { color: inherit; font-variant-numeric: tabular-nums; border-bottom: 1px dotted var(--border-color); }
+        .acct-loans .acct-term-date button:hover { color: var(--wk-brand-ink, #2b45e1); border-bottom-color: var(--wk-brand, #2b45e1); }
         /* Neil, 12/11/2026: in the list a typed term shows its underline only on its row's hover or focus. */
         table.acct-loans .acct-term { text-decoration-color: transparent; }
         table.acct-loans tr:hover .acct-term, table.acct-loans .acct-term:focus-visible { text-decoration-color: var(--border-color); }

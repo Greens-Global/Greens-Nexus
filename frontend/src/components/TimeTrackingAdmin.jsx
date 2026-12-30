@@ -20,6 +20,7 @@ import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { formatTime } from '../lib/datetime';
 import ComputerUsedBy from './workforce/ComputerUsedBy';
+import { DateInput } from '../ui/DateInput';
 
 // Human "last seen" from a seconds delta.
 function relSeen(secs) {
@@ -655,7 +656,7 @@ function ActivityInsights() {
         <Activity size={16} style={{ color: 'hsl(var(--color-purple))' }} />
         <span style={{ fontSize: 13, fontWeight: 800 }}>Activity &amp; Insights</span>
         <div style={{ flex: 1 }} />
-        <input className="form-input" type="date" value={day} onChange={e => setDay(e.target.value)} style={{ fontSize: 12, width: 150 }} />
+        <DateInput ariaLabel="Day" value={day} onChange={setDay} style={{ fontSize: 12, width: 150 }} />
       </div>
       <ViewNotice shown={people.length} total={everyone.length} />
       <TimeInsights start={day} end={day} people={people} />

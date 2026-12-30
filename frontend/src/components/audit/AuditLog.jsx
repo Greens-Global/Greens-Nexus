@@ -26,6 +26,7 @@ import {
   groupByDay, dayBuckets, countByDay, relativeTime, exactTime, exactDateTime, legacyRowToEvent, rangeDates,
   usInstants,
 } from './auditModel';
+import { DateInput } from '../../ui/DateInput';
 
 const PAGE = 50;
 
@@ -158,8 +159,8 @@ function Filters({ f, set, legacy, facets, people, nameOf, searchRef, qInput, se
           </select>
           {f.range === 'custom' && (
             <div style={{ display: 'flex', gap: 6 }}>
-              <input type="date" className="form-input" aria-label="From" value={f.from} max={f.to || undefined} onChange={e => set({ from: e.target.value })} style={{ ...selectStyle, padding: '0 6px' }} />
-              <input type="date" className="form-input" aria-label="To" value={f.to} min={f.from || undefined} onChange={e => set({ to: e.target.value })} style={{ ...selectStyle, padding: '0 6px' }} />
+              <DateInput ariaLabel="From" placeholder="From" value={f.from} max={f.to} onChange={v => set({ from: v })} style={{ ...selectStyle, padding: '0 6px' }} />
+              <DateInput ariaLabel="To" placeholder="To" value={f.to} min={f.from} onChange={v => set({ to: v })} style={{ ...selectStyle, padding: '0 6px' }} />
             </div>
           )}
         </div>

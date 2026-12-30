@@ -17,6 +17,7 @@ import { formatDate, formatDateTime } from '../lib/datetime';
 import { currencyOptions } from '../asset/lib/currency';
 import { DateField, PersonSelect, AvatarName } from '../tasks/components';
 import LoadingButton from '../ui/LoadingButton';
+import { DateInput } from '../ui/DateInput';
 
 export const OPEN_REIMBURSEMENTS = 'nexus:open-reimbursements';
 const CATEGORIES = [
@@ -331,9 +332,9 @@ function ClaimRow({ r, as, onChanged, onEdit, flash }) {
       )}
       {mode === 'pay' && (
         <div style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8, alignItems: 'end' }}>
-          <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Paid On
-            <input className="form-input" type="date" value={pay.paidOn} onChange={(e) => setPay((p) => ({ ...p, paidOn: e.target.value }))} />
-          </label>
+          <div style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Paid On
+            <DateInput ariaLabel="Paid On" value={pay.paidOn} onChange={(v) => setPay((p) => ({ ...p, paidOn: v }))} style={{ fontWeight: 400 }} />
+          </div>
           <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 700, color: 'var(--muted)' }}>Method
             <select className="form-input" value={pay.method} onChange={(e) => setPay((p) => ({ ...p, method: e.target.value }))}>
               {PAY_METHODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

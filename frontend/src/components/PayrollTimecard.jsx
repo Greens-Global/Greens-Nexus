@@ -14,6 +14,7 @@ import GuidedTour from './GuidedTour';
 import WorkLogDrawer, { WorkLogButton } from './WorkLogDrawer';
 import { useIsMobile } from '../lib/useIsMobile';
 import { PHONE_QUERY } from '../lib/keys';
+import { DateTimeInput } from '../ui/DateInput';
 // Narrower than the team list + the whole grid: the list folds into the picker (11/04/2026).
 const NARROW_QUERY = '(max-width: 1479px)';   // 40px over the old cut: the list grew 240 -> 280
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
@@ -3253,10 +3254,10 @@ function PunchEditModal({ day, email, categories = [], busy, setBusy, onDone, on
   const timeRow = ({ text, pickText, value, set, missing, on, setOn, autoFocus, off = 'Not added.' }) => {
     const locked = self && !missing;
     const box = (
-      <input aria-label={text} autoFocus={autoFocus} type="datetime-local" className="form-input" value={value} disabled={locked}
-        onChange={e => set(e.target.value)} style={{ width: '100%', fontSize: 13, opacity: locked ? 0.6 : 1 }} />
+      <DateTimeInput ariaLabel={text} autoFocus={autoFocus} value={value} disabled={locked}
+        onChange={set} style={{ fontSize: 13, opacity: locked ? 0.6 : 1 }} />
     );
-    if (!missing) return <label style={{ fontSize: 11, color: 'var(--muted)' }}>{text}{box}</label>;
+    if (!missing) return <div style={{ fontSize: 11, color: 'var(--muted)' }}>{text}{box}</div>;
     return (
       <div style={{ fontSize: 11, color: 'var(--muted)', display: 'grid', gap: 4 }}>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: 'var(--ink)' }}>

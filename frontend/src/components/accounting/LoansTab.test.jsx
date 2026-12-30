@@ -19,7 +19,8 @@ import { installDialogGuard } from '../../lib/dialogGuard';
 // The Files picker: one button that picks a fixed folder.
 // DateField as a plain box (the house date picker, 11/11/2026 picture 11), so a test can type a date.
 vi.mock('../../tasks/components', async (importOriginal) => ({ ...(await importOriginal()),
-  DateField: ({ value, onChange, title }) => <input aria-label={title} data-datefield="1" value={value || ''} onChange={(e) => onChange(e.target.value)} /> }));
+  // `compact` (a term changed in place) reads as the date in words, as the real one does.
+  DateField: ({ value, onChange, title, compact }) => <>{compact && value ? <span>{value.replace(/(\d+)-(\d+)-(\d+)/, '$2/$3/$1')}</span> : null}<input aria-label={title} data-datefield="1" value={value || ''} onChange={(e) => onChange(e.target.value)} /></> }));
 vi.mock('../../egnyte/EgnyteFolderPick', () => ({
   default: ({ title, onPick }) => <button type="button" onClick={() => onPick('/Shared/Loans/F&M/Statements')}>{`Pick in ${title}`}</button>,
 }));
@@ -100,7 +101,7 @@ vi.mock('../../api', () => ({
 }));
 
 import LoansTab, { SetupDialog, _test, dscrCovenantText, missingTerms } from './LoansTab';
-import { badDate, rateHint } from './LoanDialogs';
+import { rateHint } from './LoanDialogs';
 import { resetAccountingPrefs } from './prefs';
 import { api } from '../../api';
 
@@ -579,7 +580,7 @@ describe('LoansTab', () => {
   });
 
   // Neil, 12/30/2026: the form opens on what people change, the wiring last.
-  it('Edit Loan reads terms first, the ledger wiring last, and refuses a date it cannot read', async () => {
+  it('Edit Loan reads terms first, the ledger wiring last', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     await editLoan('F&M Bank');
@@ -588,10 +589,6 @@ describe('LoansTab', () => {
     const order = ['Terms', 'Original Principal', 'Prepayment Penalty', 'Recourse', 'Loan Officer', 'Egnyte Folders', 'Ledger Wiring'].map(at);
     expect(order.every((x) => x > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    const form = document.createElement('form');
-    form.innerHTML = '<input aria-invalid="true" placeholder="MM/DD/YYYY">';
-    expect(badDate(form)).toBe(true);
-    expect(badDate(dialog)).toBe(false);
   });
 
   it('a deliberate click on the backdrop still closes Edit Loan', async () => {
@@ -1054,28 +1051,14 @@ describe('paymentRows with a vendor', () => {
 describe('LoansTab, one loan edited (Neil, 12/30/2026)', () => {
   const openSheet = async () => { fireEvent.click(await rowOf('F&M Bank')); return screen.findByRole('dialog', { name: 'F&M Bank' }); };
 
-  it('the maturity changed in place is the Nexus date box, never the browser\'s, and saves', async () => {
+  it('the maturity changed in place is picked from the Nexus calendar, never the browser\'s box, and saves', async () => {
     render(<LoansTab canEdit />);
     const sheet = await openSheet();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Change Maturity of F&M Bank' }));
-    const box = within(sheet).getByLabelText('Maturity of F&M Bank');
+    const box = within(sheet).getByLabelText('Change Maturity of F&M Bank');
     expect(box.getAttribute('data-datefield')).toBe('1');
     expect(document.querySelector('input[type="date"]')).toBeNull();
     fireEvent.change(box, { target: { value: '2030-01-31' } });
     await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { maturity: '2030-01-31' }));
-  });
-
-  it('leaving the maturity alone, or Escape, saves nothing and keeps the sheet open', async () => {
-    render(<LoansTab canEdit />);
-    const sheet = await openSheet();
-    const change = () => within(sheet).getByRole('button', { name: 'Change Maturity of F&M Bank' });
-    fireEvent.click(change());
-    fireEvent.keyDown(within(sheet).getByLabelText('Maturity of F&M Bank'), { key: 'Escape' });
-    expect(change()).toBeTruthy();
-    fireEvent.click(change());
-    act(() => { within(sheet).getByLabelText('Maturity of F&M Bank').blur(); });
-    await waitFor(() => expect(change()).toBeTruthy());
-    expect(api.updateLoan).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog', { name: 'F&M Bank' })).toBeTruthy();
   });
 

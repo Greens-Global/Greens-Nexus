@@ -55,9 +55,8 @@ import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenal
 //
 // 12/30/2026 (Neil: "review ... the loan entry window"): the form opens on what
 // people change - the terms, then the penalty, the guarantee, who to call and
-// the folders - and how the loan is read from the ledger comes last. Every date
-// can be typed (MM/DD/YYYY) as well as picked: a 2047 maturity was dozens of
-// clicks away.
+// the folders - and how the loan is read from the ledger comes last. A date is
+// picked from the calendar, never typed.
 //
 // Oct 7 (Charmi, 23:21 - "the pencil opens Change Loan and it closes by
 // itself", a BLOCKER): the window closed on ANY click whose target was its
@@ -102,13 +101,6 @@ export function useBackdropClose(onClose, graceMs = 400) {
       if (deliberate) onClose();
     },
   };
-}
-
-/** A date typed that could not be read (its box says so): the form stays, on that box. */
-export function badDate(form) {
-  const box = form?.querySelector?.('input[aria-invalid="true"][placeholder="MM/DD/YYYY"]');
-  box?.focus();
-  return !!box;
 }
 
 /** A rate typed as a fraction (0.065 for 6.5%) or far too high (61 for 6.1): the hint under a Rate % box, or ''. */
@@ -411,7 +403,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const isLine = d.loanType ? d.loanType === 'line_of_credit' : !!loan.lineOfCredit && loan.loanTypeGuessed !== false;
   const save = (e) => {
     e.preventDefault();
-    if (busy || badDate(e.currentTarget)) return;
+    if (busy) return;
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
     const mail = cleanOfficer(d.officer)?.email;
     if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { setFieldErr({ officer: 'The loan officer\'s email is not an email address.' }); document.getElementById('loan-officer-email')?.focus(); return; }
@@ -457,7 +449,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
       <div style={grid}>
         <div><label style={label} htmlFor="loan-rate">Rate %</label><input id="loan-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="loan-rate-type">Fixed or Variable</label><select id="loan-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
-        <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
+        <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
         {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
@@ -491,14 +483,14 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         {prepay.kind === 'step_down' && (
           <div>
             <label style={label} htmlFor="loan-prepay-starts">Loan Date</label>
-            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
+            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
             <div style={hint}>The first day of year 1.</div>
           </div>
         )}
         {hasPenalty(prepay.kind) && prepay.kind !== 'step_down' && (
           <div>
             <label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label>
-            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
+            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
             <div style={hint}>The first day with no penalty.</div>
           </div>
         )}
@@ -659,7 +651,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
   const principalList = useMemo(() => principalAccounts(accounts, d.glAccount), [accounts, d.glAccount]);
   const save = (e) => {
     e.preventDefault();
-    if (busy || badDate(e.currentTarget)) return;
+    if (busy) return;
     const errs = { ...(!d.lender.trim() && { lender: 'Give the loan a lender.' }), ...(!d.entityCode && { entity: 'Pick the entity the loan belongs to.' }) };
     setFieldErr(errs);
     if (errs.lender) { document.getElementById('manual-lender')?.focus(); return; }
@@ -701,7 +693,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
         </div>
         <div><label style={label} htmlFor="manual-rate">Rate %</label><input id="manual-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="manual-rate-type">Fixed or Variable</label><select id="manual-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
-        <div><label style={label} htmlFor="manual-maturity">Maturity</label><span id="manual-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
+        <div><label style={label} htmlFor="manual-maturity">Maturity</label><span id="manual-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="manual-payment">Monthly Payment</label><AmountInput id="manual-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="manual-type">Internal or External</label><select id="manual-type" value={d.type} onChange={(e) => set({ type: e.target.value })} style={full}>{typeOptions}</select></div>
         <div><label style={label} htmlFor="manual-kind">Loan Type</label><select id="manual-kind" value={d.loanType} onChange={(e) => set({ loanType: e.target.value })} style={full}>{LOAN_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
