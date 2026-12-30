@@ -2974,6 +2974,15 @@ def finalize_timecard(body: FinalizeIn, user: dict = Depends(require_administrat
     except Exception as _inv_err:  # noqa: BLE001
         print(f"[contractor-invoices] could not draft {email} {body.start}-{body.end}: {_inv_err}")
     db.commit()
+    # California vacation (ca_vacation.py), after the commit so it reads the
+    # finalized card. Never blocks payroll: the daily pass tries again.
+    try:
+        import ca_vacation
+        ca_vacation.sync(db, email, user["email"])
+        db.commit()
+    except Exception as _cav_err:  # noqa: BLE001
+        db.rollback()
+        print(f"[ca-vacation] could not post {email} {body.start}-{body.end}: {_cav_err}")
     return {"finalized": {"by": row.approved_by, "at": row.approved_at, "workedMin": worked}}
 
 

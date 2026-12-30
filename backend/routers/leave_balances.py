@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import ca_vacation
 import leave_balances as lb
 import leave_year_end as lye
 import models
@@ -347,6 +348,8 @@ def adjust(body: AdjustIn, user: dict = Depends(get_current_user), db: Session =
         raise HTTPException(400, "Add a note saying why.")
     from routers import timeclock
     row = lb.add_entry(db, email, body.bucket, body.hours, "adjust", timeclock._employee_today(db, email), note, me)
+    db.flush()
+    ca_vacation.sync(db, email, me)      # nothing unless the California 2027 policy covers them
     db.commit()
     return lb.entry_dict(row)
 
@@ -394,6 +397,106 @@ def recalculate(user: dict = Depends(get_current_user), db: Session = Depends(ge
             failed.append({"email": r.employee_email, "start": r.period_start, "error": str(e)[:200]})
     db.commit()
     return {"periods": periods, "failed": failed}
+
+
+# ── California vacation, the 2027 policy (Neil, 12/29/2026 - ca_vacation.py) ─
+
+@router.get("/ca-vacation")
+def ca_vacation_setup(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The saved policies (none = not on), what the form starts from, and
+    what is still missing for each person in the caller's reach."""
+    _glob, _companies, emps = _reach(db, user)
+    mine = {(e.work_email or "").lower() for e in emps}
+    return {"policies": ca_vacation.configs(db), "template": ca_vacation.TEMPLATE, "canEdit": _super(db, user),
+            "people": [p for p in ca_vacation.readiness(db) if p["email"] in mine]}
+
+
+@router.put("/ca-vacation")
+def save_ca_vacation(body: dict, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Turn the policy on, or a later version of it, from its effective date."""
+    import settings_walls
+    settings_walls.require_super_admin_for_org(db, user)
+    try:
+        rows = ca_vacation.save_config(db, body, _me(user), date.today().isoformat())
+    except (ValueError, TypeError, AttributeError) as e:
+        raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Check the policy's numbers.")
+    db.commit()
+    return {"policies": rows}
+
+
+class ExemptIn(BaseModel):
+    email: str
+    exempt: bool
+    from_date: str = ""          # '' = since always
+    note: str
+
+
+class ScheduleIn(BaseModel):
+    email: str
+    forty_hours: bool
+    from_date: str = ""          # '' = since always
+    note: str
+
+
+class AddedHoursIn(BaseModel):
+    email: str
+    date: str
+    hours: float
+    note: str
+
+
+def _ca_person(db: Session, me: str, body, day: str):
+    """The person HR is answering for, locked. HR only, always with a reason."""
+    email = (body.email or "").strip().lower()
+    _require_manage(db, me, email)
+    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).with_for_update().first()
+    if emp is None:
+        raise HTTPException(404, "Person not found")
+    if day and not lb._valid_day(day):
+        raise HTTPException(400, "Pick a valid date.")
+    if not body.note.strip():
+        raise HTTPException(400, "Add a note saying why.")
+    return emp
+
+
+def _ca_saved(db: Session, emp, me: str) -> dict:
+    db.flush()
+    ca_vacation.sync(db, emp.work_email, me)
+    db.commit()
+    return {"email": emp.work_email, "history": emp.vacation_class}
+
+
+@router.put("/ca-vacation/schedule")
+def set_forty_hours(body: ScheduleIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Is this person regularly scheduled 40 hours a week? Full Time means yes
+    until HR says otherwise here."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.from_date)
+    ca_vacation.set_schedule(db, emp, body.forty_hours, lb._valid_day(body.from_date), me, body.note.strip())
+    return _ca_saved(db, emp, me)
+
+
+@router.post("/ca-vacation/hours")
+def add_counted_hours(body: AddedHoursIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Count hours of leave the law requires as worked (organ or bone marrow
+    donor leave). A negative number corrects an earlier one."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.date)
+    try:
+        ca_vacation.add_hours(db, emp, lb._valid_day(body.date), body.hours, me, body.note.strip())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return _ca_saved(db, emp, me)
+
+
+@router.put("/ca-vacation/exempt")
+def set_exempt(body: ExemptIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Payroll's exempt answer for one person, from a date. HR only, with a
+    reason; earlier answers are kept."""
+    me = _me(user)
+    emp = _ca_person(db, me, body, body.from_date)
+    ca_vacation.set_class(emp, "exempt", body.exempt, lb._valid_day(body.from_date), me, body.note.strip())
+    return _ca_saved(db, emp, me)
 
 
 # ── Year end (Neil, Oct 27 2026 - leave_year_end.py) ────────────────────────

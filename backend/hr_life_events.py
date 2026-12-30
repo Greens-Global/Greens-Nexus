@@ -4662,6 +4662,14 @@ async def life_events_loop():
                 print(f"[life-events] leave year end: {ye.get('rows')} rows, {len(ye.get('failed') or [])} failed")
         except Exception as e:
             print(f"[life-events] leave year end failed: {e}")
+        try:
+            # California vacation (ca_vacation.py): once a day. Off until its policy is saved.
+            import ca_vacation
+            cv = await asyncio.to_thread(ca_vacation.run_due)
+            if cv and (cv.get("rows") or cv.get("failed")):
+                print(f"[life-events] California vacation: {cv['rows']} rows, {len(cv['failed'])} failed")
+        except Exception as e:
+            print(f"[life-events] California vacation failed: {e}")
         await asyncio.sleep(LOOP_EVERY_SEC)
 
 
