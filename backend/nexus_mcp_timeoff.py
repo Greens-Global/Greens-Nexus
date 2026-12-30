@@ -253,6 +253,14 @@ def request_time_off(args, user, db, bg, go: bool, state: str = "", app: str = "
                     else "Nexus has nobody on file to tell: let your manager or HR know yourself.")]
         words.append(f"Your note, as they will read it: \"{note}\"" if note
                      else "No note goes with it. If you want one, say it in your own words.")
+        import leave_balances
+        from types import SimpleNamespace
+        pay = leave_balances.pay_options(db, email, SimpleNamespace(
+            type=key, employee_email=email, start_date=body.start_date, end_date=body.end_date, start_time=st, end_time=et))
+        if pay:
+            split = next(o["split"] for o in pay["options"] if o["key"] == pay["suggested"])
+            words.append(f"It would be paid as {leave_balances.split_words(split)}. To use vacation hours instead, "
+                         f"send it from {IN_NEXUS}.")
         if tc._second_hr_on(db, email):
             words.append("Your company asks for a second approval: after your manager, it goes to HR.")
         words.append(f"It cannot be undone from here. You can cancel it in {IN_NEXUS}.")

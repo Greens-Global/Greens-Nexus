@@ -186,7 +186,8 @@ def admin_overview(as_of: str = "", user: dict = Depends(get_current_user), db: 
         if as_of_d is not None:
             local_today = min(as_of_d, local_today)
         b = lb.balances(db, email, today=local_today, pols=pols, emp=emp,
-                        rows=led_by.get(email, []), cut=own_cuts.get(emp.company or "") or base_cut)
+                        rows=led_by.get(email, []), cut=own_cuts.get(emp.company or "") or base_cut
+                        or lb.opening_day(led_by.get(email, [])))
         open_p = []
         if b.get("live") and as_of_d is None:
             try:

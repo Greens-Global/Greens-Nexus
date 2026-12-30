@@ -3044,7 +3044,9 @@ class TimeOffRequest(Base):
     leave_kind        = Column(String, default="")   # '' | bereavement | reproductive_loss
     relationship      = Column(String, default="")
     loss_date         = Column(String, default="")   # YYYY-MM-DD
-    pay_with          = Column(String, default="")   # '' (unpaid) | vacation | sick
+    # '' = unpaid on protected leave, "by its type" on anything else; vacation | sick,
+    # and for personal / sick time also unpaid | sick_vacation (leave_balances.pay_options)
+    pay_with          = Column(String, default="")
     protected         = Column(Integer, default=0)
     protected_why     = Column(String, default="")   # sentences, newline-joined, when not protected
     proof_asked_at    = Column(String, default="")
@@ -3052,6 +3054,10 @@ class TimeOffRequest(Base):
     proof_received_at = Column(String, default="")
     proof_received_by = Column(String, default="")
     proof_kind        = Column(String, default="")   # what HR saw: death certificate, obituary, ...
+    # How personal / sick time is paid, in hours, fixed when it was filed
+    # (Neil, 12/29/2026): '{"sick": 4, "vacation": 0, "unpaid": 12}'. '' on
+    # every older request, which keeps drawing by its type.
+    pay_split         = Column(String, default="")
 
 
 class DashboardView(Base):
