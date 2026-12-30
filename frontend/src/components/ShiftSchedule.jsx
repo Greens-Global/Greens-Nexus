@@ -1530,7 +1530,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     const guessed = new Set((data.scheduled || []).filter((x) => x.live).map(spot));
     const prev = seenRef.current;
     seenRef.current = { start, ids, guessed };
-    setLeaving((l) => (l.size ? new Set() : l));
+    // One still on its way out keeps its exit: Delete can be pressed before this first runs.
+    setLeaving((l) => (l.size ? new Set([...l].filter((id) => deleting.current.has(id))) : l));
     if (reduce || !prev || prev.start !== start) return undefined;
     const added = [...ids].filter((id) => !prev.ids.has(id) && !refusedIds.current.has(id))
       .filter((id) => { const x = data.scheduled.find((y) => y.id === id); return !x || x.live || !prev.guessed?.has(spot(x)); });
