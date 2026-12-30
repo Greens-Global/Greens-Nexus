@@ -3061,6 +3061,9 @@ class TimeOffRequest(Base):
     # (Neil, 12/29/2026): '{"sick": 4, "vacation": 0, "unpaid": 12}'. '' on
     # every older request, which keeps drawing by its type.
     pay_split         = Column(String, default="")
+    # A declined California vacation request (ca_vacation_flow.py): 'yes' = for
+    # work needs, 'no' = another reason, '' = never asked.
+    denied_for_work   = Column(String, default="")
 
 
 class DashboardView(Base):
@@ -5886,7 +5889,7 @@ class AccountingFluxNote(Base):
 class AccountingPartnerChange(Base):
     """A requested change to a vendor or customer record (Charmi and Neil,
     10/01: "edit a vendor, change all the details and get pushed to manager
-    for approval"). Intacct stays the source of truth, one way: the record
+    for approval"). Intacct stays the source of truth: the record
     itself lives there, Nexus keeps the ask. `changes` is {field: {from, to}}
     for the fields edited; `status` runs pending -> approved | declined. An
     approved row shows on the record as its current values with an "Awaiting
@@ -5913,6 +5916,19 @@ class AccountingPartnerChange(Base):
     note         = Column(String, default="")
     intacct_seen_at = Column(String, default="")                 # when a read of Intacct closed it
     intacct_check   = Column(JSON, default=dict)                 # {field: {"state": .., "intacct": ..}}
+    # Nexus writes the change to Intacct itself (Neil, 12/29/2026, partner_push.py).
+    # More kinds: item | class | department. More statuses: pushing (the row IS
+    # the queue), check (sent, and Intacct could not say what happened), failed
+    # (a person's own edit that did not go through; they still have it on screen).
+    op           = Column(String, default="edit")                # edit | create (partner_id is '' until Intacct numbers it)
+    batch_id     = Column(String, default="", index=True)        # proposed together; its bell carries this id
+    source       = Column(JSON, default=None)                    # why: {via, check} or {via, from, date, subject} of an email
+    secret       = Column(Text, default="")                      # a tax ID, encrypted, until it is sent; `changes` holds its last 4
+    push_by      = Column(String, default="", index=True)
+    push_at      = Column(String, default="")                    # when the worker took it, then when it ended
+    push_step    = Column(String, default="")                    # working | sending ("" = waiting for a worker)
+    push_error   = Column(String, default="")
+    push_log     = Column(JSON, default=None)                    # {before, sent, after}: what Intacct held, was sent and holds
 
 
 class AccountingAllocationRun(Base):
@@ -11977,6 +11993,10 @@ class VacationWaiver(Base):
     __tablename__ = "vacation_waivers"
     id             = Column(String, primary_key=True)             # uuid
     employee_email = Column(String, nullable=False, index=True)
+    # open = HR has to decide (a denied request); active; ended; dismissed
+    status         = Column(String, default="active")
+    request_id     = Column(String, default="", index=True)       # the denied TimeOffRequest
+    denied_on      = Column(String, default="")
     starts_on      = Column(String, default="")                   # YYYY-MM-DD
     ends_on        = Column(String, default="")                   # '' = still on
     reason         = Column(String, default="")
@@ -11999,3 +12019,24 @@ class VacationPeriodHours(Base):
     source         = Column(String, default="")
     days           = Column(JSON, default=dict)                   # {day: [regular minutes worked, vacation minutes]}
     updated_at     = Column(String, default="")
+
+
+class VacationNotice(Base):
+    """The log of California vacation notices (ca_vacation_flow.py): one row a
+    crossing. `cleared_at` is set when the balance falls back, so the next
+    crossing sends again. New table - create_all builds it; RLS line in
+    main.py."""
+    __tablename__ = "vacation_notices"
+    id             = Column(String, primary_key=True)             # uuid
+    employee_email = Column(String, nullable=False, index=True)
+    kind           = Column(String, default="")                   # warning | cap | restart
+    balance        = Column(Float, default=0)
+    cap            = Column(Float, default=0)
+    body           = Column(String, default="")
+    recipients     = Column(JSON, default=list)
+    method         = Column(String, default="")                   # Nexus notice and email
+    language       = Column(String, default="English")
+    email_status   = Column(String, default="")                   # '' to send | sent | failed | none
+    email_tries    = Column(Integer, default=0)
+    cleared_at     = Column(String, default="")
+    created_at     = Column(String, default="")

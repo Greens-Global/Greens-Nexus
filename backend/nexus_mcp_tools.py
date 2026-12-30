@@ -43,6 +43,7 @@ import nexus_mcp_marketing as M
 import nexus_mcp_operations as O
 import nexus_mcp_ops_reports as R
 import nexus_mcp_records as RC
+import nexus_mcp_partners as RP
 import nexus_mcp_requests as RQ
 import nexus_mcp_schedule as S
 import nexus_mcp_timeoff as TO
@@ -211,7 +212,7 @@ TOOLS = [
     # Round four (Neil, 12/26/2026: "start asking the data"), every answer with its source. Accounting REPORTS
     # for people with Accounting access, by its own entity rule, behind its own off switch; Nexus Sign status,
     # What's New and announcements; a person's own items, purchase requests and reimbursements.
-    *AC.READ_TOOLS, *C.READ_TOOLS, *RQ.READ_TOOLS,
+    *AC.READ_TOOLS, *C.READ_TOOLS, *RQ.READ_TOOLS, *RP.READ_TOOLS,
     # Operations reports (dollars by facility and unit type, never a tenant), and one search over the record
     # kinds with vendor lookup.
     *R.READ_TOOLS, *RC.READ_TOOLS,
@@ -922,7 +923,7 @@ def hidden(names, user: dict, db: Session) -> set:
     mine = {"assistant_usage"} & set(names) if int(user.get("level") or 0) < 5 else set()
     return (mine | F.hidden(names, user, db) | E.hidden(names, user, db) | CX.hidden(names, user, db)
             | PA.hidden(names, user, db) | _accounting_hidden(names, user, db) | C.hidden(names, user, db)
-            | RQ.hidden(names, user, db) | R.hidden(names, user, db) | RC.hidden(names, user, db))
+            | RQ.hidden(names, user, db) | RP.hidden(names, user, db) | R.hidden(names, user, db) | RC.hidden(names, user, db))
 
 
 def _accounting_hidden(names, user: dict, db: Session) -> set:
@@ -1112,7 +1113,7 @@ _RUN = {"whoami": _whoami, "my_work": _my_work, "my_updates": _my_updates, "sear
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
         "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **TO.RUN, **O.RUN,
-        **F.RUN, **E.RUN, **CX.RUN, **PA.RUN, **{k: _accounting(v) for k, v in AC.RUN.items()}, **C.RUN, **RQ.RUN, **R.RUN, **RC.RUN,
+        **F.RUN, **E.RUN, **CX.RUN, **PA.RUN, **{k: _accounting(v) for k, v in {**AC.RUN, **RP.RUN}.items()}, **C.RUN, **RQ.RUN, **R.RUN, **RC.RUN,
         **CG.RUN}
 
 

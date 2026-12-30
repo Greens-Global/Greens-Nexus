@@ -228,3 +228,8 @@ paths:
   `leave_balances.period_entries` skips the days it decides; sick time and
   everyone else stay there. Its ledger rows are `sealed` - the database
   refuses an edit or a delete - so a correction is always another row.
+  What people do with it is `ca_vacation_flow.py`: a request past the hours
+  free on its days is refused, a decline says whether it was for work needs,
+  HR alone starts and ends a waiver, a notice goes once a crossing, final pay
+  carries its due date. Its screens are `components/CaliforniaVacation.jsx`;
+  HR's answers about a person (exempt, 40 hours) are dated, never overwritten.

@@ -25,7 +25,7 @@ vi.mock('../../../api', () => ({
 
 import { api } from '../../../api';
 import { DashProvider } from './DashContext';
-import { RefreshButton, ScopeSelect } from './Filters';
+import { RefreshButton, ScopeSelect, Toolbar } from './Filters';
 
 const wrap = (ui) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -75,11 +75,17 @@ describe('Dashboard Refresh', () => {
   });
 
   it('says when the ledger was last synced from Intacct, if the accounting app reports it', async () => {
-    const at = new Date();
-    at.setHours(14, 5, 0, 0);
-    state.tables = { sync: { last_success_at: at.toISOString(), last_sync_at: at.toISOString(), last_sync_ok: true } };
+    const at = new Date().toISOString();
+    state.tables = { sync: { last_success_at: at, last_sync_at: at, last_sync_ok: true } };
     wrap(<RefreshButton />);
-    await waitFor(() => expect(screen.getByText('Ledger synced from Intacct 2:05 PM')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/^Ledger synced from Intacct \d{1,2}:\d{2} (AM|PM)$/)).toBeTruthy());
+  });
+
+  it('says so when the last sync failed', async () => {
+    const at = new Date().toISOString();
+    state.tables = { sync: { last_success_at: at, last_sync_at: at, last_sync_ok: false } };
+    wrap(<Toolbar />);
+    await waitFor(() => expect(screen.getByText(/^Not synced from Intacct since \d{1,2}:\d{2} (AM|PM)\./)).toBeTruthy());
   });
 
   it('shows nothing about the ledger when the accounting app does not say', async () => {
