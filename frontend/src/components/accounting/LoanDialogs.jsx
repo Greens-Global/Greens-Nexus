@@ -9,7 +9,8 @@ import FolderPickModal from '../../egnyte/EgnyteFolderPick';
 import { findEgnyteFolder, readEgnytePaste } from '../../egnyte/lib';
 import GlAccountPick from './GlAccountPick';
 import { WarnMark } from './warnMark';
-import { DateField } from '../../tasks/components';
+import { DateField, localTodayISO } from '../../tasks/components';
+import LoadingButton from '../../ui/LoadingButton';
 import PhoneField from '../PhoneField';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
@@ -51,6 +52,12 @@ import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenal
 // Internal / External and the two folders. + New > Line of Credit is the same
 // form opened as one (12/28/2026, Neil: "make sure we can add a line of credit -
 // this isn't an option"): its Credit Limit in place of the original principal.
+//
+// 12/30/2026 (Neil: "review ... the loan entry window"): the form opens on what
+// people change - the terms, then the penalty, the guarantee, who to call and
+// the folders - and how the loan is read from the ledger comes last. Every date
+// can be typed (MM/DD/YYYY) as well as picked: a 2047 maturity was dozens of
+// clicks away.
 //
 // Oct 7 (Charmi, 23:21 - "the pencil opens Change Loan and it closes by
 // itself", a BLOCKER): the window closed on ANY click whose target was its
@@ -97,9 +104,17 @@ export function useBackdropClose(onClose, graceMs = 400) {
   };
 }
 
-/** A rate typed as a fraction (0.065 for 6.5%): the hint under a Rate % box, or ''. */
+/** A date typed that could not be read (its box says so): the form stays, on that box. */
+export function badDate(form) {
+  const box = form?.querySelector?.('input[aria-invalid="true"][placeholder="MM/DD/YYYY"]');
+  box?.focus();
+  return !!box;
+}
+
+/** A rate typed as a fraction (0.065 for 6.5%) or far too high (61 for 6.1): the hint under a Rate % box, or ''. */
 export function rateHint(v) {
   const n = Number(v);
+  if (n > 25) return `Is ${n}% right? It is far above any usual loan.`;
   return v !== '' && v != null && n > 0 && n < 1 ? `Did you mean ${+(n * 100).toFixed(3)}% rather than ${n}%?` : '';
 }
 
@@ -148,7 +163,7 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
         <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px', position: 'sticky', bottom: 0, zIndex: 1, background: 'var(--card, var(--bg-card))' }}>
           {footer}
           <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-          {submit || <button type="submit" className="primary-btn" disabled={busy}>{busy ? 'Saving...' : submitLabel}</button>}
+          {submit || <LoadingButton type="submit" busy={busy} disabled={busy}>{submitLabel}</LoadingButton>}
         </div>
       </form>
     </div>
@@ -396,6 +411,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
   const isLine = d.loanType ? d.loanType === 'line_of_credit' : !!loan.lineOfCredit && loan.loanTypeGuessed !== false;
   const save = (e) => {
     e.preventDefault();
+    if (busy || badDate(e.currentTarget)) return;
     if (!d.lender.trim()) { setFieldErr({ lender: 'The loan needs a name.' }); document.getElementById('loan-lender')?.focus(); return; }
     const mail = cleanOfficer(d.officer)?.email;
     if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { setFieldErr({ officer: 'The loan officer\'s email is not an email address.' }); document.getElementById('loan-officer-email')?.focus(); return; }
@@ -414,7 +430,7 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
 
   return (
     <Dialog title="Edit Loan" onClose={onClose} onSubmit={save} busy={busy} submitLabel="Save" error={error} dirty={Object.keys(editBody(loan, start, d)).length > 0}
-      sub={<>{loan.entityName} ({loan.entityCode}) · balance <Amount value={loan.balance} /> as of {formatDate(to)}. The same loan as Accounting &gt; Data &gt; Loans.</>}>
+      sub={<>{loan.entityName} ({loan.entityCode}) · balance <Amount value={loan.balance} /> as of {formatDate(to)}</>}>
       <div style={grid}>
         <div>
           <label style={label} htmlFor="loan-lender">Loan Name (Lender)</label>
@@ -437,40 +453,14 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         </div>
       </div>
 
-      <div style={section}>Loan Officer</div>
-      {/* Wider than the other rows' columns: the phone carries its country code. */}
-      <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))' }}>
-        <div><label style={label} htmlFor="loan-officer-name">Name</label><input id="loan-officer-name" type="text" value={d.officer.name} maxLength={120} placeholder="Who to call at the lender" onChange={(e) => setOfficer({ name: e.target.value })} style={full} /></div>
-        <div><label style={label} htmlFor="loan-officer-phone">Phone</label><PhoneField id="loan-officer-phone" value={d.officer.phone} onChange={(v) => setOfficer({ phone: v })} fieldStyle={phoneField} /></div>
-        <div><label style={label} htmlFor="loan-officer-email">Email</label><input id="loan-officer-email" type="text" inputMode="email" value={d.officer.email} maxLength={200} onChange={(e) => setOfficer({ email: e.target.value })} style={full} /><FieldError id="loan-officer-err" text={fieldErr.officer} /></div>
-      </div>
-
-      <div style={section}>Ledger Wiring</div>
+      <div style={section}>Terms</div>
       <div style={grid}>
-        <div>
-          <label style={label} htmlFor="loan-gl">Principal Account</label>
-          <GlAccountPick id="loan-gl" accounts={principalList} value={d.glAccount} onChange={(v) => set({ glAccount: v })} none="None - kept by hand" disabled={!loan.entityCode} loading={accounts === null} />
-          <div style={hint}>{accounts === null && loan.entityCode ? 'Reading the entity\'s accounts...' : accounts?.failed ? 'Could not read the accounts - close this and open it again.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid (the debits in the period) are read from it.'}</div>
-        </div>
-        <div>
-          <label style={label} htmlFor="loan-interest">Interest Account</label>
-          <select id="loan-interest" value={d.interestAccount} onChange={(e) => set({ interestAccount: e.target.value })} style={full} disabled={!loan.entityCode}>
-            <option value="">{auto}</option>
-            {interestList.map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.interest ? '' : ' (not titled Interest)'}</option>)}
-          </select>
-          <div style={hint}>Interest paid is the net debits to this account in the period.</div>
-        </div>
-        <div>
-          <label style={label} htmlFor="loan-vendor">Vendor (Lender)</label>
-          <input id="loan-vendor" type="text" list="loan-vendor-list" value={d.vendorId} maxLength={60} onChange={(e) => pickVendor(e.target.value)} disabled={!loan.entityCode}
-            placeholder={vendors === null && loan.entityCode ? 'Reading the vendors...' : 'None - every line on the accounts'} style={full} />
-          <datalist id="loan-vendor-list">
-            {(vendors || []).map((v) => <option key={v.code} value={v.code}>{`${v.name || v.code} - ${v.lines} ${v.lines === 1 ? 'line' : 'lines'}`}</option>)}
-          </datalist>
-          <div style={hint}>{d.vendorId.trim()
-            ? `${d.vendorName || 'Vendor'}: Interest Paid and Principal Paid count only this vendor's lines.`
-            : vendors && !vendors.length ? 'No vendor on the loan\'s accounts yet - type the Intacct vendor id.' : 'Pick the lender\'s vendor to count only its lines (an account shared by several loans).'}</div>
-        </div>
+        <div><label style={label} htmlFor="loan-rate">Rate %</label><input id="loan-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
+        <div><label style={label} htmlFor="loan-rate-type">Fixed or Variable</label><select id="loan-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
+        <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
+        <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
+        <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
+        {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
         <div>
           <label style={label} htmlFor="loan-original">Original Principal</label>
           <AmountInput id="loan-original" value={d.originalPrincipal} onChange={(v) => set({ originalPrincipal: v })} placeholder={ledgerOriginal != null ? formatAmount(ledgerOriginal) : '0.00'} style={full} />
@@ -483,16 +473,6 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
             <div style={hint}>Kept by hand: no principal account.</div>
           </div>
         )}
-      </div>
-
-      <div style={section}>Terms</div>
-      <div style={grid}>
-        <div><label style={label} htmlFor="loan-rate">Rate %</label><input id="loan-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
-        <div><label style={label} htmlFor="loan-rate-type">Fixed or Variable</label><select id="loan-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
-        <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
-        <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
-        <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
-        {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
       </div>
 
       <div style={section}>Prepayment Penalty</div>
@@ -511,14 +491,14 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         {prepay.kind === 'step_down' && (
           <div>
             <label style={label} htmlFor="loan-prepay-starts">Loan Date</label>
-            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
+            <span id="loan-prepay-starts" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={prepay.starts} onChange={(picked) => setPrepay({ starts: picked || '' })} placeholder="MM/DD/YYYY" title="Loan Date" style={{ width: '100%' }} /></span>
             <div style={hint}>The first day of year 1.</div>
           </div>
         )}
         {hasPenalty(prepay.kind) && prepay.kind !== 'step_down' && (
           <div>
             <label style={label} htmlFor="loan-prepay-ends">Penalty Ends</label>
-            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
+            <span id="loan-prepay-ends" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={prepay.ends} onChange={(picked) => setPrepay({ ends: picked || '' })} placeholder="MM/DD/YYYY" title="Penalty Ends" style={{ width: '100%' }} /></span>
             <div style={hint}>The first day with no penalty.</div>
           </div>
         )}
@@ -595,13 +575,49 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
         </div>
       )}
 
-      <div style={section}>Egnyte</div>
+      <div style={section}>Loan Officer</div>
+      {/* Wider than the other rows' columns: the phone carries its country code. */}
+      <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(min(290px, 100%), 1fr))' }}>
+        <div><label style={label} htmlFor="loan-officer-name">Name</label><input id="loan-officer-name" type="text" value={d.officer.name} maxLength={120} placeholder="Who to call at the lender" onChange={(e) => setOfficer({ name: e.target.value })} style={full} /></div>
+        <div><label style={label} htmlFor="loan-officer-phone">Phone</label><PhoneField id="loan-officer-phone" value={d.officer.phone} onChange={(v) => setOfficer({ phone: v })} fieldStyle={phoneField} /></div>
+        <div><label style={label} htmlFor="loan-officer-email">Email</label><input id="loan-officer-email" type="text" inputMode="email" value={d.officer.email} maxLength={200} onChange={(e) => setOfficer({ email: e.target.value })} style={full} /><FieldError id="loan-officer-err" text={fieldErr.officer} /></div>
+      </div>
+
+      <div style={section}>Egnyte Folders</div>
       <EgnyteField id="loan-docs" labelText="Documents Folder" value={d.docsPath} url={loan.docsUrl} onChange={(v) => set({ docsPath: v })} />
       <EgnyteField id="loan-statements" labelText="Statements Folder" value={d.statementsPath} url={loan.statementsUrl} onChange={(v) => set({ statementsPath: v })} />
 
+      <div style={section}>Ledger Wiring</div>
+      <div style={grid}>
+        <div>
+          <label style={label} htmlFor="loan-gl">Principal Account</label>
+          <GlAccountPick id="loan-gl" accounts={principalList} value={d.glAccount} onChange={(v) => set({ glAccount: v })} none="None - kept by hand" disabled={!loan.entityCode} loading={accounts === null} />
+          <div style={hint}>{accounts === null && loan.entityCode ? 'Reading the entity\'s accounts...' : accounts?.failed ? 'Could not read the accounts - close this and open it again.' : isAsset(accounts, d.glAccount) ? GIVEN_HINT : 'The balance and the principal paid (the debits in the period) are read from it.'}</div>
+        </div>
+        <div>
+          <label style={label} htmlFor="loan-interest">Interest Account</label>
+          <select id="loan-interest" value={d.interestAccount} onChange={(e) => set({ interestAccount: e.target.value })} style={full} disabled={!loan.entityCode}>
+            <option value="">{auto}</option>
+            {interestList.map((a) => <option key={a.code} value={a.code}>{a.code}{a.title ? ` ${a.title}` : ''}{a.interest ? '' : ' (not titled Interest)'}</option>)}
+          </select>
+          <div style={hint}>Interest paid is the net debits to this account in the period.</div>
+        </div>
+        <div>
+          <label style={label} htmlFor="loan-vendor">Vendor (Lender)</label>
+          <input id="loan-vendor" type="text" list="loan-vendor-list" value={d.vendorId} maxLength={60} onChange={(e) => pickVendor(e.target.value)} disabled={!loan.entityCode}
+            placeholder={vendors === null && loan.entityCode ? 'Reading the vendors...' : 'None - every line on the accounts'} style={full} />
+          <datalist id="loan-vendor-list">
+            {(vendors || []).map((v) => <option key={v.code} value={v.code}>{`${v.name || v.code} - ${v.lines} ${v.lines === 1 ? 'line' : 'lines'}`}</option>)}
+          </datalist>
+          <div style={hint}>{d.vendorId.trim()
+            ? `${d.vendorName || 'Vendor'}: Interest Paid and Principal Paid count only this vendor's lines.`
+            : vendors && !vendors.length ? 'No vendor on the loan\'s accounts yet - type the Intacct vendor id.' : 'Pick the lender\'s vendor to count only its lines (an account shared by several loans).'}</div>
+        </div>
+      </div>
+
       <div><label style={label} htmlFor="loan-notes">Notes</label><input id="loan-notes" type="text" value={d.notes} maxLength={200} onChange={(e) => set({ notes: e.target.value })} style={full} /></div>
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-        <input type="checkbox" checked={d.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> Active (an inactive loan is closed: hidden unless Show Closed Loans)
+        <input type="checkbox" checked={d.isActive} onChange={(e) => set({ isActive: e.target.checked })} /> Active - unticked, the loan is closed and shows only under Closed Loans
       </label>
     </Dialog>
   );
@@ -635,7 +651,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
     if (!d.entityCode) return undefined;
     const read = api.getLoanAccountsSlow || api.getLoanAccounts;
     Promise.resolve().then(() => { if (alive) setAccounts(null); });
-    read(d.entityCode, new Date().toISOString().slice(0, 10))
+    read(d.entityCode, localTodayISO())
       .then((a) => { if (alive) setAccounts(a || { principal: [], interest: [] }); })
       .catch(() => { if (alive) setAccounts({ principal: [], interest: [], failed: true }); });
     return () => { alive = false; };
@@ -643,6 +659,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
   const principalList = useMemo(() => principalAccounts(accounts, d.glAccount), [accounts, d.glAccount]);
   const save = (e) => {
     e.preventDefault();
+    if (busy || badDate(e.currentTarget)) return;
     const errs = { ...(!d.lender.trim() && { lender: 'Give the loan a lender.' }), ...(!d.entityCode && { entity: 'Pick the entity the loan belongs to.' }) };
     setFieldErr(errs);
     if (errs.lender) { document.getElementById('manual-lender')?.focus(); return; }
@@ -684,7 +701,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
         </div>
         <div><label style={label} htmlFor="manual-rate">Rate %</label><input id="manual-rate" type="number" step="0.001" min="0" value={d.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={full} /><RateHint value={d.ratePct} /></div>
         <div><label style={label} htmlFor="manual-rate-type">Fixed or Variable</label><select id="manual-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
-        <div><label style={label} htmlFor="manual-maturity">Maturity</label><span id="manual-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
+        <div><label style={label} htmlFor="manual-maturity">Maturity</label><span id="manual-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField typeable value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="manual-payment">Monthly Payment</label><AmountInput id="manual-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
         <div><label style={label} htmlFor="manual-type">Internal or External</label><select id="manual-type" value={d.type} onChange={(e) => set({ type: e.target.value })} style={full}>{typeOptions}</select></div>
         <div><label style={label} htmlFor="manual-kind">Loan Type</label><select id="manual-kind" value={d.loanType} onChange={(e) => set({ loanType: e.target.value })} style={full}>{LOAN_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
@@ -705,7 +722,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
           <div style={hint}>Interest paid is the net debits to this account in the period.</div>
         </div>
       </div>
-      <div style={section}>Egnyte</div>
+      <div style={section}>Egnyte Folders</div>
       <EgnyteField id="manual-docs" labelText="Documents Folder" value={d.docsPath} onChange={(v) => set({ docsPath: v })} />
       <EgnyteField id="manual-statements" labelText="Statements Folder" value={d.statementsPath} onChange={(v) => set({ statementsPath: v })} />
     </Dialog>

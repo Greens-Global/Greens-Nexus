@@ -100,7 +100,7 @@ vi.mock('../../api', () => ({
 }));
 
 import LoansTab, { SetupDialog, _test, dscrCovenantText, missingTerms } from './LoansTab';
-import { rateHint } from './LoanDialogs';
+import { badDate, rateHint } from './LoanDialogs';
 import { resetAccountingPrefs } from './prefs';
 import { api } from '../../api';
 
@@ -576,6 +576,22 @@ describe('LoansTab', () => {
     expect(id).toBe('FL1');
     expect(body).toMatchObject({ ratePct: 7.25, maturity: '2030-01-31', monthlyPayment: 12500, loanType: 'line_of_credit' });
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit Loan' })).toBeNull());
+  });
+
+  // Neil, 12/30/2026: the form opens on what people change, the wiring last.
+  it('Edit Loan reads terms first, the ledger wiring last, and refuses a date it cannot read', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    await editLoan('F&M Bank');
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    const at = (text) => dialog.textContent.indexOf(text);
+    const order = ['Terms', 'Original Principal', 'Prepayment Penalty', 'Recourse', 'Loan Officer', 'Egnyte Folders', 'Ledger Wiring'].map(at);
+    expect(order.every((x) => x > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    const form = document.createElement('form');
+    form.innerHTML = '<input aria-invalid="true" placeholder="MM/DD/YYYY">';
+    expect(badDate(form)).toBe(true);
+    expect(badDate(dialog)).toBe(false);
   });
 
   it('a deliberate click on the backdrop still closes Edit Loan', async () => {
@@ -1101,6 +1117,7 @@ describe('loan wording helpers (UX pass)', () => {
   it('asks about a rate typed as a fraction, never about a real percent', () => {
     expect(rateHint('0.065')).toBe('Did you mean 6.5% rather than 0.065%?');
     expect(rateHint('6.5')).toBe('');
+    expect(rateHint('61')).toBe('Is 61% right? It is far above any usual loan.');
     expect(rateHint('')).toBe('');
   });
   it('says a covenant breach in words beside the color', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addMonths, annualDebtService, buildSchedule, days360, actualDays, expectedBalanceAt, findHeaderRow, guessColumns,
-  DAY_COUNTS, actualActualYears, days30E360, impliedRemainingMonths, methodWords, normalizeLoan, parseDateCell, parseNumber, periodYears, pmt, round2, rowsFromMatrix, scheduleTotals, solveRate, stressLoan, stressPortfolio,
+  DAY_COUNTS, actualActualYears, days30E360, footingGaps, impliedRemainingMonths, methodWords, normalizeLoan, parseDateCell, parseNumber, periodYears, pmt, round2, rowsFromMatrix, scheduleTotals, solveRate, stressLoan, stressPortfolio,
 } from './loanMath';
 
 describe('dates', () => {
@@ -221,6 +221,16 @@ describe('expectedBalanceAt', () => {
     expect(expectedBalanceAt(rows, '2026-10').balance).toBe(100000);
     expect(expectedBalanceAt(rows, '2030-01')).toEqual({ balance: 99400, asOf: '2026-11-01', n: 2 });
     expect(expectedBalanceAt([], '2026-10')).toBeNull();
+  });
+  it('to the day when a day is given', () => {
+    const late = rows.map((r) => ({ ...r, date: r.date.replace(/01$/, '28') }));
+    expect(expectedBalanceAt(late, '2026-11-15').balance).toBe(100000);
+    expect(expectedBalanceAt(late, '2026-11-30').balance).toBe(99400);
+  });
+  it('finds a balance that does not follow from the one before', () => {
+    expect(footingGaps(rows)).toEqual([]);
+    expect(footingGaps([rows[0], { ...rows[1], balance: 99300 }])).toEqual([{ n: 2, date: '2026-11-01', by: -100 }]);
+    expect(footingGaps(buildSchedule({ principal: 500000, ratePct: 5, termMonths: 60, amortMonths: 300, dayCount: 'actual/360', firstPaymentDate: '2027-01-15' }).rows)).toEqual([]);
   });
 });
 
