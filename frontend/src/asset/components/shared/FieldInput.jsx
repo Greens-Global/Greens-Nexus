@@ -3,6 +3,7 @@ import { Upload, FileText, Plus, X } from 'lucide-react';
 import { storeAssetDocument } from '../../lib/upload.js';
 import { DateField } from '../../../tasks/components.jsx';
 import VendorPick from '../../../components/VendorPick.jsx';
+import PhoneField from '../../../components/PhoneField';
 
 // A stored date reads either way (records kept MM/DD/YYYY before the date box
 // wrote YYYY-MM-DD); the box takes the ISO day. Anything else is left as typed.
@@ -237,6 +238,12 @@ export function FieldInput({ f, value, onChange, error, propertyId = '', idValue
         name={value ?? ''} vendorId={idValue || ''} disabled={f.readOnly}
         inputProps={{ 'data-field': f.k, 'aria-invalid': error ? true : undefined, 'aria-describedby': error ? id + '-err' : undefined }}
         onChange={(v) => { onChange(f.k, v.name); if (f.idKey) onChange(f.idKey, v.vendorId); }} />
+    );
+  } else if (f.type === 'phone') {
+    // The one phone box (Neil, 12/29/2026); opening it changes nothing.
+    control = (
+      <PhoneField id={id} value={value ?? ''} onChange={(v) => onChange(f.k, v)} fieldStyle={baseProps.style} ariaLabel={f.label} compact
+        inputProps={{ 'data-field': f.k, readOnly: f.readOnly, 'aria-invalid': baseProps['aria-invalid'], 'aria-describedby': baseProps['aria-describedby'] }} />
     );
   } else if (f.type === 'number') {
     // Intentionally type="text" with inputMode="decimal", not a native <input type="number">,

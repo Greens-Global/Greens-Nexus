@@ -42,6 +42,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
@@ -242,6 +244,27 @@ def task_project(db: Session, job):
     return db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
 
 
+def restore_trashed(db: Session, job):
+    """The job's task project brought back from Tasks' Recycle Bin, with the
+    tasks that went down with it (what Tasks' own restore puts back), or None
+    when it is not there. A binned project is restored, never replaced
+    (12/29/2026): a new one left the job's schedule, milestones and punch
+    history behind in the bin for good. Does NOT commit."""
+    pid = (getattr(job, "task_project_id", "") or "").strip()
+    if not pid:
+        return None
+    P, T = models.TaskProject, models.Task
+    row = db.query(P).filter(P.id == pid).execution_options(include_deleted=True).first()
+    if row is None or not (row.deleted_at or ""):
+        return None
+    now = _now()
+    row.deleted_at, row.deleted_by, row.modified_at = "", "", now
+    for t in db.query(T).filter(T.deleted_with == pid).execution_options(include_deleted=True).all():
+        t.deleted_at, t.deleted_by, t.deleted_with, t.modified_at = "", "", "", now
+    db.flush()
+    return row
+
+
 def sync_members(job, project, removed=()) -> None:
     """The job's managers and crew are editors on its task project (the crew
     marks punch items Done; reviewers verify). `removed` - whoever this save
@@ -266,6 +289,123 @@ def sync_members(job, project, removed=()) -> None:
         roles.setdefault(em, "editor")
     project.member_emails = members
     project.member_roles = roles
+
+
+def take_off_tasks(db: Session, job, project, removed) -> int:
+    """Whoever was taken off the job leaves the assignees and followers of its
+    OPEN tasks too (12/29/2026): Tasks shows a project to anyone who is given
+    work in it, so one punch item still in a removed person's name kept the
+    whole schedule in front of them. Work they finished stays in their name -
+    that is the record of who did it. Returns how many tasks changed."""
+    gone = set(_emails(removed)) - set(_emails(job.manager_emails)) - set(_emails(job.worker_emails))
+    if not gone:
+        return 0
+    from routers.task_util import log_activity, set_task_assignees, task_assignees
+    from routers.tasks import _live_descendants
+    T = models.Task
+    rows = db.query(T).filter(T.project_id == project.id).all()
+    rows = rows + _live_descendants(db, [t.id for t in rows])
+    n = 0
+    for t in rows:
+        if t.completed:
+            continue
+        had = task_assignees(t)
+        followers = [e for e in (t.follower_emails or []) if isinstance(e, str)]
+        left = [e for e in had if e in gone] + [e for e in followers if e.strip().lower() in gone]
+        if not left:
+            continue
+        if any(e in gone for e in had):
+            set_task_assignees(t, [e for e in had if e not in gone])
+        t.follower_emails = [e for e in followers if e.strip().lower() not in gone]
+        t.modified_at = _now()
+        log_activity(db, type="updated", actor_email="", entity_id=t.id, entity_code=t.code or "",
+                     entity_title=t.title or "",
+                     detail=f"took {', '.join(sorted(set(e.strip().lower() for e in left)))} off this task - "
+                            f"no longer on the job {job.name or ''}".rstrip())
+        n += 1
+    return n
+
+
+def off_job_projects(db: Session, email: str, project_ids) -> set:
+    """Of these task projects, the ones that are a live job's and whose job
+    this person is no longer on. Tasks asks it for an OUTSIDE GUEST only
+    (routers.task_util.visible_project_ids, 12/29/2026): a sub's guest taken
+    off a job stops seeing its schedule even though finished work there is
+    still in their name. One statement, and none when there is nothing to ask."""
+    ids = sorted({i for i in (project_ids or []) if i})
+    em = (email or "").strip().lower()
+    if not ids or not em:
+        return set()
+    P = models.ConstructionProject
+    out = set()
+    for pid, mgrs, crew in (db.query(P.task_project_id, P.manager_emails, P.worker_emails)
+                            .filter(P.task_project_id.in_(ids), P.deleted_at == "").all()):
+        if em not in _emails(mgrs) and em not in _emails(crew):
+            out.add(pid)
+    return out
+
+
+_SAME = object()
+
+
+def carry_job_changes(db: Session, job) -> None:
+    """What changed on the job, carried to its task project and its meeting
+    notes inside the same save (12/29/2026) - called for every job a flush
+    writes (construction_ticket_sync's hook), so Edit Job, Close Out and any
+    other path are covered alike:
+
+      name, start, target finish   the project's name, start and due
+      archived                     the project is archived / brought back
+      someone taken off            leaves the project's members, the assignees
+                                   and followers of its open tasks, and the
+                                   job's meeting notes
+      someone added                joins the project and the meeting notes
+
+    The project's own rows are written here, not through Tasks' project
+    update: that route is the project OWNER's and commits, and this runs
+    inside the job's own save for whoever may edit the job."""
+    from sqlalchemy import inspect
+
+    attrs = inspect(job).attrs
+
+    def was(name):
+        h = getattr(attrs, name).history
+        if not h.has_changes():
+            return _SAME
+        return h.deleted[0] if h.deleted else None
+
+    old = {k: was(k) for k in ("name", "start_on", "target_finish_on", "archived", "manager_emails", "worker_emails")}
+    if all(v is _SAME for v in old.values()):
+        return
+    people_changed = old["manager_emails"] is not _SAME or old["worker_emails"] is not _SAME
+    removed, added = set(), set()
+    if people_changed:
+        before = set()
+        for k in ("manager_emails", "worker_emails"):
+            before |= set(_emails(getattr(job, k) if old[k] is _SAME else old[k]))
+        now = set(_emails(job.manager_emails)) | set(_emails(job.worker_emails))
+        removed, added = before - now, now - before
+    tp = task_project(db, job)
+    if tp is not None:
+        touched = False
+        if old["name"] is not _SAME and (job.name or "").strip() and tp.name != job.name:
+            tp.name, touched = job.name, True
+        if old["start_on"] is not _SAME and (job.start_on or "") and (tp.start_on or "") != str(job.start_on)[:10]:
+            tp.start_on, touched = str(job.start_on)[:10], True
+        if (old["target_finish_on"] is not _SAME and (job.target_finish_on or "")
+                and (tp.due_on or "") != str(job.target_finish_on)[:10]):
+            tp.due_on, touched = str(job.target_finish_on)[:10], True
+        if old["archived"] is not _SAME and bool(tp.archived) != bool(job.archived):
+            tp.archived, touched = bool(job.archived), True
+        if people_changed:
+            sync_members(job, tp, removed=removed)
+            take_off_tasks(db, job, tp, removed)
+            touched = True
+        if touched:
+            tp.modified_at = _now()
+    if removed or added:
+        from routers.construction_jobs import meeting_shares_follow
+        meeting_shares_follow(db, job, removed, added)
 
 
 def picked_template(db: Session, template_id: str, user: dict):
@@ -311,6 +451,10 @@ def ensure_task_project(db: Session, job, user: dict | None = None, template_id:
         p = task_project(db, job)
         if p is not None:
             return p
+    # In Tasks' Recycle Bin: brought back with its tasks, never replaced.
+    p = restore_trashed(db, job)
+    if p is not None:
+        return p
     actor = actor_for(db, job, user)
     if actor is None:
         return None
@@ -344,17 +488,45 @@ def ensure_task_project(db: Session, job, user: dict | None = None, template_id:
         tpl.use_count = (tpl.use_count or 0) + 1
         tpl.last_used_at = _now()
     job.task_project_id = p.id
+    # A new project is a new punch list: the ids it is read by start over.
+    job.punch_section_id, job.verified_status_id = "", ""
     db.flush()
+    sec = punch_section(db, p, create=False, job=job)
+    ver = verified_status(db, p, create=False, job=job)
+    if sec is not None or ver is not None:
+        db.flush()
     return p
 
 
 # ── Sections, statuses ───────────────────────────────────────────────────────
+# BY ID (12/29/2026). The punch list was "the section named Punch" and
+# Verified "the status labelled Verified", and both names can be changed in
+# Tasks by the crew: a renamed section emptied the list and switched "Done
+# needs a photo" off. The job now keeps both ids (`punch_section_id`,
+# `verified_status_id`), written when the project is stamped; a job from
+# before finds them by name once, the first time either is asked for in a
+# request that saves, and reads by id from then on.
 
-def punch_section(db: Session, project, create: bool = True):
+def _keep(job, attr: str, value: str) -> None:
+    if job is not None and (getattr(job, attr, "") or "") != value:
+        setattr(job, attr, value)   # saved with whatever the request commits next
+
+
+def punch_section(db: Session, project, create: bool = True, job=None):
+    """The project's Punch section (None when there is none and `create` is
+    off). `job` saves the lookup of the job when the caller holds it."""
     S = models.TaskSection
+    if job is None:
+        job = job_for_task_project(db, project.id)
+    sid = (getattr(job, "punch_section_id", "") or "") if job is not None else ""
+    if sid:
+        s = db.get(S, sid)
+        if s is not None and s.project_id == project.id:
+            return s
     rows = db.query(S).filter(S.project_id == project.id).all()
     for s in rows:
         if (s.name or "").strip().lower() == PUNCH.lower():
+            _keep(job, "punch_section_id", s.id)
             return s
     if not create:
         return None
@@ -365,31 +537,96 @@ def punch_section(db: Session, project, create: bool = True):
         s.id = str(uuid.uuid4())
     db.add(s)
     db.flush()
+    _keep(job, "punch_section_id", s.id)
     return s
 
 
-def verified_status(db: Session, project, create: bool = True):
-    """The custom status "Verified" this project uses (matched by label, the
-    way templates match statuses), scoped to it when made here."""
-    rows = db.query(models.TaskCustomStatus).all()
+def verified_status(db: Session, project, create: bool = True, job=None):
+    """The custom status "Verified" this project uses: the one the job keeps
+    by id, else matched by label (the way templates match statuses) and kept,
+    scoped to the project when made here."""
+    C = models.TaskCustomStatus
+    if job is None:
+        job = job_for_task_project(db, project.id)
+    vid = (getattr(job, "verified_status_id", "") or "") if job is not None else ""
+    if vid:
+        s = db.get(C, vid)
+        if s is not None:
+            return s
     hit = None
-    for s in rows:
+    for s in db.query(C).all():
         if (s.label or "").strip().lower() != VERIFIED.lower():
             continue
         scope = list(s.project_ids or [])
         if project.id in scope:
-            return s
+            hit = s
+            break
         if not scope and hit is None:
             hit = s
-    if hit is not None or not create:
-        return hit
-    import uuid
-    s = models.TaskCustomStatus(id=str(uuid.uuid4()), label=VERIFIED, color="#16a34a", position=90,
-                                project_ids=[project.id], asana_option_gid="", asana_option_gids=[],
-                                company_id=project.company_id or "")
-    db.add(s)
-    db.flush()
-    return s
+    if hit is None and create:
+        import uuid
+        hit = C(id=str(uuid.uuid4()), label=VERIFIED, color="#16a34a", position=90,
+                project_ids=[project.id], asana_option_gid="", asana_option_gids=[],
+                company_id=getattr(project, "company_id", "") or "")
+        db.add(hit)
+        db.flush()
+    if hit is not None:
+        _keep(job, "verified_status_id", hit.id)
+    return hit
+
+
+def punch_ids(db: Session, job) -> tuple:
+    """(punch section id, Verified status id) for a job with a task project -
+    '' for one it does not have. No statement once the job keeps both."""
+    from types import SimpleNamespace
+    pid = (getattr(job, "task_project_id", "") or "").strip()
+    if not pid:
+        return "", ""
+    sid, vid = (job.punch_section_id or ""), (job.verified_status_id or "")
+    stub = SimpleNamespace(id=pid, company_id=getattr(job, "company_id", "") or "")
+    if not sid:
+        sec = punch_section(db, stub, create=False, job=job)
+        sid = sec.id if sec is not None else ""
+    if not vid:
+        ver = verified_status(db, stub, create=False, job=job)
+        vid = ver.id if ver is not None else ""
+    return sid, vid
+
+
+def punch_waiting(db: Session, jobs) -> dict:
+    """{job id: punch items Done and not yet Verified} - what a job's
+    reviewers still owe (12/29/2026: nobody was asked to verify). `jobs` is
+    job rows or job ids; a task project's id is answered under that id too.
+    Two statements for a list, one when rows that keep their ids are passed."""
+    P, T = models.ConstructionProject, models.Task
+    rows = [j for j in (jobs or []) if not isinstance(j, str)]
+    ids = sorted({j for j in (jobs or []) if isinstance(j, str) and j})
+    asked = {}                                  # job id -> the keys it is answered under
+    if ids:
+        for j in db.query(P).filter((P.id.in_(ids)) | (P.task_project_id.in_(ids)), P.deleted_at == "").all():
+            rows.append(j)
+            asked[j.id] = [k for k in (j.id, j.task_project_id or "") if k in ids]
+    by_tp = {}
+    for j in rows:
+        pid = (getattr(j, "task_project_id", "") or "").strip()
+        if not pid:
+            continue
+        sid, vid = punch_ids(db, j)
+        if sid:
+            by_tp[pid] = (j, sid, vid)
+    out = {k: 0 for j in rows for k in asked.get(j.id, [j.id])}
+    if not by_tp:
+        return out
+    for pid, sec, status, n in (db.query(T.project_id, T.section_id, T.status, func.count(T.id))
+                                .filter(T.project_id.in_(sorted(by_tp)), T.completed.is_(True),
+                                        T.section_id.in_(sorted({v[1] for v in by_tp.values()})))
+                                .group_by(T.project_id, T.section_id, T.status).all()):
+        j, sid, vid = by_tp[pid]
+        if sec != sid or (vid and status == vid):
+            continue
+        for k in asked.get(j.id, [j.id]):
+            out[k] = out.get(k, 0) + int(n)
+    return out
 
 
 def project_tasks(db: Session, project) -> list:
@@ -410,15 +647,37 @@ def task_milestones(db: Session, job) -> list:
     import construction_company
     today = construction_company.local_today(db, job).isoformat()
     out = []
+    import construction_health
     for t in project_tasks(db, p):
-        if not t.is_milestone:
+        # The top-level ones - the one rule for which tasks count as the job's
+        # milestones (construction_health.counted, 12/29/2026).
+        if not t.is_milestone or not construction_health.counted(t.parent_task_id):
             continue
         due = (t.due_on or "")[:10]
         status = "hit" if t.completed else ("missed" if due and due < today else "upcoming")
         out.append(SimpleNamespace(id=t.id, name=t.title or "", target_date=due, status=status,
-                                   critical=False, actual_date=(t.completed_at or "")[:10],
+                                   critical=False, actual_date=_job_day(db, job, t.completed_at or ""),
                                    description=""))
     return out
+
+
+def _job_day(db: Session, job, iso: str) -> str:
+    """The jobsite's own day a moment fell on (12/29/2026): a milestone ticked
+    done at 6:00 PM in California was dated the next day, by UTC, in health
+    and the weekly report - and on a week's last evening landed in the week
+    after. '' stays ''; something that is not a time keeps its first ten."""
+    if not iso:
+        return ""
+    import construction_company
+    try:
+        at = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return str(iso)[:10]
+    # A day with no time, or the midnight the milestone move wrote for a day
+    # (migrate_milestones), IS the day - never shifted.
+    if len(str(iso)) <= 10 or str(iso)[10:] == "T00:00:00+00:00":
+        return str(iso)[:10]
+    return construction_company.local_today(db, job, now=at).isoformat()
 
 
 RISK_DAYS = 7
@@ -437,8 +696,9 @@ def risky_milestones(db: Session, jobs) -> list:
     T = models.Task
     out = []
     today_of = {}
+    import construction_health
     for t in db.query(T).filter(T.project_id.in_(sorted(by_tp)), T.is_milestone.is_(True)).all():
-        if t.completed or not (t.due_on or ""):
+        if t.completed or not (t.due_on or "") or not construction_health.counted(t.parent_task_id):
             continue
         job = by_tp[t.project_id]
         if job.id not in today_of:
@@ -488,12 +748,14 @@ def migrate_milestones(db: Session, job, user: dict | None = None) -> int:
     db.commit()
     rows = pending()
     from routers import tasks as tasks_router
+    import construction_company
+    moved_on = f"{construction_company.local_today(db, job):%m/%d/%Y}"   # the day it really moved
     n = 0
     for m in rows:
         notes = [m.description or ""]
         if m.critical:
             notes.append("On the critical path.")
-        notes.append("Moved from the Construction milestones list on 11/03/2026.")
+        notes.append(f"Moved from the Construction milestones list on {moved_on}.")
         body = tasks_router.TaskCreate(title=m.name or "Milestone", is_milestone=True, project_id=p.id,
                                        due_on=(m.target_date or "")[:10],
                                        description="\n".join(x for x in notes if x))
@@ -580,16 +842,105 @@ PUNCH_PHOTO_NEEDED = ("Add a photo of the finished work to mark this punch item 
                       "open it on the job's Punch tab in Construction.")
 
 
+def punch_job(db: Session, t):
+    """The live job whose punch item this task is, or None. Nothing is asked
+    for a task with no project or no section; one statement otherwise (two
+    for a job that does not keep its punch section's id yet)."""
+    if not (t.project_id or "") or not (t.section_id or ""):
+        return None
+    job = job_for_task_project(db, t.project_id)
+    if job is None:
+        return None
+    sid = getattr(job, "punch_section_id", "") or ""
+    if not sid:
+        sec = db.get(models.TaskSection, t.section_id)
+        if sec is None or (sec.name or "").strip().lower() != PUNCH.lower():
+            return None
+        _keep(job, "punch_section_id", sec.id)
+        return job
+    return job if t.section_id == sid else None
+
+
 def punch_needs_photo(db: Session, t) -> bool:
     """True for a task in a live job's Punch section that has no Done photo."""
-    if not (t.project_id or "") or not (t.section_id or ""):
-        return False
-    P = models.ConstructionProject
-    job = db.query(P).filter(P.task_project_id == t.project_id, P.deleted_at == "").first()
-    if job is None:
-        return False
-    sec = db.get(models.TaskSection, t.section_id)
-    if sec is None or (sec.name or "").strip().lower() != PUNCH.lower():
+    if punch_job(db, t) is None:
         return False
     m = db.get(models.ConstructionPunchMeta, t.id)
     return not (m and (m.done_media_id or m.done_photo_url))
+
+
+def punch_reopened(db: Session, t) -> None:
+    """A punch item put back to not done, from any door (Tasks' one
+    completion path asks, as it asks punch_needs_photo): who did it, who
+    verified it and the Done photo are taken off its side row, so the next
+    Done needs a photo of the work as it is then (12/29/2026 - the old photo,
+    of the work that was sent back, let it be closed again). The photo itself
+    stays on the job."""
+    if punch_job(db, t) is None:
+        return
+    m = db.get(models.ConstructionPunchMeta, t.id)
+    if m is not None and (m.done_media_id or m.done_photo_url or m.done_by or m.verified_by):
+        m.done_by = m.done_at = m.verified_by = m.verified_at = ""
+        m.done_media_id = m.done_photo_url = ""
+        m.modified_at = _now()
+
+
+# ── What Tasks asks before it changes a job's punch list (12/29/2026) ────────
+# The crew are editors on the job's task project, so Tasks' own screens could
+# do what Construction's routes refuse: a crew member marked their own item
+# Verified by picking the status, undid a manager's Verified, moved an item
+# out of Punch and closed it with no photo, renamed the section, or binned the
+# whole project. Tasks' write paths ask these (routers/tasks.py update_task,
+# bulk_update, the section routes; routers/task_projects.py delete_project) -
+# one call each, and nothing is asked for a task or section outside a job.
+
+VERIFY_ONLY = "Only a job manager can verify a punch item or take Verified back - open it on the job's Punch tab in Construction."
+MOVE_ONLY = "Only a job manager can move a punch item off the job's punch list."
+_GUARDED = ("status", "completed", "section_id", "project_id", "parent_task_id")
+
+
+def guard_task_change(db: Session, t, user: dict, data: dict) -> None:
+    """403 when `data` would set or take away Verified on a punch item, or
+    move the item out of the Punch section, and the caller may not review
+    the job (routers.construction._may_review - the job's managers, or a
+    manager inside its company)."""
+    if not any(k in data for k in _GUARDED):
+        return
+    job = punch_job(db, t)
+    if job is None:
+        return
+    _sid, ver = punch_ids(db, job)
+    was_verified = bool(ver) and bool(t.completed) and (t.status or "") == ver   # as the Punch tab reads it
+    status = data.get("status")
+    verifies = bool(ver) and status is not None and status != (t.status or "") and (status == ver or was_verified)
+    reopens = was_verified and data.get("completed") is not None and not data["completed"]
+    moves = (("section_id" in data and (data["section_id"] or "") != (t.section_id or ""))
+             or ("project_id" in data and (data["project_id"] or "") != (t.project_id or ""))
+             or bool(data.get("parent_task_id")))
+    if not (verifies or reopens or moves):
+        return
+    from routers.construction import _may_review
+    if not _may_review(db, user, job):
+        raise HTTPException(403, VERIFY_ONLY if (verifies or reopens) else MOVE_ONLY)
+
+
+def guard_section(db: Session, section, new_name=None) -> None:
+    """409 for renaming (`new_name`) or deleting (None) the Punch section of a
+    live job: it IS the job's punch list."""
+    if not (section.project_id or ""):
+        return
+    if new_name is not None and (new_name or "").strip() == (section.name or "").strip():
+        return
+    job = job_for_task_project(db, section.project_id)
+    if job is None:
+        return
+    sid = getattr(job, "punch_section_id", "") or ""
+    if (section.id == sid) if sid else ((section.name or "").strip().lower() == PUNCH.lower()):
+        raise HTTPException(409, f"This is the punch list of the job {job.name or ''}. It cannot be renamed or deleted.")
+
+
+def guard_project_delete(db: Session, project) -> None:
+    """409 for binning a project a live job points at."""
+    job = job_for_task_project(db, project.id)
+    if job is not None:
+        raise HTTPException(409, f"This is the schedule of the job {job.name or ''}.")

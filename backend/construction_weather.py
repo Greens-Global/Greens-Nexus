@@ -205,6 +205,14 @@ KEEP_DAYS = 3
 FLAG_WORDS = {"rain": "Rain", "storm": "Storms", "wind": "Wind", "heat": "Heat"}
 
 
+def _valid_zone(tz: str) -> bool:
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    try:
+        return bool(tz) and ZoneInfo(tz) is not None
+    except (ZoneInfoNotFoundError, ValueError):
+        return False
+
+
 def _sent(db: Session) -> dict:
     import json
     import models
@@ -259,6 +267,50 @@ def day_outlook(fc: dict, day: str, cfg: dict) -> dict | None:
             "chance": chance, "inches": inches, "windMax": row.get("windMax"),
             "rainFrom": (wet or {}).get("time", ""), "flag": flag,
             "tempUnit": units.get("temp", "°F"), "windUnit": units.get("wind", "mph")}
+
+
+# A day that is over (12/29/2026): what it was, for a log filed the morning
+# after. Open-Meteo's forecast endpoint answers the last three months of days
+# by date; one row, kept half a day (a day that has gone does not change).
+PAST_DAYS_MAX = 92
+_PAST_TTL = 12 * 3600
+
+
+def past_outlook(p, day: str, cfg: dict) -> dict | None:
+    """The jobsite's weather on a day that has passed, shaped like
+    `day_outlook` with `past` set and the rain as what fell (`inches`), not a
+    chance. None when the day is out of reach. Raises what the weather read
+    raises (the caller leaves the box empty)."""
+    from routers import weather as wx
+    la, lo = wx._coords(p.latitude, p.longitude)
+    params = {"latitude": la, "longitude": lo, "timezone": "auto", "start_date": day, "end_date": day,
+              "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max",
+              "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "precipitation_unit": "inch"}
+    raw = wx._cached(("past", la, lo, day), _PAST_TTL, lambda: wx._get(wx._FORECAST_URL, params))
+    d = (raw or {}).get("daily") or {}
+    if day not in (d.get("time") or []):
+        return None
+    i = d["time"].index(day)
+
+    def col(key):
+        v = d.get(key) or []
+        return v[i] if i < len(v) else None
+    if col("temperature_2m_max") is None and col("weather_code") is None:
+        return None
+    inches = col("precipitation_sum") or 0
+    code = col("weather_code")
+    storm = 95 <= (code or 0) <= 99
+    if storm or inches >= cfg["headsUpInches"]:
+        flag = "storm" if storm else "rain"
+    elif (col("wind_speed_10m_max") or 0) >= WIND_MPH:
+        flag = "wind"
+    elif (col("temperature_2m_max") or 0) >= HEAT_F:
+        flag = "heat"
+    else:
+        flag = ""
+    return {"date": day, "code": code, "high": col("temperature_2m_max"), "low": col("temperature_2m_min"),
+            "chance": 0, "inches": inches, "windMax": col("wind_speed_10m_max"), "rainFrom": "", "flag": flag,
+            "tempUnit": "°F", "windUnit": "mph", "past": True}
 
 
 def fingerprint(o: dict) -> str:
@@ -442,6 +494,13 @@ def tick(db: Session, now=None) -> dict:
     for p in rows:
         if not has_point(p):
             continue
+        # A jobsite whose clock is known is read only inside its two windows
+        # (12/29/2026): every job asked for a forecast every 15 minutes, day
+        # and night, to learn an hour its own row already tells.
+        if _valid_zone(p.time_zone or ""):
+            h = now.astimezone(ZoneInfo(p.time_zone)).hour
+            if not (h >= EVENING_HOUR or MORNING_FROM <= h < MORNING_TO):
+                continue
         try:
             fc = forecast_for(p.latitude, p.longitude, "imperial")
             local = now.astimezone(ZoneInfo(fc.get("timezone") or "UTC"))
@@ -471,14 +530,21 @@ def tick(db: Session, now=None) -> dict:
         touched = True
         for em in people:
             per_person.setdefault((em, slot, day), []).append({"name": p.name, "o": o})
-    for (em, slot, day), items in per_person.items():
-        try:
-            _deliver(db, em, slot, day, items)
-        except Exception as e:  # noqa: BLE001 - one address never stops the others
-            log.warning("construction weather notice to %s failed: %s", em, e)
+    # What went is written down BEFORE anything is sent (12/29/2026): the
+    # marks were saved after the last email, so a server restarted mid-send -
+    # every merge restarts it - sent the whole audience the notice again. A
+    # notice lost to a restart is the lesser harm; the morning pass still
+    # tells of a forecast that changed.
     if touched:
         _save_sent(db, marks, now.date().isoformat())
     db.commit()
+    for (em, slot, day), items in per_person.items():
+        try:
+            _deliver(db, em, slot, day, items)
+            db.commit()                          # that person's bell, kept whatever follows
+        except Exception as e:  # noqa: BLE001 - one address never stops the others
+            db.rollback()
+            log.warning("construction weather notice to %s failed: %s", em, e)
     return {"notices": len(per_person), "people": len({k[0] for k in per_person})}
 
 

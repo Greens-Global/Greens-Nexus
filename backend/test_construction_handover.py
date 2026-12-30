@@ -356,7 +356,8 @@ class ReviewFixes(Base):
         self.db.commit()
         stored = r.sections["change_orders"]["text"]
         self.assertNotIn("$", stored)
-        self.assertIn("Approved changes: 1 signed; pending: 1", stored)
+        # 12/29/2026: a draft is not pending - it is its own count (construction_changes.totals).
+        self.assertIn("Approved changes: 1 signed; pending: 0; in draft: 1", stored)
         self.as_(MGR_A)
         rep = self.client.get("/construction/projects/pa/reports").json()[0]
         self.assertIn("+$4,200.00", rep["sections"]["change_orders"]["text"])

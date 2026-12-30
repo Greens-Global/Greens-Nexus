@@ -90,6 +90,9 @@ _STATE_NAMES = {   # the M365 sync stores whatever the admin typed - names as we
 _PUNCH_STATE = {"in": "in", "break_end": "in", "break_start": "break", "out": "out"}
 _PUNCH_LABEL = {"in": "On Shift", "break": "On Break", "out": "Off Shift"}
 _RECENT_PUNCH_DAYS = 30
+# Someone whose last punch put them on the clock (in, on break, back from one)
+# this many hours ago or less is still on it, whatever day that punch was.
+_STILL_ON_HOURS = 16
 
 
 def _tz_name(emp, punch_offset_min, punch_at: str | None = None) -> str:
@@ -159,6 +162,18 @@ def _punch_instant(at: str | None) -> datetime:
         return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
     except (TypeError, ValueError):
         return datetime.now(timezone.utc)
+
+
+def _still_on(at: str | None, now: datetime) -> bool:
+    """Was this punch made in the last _STILL_ON_HOURS? An unreadable time
+    is not."""
+    try:
+        dt = datetime.fromisoformat((at or "").replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return now - dt <= timedelta(hours=_STILL_ON_HOURS)
 
 
 def _local_now(tz: str) -> datetime:
@@ -247,7 +262,10 @@ def _roster(db: Session, scope) -> dict:
             "officePhone": e.office_phone or "",
             "mobile": e.phone or "",
             "otherPhones": person_phones.shared(e.other_phones),   # never an HR Only one
-            "managerEmail": (e.manager_email or "").lower(),
+            # A manager outside this roster (another company behind the wall,
+            # someone who left, a guest) is not named and not addressed
+            # (People review, 12/29/2026).
+            "managerEmail": (e.manager_email or "").lower() if mgr else "",
             "managerName": _person_name(mgr) if mgr else "",
             "photoUrl": e.photo_url or "",
             "status": e.status or "active",                    # onboarding | active | inactive
@@ -259,14 +277,24 @@ def _roster(db: Session, scope) -> dict:
             "_tz": person_zone.of(e),                          # the zone they set; `timeZone` is stamped per call
             "_id": e.id,                                       # for the leave join; stripped before send
             "_m365": e.m365_id or "",                          # for Teams presence; stripped before send
+            "_mgr": bool(e.manager_email),                     # a manager is on record (the gaps); stripped before send
         })
     companies = sorted({p["company"] for p in people if p["company"]})
+    shown = [d for d in depts if d.company_id in companies or scope is None]
+
+    def listed(addr) -> str:
+        """A head's or backup's address, only when they are in this roster."""
+        addr = (addr or "").lower()
+        return addr if addr in by_email else ""
+
     return {
         "people": people,
         "departments": [{"id": d.id, "name": d.name, "companyId": d.company_id,
-                         "leadEmail": (d.lead_email or "").lower(), "backupEmail": (d.backup_email or "").lower()}
-                        for d in depts if d.company_id in companies or scope is None],
+                         "leadEmail": listed(d.lead_email), "backupEmail": listed(d.backup_email)}
+                        for d in shown],
         "companies": [{"id": cid, "name": entities[cid].name if cid in entities else cid} for cid in companies],
+        # Departments with no head ON RECORD, for the gaps - never sent as is.
+        "_noLead": sorted(d.name for d in shown if not (d.lead_email or "")),
     }
 
 
@@ -284,14 +312,18 @@ def _availability(db: Session, people: list) -> None:
 
     # Latest punch per person in the last month: its offset is the person's
     # real clock, and today's last punch is their clock state.
-    since = (datetime.now(timezone.utc) - timedelta(days=_RECENT_PUNCH_DAYS)).isoformat()
-    punches = (db.query(TimePunch)
-                 .filter(TimePunch.at >= since, TimePunch.voided == 0)
-                 .filter(func.lower(TimePunch.employee_email).in_(emails))
-                 .order_by(TimePunch.at.asc()).all())
-    last_punch = {}
-    for pu in punches:
-        last_punch[(pu.employee_email or "").lower()] = pu     # ascending order -> the last one wins
+    # ONE row a person and only the four fields read below - the database
+    # picks the latest (People review, 12/29/2026: every punch of the month
+    # used to be loaded in full to keep the last).
+    now_utc = datetime.now(timezone.utc)
+    since = (now_utc - timedelta(days=_RECENT_PUNCH_DAYS)).isoformat()
+    who = func.lower(TimePunch.employee_email)
+    ranked = (db.query(who.label("email"), TimePunch.kind, TimePunch.at, TimePunch.local_date, TimePunch.tz_offset_min,
+                       func.row_number().over(partition_by=who, order_by=(TimePunch.at.desc(), TimePunch.id.desc()))
+                       .label("nth"))
+                .filter(TimePunch.at >= since, TimePunch.voided == 0)
+                .filter(who.in_(emails)).subquery())
+    last_punch = {pu.email: pu for pu in db.query(ranked).filter(ranked.c.nth == 1).all()}
 
     for p in people:
         pu = last_punch.get(p["email"])
@@ -300,13 +332,18 @@ def _availability(db: Session, people: list) -> None:
         p["today"] = _local_now(p["timeZone"]).date().isoformat()
         p["availability"] = None
 
-    # Clock state - only when the last punch is from the person's today.
+    # Clock state - when the last punch is from the person's today, or they
+    # are still on the clock from before midnight (People review, 12/29/2026:
+    # the team in India covering US hours read "Off Shift" after their
+    # midnight). A clock-out from an earlier day is not today's state.
     for p in people:
         pu = last_punch.get(p["email"])
-        if not pu or (pu.local_date or pu.at[:10]) != p["today"]:
+        if not pu:
             continue
         state = _PUNCH_STATE.get(pu.kind)
         if not state:
+            continue
+        if (pu.local_date or pu.at[:10]) != p["today"] and not (state != "out" and _still_on(pu.at, now_utc)):
             continue
         at = _in_zone(pu.at, p["timeZone"])
         p["availability"] = {"state": state, "label": _PUNCH_LABEL[state],
@@ -401,18 +438,20 @@ def _in_zone(iso: str, tz: str) -> str:
         return ""
 
 
-def _gaps(people: list, departments: list) -> dict:
+def _gaps(people: list, no_lead: list) -> dict:
     """What HR has to fill in for the directory to be complete. Emails, not
-    counts, so each row links straight into the person's People profile."""
+    counts, so each row links straight into the person's People profile.
+    `people` is the roster as cached (it still says whether a manager is on
+    record: one outside the roster is not a gap)."""
     def missing(key):
         return sorted(p["email"] for p in people if not p[key])
     return {
-        "manager": missing("managerEmail"),
+        "manager": missing("_mgr"),
         "department": missing("department"),
         "jobTitle": missing("jobTitle"),
         "photo": missing("photoUrl"),
         "officePhone": sorted(p["email"] for p in people if not (p["officePhone"] or p["mobile"] or p["otherPhones"])),
-        "departmentLead": sorted(d["name"] for d in departments if not d["leadEmail"]),
+        "departmentLead": list(no_lead),
     }
 
 
@@ -435,6 +474,7 @@ def contact_directory(user: dict = Depends(get_current_user), db: Session = Depe
         p.pop("_id", None)
         p.pop("_m365", None)
         p.pop("_tz", None)
+        p.pop("_mgr", None)
     out = {
         "people": people,
         "departments": roster["departments"],
@@ -443,7 +483,7 @@ def contact_directory(user: dict = Depends(get_current_user), db: Session = Depe
         "generatedAt": datetime.now(timezone.utc).isoformat(),
     }
     if _can_see_gaps(user, db):
-        out["gaps"] = _gaps(people, roster["departments"])
+        out["gaps"] = _gaps(roster["people"], roster["_noLead"])
     return out
 
 

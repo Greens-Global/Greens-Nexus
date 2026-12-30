@@ -221,6 +221,21 @@ class ApplyTests(CareersCase):
         self.assertEqual(self.mails[0][0], "jane@example.com")
         self.assertIn("Staff Accountant", self.mails[0][1])
 
+    def test_the_phone_is_kept_in_the_standard_form(self):
+        # Neil, 12/29/2026 (phone_format.py): a number with no code takes the company's country.
+        self.assertEqual(self._apply().status_code, 200)
+        self.assertEqual(self._cands()[0].phone, "+1 (512) 555-0100")
+        india = self.db.get(models.HrEntity, ENT)
+        india.country = "IN"
+        self.db.commit()
+        r = self._apply(email="ravi@example.com", phone="98765 43210")
+        self.assertEqual(r.status_code, 200, r.text)
+        ravi = next(c for c in self._cands() if c.email == "ravi@example.com")
+        self.assertEqual(ravi.phone, "+91 98765 43210")
+        # Its own code wins, and a number that is not plainly one is kept as typed.
+        self.assertEqual(self._apply(email="uk@example.com", phone="+44 20 7946 0000").status_code, 200)
+        self.assertEqual(next(c for c in self._cands() if c.email == "uk@example.com").phone, "+44 2079460000")
+
     def test_screening_starts_with_the_task_only_no_bell_per_applicant(self):
         head = "hal.head@greensglobal.com"
         self.db.add(models.NexusEmployee(id="e-head", work_email=head, first_name="Hal", last_name="H",

@@ -140,7 +140,7 @@ export const PT = [
       { label: 'Coverage' },
       { label: 'Policy Expiration', type: 'date', key: 'insExpiration' },
       { label: 'Agent / Broker', key: 'insAgent' },
-      { label: 'Agent Phone', key: 'insPhone' },
+      { label: 'Agent Phone', key: 'insPhone', type: 'phone' },
     ],
   },
   {
@@ -284,7 +284,7 @@ export const PROPERTY_WIZARD_FIELDS = [
   { k: 'insPolicy', label: 'Policy #' },
   { k: 'insExpiration', label: 'Policy Expiration', type: 'date' },
   { k: 'insAgent', label: 'Agent / Broker' },
-  { k: 'insPhone', label: 'Agent Phone' },
+  { k: 'insPhone', label: 'Agent Phone', type: 'phone' },
 
   { sec: 'Property Tax' },
   { k: 'taxId', label: 'Tax Account #' },

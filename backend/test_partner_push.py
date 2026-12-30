@@ -141,6 +141,7 @@ def _queue():
     asyncio.run(PP.run_queue())
 
 
+GET = P._get                # the real one: the fixture below reads Intacct itself
 EMAIL = {"email": {"from": "old@acme.com", "to": "ap@acme.com"}}
 
 
@@ -391,3 +392,47 @@ def test_a_record_that_moved_since_the_preview_is_shown_again(books, assistant):
     assert again["preview"] and "newer@acme.com" in again["records"][0]
     with database.SessionLocal() as db:
         assert db.query(C).count() == 0
+
+
+# ── The accounting app reads the vendors once a day (12/29/2026) ─────────────
+def test_the_list_shows_what_nexus_wrote_until_the_daily_copy_has_it(books, monkeypatch):
+    yesterday = asyncio.run(books.copy({"kind": "vendor"}))
+    asked = {"as_of": "2026-01-01T04:00:28.671+00:00"}
+
+    async def copy(params):
+        q = (params.get("q") or "").lower()
+        return [{**r, "entity": "E1"} for r in yesterday if q in f"{r['id']} {r['name']}".lower()]
+
+    async def as_of():
+        return asked["as_of"]
+    monkeypatch.setattr(P, "_copy", copy)
+    monkeypatch.setattr(P, "_get", GET)
+    monkeypatch.setattr(P, "_intacct_as_of", as_of)
+
+    def listed(q=""):
+        return {r["id"]: r for r in asyncio.run(P._get({"kind": "vendor", "q": q}))}
+    assert len(listed()) == 3
+    made = _run(P.create_change, body=P.ChangeRequestBody(kind="vendor", op="create", partnerId="", changes={"name": {"to": "ZZ Test"}, "address.city": {"to": "Irvine"}}))
+    new = made["partnerId"]
+    assert listed()[new]["address"]["city"] == "Irvine" and set(listed("zz te")) == set(listed(new)) == {new} and new not in listed("acme")
+    assert _ask({"address.city": {"from": "Irvine", "to": "Tustin"}}, pid=new, name="ZZ Test")["status"] == "in_intacct"       # opened by its number, a new one shows its later edits too
+    assert listed(new)[new]["address"]["city"] == listed()[new]["address"]["city"] == "Tustin"
+    with pytest.raises(HTTPException) as e:                                           # a second one is seen at once
+        _run(P.create_change, body=P.ChangeRequestBody(kind="vendor", op="create", partnerId="", changes={"name": {"to": "ZZ Test, Inc."}}))
+    assert e.value.status_code == 409
+
+    # Two edits of one field, hours apart: the second starts from the first, not from yesterday.
+    _ask(EMAIL)
+    with database.SessionLocal() as db:
+        for r in db.query(C).all():
+            r.push_at = (datetime.now(timezone.utc) - timedelta(hours=9)).isoformat()
+        db.commit()
+    seen = listed("V00001")["V00001"]
+    assert (seen["email"], seen["entity"]) == ("ap@acme.com", "E1") and yesterday[0]["email"] == "old@acme.com"
+    assert _ask({"email": {"from": seen["email"], "to": "billing@acme.com"}})["status"] == "in_intacct"
+    assert listed()["V00001"]["email"] == "billing@acme.com"
+
+    asked["as_of"] = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()    # the daily read: the copy speaks for itself
+    assert listed()["V00001"]["email"] == "old@acme.com" and new not in listed()
+    asked["as_of"] = ""                                                               # it cannot say when: a day and two hours
+    assert listed()["V00001"]["email"] == "billing@acme.com" and new in listed()

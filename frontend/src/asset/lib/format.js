@@ -1,5 +1,6 @@
 // Core formatting/parsing helpers used throughout the app.
 import { formatDate as usFormatDate } from '../../lib/datetime';
+import { formatPhone } from '../../lib/phone';
 
 /** The first number in a value ("$1,234.56", "12%", "145,000 SF, plus 30,689 SF of parking")
  *  as a plain float; 0 when there is none. Never every digit run together. */
@@ -63,6 +64,7 @@ export function formatFieldValue(v, type) {
   if (type === 'date') return formatDate(v);
   if (type === 'pct') { const s = String(v).trim(); return /%/.test(s) ? s : s + '%'; }
   if (type === 'num') return formatNumber(v);
+  if (type === 'phone') return formatPhone(v);   // shown the one way; the stored value is not touched (Neil, 12/29/2026)
   return v;
 }
 

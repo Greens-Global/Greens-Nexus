@@ -27,7 +27,9 @@ def remove_future_shifts(db, email: str, actor: str, today: date = None, last_da
     cutoff = (last_day or "")[:10] if len(last_day or "") >= 10 else (today or date.today()).isoformat()
     rows = (db.query(models.ScheduledShift)
             .filter(func.lower(models.ScheduledShift.employee_email) == em,
-                    models.ScheduledShift.work_date > cutoff).all())
+                    models.ScheduledShift.work_date > cutoff)
+            # Locked, as they are now (12/29/2026): a Share in flight published a draft that this then deleted outright.
+            .order_by(models.ScheduledShift.id).populate_existing().with_for_update().all())
     for r in rows:
         if r.published:
             if r.pending_delete:

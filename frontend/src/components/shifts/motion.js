@@ -10,7 +10,9 @@ import { createElement, useEffect, useRef, useState } from 'react';
 import { prefersReducedMotion, useReducedMotion } from '../../lib/motion';
 export { prefersReducedMotion, useReducedMotion };
 
-export const MOTION = { fast: 120, base: 150, pop: 160, slide: 180, panel: 200, glow: 1500, stagger: 15, staggerCap: 200, undoMs: 5000 };
+// `nudge` (a refused save's shake) and `settle` (the one pulse after a Share)
+// came 12/29/2026; settle is the only one that runs past 200 ms, and it runs once.
+export const MOTION = { fast: 120, base: 150, pop: 160, slide: 180, panel: 200, nudge: 200, settle: 900, glow: 1500, stagger: 15, staggerCap: 200, undoMs: 8000 };
 
 // A number that rolls up or down when it changes (the Share count).
 export function RollingNumber({ value }) {

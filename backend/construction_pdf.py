@@ -28,9 +28,17 @@ listed at the end of the photo log.
 
 Manager text wins everywhere: each section renders `text` (what the manager
 approved), falling back to `ai_text` only when nobody edited it.
+
+PHOTOS ARE DOWNSIZED (12/29/2026). A phone photo went in at full size, so
+four of them made an 18 MB file and the report was "too large to attach" to
+its own email. Each photo is fetched ONCE, a few at a time, cut to 1600 px on
+its long side as a JPEG, and kept in the `images` dict the caller may pass to
+both variants of one report (with and without dollars) - the second build
+fetches nothing.
 """
 import io
 import os
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from reportlab.lib import colors
@@ -245,15 +253,82 @@ def _fetch(url: str, project_id: str) -> bytes:
         return r.content
 
 
+_MAX_PX = 1600          # the long side a photo is printed from
+_FETCH_AT_ONCE = 4
+
+
+def _downsized(raw: bytes) -> bytes:
+    """The photo as it is embedded: upright, at most _MAX_PX on its long
+    side, a JPEG. Anything Pillow cannot read goes in as it came."""
+    try:
+        from PIL import Image as PILImage, ImageOps
+        im = PILImage.open(io.BytesIO(raw))
+        im = ImageOps.exif_transpose(im)          # a phone's sideways photo, upright
+        if im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        im.thumbnail((_MAX_PX, _MAX_PX))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=82, optimize=True)
+        return out.getvalue()
+    except Exception:   # noqa: BLE001 - a file that will not shrink still prints
+        return raw
+
+
+def _picture(m, images: dict) -> bytes:
+    """The bytes to embed for one media row, from `images` when it was read
+    already. A failed read is remembered too (None), so one unreachable
+    object is asked for once, not once per variant."""
+    key = getattr(m, "id", "") or getattr(m, "url", "")
+    if key not in images:
+        try:
+            images[key] = _downsized(_fetch(m.url, m.project_id or ""))
+        except Exception:   # noqa: BLE001 - the rest of the week is still worth delivering
+            images[key] = None
+    if images[key] is None:
+        raise ValueError("photo could not be read")
+    return images[key]
+
+
+def load_images(media: list, images: dict) -> dict:
+    """Read every photo not in `images` yet, a few side by side (each is a
+    signed URL and a download), so a 20-photo report is not 20 waits in a row."""
+    todo = [m for m in media if (getattr(m, "id", "") or getattr(m, "url", "")) not in images]
+    if len(todo) > 1:
+        def one(m):
+            try:
+                return _downsized(_fetch(m.url, m.project_id or ""))
+            except Exception:   # noqa: BLE001
+                return None
+        with ThreadPoolExecutor(max_workers=_FETCH_AT_ONCE) as pool:
+            for m, data in zip(todo, pool.map(one, todo)):
+                images[getattr(m, "id", "") or getattr(m, "url", "")] = data
+    return images
+
+
+def _names_for(project, media: list) -> dict:
+    """{email: the person's name on People} for whoever uploaded these
+    (12/29/2026: the weekly report printed "Jsmith", the address's first
+    half, because nobody handed it the names). {} when it cannot be read."""
+    try:
+        from sqlalchemy.orm import object_session
+
+        import construction_company
+        db = object_session(project)
+        ems = {(getattr(m, "uploaded_by", "") or "").lower() for m in media} - {""}
+        return construction_company.people_names(db, ems) if db is not None and ems else {}
+    except Exception:   # noqa: BLE001 - a name is a nicety, never a failed report
+        return {}
+
+
 def _who(email: str, names: dict | None = None) -> str:
     em = (email or "").lower()
     return (names or {}).get(em) or em.split("@")[0].replace(".", " ").title()
 
 
-def _photo_block(m, st, avail_w, names: dict | None = None, tz=None):
+def _photo_block(m, st, avail_w, names: dict | None = None, tz=None, images: dict | None = None):
     """One photo row: metadata column left, image right, as in the sample."""
     try:
-        img = Image(io.BytesIO(_fetch(m.url, m.project_id or "")), width=avail_w * 0.66,
+        img = Image(io.BytesIO(_picture(m, {} if images is None else images)), width=avail_w * 0.66,
                     height=52 * mm, kind="proportional")
     except Exception:
         # One unreachable object must not fail the document - the rest of the
@@ -298,14 +373,14 @@ def _photo_block(m, st, avail_w, names: dict | None = None, tz=None):
 
 
 # ── Build ────────────────────────────────────────────────────────────────────
-def _pair_block(pr, before, after, st, avail_w, names: dict | None = None, tz=None):
+def _pair_block(pr, before, after, st, avail_w, names: dict | None = None, tz=None, images: dict | None = None):
     """Before and after, side by side (11/03/2026): two photos of one spot
     with when each was taken, the pair's caption under them. None when
     either picture cannot be fetched."""
     cells = []
     for m in (before, after):
         try:
-            cells.append(Image(io.BytesIO(_fetch(m.url, m.project_id or "")), width=avail_w * 0.47,
+            cells.append(Image(io.BytesIO(_picture(m, {} if images is None else images)), width=avail_w * 0.47,
                                height=62 * mm, kind="proportional"))
         except Exception:
             return None
@@ -327,11 +402,13 @@ def _pair_block(pr, before, after, st, avail_w, names: dict | None = None, tz=No
     return KeepTogether(t)
 
 
-def _photo_log(flow, st, doc, shots, pairs, names=None, tz=None) -> None:
+def _photo_log(flow, st, doc, shots, pairs, names=None, tz=None, images: dict | None = None) -> None:
     """Pairs first (one a page), then the photos two a page."""
+    images = {} if images is None else images
+    load_images([m for _pr, b, a in pairs for m in (b, a)] + list(shots), images)
     placed = 0
     for pr, before, after in pairs:
-        block = _pair_block(pr, before, after, st, doc.width, names, tz)
+        block = _pair_block(pr, before, after, st, doc.width, names, tz, images)
         if block is None:
             continue
         if placed:
@@ -340,7 +417,7 @@ def _photo_log(flow, st, doc, shots, pairs, names=None, tz=None) -> None:
         placed = _PHOTOS_PER_PAGE
     count = 0
     for m in shots:
-        block = _photo_block(m, st, doc.width, names, tz)
+        block = _photo_block(m, st, doc.width, names, tz, images)
         if block is None:
             continue
         if placed and (count == 0 or count % _PHOTOS_PER_PAGE == 0):
@@ -350,7 +427,8 @@ def _photo_log(flow, st, doc, shots, pairs, names=None, tz=None) -> None:
         placed = 1
 
 
-def build_photo_report(project, photos: list, pairs: list, *, title: str = "", names: dict | None = None) -> bytes:
+def build_photo_report(project, photos: list, pairs: list, *, title: str = "", names: dict | None = None,
+                       images: dict | None = None) -> bytes:
     """The curated photo report (11/03/2026): the photos and before / after
     pairs a person picked from the job's timeline, in the photo log's own
     format (its header, two to a page, 'Page N of M'). `pairs` is
@@ -372,15 +450,19 @@ def build_photo_report(project, photos: list, pairs: list, *, title: str = "", n
 
     doc.addPageTemplates([PageTemplate(id="photos", frames=[frame], onPage=on_photos)])
     flow = [Paragraph(f"<u>{_escape(title or 'Photo Report')}</u>", st["doctitle"])]
-    _photo_log(flow, st, doc, photos, pairs, names, tz)
+    if names is None:
+        names = _names_for(project, list(photos) + [m for _pr, b, a in pairs for m in (b, a)])
+    _photo_log(flow, st, doc, photos, pairs, names, tz, images)
     doc.build(flow, canvasmaker=_numbered_canvas(photo_pages))
     return buf.getvalue()
 
 
 def build(report, project, media_by_id: dict, logs: list, pairs: list | None = None,
-          with_cost: bool = False) -> bytes:
+          with_cost: bool = False, images: dict | None = None, names: dict | None = None) -> bytes:
     """Render one report. `media_by_id` is {id: ConstructionMedia}; `pairs`
-    the report's before / after pairs as [(pair, before, after)]."""
+    the report's before / after pairs as [(pair, before, after)]. `images`:
+    one dict handed to both variants of a report so each photo is fetched
+    once. `names` ({email: name}) is read from People when not given."""
     st = _styles()
     buf = io.BytesIO()
     tz = _zone(project)
@@ -439,16 +521,23 @@ def build(report, project, media_by_id: dict, logs: list, pairs: list | None = N
         # Pairs first, one a page, then the photos two a page - PER_PAGE is a
         # layout decision, not a consequence of image height: let these flow
         # and three fit, which reads nothing like the sample.
-        _photo_log(flow, st, doc, shots, pairs, tz=tz)
+        if names is None:
+            names = _names_for(project, shots + [m for _pr, b, a in pairs for m in (b, a)])
+        _photo_log(flow, st, doc, shots, pairs, names, tz=tz, images=images)
         if vids:
             flow.append(Paragraph("<u>Site Video</u>", st["h"]))
             for m in vids:
-                href = m.egnyte_web_url or m.url
                 name = m.caption or m.ai_caption or m.description or "Site video"
                 dur = f" ({int(m.duration_s)}s)" if m.duration_s else ""
-                flow.append(Paragraph(
-                    f'&bull; <link href="{_escape(href)}" color="#1155cc">'
-                    f'{_escape(name)}{dur}</link>', st["bullet"]))
+                # A link only where it opens (12/29/2026): Egnyte's own page.
+                # The storage address is private - it was a dead link for the
+                # reader - so a clip not filed yet is named, with where it is.
+                if m.egnyte_web_url:
+                    flow.append(Paragraph(
+                        f'&bull; <link href="{_escape(m.egnyte_web_url)}" color="#1155cc">'
+                        f'{_escape(name)}{dur}</link>', st["bullet"]))
+                else:
+                    flow.append(Paragraph(f"&bull; {_escape(name)}{dur} - in Nexus, under the job's Photos", st["bullet"]))
 
     if (report.ai_model or "").startswith("fallback"):
         flow.append(Paragraph(

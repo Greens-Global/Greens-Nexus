@@ -37,7 +37,7 @@ import models
 from auth import get_current_user
 from database import get_db
 from idempotency import Idem, idempotency
-from routers.construction import (_DAY, _get_log, _log_activity, _may_log, _may_read, _may_review, _me,
+from routers.construction import (_DAY, _field_reader, _get_log, _log_activity, _may_log, _may_review, _me,
                                   _project, media_to_dict)
 from services import construction_storage as storage
 
@@ -53,9 +53,11 @@ def _now() -> str:
 
 
 def _readable(db: Session, job_id: str, user: dict):
+    """The job, for someone who may read what the field wrote on it
+    (routers.construction._field_reader: everyone who reads the job but an
+    outside guest named only to receive its weekly reports, 12/29/2026)."""
     p = _project(db, job_id, user)
-    if not _may_read(db, user, p):
-        raise HTTPException(403, "You do not have access to this job.")
+    _field_reader(db, user, p)
     return p
 
 
@@ -117,7 +119,16 @@ def photo_timeline(job_id: str, tag: str = "", q: str = "", log_id: str = "", ki
     The logs' privacy holds (construction_field.visible_photos)."""
     p = _readable(db, job_id, user)
     kinds = ("photo", "video") if kind == "all" else ("photo",)
-    rows = construction_field.visible_photos(db, user, p, kinds=kinds)
+    # The logs the caller may see, read ONCE (12/29/2026): the list of logs at
+    # the foot asked for the photos again for every log on the job - two more
+    # statements a log, on the Photos tab and on every phone's prefetch.
+    L = models.ConstructionDailyLog
+    logs = {lg.id: lg for lg in db.query(L).filter(L.project_id == p.id, L.deleted_at == "").all()}
+    me, reviewer = _me(user), _may_review(db, user, p)
+    ok = {i for i, lg in logs.items() if lg.status != "draft" or reviewer or (lg.author_email or "").lower() == me}
+    seen = construction_field.visible_photos(db, user, p, kinds=("photo", "video"), ok=ok)
+    photos_only = [m for m in seen if m.kind == "photo"]
+    rows = [m for m in seen if m.kind in kinds]
     all_tags = sorted({t for m in rows for t in (m.tags or [])})
     want = (tag or "").strip().lower()
     term = (q or "").strip().lower()
@@ -128,11 +139,10 @@ def photo_timeline(job_id: str, tag: str = "", q: str = "", log_id: str = "", ki
     if log_id:
         rows = [m for m in rows if (m.daily_log_id or "") == log_id]
     rows.sort(key=lambda m: (m.taken_at or m.uploaded_at or ""), reverse=True)
-    L = models.ConstructionDailyLog
-    logs = {lg.id: lg for lg in db.query(L).filter(L.project_id == p.id, L.deleted_at == "").all()}
     names = construction_company.people_names(db, [m.uploaded_by for m in rows])
     PP = models.ConstructionPhotoPair
-    visible = {m.id for m in construction_field.visible_photos(db, user, p)}
+    visible = {m.id for m in photos_only}
+    with_photos = {m.daily_log_id for m in photos_only if m.daily_log_id}
     pairs = [pr for pr in db.query(PP).filter(PP.project_id == p.id, PP.deleted_at == "").order_by(PP.created_at).all()
              if pr.before_media_id in visible and pr.after_media_id in visible]
     tz = construction_field._zone(db, p)
@@ -142,9 +152,9 @@ def photo_timeline(job_id: str, tag: str = "", q: str = "", log_id: str = "", ki
         "pairs": [_pair_dict(pr) for pr in pairs],
         "tags": all_tags,
         "logs": [{"id": lg.id, "logDate": lg.log_date} for lg in sorted(logs.values(), key=lambda x: x.log_date, reverse=True)
-                 if lg.id in {m.daily_log_id for m in construction_field.visible_photos(db, user, p)}],
+                 if lg.id in with_photos],
         "canAdd": _may_log(db, user, p),
-        "canReview": _may_review(db, user, p),
+        "canReview": reviewer,
         "timeZone": construction_company.zone_of(db, p),
     }
 
@@ -365,8 +375,17 @@ def attach_markup(media_id: str, body: MarkupBody, user: dict = Depends(get_curr
         raise HTTPException(404, "Photo not found")
     if not _may_log(db, user, p) and not _may_review(db, user, p):
         raise HTTPException(403, "You are not on this job.")
+    mid = (body.id or "").strip()
+    if mid:      # an id made on the phone: its shape, and a resend answers with the row (as a job photo's does)
+        if not _ID.match(mid):
+            raise HTTPException(422, "A photo id is 8 to 64 letters, digits, '.', '_', ':' or '-'.")
+        was = db.get(models.ConstructionMedia, mid)
+        if was is not None:
+            if was.project_id != p.id or (was.uploaded_by or "").lower() != _me(user):
+                raise HTTPException(409, "That photo id is taken.")
+            return media_to_dict(was)
     m = make_media(db, user, p, JobMediaBody(
-        id=body.id, kind="photo", url=body.url, storage_path=body.storage_path or "",
+        id=mid or None, kind="photo", url=body.url, storage_path=body.storage_path or "",
         mime_type=body.mime_type or "image/png", size_bytes=body.size_bytes or 0,
         description=(body.name or "Mark Up")[:200], location_text=src.location_text or ""),
         source_media_id=src.id, extra_tags=("markup",))

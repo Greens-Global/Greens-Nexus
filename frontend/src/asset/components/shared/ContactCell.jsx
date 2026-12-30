@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { normLabel } from '../../lib/format.js';
 import { findPeople, matchPerson, personByEmail, personLine } from '../../lib/managerPeople.js';
 import { openContact } from '../../../lib/contactNav';
+import { PhoneBox } from '../../../components/PhoneField';
+import { telHref } from '../../../lib/phone';
 
 const INPUT_STYLE = {
   width: '100%',
@@ -142,7 +144,7 @@ export function ContactCell({ name, label, contacts, onSave, people = null }) {
               ✉ Email
             </a>
             <a
-              href={phone ? `tel:${String(phone).replace(/[^0-9+]/g, '')}` : undefined}
+              href={phone ? telHref(phone) : undefined}
               className="secondary-btn"
               style={{ ...ACTION_LINK_STYLE, opacity: phone ? 1 : 0.4, pointerEvents: phone ? 'auto' : 'none', color: 'hsl(var(--color-green))' }}
             >
@@ -151,7 +153,8 @@ export function ContactCell({ name, label, contacts, onSave, people = null }) {
           </div>
 
           <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email address" style={INPUT_STYLE} />
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone number" style={INPUT_STYLE} />
+          {/* A small popover in a table cell: the one self-formatting box (Neil, 12/29/2026). */}
+          <PhoneBox value={phone} onChange={setPhone} placeholder="Phone number" ariaLabel="Phone number" className="" fieldStyle={INPUT_STYLE} />
 
           <div style={{ display: 'flex', gap: 8, marginTop: 11, justifyContent: 'flex-end' }}>
             <button className="secondary-btn" onClick={() => setOpen(false)} style={{ fontSize: 12, padding: '5px 13px' }}>

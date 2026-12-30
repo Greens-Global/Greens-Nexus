@@ -7,8 +7,8 @@ one is something this file does not understand.
   report_draft        the week's report is still a draft, for someone who
                       reviews the job, and the week holds something
                       (construction_worker.week_has_anything)
-  log_submitted       the log is waiting for a decision and the person
-                      reviews the job
+  log_submitted       the log is waiting for a decision and the person is
+                      one of its reviewers (construction_notify.log_reviewers)
   log_needs_info      the log is still sent back, to its author
   log_missing         that day's log is still missing, the job is still open
                       and the person is still the one asked
@@ -22,13 +22,14 @@ one is something this file does not understand.
                       renewed, finaled or removed - and the person reviews it
   sub_papers          that paper still lapses within the warning days and the
                       sub is on a job the person runs
+  job_done_ticket_open  the ticket a finished job left open is still open and
+                      still the person's
 
 The rest (approved, published, a revised drawing) is news - nobody owes a
 move, so nothing here settles it.
 """
 from __future__ import annotations
 
-import re
 import models
 from bell_reconcile import _memo, check
 
@@ -78,21 +79,25 @@ def _log(db, row, memo):
         return False
     if row.type == "construction_log_needs_info":
         return lg.status == "needs_info" and row.recipient == (lg.author_email or "").lower()
-    return lg.status in ("submitted", "processed") and _reviews(db, memo, job, row.recipient)
+    # The log's own reviewers (construction_notify.log_reviewers): the company's
+    # manager tier when its author is the only one on the job's lists.
+    import construction_notify
+    asked = _memo(memo, ("log_reviewers", lg.id), lambda: set(construction_notify.log_reviewers(db, job, lg)))
+    return lg.status in ("submitted", "processed") and row.recipient in asked
 
 
 @check("construction_log_missing", _kind("log_missing"))
 def _log_missing(db, row, memo):
     import construction_field
     job = _job(db, memo, (row.ref_id or "").partition(":")[2])
-    on = re.search(r"\bon (\d{2})/(\d{2})/(\d{4})\b(?!.*\bon \d{2}/\d{2}/\d{4}\b)", row.body or "")   # the last date it names
-    if job is None or on is None:
+    # The day comes from the bell's link (12/29/2026), not from its words.
+    day = construction_field.missing_day(row)
+    if job is None or not day:
         return None
     if job.deleted_at or job.archived or (job.status or "active") != "active":
         return False
     if row.recipient not in construction_field.reminder_recipients(db, job):
         return False
-    day = f"{on.group(3)}-{on.group(1)}-{on.group(2)}"
     return construction_field.worked_day(db, job, day) and not construction_field.has_log(db, job, day)
 
 
@@ -175,3 +180,18 @@ def _sub_papers(db, row, memo):
     if not mine:
         return False
     return (day - construction_company.local_today(db, mine[0])).days <= max(vc.WARN_DAYS)
+
+
+@check("construction_job_done_ticket_open", _kind("job_done_ticket_open"))
+def _ticket_left_open(db, row, memo):
+    """A finished job could not resolve its ticket (12/29/2026,
+    construction_ticket_sync._left_open; ref `<job id>:<ticket id>`): the
+    ticket's assignee owes the close until it is resolved or closed, or it is
+    no longer theirs. A confidential ticket is not read here (None)."""
+    tid = (row.ref_id or "").rpartition(":")[2]
+    t = _get(db, memo, models.TaskTicket, tid) if tid else None
+    if t is None:
+        return None
+    if (t.status or "") in ("resolved", "closed"):
+        return False
+    return (t.assignee_email or "").strip().lower() == row.recipient

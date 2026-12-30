@@ -22,10 +22,10 @@ import { formatDate, formatDateTime, formatTime, toDateInputValue } from '../lib
 import { FS } from '../lib/typeScale';
 import { Modal } from '../tasks/components';
 import { money, tidy } from './model';
+import { formatPhone, telHref } from '../lib/phone';
 import './ops.css';
 
 const usd = (c) => money(c, { exact: true });
-const telHref = (phone) => `tel:${String(phone || '').replace(/[^\d+]/g, '')}`;
 const muted = { color: 'var(--muted)', fontSize: FS.label };
 const bad = { color: 'var(--bad-fg)', fontSize: FS.label };
 const warn = { color: 'var(--warn-fg)', fontSize: FS.label };
@@ -34,7 +34,8 @@ const nums = { fontVariantNumeric: 'tabular-nums' };
 const vehicleType = (t) => (/^[A-Z0-9]{1,3}$/.test(t || '') ? t : tidy(t));
 const US = new Set(['', 'us', 'usa', 'united states', 'united states of america']);
 
-const Phone = ({ value }) => (value ? <a className="ops-name" href={telHref(value)} style={nums}>{value}</a> : null);
+// Cubby's number as Cubby has it, shown the one way (Neil, 12/29/2026); nothing is sent back.
+const Phone = ({ value }) => (value ? <a className="ops-name" href={telHref(value)} style={nums}>{formatPhone(value)}</a> : null);
 const Email = ({ value }) => (value ? <a className="ops-name" href={`mailto:${value}`} style={{ overflowWrap: 'anywhere' }}>{value}</a> : null);
 
 function Section({ title, right, children }) {

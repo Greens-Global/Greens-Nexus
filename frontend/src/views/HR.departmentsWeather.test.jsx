@@ -25,7 +25,7 @@ afterEach(() => { cleanup(); update.mockClear(); });
 
 describe('Company departments - Weather Calls', () => {
   it('shows the switch per department and saves it', async () => {
-    const { CompanyDepartments } = await import('./HR');
+    const { CompanyDepartments } = await import('../components/settings/CompanySetup');
     const toastOk = vi.fn();
     render(
       <QueryClientProvider client={new QueryClient()}>

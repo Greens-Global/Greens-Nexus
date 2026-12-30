@@ -2,9 +2,11 @@
 the At Risk rule in construction_health.py).
 
 Pins: a missed milestone or 10 points behind the schedule makes a job At Risk;
-the list says permits, overdue tasks, subs without insurance and work days
-with no daily log, the worst first; a private task is never counted; each job
-is judged on its own today; and the statements do not grow with the jobs.
+the list says permits, overdue tasks, subs with papers out of date and work
+days with no daily log, the worst first; a subtask is never counted (12/29/2026:
+the old "private" level it left out is one Tasks cannot store - every task in
+a job's project carries the project's `restricted`); each job is judged on its
+own today; and the statements do not grow with the jobs.
 
 Run: python -m pytest test_construction_attention.py -q
 """
@@ -62,14 +64,17 @@ class Words(JobsBase):
 
     def seed(self, pid, tp):
         T = models.Task
-        for i, (due, ms, access, done) in enumerate([("2026-12-20", False, "", False), ("2026-12-20", True, "", False),
-                                                     ("2026-12-20", False, "private", False), ("2026-12-20", False, "", True),
+        for i, (due, ms, parent, done) in enumerate([("2026-12-20", False, "", False), ("2026-12-20", True, "", False),
+                                                     ("2026-12-20", False, f"{pid}-t0", False), ("2026-12-20", False, "", True),
                                                      ("2026-12-27", False, "", False)]):
-            self.db.add(T(id=f"{pid}-t{i}", title="x", project_id=tp, due_on=due, is_milestone=ms, access_level=access,
-                          completed=done, parent_task_id="", deleted_at=""))
+            self.db.add(T(id=f"{pid}-t{i}", title="x", project_id=tp, due_on=due, is_milestone=ms, access_level="restricted",
+                          completed=done, parent_task_id=parent, deleted_at=""))
         self.db.add(models.ConstructionCloseoutRecord(id=f"{pid}-p", project_id=pid, kind="permit", title="Patio",
                                                       end_on="2027-02-02", deleted_at=""))
         self.db.add(models.ConstructionJobLink(id=f"{pid}-s", project_id=pid, kind="sub", ref_id="V1", ended_at=""))
+        # A log was filed for 12/22; 12/23 is owed; 12/19 is more than 7 days back.
+        self.db.add(models.ConstructionDailyLog(id=f"{pid}-log", project_id=pid, log_date="2026-12-22", author_email=CREW,
+                                                status="submitted", deleted_at=""))
         for d in ("2026-12-22", "2026-12-23", "2026-12-19"):
             self.db.add(models.TimePunch(id=f"{pid}-{d}", employee_email=CREW, jobsite=f"project-{pid}", kind="in", at=f"{d}T15:00:00+00:00", local_date=d, voided=0))
         self.db.commit()
@@ -94,7 +99,8 @@ class Words(JobsBase):
         self.assertEqual(n1, n2)
         self.assertEqual([x["text"] for x in one["pa"]["items"]],
                          ["1 milestone missed", "1 permit expires 02/02/2027, in 37 days", "1 task overdue",
-                          "1 sub with no current insurance on file", "1 work day with no daily log in the last 7 days"])
+                          "1 sub with papers out of date", "1 work day with no daily log in the last 7 days"])
+        self.assertEqual([x.get("days") for x in one["pa"]["items"] if x["key"] == "log"], [["2026-12-23"]])
         self.assertEqual(one["pa"]["onSite"], {"people": [CREW], "last": "2026-12-23"})
         self.assertEqual(two["pz"], one["pa"])
         self.assertEqual(ca.for_jobs(self.db, [], lambda p: TODAY, {}), {})

@@ -67,7 +67,7 @@ import models
 import partner_push
 import secret_box
 from auth import company_of, require_module_grant
-from database import get_db
+from database import SessionLocal, get_db
 from routers import accounting as acct
 from routers.accounting import _display_name, _with_children, entity_scope
 
@@ -157,7 +157,8 @@ _TTL = 120.0
 _NOTE_MAX = 1000
 _VALUE_MAX = 300
 _LISTS: dict[str, tuple[float, list]] = {}
-_JUST_PUSHED = timedelta(hours=2)      # the accounting app's copy is behind by half an hour at most
+_COPY_AGE = timedelta(hours=26)        # the accounting app reads vendors and customers from Intacct once a day
+_COPY_TAKES = timedelta(minutes=30)    # what was written while it was reading may not be in it
 
 
 def _now() -> str:
@@ -215,7 +216,53 @@ def _get_all(clean: dict) -> list:
 
 
 async def _get(params: dict) -> list:
-    """Tests replace this. Short cache per kind and search."""
+    """The records as Intacct has them: the accounting app's copy, with what
+    Nexus itself wrote to Intacct since that copy was read. Tests replace this."""
+    rows, kind = await _copy(params), params.get("kind")
+    if kind not in _KINDS:
+        return rows
+    try:
+        read = datetime.fromisoformat((await _intacct_as_of()).replace("Z", "+00:00")) - _COPY_TAKES
+    except (ValueError, TypeError):
+        read = datetime.now(timezone.utc) - _COPY_AGE
+    return await asyncio.to_thread(_with_pushed, rows, kind, str(params.get("q") or "").strip().lower(), read.astimezone(timezone.utc).isoformat())
+
+
+def _with_pushed(rows: list, kind: str, q: str, since: str) -> list:
+    """`rows` with each record Nexus wrote after `since` as Intacct answered
+    when it was read back (push_log.after), and the ones it made there."""
+    P = models.AccountingPartnerChange
+    db = SessionLocal()
+    try:
+        done = (P.kind == kind, P.status == "in_intacct", P.push_at > since)
+        ask = db.query(P.partner_id, P.op, P.push_log).filter(*done)
+        if q:       # a new record with every later edit of it, not only the row that made it
+            made_here = db.query(P.partner_id).filter(*done, P.op == "create")
+            ask = ask.filter(P.partner_id.in_(made_here) | P.partner_id.in_([str(r.get("id") or "") for r in rows if isinstance(r, dict)]))
+        pushed = ask.order_by(P.push_at).all()
+    finally:
+        db.close()
+    held, made = {}, set()
+    for pid, op, log in pushed:
+        after = (log or {}).get("after")
+        if pid and after:
+            held[pid] = after
+            if op == "create":
+                made.add(pid)
+    if not held:
+        return rows
+    out = [{**r, **_pushed_row(held.pop(r["id"]))} if isinstance(r, dict) and r.get("id") in held else r for r in rows]
+    new = [{"kind": kind, **_pushed_row(held[pid])} for pid in held if pid in made]
+    return out + [r for r in new if not q or any(q in r[f].lower() for f in ("id", "name", "email"))]
+
+
+def _pushed_row(after: dict) -> dict:
+    row = {f: str(after.get(f) or "") for f in ("id", "name", "displayName", "taxId", "email", "phone", "terms", "status", "contactName")}
+    return {**row, "address": {k: str(after.get(f"address.{k}") or "") for k in ("line1", "line2", "city", "state", "zip", "country")}}
+
+
+async def _copy(params: dict) -> list:
+    """The accounting app's copy. Short cache per kind and search."""
     if params.get("kind") in _LIST_KINDS:
         return await _intacct_list(params["kind"], str(params.get("q") or ""))
     if not acct._ACCT_BASE or not acct._ACCT_KEY:
@@ -382,7 +429,6 @@ def _overlay(records: list[dict], db: Session, kind: str, check: bool = True) ->
     if not ids:
         return records
     wanted = (*_OPEN, "approved", *_SEEN) if check else (*_OPEN, "approved")
-    just = (datetime.now(timezone.utc) - _JUST_PUSHED).isoformat()
     rows = (db.query(models.AccountingPartnerChange)
             .filter(models.AccountingPartnerChange.kind == kind, models.AccountingPartnerChange.partner_id.in_(ids),
                     models.AccountingPartnerChange.status.in_(wanted))
@@ -421,8 +467,6 @@ def _overlay(records: list[dict], db: Session, kind: str, check: bool = True) ->
                     continue
                 if f["state"] == "awaiting" and ch.status == "approved":
                     overlay[field] = fx.get("to", "")
-                elif f["state"] == "awaiting" and ch.status == "in_intacct" and (ch.push_at or "") > just:
-                    _set_field(rec, field, fx.get("to", ""))        # Nexus put it in Intacct minutes ago: the copy is behind
                 elif f["state"] == "changed" and ch.status in ("approved", "intacct_changed"):
                     rec["intacctChanged"][field] = {"intacct": f["intacct"], "approved": fx.get("to", ""), "approvedAt": ch.decided_at or ""}
         for field, value in overlay.items():

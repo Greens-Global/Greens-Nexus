@@ -117,6 +117,65 @@ describe('ChecklistSection', () => {
   });
 });
 
+// People review, 12/29/2026: the tab used to tell nobody, so the page that
+// holds it showed old progress words until it was closed.
+describe('ChecklistSection tells the page what changed', () => {
+  const show = (onChanged) => render(<ChecklistSection employee={{ id: 'emp-1', firstName: 'Jane', startDate: '2026-11-02' }} canEdit toastOk={() => {}} toastErr={() => {}} onChanged={onChanged} />);
+
+  it('once for a step ticked, and not at all for a read', async () => {
+    const onChanged = vi.fn();
+    show(onChanged);
+    await screen.findByText('Microsoft 365 Account Provisioned');
+    expect(onChanged).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mark as done' })[0]);
+    expect(await screen.findByText('1 of 2 Done')).toBeInTheDocument();
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('for a checklist canceled, then reopened', async () => {
+    const onChanged = vi.fn();
+    show(onChanged);
+    fireEvent.click(await screen.findByRole('button', { name: /Cancel Checklist/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel Checklist' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(api.cancelChecklist).toHaveBeenCalledWith('cl-1', false);
+    fireEvent.click(await screen.findByRole('button', { name: /Reopen/ }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(api.reopenChecklist).toHaveBeenCalledWith('cl-1');
+  });
+
+  it('for a checklist started and for an audit run', async () => {
+    const kept = api.startChecklist;
+    api.startChecklist = vi.fn(() => Promise.resolve({ ...CHECKLIST, id: 'cl-9' }));
+    try {
+      api.getEmployeeChecklists.mockResolvedValueOnce({ checklists: [] });
+      const onChanged = vi.fn();
+      show(onChanged);
+      fireEvent.click(await screen.findByRole('button', { name: /Run Onboarding Audit/ }));
+      await waitFor(() => expect(api.startOnboardingAudits).toHaveBeenCalledWith(['emp-1']));
+      await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+      cleanup();
+      api.getEmployeeChecklists.mockResolvedValueOnce({ checklists: [] });
+      const again = vi.fn();
+      show(again);
+      fireEvent.click(await screen.findByRole('button', { name: /Start Checklist/ }));   // opens the form
+      fireEvent.click(screen.getAllByRole('button', { name: /Start Checklist/ }).pop());  // the form's own button
+      await waitFor(() => expect(api.startChecklist).toHaveBeenCalled());
+      await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    } finally { api.startChecklist = kept; }
+  });
+
+  it('a refused write tells nobody', async () => {
+    api.updateChecklistItem.mockRejectedValueOnce(new Error('Not yours to tick.'));
+    const onChanged = vi.fn(), toastErr = vi.fn();
+    render(<ChecklistSection employee={{ id: 'emp-1', firstName: 'Jane' }} canEdit toastOk={() => {}} toastErr={toastErr} onChanged={onChanged} />);
+    await screen.findByText('Microsoft 365 Account Provisioned');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mark as done' })[0]);
+    await waitFor(() => expect(toastErr).toHaveBeenCalledWith('Not yours to tick.'));
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+});
+
 describe('Step comments', () => {
   it('a step with comments opens on its thread, and a new comment posts through the API', async () => {
     render(<ChecklistSection employee={{ id: 'emp-1', firstName: 'Jane', startDate: '2026-11-02' }} canEdit toastOk={() => {}} toastErr={() => {}} />);

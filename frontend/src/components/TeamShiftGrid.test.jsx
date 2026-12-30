@@ -3,10 +3,11 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import TeamShiftGrid from './TeamShiftGrid';
 
 // The live team strip (Homebase lifts, Neil 11/02/2026): on this week's
-// group grid the header carries four soft chips - In, On Break, Late, Not In -
-// counted over the rows shown, in StatusLabel tones (never a solid fill).
-// Clicking a chip keeps only those people in the grid; clicking it again
-// clears. Late comes from the server (`late`), never worked out here.
+// group grid the header carries four counts - In, On Break, Late, Not In -
+// over the rows shown, in the StatusLabel tones. Plain words on one line,
+// never a pill (Neil, 12/29/2026). Clicking a word keeps only those people
+// in the grid; clicking it again clears. Late comes from the server
+// (`late`), never worked out here.
 
 afterEach(cleanup);
 
@@ -24,15 +25,16 @@ const LIVE = {
 };
 const draw = (extra = {}) => render(<TeamShiftGrid teams={[TEAM]} team={TEAM} days={DAYS} rows={ROWS} thisWeek live={LIVE} late={['dan@x.com']} {...extra} />);
 const members = () => Array.from(document.querySelectorAll('[role="row"][data-member]')).map((r) => r.getAttribute('data-member')).filter((m) => m !== 'open');
-const chip = (word) => screen.getByRole('button', { name: new RegExp(`^${word} \\d+$`) });
+const chip = (word) => screen.getByRole('button', { name: new RegExp(`^\\d+ ${word}$`) });
 
 describe('TeamShiftGrid live strip', () => {
   it('counts In, On Break, Late and Not In over the rows in soft tones', () => {
     draw();
     const strip = document.querySelector('[data-live-summary]');
     expect(strip).toBeTruthy();
-    const labels = Array.from(strip.querySelectorAll('.nx-label'));
-    expect(labels.map((l) => l.textContent)).toEqual(['In 1', 'On Break 1', 'Late 1', 'Not In 2']);
+    const labels = Array.from(strip.querySelectorAll('[data-live-word]'));
+    expect(labels.map((l) => l.textContent)).toEqual(['1 In', '1 On Break', '1 Late', '2 Not In']);
+    expect(strip.querySelector('.nx-label')).toBeNull();          // words, never a pill
     const tones = labels.map((l) => l.style.getPropertyValue('--c'));
     expect(tones[0]).toBe('hsl(var(--color-green))');     // In: green
     expect(tones[1]).toBe('#64748b');                      // On Break: slate
@@ -40,7 +42,7 @@ describe('TeamShiftGrid live strip', () => {
     expect(tones[3]).toBe('var(--muted)');                 // Not In: muted
     // "Not In" is wider than "off": the chip says what it holds.
     expect(chip('Not In').getAttribute('title')).toBe('Not clocked in - off today, on leave, or shift not started. Show only Not In');
-    labels.forEach((l) => expect(l.style.background).toBe(''));   // never a solid fill
+    labels.forEach((l) => { expect(l.style.background).toBe('none'); expect(l.style.borderStyle || l.style.border).toMatch(/none|^$/); });   // no fill, no box
     // The old roll call is gone.
     expect(screen.queryByText(/^On Break: /)).toBeNull();
     expect(screen.queryByText(/^Nobody clocked in/)).toBeNull();
@@ -66,7 +68,9 @@ describe('TeamShiftGrid live strip', () => {
 
   it('with nobody on the clock, everyone is Not In and the counts still read plainly', () => {
     draw({ live: {}, late: [] });
-    expect(Array.from(document.querySelectorAll('[data-live-summary] .nx-label')).map((l) => l.textContent)).toEqual(['In 0', 'On Break 0', 'Late 0', 'Not In 5']);
+    const words = Array.from(document.querySelectorAll('[data-live-summary] [data-live-word]'));
+    expect(words.map((l) => l.textContent)).toEqual(['0 In', '0 On Break', '0 Late', '5 Not In']);
+    expect(words[0].style.color).toBe('var(--muted)');             // nobody in it: quiet
   });
 
   it('a chip narrows the rows, never the day totals', () => {

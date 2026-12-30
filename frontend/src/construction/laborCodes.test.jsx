@@ -87,6 +87,25 @@ describe('Edit Job - Labor Cost Codes', () => {
     expect(onSaved).toHaveBeenCalled();
   });
 
+  // Neil, 12/29/2026: a job's managers keep the labor codes without the
+  // Accounting grant - they may not map the job to the books (no Books rows,
+  // no client picker), and the codes are still theirs.
+  it('a job manager without Accounting access keeps the labor codes, and gets no Books or Client rows', async () => {
+    api.getJobCostCodes.mockResolvedValue({ codes: [...CODES.map((c) => ({ ...c, onJob: true }))] });
+    api.setJobLaborCodes.mockResolvedValue({ ok: true });
+    const noBooks = { data: { allowed: true, canEdit: true, canMap: false, books: { allowed: false, reason: 'Actual cost needs Accounting access.' }, link: { project: '', entity: '' } }, error: '', reload: vi.fn() };
+    render(<EditJobSheet project={job} money={noBooks} onClose={() => {}} onSaved={() => {}} />);
+    const pick = await screen.findByRole('combobox', { name: 'Add a Labor Cost Code' });
+    expect(screen.queryByLabelText('Entity')).toBeNull();
+    expect(screen.queryByLabelText('Find a customer')).toBeNull();
+    expect(api.getBookProjects).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('option', { name: 'CC-200 - Concrete' })).toBeInTheDocument());
+    fireEvent.change(pick, { target: { value: 'CC-200' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save' }).at(-1));
+    await waitFor(() => expect(api.setJobLaborCodes).toHaveBeenCalledWith('j1', CODES));
+  });
+
   it('no Labor Cost Codes without Money access', () => {
     render(<EditJobSheet project={job} money={{ data: { allowed: false }, error: '', reload: vi.fn() }} onClose={() => {}} />);
     expect(screen.queryByRole('combobox', { name: 'Add a Labor Cost Code' })).toBeNull();

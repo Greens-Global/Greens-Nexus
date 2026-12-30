@@ -631,10 +631,19 @@ async def report_buckets(
     if by not in _BUCKET_BY:
         raise HTTPException(status_code=400, detail=f"by must be one of {', '.join(_BUCKET_BY)}")
     location, locations = await _limit(scope, location, locations)
-    return await _acct_get("/api/internal/reports/buckets", {
+    params = {
         "from": from_, "to": to, "by": by, "location": location, "book": _book(book), "journals": _journals(journals),
         **_dims(locations, departments, vendor, customer, employee, project, item),
-    })
+    }
+    try:
+        return await _acct_get("/api/internal/reports/buckets", params)
+    except UpstreamError as e:
+        # Payroll Summary for a year (12/29/2026): past the ledger's time limit
+        # the dates are read in halves and added up, as Compensation does.
+        if not (e.timed_out and from_):
+            raise
+    from routers.accounting_compensation import in_halves   # it imports this module
+    return await in_halves(params)
 
 
 _AMOUNT_OPS = ("eq", "gt", "lt", "gte", "lte", "between")
@@ -714,7 +723,7 @@ async def search_ledger(
             raise HTTPException(status_code=400, detail="cols must be a JSON object")
         kept = {k: str(parsed[k]).strip()[:120] for k in _COLUMN_KEYS if isinstance(parsed.get(k), str) and parsed[k].strip()}
         col_filters = json.dumps(kept, sort_keys=True) if kept else None
-    return await _acct_get("/api/internal/search", {
+    data = await _acct_get("/api/internal/search", {
         "q": (q or "").strip() or None, "location": location, "locations": locations, "from": from_, "to": to,
         "party_kind": party_kind if party else None, "party": party,
         "account": account, "journal": journal, "journals": _journals(journals), "min": min_, "max": max_,
@@ -722,6 +731,10 @@ async def search_ledger(
         **_dims(None, departments, vendor, customer, employee, project, item),
         **amount_ops,
     })
+    if not data.get("rows"):
+        return data
+    import ama_review
+    return {**data, "rows": await ama_review.show_pushed_memos(data["rows"])}     # a copy: `data` is the cached answer
 
 
 def _search_book(book: str | None) -> str | None:
@@ -804,7 +817,7 @@ async def ledger_entry(entry_id: str, scope: dict = Depends(entity_scope)):
         if any((line.get("location") or "") not in reach for line in data.get("lines") or []):
             raise HTTPException(status_code=403, detail="This entry includes an entity outside your accounting access.")
 
-    may_edit = {}
+    may_edit, shown = {}, {}
 
     def changed():
         # `nexusChanges`: who changed the entry in Intacct from Nexus (Urmi,
@@ -818,11 +831,14 @@ async def ledger_entry(entry_id: str, scope: dict = Depends(entity_scope)):
             names = _names(s, [r["by"] for r in rows])
             # Edit Entry (Neil, 12/23/2026): for the people who may push, as ever.
             may_edit["may"] = ama_review.may_push(s, scope["user"].get("email") or "")
+            # An entry's line carries its memo as `description` (EntryGrid.jsx).
+            if data.get("lines"):
+                shown["lines"] = ama_review.put_memos(data["lines"], ama_review.pushed_memos(s), "description")
             return [{**r, "byName": names.get(r["by"], "")} for r in rows]
         finally:
             s.close()
     rows = await asyncio.to_thread(changed)
-    return {**data, "nexusChanges": rows, "mayEdit": bool(may_edit.get("may"))}     # a copy: `data` is the cached answer
+    return {**data, **shown, "nexusChanges": rows, "mayEdit": bool(may_edit.get("may"))}     # a copy: `data` is the cached answer
 
 
 @router.get("/access/me")

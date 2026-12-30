@@ -1,5 +1,5 @@
 /* The People register and a person's own page (Neil, 12/27/2026;
-   people/PeopleRegister.jsx, views/HR.jsx). Rows across the page with
+   people/PeopleRegister.jsx, people/PersonRecord.jsx). Rows across the page with
    hairlines between them; hierarchy from type and whitespace - no card, no
    pill, no dot (the 11/17 rule). Computers only: a phone keeps its own list. */
 .ppl-reg-wrap { container-type: inline-size; min-width: 0; }
@@ -118,4 +118,13 @@
 @media (max-width: 640px) {
   .pr-record.is-page { padding: 18px 16px 22px !important; border-radius: 14px !important; }
   .pr-record.is-page .pr-page-name { font-size: 20px; /* type-ok: a phone's page name, between section and page */ }
+}
+
+/* Edit on a phone: the phone box (its code and its number) and the National ID
+   (its box and Remove) take the whole row, or the number stacks under its code
+   and the "Ending 4821" hint is cut off (Neil, 12/29/2026). */
+@container (max-width: 520px) {
+  .pr-facts.is-edit .pr-fact:has(select + input[type="tel"]),
+  .pr-facts.is-edit .pr-fact:has(#ov-p-nationalId) { grid-column: 1 / -1; }
+  .pr-ov-head h3 { min-width: max-content; }   /* the sync line wraps under Contact, never over it */
 }

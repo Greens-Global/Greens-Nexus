@@ -11,8 +11,9 @@
 // are already in the browser, and rebuilding the screen's filter state on the
 // server would mean keeping two filter models in step. pdf-lib is imported
 // on demand - it is ~350KB and most visits never export.
-import { formatDateTime } from '../lib/datetime';
+import { formatDateTime, toDateInputValue } from '../lib/datetime';
 import { groupByDepartment, buildTree, splitTree, NO_DEPARTMENT } from './lib';
+import { formatPhone } from '../lib/phone';
 
 const PAGE_W = 792, PAGE_H = 612;      // US Letter, landscape
 const MARGIN = 36;
@@ -32,18 +33,21 @@ export const ascii = (s) => String(s ?? '')
   .replace(/[“”]/g, '"')
   .replace(/[–—]/g, '-')
   .replace(/…/g, '...')
-  .replace(/\u00a0/g, ' ')
+  .replace(/[\u00a0\u202f]/g, ' ')   // the narrow space Safari puts before AM / PM too
   .replace(/[^\x20-\x7E\u00A1-\u00FF]/g, (ch) => ch.normalize('NFD').replace(/[^\x20-\x7E]/g, ''));
 
-const otherText = (x) => `${x.kind} ${x.number}`;
-const COLUMNS = (multiCompany, others) => [
+// A number reads the one way (Neil, 12/29/2026), by the person's country.
+const otherText = (x, p) => `${x.kind} ${formatPhone(x.number, p.country)}`;
+// Mobile and Work Phone are 16 wide, not 12: "+1 (760) 555-0101" has to fit
+// with every optional column showing, or it is cut to "...".
+export const COLUMNS = (multiCompany, others) => [
   { header: 'Name / Title', w: 24, get: (p) => p.name, sub: (p) => p.jobTitle },
   { header: 'Email', w: 24, get: (p) => p.email },
-  { header: 'Mobile', w: 12, get: (p) => p.mobile },
-  { header: 'Work Phone', w: 12, get: (p) => p.officePhone },
+  { header: 'Mobile', w: 16, get: (p) => formatPhone(p.mobile, p.country) },
+  { header: 'Work Phone', w: 16, get: (p) => formatPhone(p.officePhone, p.country) },
   // Only when somebody here has one: the first two, one over the other.
-  ...(others ? [{ header: 'Other Numbers', w: 19, get: (p) => (p.otherPhones?.[0] ? otherText(p.otherPhones[0]) : ''),
-    sub: (p) => (p.otherPhones?.[1] ? `${otherText(p.otherPhones[1])}${p.otherPhones.length > 2 ? ` +${p.otherPhones.length - 2}` : ''}` : '') }] : []),
+  ...(others ? [{ header: 'Other Numbers', w: 19, get: (p) => (p.otherPhones?.[0] ? otherText(p.otherPhones[0], p) : ''),
+    sub: (p) => (p.otherPhones?.[1] ? `${otherText(p.otherPhones[1], p)}${p.otherPhones.length > 2 ? ` +${p.otherPhones.length - 2}` : ''}` : '') }] : []),
   { header: 'Reports To', w: 16, get: (p) => p.managerName || (p.managerEmail ? p.managerEmail : '') },
   { header: 'Office', w: 14, get: (p) => [p.location, [p.city, p.state].filter(Boolean).join(', ')].filter(Boolean).join(' - ') },
   ...(multiCompany ? [{ header: 'Company', w: 12, get: (p) => p.companyName }] : []),
@@ -161,7 +165,8 @@ export async function directoryPdfBytes({ people, companyName = '', scope = '', 
   // Footer on every page, once the count is known.
   const pages = doc.getPages();
   pages.forEach((pg, i) => {
-    pg.drawText(`${ascii(companyName || 'Nexus')} Directory  -  internal use  -  ${count}  -  ${when}  -  page ${i + 1} of ${pages.length}`,
+    // The whole line through ascii(): the time can carry a space Helvetica cannot draw.
+    pg.drawText(ascii(`${companyName || 'Nexus'} Directory  -  internal use  -  ${count}  -  ${when}  -  page ${i + 1} of ${pages.length}`),
       { x: MARGIN, y: MARGIN - 14, size: 8, font, color: FAINT });
   });
   return doc.save();
@@ -175,7 +180,8 @@ function saveBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);   // Safari cancels a download whose URL vanishes at once
 }
 
+// Named with the viewer's own day: the UTC day is already tomorrow after 4 PM Pacific.
 export async function exportDirectoryPdf(spec) {
   const bytes = await directoryPdfBytes(spec);
-  saveBlob(new Blob([bytes], { type: 'application/pdf' }), `directory-${new Date().toISOString().slice(0, 10)}.pdf`);
+  saveBlob(new Blob([bytes], { type: 'application/pdf' }), `directory-${toDateInputValue(new Date())}.pdf`);
 }

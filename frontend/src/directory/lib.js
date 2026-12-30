@@ -11,13 +11,17 @@
 import { teamsChatUrl, teamsCallUrl, teamsVideoUrl } from '../lib/teamsLinks';
 import { formatHMWords } from '../lib/hoursText';
 import { isTop } from '../components/orgchart/tree';
+import { tzOffsetMinutes } from '../lib/worldClockZones';
+import { toCsv, downloadCsv } from '../operations/csv';
+import { formatPhone, telHref as phoneHref } from '../lib/phone';
 export const teamsChat  = (email) => teamsChatUrl(email);
 export const teamsCall  = (email) => teamsCallUrl(email);
 export const teamsVideo = (email) => teamsVideoUrl(email);
 // Email opens Outlook on the web in a new tab (Neil, 10/13): a mailto: link
 // handed to a web mail handler replaced the Nexus tab itself.
 export const mailto     = (email) => `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(email)}`;
-export const telHref    = (phone) => `tel:${String(phone || '').replace(/[^+\d]/g, '')}`;
+// A number that is understood dials with its country code (lib/phone.js); `country` is the person's.
+export const telHref    = (phone, country = '') => phoneHref(phone, country);
 
 // ── Names and avatars ─────────────────────────────────────────────────────
 export const initialsOf = (p) => {
@@ -34,14 +38,15 @@ export const hueOf = (key) => HUES[String(key || '').split('').reduce((n, c) => 
 // The server says WHAT (state + label + detail); this says how it looks. The
 // dot colors match the app's status palette (tasks/theme.js) rather than
 // inventing new ones.
+// `ink` is the state said in words, dark enough to read at 12px; `color` the dot on a photo.
 export const AVAILABILITY_META = {
-  in:        { color: '#16a34a', tint: 'rgba(22,163,74,0.12)',   short: 'In' },
-  break:     { color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Break' },
-  out:       { color: '#9ca3af', tint: 'rgba(156,163,175,0.18)', short: 'Out' },
-  scheduled: { color: '#2563eb', tint: 'rgba(37,99,235,0.12)',   short: 'Scheduled' },
-  partial:   { color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Partly Out' },
-  off:       { color: '#dc2626', tint: 'rgba(220,38,38,0.12)',   short: 'Off' },
-  holiday:   { color: '#7c3aed', tint: 'rgba(124,58,237,0.12)',  short: 'Holiday' },
+  in:        { ink: 'var(--dk-green-ink, #15803d)', color: '#16a34a', tint: 'rgba(22,163,74,0.12)',   short: 'In' },
+  break:     { ink: 'var(--dk-amber-ink, #b45309)', color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Break' },
+  out:       { ink: 'var(--muted)', color: '#9ca3af', tint: 'rgba(156,163,175,0.18)', short: 'Out' },
+  scheduled: { ink: '#1d4ed8', color: '#2563eb', tint: 'rgba(37,99,235,0.12)',   short: 'Scheduled' },
+  partial:   { ink: 'var(--dk-amber-ink, #b45309)', color: '#d97706', tint: 'rgba(217,119,6,0.14)',   short: 'Partly Out' },
+  off:       { ink: '#b91c1c', color: '#dc2626', tint: 'rgba(220,38,38,0.12)',   short: 'Off' },
+  holiday:   { ink: '#6d28d9', color: '#7c3aed', tint: 'rgba(124,58,237,0.12)',  short: 'Holiday' },
 };
 export const isOffToday = (p) => ['off', 'holiday'].includes(p?.availability?.state);
 
@@ -232,16 +237,10 @@ export function localTimeLabel(timeZone, now = new Date()) {
 // (hours and minutes, never "9.5h" - Neil, 11/04/2026).
 export function offsetFromViewer(timeZone, now = new Date()) {
   try {
-    const minutesIn = (tz) => {
-      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-        timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', day: '2-digit',
-      }).formatToParts(now).map((p) => [p.type, p.value]));
-      return Number(parts.day) * 1440 + Number(parts.hour) * 60 + Number(parts.minute);
-    };
-    let diff = minutesIn(timeZone) - minutesIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
-    // Month boundaries make the day term wrap; a real offset is never > 14h.
-    if (diff > 14 * 60) diff -= 1440 * 28;
-    if (diff < -14 * 60) diff += 1440 * 28;
+    // Each zone's distance from UTC at this moment, never the day of the
+    // month: at noon Pacific on 12/31 India is already on 01/01, and counting
+    // days left that row blank (People review, 12/29/2026).
+    const diff = tzOffsetMinutes(timeZone, now) - tzOffsetMinutes(Intl.DateTimeFormat().resolvedOptions().timeZone, now);
     if (diff > 14 * 60 || diff < -14 * 60 || diff === 0) return '';
     return formatHMWords(diff, { sign: true, compact: true });
   } catch {
@@ -262,9 +261,11 @@ export function vCardOf(p) {
   if (p.companyName || p.department) lines.push(`ORG:${vEsc(p.companyName)};${vEsc(p.department)}`);
   if (p.jobTitle) lines.push(`TITLE:${vEsc(p.jobTitle)}`);
   if (p.email) lines.push(`EMAIL;TYPE=INTERNET,WORK:${p.email}`);
-  if (p.officePhone) lines.push(`TEL;TYPE=WORK,VOICE:${vEsc(p.officePhone)}`);
-  if (p.mobile) lines.push(`TEL;TYPE=CELL,VOICE:${vEsc(p.mobile)}`);
-  (p.otherPhones || []).forEach((x) => lines.push(`TEL;TYPE=${{ 'Work Mobile': 'CELL,WORK', 'Direct Line': 'WORK', Home: 'HOME' }[x.kind] || 'CELL'},VOICE:${vEsc(x.number)}`));
+  // Numbers go out the one way they are shown (Neil, 12/29/2026), with the country code a contact app can dial.
+  const tel = (n) => vEsc(formatPhone(n, p.country));
+  if (p.officePhone) lines.push(`TEL;TYPE=WORK,VOICE:${tel(p.officePhone)}`);
+  if (p.mobile) lines.push(`TEL;TYPE=CELL,VOICE:${tel(p.mobile)}`);
+  (p.otherPhones || []).forEach((x) => lines.push(`TEL;TYPE=${{ 'Work Mobile': 'CELL,WORK', 'Direct Line': 'WORK', Home: 'HOME' }[x.kind] || 'CELL'},VOICE:${tel(x.number)}`));
   if (p.city || p.state || p.country) lines.push(`ADR;TYPE=WORK:;;;${vEsc(p.city)};${vEsc(p.state)};;${vEsc(p.country)}`);
   if (p.photoUrl) lines.push(`PHOTO;VALUE=URI:${p.photoUrl}`);
   if (p.timeZone) lines.push(`TZ:${p.timeZone}`);
@@ -272,21 +273,24 @@ export function vCardOf(p) {
   return lines.join('\r\n') + '\r\n';
 }
 
-const csvCell = (v) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
+// The CSV goes through the one guarded writer (operations/csv.js, People
+// review, 12/29/2026): a cell that starts with = + - @ gets an apostrophe in
+// front so a spreadsheet never runs it as a formula, and the file starts with
+// the mark that makes Excel read accents. A mobile kept as "+919876543210" is
+// such a cell: it is written '+919876543210, every digit as stored.
+// A number is written the one way it is shown (Neil, 12/29/2026:
+// "+1 (760) 555-0101"), so a number that is understood starts with "+" and
+// carries that apostrophe; one that is not stays as stored.
 export const CSV_COLUMNS = [
   ['Name', (p) => p.name], ['Title', (p) => p.jobTitle], ['Department', (p) => p.department],
-  ['Company', (p) => p.companyName], ['Email', (p) => p.email], ['Work Phone', (p) => p.officePhone],
-  ['Mobile', (p) => p.mobile], ['Other Numbers', (p) => (p.otherPhones || []).map((x) => `${x.kind} ${x.number}`).join('; ')], ['Reports To', (p) => p.managerName], ['Office', (p) => p.location],
+  ['Company', (p) => p.companyName], ['Email', (p) => p.email], ['Work Phone', (p) => formatPhone(p.officePhone, p.country)],
+  ['Mobile', (p) => formatPhone(p.mobile, p.country)], ['Other Numbers', (p) => (p.otherPhones || []).map((x) => `${x.kind} ${formatPhone(x.number, p.country)}`).join('; ')], ['Reports To', (p) => p.managerName], ['Office', (p) => p.location],
   ['City', (p) => p.city], ['State', (p) => p.state], ['Country', (p) => p.country],
 ];
-export function csvOf(people) {
-  const head = CSV_COLUMNS.map(([h]) => h).join(',');
-  const rows = people.map((p) => CSV_COLUMNS.map(([, f]) => csvCell(f(p))).join(','));
-  return [head, ...rows].join('\r\n') + '\r\n';
-}
+const csvHead = () => CSV_COLUMNS.map(([h]) => h);
+const csvRows = (people) => people.map((p) => CSV_COLUMNS.map(([, f]) => f(p)));
+export const csvOf = (people) => `${toCsv(csvHead(), csvRows(people))}\r\n`;
+export const downloadDirectoryCsv = (filename, people) => downloadCsv(filename, csvHead(), csvRows(people));
 
 export function downloadText(filename, text, type = 'text/plain') {
   const blob = new Blob([text], { type: `${type};charset=utf-8` });

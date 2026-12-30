@@ -131,3 +131,63 @@ paths:
   nothing is deleted (Void). Lien waivers are the vendor's own signed form,
   attached as received (`waivers` on the row) - Nexus never writes waiver
   wording (several states mandate statutory forms).
+- **The 12/29/2026 build (Neil: "Go with your recommendations and do it all as
+  one build and round", review https://claude.ai/artifact/GwXwZa1oYgunqaVdo8xjST).**
+  WHO: anyone clocked in or placed at the jobsite that day may open the job
+  and file its log (`_on_site`, walls first); a job manager's own log is
+  Approved as filed; an executive who is an OUTSIDE GUEST gets the published
+  weekly reports only (`_reports_only`, `_field_reader` on every field read);
+  below a job manager, people are sent as NAMES, never addresses; crew,
+  managers and the superintendent are active People rows.
+  THE LOG: a log is for a named day, never after the jobsite's today; one
+  draft per job, day and author; an untouched draft is discarded on close
+  (`DELETE /construction/logs/{id}`); a stale save is a 409 with the saved
+  log (Keep Mine / Use Theirs). The signature starts as the person's own
+  name. The missing-log bell, My Work and the Overview name the owed DAY and
+  open `activity:<job>:<YYYY-MM-DD>`; "needs a log" is the punched days
+  before today with no submitted log, never today. The reviewers of a log
+  are `construction_notify.log_reviewers` (never the author, never someone
+  who left; then the company's manager tier); Offboard hands job roles on
+  (`hand_job_roles`).
+  THE REPORT: a redraft keeps every section a person edited, their title
+  and the photos left out; with no approved log it says what the Time Clock
+  saw; it lists RFIs open or touched that week; its bell opens
+  `activity:<job>:week:<day>`.
+  TASKS HOLD THE RULES: the punch list is read by id
+  (`punch_section_id`, `verified_status_id`), never by name; Verified is set
+  and taken back only by someone who may review the job, from any door
+  (`construction_tasks.guard_task_change`); the Punch section cannot be
+  renamed, deleted or emptied; a job's project is never binned (a binned one
+  is restored); the job's name, dates, archive and people carry to its
+  project and meeting notes; Done taken back needs a new photo.
+  MONEY: budget lines, commitments, labor codes, draws and change orders
+  follow `_may_see_cost` alone (`cost_gate`); what is READ FROM THE BOOKS
+  keeps the Accounting grant and entity access (`books_gate`). ONE budget
+  (`construction_budget.rows`: an approved change rides its cost code's line
+  or "Approved Changes") and one sum for changes
+  (`construction_money.change_figures`); a draft is not pending. A draw
+  funded short carries the difference. A change order WITH A SUB
+  (`commitment_id`) needs no signer: Approve raises that commitment once,
+  Void takes it back. A change order's envelope opens only for cost viewers,
+  its sender and signer, and carries no amount.
+  THE CHANGE ORDER LIMIT (Neil, 12/29/2026: "Go with your recommendations",
+  `construction_change_limit.py`): one amount per company in Settings >
+  Construction, off until an administrator sets it, never a number in code.
+  Over it a change order is neither sent nor approved until someone other
+  than its writer is named and approves it; the people offered are the job's
+  managers, the company's manager tier and the Super Administrators.
+  Workflows reads only a yes or no, Over the Limit, and
+  `change_order.approval_asked` fires before anything goes out - the amount
+  and the limit stay out of it. An employee taken off a job keeps seeing its
+  project in Tasks where finished work there is theirs (his call, 12/29/2026);
+  an outside guest does not.
+  RECORDS: one number a register row, never cleared, continued after the
+  highest in use; an RFI entered with its answer is Answered. A job's permit
+  writes the property's status only from a result or date of its own, and a
+  blank erases nothing (`construction_permits.known`). A job photo comes off
+  by its uploader within 24 hours or a manager with a reason, never from a
+  published report or a verified punch item. The job's History
+  (`GET .../activity`) shows who did what; money rows to cost viewers only.
+  Close Out lists what is still open and closes again after a reopen; a
+  sign-off can be voided and expires in 30 days. Outside uploads check the
+  token before the body and the file's first bytes.

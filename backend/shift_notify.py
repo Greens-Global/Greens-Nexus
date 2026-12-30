@@ -166,18 +166,44 @@ def _send_emails(batch: list) -> None:
             print(f"[shift-notify] schedule email to {to} failed: {e}")
 
 
+_NO_BELLS = object()   # "nobody looked the open bells up": _upsert_bell reads its own
+
+
+def _open_bells(db: Session, recipients, ref_id: str) -> dict:
+    """{recipient: their newest un-actioned bell for `ref_id`} in ONE read
+    for everyone a publish tells (12/29/2026, the planner review: it was a
+    read per person, after a share of 40 people's week 40 round trips)."""
+    out: dict = {}
+    wanted = sorted({r for r in recipients if r})
+    for i in range(0, len(wanted), 500):
+        for row in (db.query(models.NexusNotification)
+                    .filter(models.NexusNotification.recipient.in_(wanted[i:i + 500]),
+                            models.NexusNotification.ref_id == ref_id,
+                            models.NexusNotification.actioned == False)   # noqa: E712 - SQLAlchemy expression
+                    .order_by(models.NexusNotification.created_at.desc()).all()):
+            out.setdefault(row.recipient, row)
+    return out
+
+
 def _upsert_bell(db: Session, recipient: str, ref_id: str, title: str, body: str, actor: str, now: str,
-                 action: dict = None) -> None:
+                 action: dict = None, open_bells=_NO_BELLS, company: str = None) -> None:
     """ONE notification per (person, ref_id), updated in place (Oct 2, B4-33:
     five publishes of a week were five bells and five emails). An unread,
     un-actioned row for the same key is refreshed - new text, back to the
     top, unread again; a row the person already dealt with stays as history
-    and a new one is added. `action` defaults to My Shifts."""
+    and a new one is added. `action` defaults to My Shifts.
+
+    `open_bells` (from `_open_bells`) and `company` are what a caller telling
+    many people read once for all of them (12/29/2026); without them the
+    row and the company are looked up here, as before."""
     act = json.dumps(action or MY_SHIFTS_ACTION)
-    row = (db.query(models.NexusNotification)
-           .filter(models.NexusNotification.recipient == recipient, models.NexusNotification.ref_id == ref_id,
-                   models.NexusNotification.actioned == False)   # noqa: E712 - SQLAlchemy expression
-           .order_by(models.NexusNotification.created_at.desc()).first())
+    if open_bells is _NO_BELLS:
+        row = (db.query(models.NexusNotification)
+               .filter(models.NexusNotification.recipient == recipient, models.NexusNotification.ref_id == ref_id,
+                       models.NexusNotification.actioned == False)   # noqa: E712 - SQLAlchemy expression
+               .order_by(models.NexusNotification.created_at.desc()).first())
+    else:
+        row = open_bells.get(recipient)
     if row is not None:
         row.title, row.body, row.requested_by, row.created_at, row.read_by = title, body, actor, now, ""
         row.action = act
@@ -186,7 +212,7 @@ def _upsert_bell(db: Session, recipient: str, ref_id: str, title: str, body: str
         id=str(uuid.uuid4()), type="custom_alert", recipient=recipient, title=title, body=body,
         ref_id=ref_id, item_name="", requested_by=actor,
         action=act, actioned=False, read_by="",
-        company=notification_company(db, actor, recipient), created_at=now))
+        company=notification_company(db, actor, recipient) if company is None else company, created_at=now))
 
 
 def notify_published(db: Session, changes: list, actor_email: str, d0: str, d1: str, bt=None,
@@ -213,6 +239,13 @@ def notify_published(db: Session, changes: list, actor_email: str, d0: str, d1: 
     batch = []
     import shift_confirm
     asks_by_company: dict = {}   # company -> confirmRequests, looked up once per company
+    # Everyone's open bell and the actor's company, read once (12/29/2026,
+    # the planner review). The bell's company is notification_company's rule
+    # - the actor's, else the recipient's own - with the recipient's taken
+    # from the People rows already in hand.
+    ref_id = f"schedule-publish:{d0}:{d1}"
+    open_bells = _open_bells(db, by_person.keys(), ref_id)
+    actor_company = notification_company(db, actor)
     for em, items in by_person.items():
         dates = sorted(i["date"] for i in items)
         span = _us(dates[0]) if dates[0] == dates[-1] else f"{_us(dates[0])} - {_us(dates[-1])}"
@@ -227,8 +260,9 @@ def notify_published(db: Session, changes: list, actor_email: str, d0: str, d1: 
         if ask:
             shift_confirm.ask(db, publish_id, em)
             body += " Confirm you have seen it."
-        _upsert_bell(db, em, f"schedule-publish:{d0}:{d1}", "Your Schedule Was Updated", body, actor, now,
-                     action=shift_confirm.confirm_action(publish_id) if ask else None)
+        _upsert_bell(db, em, ref_id, "Your Schedule Was Updated", body, actor, now,
+                     action=shift_confirm.confirm_action(publish_id) if ask else None,
+                     open_bells=open_bells, company=actor_company or company)
         if emp is not None and (emp.status or "active") == "active":
             batch.append((em, *email_html((emp.first_name or "").strip(), items, actor_name,
                                           confirm_id=publish_id if ask else "")))
@@ -248,9 +282,16 @@ def notify_team(db: Session, emails: set, actor_email: str, d0: str, d1: str) ->
     span = _us(d0) if d0 == d1 else f"{_us(d0)} - {_us(d1)}"
     now = datetime.now(timezone.utc).isoformat()
     n = 0
-    for em in sorted(e for e in emails if e and e != actor):
-        _upsert_bell(db, em, f"schedule-publish-team:{d0}:{d1}", "Schedule Published",
-                     f"The schedule for {span} was published. Open My Shifts to see yours.", actor, now)
+    told = sorted(e for e in emails if e and e != actor)
+    ref_id = f"schedule-publish-team:{d0}:{d1}"
+    open_bells = _open_bells(db, told, ref_id)   # one read for the team (12/29/2026, the planner review)
+    # The actor's company when they have one; else each bell works out the
+    # recipient's own, as before.
+    actor_company = notification_company(db, actor) or None
+    for em in told:
+        _upsert_bell(db, em, ref_id, "Schedule Published",
+                     f"The schedule for {span} was published. Open My Shifts to see yours.", actor, now,
+                     open_bells=open_bells, company=actor_company)
         n += 1
     db.commit()
     return n

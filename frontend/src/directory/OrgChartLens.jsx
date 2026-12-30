@@ -20,6 +20,7 @@ const keyOf = (n) => n.person.email;
 
 export default function OrgChartLens({ people, query, me, selected, onSelect, mobile, canOpenPeople }) {
   const canvas = useRef(null);
+  const looseRef = useRef(null);
   const [activeDiv, setActiveDiv] = useState('');
 
   const byEmail = useMemo(() => new Map(people.map((p) => [p.email, p])), [people]);
@@ -85,7 +86,11 @@ export default function OrgChartLens({ people, query, me, selected, onSelect, mo
   useEffect(() => {
     if (!firstHit) return undefined;
     revealRef.current(firstHit);
-    const t = setTimeout(() => canvas.current?.focusOn(firstHit), 80);
+    const t = setTimeout(() => {
+      if (canvas.current?.focusOn(firstHit)) return;
+      // Not on the chart: the hit is among Not Connected, under the canvas - show that row.
+      looseRef.current?.querySelector(`[data-orgkey="${CSS.escape(firstHit)}"]`)?.scrollIntoView?.({ block: 'nearest' });
+    }, 80);
     return () => clearTimeout(t);
   }, [firstHit]);
 
@@ -157,7 +162,7 @@ export default function OrgChartLens({ people, query, me, selected, onSelect, mo
       <OrgChartCanvas ref={canvas} roots={trees} childrenOf={childrenOf} keyOf={keyOf} renderCard={renderCard}
         collapsed={folded} onToggle={toggle} ariaLabel="Organization chart"
         lineColorOf={(n) => { const d = divisionOf(n.person || n); return d ? `hsl(${divisionColor(d, divNames)})` : null; }}
-        minHeight={mobile ? 380 : 480} cardWidth={CARD_W}
+        minHeight={mobile ? 380 : 480} cardWidth={CARD_W} panFromCards
         emptyText={people.length ? 'Nobody here reports to anyone else you can see - the people are listed below.' : 'No one matches these filters.'}
         hint={mobile ? 'Drag to move · pinch to zoom · tap a card' : 'Drag to move · Ctrl + scroll or pinch to zoom · click a card for their contact card'} />
 
@@ -169,7 +174,7 @@ export default function OrgChartLens({ people, query, me, selected, onSelect, mo
           <div style={{ fontSize: 12, color: NX.dim, marginBottom: 10 }}>
             No manager on record, or a manager outside the companies you can see.{canOpenPeople ? ' Reports To is set on the person in People.' : ''}
           </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <div ref={looseRef} style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
             {loose.map((p) => {
               const d = divisionOf(p);
               return (
@@ -188,8 +193,9 @@ export default function OrgChartLens({ people, query, me, selected, onSelect, mo
 }
 
 // One card. Teams chat and call sit in the corner (visible on hover, always
-// on touch) so reaching the person never needs the contact card first; the
-// count pill under the card folds their team.
+// on touch) so reaching the person never needs the contact card first - never
+// on your own card or an outside guest's, as on the list's rows; the count
+// pill under the card folds their team.
 export function OrgCard({ p, kids, below, collapsed, onToggle, active, me, hit, dim, divName, divColor, isLead, onSelect }) {
   const off = isOffToday(p);
   const open = () => onSelect(p.email);
@@ -197,7 +203,9 @@ export function OrgCard({ p, kids, below, collapsed, onToggle, active, me, hit, 
     <div style={{ position: 'relative', paddingBottom: kids > 0 ? 12 : 0 }}>
       <div role="button" tabIndex={0} data-email={p.email} aria-label={`${p.name}${p.jobTitle ? `, ${p.jobTitle}` : ''}`} aria-pressed={active}
         className={`dir-card${active ? ' is-active' : ''}`} onClick={open}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }}
+        // Only the card's own keys: Enter on its Chat or Call link is the link's
+        // (the card used to take it and open the contact card instead).
+        onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); open(); } }}
         style={{
           position: 'relative', width: CARD_W, padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 11,
           background: NX.surface, borderRadius: 8, cursor: 'pointer', overflow: 'hidden', userSelect: 'none', WebkitUserSelect: 'none',
@@ -226,12 +234,12 @@ export function OrgCard({ p, kids, below, collapsed, onToggle, active, me, hit, 
             </div>
           )}
         </div>
-        <div className="dir-card-actions" style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 3 }}>
+        {p.email !== me && !p.external && <div className="dir-card-actions" style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 3 }}>
           <a href={teamsChat(p.email)} target="_blank" rel="noreferrer" title="Chat on Teams" aria-label={`Chat with ${p.name} on Teams`}
             onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} className="dir-mini teams" style={{ width: 24, height: 24, borderRadius: 6 }}><MessageSquare size={12} /></a>
           <a href={teamsCall(p.email)} target="_blank" rel="noreferrer" title="Call on Teams" aria-label={`Call ${p.name} on Teams`}
             onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()} className="dir-mini teams" style={{ width: 24, height: 24, borderRadius: 6 }}><Phone size={12} /></a>
-        </div>
+        </div>}
       </div>
       <ReportsPill count={kids} collapsed={collapsed} onToggle={onToggle}
         label={collapsed ? `Show ${p.name}'s team (${below})` : `Hide ${p.name}'s team (${below})`} />

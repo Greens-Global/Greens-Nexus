@@ -145,7 +145,7 @@ class DrawTests(JobsBase):
                          (True, True, True, 75000.0, 0.0, 0.0, 75000.0))
         self.assertEqual([(x["number"], x["status"], x["amount"]) for x in got["draws"]], [(1, "draft", 42000.0)])
         self.as_(CREW)
-        self.assertEqual(self.listing(), {"allowed": False, "reason": "Money is for managers and above."})
+        self.assertEqual(self.listing(), {"allowed": False, "reason": "You do not have access to this job's money."})
 
     def test_the_next_draw_asks_only_for_what_was_not_drawn_before(self):
         self.as_(MGR_A)
@@ -192,7 +192,8 @@ class DrawTests(JobsBase):
         d = self.get(one)
         self.assertEqual((d["status"], d["fundedOn"], d["fundedAmount"], d["amount"]), ("funded", "2026-11-05", 41000.0, 42000.0))
         got = self.listing()
-        self.assertEqual((got["drawn"], got["funded"], got["left"]), (42000.0, 41000.0, 33000.0))
+        # Funded short (12/29/2026): the draw has drawn what was funded; the rest is still to draw.
+        self.assertEqual((got["asked"], got["drawn"], got["funded"], got["unfunded"], got["left"]), (42000.0, 41000.0, 41000.0, 1000.0, 34000.0))
         r = self.act(one, "void")
         self.assertEqual((r.status_code, r.json()["detail"]), (409, "A funded draw is kept. Take the funding off first."))
         self.assertEqual(self.act(one, "unfund").status_code, 200)
@@ -238,7 +239,8 @@ class DrawTests(JobsBase):
         self.budget()
         self.client.post("/construction/projects/pa/commitments", json={"vendor_id": "V-100", "amount": 45000, "cost_code": "02-100", "title": "Grading"})
         did = self.start().json()["id"]
-        self.assertEqual(self.get(did)["waiversMissing"], [{"vendorId": "V-100", "vendorName": "Acme Grading", "billed": 30000.0}])
+        self.assertEqual(self.get(did)["waiversMissing"],
+                         [{"vendorId": "V-100", "vendorName": "Acme Grading", "billed": 30000.0, "none": True, "gap": 30000.0}])
         c = self.db.query(models.ConstructionCommitment).one()
         self.client.post(f"/construction/commitments/{c.id}/waivers", json={"kind": "conditional_progress", "through_on": "2026-10-31"})
         self.assertEqual(self.get(did)["waiversMissing"], [])

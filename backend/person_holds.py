@@ -31,11 +31,12 @@ last day; becoming Left removes them all (leaver_cleanup.drop_access,
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Callable
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import String, cast, func, or_
 from sqlalchemy.orm import Session
 
 import models
@@ -58,6 +59,9 @@ def holds(key: str, label: str):
         SOURCES.append(Source(key, label, fn))
         return fn
     return deco
+
+
+_PLAIN_ADDRESS = re.compile(r"[a-z0-9@.+_-]+")
 
 
 def _n(n: int, one: str, many: str) -> str:
@@ -127,8 +131,16 @@ def _tasks(db, emp, reader):
 @holds("teams", "Task Teams")
 def _teams(db, emp, reader):
     em = _email(emp)
-    rows = [t for t in db.query(models.TaskTeam).order_by(models.TaskTeam.name).all()
-            if em and em in {(m or "").strip().lower() for m in (t.member_emails or [])}]
+    T = models.TaskTeam
+    # Three columns, and only the teams whose list could hold the address -
+    # the exact match is still made below (People review, 12/29/2026). An
+    # address with an unusual character is not narrowed: the stored list may
+    # write it another way.
+    q = db.query(T.name, T.member_emails, T.approval_status).order_by(T.name)
+    if _PLAIN_ADDRESS.fullmatch(em):
+        q = q.filter(func.lower(cast(T.member_emails, String)).like(f"%{em}%"))
+    rows = [t for t in (q.all() if em else [])
+            if em in {(m or "").strip().lower() for m in (t.member_emails or [])}]
     return {"count": len(rows), "words": _n(len(rows), "task team", "task teams"),
             # A personal team is its creator's alone: counted, never named.
             "items": [{"title": t.name or "Team", "detail": "Task Team"} for t in rows
@@ -218,9 +230,11 @@ def _jobs(db, emp, reader):
     em = _email(emp)
     P = models.ConstructionProject
     rows = []
-    for p in db.query(P).filter(P.deleted_at == "", P.archived == False).all():  # noqa: E712
-        if (p.status or "") in ("complete", "archived"):
-            continue
+    # Only what is read below and by the job's own read rule, and only the
+    # live jobs (People review, 12/29/2026).
+    for p in (db.query(P.id, P.name, P.manager_emails, P.executive_emails, P.worker_emails, P.company_id)
+              .filter(P.deleted_at == "", P.archived == False,  # noqa: E712
+                      or_(P.status.is_(None), P.status.notin_(("complete", "archived")))).all()):
         role = next((word for word, lst in (("Manager", p.manager_emails), ("Executive", p.executive_emails),
                                             ("Crew", p.worker_emails))
                      if em in [str(x).strip().lower() for x in (lst or [])]), "")
@@ -254,10 +268,13 @@ def _pages(db, emp, reader):
 
 
 def group_rows(db: Session, email: str) -> list:
+    """The person's access groups and job roles. Read once a request: the
+    Access Groups row and the Remove From Access Groups control both ask."""
+    import request_memo
     G, M = models.NexusGroup, models.NexusGroupMember
-    rows = (db.query(G).join(M, M.group_id == G.id).filter(func.lower(M.email) == (email or "").strip().lower())
-            .order_by(G.name).all())
-    return rows
+    em = (email or "").strip().lower()
+    return list(request_memo.get(db, f"person_holds.groups:{em}", lambda: (
+        db.query(G).join(M, M.group_id == G.id).filter(func.lower(M.email) == em).order_by(G.name).all())))
 
 
 @holds("groups", "Access Groups")
@@ -277,10 +294,11 @@ def for_person(db: Session, reader: dict, emp) -> dict:
     `errors` ("Couldn't load Tickets") - never read as "nothing"."""
     rows, errors = [], []
     for s in SOURCES:
+        # A source that answers with a refusal has failed like any other: none
+        # of them refuses to say "not yours to see", so it is named, never
+        # read as "nothing" (People review, 12/29/2026).
         try:
             got = s.fn(db, emp, reader) or {}
-        except HTTPException:
-            continue
         except Exception:   # noqa: BLE001 - one module failing never blanks the list
             log.exception("person holds source %s failed", s.key)
             try:
@@ -296,8 +314,9 @@ def for_person(db: Session, reader: dict, emp) -> dict:
     import auth
     plain = [g for g in group_rows(db, _email(emp)) if not g.is_job_role]
     return {"name": _name(emp), "left": (emp.status or "") == "offboarded", "rows": rows, "errors": errors,
+            # Never offered under Act As: the route refuses it there.
             "canLeaveGroups": bool(plain) and int(reader.get("level") or 0) >= auth._LEVELS["administrator"]
-            and (reader.get("email") or "").strip().lower() != _email(emp)}
+            and (reader.get("email") or "").strip().lower() != _email(emp) and not reader.get("acting_as")}
 
 
 def leave_groups(db: Session, user: dict, emp) -> dict:
@@ -330,13 +349,35 @@ def leave_groups(db: Session, user: dict, emp) -> dict:
 
 # ── away over a date ─────────────────────────────────────────────────────────
 
-def away_on(db: Session, emails: list, day: str) -> dict:
+def _inside_wall(db: Session, reader: dict, emails: list) -> list:
+    """The addresses the reader's company wall lets them see - the people
+    directory's own rule (/myhr/directory): their companies, and for an
+    Administrator the people with no company. Walls off = all of them."""
+    import auth
+    scope = auth.company_scope(reader, db)
+    if scope is None:
+        return emails
+    blank_ok = auth.admits_blank(scope)
+    E = models.NexusEmployee
+    seen = set()
+    for em, company in (db.query(func.lower(E.work_email), E.company)
+                        .filter(func.lower(E.work_email).in_(emails)).all()):
+        if (company or "") in scope or (blank_ok and not (company or "")):
+            seen.add(em)
+    return [e for e in emails if e in seen]
+
+
+def away_on(db: Session, emails: list, day: str, reader: dict | None = None) -> dict:
     """{email: {from, to}} for the people with APPROVED whole-day time off or
     leave covering `day` (YYYY-MM-DD) - the quiet line under an assignee
     ("away 12/08 to 12/12"). Like the Contact Directory, it only ever says
     away and the dates: never the type, the note or who decided it. A
-    part-day request is not "away"."""
+    part-day request is not "away". With a `reader`, someone their company
+    wall hides is left out, as in every people picker (People review,
+    12/29/2026)."""
     emails = sorted({(e or "").strip().lower() for e in emails if (e or "").strip()})[:25]
+    if emails and reader is not None:
+        emails = _inside_wall(db, reader, emails)
     if not emails or not day:
         return {}
     out: dict = {}

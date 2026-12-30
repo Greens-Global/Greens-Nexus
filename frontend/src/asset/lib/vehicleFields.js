@@ -43,7 +43,7 @@ export const VEHICLE_FIELDS = [
   { k: 'insPolicy', label: 'Policy #' },
   { k: 'insExpiration', label: 'Policy Expiration', type: 'date' },
   { k: 'insAgent', label: 'Agent / Broker' },
-  { k: 'insPhone', label: 'Agent Phone' },
+  { k: 'insPhone', label: 'Agent Phone', type: 'phone' },
 
   { sec: 'Notes' },
   { k: 'notes', label: 'Notes', type: 'textarea', full: true },
@@ -72,7 +72,7 @@ export const EQUIPMENT_FIELDS = [
   { k: 'insPolicy', label: 'Policy #' },
   { k: 'insExpiration', label: 'Policy Expiration', type: 'date' },
   { k: 'insAgent', label: 'Agent / Broker' },
-  { k: 'insPhone', label: 'Agent Phone' },
+  { k: 'insPhone', label: 'Agent Phone', type: 'phone' },
 
   { sec: 'Notes' },
   { k: 'notes', label: 'Notes', type: 'textarea', full: true },

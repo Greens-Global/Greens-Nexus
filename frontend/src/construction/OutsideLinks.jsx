@@ -13,12 +13,16 @@ import { SettingRow, SettingCard, NumberBox } from '../components/settings/Setti
 import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import { StatusLabel } from './StateWord';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
+import LoadingButton from '../ui/LoadingButton';
 import { formatDate, formatDateTime } from '../lib/datetime';
 import { CARD, TONE } from './ui';
 import { useLoad } from './lib/job';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// The day a link stops working, on the jobsite's own calendar (`expiresOn`);
+// an older answer carries only the timestamp.
+const lastDay = (l) => formatDate(l?.expiresOn || String(l?.expiresAt || '').slice(0, 10), '');
 
 function CopyLink({ url }) {
   const [copied, setCopied] = useState(false);
@@ -44,14 +48,17 @@ export function SendLinkSheet({ project, kind, refId, what, defaultName = '', de
   const [error, setError] = useState('');
   const [made, setMade] = useState(null);
   const badEmail = email.trim() && !EMAIL.test(email.trim());
+  // Rejects when the link could not be made, so the pressed button rolls back.
   const send = async (sendEmail) => {
     setBusy(true); setError('');
     try {
       const out = await api.sendOutsideLink(project.id, { kind, ref_id: refId, name: name.trim(), email: email.trim(), days, send_email: sendEmail });
       setMade({ ...out, emailed: sendEmail });
       onSent?.();
-    } catch (e) { setError(e?.message || 'Could not make the link.'); }
-    setBusy(false);
+    } catch (e) {
+      setError(e?.message || 'Could not make the link.');
+      throw e;
+    } finally { setBusy(false); }
   };
   const ask = kind === 'rfi' ? 'read this RFI and answer it, with files' : 'see their punch items on this job and mark each one done with a photo';
   return (
@@ -62,7 +69,7 @@ export function SendLinkSheet({ project, kind, refId, what, defaultName = '', de
       </p>
       {made ? (
         <div data-outside-made="" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={quiet}>{made.emailed ? `Emailed to ${made.email}. ` : ''}Works until {formatDate(made.expiresAt?.slice(0, 10), '')}. This is the only time the link is shown - copy it now if you need it.</div>
+          <div style={quiet}>{made.emailed ? `Emailed to ${made.email}. ` : ''}Works until {lastDay(made)}. This is the only time the link is shown - copy it now if you need it.</div>
           <CopyLink url={made.url} />
           <div><button data-nx-keeps="" type="button" className="primary-btn" onClick={onClose}>Done</button></div>
         </div>
@@ -78,8 +85,8 @@ export function SendLinkSheet({ project, kind, refId, what, defaultName = '', de
           </SettingCard>
           {badEmail && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 8 }}>That is not an email address.</div>}
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 14, flexWrap: 'wrap' }}>
-            <button type="button" className="secondary-btn" disabled={busy || badEmail} onClick={() => send(false)}><Link2 size={14} />Make Link to Copy</button>
-            <button type="button" className="primary-btn" disabled={busy || badEmail || !email.trim()} onClick={() => send(true)}>{busy ? 'Sending…' : 'Email the Link'}</button>
+            <button type="button" className="secondary-btn" disabled={busy || badEmail} onClick={() => send(false).catch(() => {})}><Link2 size={14} />Make Link to Copy</button>
+            <LoadingButton disabled={busy || badEmail || !email.trim()} onClick={() => send(true)} busyLabel="Sending…" doneLabel="Sent">Email the Link</LoadingButton>
           </div>
         </>
       )}
@@ -96,9 +103,6 @@ export function OutsideLinksSection({ project, refresh = 0 }) {
   return (
     <section data-outside-links="" style={CARD} aria-label="Outside Links">
       <h3 style={{ fontSize: 18, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}><Link2 size={16} />Outside Links</h3>
-      <p style={{ ...quiet, margin: '0 0 10px' }}>
-        Links sent to people outside the company - an RFI to answer, a sub's punch list. Each reaches one thing, needs no sign-in and runs as the person who sent it.
-      </p>
       {links.length === 0 ? <div style={quiet}>No links sent yet. Send one from an RFI or a sub above.</div> : links.map((l) => (
         <div key={l.id} data-outside-link={l.id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '8px 0', borderTop: '1px solid var(--border-color)' }}>
           <div style={{ flex: '1 1 240px', minWidth: 0 }}>
@@ -106,7 +110,7 @@ export function OutsideLinksSection({ project, refresh = 0 }) {
             <div style={quiet}>
               {[l.kind === 'rfi' ? 'RFI to answer' : 'Punch list', l.createdByName ? `sent by ${l.createdByName}` : '',
                 l.uses ? `opened ${l.uses} time${l.uses === 1 ? '' : 's'}${l.lastUsedAt ? `, last ${formatDateTime(l.lastUsedAt, '')}` : ''}` : 'not opened yet',
-                l.live ? `works until ${formatDate(l.expiresAt.slice(0, 10), '')}` : ''].filter(Boolean).join(' · ')}
+                l.live ? `works until ${lastDay(l)}` : ''].filter(Boolean).join(' · ')}
             </div>
           </div>
           <StatusLabel size="sm" label={l.live ? 'Live' : l.revokedAt ? 'Turned Off' : 'Expired'} color={l.live ? TONE.green : TONE.gray} />

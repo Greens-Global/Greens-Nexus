@@ -60,24 +60,31 @@ describe('Contact Directory', () => {
     expect(rows[1].textContent).toContain('On Shift');            // Sam is clocked in
     expect(await screen.findByText('On a Call')).toBeTruthy();    // Bo's Teams status on his row
 
-    fireEvent.click(rows[1]);                                     // Sam
+    fireEvent.click(rows[1]);                                     // Sam - the viewer's own card
     expect(screen.getAllByText('Sam Staff').length).toBeGreaterThan(1);
-    expect(screen.getByText('Chat').closest('a').getAttribute('href')).toContain('teams.microsoft.com/l/chat/0/0?users=sam%40x.com');
-    // The card's Chat and Call come from the one Teams helper (lib/teamsLinks.js, 11/02/2026).
-    expect(screen.getByText('Chat').closest('a').getAttribute('href')).toBe(teamsChatUrl('sam@x.com'));
-    expect(screen.getByText('Call').closest('a').getAttribute('href')).toBe(teamsCallUrl('sam@x.com'));
-    expect(screen.getByText('Video').closest('a').getAttribute('href')).toContain('withVideo=true');
-    expect(screen.getAllByText('On Shift').length).toBe(2);       // row pill + card chip
+    // Nobody chats with or calls themselves: no Teams actions on your own card, as on your own row.
+    expect(screen.queryByText('Chat')).toBeNull();
+    expect(screen.queryByText('Call')).toBeNull();
+    expect(screen.queryByText('Video')).toBeNull();
+    expect(screen.getAllByText('On Shift').length).toBe(2);       // row + card
     // Email opens Outlook on the web in a new tab, never in place of Nexus.
     const email = screen.getByText('Email', { selector: 'a' });
     expect(email.getAttribute('target')).toBe('_blank');
     expect(email.getAttribute('href')).toContain('outlook.office.com/mail/deeplink/compose?to=sam%40x.com');
     expect(screen.queryByText('LinkedIn')).toBeNull();
     expect(screen.getByText('Reports To')).toBeTruthy();
-    // Teams presence from Graph shows on the manager's pill dot and, once
-    // his card is open, as a chip.
+    // Teams presence from Graph shows on the manager's row and, once
+    // his card is open, there too.
     fireEvent.click(document.querySelectorAll('.dir-row')[0]);
     expect((await screen.findAllByText('On a Call')).length).toBe(2);   // row + card
+    // Someone else's card leads with Teams, from the one Teams helper (lib/teamsLinks.js, 11/02/2026).
+    expect(screen.getByText('Chat').closest('a').getAttribute('href')).toContain('teams.microsoft.com/l/chat/0/0?users=bo%40x.com');
+    expect(screen.getByText('Chat').closest('a').getAttribute('href')).toBe(teamsChatUrl('bo@x.com'));
+    expect(screen.getByText('Call').closest('a').getAttribute('href')).toBe(teamsCallUrl('bo@x.com'));
+    expect(screen.getByText('Video').closest('a').getAttribute('href')).toContain('withVideo=true');
+    // His numbers read the one way (Neil, 12/29/2026), and the link dials with the country code.
+    expect(screen.getByText('+1 (760) 555-0101').getAttribute('href')).toBe('tel:+17605550101');
+    expect(screen.getByText('+1 (760) 555-0100').getAttribute('href')).toBe('tel:+17605550100');
     // No Manage / HR chip for a plain employee.
     expect(screen.queryByText(/to complete/)).toBeNull();
     expect(screen.queryByText('Manage')).toBeNull();
@@ -127,6 +134,51 @@ describe('Contact Directory', () => {
     fireEvent.click(screen.getByText('Collapse All'));
     expect(onChart()).toEqual(['bo@x.com']);
     payload = { ...payload, people: PEOPLE };
+  });
+
+  // People review, 12/29/2026: Enter on a row opens THAT row, and the
+  // arrow-key cursor lets go when the list under it changes.
+  it('Enter on a focused row opens that person, not the one the arrow keys last stood on', async () => {
+    Element.prototype.scrollIntoView = vi.fn();                    // jsdom has none; the arrow keys call it
+    render(<Directory />);
+    await screen.findByText('Accounting');
+    const search = screen.getByLabelText('Search people');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });               // the cursor stands on Bo
+    expect(document.querySelector('.dir-row.is-focused').textContent).toContain('Bo Boss');
+    const lee = document.querySelectorAll('.dir-row')[2];
+    fireEvent.keyDown(lee, { key: 'Enter' });
+    expect(document.querySelector('.dir-row.is-active').textContent).toContain('Lee Leave');
+    expect(screen.getByText('Email', { selector: 'a' }).getAttribute('href')).toContain('lee%40x.com');
+  });
+
+  it('Enter on a row\'s Chat, Call or Email link is the link\'s, not the row\'s', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Directory />);
+    await screen.findByText('Accounting');
+    fireEvent.keyDown(screen.getByLabelText('Search people'), { key: 'ArrowDown' });   // the cursor stands on Bo
+    for (const name of ['Chat with Lee Leave on Teams', 'Call Lee Leave on Teams', 'Email Lee Leave']) {
+      // Not prevented, so the browser follows the link; and neither the row nor the list opens a card.
+      expect(fireEvent.keyDown(screen.getByRole('link', { name }), { key: 'Enter' })).toBe(true);
+      expect(document.querySelector('.dir-row.is-active')).toBeNull();
+    }
+    expect(screen.getByText('Pick a person')).toBeTruthy();
+    // The row itself still answers Enter and Space.
+    fireEvent.keyDown(document.querySelectorAll('.dir-row')[2], { key: ' ' });
+    expect(document.querySelector('.dir-row.is-active').textContent).toContain('Lee Leave');
+  });
+
+  it('a filter change lets go of the arrow-key cursor', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Directory />);
+    await screen.findByText('Accounting');
+    const search = screen.getByLabelText('Search people');
+    fireEvent.keyDown(search, { key: 'ArrowDown' });               // Bo, the first row
+    fireEvent.change(screen.getByLabelText('Office'), { target: { value: 'Hyderabad Office' } });
+    expect([...document.querySelectorAll('.dir-row')].map((r) => r.textContent).join(' ')).not.toContain('Bo Boss');
+    expect(document.querySelector('.dir-row.is-focused')).toBeNull();
+    fireEvent.keyDown(search, { key: 'Enter' });                   // nobody is under the cursor now
+    expect(document.querySelector('.dir-row.is-active')).toBeNull();
+    expect(screen.getByText('Pick a person')).toBeTruthy();
   });
 
   it('keeps the title on a phone row and puts the shift pill beside it', async () => {

@@ -58,6 +58,7 @@ from sqlalchemy.orm import Session
 import hiring_openings as ho
 import models
 from database import get_db
+from phone_format import standard
 
 router = APIRouter(prefix="/careers", tags=["careers"])
 
@@ -416,7 +417,8 @@ def apply(opening_id: str, request: Request, background: BackgroundTasks,
     from routers import esign
     from routers.hr import _DOC_BUCKET
     cand = models.HrCandidate(
-        id=str(uuid.uuid4()), first_name=first, last_name=last, email=addr, phone=tel,
+        id=str(uuid.uuid4()), first_name=first, last_name=last, email=addr,
+        phone=standard(tel, ent.country or ""),   # the one standard form; the company's country reads a number with no code
         role_id=op.role_id or "", role_title=op.title or "", department=op.department or "",
         stage="applied", source=ho.CAREERS_SOURCE, company=op.company, opening_id=op.id,
         notes="", created_by="", created_at=now, updated_at=now)

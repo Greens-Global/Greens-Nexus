@@ -1521,6 +1521,30 @@ def test_the_queued_runs_bell_is_settled_once_nothing_needs_a_look(db, pushing):
     assert n.actioned and owed(db, n, {}) is False
 
 
+# ── A competitor's phone ─────────────────────────────────────────────────────
+
+def test_a_competitors_phone_is_kept_in_the_standard_form(db, fake):
+    # Neil, 12/29/2026 (phone_format.py): a US number unless the address ends in India.
+    c = _client()
+    out = c.post("/facility-ops/cma/competitors", json={"facility_id": FAC, "name": "Store It", "phone": "707-555-0142",
+                                                        "address": "1 Main St, Fairfield, CA 94533"})
+    assert out.status_code == 201, out.text
+    row = db.query(models.OpsCompetitor).filter(models.OpsCompetitor.name == "Store It").one()
+    assert row.phone == "+1 (707) 555-0142"
+    assert c.patch(f"/facility-ops/cma/competitors/{row.id}", json={"phone": "(707) 555-0199"}).status_code == 200
+    db.expire_all()
+    assert row.phone == "+1 (707) 555-0199"
+    assert c.patch(f"/facility-ops/cma/competitors/{row.id}", json={"phone": "707-555-0199 x4"}).status_code == 200
+    db.expire_all()
+    assert row.phone == "707-555-0199 x4"                       # an extension is kept as typed
+    assert c.patch(f"/facility-ops/cma/competitors/{row.id}", json={"website": "https://storeit.example"}).status_code == 200
+    db.expire_all()
+    assert row.phone == "707-555-0199 x4"                       # a save that does not carry the phone leaves it
+    assert c.patch(f"/facility-ops/cma/competitors/{row.id}", json={"phone": ""}).status_code == 200
+    db.expire_all()
+    assert row.phone == ""
+
+
 # ── Rate History ─────────────────────────────────────────────────────────────
 
 def test_history_has_points_cards_and_a_change_log(db, fake):

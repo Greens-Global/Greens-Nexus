@@ -6,7 +6,6 @@
 // Waivers are the vendor's own signed (state) form, attached as received -
 // Nexus never writes waiver wording.
 import { useEffect, useState } from 'react';
-import { Paperclip } from 'lucide-react';
 import { api } from '../../api';
 import { Modal, DateField } from '../../tasks/components';
 import { SettingRow, SettingCard, NumberBox } from '../../components/settings/SettingsUI';
@@ -15,42 +14,16 @@ import { ErrorBanner } from '../../components/AsyncState';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { useDraft } from '../../lib/useDraft';
 import { formatDate } from '../../lib/datetime';
-import { filesFromPaste, uploadJobDocument } from '../lib/upload';
 import { usd, WAIVER_KIND } from '../lib/money';
 import { VendorPicker } from './SubsTab';
+import { RecordHistory } from './HistoryTab';
+import FileAttach from './FileAttach';
+import LoadingButton from '../../ui/LoadingButton';
 
 const quiet = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
 const KINDS = { subcontract: 'Subcontract', purchase_order: 'Purchase Order' };
-const STATUSES = { active: 'Active', closed: 'Closed', void: 'Void' };
-
-/** Attach one PDF or photo of a page - pick, drop, or Ctrl+V. */
-function FileAttach({ projectId, url, name, onChange, label }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const take = async (file) => {
-    if (!file) return;
-    setBusy(true); setError('');
-    const out = await uploadJobDocument(file, { projectId });
-    setBusy(false);
-    if (out.error) setError(out.error); else onChange({ url: out.url, name: out.name });
-  };
-  return (
-    <div onPaste={(e) => { const f = filesFromPaste(e)[0]; if (f) { e.preventDefault(); take(f); } }}
-      onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); take(e.dataTransfer.files?.[0]); }}
-      tabIndex={0} aria-label={label} style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {url && <a href={url} target="_blank" rel="noreferrer" style={{ fontSize: 13, fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>{name || 'Open File'}</a>}
-        <label className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13, cursor: 'pointer', margin: 0 }}>
-          <Paperclip size={13} />{busy ? 'Attaching…' : url ? 'Replace' : 'Attach'}
-          <input type="file" accept="application/pdf,image/*" hidden disabled={busy} onChange={(e) => { take(e.target.files?.[0]); e.target.value = ''; }} />
-        </label>
-        {url && <button type="button" className="secondary-btn" style={{ padding: '6px 10px', fontSize: 13 }} onClick={() => onChange({ url: '', name: '' })}>Clear</button>}
-      </div>
-      <span style={{ ...quiet, fontSize: 12 }}>A PDF or a photo of the page - or press Ctrl+V to paste one.</span>
-      {error && <span role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</span>}
-    </div>
-  );
-}
+// Void is not a status to pick: it cannot be taken back, so it is its own held row below.
+const STATUSES = { active: 'Active', closed: 'Closed' };
 
 // The cost code (Round Three, 11/11/2026): an Intacct item, the same code the
 // job's cost lines carry, so Committed sits beside Actual per code. The list
@@ -94,8 +67,7 @@ function Waivers({ c, projectId, onChanged }) {
       await api.addCommitmentWaiver(c.id, { kind: w.kind, through_on: w.throughOn, amount: Number(w.amount || 0), received_on: w.receivedOn, file_url: w.fileUrl, file_name: w.fileName });
       setW({ ...w, throughOn: '', amount: '', receivedOn: '', fileUrl: '', fileName: '' });
       onChanged();
-    } catch (e) { setError(e?.message || 'Could not keep that waiver.'); }
-    setBusy(false);
+    } catch (e) { setError(e?.message || 'Could not keep that waiver.'); throw e; } finally { setBusy(false); }
   };
   const list = [...(c.waivers || [])].sort((a, b) => String(b.throughOn).localeCompare(String(a.throughOn)));
   return (
@@ -133,7 +105,7 @@ function Waivers({ c, projectId, onChanged }) {
           <FileAttach projectId={projectId} url={w.fileUrl} name={w.fileName} label="Signed waiver"
             onChange={({ url, name }) => setW({ ...w, fileUrl: url, fileName: name })} />
           <div>
-            <button type="button" className="primary-btn" disabled={busy || !w.throughOn} onClick={add}>{busy ? 'Keeping…' : 'Add Waiver'}</button>
+            <LoadingButton disabled={busy || !w.throughOn} onClick={add} busyLabel="Keeping…" doneLabel="Kept">Add Waiver</LoadingButton>
           </div>
           {error && <span role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</span>}
         </div>
@@ -148,6 +120,21 @@ export default function CommitmentSheet({ project, commitment: c = null, onClose
   const [vendor, setVendor] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [saves, setSaves] = useState(0);        // each save reads the record's history again
+  // The job's own subs come first (12/29/2026): the vendor a subcontract is
+  // with is nearly always one already on the job. Read quietly - with none,
+  // or none readable, the search stands alone.
+  const [subs, setSubs] = useState([]);
+  useEffect(() => {
+    if (c) return undefined;
+    let live = true;
+    Promise.resolve().then(() => api.getJobSubs(project.id))
+      .then((d) => { if (live) setSubs(d?.subs || []); }).catch(() => { if (live) setSubs([]); });
+    return () => { live = false; };
+  }, [c, project.id]);
+  // Void cannot be brought back and takes the commitment off every screen, so
+  // it is pressed and held (it was one pick in the Status list and Save).
+  const voidIt = () => api.updateCommitment(c.id, { status: 'void' }).then(() => { onSaved(); onClose(); });
   const amountMoved = !!c && Number(draft.amount) !== Number(saved.amount);
   const missing = (!c && !vendor) ? 'Pick the vendor.'
     : !(Number(draft.amount) > 0) ? 'Enter the amount.'
@@ -164,6 +151,7 @@ export default function CommitmentSheet({ project, commitment: c = null, onClose
       if (c) await api.updateCommitment(c.id, { ...body, status: draft.status, reason: draft.reason.trim() });
       else await api.addCommitment(project.id, { ...body, kind: draft.kind, vendor_id: vendor.id });
       setBusy(false);
+      setSaves((n) => n + 1);
       onSaved();
       if (!c) onClose();
       else reset();
@@ -189,7 +177,15 @@ export default function CommitmentSheet({ project, commitment: c = null, onClose
                   </select>
                 )} />
               <SettingRow title="Vendor" desc="One of Intacct's vendors - a new one is added in Accounting > Vendors & Customers first.">
-                <VendorPicker projectId={project.id} pick={vendor} onPick={setVendor} onError={setError} />
+                <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {subs.length > 0 && !vendor && (
+                    <div data-commitment-subs="" style={{ ...quiet, display: 'flex', gap: '2px 14px', flexWrap: 'wrap', alignItems: 'baseline' }}>
+                      <span>On this job:</span>
+                      {subs.map((x) => <button key={x.vendorId} type="button" className="cj-link" onClick={() => setVendor({ id: x.vendorId, name: x.name })}>{x.name}{x.trade ? ` (${x.trade})` : ''}</button>)}
+                    </div>
+                  )}
+                  <VendorPicker projectId={project.id} pick={vendor} onPick={setVendor} onError={setError} />
+                </div>
               </SettingRow>
             </>
           )}
@@ -219,7 +215,7 @@ export default function CommitmentSheet({ project, commitment: c = null, onClose
               onChange={({ url, name }) => patch({ contractUrl: url, contractName: name })} />
           </SettingRow>
           {c && (
-            <SettingRow title="Status" htmlFor="cm-status" desc="Closed bills nothing more; Void takes it out of every figure. Nothing is deleted."
+            <SettingRow title="Status" htmlFor="cm-status" desc="Closed bills nothing more."
               control={(
                 <select id="cm-status" aria-label="Status" className="form-input" value={draft.status} onChange={(e) => patch({ status: e.target.value })} style={{ width: 150 }}>
                   {Object.entries(STATUSES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -232,6 +228,14 @@ export default function CommitmentSheet({ project, commitment: c = null, onClose
           </SettingRow>
         </SettingCard>
         {c && <Waivers c={c} projectId={project.id} onChanged={onSaved} />}
+        {c && (
+          <SettingCard>
+            <SettingRow title="Void This Commitment" desc="Takes it out of every figure, with its lien waivers. It stays on the job's record and cannot be brought back."
+              control={<HoldButton label="Void Commitment" ariaLabel={`Void ${c.number}`} doneLabel="Void" holdMs={HOLD_RECORD_MS} size="sm"
+                onConfirm={voidIt} fallbackMessage={`Void ${c.number} ${c.vendorName}? It cannot be brought back.`} />} />
+          </SettingCard>
+        )}
+        {c && <RecordHistory jobId={project.id} entityId={c.id} refresh={saves} />}
       </div>
       <SaveRow dirty={dirty || (!c && !!vendor)} busy={busy} onSave={save} onDiscard={reset} saveDisabled={!!missing}
         note={missing && (dirty || vendor) ? missing : c ? undefined : 'Billed to Date is read from the books once the job is mapped.'} />

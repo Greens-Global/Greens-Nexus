@@ -14,6 +14,7 @@ import { daysWords } from '../lib/health';
 import { dayDiff } from '../lib/registers';
 import { FollowUp, RecordForm } from './HandoverRecords';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
+import LoadingButton from '../../ui/LoadingButton';
 import '../construction.css';
 
 const KINDS = ['permit', 'inspection'];
@@ -43,6 +44,13 @@ export function permitSummary(records, today) {
 // A note that only repeats the state or the name adds nothing to the row.
 const plain = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const says = (r, word) => !!plain(r.notes) && ![plain(word), plain(r.title)].includes(plain(r.notes));
+
+/** An inspection's state in words: its result, else where it stands - it used to read "Inspection". */
+function inspectionState(r) {
+  const word = { passed: 'Passed', failed: 'Failed', partial: 'Partly Passed' }[r.result];
+  if (word) return { word, tone: r.result === 'failed' ? 'bad' : r.result === 'passed' ? 'done' : '' };
+  return { word: r.dateOn ? 'Inspected' : r.dueOn ? 'Scheduled' : 'Not Scheduled', tone: '' };
+}
 
 const order = (a, b) => {
   const k = (r) => (r.result === 'passed' ? '9999-99' : r.endOn || r.dueOn || '9998');
@@ -74,8 +82,7 @@ export default function PermitsTab({ project }) {
       for (const p of list) {
         await api.addCloseoutRecord(project.id, { id: clientId('rec'), kind: 'permit', number: p.number, title: p.title, ahj: p.ahj, date_on: p.dateOn, end_on: p.endOn, notes: p.notes });
       }
-    } catch (e) { setMsg(e.message || 'Could not add that permit.'); }
-    setBringing(''); reload();
+    } catch (e) { setMsg(e.message || 'Could not add that permit.'); throw e; } finally { setBringing(''); reload(); }
   };
   const done = () => { setSheet(null); reload(); };
   return (
@@ -90,13 +97,14 @@ export default function PermitsTab({ project }) {
         {data.canAdd && <NewButton items={[{ key: 'permit', label: 'Permit', hint: 'Its number, agency and dates' }, { key: 'inspection', label: 'Inspection', hint: 'The day it is scheduled for' }]} onPick={(kind) => setSheet({ kind })} />}
       </div>
       {rows.map((r) => {
-        const st = r.kind === 'permit' ? permitState(r, today) : { word: { passed: 'Passed', failed: 'Failed', partial: 'Partly Passed' }[r.result] || 'Inspection', tone: r.result === 'failed' ? 'bad' : '' };
+        const st = r.kind === 'permit' ? permitState(r, today) : inspectionState(r);
         return (
           <div key={r.id} className="cj-permit" data-closeout-record={r.id}>
             <div style={{ minWidth: 0 }}>
               <div className="cj-permit-name">{r.title || r.number}</div>
               <div className="cj-quiet">{[r.number, r.ahj].filter(Boolean).join(' · ')}</div>
               {says(r, st.word) && <div style={{ marginTop: 3, lineHeight: 1.5 }}>{r.notes}</div>}
+              {r.docUrl && <div><a href={r.docUrl} target="_blank" rel="noreferrer" data-record-file={r.id} style={{ fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>{r.docName || 'Open File'}</a></div>}
               {r.written?.permitList?.error && <div className="cj-bad">{r.written.permitList.error}</div>}
               <FollowUp r={r} project={project} taskProjectId={data.taskProjectId || ''} canAdd={data.canAdd} reload={reload} />
             </div>
@@ -114,7 +122,7 @@ export default function PermitsTab({ project }) {
               <h3 className="cj-h">Other Permits on This Property</h3>
               <div className="cj-quiet">Already in Asset Management under {data.property?.name || 'the property'}. Add the ones this job is closing out - nothing to type in.</div>
             </div>
-            {others.length > 1 && <button type="button" className="secondary-btn" disabled={!!bringing} onClick={() => bring(others)}>{bringing === 'all' ? 'Adding…' : `Add All ${others.length}`}</button>}
+            {others.length > 1 && <LoadingButton className="secondary-btn" disabled={!!bringing} onClick={() => bring(others)} busyLabel="Adding…" doneLabel="Added">{`Add All ${others.length}`}</LoadingButton>}
           </div>
           {msg && <div role="alert" className="cj-bad" style={{ fontSize: 13 }}>{msg}</div>}
           {others.map((p) => (
@@ -122,7 +130,7 @@ export default function PermitsTab({ project }) {
               <div style={{ minWidth: 0 }}><b>{p.title || p.number}</b><div className="cj-quiet">{[p.number, p.ahj].filter(Boolean).join(' · ')}</div></div>
               <div>{p.status}{p.dateOn && <div className="cj-quiet">{formatDate(p.dateOn, p.dateOn)}</div>}</div>
               <div><When r={{ kind: 'permit', endOn: p.endOn }} today={today} /></div>
-              <div><button type="button" className="cj-link" disabled={!!bringing} onClick={() => bring([p])}>{bringing === p.number ? 'Adding…' : 'Add to This Job'}</button></div>
+              <div><button type="button" className="cj-link" disabled={!!bringing} onClick={() => { bring([p]).catch(() => {}); }}>{bringing === p.number ? 'Adding…' : 'Add to This Job'}</button></div>
             </div>
           ))}
         </section>

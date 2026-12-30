@@ -223,6 +223,9 @@ _HR_TABLES = {"nexus_employees", "hr_candidates", "hr_life_events", "hr_self_req
 # under the field's own id, which no _HR_MASK word matches), so the JSON is
 # redacted as one value (11/02/2026).
 _HR_MASK_COLUMNS = {"hr_sign_parties": ("field_values", "draft_values"),
+                    # An invoice's frozen copy holds the contractor's bank
+                    # account number (Neil, 12/29/2026, person_secrets.py).
+                    "contractor_invoices": ("snapshot",),
                     # A login's notes hold recovery codes and hints (Passwords, 12/01/2026).
                     "vault_credentials": ("note",)}
 # Every value of these tables is a pay figure or a personal financial figure.
@@ -293,7 +296,16 @@ def _redact_json(v, depth: int = 0):
         return {k: ("[redacted]" if is_secret_field(str(k)) else _redact_json(x, depth + 1)) for k, x in v.items()}
     if isinstance(v, list):
         return [_redact_json(x, depth + 1) for x in v[:200]]
+    if _sealed(v):
+        return "[redacted]"
     return v
+
+
+def _sealed(v) -> bool:
+    """A value kept encrypted ("enc:" + secret_box - a federal form's SSN, a
+    person's National ID or bank account number): its sealed form is not
+    written to the log either, whatever its key is called."""
+    return isinstance(v, str) and v.startswith("enc:") and len(v) > 40
 
 
 def clean_value(v) -> tuple[Any, str]:
@@ -319,6 +331,8 @@ def clean_value(v) -> tuple[Any, str]:
             return dumped[:MAX_TEXT] + f"... [truncated, {len(dumped)} chars]", "json"
         return red, "json"
     s = str(v)
+    if _sealed(s):
+        return "[redacted]", ""
     st = s.lstrip()
     if st[:1] in "{[" and len(st) > 1:
         try:

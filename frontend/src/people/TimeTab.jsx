@@ -47,7 +47,7 @@ export default function TimeTab({ e, onSchedule = true, onScheduleChange, canEdi
     <div className="pr-ov-wrap">
       <div className="pr-ov has-rail">
         <div className="pr-ov-main">
-          <GeofenceSection employee={e} toastOk={toastOk} toastErr={toastErr}>
+          <GeofenceSection employee={e} mayEdit={canEdit} toastOk={toastOk} toastErr={toastErr}>
             <OvSection title="Schedule" aside={<button type="button" className="pr-quiet" onClick={() => goTo('shifts', 'schedule')}>Open Shifts <ArrowUpRight size={13} aria-hidden="true" /></button>}>
               <SwitchRow id={`on-schedule-${e.id}`} title="On the Schedule"
                 desc={email ? 'Shows on the shift planner, can be given shifts and is checked for Late.' : 'Needs a work email first - the schedule keys off it.'}
@@ -186,9 +186,11 @@ function LeavePolicy({ email, name, toastOk }) {
 const SITES_SHOWN = 5;   // someone with 17 locations reads five, then Show All
 
 // Work Mode and usual sites (moved from views/HR.jsx as it was, 11/03/2026).
-function GeofenceSection({ employee, toastOk, toastErr, children }) {
+function GeofenceSection({ employee, mayEdit = false, toastOk, toastErr, children }) {
   const { canAccessModule, hrTeam } = useRole();
-  const canEdit = !hrTeam && canAccessModule('hr', 'manager', 'editor');   // a team view is read only
+  // A team view is read only, and so is whatever the page says is (a removed
+  // person): both must allow it (People review, 12/29/2026).
+  const canEdit = mayEdit && !hrTeam && canAccessModule('hr', 'manager', 'editor');
   const [data, setData] = useState(null);        // { geofence: {mode,remote,setBy,setAt}, lastPunchLocation, workSites }
   const [loadErr, setLoadErr] = useState('');
   const [busy, setBusy] = useState(false);

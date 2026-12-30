@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { formatDate } from '../../lib/datetime';
+import { formatPhone } from '../../lib/phone';
 import { conditionOf } from './pfsCondition';
 import { pfsExtraSheets } from './pfsAffiliatedExport';
 import { addressLine, normalizePfsDetails } from './pfsAddress';
@@ -162,7 +163,7 @@ export function pfsSheets({ statement, preparedBy = '' }) {
   borrower.title('Borrower Information', sub);
   borrower.facts([
     ['Name', name], ['Statement Type', KIND[profile.kind] || 'Individual'], ['Address', addressLine(d)],
-    ['Phone', d.phone], ['Email', d.email], ['Date of Birth', d.date_of_birth ? formatDate(d.date_of_birth) : ''], ['Marital Status', d.marital_status],
+    ['Phone', formatPhone(d.phone)], ['Email', d.email], ['Date of Birth', d.date_of_birth ? formatDate(d.date_of_birth) : ''], ['Marital Status', d.marital_status],
     ['Employer', d.employer], ['Title', d.title], ['Social Security Number', d.ssn_last4 ? `XXX-XX-${d.ssn_last4}` : ''],
   ]);
   const co = d.coBorrower || {};
@@ -170,7 +171,7 @@ export function pfsSheets({ statement, preparedBy = '' }) {
     borrower.blank();
     borrower.heading('Co-Borrower');
     borrower.facts([
-      ['Name', co.name], ['Address', addressLine(co)], ['Phone', co.phone], ['Email', co.email],
+      ['Name', co.name], ['Address', addressLine(co)], ['Phone', formatPhone(co.phone)], ['Email', co.email],
       ['Date of Birth', co.date_of_birth ? formatDate(co.date_of_birth) : ''], ['Marital Status', co.marital_status], ['Employer', co.employer], ['Title', co.title],
       ['Social Security Number', co.ssn_last4 ? `XXX-XX-${co.ssn_last4}` : ''],
     ]);

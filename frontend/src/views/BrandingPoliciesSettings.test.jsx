@@ -40,7 +40,8 @@ const roleState = { admin: true, super: true };
 vi.mock('../contexts/RoleContext', () => ({
   useRole: () => ({ can: (min) => (min === 'administrator' ? roleState.admin : true), isGlobalAdmin: roleState.super, myGrantedModules: new Set(), actingAs: null }),
 }));
-vi.mock('./HR', () => ({ CompanySetupPage: () => null, WorkSiteLibrary: () => null }));
+vi.mock('../components/settings/CompanySetup', () => ({ CompanySetupPage: () => null }));
+vi.mock('../components/settings/WorkSites', () => ({ WorkSiteLibrary: () => null }));
 vi.mock('../tickets/TicketDeskSettings', () => ({ default: () => null }));
 vi.mock('../tickets/TicketNotifySettings', () => ({ default: () => null }));
 vi.mock('../tickets/TicketTaxonomySettings', () => ({ default: () => null }));

@@ -207,6 +207,36 @@ class RedactionTests(_Roles):
                                            "name": "visible"})
         self.assertNotIn("s3cr3t", _changes_for("nexus_settings", key)[0].changes)
 
+    def test_a_sealed_value_is_never_stored_whatever_its_key(self):
+        # Neil, 12/29/2026 (person_secrets.py): a number kept encrypted ("enc:" + secret_box) is not
+        # written to the change log in its sealed form either.
+        import secret_box
+        sealed = "enc:" + secret_box.encrypt("000123456789")
+        v, _ = audit_capture.clean_value({"holder": "Dev One", "accounts": [{"where": sealed}], "plain": sealed})
+        self.assertEqual(v, {"holder": "Dev One", "accounts": [{"where": "[redacted]"}], "plain": "[redacted]"})
+        self.assertEqual(audit_capture.clean_value(sealed), ("[redacted]", ""))
+        self.assertEqual(audit_capture.clean_value("enc: see the note")[0], "enc: see the note")   # ordinary words
+        # A person's record: the ID inside `personal`, the accounts in `bank`, an invoice's frozen copy.
+        eid = "e-" + uuid.uuid4().hex[:10]
+        db = database.SessionLocal()
+        db.add(models.NexusEmployee(id=eid, first_name="Seal", last_name="Probe", work_email=f"{eid}@greensglobal.com",
+                                    personal={"dob": "1990-01-31", "nationalId": sealed, "nationalIdLast4": "6789"},
+                                    bank=[{"id": "a1", "holder": "Seal Probe", "number": sealed}]))
+        db.add(models.ContractorInvoice(id=eid, employee_email=f"{eid}@greensglobal.com", number=1,
+                                        period_start="2026-12-01", period_end="2026-12-31", status="draft",
+                                        created_at="2026-12-29", snapshot={"bank": {"number": sealed}}))
+        db.commit()
+        db.close()
+        person = _changes_for("nexus_employees", eid)[0].changes
+        invoice = _changes_for("contractor_invoices", eid)[0].changes
+        self.assertEqual(json.loads(person)["bank"], {"r": "sensitive"})
+        self.assertEqual(json.loads(person)["personal"]["a"]["nationalId"], "[redacted]")
+        self.assertEqual(json.loads(person)["personal"]["a"]["nationalIdLast4"], "[redacted]")
+        self.assertEqual(json.loads(invoice)["snapshot"], {"r": "sensitive"})
+        for blob in (person, invoice):
+            for never in ("enc:", "000123456789", "6789", "1990-01-31"):
+                self.assertNotIn(never, blob)
+
     def test_pay_and_pfs_values_are_never_stored(self):
         em = f"payprobe.{uuid.uuid4().hex[:6]}@greensglobal.com"
         db = database.SessionLocal()
@@ -297,6 +327,16 @@ class MiddlewareTests(_Roles):
         self.client.post("/timeclock/agent/checkin", json={})
         self.assertEqual(self._count("/timeclock/agent/activity"), before)
         self.assertEqual(self._count('"/timeclock/agent/checkin"'), 0)
+
+
+    def test_a_show_is_left_to_its_own_row(self):
+        # Neil, 12/29/2026: Show on a person's National ID or bank account number writes one row itself
+        # (person_secrets.note_shown); the generic row is not written beside it.
+        import audit
+        self.assertTrue(audit._is_show("/hr/employees/e-1/reveal"))
+        for other in ("/hr/employees/e-1", "/hr/employees/e-1/compensation", "/credvault/creds/c-1/reveal",
+                      "/hr/employees/reveal/photo"):
+            self.assertFalse(audit._is_show(other), other)
 
 
 class ActAsCommentTests(_Roles):

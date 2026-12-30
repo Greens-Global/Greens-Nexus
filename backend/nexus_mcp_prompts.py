@@ -73,6 +73,24 @@ PROMPTS = [
              "below street rate, what is past due by how late, and move-ins against move-outs. Never name a tenant. Use "
              "only the figures the tools return and end with a Sources line: the report and how old the Cubby data is, "
              f"as each answer's `source` gives them. {_DATES} {_ASK}"},
+    # Neil, 12/29/2026: one ask and one yes - a manager on the phone to the person who said they can come in.
+    {"name": "fill_a_shift", "title": "Fill a Shift", "needs": {"schedule_add_shifts", "schedule_share"},
+     "description": "Put someone on a shift, or find who can cover one, and let them know after your yes.",
+     "arguments": [{"name": "shift", "description": "Who, which day, the hours and where - for example \"Maria, Friday 8 to "
+                                                    "4 at Riverside\". Leave the person out to see who can cover it.",
+                    "required": True}],
+     "text": "Fill this shift in the Nexus Shift Planner: {shift}\n\nCall whoami for today's date in my time zone, so the "
+             "day I named is the right date. If I named nobody, call schedule_who_can_cover for that day and hours and tell "
+             "me who is free, the most suitable first, with the hours each already has that week and any warning - then "
+             "wait for me to pick. Never say or guess why somebody is off. Once there is a person, call "
+             "schedule_add_shifts once: a first name is enough for someone on my teams, the hours with their AM or PM, and "
+             "the jobsite if I named one. If an open shift that is still a draft is there for it, fill that one instead "
+             "with schedule_change_shift and move_to_person; one the team already sees is filled in Nexus, so tell me. "
+             "That is a draft: nobody has been told. The answer carries "
+             "`shareNext`. Show me its preview - the shift with its note and break, everyone who will be told, any "
+             "shift request it cancels and every warning - in a line or two and "
+             "ask for my yes. If it needs a reason, ask me for it in my own words. Only after my yes, call schedule_share "
+             f"with exactly the arguments and the confirm code it gave. If I say no, call undo_last. {_DATES}"},
 ]
 BY_NAME = {p["name"]: p for p in PROMPTS}
 

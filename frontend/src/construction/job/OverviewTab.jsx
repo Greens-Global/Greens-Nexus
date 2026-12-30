@@ -2,7 +2,7 @@
 // who has been on site - then the job's facts down the side. It replaces
 // twelve boxes that mostly said "None yet": a part with nothing in it is not
 // drawn, and what can be started is one short list of links.
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { api } from '../../api';
 import { ErrorBanner, ModalLoading, SkeletonBlocks } from '../../components/AsyncState';
 import MentionedIn from '../../components/MentionedIn';
@@ -10,13 +10,15 @@ import PapersLink from '../../components/PapersLink';
 import PersonLink from '../../components/PersonLink';
 import ProgressTrack from '../../ui/ProgressTrack';
 import { dialog } from '../../ui/dialog';
+import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { openNotificationTarget } from '../../lib/openTarget';
 import { openTaskAnywhere } from '../../tasks/openTask';
 import { formatDate } from '../../lib/datetime';
 import { formatHoursWords } from '../../lib/hoursText';
 import { LOG_STATUS, personName } from '../ui';
 import { healthFacts, trackStateFor } from '../lib/health';
-import { useLoad } from '../lib/job';
+import { clientId, needTab, useLoad } from '../lib/job';
+import { activitySub } from '../lib/navigation';
 import { SiteWeatherRow } from '../SiteWeather';
 import MoneyLine from './MoneyLine';
 import StageOffer from './StageOffer';
@@ -28,7 +30,9 @@ const PropertyTicketComposer = lazy(() => import('../../asset/components/mainten
   .then((m) => ({ default: m.PropertyTicketComposer })));
 const go = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view, sub } }));
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const DO = { schedule: 'Open Schedule', permits: 'Open Permits', subs: 'Open Subs', rfis: 'Open RFIs', punch: 'Open Punch List', log: "Start Today's Log", edit: 'Edit Job' };
+const DO = { schedule: 'Open Schedule', permits: 'Open Permits', subs: 'Open Subs', rfis: 'Open RFIs', punch: 'Open Punch List', closeout: 'Open Closeout', log: "Start Today's Log", edit: 'Edit Job' };
+// The days a log is owed for, offered by name (12/29/2026) - the newest three.
+const OWED_SHOWN = 3;
 
 function Row({ main, end, tone, onClick, ...rest }) {
   const Tag = onClick ? 'button' : 'div';
@@ -41,8 +45,10 @@ function Row({ main, end, tone, onClick, ...rest }) {
 }
 const Part = ({ title, children, ...rest }) => <section className="cj-sec" aria-label={title} {...rest}><h3 className="cj-h">{title}</h3>{children}</section>;
 
-export default function OverviewTab({ project, onTab, money, onStartLog, onEdit }) {
+export default function OverviewTab({ project, onTab, money, onStartLog, onEdit, refresh = 0, tabOpts }) {
   const { data, error, reload } = useLoad(() => api.getJobConnected(project.id), project.id);
+  // Edit Job saved, or a log was filed: read again, the rows staying on screen meanwhile.
+  useEffect(() => { if (refresh) reload(); }, [refresh, reload]);
   const [filling, setFilling] = useState('');
   const [filing, setFiling] = useState(false);
   const names = { ...(project.names || {}), ...(data?.names || {}) };
@@ -56,9 +62,21 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
     ['submittalsToDecide', 'submittal', 'to decide', () => onTab('rfis')],
     ['myPunch', 'punch item', 'assigned to you', () => onTab('punch')],
   ].filter(([k]) => needs[k] > 0);
-  const act = (tab) => (tab === 'log' ? onStartLog : tab === 'edit' ? onEdit : () => onTab(tab));
+  // A need opens the place that fixes it ON THIS JOB: a work order's overdue
+  // steps are on Tasks and its permits on Closeout (it has no Schedule or
+  // Permits tab, and the row used to open nothing). With no place to go, or
+  // for someone who may not do it, the row is words and offers nothing. A
+  // daily log that is owed names its days, each one filed from here.
+  const need = (n) => {
+    const tab = needTab(project.jobType, n.tab, tabOpts);
+    const owed = n.key === 'log' && onStartLog ? (n.days || []).slice(0, OWED_SHOWN) : [];
+    const fn = owed.length ? undefined : tab === 'log' ? onStartLog : tab === 'edit' ? onEdit : tab ? () => onTab(tab) : undefined;
+    const word = tab === 'punch' && !isProject ? 'Open Tasks' : DO[tab];
+    return { fn, end: fn ? word : '', owed };
+  };
   const newMeeting = async () => {
-    try { const n = await api.newJobMeeting(project.id); go('dashboard', `notes:${n.id}`); }
+    // One key per press (the Idempotency-Key): a press sent twice starts one meeting.
+    try { const n = await api.newJobMeeting(project.id, { headers: { 'Idempotency-Key': clientId('mtg') } }); go('dashboard', `notes:${n.id}`); }
     catch (e) { dialog.alert(e?.message || 'Could not start the meeting.'); }
   };
   if (error) return <ErrorBanner message={error} onRetry={reload} />;
@@ -69,7 +87,15 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
   const scheduled = data.crew?.people || [];
   const facts = healthFacts(h, { targetMoves: project.targetMoves }).filter((f) => ['moved', 'next'].includes(f.key));
   const punch = data.punch || {};
-  const team = [['Superintendent', project.superintendentEmail ? [project.superintendentEmail] : []], ['Managers', project.managerEmails || []], ['Crew', project.workerEmails || []], ['Executives', project.executiveEmails || []]];
+  // Addresses reach a job's managers only (12/29/2026): everyone else gets
+  // the names the server sends, with nothing to click through to.
+  const people = (emails, listed) => (project.canEdit || !listed ? (emails || []).map((e) => ({ key: e, email: e, name: personName(e, names) }))
+    : listed.map((n, i) => ({ key: `${n}:${i}`, name: n })));
+  const team = [
+    ['Superintendent', people(project.superintendentEmail ? [project.superintendentEmail] : [], project.superintendentName != null ? [project.superintendentName].filter(Boolean) : null)],
+    ['Managers', people(project.managerEmails, project.managerNames)], ['Crew', people(project.workerEmails, project.workerNames)],
+    ['Executives', project.canEdit || !project.managerNames ? people(project.executiveEmails, null) : []],
+  ];
   return (
     <div className="cj-over">
       <div>
@@ -85,7 +111,19 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
         </div>
         <Part title="What It Needs" data-job-part="needs">
           {mine.map(([k, w, tail, fn]) => <Row key={k} main={<b>{plural(needs[k], w)} {tail}</b>} end="Open" onClick={fn} />)}
-          {(data.attention || []).map((n) => <Row key={n.key} main={n.text} tone={n.tone} end={DO[n.tab]} onClick={act(n.tab)} data-need={n.key} />)}
+          {(data.attention || []).map((n) => {
+            const { fn, end, owed } = need(n);
+            return (
+              <div key={n.key}>
+                <Row main={n.text} tone={n.tone} end={end} onClick={fn} data-need={n.key} />
+                {owed.length > 0 && (
+                  <div data-need-days="" style={{ display: 'flex', gap: '4px 18px', flexWrap: 'wrap', padding: '0 0 9px' }}>
+                    {owed.map((d) => <button key={d} type="button" className="cj-link" style={{ fontSize: 13 }} onClick={() => go('ops', activitySub(project.id, { day: d }))}>File {formatDate(d, d)}</button>)}
+                  </div>
+                )}
+              </div>
+            );
+          })}
           {!mine.length && !(data.attention || []).length && <div className="cj-quiet">Nothing needs a look today.</div>}
         </Part>
         {ahead.length > 0 && (
@@ -114,15 +152,25 @@ export default function OverviewTab({ project, onTab, money, onStartLog, onEdit 
           {team.filter(([, l]) => l.length).map(([label, list]) => (
             <div key={label} className="cj-row" style={{ display: 'block' }}>
               <span className="cj-quiet">{label}</span>
-              <div>{list.map((e, i) => <span key={e}>{i > 0 && ', '}<PersonLink email={e}>{personName(e, names)}</PersonLink></span>)}</div>
+              <div>{list.map((x, i) => <span key={x.key}>{i > 0 && ', '}{x.email ? <PersonLink email={x.email}>{x.name}</PersonLink> : x.name}</span>)}</div>
             </div>
           ))}
         </Part>
         {(data.tickets || []).length > 0 && (
           <Part title={data.tickets.length > 1 ? 'Source Tickets' : 'Source Ticket'} data-job-part="source">
             {data.tickets.map((t) => (
-              <Row key={t.id} onClick={() => { go('tickets'); openNotificationTarget({ ticketId: t.id }); }} end="Open"
-                main={<>{t.code ? `${t.code} · ` : ''}{t.subject}{t.requesterEmail && <span className="cj-quiet"> · Requested by {personName(t.requesterEmail, names)}</span>}</>} />
+              <div key={t.id} data-source-ticket={t.id}>
+                <Row onClick={() => { go('tickets'); openNotificationTarget({ ticketId: t.id }); }} end="Open"
+                  main={<>{t.code ? `${t.code} · ` : ''}{t.subject}{t.requesterEmail && <span className="cj-quiet"> · Requested by {personName(t.requesterEmail, names)}</span>}</>} />
+                {/* A ticket linked by mistake comes off the job (12/29/2026, a job manager): the ticket itself stays as it is. */}
+                {project.canEdit && (
+                  <div style={{ padding: '0 0 8px' }}>
+                    <HoldButton label="Take Off This Job" ariaLabel={`Take ${t.code || 'this ticket'} off this job`} doneLabel="Taken Off" holdMs={HOLD_RECORD_MS} size="sm"
+                      onConfirm={() => api.unlinkJobTicket(project.id, t.id).then(reload)}
+                      fallbackMessage={`Take ${t.code || 'this ticket'} off this job? The ticket itself stays as it is.`} />
+                  </div>
+                )}
+              </div>
             ))}
           </Part>
         )}

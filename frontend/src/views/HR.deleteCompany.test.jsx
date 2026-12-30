@@ -19,7 +19,7 @@ vi.mock('../api', () => {
   return { api, default: api };
 });
 
-const { CompanySetupPage } = await import('./HR');
+const { CompanySetupPage } = await import('../components/settings/CompanySetup');
 const { DialogHost } = await import('../ui/dialog');
 const { HOLD_MAJOR_MS } = await import('../ui/HoldButton');
 

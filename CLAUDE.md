@@ -239,8 +239,8 @@ keep the diff minimal.
   `test_left_person_sign_in.py`): Offboard ends a leaver's sessions, and the
   identity gate now refuses the NEXT Microsoft sign-in too - a 403, never a
   401 - when EVERY People row for the address says Left (a rehire's new row
-  lets them in). Inactive is unchanged, and so is an address with no People
-  row. An Act As session already running on them stays the actor's to end.
+  lets them in), or when its only People row was Removed From Nexus (Neil,
+  12/29/2026). Inactive is unchanged, and so is an address with no People row. An Act As session already running on them stays the actor's to end.
 - **Every statement is a round trip (12/07/2026).** The production API (Azure
   West US 2) and its database (Supabase, us-west-1) are apart: about 27 ms a
   statement, measured, whatever the statement costs to run. A list that asks

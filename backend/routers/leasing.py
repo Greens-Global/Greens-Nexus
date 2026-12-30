@@ -56,6 +56,7 @@ from pydantic import BaseModel
 
 import acct_store
 import models
+from phone_format import address_country, standard
 from auth import require_module_grant
 from database import SessionLocal
 from routers import accounting
@@ -329,7 +330,7 @@ def _clean(body: LeaseBody) -> dict:
         "property_name": name[:200], "region": (body.region or "")[:120], "tenancy": body.tenancy if body.tenancy in ("external", "internal") else "external",
         "landlord": (body.landlord or "")[:200], "entity_code": (body.entityCode or "").strip()[:40], "income_accounts": accounts,
         "customer_id": (body.customerId or "").strip()[:60], "tenant_name": (body.tenantName or "").strip()[:200],
-        "contact_name": (body.contactName or "")[:200], "phone": (body.phone or "")[:60], "email": (body.email or "").strip()[:200],
+        "contact_name": (body.contactName or "")[:200], "phone": standard((body.phone or "")[:60], address_country(body.mailingAddress)), "email": (body.email or "").strip()[:200],
         "mailing_address": (body.mailingAddress or "")[:300], "lease_start": body.leaseStart or "", "lease_end": body.leaseEnd or "",
         "security_deposit": float(body.securityDeposit or 0), "lease_terms": (body.leaseTerms or "")[:200], "late_fee": float(body.lateFee or 0),
         "due_day": due, "grace_days": max(0, min(int(body.graceDays if body.graceDays is not None else 5), 60)),

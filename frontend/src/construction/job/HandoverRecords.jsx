@@ -6,7 +6,7 @@
 // superintendent is belled the day before) and its result (Failed bells the
 // managers); a permit the day it expires. Close Out writes each record to the
 // property in Asset Management; one already there is that module's row.
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Plus, Building2, Pencil } from 'lucide-react';
 import { api } from '../../api';
 import { StatusLabel } from '../StateWord';
@@ -17,6 +17,9 @@ import { CARD, TONE } from '../ui';
 import { clientId } from '../lib/job';
 import { openTaskAnywhere } from '../../tasks/openTask';
 import { numberKey } from '../../asset/lib/permits.js';
+import LoadingButton from '../../ui/LoadingButton';
+import SearchPicker from '../SearchPicker';
+import FileAttach from './FileAttach';
 
 const TaskCreate = lazy(() => import('../../tasks/TaskCreate'));
 const PreventiveScheduleSheet = lazy(() => import('../../asset/components/maintenance/PreventiveScheduleSheet.jsx'));
@@ -138,7 +141,36 @@ function ScheduleOffer({ r, project, property, canSchedule, reload }) {
 
 // The form's fields as a saved record holds them (camelCase from the GET).
 const FIELDS = { title: 'title', vendor: 'vendor', start_on: 'startOn', end_on: 'endOn', serial: 'serial', item_id: 'itemId',
-  number: 'number', ahj: 'ahj', date_on: 'dateOn', due_on: 'dueOn', result: 'result', category: 'category', notes: 'notes' };
+  number: 'number', ahj: 'ahj', date_on: 'dateOn', due_on: 'dueOn', result: 'result', category: 'category', notes: 'notes',
+  // The record's own file (12/29/2026): the permit, the warranty, the as-built set. The server always
+  // kept it and hands it to Asset Management at Close Out; no screen sent one.
+  doc_url: 'docUrl', doc_name: 'docName' };
+const FILE_LABEL = { warranty: 'Warranty Document', permit: 'The Permit', inspection: 'Inspection Report', document: 'The Document' };
+
+// The equipment a warranty covers, picked from Items (it was a box for the
+// item's id, which nobody knows). The catalogue is read the first time the
+// picker is touched, never just because the form is open.
+function ItemPick({ value, name, onChange }) {
+  const [items, setItems] = useState(null);
+  const asked = useRef(false);
+  const load = () => {
+    if (asked.current) return;
+    asked.current = true;
+    Promise.resolve().then(() => api.getItems()).then((r) => {
+      const list = Array.isArray(r) ? r : (r?.items || []);
+      setItems(list.map((i) => ({ id: i.id, label: i.name || i.id, hint: i.serialNumber || i.serial_number || i.department || '' })));
+    }).catch(() => { setItems([]); });
+  };
+  const known = (items || []).some((o) => o.id === value);
+  const options = [{ id: '', label: 'No Item' }, ...(value && !known ? [{ id: value, label: name || 'The item picked' }] : []), ...(items || [])];
+  return (
+    <div data-item-pick="" onFocusCapture={load} onPointerDownCapture={load}>
+      <span className="form-label cj-label" style={{ display: 'block' }}>Equipment in Items (optional)</span>
+      <SearchPicker value={value || ''} onChange={onChange} options={options} placeholder="Pick the item" searchPlaceholder="Find an item…"
+        emptyText={items ? 'No items to pick.' : 'Reading the items…'} minWidth={170} />
+    </div>
+  );
+}
 const fromRecord = (r) => Object.fromEntries(Object.entries(FIELDS).map(([k, rk]) => [k, r[rk] || '']));
 
 /** The permit Nexus already has under the number being typed (Neil, 12/27/2026: "it should say this
@@ -160,6 +192,7 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
   const [kind, setKind] = useState(record?.kind || kinds[0]);
   const [f, setF] = useState(() => (record ? fromRecord(record) : {}));
   const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);     // the button's check
   const [error, setError] = useState('');
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e?.target ? e.target.value : e }));
   const known = kind === 'permit' ? permitKnown(data, f.number, record) : null;
@@ -169,7 +202,7 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
   const add = async (e) => {
     e.preventDefault();
     if (stop) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setSaved(false);
     try {
       if (record) {
         const was = fromRecord(record);
@@ -178,15 +211,16 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
         await api.addCloseoutRecord(project.id, { id: clientId('rec'), kind, ...f });
         setF({});
       }
+      setSaved(true);
       onSaved();
     } catch (err) { setError(err.message || (record ? 'Could not save that.' : 'Could not add that.')); }
     setBusy(false);
   };
   const input = (k, label, ph = '') => (
-    <label className="form-label" style={{ margin: 0 }}>{label}<input className="form-input" value={f[k] || ''} onChange={set(k)} placeholder={ph} /></label>
+    <label className="form-label cj-label" style={{ margin: 0 }}>{label}<input className="form-input" value={f[k] || ''} onChange={set(k)} placeholder={ph} /></label>
   );
   const date = (k, label) => (
-    <div><span className="form-label" style={{ display: 'block' }}>{label}</span><DateField value={f[k] || ''} onChange={(v) => setF((x) => ({ ...x, [k]: v || '' }))} title={label} /></div>
+    <div><span className="form-label cj-label" style={{ display: 'block' }}>{label}</span><DateField value={f[k] || ''} onChange={(v) => setF((x) => ({ ...x, [k]: v || '' }))} title={label} /></div>
   );
   return (
     <form onSubmit={add} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 6 }} aria-label={record ? `Edit ${KIND_LABEL[kind]}` : 'Add a Record'}>
@@ -199,12 +233,12 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-        {kind === 'warranty' && <>{input('title', 'Item Covered', 'e.g. Gate motor')}{input('vendor', 'Vendor')}{date('start_on', 'Start')}{date('end_on', 'End')}{input('serial', 'Serial (optional)')}{input('item_id', 'Items Id (optional)', 'For equipment in Items')}</>}
+        {kind === 'warranty' && <>{input('title', 'Item Covered', 'e.g. Gate motor')}{input('vendor', 'Vendor')}{date('start_on', 'Start')}{date('end_on', 'End')}{input('serial', 'Serial (optional)')}<ItemPick value={f.item_id || ''} name={record?.itemName || ''} onChange={(v) => setF((x) => ({ ...x, item_id: v }))} /></>}
         {kind === 'permit' && <>{input('number', 'Permit Number')}{input('ahj', 'Agency', 'e.g. County of Riverside')}{input('title', 'What It Covers')}{date('date_on', 'Issued or Finaled')}{date('end_on', 'Expires')}</>}
         {kind === 'inspection' && <>{input('title', 'Inspection', 'e.g. Final building')}{input('ahj', 'Agency')}{date('due_on', 'Scheduled For')}{date('date_on', 'Inspected On')}</>}
         {kind === 'document' && <>{input('title', 'Title', 'e.g. As-built set')}{date('date_on', 'Document Date')}</>}
         {(kind === 'permit' || kind === 'inspection') && (
-          <label className="form-label" style={{ margin: 0 }}>Result
+          <label className="form-label cj-label" style={{ margin: 0 }}>Result
             <select className="form-input" value={f.result || ''} onChange={set('result')}>
               <option value="">Not Known</option>
               {Object.entries(RESULT).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}
@@ -212,7 +246,7 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
           </label>
         )}
         {kind === 'document' && (
-          <label className="form-label" style={{ margin: 0 }}>Category
+          <label className="form-label cj-label" style={{ margin: 0 }}>Category
             <select className="form-input" value={f.category || 'other'} onChange={set('category')}>
               {DOC_CATS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
@@ -229,13 +263,18 @@ export function RecordForm({ project, kinds, record = null, data = null, onSaved
         </div>
       )}
       {input('notes', 'Notes')}
+      <div>
+        <span className="form-label cj-label" style={{ display: 'block' }}>{FILE_LABEL[kind]}</span>
+        <FileAttach projectId={project.id} url={f.doc_url || ''} name={f.doc_name || ''} label={FILE_LABEL[kind]}
+          onChange={({ url, name }) => setF((x) => ({ ...x, doc_url: url, doc_name: name }))} />
+      </div>
       {error && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{error}</div>}
       {record ? (
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="submit" className="primary-btn" disabled={busy || stop}>{busy ? 'Saving…' : 'Save Changes'}</button>
+          <LoadingButton type="submit" busy={busy} done={saved} disabled={stop}>Save Changes</LoadingButton>
           <button type="button" className="secondary-btn" onClick={onCancel} disabled={busy}>Cancel</button>
         </div>
-      ) : <div><button type="submit" className="primary-btn" disabled={busy || stop}><Plus size={14} />{busy ? 'Adding…' : `Add ${KIND_LABEL[kind]}`}</button></div>}
+      ) : <div><LoadingButton type="submit" busy={busy} done={saved} disabled={stop} icon={<Plus size={14} />} busyLabel="Adding…" doneLabel="Added">{`Add ${KIND_LABEL[kind]}`}</LoadingButton></div>}
     </form>
   );
 }
@@ -277,6 +316,7 @@ export default function HandoverRecords({ project, data, reload, kinds = Object.
                 <div style={{ fontSize: 14 }}><b>{KIND_LABEL[r.kind]}</b> · {r.title || r.number}</div>
                 <div style={quiet}>{describe(r).filter(Boolean).join(' · ')}</div>
                 {r.notes && <div style={{ fontSize: 13, marginTop: 2 }}>{r.notes}</div>}
+                {r.docUrl && <div style={{ fontSize: 13 }}><a href={r.docUrl} target="_blank" rel="noreferrer" data-record-file={r.id} style={{ fontWeight: 600, color: 'var(--wk-brand-ink, #2b45e1)' }}>{r.docName || 'Open File'}</a></div>}
                 {failed?.id === r.id && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{failed.text}</div>}
                 {r.written?.error && <div style={{ fontSize: 13, color: 'hsl(var(--color-red))' }}>{r.written.error}</div>}
                 {(r.kind === 'permit' || r.kind === 'inspection') && permitListLine(r)}

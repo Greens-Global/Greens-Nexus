@@ -144,6 +144,7 @@ async def lines(account: str, from_: Optional[str] = Query(None, alias="from"), 
     reading = await ama_card_memos.attach(named)
     shown = [{**r, "id": r["lineId"], "description": r["memo"] or r.get("cardMemo") or r["description"]} if r.get("charge") else r
              for r in await ama_card_memos.split(named)]
+    shown = await ama_review.show_pushed_memos(shown)
     return {"from": f, "to": t, "account": acct, "total": int(data.get("total") or len(rows)), "offset": max(0, offset),
             "next": max(0, offset) + len(data.get("rows") or []), "reading": reading, "lines": shown}
 

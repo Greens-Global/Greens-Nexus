@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Pencil } from 'lucide-react';
 import SaveRow from '../components/SaveRow';
-import { FL, HINT } from './lib';
+import { FL, HINT, maskLast4 } from './lib';
 
 // Small pieces every tab of the person record shares (11/03/2026). The look
 // is the record's (pass of 11/08/2026): a label column in the canon - 12px,
@@ -113,13 +114,39 @@ export function QuietButton({ onClick, children, disabled, title, icon: Icon }) 
 export function ReadFacts({ compact = true, items }) {
   const list = items.filter(Boolean);
   const blank = (it) => !it.node && !String(it.value ?? '').trim();
-  if (!compact) return <div className="pr-facts">{list.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}</div>;
+  // Keyed by label and place: a label can repeat (two "Work Mobile" numbers).
+  if (!compact) return <div className="pr-facts">{list.map((it, i) => <Fact key={`${it.label}-${i}`} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}</div>;
   const have = list.filter(it => !blank(it) || it.keep), missing = list.filter(it => blank(it) && !it.keep);
   return (
     <div className="pr-facts">
-      {have.map(it => <Fact key={it.label} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}
+      {have.map((it, i) => <Fact key={`${it.label}-${i}`} label={it.label} value={it.value} span={it.span} note={it.note}>{it.node}</Fact>)}
       {missing.length > 0 && <div className="pr-missing">{have.length ? 'Not on file: ' : 'Nothing on file yet: '}{missing.map(it => it.label.toLowerCase().replace(/\b(id|ssn|sow|pan)\b/g, m => m.toUpperCase())).join(', ')}.</div>}
     </div>
+  );
+}
+
+// A number the server keeps to itself (Neil, 12/29/2026: national ID, bank
+// account): the last four, and a quiet Show that asks for the whole of it -
+// the server records each Show. `reveal()` resolves { value }; a refusal
+// (Act As, no grant) is toasted in the server's words. It is hidden again by
+// Hide, and whenever the row is drawn for someone else (key it by the record).
+export function SecretValue({ last4, reveal, name, toastErr }) {
+  const [whole, setWhole] = useState(null);   // the number while it is showing
+  const [busy, setBusy] = useState(false);
+  const show = async () => {
+    if (busy) return;
+    setBusy(true);
+    try { setWhole(String((await reveal())?.value ?? '')); }
+    catch (err) { toastErr?.(err?.message || 'Could not show the number.'); }
+    setBusy(false);
+  };
+  const showing = whole !== null;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 8 }}>
+      <span>{showing ? whole : maskLast4(last4)}</span>
+      <button type="button" className="pr-quiet" disabled={busy} aria-label={`${showing ? 'Hide' : 'Show'} ${name}`}
+        onClick={showing ? () => setWhole(null) : show}>{showing ? 'Hide' : 'Show'}</button>
+    </span>
   );
 }
 

@@ -80,6 +80,19 @@ export function movedTo(s, email, date, duplicate) {
   return { adds: [copy], removes: duplicate ? [] : [{ id: s.id, pending: !!s.published || !!s.hasChanges }] };
 }
 
+// An open shift given to a person (12/29/2026, dropped on their day or
+// Assign To): they get it as a new draft and the open shift loses one spot -
+// it goes when that was its last (the server's rule, assign_open_shift).
+// `given` is the person's shift: the guess while it saves, the server's own
+// copy once it answers.
+export function assignedTo(s, email, given = null) {
+  const slots = Math.max(1, Number(s.openSlots) || 1);
+  const copy = given || { ...s, id: `live-${++seq}`, email: (email || '').toLowerCase(), openSlots: 0,
+    published: false, hasChanges: false, pendingDelete: false, was: null, conflicts: [], ruleWarnings: [], live: true };
+  return slots > 1 ? { adds: [copy], patches: [{ id: s.id, fields: { openSlots: slots - 1 } }] }
+    : { adds: [copy], removes: [{ id: s.id, pending: false }] };
+}
+
 // An edit: the fields a PATCH sends, as the grid shows them. A SHARED shift
 // keeps its published look until the share, so it is marked hasChanges.
 export function editedFields(s, payload) {

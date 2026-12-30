@@ -75,8 +75,8 @@ describe('compensationColumns - By Person', () => {
     expect(by.burdenPct.value(jordan)).toBe(20.96);
     // One column on the screen, several in the file: the ID beside the name, the tenure beside the hire date, the rate with its unit, currency and day.
     expect(by.name.exportAs.map((e) => [e.label, e.get(jordan)])).toEqual([['Person', 'Jordan Avery'], ['Employee ID', 'E-0112']]);
-    expect(by.startDate.exportAs.map((e) => e.label)).toEqual(['Hire Date', 'Tenure', 'Tenure (Months)']);
-    expect(by.startDate.exportAs.map((e) => e.get(jordan))).toEqual(['03/14/2022', '4 Years 9 Months', 57]);
+    expect(by.startDate.exportAs.map((e) => e.label)).toEqual(['Hire Date', 'Tenure', 'Tenure (Months)', 'Left']);
+    expect(by.startDate.exportAs.map((e) => e.get(jordan))).toEqual(['03/14/2022', '4 Years 9 Months', 57, '']);
     expect(by.rate.exportAs.map((e) => e.label)).toEqual(['Current Rate', 'Rate Is', 'Currency', 'Rate Effective']);
     expect(by.rate.exportAs.map((e) => e.get(jordan))).toEqual([27.5, 'per hour', 'USD', '07/01/2026']);
     expect(by.lastChange.exportAs.map((e) => [e.label, e.get(jordan)])).toEqual([['Last Pay Change', '07/01/2026'], ['Last Change Amount', 1.5], ['Last Change %', 5.77]]);

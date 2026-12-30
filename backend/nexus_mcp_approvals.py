@@ -117,7 +117,8 @@ def _held(row: dict) -> str:
 
 def _waited(row: dict) -> int:
     try:
-        return max(0, (date.today() - date.fromisoformat((row.get("createdAt") or "")[:10])).days)
+        # The company's day (12/29/2026): the server's own is UTC, a day ahead every Pacific evening.
+        return max(0, (H.today() - date.fromisoformat((row.get("createdAt") or "")[:10])).days)
     except ValueError:
         return 0
 

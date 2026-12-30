@@ -25,8 +25,12 @@ import { useRole } from '../contexts/RoleContext';
 import { SkeletonBlocks } from './AsyncState';
 import { formatDate } from '../lib/datetime';
 import { lateText, milestoneText, percentText, spendText } from './propertyJobsText';
+import { HEALTH as JOB_HEALTH } from '../construction/lib/health';
 
-const HEALTH = { late: ['Late', 'hsl(var(--color-red))'], at_risk: ['At Risk', 'hsl(var(--color-orange))'], on_track: ['On Track', 'hsl(var(--color-green))'], complete: ['Complete', 'hsl(var(--color-blue))'] };
+// Construction's own health words and colors (lib/health.js - the one map):
+// At Risk is the warning yellow there, and was orange here, which means "in
+// progress" and nothing else (DESIGN.md "Live accent").
+const HEALTH = Object.fromEntries(Object.entries(JOB_HEALTH).map(([k, v]) => [k, [v.label, v.color]]));
 const TYPE = { work_order: 'Work Order', project: 'Project' };
 const open = (id) => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'ops', sub: `project:${id}` } }));
 

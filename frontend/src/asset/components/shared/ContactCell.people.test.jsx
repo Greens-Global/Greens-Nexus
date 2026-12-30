@@ -46,4 +46,17 @@ describe('ContactCell with People', () => {
     open({ label: 'General Contractor', people: null });
     expect(screen.queryByText(/People/)).toBeNull();
   });
+  // The one self-formatting phone box (Neil, 12/29/2026).
+  it('the phone is one box that formats as it is typed, and a number nobody typed in is saved as stored', () => {
+    const onSave = open({ contacts: { 'pm / asset manager': { email: 'jordan@x.com', phone: '7605550101' } } });
+    const box = screen.getByPlaceholderText('Phone number');
+    expect(box.value).toBe('+1 (760) 555-0101');                 // shown the standard way
+    expect(screen.getByText(/Call/).getAttribute('href')).toBe('tel:+17605550101');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenLastCalledWith('PM / Asset Manager', { email: 'jordan@x.com', phone: '7605550101' });
+    fireEvent.click(screen.getByTitle('Contact details'));
+    fireEvent.change(screen.getByPlaceholderText('Phone number'), { target: { value: '7605550102' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenLastCalledWith('PM / Asset Manager', { email: 'jordan@x.com', phone: '+1 (760) 555-0102' });
+  });
 });

@@ -117,7 +117,7 @@ export function bonusWorkout({ mode = 'amount', value = 0, pay = null, cur = nul
 export function bonusPeers(rows, person) {
   const dept = person?.department || '';
   if (!dept) return null;
-  const mates = (rows || []).filter((r) => (r.department || '') === dept && (r.company || '') === (person.company || '') && !r.offLedger && !r.priorOnly);
+  const mates = (rows || []).filter((r) => (r.department || '') === dept && (r.company || '') === (person.company || '') && !r.offLedger && !r.priorOnly && r.active !== false);
   if (mates.length < 2) return null;
   const given = mates.map((r) => num(r.cur?.bonus)).filter((b) => b > 0).sort((a, b) => a - b);
   const mid = given.length ? (given.length % 2 ? given[(given.length - 1) / 2] : r2((given[given.length / 2 - 1] + given[given.length / 2]) / 2)) : 0;

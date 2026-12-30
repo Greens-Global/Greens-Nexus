@@ -1,7 +1,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { timeTrackingText } from '../lib/timeTracking';
-import hrSource from './HR.jsx?raw';
+import hrPage from './HR.jsx?raw';
+import recordPage from '../people/PersonRecord.jsx?raw';
+import payTab from '../people/PayTab.jsx?raw';
+
+const hrSource = hrPage + recordPage + payTab;
 
 // Exempt from time tracking (no clock, no timesheet) moved from People > Pay &
 // Benefits to the role editor in Settings > Access, beside the screen-share

@@ -3,7 +3,7 @@
 A development is funded in DRAWS: every few weeks the cost since the last
 draw is requested from the lender (or from the owners), line by line against
 the budget, and the lender funds it. This file holds the pure rules; the
-routes are routers/construction_budget.py and the table is
+routes are routers/construction_draws.py and the table is
 construction_models.ConstructionDraw. A draw needs budget lines
 (construction_budget) - it is drawn against them.
 
@@ -25,7 +25,10 @@ construction_models.ConstructionDraw. A draw needs budget lines
             the new one, so the next draw never asks for it twice. One drawn on
             and not entered again still shows, marked gone.
   FUNDED    what the lender actually paid and when - typed, because it is the
-            lender's answer and may be less than was asked.
+            lender's answer and may be less than was asked. A draw funded for
+            LESS than it asked has drawn only what was funded (12/29/2026):
+            each line counts its share of the funded amount, so the next
+            draw's proposal carries the difference and it is asked for again.
 
 One draft at a time on a job: the next proposal reads the draws before it.
 Nothing is deleted - a draw is voided.
@@ -56,11 +59,41 @@ def _heir(lines) -> tuple:
     return ({b.id for b in lines or []}, {(b.cost_code or "").strip(): b.id for b in lines or [] if (b.cost_code or "").strip()})
 
 
+def shortfall(draw) -> float:
+    """What a funded draw asked for and the lender did not pay; 0 otherwise."""
+    funded = getattr(draw, "funded_amount", None)
+    if (draw.status or "") != "funded" or funded is None:
+        return 0.0
+    return round(max(0.0, amount_of(draw) - float(funded or 0)), 2)
+
+
+def counted(draw) -> list:
+    """The draw's lines as they count as drawn, [{lineId, code, amount}]: what
+    was asked - and once it is funded for less than it asked, each line's
+    share of what was funded (to the cent: the largest line takes the
+    rounding), so the lines add up to the lender's figure."""
+    rows = [x for x in (draw.lines or []) if isinstance(x, dict) and x.get("lineId")]
+    out = [{"lineId": x["lineId"], "code": str(x.get("code") or "").strip(), "amount": round(float(x.get("amount") or 0), 2)}
+           for x in rows]
+    short, asked = shortfall(draw), amount_of(draw)
+    if short <= 0 or asked <= 0:
+        return out
+    funded = round(float(draw.funded_amount or 0), 2)
+    for x in out:
+        x["amount"] = round(x["amount"] * funded / asked, 2)
+    drift = round(funded - sum(x["amount"] for x in out), 2)
+    if drift and out:
+        top = max(out, key=lambda x: x["amount"])
+        top["amount"] = round(top["amount"] + drift, 2)
+    return out
+
+
 def previously_drawn(draws, before_number: int | None = None, lines=None) -> dict:
     """{budget line id: drawn} over the counted draws - those numbered below
     `before_number` when given (a draw's own Previous), else all of them. With
     the job's live `lines`, what was drawn on a line voided since counts on
-    the live line of the same cost code."""
+    the live line of the same cost code. A draw funded short counts what was
+    funded (counted)."""
     out: dict[str, float] = {}
     live, by_code = _heir(lines)
     for d in draws or []:
@@ -68,13 +101,24 @@ def previously_drawn(draws, before_number: int | None = None, lines=None) -> dic
             continue
         if before_number is not None and int(d.number or 0) >= before_number:
             continue
-        for x in d.lines or []:
-            if isinstance(x, dict) and x.get("lineId"):
-                lid = x["lineId"]
-                if lines is not None and lid not in live:
-                    lid = by_code.get(str(x.get("code") or "").strip()) or lid
-                out[lid] = round(out.get(lid, 0.0) + float(x.get("amount") or 0), 2)
+        for x in counted(d):
+            lid = x["lineId"]
+            if lines is not None and lid not in live:
+                lid = by_code.get(x["code"]) or lid
+            out[lid] = round(out.get(lid, 0.0) + x["amount"], 2)
     return out
+
+
+def carried_from(draws, number: int) -> dict | None:
+    """{number, amount}: the counted draw just before draw `number`, when the
+    lender funded it for less than it asked - that difference is in this
+    draw's proposal. None when there is nothing carried."""
+    before = [d for d in draws or [] if (d.status or "") in COUNTED and int(d.number or 0) < number]
+    if not before:
+        return None
+    last = max(before, key=lambda d: int(d.number or 0))
+    short = shortfall(last)
+    return {"number": int(last.number or 0), "amount": short} if short > 0 else None
 
 
 def actual_by_code(actual: dict | None) -> dict | None:
@@ -126,7 +170,7 @@ def merge_lines(stored, sent, budget_lines) -> list:
 
 
 def view(draw, budget_lines, draws, actual: dict | None = None) -> dict:
-    """The draw on the screen: {rows, totals}. One row per live budget line
+    """The draw on the screen: {rows, totals, carriedFrom}. One row per live budget line
     (a line added to the budget after the draw shows at zero), then the
     draw's lines whose budget line was voided since, and the lines earlier
     draws drew on that are gone. `actual` (through the
@@ -148,7 +192,9 @@ def view(draw, budget_lines, draws, actual: dict | None = None) -> dict:
     live = set()
     for b in budget_lines or []:
         live.add(b.id)
-        rows.append(row(b.id, (b.cost_code or "").strip(), b.label or b.cost_code or "", round(float(b.amount or 0), 2)))
+        r = row(b.id, (b.cost_code or "").strip(), b.label or b.cost_code or "", round(float(b.amount or 0), 2))
+        # The "Approved Changes" line (construction_budget.rows): drawn on like any line, typed, never proposed.
+        rows.append({**r, "carried": True} if getattr(b, "carried", False) else r)
     for lid, x in asked.items():
         if lid not in live:
             rows.append({**row(lid, x.get("code") or "", x.get("label") or "", None), "gone": True})
@@ -159,7 +205,7 @@ def view(draw, budget_lines, draws, actual: dict | None = None) -> dict:
             rows.append({**row(lid, x.get("code") or "", x.get("label") or "", None), "gone": True})
     budget = round(sum(r["budget"] or 0 for r in rows), 2)
     to_date = round(sum(r["toDate"] for r in rows), 2)
-    return {"rows": rows,
+    return {"rows": rows, "carriedFrom": carried_from(draws, int(draw.number or 0)),
             "totals": {"budget": budget, "previous": round(sum(r["previous"] for r in rows), 2),
                        "amount": round(sum(r["amount"] for r in rows), 2), "toDate": to_date, "left": round(budget - to_date, 2),
                        "over": sum(1 for r in rows if r["over"] > 0)}}
@@ -170,12 +216,18 @@ def row_of(draw) -> dict:
     return {"id": draw.id, "number": int(draw.number or 0), "throughOn": draw.through_on or "", "status": draw.status or "draft",
             "statusLabel": STATUS_LABEL.get(draw.status or "draft", "Draft"), "amount": amount_of(draw), "lender": draw.lender or "",
             "submittedAt": draw.submitted_at or "", "fundedOn": draw.funded_on or "",
-            "fundedAmount": round(float(draw.funded_amount), 2) if draw.funded_amount is not None else None, "notes": draw.notes or ""}
+            "fundedAmount": round(float(draw.funded_amount), 2) if draw.funded_amount is not None else None,
+            "shortfall": shortfall(draw), "notes": draw.notes or ""}
 
 
 def summary(draws, budget_total: float) -> dict:
-    """{drawn, funded, left}: what the counted draws asked for, what was
-    funded, and what is left of the budget to draw - worked out."""
-    drawn = round(sum(amount_of(d) for d in draws or [] if (d.status or "") in COUNTED), 2)
-    funded = round(sum(float(d.funded_amount or 0) for d in draws or [] if (d.status or "") == "funded"), 2)
-    return {"drawn": drawn, "funded": funded, "left": round(float(budget_total or 0) - drawn, 2)}
+    """{asked, drawn, funded, unfunded, left}: what the counted draws asked
+    for, what they count as drawn (a draw funded short counts what was
+    funded), what was funded, what was asked and not funded, and what is
+    left of the budget to draw - worked out."""
+    live = [d for d in draws or [] if (d.status or "") in COUNTED]
+    asked = round(sum(amount_of(d) for d in live), 2)
+    drawn = round(sum(x["amount"] for d in live for x in counted(d)), 2)
+    funded = round(sum(float(d.funded_amount or 0) for d in live if (d.status or "") == "funded"), 2)
+    return {"asked": asked, "drawn": drawn, "funded": funded, "unfunded": round(sum(shortfall(d) for d in live), 2),
+            "left": round(float(budget_total or 0) - drawn, 2)}

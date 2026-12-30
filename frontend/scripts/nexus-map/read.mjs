@@ -262,6 +262,13 @@ function readServer(backendRoot) {
     let r;
     while ((r = ROUTER_RE.exec(t))) prefixes.set(r[1], (r[2].match(/prefix\s*=\s*["']([^"']*)["']/) || [])[1] || '');
     if (/^app\s*=\s*FastAPI\(/m.test(t)) prefixes.set('app', '');
+    // A file that adds its routes to another file's router (routers/hr_pay.py
+    // and routers/hr.py): the address starts with that router's own prefix.
+    for (const [, from, name] of t.matchAll(/^from[ \t]+([\w.]+)[ \t]+import[ \t]+(\w*router)[ \t]*$/gm)) {
+      const home = text.get(byName.get(from));
+      const own = home && [...home.matchAll(ROUTER_RE)].find((x) => x[1] === name);
+      if (own && !prefixes.has(name)) prefixes.set(name, (own[2].match(/prefix\s*=\s*["']([^"']*)["']/) || [])[1] || '');
+    }
     if (prefixes.size) {
       const segs = new Map();
       const list = [];

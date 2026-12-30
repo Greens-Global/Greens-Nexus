@@ -98,23 +98,47 @@ def _local_day(db: Session, project, iso: str) -> str:
     return construction_company.local_today(db, project, now=at).isoformat()
 
 
-def facts(db: Session, project, today: date) -> dict:
+def _answered_day(value, today: date) -> str:
+    """A day a form's own Date box holds, when it is a real day up to today."""
+    day = str(value or "")[:10]
+    try:
+        return day if date.fromisoformat(day) <= today else ""
+    except ValueError:
+        return ""
+
+
+def facts(db: Session, project, today: date, open_log_tags=None) -> dict:
     """{lastToolboxTalk, lastIncident (jobsite days, '' = none), daysSinceIncident
-    (None = none recorded), openSafetyTags, toolboxFormId, incidentFormId}."""
+    (None = none recorded), openSafetyTags, toolboxFormId, incidentFormId}.
+
+    The day is the one the form's own Date box says (12/29/2026): an incident
+    written up three days later read "0 days since the last incident". An
+    entry with no day in it counts from the jobsite day it was submitted.
+    `open_log_tags`: the tags of the job's logs still open, when the caller
+    already read them (the Overview) - no second read."""
     from routers.construction import _tags
     E, L = models.DocFormEntry, models.ConstructionDailyLog
-    last = dict(db.query(E.template_id, func.max(E.submitted_at))
-                .filter(E.linked_project_id == project.id, E.deleted_at == "",
-                        E.template_id.in_((TOOLBOX_ID, INCIDENT_ID)))
-                .group_by(E.template_id).all())
-    talk = _local_day(db, project, last[TOOLBOX_ID]) if last.get(TOOLBOX_ID) else ""
-    incident = _local_day(db, project, last[INCIDENT_ID]) if last.get(INCIDENT_ID) else ""
-    days = (today - date.fromisoformat(incident)).days if incident else None
-    tags = (db.query(L.tags).filter(L.project_id == project.id, L.deleted_at == "",
-                                    L.status.in_(OPEN_LOG)).all())
+    rows = (db.query(E.template_id, func.max(E.submitted_at),
+                     func.max(E.answers["talk_date"].as_string()),
+                     func.max(E.answers["incident_date"].as_string()))
+            .filter(E.linked_project_id == project.id, E.deleted_at == "",
+                    E.template_id.in_((TOOLBOX_ID, INCIDENT_ID)))
+            .group_by(E.template_id).all())
+    days = {}
+    for tid, submitted, talk_day, incident_day in rows:
+        said = _answered_day(talk_day if tid == TOOLBOX_ID else incident_day, today)
+        days[tid] = said or (_local_day(db, project, submitted) if submitted else "")
+    talk, incident = days.get(TOOLBOX_ID, ""), days.get(INCIDENT_ID, "")
+    try:
+        since = (today - date.fromisoformat(incident)).days if incident else None
+    except ValueError:       # a submitted stamp that is not a time: no count, never an error
+        since = None
+    if open_log_tags is None:
+        open_log_tags = [t for (t,) in db.query(L.tags).filter(L.project_id == project.id, L.deleted_at == "",
+                                                              L.status.in_(OPEN_LOG)).all()]
     return {
         "lastToolboxTalk": talk, "lastIncident": incident,
-        "daysSinceIncident": max(0, days) if days is not None else None,
-        "openSafetyTags": sum(1 for (t,) in tags if "safety" in _tags(t)),
+        "daysSinceIncident": max(0, since) if since is not None else None,
+        "openSafetyTags": sum(1 for t in open_log_tags if "safety" in _tags(t)),
         "toolboxFormId": TOOLBOX_ID, "incidentFormId": INCIDENT_ID,
     }

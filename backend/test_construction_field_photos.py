@@ -178,7 +178,8 @@ class WeeklyReport(Base):
         self.assertIn("Approved changes: +$4,200.00; pending: +$900.00", money)
         self.assertIn("Weather delays: 3h 00m", s["weather_and_delays"]["text"])
         self.assertIn("Material delays: 1h 00m", s["weather_and_delays"]["text"])
-        self.assertIn("RFI# 7- Beam depth (Open, 17 days open, overdue since 10/27/2026)", s["rfis_and_submittals"]["text"])
+        # 12/29/2026: a line reads "RFI 7 - Subject (state)".
+        self.assertIn("RFI 7 - Beam depth (Open, 17 days open, overdue since 10/27/2026)", s["rfis_and_submittals"]["text"])
         self.assertEqual(r.pair_ids, ["pr1"])
         self.assertEqual((r.stats["crewDaysPunched"], r.stats["weatherDelayHours"], r.stats["health"]), (1, 3.0, "late"))
         self.assertIn("m2", r.media_ids)      # the week's job photo joins the approved log's

@@ -35,6 +35,7 @@ import { WarnMark } from './warnMark';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { createPortal } from 'react-dom';
 import { useMarketRates } from '../../lib/marketRates';
+import { formatPhone } from '../../lib/phone';
 
 // Accounting -> Loans & Financing (Neil and Charmi, 10/02: "Nothing has been
 // done on Loans & Financing for me to review"). The loans table was empty on
@@ -230,7 +231,7 @@ export function loansTable(rows, { from, to, entityLabel }) {
 }
 
 const limitOf = (r) => (r.lineOfCredit && r.creditLimit != null ? Number(r.creditLimit) : null);
-const officerText = (r) => [r.loanOfficer?.name, r.loanOfficer?.phone, r.loanOfficer?.email].filter(Boolean).join(', ');
+const officerText = (r) => [r.loanOfficer?.name, formatPhone(r.loanOfficer?.phone), r.loanOfficer?.email].filter(Boolean).join(', ');
 const prepayText = (r) => prepayWords(r.prepayment, iso(new Date()));
 
 // The loans table's columns for the standard table view (10/23 meeting, item

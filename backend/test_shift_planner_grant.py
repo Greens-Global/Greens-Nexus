@@ -207,6 +207,46 @@ class ShiftPlannerGrantTests(unittest.TestCase):
         self.assertIn(rid, [r["id"] for r in self.client.get("/timeclock/shift-requests").json()["pending"]])
         self.assertEqual(self.client.post(f"/timeclock/shift-requests/{rid}/decide", json={"approve": True}).status_code, 200)
 
+    def test_an_editor_works_their_own_teams_open_shifts_whoever_posted_them(self):
+        """12/29/2026, the planner review: an open shift carries its team, so
+        the team's named Scheduler may change and share it - and still only
+        on the teams they are named on, as every other part of the grant."""
+        db = database.SessionLocal()
+        try:
+            for sid, gid in (("spg-open-mine", CONSTR), ("spg-open-theirs", OTHERG)):
+                db.add(models.ScheduledShift(id=sid, employee_email="", work_date=DAY, start_hhmm="09:00",
+                                             end_hhmm="17:00", open_slots=1, published=0, group_id=gid,
+                                             created_by=BOSS, created_at="2026-12-01T00:00:00"))
+            db.commit()
+        finally:
+            db.close()
+        self._grant("editor")
+        self._as(SEJ)
+        can = {s["id"]: s["canEdit"] for s in self._grid()["scheduled"]}
+        self.assertEqual(can.get("spg-open-mine"), True)
+        self.assertNotEqual(can.get("spg-open-theirs"), True)      # not shown, or shown read-only
+        edit = {"employee_email": "", "work_date": DAY, "label": "Gate"}
+        self.assertEqual(self.client.patch("/timeclock/schedule/spg-open-mine", json=edit).status_code, 200)
+        self.assertEqual(self.client.patch("/timeclock/schedule/spg-open-theirs", json=edit).status_code, 403)
+        self.assertEqual(self.client.delete("/timeclock/schedule/spg-open-theirs").status_code, 403)
+        out = self.client.post("/timeclock/schedule/publish", json={"start_date": DAY, "end_date": DAY})
+        self.assertEqual((out.status_code, out.json()["published"]), (200, 1), out.text)
+        db = database.SessionLocal()
+        try:
+            shared = {r.id: r.published for r in db.query(models.ScheduledShift).all()}
+        finally:
+            db.close()
+        self.assertEqual(shared, {"spg-open-mine": 1, "spg-open-theirs": 0})
+        # A Viewer still changes nothing, on any team.
+        db = database.SessionLocal()
+        try:
+            db.query(models.NexusGroup).filter(models.NexusGroup.id == GRANT).update({"allowed_modules": "shifts:viewer"})
+            db.commit()
+        finally:
+            db.close()
+        self._refresh()
+        self.assertEqual(self.client.patch("/timeclock/schedule/spg-open-mine", json=edit).status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()

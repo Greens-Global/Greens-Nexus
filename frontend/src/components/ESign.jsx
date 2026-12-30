@@ -18,6 +18,7 @@ import EgnyteBrowser from './EgnyteBrowser';
 import { useIsMobile } from '../lib/useIsMobile';
 import { formatDate, formatDateTime, formatPacificDate, formatPacificDateTime } from '../lib/datetime';
 import AccessCodeField from './AccessCodeField';
+import { PhoneBox } from './PhoneField';
 import AnchoredMenu from './AnchoredMenu';
 import { useRole } from '../contexts/RoleContext';
 import { Spinner, LoadingState, SkeletonBlocks } from './AsyncState';
@@ -2916,6 +2917,13 @@ export function needsCountryCode(phone) {
   return s.replace(/\D/g, '').length >= 10;
 }
 
+// A teammate's own country, for a mobile typed without its code; '' (the US) for anyone else.
+const partyCountry = (party, employees) => {
+  const email = String(party?.email || '').trim().toLowerCase();
+  const e = email && (employees || []).find((x) => (x.workEmail || '').toLowerCase() === email);
+  return (e && (e.workCountry || e.country)) || '';
+};
+
 const COUNTRY_CODE_HINT = 'Add the country code, e.g. +1 949 400 3330 or +91 98765 43210.';
 
 function PhoneHint({ phone }) {
@@ -4023,10 +4031,13 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                          number up - a guessed one would text a signing
                          credential to a stranger. */
                       <>
-                        <input className="form-input" style={{ marginTop: 8, width: '100%', fontSize: 12 }}
+                        {/* The one self-formatting box (Neil, 12/29/2026): what is
+                            typed always carries its country code - a teammate's
+                            own country when the digits come without one. */}
+                        <PhoneBox fieldStyle={{ marginTop: 8, width: '100%', fontSize: 12 }} autoComplete="off"
                           placeholder="Mobile with country code (optional) - e.g. +1 949 400 3330 - lets them get their code by text"
-                          value={p.phone || ''} maxLength={40}
-                          onChange={e => setParty(i, 'phone', e.target.value)} />
+                          value={p.phone || ''} maxLength={40} defaultCountry={partyCountry(p, employees)}
+                          onChange={v => setParty(i, 'phone', v)} />
                         <PhoneHint phone={p.phone} />
                       </>
                     )}
@@ -4149,10 +4160,10 @@ function SendWizard({ templates, employees, entities, prefill, onPrefillConsumed
                             onChange={e => setParty(i, 'email', e.target.value)} style={{ width: '100%', marginTop: 6, fontSize: 12, ...(badEmail(i) ? INVALID : null) }} />
                           {!cc && (
                             <>
-                              <input className="form-input" style={{ marginTop: 6, width: '100%', fontSize: 12 }}
+                              <PhoneBox fieldStyle={{ marginTop: 6, width: '100%', fontSize: 12 }} autoComplete="off"
                                 placeholder="Mobile with country code (optional) - e.g. +91 98765 43210"
-                                value={p.phone || ''} maxLength={40}
-                                onChange={e => setParty(i, 'phone', e.target.value)} />
+                                value={p.phone || ''} maxLength={40} defaultCountry={partyCountry(p, employees)}
+                                onChange={v => setParty(i, 'phone', v)} />
                               <PhoneHint phone={p.phone} />
                             </>
                           )}

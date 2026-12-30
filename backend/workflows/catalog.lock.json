@@ -1340,6 +1340,10 @@
               "value": "awaiting_approval"
             },
             {
+              "label": "Approved",
+              "value": "approved"
+            },
+            {
               "label": "Sent",
               "value": "sent"
             },
@@ -1357,6 +1361,12 @@
             }
           ],
           "type": "select",
+          "visibility": "all"
+        },
+        {
+          "key": "over_limit",
+          "label": "Over the Limit",
+          "type": "bool",
           "visibility": "all"
         },
         {
@@ -5193,6 +5203,15 @@
       "key": "candidate.stage_changed",
       "label": "Candidate Moves Stage",
       "module": "hr",
+      "volume": "normal"
+    },
+    {
+      "changes": [],
+      "entity": "change_order",
+      "group": "Construction",
+      "key": "change_order.approval_asked",
+      "label": "Change Order Needs Approval",
+      "module": "construction",
       "volume": "normal"
     },
     {

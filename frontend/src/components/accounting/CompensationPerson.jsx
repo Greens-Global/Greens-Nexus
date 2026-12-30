@@ -12,7 +12,7 @@ import { openPersonProfile } from '../../lib/personNav';
 import { isStepUpRequired, StepUpNeeded } from '../../stepup/StepUp';
 import { Avatar } from '../../tasks/components';
 import {
-  changeText, combine, insight, isContractor, moreOrLess, payMoney, payUnit, periodPhrase, periodShort, priorShort, priorWords,
+  changeText, combine, insight, isContractor, leftWords, moreOrLess, payMoney, payUnit, periodPhrase, periodShort, priorShort, priorWords,
   statementTable, tenureText, wholeDollars,
 } from './compensationModel';
 import {
@@ -253,7 +253,7 @@ export default function CompensationPerson({
               <p>
                 {[subject.title, subject.department, subject.companyName, pay ? `${contractor ? 'Contractor' : 'Employee'}${pay.payType ? `, paid ${pay.payType === 'salary' ? 'monthly' : 'hourly'}` : ''}` : ''].filter(Boolean).join(' · ') || subject.code}
                 {pay?.startDate && <><br />{contractor ? 'Started' : 'Hired'} {formatDate(pay.startDate)}{pay.tenureMonths != null ? `, ${tenureText(pay.tenureMonths).toLowerCase()} with us` : ''}</>}
-                {subject.active === false && <><br />No longer working here</>}
+                {leftWords(subject) && <><br />{leftWords(subject)}</>}
               </p>
             </div>
           </div>

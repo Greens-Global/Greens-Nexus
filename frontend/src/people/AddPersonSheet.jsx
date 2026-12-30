@@ -13,13 +13,14 @@
 // Schedule" (default on) is sent as `on_schedule`. A job role picked here sets
 // their access once they have a work email. One Save.
 import { useEffect, useState } from 'react';
-import { PICK_BOX } from './lib';
+import { PICK_BOX, isGone } from './lib';
 import { UserPlus, RefreshCw, UserRound, Briefcase, Building2, Globe, Check, ChevronDown } from 'lucide-react';
 import { api } from '../api';
-import { Spinner } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import { dialog } from '../ui/dialog';
 import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import StateSelect from '../components/StateSelect';
+import PhoneField from '../components/PhoneField';
 import { Modal, DateField, PersonSelect } from '../tasks/components';
 import { SwitchRow, SettingCard } from '../components/settings/SettingsUI';
 import { useExternalInviteForm } from '../views/ExternalUsersPanel';
@@ -65,6 +66,13 @@ const BLANK = {
   location: '', country: '', office_phone: '', street_address: '', city: '', state: '', postal_code: '',
   company: '', contractor: {}, notes: '',
 };
+
+// What a Guest's form does not draw (personal email, department, start date,
+// backup manager, and the office and address under the fold).
+const GUEST_HIDES = ['personal_email', 'department', 'start_date', 'backup_manager_email', 'designation', 'location',
+  'office_phone', 'street_address', 'city', 'country', 'state', 'postal_code'];
+// something@something.tld
+const EMAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/;
 
 // The person just added is a candidate still open in Hiring (Neil,
 // 12/28/2026): offer to close that card as Hired. Not Now leaves it; the card
@@ -131,25 +139,40 @@ export default function AddPersonSheet({
     finally { setDeptSaving(false); }
   }
 
-  const managers = [...employees, ...externals].filter((e) => e.workEmail);
+  // Nobody who left or is inactive is offered as a manager (People review, 12/29/2026).
+  const managers = [...employees, ...externals].filter((e) => e.workEmail && !isGone(e));
   const dirty = isExternal ? ext.dirty : JSON.stringify(f) !== JSON.stringify(BLANK) || !!jobRoleId || !onSchedule;
   const ready = isExternal ? true : !!f.first_name.trim();
 
-  async function save() {
-    if (busy) return;
-    if (isExternal) {
-      setBusy(true);
-      const result = await ext.submit();
-      setBusy(false);
-      if (result) { onExternalSaved?.(result); onClose(); }
-      return;
-    }
-    if (!f.first_name.trim()) { toastErr('Enter their first name.'); return; }
+  // Answers the button (ui/LoadingButton): false = nothing was added, a
+  // function = what happens once its check has been seen.
+  async function addExternal() {
+    setBusy(true);
+    let result;
+    try { result = await ext.submit(); } finally { if (!result) setBusy(false); }
+    return result ? () => { onExternalSaved?.(result); onClose(); } : false;
+  }
+  // What is missing is said at once - the button never starts on it.
+  function save() {
+    if (busy) return false;
+    if (isExternal) return addExternal();
+    if (!f.first_name.trim()) { toastErr('Enter their first name.'); return false; }
+    // The work email is the key for access and time, and the server only
+    // checks it for duplicates: "jane@greens" is stopped here.
+    if (f.work_email.trim() && !EMAIL_OK.test(f.work_email.trim())) { toastErr(`Enter a full ${isGuest ? 'email' : 'work email'}, like name@company.com.`); return false; }
+    if (!isGuest && f.personal_email.trim() && !EMAIL_OK.test(f.personal_email.trim())) { toastErr('Enter a full personal email, like name@example.com.'); return false; }
+    return add();
+  }
+  async function add() {
     setBusy(true);
     try {
+      // Only what the picked kind shows (People review, 12/29/2026): a field
+      // typed as an Employee and hidden by a switch to Guest is not sent.
+      const shown = { ...f };
+      if (isGuest) for (const k of GUEST_HIDES) shown[k] = BLANK[k];
       const body = {
-        ...f,
-        employment_type: isContractor ? 'contractor' : isGuest ? (f.employment_type === 'intern' ? 'intern' : 'full_time') : f.employment_type,
+        ...shown,
+        employment_type: isContractor ? 'contractor' : isGuest ? 'full_time' : f.employment_type,
         identity_type: isGuest ? 'guest' : 'internal',
         // A contractor's rate is pay (Neil, 11/11/2026): only the Pay & Benefits
         // grant sets it - without it the rate fields are hidden and never sent.
@@ -161,19 +184,27 @@ export default function AddPersonSheet({
       if (jobRoleId) {
         if (wemail) {
           try { await api.assignJobRole(jobRoleId, wemail); toastOk?.(`${fullName(saved) || f.first_name} added - job role and access assigned.`); }
-          catch (err) { toastErr(err?.message || 'Added, but the job role could not be assigned - set it on their Access tab.'); }
+          // The person is in People either way, so the toast says so first -
+          // the server's reason alone read as a failed add.
+          catch (err) {
+            const why = String(err?.message || '').trim().replace(/\.$/, '');
+            toastErr(`Added, but the job role was not assigned${why ? `: ${why}` : ''}. Set it on their Access tab.`);
+          }
         } else {
           toastOk?.('Added - set their job role on the Access tab once they have a work email.');
         }
       } else if (!saved?.entra) {
         toastOk?.(`${fullName(saved) || f.first_name} added.`);
       }
-      onSaved?.(saved);
-      onClose();
-      if (saved?.openCandidate) offerToMarkHired(saved, toastOk);
+      return () => {
+        onSaved?.(saved);
+        onClose();
+        if (saved?.openCandidate) offerToMarkHired(saved, toastOk);
+      };
     } catch (err) {
       toastErr(err?.message || 'Could not add this person.');
       setBusy(false);
+      throw err;   // the button rolls back and nudges
     }
   }
 
@@ -181,6 +212,15 @@ export default function AddPersonSheet({
     <div>
       <label style={FL} htmlFor={`ap-${key}`}>{label}</label>
       <input id={`ap-${key}`} className="form-input" style={{ width: '100%' }} value={f[key]} onChange={(e) => set(key, e.target.value)} {...props} />
+    </div>
+  );
+  // A phone is the one phone box (Neil, 12/29/2026). Its code starts at the
+  // country picked for the person, else their company's, else +1.
+  const phoneCountry = f.country || entities.find((en) => en.id === f.company)?.country || '';
+  const phone = (label, key) => (
+    <div>
+      <label style={FL} htmlFor={`ap-${key}`}>{label}</label>
+      <PhoneField id={`ap-${key}`} value={f[key]} onChange={(v) => set(key, v)} defaultCountry={phoneCountry} ariaLabel={label} compact />
     </div>
   );
   const cInput = (label, key, props = {}) => (
@@ -196,10 +236,7 @@ export default function AddPersonSheet({
     <Modal title="Add Person" onClose={onClose} isDirty={dirty && !busy}
       footer={<>
         <button className="secondary-btn" onClick={onClose} disabled={busy}>Cancel</button>
-        <button className="primary-btn" onClick={save} disabled={busy || !ready}
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (busy || !ready) ? 0.6 : 1 }}>
-          {busy ? <Spinner size={14} /> : <UserPlus size={14} />} {saveLabel}
-        </button>
+        <LoadingButton onClick={save} disabled={!ready} icon={<UserPlus size={14} />} busyLabel="Adding…" doneLabel="Added">{saveLabel}</LoadingButton>
       </>}>
       <div className="ap-form" style={{ fontFamily: 'Inter,sans-serif' }}>
         {/* Who you are adding: four cards, the picked one lit in the brand
@@ -232,7 +269,7 @@ export default function AddPersonSheet({
             <div style={GRID}>
               {input('First Name *', 'first_name', { autoFocus: true })}
               {input('Last Name', 'last_name')}
-              {input('Mobile Phone', 'phone', { type: 'tel' })}
+              {phone('Mobile Phone', 'phone')}
               {input(isGuest ? 'Email' : 'Work Email', 'work_email', { type: 'email', placeholder: isGuest ? 'Their own company email' : 'Empty until provisioned' })}
               {!isGuest && input('Personal Email', 'personal_email', { type: 'email' })}
             </div>
@@ -255,9 +292,7 @@ export default function AddPersonSheet({
                       <input className="form-input" style={{ flex: 1, minWidth: 0 }} autoFocus placeholder="New department name" aria-label="New Department Name"
                         value={newDeptName} onChange={(e) => setNewDeptName(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter') saveNewDept(); if (e.key === 'Escape') { setAddingDept(false); setNewDeptName(''); } }} />
-                      <button type="button" className="primary-btn" onClick={saveNewDept} disabled={!newDeptName.trim() || deptSaving} style={{ padding: '0 12px' }}>
-                        {deptSaving ? <Spinner size={13} /> : 'Add'}
-                      </button>
+                      <LoadingButton onClick={saveNewDept} busy={deptSaving} disabled={!newDeptName.trim()} busyLabel="Adding…" doneLabel="Added" style={{ padding: '0 12px' }}>Add</LoadingButton>
                     </div>
                   ) : (
                     <select id="ap-department" className="form-input" style={{ width: '100%' }} value={f.department} disabled={!f.company}
@@ -284,8 +319,8 @@ export default function AddPersonSheet({
                 </div>
               )}
               {!isGuest && (
-                <div>
-                  <label style={FL}>Start Date</label>
+                <div role="group" aria-labelledby="ap-start-label">
+                  <label style={FL} id="ap-start-label">Start Date</label>
                   <DateField value={f.start_date} onChange={(v) => set('start_date', v || '')} placeholder="MM/DD/YYYY" title="Start date" style={DATE_BOX} />
                 </div>
               )}
@@ -338,12 +373,12 @@ export default function AddPersonSheet({
                     {cInput('Billing Client', 'billing_client', { placeholder: 'Client name, for reference' })}
                     <div style={HINT}>Invoices bill to the person&apos;s own company as set on their profile.</div>
                   </div>
-                  <div>
-                    <label style={FL}>Contract Start</label>
+                  <div role="group" aria-labelledby="ap-contract-start-label">
+                    <label style={FL} id="ap-contract-start-label">Contract Start</label>
                     <DateField value={(f.contractor || {}).contract_start || ''} onChange={(v) => setC('contract_start', v || '')} placeholder="MM/DD/YYYY" title="Contract start" style={DATE_BOX} />
                   </div>
-                  <div>
-                    <label style={FL}>Contract End</label>
+                  <div role="group" aria-labelledby="ap-contract-end-label">
+                    <label style={FL} id="ap-contract-end-label">Contract End</label>
                     <DateField value={(f.contractor || {}).contract_end || ''} onChange={(v) => setC('contract_end', v || '')} placeholder="MM/DD/YYYY" title="Contract end" style={DATE_BOX} />
                   </div>
                   {canSeeComp && cInput('Rate', 'rate', { placeholder: 'e.g. 85' })}
@@ -394,7 +429,7 @@ export default function AddPersonSheet({
                         {[...new Set(employees.map((x) => (x.location || '').trim()).filter(Boolean))].sort().map((o) => <option key={o} value={o} />)}
                       </datalist>
                     </div>
-                    {input('Work Phone', 'office_phone', { type: 'tel' })}
+                    {phone('Work Phone', 'office_phone')}
                     <div style={{ gridColumn: '1 / -1' }}>{input('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' })}</div>
                     {input('City', 'city')}
                     {/* Country before State (12/02/2026): the states listed are

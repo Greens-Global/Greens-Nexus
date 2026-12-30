@@ -4,10 +4,10 @@ The rules are construction_budget.py. The lines are READ with the job's Money
 (GET /construction/projects/{id}/money -> `budgetLines`, each with Committed
 and Actual beside it), so this file only keeps them.
 
-Kept by the job's managers who may also see its money and hold Accounting
-access to the entity it books to - the commitments' gate
-(routers/construction_money._commit_ctx / _entity_gate), because a budget
-line is a dollar figure. Database work runs in asyncio.to_thread.
+Kept by the job's managers who may see its cost - the commitments' gate
+(routers/construction_money._commit_ctx), because a budget line is a dollar
+figure. No Accounting grant (Neil, 12/29/2026): a budget line is kept in
+Nexus, never read from the books. Database work runs in asyncio.to_thread.
 
   POST  /construction/projects/{id}/budget-lines        one line
   POST  /construction/projects/{id}/budget-lines/bulk   several, from a pasted list
@@ -28,7 +28,7 @@ import models
 from auth import get_current_user
 from database import get_db
 from routers.construction import _log_activity, now_iso
-from routers.construction_money import _amount, _commit_ctx, _cost_code, _dollars, _entity_gate, _lock_job
+from routers.construction_money import _amount, _commit_ctx, _cost_code, _dollars, _lock_job
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -102,7 +102,6 @@ def _add(ctx: dict, rows: list) -> dict:
 @router.post("/projects/{project_id}/budget-lines", status_code=201)
 async def add_budget_line(body: LineIn, ctx: dict = Depends(_commit_ctx)):
     """One budget line: a cost code (optional), a name and an amount."""
-    await _entity_gate(ctx)
     out = await asyncio.to_thread(_add, ctx, [_clean(body)])
     return {"ok": True, "id": out["ids"][0]}
 
@@ -115,7 +114,6 @@ class BulkIn(BaseModel):
 async def add_budget_lines(body: BulkIn, ctx: dict = Depends(_commit_ctx)):
     """Several lines in one save (a budget pasted from a spreadsheet): all of
     them or none - one bad row refuses the lot, naming it."""
-    await _entity_gate(ctx)
     if not body.lines:
         raise HTTPException(422, "There is no line to add.")
     rows = []
@@ -174,7 +172,7 @@ def _patch(ctx: dict, body: LinePatch) -> dict:
             db.add(models.ConstructionActivity(
                 id=str(uuid.uuid4()), project_id=p.id, entity_kind="budget_line", entity_id=b.id,
                 type="budget_line_changed", actor_email=me, at=now_iso(),
-                detail=f"{b.label} {_dollars(b.amount)} -> {_dollars(new)}: {reason}"[:500],
+                detail=f"{b.label} {_dollars(b.amount)} to {_dollars(new)}: {reason}"[:500],
                 before={"amount": b.amount}, after={"amount": new, "reason": reason}))
             b.amount = new
     if body.notes is not None:
@@ -183,7 +181,7 @@ def _patch(ctx: dict, body: LinePatch) -> dict:
         if body.status not in budget.STATUSES:
             raise HTTPException(422, "A budget line is Active or Void.")
         _log_activity(db, project_id=p.id, entity_kind="budget_line", entity_id=b.id, type=f"budget_line_{body.status}",
-                      actor_email=me, detail=f"{b.label} {_dollars(b.amount)}: {b.status} -> {body.status}"[:500])
+                      actor_email=me, detail=f"{b.label} {_dollars(b.amount)}: {b.status.title()} to {body.status.title()}"[:500])
         b.status = body.status
     b.modified_at = now_iso()
     db.commit()
@@ -195,5 +193,4 @@ async def edit_budget_line(body: LinePatch, ctx: dict = Depends(_found_ctx)):
     """Edit a budget line. A new amount needs a reason (kept with before and
     after on the job's activity); Void takes it out of the budget. Never
     deleted."""
-    await _entity_gate(ctx)
     return await asyncio.to_thread(_patch, ctx, body)
