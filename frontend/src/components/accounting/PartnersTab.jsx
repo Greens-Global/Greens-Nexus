@@ -327,7 +327,7 @@ export default function PartnersTab({ initialKind = 'vendor' }) {
   const ts = useTableSync(syncLoad);
   const [syncing, setSyncing] = useState(false);
   const onSync = () => { setSyncing(true); Promise.resolve(ts.sync()).finally(() => setSyncing(false)); };
-  const syncButton = <SyncButton onSync={onSync} busy={syncing} syncedAt={ts.syncedAt} what={section === 'requests' ? 'Requests' : ''} />;
+  const syncButton = <SyncButton onSync={onSync} busy={syncing} syncedAt={ts.syncedAt} what={section === 'requests' ? 'Requests' : ''} ledger={section !== 'requests'} />;
   // Item 15: Sync reads the accounting app's copy; say how fresh that copy is.
   const asOfLine = asOf && source !== 'ledger' ? (
     <span data-testid="intacct-as-of" title="Vendor and customer details come from the accounting app's copy of Intacct, refreshed every 30 minutes. Refresh reads that copy again."

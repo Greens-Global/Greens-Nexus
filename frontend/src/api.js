@@ -5,7 +5,7 @@ import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/stor
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
 import { noteWrite } from './lib/dialogEdits';
-import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead } from './lib/ledgerKeep';
+import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead, wantsNewer } from './lib/ledgerKeep';
 
 // Recover a dead session app-wide. When even a FORCE-refreshed token still 401s,
 // MSAL's silent hidden-iframe renewal is failing - modern browsers block the
@@ -302,6 +302,7 @@ function _networkError(err) {
 let _freshReads = 0;
 const FRESH_PREFIXES = ['/accounting', '/leasing', '/pfs'];
 const freshScoped = (path) => FRESH_PREFIXES.some((p) => path.startsWith(p));
+const asksFresh = (path) => (_freshReads > 0 && freshScoped(path)) || wantsNewer(path);
 export function withFreshReads(fn) {
   _freshReads += 1;
   let out;
@@ -320,7 +321,7 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
   if (attempt > 1 || tokenRefreshed) return send(path, options, attempt, tokenRefreshed);
   if ((options.method || 'GET').toUpperCase() === 'GET') {
     // Accounting opens at once (lib/ledgerKeep.js); a Refresh asks the server.
-    if (options.asSelf || (_freshReads > 0 && freshScoped(path))) return send(path, options, attempt, tokenRefreshed);
+    if (options.asSelf || asksFresh(path)) return send(path, options, attempt, tokenRefreshed);
     const kept = keptReport(path);
     if (kept !== undefined) return JSON.parse(kept);      // its own copy: a screen may change what it is given
     noteRead(path);
@@ -336,7 +337,7 @@ async function req(path, options = {}, attempt = 1, tokenRefreshed = false) {
 }
 
 async function send(path, options, attempt, tokenRefreshed) {
-  if (_freshReads > 0 && attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && freshScoped(path)) path = freshPath(path);
+  if (attempt === 1 && !tokenRefreshed && (!options.method || options.method === 'GET') && asksFresh(path)) path = freshPath(path);
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
   const _startedAt = Date.now();   // Build Mode's network buffer (onApiRequest, end of file)
@@ -1378,6 +1379,9 @@ export const api = {
   getAccountingDashNoi: (from, to, book, fresh) => req(`/accounting/dashboard/noi?from=${from}&to=${to}&book=${book}${fresh ? "&fresh=1" : ""}`),
   getAccountingDashEntities: (fresh) => req(`/accounting/dashboard/entities${fresh ? "?fresh=1" : ""}`),
   getAccountingDashTables: (period, fresh) => req(`/accounting/dashboard/tables?period=${period}${fresh ? "&fresh=1" : ""}`),
+  // Read Intacct now, and how it is going (lib/ledgerSync.js).
+  startLedgerSync: () => req("/accounting/ledger-sync", { method: "POST" }),
+  getLedgerSync: () => req("/accounting/ledger-sync"),
   accountingDashAction: (op, payload = {}) =>
     req("/accounting/dashboard/action", { method: "POST", body: JSON.stringify({ op, payload }) }),
   // Mortgages, loans and credit lines reconciled in Nexus, never sent to
