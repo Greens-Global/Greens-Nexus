@@ -181,7 +181,11 @@ def start_sync() -> dict:
 
 
 def _sync_says() -> dict:
-    d = _acct_get_sync("/api/internal/sync-status", {})
+    # 424, never a 5xx: that would raise the "Service is reconnecting" banner over all of Nexus.
+    try:
+        d = _acct_get_sync("/api/internal/sync-status", {})
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise HTTPException(status_code=424, detail="The accounting service did not answer")
     # Why it failed is Intacct's own reply (XML, record numbers): the log's, not the screen's.
     return {"lastSuccessAt": d.get("last_success_at") or "", "lastSyncAt": d.get("last_sync_at") or "",
             "ok": d.get("last_sync_ok") is not False, "running": bool(d.get("running")), "auto": d.get("auto_sync") is not False}
@@ -202,7 +206,7 @@ def ledger_sync_start():
     if before["auto"]:
         try:
             started = bool(start_sync().get("started"))
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             raise HTTPException(status_code=424, detail="The accounting service did not answer")
         acct_store.asked_now()
     return {**before, "started": started}
