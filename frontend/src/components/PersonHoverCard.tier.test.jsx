@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, cleanup } from '@testing-library/react';
 
 // The hover card carries the person's tier mark after their name (Neil,
 // 11/02/2026) - from the `tier` field /myhr/person sends, never as text.
@@ -22,7 +22,9 @@ afterEach(cleanup);
 
 async function openCard(email) {
   render(<PersonHover email={email}><span data-testid="av">av</span></PersonHover>);
-  fireEvent.focus(screen.getByTestId('av').parentElement);   // focus opens like hover, without pointer types
+  // Keyboard focus opens like hover. A real focus, not a bare focus event: where the
+  // viewer cannot open People, only focus the keyboard put there opens the card.
+  act(() => screen.getByTestId('av').parentElement.focus());
   return screen.findByText(cards[email].name, {}, { timeout: 2000 });
 }
 

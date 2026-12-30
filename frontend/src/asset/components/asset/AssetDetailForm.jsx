@@ -13,6 +13,7 @@ import { ContactCell } from '../shared/ContactCell.jsx';
 import { isManagerLabel } from '../../lib/managerPeople.js';
 import { api } from '../../../api.js';
 import { MultiDateInput, toIsoDay } from '../shared/FieldInput.jsx';
+import { PhoneBox } from '../../../components/PhoneField';
 import { companyIdOf, companyName, companyOptions } from '../../lib/companies.js';
 import { egnyteFolderOf } from '../../lib/egnyteFolder.js';
 import { facilityIdOf, facilityName, facilityOptions, joinIds, siteChoices, siteIdsOf, siteNames, splitIds } from '../../lib/places.js';
@@ -286,6 +287,9 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
     <div className="form-input" role="group" aria-label={f.l} style={{ ...inputStyle, display: 'flex', alignItems: 'center' }}>
       <DateField value={toIsoDay(draft[f.l])} onChange={(v) => setField(f.l, v || '')} title={f.l} style={{ flex: 1 }} />
     </div>
+  ) : f.t === 'phone' ? (
+    // A narrow cell: the one self-formatting phone box (Neil, 12/29/2026).
+    <PhoneBox ariaLabel={f.l} value={draft[f.l] ?? ''} onChange={(v) => setField(f.l, v)} fieldStyle={inputStyle} />
   ) : isManagerLabel(f.l) && people ? (
     // A typed name, as before - with the names in People offered under it (confirmed on the saved field).
     <>

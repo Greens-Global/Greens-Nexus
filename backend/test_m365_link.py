@@ -151,7 +151,8 @@ class WhatMicrosoftHolds(LinkBase):
             "someone who left": (lambda: setattr(self, "found", [_acct(displayName="Z #Inactive Denise Link")]), "someone who left"),
             "two accounts": (lambda: setattr(self, "found", [_acct(), _acct(id="G-10")]), "More than one"),
             "another person holds it": (lambda: self._add(id="e-other", first_name="Dana", last_name="Other",
-                                                          work_email="dana.other" + D, m365_id="g-9"), "already linked to Dana Other"),
+                                                          work_email="dana.other" + D, m365_id="g-9"),
+                                        "already linked to another person in Nexus"),   # never by name (People review, 12/29/2026)
         }
         for name, (arrange, words) in cases.items():
             self.found = [_acct()]

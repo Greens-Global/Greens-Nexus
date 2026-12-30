@@ -72,6 +72,7 @@ import ops_market
 import ops_rate_mgmt
 from auth import get_current_user, require_level_or_module
 from database import get_db
+from phone_format import address_country, standard
 from routers import facility_ops, ops_rates
 import job_switch
 
@@ -226,7 +227,8 @@ async def add_competitor(body: CompetitorIn, user: dict = Depends(require_editor
 
     def _save():
         c = models.OpsCompetitor(id=str(uuid.uuid4()), facility_id=facility["id"], name=body.name.strip(),
-                                 address=(body.address or "").strip(), phone=(body.phone or "").strip(),
+                                 address=(body.address or "").strip(),
+                                 phone=standard((body.phone or "").strip(), address_country(body.address)),
                                  website=(body.website or "").strip(), distance_miles=body.distance_miles or 0,
                                  property_type=(body.property_type or "").strip(),
                                  price_source="manual" if body.price_source == "manual" else "",
@@ -256,6 +258,8 @@ async def update_competitor(cid: str, body: CompetitorIn, user: dict = Depends(r
             c.price_source = new
         for k, v in data.items():
             setattr(c, k, (v.strip() if isinstance(v, str) else v) if v is not None else (0 if k == "distance_miles" else ""))
+        if data.get("phone"):   # the one standard form (Neil, 12/29/2026)
+            c.phone = standard(c.phone, address_country(c.address))
         db.commit()
         return _compset(db, facility)
     return await asyncio.to_thread(_save)

@@ -10,6 +10,8 @@ import { InvestorBooks } from './Books';
 import { InvestorEntityLink } from './EntityLegal';
 import { Spinner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
+import PhoneField from '../components/PhoneField';
+import { formatPhone } from '../lib/phone';
 
 const BLANK = {
   displayName: '', entityType: 'individual', email: '', phone: '', address: '',
@@ -132,7 +134,7 @@ export default function InvestorsTab() {
                   <td data-th="Type" style={{ color: 'var(--muted)' }}>{statusLabel(inv.entityType)}</td>
                   <td data-th="Contact">
                     <div style={{ fontSize: 13 }}>{inv.email || '-'}</div>
-                    {inv.phone && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{inv.phone}</div>}
+                    {inv.phone && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{formatPhone(inv.phone)}</div>}
                   </td>
                   <td data-th="Accredited"><StatusText status={inv.accreditedStatus} /></td>
                   <td data-th="KYC"><StatusText status={inv.kycStatus} /></td>
@@ -175,7 +177,8 @@ export default function InvestorsTab() {
                 <input className="form-input" type="email" value={modal.form.email} onChange={e => setF({ email: e.target.value })} />
               </FG>
               <FG label="Phone">
-                <input className="form-input" value={modal.form.phone} onChange={e => setF({ phone: e.target.value })} />
+                {/* The one phone box (Neil, 12/29/2026); opening it changes nothing. */}
+                <PhoneField value={modal.form.phone} onChange={v => setF({ phone: v })} ariaLabel="Phone" />
               </FG>
               <FG label="Address" full>
                 <input className="form-input" value={modal.form.address} onChange={e => setF({ address: e.target.value })} />

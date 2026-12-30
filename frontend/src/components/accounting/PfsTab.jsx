@@ -28,6 +28,7 @@ import {
 } from './pfsExplain';
 import { EdgeTable } from './columnEdges';
 import { countedAccounts, countedWithWords, propertyLoans } from './pfsCountedOnce';
+import PhoneField from '../PhoneField';
 
 // Accounting -> PFS: personal financial statements (Neil, Sep 25).
 //
@@ -106,6 +107,8 @@ const CO_BORROWER = [
   ['ssn_last4', 'Social Security Number - Last 4 Digits'],
 ];
 const KINDS = { individual: 'Individual', joint: 'Joint', trust: 'Trust' };
+// Not `background`: the shorthand would wipe the arrow the country picker draws with it.
+const PHONE_FIELD = { ...control, background: undefined, backgroundColor: 'var(--bg-card)', whiteSpace: 'nowrap', textOverflow: 'ellipsis' };
 const DETAILS = [
   ['address', 'Street Address'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP'], ['phone', 'Phone'], ['email', 'Email'],
   ['date_of_birth', 'Date of Birth', 'date'], ['marital_status', 'Marital Status'], ['employer', 'Employer'], ['title', 'Title'],
@@ -992,6 +995,9 @@ function Borrower({ profile, canEdit, onSave, onDirty }) {
             {value && !US_STATES.includes(value) && <option value={value}>{value}</option>}
             {US_STATES.map((st) => <option key={st} value={st}>{st}</option>)}
           </select>
+        ) : k === 'phone' ? (
+          // The one phone box (Neil, 12/29/2026); opening it changes nothing.
+          <PhoneField id={id} value={value || ''} onChange={onValue} fieldStyle={PHONE_FIELD} ariaLabel={text} compact inputProps={{ disabled: !canEdit }} />
         ) : (
           <input id={id} type={type || 'text'} value={value || ''} disabled={!canEdit} maxLength={k === 'ssn_last4' ? 4 : k === 'zip' ? 10 : 200}
             inputMode={k === 'ssn_last4' || k === 'zip' ? 'numeric' : undefined} aria-invalid={zipMsg ? true : undefined} aria-describedby={zipMsg ? `${id}-error` : undefined}

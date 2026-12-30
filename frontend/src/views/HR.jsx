@@ -43,6 +43,7 @@ import { setPendingOpen } from '../lib/pendingOpen';
 import TimeAdmin from '../components/TimeAdmin';
 import ModuleTabs, { ModuleActions } from '../components/ModuleTabs';
 import PhotoEditorModal from '../components/PhotoEditorModal';
+import PhoneField from '../components/PhoneField';
 import { useUnsavedGuard } from '../lib/useUnsavedGuard';
 import UnsavedChangesPrompt from '../components/UnsavedChangesPrompt';
 // External tab folded into People (Neil, Aug 24: one master list) - only the
@@ -92,6 +93,7 @@ import FilterSelect from '../components/filters/FilterSelect';
 import PeopleRegister from '../people/PeopleRegister';
 import { DEFAULT_SORT, registerLookups, sortPeople, sentenceCounts, walkOf, peopleCsv, personSub, personOfSub } from '../people/registerModel';
 import { useTrailCrumbs } from '../components/PageTrail';
+import { ensureStepUp, isStepUpRequired } from '../stepup/StepUp';
 // Workforce Analytics Policy tab (Sep 19) - lazy so TimeTrackingAdmin's chunk
 // only loads once an admin actually opens a company's policy tab.
 const MonitoringPolicy = lazy(() => import('../components/TimeTrackingAdmin').then(m => ({ default: m.MonitoringPolicy })));
@@ -316,10 +318,22 @@ export function WorkLogsSection({ employee }) {
   const [closed, setClosed] = useState({});   // day -> what they closed that day (Neil, 12/27/2026)
   const [closedFailed, setClosedFailed] = useState(false);
   const [allOf, setAllOf] = useState({});     // day -> the whole list is open
+  // A failed read says so with Retry - never "Nothing posted" (People review, 12/29/2026).
+  const [loadError, setLoadError] = useState('');
+  // Each read of a range has a number: an older range's answer that lands
+  // late is dropped. The quiet poll rides the number of the range on screen.
+  const reqN = useRef(0);
   const load = useCallback((quiet = false) => {
-    if (!quiet) setLogs(null);
-    api.getEmployeeBod(employee.id, start, end).then(r => { setLogs(r.logs || []); setClosed(r.closed || {}); setClosedFailed(r.closed === null); })
-      .catch(() => { if (!quiet) setLogs([]); });   // a failed background poll keeps the last good data on screen
+    const n = quiet ? reqN.current : ++reqN.current;
+    if (!quiet) { setLogs(null); setLoadError(''); }
+    api.getEmployeeBod(employee.id, start, end).then(r => {
+      if (n !== reqN.current) return;
+      setLogs(r.logs || []); setClosed(r.closed || {}); setClosedFailed(r.closed === null); setLoadError('');
+    }).catch(err => {
+      // A failed background poll keeps the last good data on screen.
+      if (quiet || n !== reqN.current) return;
+      setLoadError(err?.message || 'Could not load work logs.');
+    });
   }, [employee.id, start, end]);
   useEffect(() => { load(); }, [load]);
   // Live while viewing this range: a manager watching a report shouldn't have
@@ -373,7 +387,9 @@ export function WorkLogsSection({ employee }) {
         <span style={{ fontSize: 12, color: 'var(--muted)' }}>to</span>
         <DateField value={end} onChange={v => v && setRange([start, v])} title="To" style={{ fontSize: 12, width: 140, height: 32, padding: '0 10px', border: '1px solid var(--line)', borderRadius: 8 }} />
       </div>
-      {logs === null ? (
+      {loadError ? (
+        <ErrorBanner message={loadError} onRetry={() => load()} />
+      ) : logs === null ? (
         <SkeletonBlocks count={3} height={54} />
       ) : byDate.length === 0 ? (
         <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>
@@ -450,7 +466,9 @@ export function WorkLogsSection({ employee }) {
   );
 }
 
-function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr, head = null }) {
+// `onFiled`: a file added or deleted can tick a checklist step by itself (an
+// ID on file), so the page hears about it.
+function DocumentsSection({ employeeId, employee, onSent, onFiled, toastOk, toastErr, head = null }) {
   const [docs, setDocs] = useState(null);
   const [adding, setAdding] = useState(false);   // the upload row, opened from the title's line
   const [kind, setKind] = useState('other');
@@ -479,12 +497,23 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr, hea
       setDocs(prev => [doc, ...(prev || [])]);
       setExpiresOn(''); setAdding(false);
       toastOk(`${file.name} uploaded.`);
+      onFiled?.();
     } catch (err) { toastErr(err?.message || 'Upload failed.'); }
     setUploading(false);
   }
-  async function view(doc) {
+  // A pay document (a paystub, a settlement, a contract that prints pay) asks
+  // for the fresh Microsoft sign-in first, as the Pay tab does: once that is
+  // done the file opens; a check that was canceled says nothing (People
+  // review, 12/29/2026).
+  async function view(doc, checked = false) {
     try { const { url } = await api.getDocUrl(doc.id); window.open(url, '_blank', 'noopener'); }
-    catch (err) { toastErr(err?.message || 'Could not open document.'); }
+    catch (err) {
+      if (!isStepUpRequired(err)) { toastErr(err?.message || 'Could not open document.'); return; }
+      const up = checked ? { ok: false } : await ensureStepUp();
+      if (up.ok) { await view(doc, true); return; }
+      // `redirecting`: the page is on its way to Microsoft - nothing failed.
+      if (!up.cancelled && !up.redirecting) toastErr('Identity check did not complete.');
+    }
   }
   // Deleting removes the file for good, so it is held on its row (Hold to
   // confirm, HOLD_RECORD_MS); a refusal shows under the button.
@@ -492,6 +521,7 @@ function DocumentsSection({ employeeId, employee, onSent, toastOk, toastErr, hea
     await api.deleteEmployeeDoc(doc.id);
     setDocs(prev => (prev || []).filter(d => d.id !== doc.id));
     toastOk('Document removed.');
+    onFiled?.();
   }
   const now = new Date();
   const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -616,8 +646,10 @@ function ProvisionModal({ employee: e, onClose, onDone, onLink, toastErr }) {
   }
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-      onClick={ev => ev.target === ev.currentTarget && !busy && onClose()}>
+    // Once the run is done the temporary password is on screen, shown only
+    // once: a click outside no longer closes it - Done does (People review, 12/29/2026).
+    <div data-prov-popup="" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1250, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+      onClick={ev => ev.target === ev.currentTarget && !busy && !result && onClose()}>
       <div style={{ background: 'var(--card)', borderRadius: 16, width: 'max(min(100%, 560px), 72vw)', maxWidth: '100%', minHeight: 'min(60vh, 90dvh)', maxHeight: '90dvh', display: 'flex', flexDirection: 'column', boxShadow: 'var(--shadow-lg)' }}>
         <div style={{ padding: '18px 24px', borderBottom: '1px solid var(--line)', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>Provision - {fullName(e)}</h3>
@@ -1014,7 +1046,7 @@ function TeamAccessView({ employee }) {
 // 'details' (More Details) is the foot of Overview. Job is part of Overview,
 // and Checklists and Work Logs are tabs of their own again (Neil, 12/16/2026).
 const LEGACY_TAB = { location: 'time', details: 'overview', expenses: 'pay', compliance: 'documents', job: 'overview', checklist: 'checklists', bod: 'worklogs' };
-function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, isAdmin = false, teamView = false, initialTab = 'overview', checklists = [], focusProbation = false, page = false, walk = null, onTabChange, onBack, isMobile, toastOk, toastErr, onEmployeeUpdated, onRemoved, onRestored, onExternalChanged, onReload }) {
+function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, isAdmin = false, teamView = false, initialTab = 'overview', jump = 0, checklists = [], focusProbation = false, page = false, walk = null, onTabChange, onBack, isMobile, toastOk, toastErr, onEmployeeUpdated, onRemoved, onRestored, onExternalChanged, onReload, onChecklistsChanged }) {
   // Removed from Nexus (soft delete) - the record is intact and restorable.
   const isRemoved = !!e.deletedAt;
   const [provisionOpen, setProvisionOpen] = useState(false);
@@ -1039,20 +1071,35 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   const [tab, setTabNow] = useState(() => LEGACY_TAB[initialTab] || initialTab);
   // A tab with unsaved edits asks before another one opens.
   const setTab = id => { if (id !== tab) guardRecordLeave(() => { setTabNow(id); onTabChange?.(id); }); };
+  // A jump to the person whose page is already open (a bell's Documents
+  // link, a role change just decided) lands on the tab it asked for; the
+  // page is not rebuilt, so unsaved edits still ask first.
+  const jumpWas = useRef(jump);
+  useEffect(() => {
+    if (jump === jumpWas.current) return;
+    jumpWas.current = jump;
+    setTab(LEGACY_TAB[initialTab] || initialTab);
+  }, [jump]);   // eslint-disable-line react-hooks/exhaustive-deps
   // On the Schedule (11/03/2026): off = not on the shift planner, given no
   // shifts and never checked for Late. The switch is on Time & Scheduling.
   const [scheduleNow, setScheduleNow] = useState(null);
   const onSchedule = scheduleNow ?? (e.onSchedule !== false);
   // Checklist steps: HR editors start, cancel and reassign; viewers only read.
-  const { canAccessModule: canAccessHr, myEmail: viewerEmail } = useRole();
+  const { canAccessModule: canAccessHr, myEmail: viewerEmail, can } = useRole();
   const canEditChecklist = canAccessHr('hr', 'administrator', 'editor');
   const canEditProfile = canAccessHr('hr', 'manager', 'editor');
+  // Remove From Nexus and Restore are a Super Administrator's (the server's
+  // require_owner): an Administrator was shown both and refused (People
+  // review, 12/29/2026). `isAdmin` still decides the Access editor.
+  const canRemove = typeof can === 'function' && can('owner');
   // The tabs' Edit: People editors outside a team view, on a record still in Nexus.
   const canEdit = !teamView && canEditProfile && !isRemoved;
   // Promote / Change Role: HR editors outside a team view, Administrators and
   // Super Administrators only (Neil, Oct 22 - "Manager calls HR"); the server's
   // role_change.can_change_roles is the same rule.
   const canChangeRole = !teamView && canAccessHr('hr', 'administrator', 'editor');
+  // The photo is changed by People editors; a team view and a viewer only see it.
+  const photoLocked = teamView || !canEditProfile;
   const [restoreBusy, setRestoreBusy] = useState(false);
   // Nexus-only removal - separate from offboarding (which deprovisions M365).
   // REVERSIBLE since Aug 11: the record is hidden, not destroyed, and the copy
@@ -1080,9 +1127,14 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // J / K (and the arrows beside the name) step through the list the person
   // was opened from - never while typing, never under a popup (the Asset
   // Management walker's rule). A tab with unsaved edits asks first.
+  // Provision and the photo editor are hand-built overlays the popup test
+  // below cannot see, so they say so themselves: J with focus on a button
+  // used to walk to the next person and close Provision with the one-time
+  // password on screen (People review, 12/29/2026).
   const walkPrev = walk?.onPrev, walkNext = walk?.onNext;
+  const popupOpen = provisionOpen || photoOpen;
   useEffect(() => {
-    if (!page || (!walkPrev && !walkNext)) return undefined;
+    if (!page || popupOpen || (!walkPrev && !walkNext)) return undefined;
     const onKey = (ev) => {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const t = ev.target;
@@ -1093,7 +1145,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [page, walkPrev, walkNext]);
+  }, [page, popupOpen, walkPrev, walkNext]);
   const sm = statusMetaOf(e);
   // Case-insensitive email match - manager_email is stored lowercased server-side
   // and the org chart matches the same way, so a reassignment there reflects here.
@@ -1110,7 +1162,9 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
   // Checklists are tabs of their own again (on Time and on Job they made
   // both pages too busy). Reimbursements ride on Pay, Compliance on
   // Documents. The old keys still land (LEGACY_TAB).
-  const perf = !isRemoved && !!e.workEmail && ['performance', 'Performance'];
+  // Performance always shows, like the rest (Neil, 12/27/2026: all nine tabs
+  // always show); with no work email or a removed record it says so in a line.
+  const perf = ['performance', 'Performance'];
   const tabs = (teamView ? [
     ['overview', 'Overview'],
     directReport && ['pay', 'Pay'],
@@ -1155,8 +1209,10 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     // Same role, new pay - with a letter (Neil, 12/15/2026); entering pay needs Pay & Benefits.
     canChangeRole && canAct && canSeeComp && { label: 'Change Pay', Icon: DollarSign, onClick: () => setRoleAction('pay_change'), title: 'Pay change letter through Nexus Sign - same role, new pay from a date; the employee and their manager sign' },
     canChangeRole && canAct && { label: 'Change Role', Icon: Shield, onClick: () => setRoleAction('choose'), title: 'Move them to a different role - as a promotion with a letter, or just the role' },
-    { label: 'Change Status', Icon: Pencil, onClick: () => setStatusOpen(true), title: 'Change status (with reason)' },
-    !!e.m365Id && { label: pushBusy ? 'Pushing to Microsoft 365…' : 'Push to Microsoft 365', Icon: Network, disabled: pushBusy, title: 'Push name, title, department, phone, office (and manager) from Nexus back to their Entra account',
+    // The next three are writes: People editors only - a viewer was offered
+    // them and refused by the server (People review, 12/29/2026).
+    canEditProfile && { label: 'Change Status', Icon: Pencil, onClick: () => setStatusOpen(true), title: 'Change status (with reason)' },
+    canEditProfile && !!e.m365Id && { label: pushBusy ? 'Pushing to Microsoft 365…' : 'Push to Microsoft 365', Icon: Network, disabled: pushBusy, title: 'Push name, title, department, phone, office (and manager) from Nexus back to their Entra account',
       onClick: async () => {
         setPushBusy(true);
         try {
@@ -1167,7 +1223,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
         } catch (err) { toastErr(err?.message || 'Could not push to Microsoft 365.'); }
         setPushBusy(false);
       } },
-    !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Account Email…' : 'Send Account Email', Icon: Mail, disabled: welcomeBusy, title: 'Send their username and how to sign in to their personal address',
+    canEditProfile && !!(e.m365Id && e.personalEmail) && { label: welcomeBusy ? 'Sending Account Email…' : 'Send Account Email', Icon: Mail, disabled: welcomeBusy, title: 'Send their username and how to sign in to their personal address',
       onClick: async () => {
         setWelcomeBusy(true);
         try { const r = await api.resendWelcome(e.id); toastOk(`Account email sent to ${r.sentTo}.`); }
@@ -1178,10 +1234,10 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
     // offers Change Last Day and Cancel Offboarding, never a second Offboard.
     canAct && scheduled && { label: 'Change Last Day', Icon: CalendarClock, onClick: () => setLastDayOpen(true), title: `Their last day is ${usDay(scheduled.lastDay)} - move it without sending the package again` },
     canEditProfile && left && { label: 'Send Separation Package', Icon: Send, onClick: () => setPackageOpen(true), title: 'Send the separation package to their personal email - their status stays Left' },
-    (canAct || isAdmin) && { divider: true },
+    (canAct || canRemove) && { divider: true },
     canAct && scheduled && { label: 'Cancel Offboarding', Icon: Ban, danger: true, onClick: cancelOffboarding, title: 'They stay active, the checklist is canceled and any paperwork still out is voided' },
     canAct && !scheduled && { label: 'Offboard', Icon: LogOut, danger: true, onClick: () => setOffboardOpen(true), title: 'Last day, the separation package through Nexus Sign, and everything that happens when they leave' },
-    isAdmin && { label: 'Remove From Nexus', Icon: Trash2, danger: true, onClick: removeFromNexus, title: "Remove this person's Nexus record only - does not touch Microsoft 365" },
+    canRemove && { label: 'Remove From Nexus', Icon: Trash2, danger: true, onClick: removeFromNexus, title: "Remove this person's Nexus record only - does not touch Microsoft 365" },
   ].filter(Boolean);
   return (
     <div className={page ? 'pr-record is-page nx-sheet' : 'pr-record'} style={{ background: 'var(--card)', border: '1px solid var(--line)', borderRadius: 8, padding: isMobile ? '16px 16px' : '20px 24px' }}>
@@ -1194,10 +1250,10 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           Message / Call, one primary when it applies and one Actions menu -
           not a toolbar. The four fact cards sit under it, then the tabs. */}
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-        <button title={teamView ? fullName(e) : 'View or change profile photo'} disabled={teamView} onClick={() => setPhotoOpen(true)}
-          style={{ position: 'relative', cursor: teamView ? 'default' : 'pointer', flexShrink: 0, background: 'none', border: 'none', padding: 0 }}>
+        <button title={photoLocked ? fullName(e) : 'View or change profile photo'} disabled={photoLocked} onClick={() => setPhotoOpen(true)}
+          style={{ position: 'relative', cursor: photoLocked ? 'default' : 'pointer', flexShrink: 0, background: 'none', border: 'none', padding: 0 }}>
           <Avatar e={e} size={page && !isMobile ? 64 : 52} card={false} />
-          {!teamView && (
+          {!photoLocked && (
             <span style={{ position: 'absolute', right: -3, bottom: -3, width: 20, height: 20, borderRadius: '50%', background: 'var(--card)', color: 'var(--muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--line)' }}>
               <Camera size={11} />
             </span>
@@ -1214,7 +1270,8 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               : teamView
                 ? <StatusLabel label={sm.label} color={sm.fg} size="sm" />
                 : page && e.status === 'active' ? null
-                  : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)"><StatusLabel label={sm.label} color={sm.fg} size="sm" /></button>}
+                  : !canEditProfile ? <StatusLabel label={sm.label} color={sm.fg} size="sm" />
+                    : <button type="button" className="pr-status-btn" onClick={() => setStatusOpen(true)} title="Change status (with reason)"><StatusLabel label={sm.label} color={sm.fg} size="sm" /></button>}
             {!onSchedule && !isRemoved && <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--muted)' }}>Off the Schedule</span>}
             {!isRemoved && <LeavingLine exit={e.scheduledExit} />}
           </div>
@@ -1232,7 +1289,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             </span>
           )}
           {e.workEmail && <PersonActions email={e.workEmail} name={fullName(e)} external={e.identityType !== 'internal'} myEmail={viewerEmail} variant="pill" style={HEAD_BTN} />}
-          {isRemoved && isAdmin && (
+          {isRemoved && canRemove && (
             <button className="primary-btn" onClick={restoreToNexus} disabled={restoreBusy}
               title="Put this person back into Nexus with their full record"
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
@@ -1340,7 +1397,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           {shownTab === 'overview' && (
             <OverviewTab e={e} employees={employees} companyName={companyName} viewerEmail={viewerEmail}
               canEdit={canEdit} canSync={canEdit} canSeePay={canSeeComp && !teamView} empTypes={EMP_TYPES}
-              readOnlyCustom={teamView || isRemoved || !canEditProfile} compact={page}
+              readOnlyCustom={teamView || isRemoved || !canEditProfile} compact={page} teamView={teamView}
               onSaved={onEmployeeUpdated} toastOk={toastOk} toastErr={toastErr}
               rail={(
                 <>
@@ -1355,7 +1412,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
           )}
 
           {shownTab === 'checklists' && !teamView && (
-            <ChecklistSection employee={e} canEdit={canEditChecklist && !isRemoved} myEmail={viewerEmail} toastOk={toastOk} toastErr={toastErr} />
+            <ChecklistSection employee={e} canEdit={canEditChecklist && !isRemoved} myEmail={viewerEmail} toastOk={toastOk} toastErr={toastErr} onChanged={onChecklistsChanged} />
           )}
 
           {shownTab === 'time' && (
@@ -1386,7 +1443,7 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               <div className="pr-ov has-rail">
                 <div className="pr-ov-main pr-tab-col">
                   {/* Everything in Documents about this person - envelopes and documents - in one list (12/05/2026). */}
-                  <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} toastOk={toastOk} toastErr={toastErr}
+                  <DocumentsSection employeeId={e.id} employee={e} onSent={onReload} onFiled={onChecklistsChanged} toastOk={toastOk} toastErr={toastErr}
                     head={!isRemoved && <span style={{ fontSize: 13 }}><PapersLink refKey={`person:${e.id}`}>See Their Papers in Documents</PapersLink></span>} />
                   {/* Signed offer / packet / letters, one line each with their filing (off the header - Neil, Oct 22). */}
                   <PersonLifeEvents signed employeeId={e.id} workEmail={e.workEmail} refreshKey={eventsKey} onSignNow={setSignParty} onChanged={onReload} toastOk={toastOk} toastErr={toastErr} />
@@ -1411,11 +1468,17 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
             </div>
           )}
 
-          {shownTab === 'performance' && (
+          {/* Nothing to load without an account, or for a removed record: one
+              quiet line, the way Assets and Work Logs say it. */}
+          {shownTab === 'performance' && (isRemoved || !e.workEmail ? (
+            <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>
+              {isRemoved ? 'Removed from Nexus - their performance shows again once they are restored.' : 'No work email yet - performance starts once they have an account.'}
+            </div>
+          ) : (
             <Suspense fallback={<LoadingState label="Loading performance" compact />}>
               <PersonPerformanceSection email={e.workEmail} name={fullName(e)} toastOk={toastOk} toastErr={toastErr} />
             </Suspense>
-          )}
+          ))}
 
           {shownTab === 'assets' && <AssetsSection employee={e} />}
 
@@ -1423,7 +1486,14 @@ function EmployeeDetail({ e, employees, companyName = '', canSeeComp = false, is
               or cancels it here, or from the bell / email. */}
           {shownTab === 'access' && <RoleChangeRequestCard employeeId={e.id} refreshKey={requestsKey}
             toastOk={toastOk} toastErr={toastErr} onDecided={() => { setRequestsKey(n => n + 1); onReload?.(); }} />}
-          {shownTab === 'access' && teamView && <TeamAccessView employee={e} />}
+          {/* Read only for a team view AND for HR below Administrator (the read
+              needs only the People grant): that tab used to be blank for them
+              (People review, 12/29/2026). The read keys off the work email. */}
+          {shownTab === 'access' && (teamView || !isAdmin) && (isRemoved || !e.workEmail ? (
+            <div style={{ fontSize: 13, color: 'var(--muted)', padding: '6px 0' }}>
+              {isRemoved ? 'Removed from Nexus - their job role and Access Groups were taken away.' : 'No work email yet - access starts once they have an account.'}
+            </div>
+          ) : <TeamAccessView employee={e} />)}
           {/* keyed on updatedAt: a role change made from the Change Role modal
               re-reads the job role and access shown here */}
           {shownTab === 'access' && isAdmin && !teamView && <EmployeeAccess key={e.updatedAt} email={meEmail} identityType={e.identityType} companyId={e.company || ''} showLifecycle={!isRemoved} onExternalChanged={onExternalChanged} onRemoved={() => onRemoved?.(e.id)} toastOk={toastOk} toastErr={toastErr} onChanged={() => onReload?.()}
@@ -1494,7 +1564,7 @@ function ActionsMenu({ items, label = 'Actions', icon = null }) {
 
 // ── Hiring pipeline (Phase 2) ─────────────────────────────────────────────────
 
-export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSignature, onOpenPerson, openId = '', onOpened }) {
+export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSendForSignature, onOpenPerson, openId = '', onOpened, canEditFallback = false }) {
   const [candidates, setCandidates] = useState(null);
   // AI scoring is off unless switched on for the server (ai_switch): no score
   // chips, Leaderboard or Final Round while it is.
@@ -1536,11 +1606,18 @@ export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSe
   // Headcount Requests are off per company until Settings turns them on (Neil,
   // Oct 30 2026): no Headcount tab without any, and where they are off HR
   // starts openings by hand (directOpeningCompanies).
-  const [hcMeta, setHcMeta] = useState({ showTab: false, directOpeningCompanies: [], canEdit: true });
+  // canEdit is the server's answer (canEditHiring): until it comes, + New is
+  // not offered - a viewer used to see it first (People review, 12/29/2026).
+  // A read that FAILED has no answer, and + New must not vanish for good: it
+  // then follows what People already knows about the caller (`canEditFallback`,
+  // the test the chart uses); the server still refuses what it does not allow.
+  const [hcMeta, setHcMeta] = useState({ showTab: false, directOpeningCompanies: [], canEdit: false, failed: false });
   useEffect(() => {
     Promise.resolve().then(() => api.headcountMeta())
-      .then(m => setHcMeta({ showTab: !!m?.showTab, directOpeningCompanies: m?.directOpeningCompanies || [], canEdit: m?.canEditHiring !== false })).catch(() => {});
+      .then(m => setHcMeta({ showTab: !!m?.showTab, directOpeningCompanies: m?.directOpeningCompanies || [], canEdit: m?.canEditHiring !== false, failed: false }))
+      .catch(() => setHcMeta(m => ({ ...m, failed: true })));
   }, []);
+  const canAdd = hcMeta.failed ? !!canEditFallback : hcMeta.canEdit;
   // Roles typed in as Other on Add Candidate that have no hiring packet yet
   // (Neil, Oct 12) - the Packets button carries the count until each has one.
   const [needPackets, setNeedPackets] = useState([]);
@@ -1719,7 +1796,7 @@ export function HiringTab({ isMobile, toastOk, toastErr, onEmployeeCreated, onSe
             </button>
           )}
           {/* "+ New", the one create button across Nexus (Neil, 11/13/2026). */}
-          {hcMeta.canEdit && <NewButton items={[{ key: 'candidate', label: 'Candidate' }]} onPick={() => setAddOpen(true)} />}
+          {canAdd && <NewButton items={[{ key: 'candidate', label: 'Candidate' }]} onPick={() => setAddOpen(true)} />}
         </div>
       </div>
 
@@ -1935,7 +2012,7 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
           border: `1px ${ext ? 'dashed' : 'solid'} ${ring || (ext ? 'var(--border-hover)' : 'var(--line)')}`,   // dashed = from outside
           borderRadius: 8,
           boxShadow: ring ? `0 0 0 3px ${isTarget || selected ? 'hsla(var(--color-green),0.18)' : 'hsla(var(--color-blue),0.18)'}` : highlight ? '0 0 0 3px hsla(var(--color-blue),0.10)' : 'var(--shadow-sm)',
-          cursor: 'grab', opacity: dim ? 0.28 : isDragging ? 0.4 : 1, overflow: 'hidden',
+          cursor: dnd.canEdit === false ? 'pointer' : 'grab', opacity: dim ? 0.28 : isDragging ? 0.4 : 1, overflow: 'hidden',
           touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none',
           transition: 'border-color 0.12s, box-shadow 0.12s, opacity 0.15s',
         }}>
@@ -1970,7 +2047,7 @@ function OrgNodeCard({ e, kids, total = 0, isCollapsed, onToggle, onSelect, dnd,
 // reporting line right there. A sheet from the right (the shared Modal).
 // Pass (11/07/2026): the sheet earns its width - the whole chain above them
 // (each a step), the team in all, and Teams Message / Call.
-function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision, myEmail = '', mobile = false, onClose, onSelect, onOpenRecord }) {
+function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision, myEmail = '', mobile = false, canMove = true, onClose, onSelect, onOpenRecord }) {
   const ext = isExternalPerson(e);
   const email = (e.workEmail || '').toLowerCase();
   const everyone = [...people, ...externals.filter(x => !people.includes(x))];   // told here whether or not the chart shows them
@@ -2032,7 +2109,7 @@ function OrgSidePanel({ e, people, externals = [], entityName, inheritedDivision
         {row('Division', division ? `Lead of ${division}` : inherited ? `${inherited} (from their manager)` : '')}
         {reports.length > 0 && row('Team', `${reports.length} direct report${reports.length === 1 ? '' : 's'}${inAll > reports.length ? `, ${inAll} in all` : ''}`)}
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 10, lineHeight: 1.5 }}>
-          Change any of these on their record.{mobile ? '' : ' To move someone to a new manager, drag their card onto that manager on the chart.'}
+          Change any of these on their record.{mobile || !canMove ? '' : ' To move someone to a new manager, drag their card onto that manager on the chart.'}
         </div>
 
         {reports.length > 0 && (
@@ -2102,12 +2179,12 @@ function OrgListRows({ nodes, depth = 0, childrenOf, collapsed, onToggle, onSele
 // whose manager is filtered out, hidden (External Users off) or no longer on
 // the chart HAS a manager, so they sit under Manager Not Shown with no picker -
 // the picker there invited HR to overwrite a real manager (11/16/2026).
-function NoManagerDock({ people, hidden = [], rows, dnd, onSetManager, onSelect, selectedId, entityName, mobile = false, below = false }) {
+function NoManagerDock({ people, hidden = [], rows, dnd, onSetManager, onSelect, selectedId, entityName, mobile = false, below = false, canEdit = true }) {
   const tile = (e, email) => (
     <div role="button" tabIndex={0} data-orgtile="1" aria-label={`${fullName(e)}${e.jobTitle ? `, ${e.jobTitle}` : ''}`}
       onPointerDown={mobile ? undefined : ev => dnd.onCardPointerDown(ev, e)} onClick={mobile ? () => onSelect(e) : undefined}
       onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(e); } }}
-      style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: mobile ? 'pointer' : 'grab', marginBottom: email ? 8 : 0, touchAction: 'none', userSelect: 'none',
+      style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: mobile || !canEdit ? 'pointer' : 'grab', marginBottom: email ? 8 : 0, touchAction: 'none', userSelect: 'none',
         outline: selectedId === e.id ? '2px solid hsl(var(--color-green))' : 'none', outlineOffset: 4, borderRadius: 6, opacity: dnd.draggingId === e.id ? 0.4 : 1 }}>
       <Avatar e={e} size={34} card={false} />
       <span style={{ flex: 1, minWidth: 0 }}>
@@ -2119,15 +2196,15 @@ function NoManagerDock({ people, hidden = [], rows, dnd, onSetManager, onSelect,
   return (
     <aside aria-label="No manager" style={{ width: below ? '100%' : 272, flex: 'none', border: '1px solid var(--line)', borderRadius: 8, background: 'var(--card)', padding: '12px 14px', alignSelf: below ? 'stretch' : 'flex-start', maxHeight: below ? 'none' : 'max(360px, calc(100vh - 240px))', overflowY: 'auto', boxSizing: 'border-box' }}>
       <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>No Manager <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{people.length}</span></div>
-      <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2, marginBottom: 6, lineHeight: 1.4 }}>Pick who they report to{mobile ? '' : ', or drag them onto a manager'}.</div>
+      {canEdit && <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2, marginBottom: 6, lineHeight: 1.4 }}>Pick who they report to{mobile ? '' : ', or drag them onto a manager'}.</div>}
       <div style={below ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', columnGap: 20 } : undefined}>
       {people.map(e => {
         const email = (e.workEmail || '').toLowerCase();
         return (
           <div key={e.id} data-email={email} className="nx-orgcard" style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
-            {tile(e, email)}
-            <PersonSelect value={null} onChange={v => v && onSetManager(e, v)} people={rows.filter(r => r.email !== email)} allowNone={false}
-              placeholder="Reports to" ariaLabel={`Reports To for ${fullName(e)}`} style={{ height: 34, borderRadius: 8, fontSize: 13 }} />
+            {tile(e, canEdit ? email : '')}
+            {canEdit && <PersonSelect value={null} onChange={v => v && onSetManager(e, v)} people={rows.filter(r => r.email !== email)} allowNone={false}
+              placeholder="Reports to" ariaLabel={`Reports To for ${fullName(e)}`} style={{ height: 34, borderRadius: 8, fontSize: 13 }} />}
           </div>
         );
       })}
@@ -2153,7 +2230,7 @@ function NoManagerDock({ people, hidden = [], rows, dnd, onSetManager, onSelect,
 // "it shouldn't clutter the screen but it's important that they are
 // available"): who they report to, changed here or by dragging a row onto
 // somebody on the chart. A row is never itself a drop target (no data-email).
-function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager, onSelect, onClose, mobile = false, below = false }) {
+function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager, onSelect, onClose, mobile = false, below = false, canEdit = true }) {
   const [q, setQ] = useState('');
   const has = e => !!(e.managerEmail || '').trim();
   const shown = externals.filter(e => !q.trim() || foldText(`${fullName(e)} ${e.jobTitle || ''} ${e.externalCompany || ''}`).includes(foldText(q.trim())))
@@ -2164,7 +2241,7 @@ function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager,
         <span style={{ flex: 1, fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>External Users <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{externals.length}</span></span>
         <button type="button" onClick={onClose} aria-label="Close External Users" style={{ border: 'none', background: 'none', color: 'var(--muted)', cursor: 'pointer', padding: 4, display: 'inline-flex' }}><X size={15} /></button>
       </div>
-      <div style={{ fontSize: 13, color: 'var(--muted)', margin: '2px 0 10px', lineHeight: 1.4 }}>Pick who they report to{mobile ? '' : ', or drag them onto someone'}.</div>
+      {canEdit && <div style={{ fontSize: 13, color: 'var(--muted)', margin: '2px 0 10px', lineHeight: 1.4 }}>Pick who they report to{mobile ? '' : ', or drag them onto someone'}.</div>}
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink)', cursor: 'pointer', marginBottom: 10 }}>
         <input type="checkbox" checked={showAll} onChange={ev => onShowAll(ev.target.checked)} /> Show everyone on the chart
       </label>
@@ -2179,15 +2256,15 @@ function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager,
           <div key={e.id} data-ext-row="" style={{ padding: '10px 0', borderTop: '1px solid var(--line)' }}>
             <div role="button" tabIndex={0} data-orgtile="1" aria-label={fullName(e)} onPointerDown={mobile ? undefined : ev => dnd.onCardPointerDown(ev, e)}
               onClick={mobile ? () => onSelect(e) : undefined} onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onSelect(e); } }}
-              style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: mobile ? 'pointer' : 'grab', marginBottom: 8, touchAction: mobile ? 'auto' : 'none', userSelect: 'none', borderRadius: 6, opacity: dnd.draggingId === e.id ? 0.4 : 1 }}>
+              style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: mobile || !canEdit ? 'pointer' : 'grab', marginBottom: canEdit ? 8 : 0, touchAction: mobile ? 'auto' : 'none', userSelect: 'none', borderRadius: 6, opacity: dnd.draggingId === e.id ? 0.4 : 1 }}>
               <Avatar e={e} size={34} card={false} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fullName(e)}</span>
                 <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[e.jobTitle, e.externalCompany].filter(Boolean).join(' · ') || '-'}</span>
               </span>
             </div>
-            <PersonSelect value={(e.managerEmail || '').toLowerCase() || null} onChange={v => onSetManager(e, v || '')} people={rows.filter(r => r.email !== (e.workEmail || '').toLowerCase())}
-              placeholder="Reports to" noneLabel="Nobody" ariaLabel={`Reports To for ${fullName(e)}`} style={{ height: 34, borderRadius: 8, fontSize: 13 }} />
+            {canEdit && <PersonSelect value={(e.managerEmail || '').toLowerCase() || null} onChange={v => onSetManager(e, v || '')} people={rows.filter(r => r.email !== (e.workEmail || '').toLowerCase())}
+              placeholder="Reports to" noneLabel="Nobody" ariaLabel={`Reports To for ${fullName(e)}`} style={{ height: 34, borderRadius: 8, fontSize: 13 }} />}
           </div>
         ))}
         {!shown.length && <div style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 0' }}>Nobody matches.</div>}
@@ -2197,7 +2274,10 @@ function ExternalsDock({ externals, rows, showAll, onShowAll, dnd, onSetManager,
 }
 
 const ORG_EXTERNALS_KEY = 'nx-orgchart-externals';
-function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOpenRecord, toastOk, toastErr }) {
+// `canEdit` (People review, 12/29/2026): a People viewer's chart is read
+// only - a card still opens, but nothing drags and neither list offers a
+// Reports To picker, since the server refuses a viewer's change.
+function OrgChartTab({ employees, externals = [], entities = [], canEdit = true, onUpdated, onOpenRecord, toastOk, toastErr }) {
   // External users on the chart is an option (Neil, Oct 14 2026): off by
   // default, remembered per device. On, every external with a work email
   // joins the tree under whoever they report to, with a clear External
@@ -2324,7 +2404,8 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
     const move = (m) => {
       const st = dragRef.current; if (!st) return;
       if (!st.dragging) {
-        if (Math.hypot(m.clientX - start.x, m.clientY - start.y) < 6) return;
+        if (st.moved || Math.hypot(m.clientX - start.x, m.clientY - start.y) < 6) return;
+        if (!canEdit) { st.moved = true; return; }   // read only: nothing drags, and a press that moved is not a tap
         st.dragging = true; setDraggingId(st.person.id);
       }
       st.last = { x: m.clientX, y: m.clientY };
@@ -2380,7 +2461,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
             if (inCanvas) toastErr(`Drop ${fullName(st.person)} on the person they report to.`);
           }
         }
-      } else if (st) {
+      } else if (st && !st.moved) {
         setSelected(st.person);    // no meaningful movement → treat as a tap
       }
     };
@@ -2388,7 +2469,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
     window.addEventListener('pointerup', up);
   };
 
-  const dnd = { draggingId, setDraggingId, overKey, setOverKey, drop, onCardPointerDown };
+  const dnd = { draggingId, setDraggingId, overKey, setOverKey, drop, onCardPointerDown, canEdit };
   // Managers (people with reports) before leaves, then alphabetical - keeps
   // wide sibling rows readable
   const kidCount = e => (childrenMap.get((e.workEmail || '').toLowerCase()) || []).length;
@@ -2449,12 +2530,47 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       visChildren.get(m).push(e);
     }
   }
+  // Two people who report to each other, or someone who reports to themselves,
+  // each "have a manager": no top reaches them, so they and everyone under
+  // them were drawn nowhere. One member of each loop stands at the top instead
+  // (taken out from under their own report), where HR can see the loop and
+  // undo it - the Contact Directory's chart does the same (People review, 12/29/2026).
+  const loopTops = new Set();
+  {
+    const mailOf = (e) => (e.workEmail || '').toLowerCase();
+    const visByEmail = new Map(visible.map(e => [mailOf(e), e]));
+    const reached = new Set();
+    const walk = (top) => {
+      const stack = [top];
+      while (stack.length) {
+        const at = stack.pop();
+        if (reached.has(at.id)) continue;
+        reached.add(at.id);
+        stack.push(...(visChildren.get(mailOf(at)) || []));
+      }
+    };
+    for (const e of visible) if (!(mgrOf(e) && visEmails.has(mgrOf(e)))) walk(e);
+    for (const e of visible) {
+      if (reached.has(e.id)) continue;
+      // Up from here until someone comes round again: that stretch is the loop.
+      const path = [];
+      let cur = e;
+      while (cur && !path.includes(cur)) { path.push(cur); cur = visByEmail.get(mgrOf(cur)); }
+      if (!cur) continue;
+      const loop = path.slice(path.indexOf(cur));
+      const top = loop.slice().sort((a, b) => fullName(a).localeCompare(fullName(b)))[0];
+      const under = (visChildren.get(mgrOf(top)) || []).filter(k => k.id !== top.id);
+      if (under.length) visChildren.set(mgrOf(top), under); else visChildren.delete(mgrOf(top));
+      loopTops.add(top.id);
+      walk(top);
+    }
+  }
   for (const arr of visChildren.values()) {
     arr.sort((a, b) => ((visChildren.get((b.workEmail || '').toLowerCase()) || []).length
       - (visChildren.get((a.workEmail || '').toLowerCase()) || []).length)
       || fullName(a).localeCompare(fullName(b)));
   }
-  const visHasManager = e => (e.managerEmail || '') && visEmails.has((e.managerEmail || '').toLowerCase());
+  const visHasManager = e => !loopTops.has(e.id) && (e.managerEmail || '') && visEmails.has((e.managerEmail || '').toLowerCase());
   const visChildrenOf = (e) => visChildren.get((e.workEmail || '').toLowerCase()) || [];
   // Team size under each person (direct and indirect), for the count's
   // "in all" and for putting the biggest tree first.
@@ -2467,9 +2583,9 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   // Ordered by staff alone: opening someone's external people moves nobody.
   const staffBelow = e => countBelow(e, k => visChildrenOf(k).filter(x => !isExternalPerson(x)));
   const onTop = e => !isExternalPerson(e) && isTop(e.jobTitle, e.managerEmail);
-  const visRoots = visible.filter(e => !visHasManager(e) && (visChildrenOf(e).length > 0 || onTop(e)))
+  const visRoots = visible.filter(e => !visHasManager(e) && (visChildrenOf(e).length > 0 || onTop(e) || loopTops.has(e.id)))
     .sort((a, b) => (staffBelow(b) - staffBelow(a)) || fullName(a).localeCompare(fullName(b)));
-  const loose = visible.filter(e => !visHasManager(e) && !visChildrenOf(e).length && !onTop(e));
+  const loose = visible.filter(e => !visHasManager(e) && !visChildrenOf(e).length && !onTop(e) && !loopTops.has(e.id));
   // No Manager = no "Reports to" at all; a manager who is only off screen
   // (a filter, External Users off, inactive) is not "no manager".
   // Only people who are NOT on the chart: the top of a tree is on it already
@@ -2528,7 +2644,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
         divName={div} divColor={divColor(div)} isHead={!!(e.division || '').trim()}
         dim={activeDiv && div !== activeDiv}
         extTag={extTagOf(e)}
-        onUnlink={e.managerEmail ? onUnlink : null} />
+        onUnlink={canEdit && e.managerEmail ? onUnlink : null} />
     );
   };
 
@@ -2628,11 +2744,11 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
   const below = mobile || narrow;
   const noManager = (visUnlinked.length > 0 || visManagerHidden.length > 0) && (
     <NoManagerDock people={visUnlinked} hidden={visManagerHidden} rows={pickerRows} dnd={dnd} onSetManager={(person, email) => drop(email, person)}
-      onSelect={setSelected} selectedId={selected?.id} entityName={entityName} mobile={mobile} below={below} />
+      onSelect={setSelected} selectedId={selected?.id} entityName={entityName} mobile={mobile} below={below} canEdit={canEdit} />
   );
   const extList = extDock && liveExternals.length > 0 && (
     <ExternalsDock externals={liveExternals} rows={pickRows(everyone)} showAll={includeExternal} onShowAll={setIncludeExternal} dnd={dnd}
-      onSetManager={(person, email) => drop(email || '__none__', person)} onSelect={setSelected} onClose={() => setExtDock(false)} mobile={mobile} below={below} />
+      onSetManager={(person, email) => drop(email || '__none__', person)} onSelect={setSelected} onClose={() => setExtDock(false)} mobile={mobile} below={below} canEdit={canEdit} />
   );
   const dock = (extList || noManager) && <div style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 'none', minWidth: 0 }}>{extList}{noManager}</div>;
   return (
@@ -2752,7 +2868,7 @@ function OrgChartTab({ employees, externals = [], entities = [], onUpdated, onOp
       )}
 
       {selected && (
-        <OrgSidePanel e={selected} people={people} externals={liveExternals} entityName={entityName} myEmail={viewerEmail} mobile={mobile}
+        <OrgSidePanel e={selected} people={people} externals={liveExternals} entityName={entityName} myEmail={viewerEmail} mobile={mobile} canMove={canEdit}
           inheritedDivision={(selected.division || '').trim() ? '' : divisionOf(selected)}
           onClose={() => setSelected(null)} onSelect={setSelected} onOpenRecord={onOpenRecord} />
       )}
@@ -2837,12 +2953,20 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
       </button>
     </span>
   ) : <PersonSearchSelect placeholder={label.startsWith('backup') ? 'Backup (optional)' : 'Department head (optional)'} groups={[{ label: 'Nexus People', people }]} onPick={onPick} />;
+  // A department cannot be brought back and everyone in it loses it, so its
+  // Delete is a held dialog like Delete Company (Hold to confirm; People
+  // review, 12/29/2026): the dialog waits for the call and keeps the reason
+  // when it is refused.
   async function remove(d) {
-    if (!await dialog.confirm(
+    await dialog.confirm(
       `Delete the "${d.name}" department? Anyone currently assigned to it will be left with no department - you can reassign them on their profile.`,
-      { title: 'Delete department', confirmText: 'Delete', danger: true })) return;
-    try { const list = await api.deleteCompanyDepartment(entity.id, d.id); setDepts(list); refreshDirectory(); }
-    catch (e) { toastErr(e?.message || 'Could not remove department.'); }
+      { title: 'Delete Department', confirmText: 'Delete', doneText: 'Deleted', hold: true, holdMs: HOLD_MAJOR_MS,
+        onConfirm: async () => {
+          let list;
+          try { list = await api.deleteCompanyDepartment(entity.id, d.id); }
+          catch (e) { throw new Error(e?.message || 'Could not remove department.', { cause: e }); }
+          setDepts(list); refreshDirectory();
+        } });
   }
   async function rename(d) {
     const n = editName.trim();
@@ -2955,7 +3079,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
   // Pydantic's exclude_unset leaves whatever a company already has in the DB
   // untouched (still rendered in signatures); this form just stops offering
   // a way to view/set it.
-  const blank = { name: '', legal_name: '', country: '', region: '', tax_id: '', physical_address: '', mailing_address: '', signatory: '', signatory_email: '', notes: '', domains: '', work_email_domain: '', manager_emails: [], hr_contact_email: '', it_contact_email: '', invoice_recipients: '', logo_url: '', website: '', main_phone: '', main_phone_type: 'phone', main_phone_country: 'US', facebook_url: '', twitter_url: '', instagram_url: '' };
+  const blank = { name: '', legal_name: '', country: '', region: '', tax_id: '', physical_address: '', mailing_address: '', signatory: '', signatory_email: '', notes: '', domains: '', work_email_domain: '', manager_emails: [], hr_contact_email: '', it_contact_email: '', invoice_recipients: '', logo_url: '', website: '', main_phone: '', main_phone_type: 'phone', facebook_url: '', twitter_url: '', instagram_url: '' };
   const [mode, setMode] = useState(null);   // null = list · 'new' · <id> editing
   const [tab, setTab] = useState('overview');
   const { can, hrScope, canAccessModule } = useRole();
@@ -2990,9 +3114,11 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
   const personName = email => [...people, ...externals].find(p => (p.email || '').toLowerCase() === (email || '').toLowerCase())?.name || '';
   const isExternal = email => externals.some(p => (p.email || '').toLowerCase() === (email || '').toLowerCase());
   async function saveGroupMgr(email) {
+    const before = groupMgr;
     setGroupMgr(email); setGroupMgrBusy(true);
     try { await api.setGroupManager(email); toastOk(email ? 'Group manager set.' : 'Group manager cleared.'); }
-    catch (e) { toastErr(e?.message || 'Could not save group manager.'); }
+    // Not saved: the picker shows who it still is, not the pick that failed.
+    catch (e) { setGroupMgr(before); toastErr(e?.message || 'Could not save group manager.'); }
     setGroupMgrBusy(false);
   }
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
@@ -3004,16 +3130,8 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
     // types before the change just gets treated as a plain phone number now,
     // number and all, rather than the form having to still offer them.
     const phoneType = 'phone';
-    // "phone" numbers store the dial code baked into mainPhone itself
-    // ("+1 7003313331") - split it back apart here so the country picker and
-    // number box seed correctly. No match just means the stored value
-    // predates this format, or was fax/telephone (never had a dial code) - it
-    // lands whole in the number box, country defaults to US.
-    let phoneCountry = 'US', phoneNumber = en.mainPhone || '';
-    if (en.mainPhoneType === 'phone' && en.mainPhone) {
-      const hit = COUNTRIES.find(c => en.mainPhone.startsWith(c.dial + ' '));
-      if (hit) { phoneCountry = hit.code; phoneNumber = en.mainPhone.slice(hit.dial.length + 1); }
-    }
+    // The number is the one phone box now (Neil, 12/29/2026): it opens whole,
+    // code and all, and is sent as it is stored until someone types in it.
     const seeded = { name: en.name, legal_name: en.legalName || '', country: en.country || '', region: en.region || '', tax_id: en.taxId || '',
       physical_address: en.physicalAddress || '', mailing_address: en.mailingAddress || '',
       signatory: en.signatory || '', signatory_email: en.signatoryEmail || '', notes: en.notes || '', domains: en.domains || '', work_email_domain: en.workEmailDomain || '',
@@ -3021,7 +3139,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
       hr_contact_email: en.hrContactEmail || '',
       it_contact_email: en.itContactEmail || '',
       invoice_recipients: (en.invoiceRecipients || []).join(', '),
-      logo_url: en.logoUrl || '', website: en.website || '', main_phone: phoneNumber, main_phone_type: phoneType, main_phone_country: phoneCountry, facebook_url: en.facebookUrl || '', twitter_url: en.twitterUrl || '', instagram_url: en.instagramUrl || '' };
+      logo_url: en.logoUrl || '', website: en.website || '', main_phone: en.mainPhone || '', main_phone_type: phoneType, facebook_url: en.facebookUrl || '', twitter_url: en.twitterUrl || '', instagram_url: en.instagramUrl || '' };
     setF(seeded); formSnapshotRef.current = seeded; setTab(firstTab); setMode(en.id);
   };
   // Opened on a company by the shell: follow it (and a later switch of the
@@ -3049,14 +3167,9 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
   async function save() {
     if (!f.name.trim() || busy) return; setBusy(true);
     try {
-      // main_phone_country is UI-only (drives the dropdown) - the dial code
-      // gets baked into main_phone itself before it's sent, so the backend
-      // never needs to know the country/dial-code mapping.
-      const { main_phone_country, ...rest } = f;
-      const dial = COUNTRIES.find(c => c.code === main_phone_country)?.dial || '';
       const payload = {
-        ...rest,
-        main_phone: f.main_phone_type === 'phone' && f.main_phone.trim() ? `${dial} ${f.main_phone.trim()}` : f.main_phone.trim(),
+        ...f,
+        main_phone: f.main_phone.trim(),
         invoice_recipients: (f.invoice_recipients || '').split(/[,\s;]+/).filter(Boolean),
       };
       // Domains only when they changed: they re-tag untagged people, and a
@@ -3228,16 +3341,12 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
                 <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 14 }}>
                   <div style={{ flex: '0 1 200px' }}>{field('WEBSITE', 'website', { placeholder: 'e.g. greensglobal.com' })}</div>
                   <div style={{ flex: '1 1 340px' }}>
-                    <label style={FL}>MAIN PHONE</label>
+                    <label style={FL} htmlFor="en-main-phone">MAIN PHONE</label>
                     {/* Just a phone number now (Neil, Sep 22: "let's not add bloat...
                         nobody is faxing anymore") - fax/telephone dropped from the
-                        picker; main_phone_type is always sent as "phone". */}
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <select className="form-input" style={{ width: 92, flexShrink: 0 }} value={f.main_phone_country} onChange={e => set('main_phone_country', e.target.value)}>
-                        {COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.dial}</option>)}
-                      </select>
-                      <input className="form-input" style={{ flex: 1, minWidth: 160 }} value={f.main_phone} onChange={e => set('main_phone', e.target.value)} placeholder="company main line" />
-                    </div>
+                        picker; main_phone_type is always sent as "phone". The one
+                        phone box (Neil, 12/29/2026): its code starts at the company's country. */}
+                    <PhoneField id="en-main-phone" value={f.main_phone} onChange={v => set('main_phone', v)} defaultCountry={f.country} ariaLabel="Main Phone" />
                   </div>
                 </div>
                 <div style={{ gridColumn: '1 / -1' }}>
@@ -3844,7 +3953,10 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
-  const load = useCallback(() => api.getWorkSites().then(setSites).catch(() => setSites([])), []);
+  // A failed read says so with Retry - never "No locations yet." (People
+  // review, 12/29/2026). A list already on screen stays under the notice.
+  const [loadErr, setLoadErr] = useState(false);
+  const load = useCallback(() => { setLoadErr(false); return api.getWorkSites().then(setSites).catch(() => setLoadErr(true)); }, []);
   useEffect(() => { load(); api.getEntities().then(setEntities).catch(() => {}); }, [load]);
   const entityName = id => entities.find(en => en.id === id)?.name || '';
 
@@ -3860,12 +3972,19 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
   async function remove(s) {
     const used = (s.companies || []).map(entityName).filter(Boolean);
     const msg = used.length ? `Delete "${s.name}"? It is removed from ${used.join(', ')} too.` : `Delete "${s.name}"?`;
-    if (!await dialog.confirm(msg, { title: 'Delete Location', confirmText: 'Delete', danger: true })) return;
-    try { await api.deleteWorkSite(s.id); await load(); toastOk('Location deleted.'); }
-    catch (e) { toastErr(e?.message || 'Could not delete.'); }
+    // Gone for good, from every company that uses it: held (Hold to confirm).
+    await dialog.confirm(msg, {
+      title: 'Delete Location', confirmText: 'Delete', doneText: 'Deleted', hold: true, holdMs: HOLD_MAJOR_MS,
+      onConfirm: async () => {
+        try { await api.deleteWorkSite(s.id); }
+        catch (e) { throw new Error(e?.message || 'Could not delete.', { cause: e }); }
+        await load(); toastOk('Location deleted.');
+      },
+    });
   }
 
-  if (sites === null) return <SkeletonBlocks count={3} height={48} borderRadius={10} />;
+  const loadFailed = loadErr && <ErrorBanner message="Couldn't load locations right now." onRetry={load} />;
+  if (sites === null) return loadFailed || <SkeletonBlocks count={3} height={48} borderRadius={10} />;
   if (mode) {
     const used = mode === 'new' ? [] : (sites.find(s => s.id === mode)?.companies || []);
     return <WorkSiteForm f={f} set={set} busy={busy} onBack={() => setMode(null)} onSave={save} siteId={mode === 'new' ? '' : mode}
@@ -3883,6 +4002,7 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
   };
   return (
     <div>
+      {loadFailed && <div style={{ marginBottom: 10 }}>{loadFailed}</div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 8 }}>
         <p style={{ flex: 1, minWidth: 200, fontSize: 12, color: 'var(--muted)', margin: 0 }}>Every location, entered once. Pick the companies whose people punch in at each one - here, or under Locations with the company picked.</p>
         <div style={{ position: 'relative' }}>
@@ -4030,12 +4150,22 @@ export default function HR({ activeSub, onSubChange }) {
   // returns to the list, Forward reopens them, and the link can be sent. The
   // selection is still state, so a screen with no address (a test, an embed)
   // works as before.
-  const setSelectedId = (id) => (id === selectedId ? setSelectedIdNow(id) : guardRecordLeave(() => {
-    if (id && !selectedId) listScroll.current = { y: window.scrollY, v: document.querySelector('.viewport')?.scrollTop || 0 };
+  const setSelectedId = (id) => {
+    if (id !== selectedId) {
+      guardRecordLeave(() => {
+        if (id && !selectedId) listScroll.current = { y: window.scrollY, v: document.querySelector('.viewport')?.scrollTop || 0 };
+        setSelectedIdNow(id);
+        if (id) onSubChange?.(personSub(id));
+        else if (personOfSub(activeSub)) onSubChange?.('hr-people');
+      });
+      return;
+    }
     setSelectedIdNow(id);
-    if (id) onSubChange?.(personSub(id));
-    else if (personOfSub(activeSub)) onSubChange?.('hr-people');
-  }));
+    // Already the one open, but the address is another's (a bell's
+    // hr-documents-<id> link landing on their open page): it still becomes
+    // theirs, so Back and a copied link work (People review, 12/29/2026).
+    if (id && personOfSub(activeSub) !== id) onSubChange?.(personSub(id));
+  };
   const subWas = useRef('');
   useEffect(() => {
     const now = personOfSub(activeSub), was = subWas.current;
@@ -4052,19 +4182,32 @@ export default function HR({ activeSub, onSubChange }) {
     requestAnimationFrame(() => { window.scrollTo(0, y); const el = document.querySelector('.viewport'); if (el) el.scrollTop = v; });
   }, [selectedId]);
   const [formOpen,  setFormOpen]  = useState(false);
-  const [editing,   setEditing]   = useState(null);
   // Company Setup / Work Sites / Sync M365 moved to the Admin module in full
-  // (Pranshu, Sep 9) - entities/sites data stays (used throughout this
-  // screen for filters, dropdowns, scope names), the editors don't.
+  // (Pranshu, Sep 9) - the entities stay (used throughout this screen for
+  // filters, dropdowns, scope names), the editors don't. The locations went
+  // with them: nothing here reads them (People review, 12/29/2026).
   const [entities,  setEntities]  = useState([]);
-  const [sites,     setSites]     = useState([]);
   const [toast,     setToast]     = useState(null);
   // Open checklists per person ({employeeId: [progress]}) for the directory
   // and profile chips; refreshed when People or Checklists is opened.
   const [clProgress, setClProgress] = useState({});
   const [openTab, setOpenTab] = useState('overview'); // the profile tab a jump should land on
+  // Counts the jumps, so a page that is already open follows one too (a
+  // bell's Documents link for the person on screen used to change nothing).
+  const [jump, setJump] = useState(0);
   // The ONE way to open a person from anywhere in People: their page, on a tab.
-  const openPerson = (id, tab = 'overview') => { if (!id) return; setOpenTab(tab); setSelectedId(id); };
+  const openPerson = (id, tab = 'overview') => {
+    if (!id) return;
+    // Removed People cannot show someone who works here: a jump to them
+    // leaves that list first (the address changed and nothing opened).
+    if (statusF === DELETED_F && !deletedEmployees.some(e => e.id === id)) setStatusF('All');
+    setOpenTab(tab); setJump(n => n + 1); setSelectedId(id);
+  };
+  // The listeners below are built once per list of people: they call the
+  // openPerson of the render on screen, never the one they were built with
+  // (that one held an old selection - People review, 12/29/2026).
+  const openPersonNow = useRef(openPerson);
+  useEffect(() => { openPersonNow.current = openPerson; });
   // Bell / email "Review Request" on a role change (Pranshu, Oct 13) lands on
   // hr-role-change-<id>: open the decision right away, then People.
   const [roleDecisionId, setRoleDecisionId] = useState(null);
@@ -4107,6 +4250,14 @@ export default function HR({ activeSub, onSubChange }) {
     const m = String(activeSub || '').match(/^hr-probation-(.+)$/);
     if (m) { setProbationFocus(m[1]); openPerson(m[1]); }
   }, [activeSub]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Used once: after their page has been open and is left, the next open is
+  // an ordinary one (it used to scroll to Probation every time).
+  const focusShown = useRef(false);
+  useEffect(() => {
+    if (!probationFocus) return;
+    if (selectedId === probationFocus) focusShown.current = true;
+    else if (focusShown.current) { focusShown.current = false; setProbationFocus(''); }
+  }, [selectedId, probationFocus]);
   // The federal-form bells ("W-4 Signed - <name>", 11/02/2026) land on
   // hr-documents-<employee id>: the person's Documents tab.
   useEffect(() => {
@@ -4152,7 +4303,7 @@ export default function HR({ activeSub, onSubChange }) {
       const em = (email || '').trim().toLowerCase();
       if (!em) return;
       const match = [...employees, ...extEmployees].find(x => (x.workEmail || '').toLowerCase() === em);
-      if (match) { if (tab) setOpenTab(tab); setSelectedId(match.id); }
+      if (match) openPersonNow.current(match.id, tab || undefined);
       else toastErr(`${em} is not in People.`);
     };
     const pending = takePendingPerson();
@@ -4191,9 +4342,8 @@ export default function HR({ activeSub, onSubChange }) {
       .finally(() => setDeletedLoading(false));
   }
   const loadEntities = () => api.getEntities().then(setEntities).catch(() => setEntities([]));
-  const loadSites = () => api.getWorkSites().then(setSites).catch(() => setSites([]));
   useEffect(load, []);
-  useEffect(() => { loadEntities(); loadSites(); }, []);
+  useEffect(() => { loadEntities(); }, []);
   useEffect(() => { api.hrCustomFields().then(r => setCfDefs(Array.isArray(r) ? r : [])).catch(() => setCfDefs([])); }, []);
   const cfField = cfDefs.find(f => f.fieldKey === cfKey) || null;
   // Every person action (offboard, hire, status change, remove, restore,
@@ -4204,16 +4354,27 @@ export default function HR({ activeSub, onSubChange }) {
   // layer already drops its GET cache on every write, so this reads fresh.
   const [peopleRev, setPeopleRev] = useState(0);
   const refreshPeople = () => { load(); setPeopleRev(n => n + 1); };
+  // A write on a person's Checklists tab, or a file added to their Documents
+  // (an ID on file ticks a step by itself): the progress alone is read again.
+  const refreshChecklists = () => setPeopleRev(n => n + 1);
+  // Both lists are the whole company's, so opening, closing or stepping
+  // through people's pages (J / K) does not re-read them (People review,
+  // 12/29/2026): the checklists re-read when something says they changed
+  // (refreshPeople, refreshChecklists), the role requests when a decision
+  // re-reads the people or closes the decision sheet.
   useEffect(() => {
     if (hrTeam || (sub !== 'hr-people' && sub !== 'hr-checklists')) return;
     api.getChecklistProgress().then(r => setClProgress(r.progress || {})).catch(() => {});
-  }, [sub, selectedId, hrTeam, peopleRev]);
+  }, [sub, hrTeam, peopleRev]);
   useEffect(() => {
     if (sub !== 'hr-people') return;
     api.getRoleChangeRequests()
       .then(rows => setPendingRoles(Object.fromEntries((rows || []).map(r => [r.employeeId, r]))))
       .catch(() => {});
-  }, [sub, selectedId, employees, roleDecisionId]);
+  }, [sub, employees, roleDecisionId]);
+  // People editors (the test the person's page uses): a viewer is not offered
+  // + New or a chart that drags - the server refuses both.
+  const canEditPeople = canAccessModule('hr', 'manager', 'editor');
   const canStartChecklists = canAccessModule('hr', 'administrator', 'editor');
   const openChecklistOf = (id) => openPerson(id, 'checklists');
   const entityName = id => entities.find(en => en.id === id)?.name || '';
@@ -4226,6 +4387,12 @@ export default function HR({ activeSub, onSubChange }) {
   }, [employees, companyF]);
 
   const showingDeleted = statusF === DELETED_F;
+  // The read failed and there is nothing to show: that is not an empty
+  // company. Only the error and Retry stand - no "0 people", no "No people
+  // yet. Add the first one" (People review, 12/29/2026). With rows already on
+  // screen (a later re-read failed) the list stays under the notice.
+  const loadFailed = !!error && !showingDeleted && employees.length + extEmployees.length === 0;
+  const retryLoad = () => { setLoading(true); load(); };
   // A stat card counts the whole directory, so opening it clears the other
   // filters - the list then holds exactly the number clicked (11/16/2026).
   const clearDirectoryFilters = () => {
@@ -4279,7 +4446,9 @@ export default function HR({ activeSub, onSubChange }) {
     else if (k === 'deleted') { setStatusF(DELETED_F); loadDeleted(); }
   };
   const everyone = useMemo(() => [...employees, ...extEmployees], [employees, extEmployees]);
-  const sentence = useMemo(() => sentenceCounts(everyone, { search, companies: companyF, departments: deptF }), [everyone, search, companyF, deptF]);
+  // A More Details filter narrows the list, so the sentence counts by it too.
+  const sentence = useMemo(() => sentenceCounts(everyone, { search, companies: companyF, departments: deptF,
+    keep: cfField && cfF ? (e) => matchesFieldFilter(cfField, e.customFields?.[cfField.fieldKey], cfF) : null }), [everyone, search, companyF, deptF, cfField, cfF]);
   // The register's order is the walker's order: a person's page steps through
   // the list as it was sorted. Kept in this browser.
   const [sort, setSortNow] = useState(savedSort);
@@ -4367,7 +4536,7 @@ export default function HR({ activeSub, onSubChange }) {
     setSelectedId(null);
     refreshPeople();
   };
-  const onSaved = saved => {
+  const applySaved = (saved, open) => {
     // A caller with no saved row (an access change) only asks for a re-read
     // (11/16/2026: reading saved.id on undefined threw after every Access
     // tab change and showed an error toast over a save that had worked).
@@ -4384,7 +4553,7 @@ export default function HR({ activeSub, onSubChange }) {
     const drop = prev => prev.filter(e => e.id !== saved.id);
     setEmployees(ext ? drop : upsert);
     setExtEmployees(ext ? upsert : drop);
-    setSelectedId(saved.id);
+    if (open) setSelectedId(saved.id);
     refreshPeople();   // the row above is instant; this brings the server's word (counts, chips, side effects)
     // Profile edits auto-mirror to the linked Entra account (backend, best-effort)
     // - tell the user whether M365 actually took the change.
@@ -4398,6 +4567,11 @@ export default function HR({ activeSub, onSubChange }) {
       toastOk('Saved.');
     }
   };
+  const onSaved = saved => applySaved(saved, true);
+  // The chart's saves stay on the chart: selecting the person also changes
+  // the address to their page (12/27/2026), so every drag, Reports To pick
+  // and Undo used to leave the chart (People review, 12/29/2026).
+  const onChartSaved = saved => applySaved(saved, false);
 
   // People is a dropdown (Neil, 11/03/2026): the directory itself, the
   // Organizational Chart and the Investor Chart sit under it; a click on the tab
@@ -4490,13 +4664,13 @@ export default function HR({ activeSub, onSubChange }) {
                 Contractor, External - admins only - or Guest, Neil 11/03/2026);
                 From Hiring lists the candidates closest to joining and opens
                 one's card in Hiring, where hiring happens. */}
-            {!hrTeam && (
+            {!hrTeam && canEditPeople && (
               <NewButton testId="hr-new" menuLabel="New" title="Add someone to People"
                 items={[
                   { key: 'person', label: 'Person', hint: 'Employee, contractor, external or guest', Icon: UserPlus },
                   { key: 'hiring', label: 'From Hiring...', hint: 'Someone at Offer or Decision in Hiring', Icon: Briefcase },
                 ]}
-                onPick={(k) => { if (k === 'person') { setEditing(null); setFormOpen(true); } else setFromHiringOpen(true); }} />
+                onPick={(k) => { if (k === 'person') setFormOpen(true); else setFromHiringOpen(true); }} />
             )}
           </div>
           </ModuleActions>
@@ -4530,7 +4704,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
 
       {sub === 'hr-hiring' && (
-        <HiringTab isMobile={isMobile} toastOk={toastOk} toastErr={toastErr} openId={hiringOpenId} onOpened={() => setHiringOpenId('')}
+        <HiringTab isMobile={isMobile} toastOk={toastOk} toastErr={toastErr} openId={hiringOpenId} onOpened={() => setHiringOpenId('')} canEditFallback={canEditPeople}
           onOpenPerson={id => openPerson(id)}
           onEmployeeCreated={emp => { setEmployees(prev => [...prev, emp].sort((a, b) => fullName(a).localeCompare(fullName(b)))); refreshPeople(); }}
           onSendForSignature={c => {
@@ -4543,7 +4717,7 @@ export default function HR({ activeSub, onSubChange }) {
             window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'documents', sub: 'documents-esign' } }));
           }} />
       )}
-      {sub === 'hr-org' && <OrgChartTab employees={employees} externals={extEmployees} entities={entities} onUpdated={onSaved}
+      {sub === 'hr-org' && <OrgChartTab employees={employees} externals={extEmployees} entities={entities} canEdit={canEditPeople} onUpdated={onChartSaved}
         onOpenRecord={p => openPerson(p.id)} toastOk={toastOk} toastErr={toastErr} />}
       {sub === 'hr-investors' && <InvestorChart employees={employees} toastOk={toastOk} toastErr={toastErr} />}
       {/* Leave balances, the year end, approval stand-ins and the old Leave
@@ -4593,9 +4767,9 @@ export default function HR({ activeSub, onSubChange }) {
         {/* HR letters waiting on HR (Oct 27 2026) - the server decides who sees them: the company's HR contact, administrators, Full HR. */}
         <LetterRequestsPanel toastOk={toastOk} toastErr={toastErr} />
 
-        {error && (
+        {error && !loadFailed && (
           <div style={{ background: 'var(--bad-bg)', color: 'var(--bad-fg)', borderRadius: 10, padding: '10px 14px', fontSize: 13, marginBottom: 14 }}>
-            {error} <button onClick={() => { setLoading(true); load(); }} style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>Retry</button>
+            {error} <button onClick={retryLoad} style={{ background: 'none', border: 'none', color: 'inherit', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}>Retry</button>
           </div>
         )}
 
@@ -4608,10 +4782,9 @@ export default function HR({ activeSub, onSubChange }) {
             <EmployeeDetail key={selected.id} e={selected} employees={everyone} isMobile={false} teamView={hrTeam} page
               walk={walkOf(ordered, selected.id, setSelectedId)} onTabChange={setOpenTab}
               companyName={entityName(selected.company)} canSeeComp={canSeeComp} isAdmin={isAdmin}
-              initialTab={openTab} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
+              initialTab={openTab} jump={jump} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
               toastOk={toastOk} toastErr={toastErr} onEmployeeUpdated={onSaved} onRemoved={onRemovedFromNexus} onRestored={onRestoredToNexus}
-              onExternalChanged={refreshPeople} onReload={refreshPeople}
-              onEdit={emp => { setEditing(emp); setFormOpen(true); }}
+              onExternalChanged={refreshPeople} onReload={refreshPeople} onChecklistsChanged={refreshChecklists}
               onBack={() => setSelectedId(null)} />
           </>
         ) : !selected ? (
@@ -4640,7 +4813,7 @@ export default function HR({ activeSub, onSubChange }) {
                 {phoneFilters && <div id="ppl-phone-filters" className="ppl-phone-filters">{pickers}</div>}
               </>
             )}
-            <SummaryLine label="People" className="ppl-sentence" parts={showingDeleted ? [
+            {!loadFailed && <SummaryLine label="People" className="ppl-sentence" parts={showingDeleted ? [
               { key: 'del', words: <span className="nx-sum-lead">{deletedLoading ? <CountSkeleton width="1.2em" /> : filtered.length} {plural(filtered.length, 'person', 'people')} removed from Nexus</span> },
               { key: 'back', onClick: () => setLens('all'), words: 'Back to People' },
             ] : [
@@ -4665,9 +4838,10 @@ export default function HR({ activeSub, onSubChange }) {
               hrTeam && { key: 'team', words: 'your team only', title: 'As a manager you see the people who report to you, directly or through your managers - hours and profiles, never pay.' },
               isScoped && { key: 'scope', words: `in ${scopeNames.length ? scopeNames.join(', ') : 'your companies'} only`, title: 'Your People access is limited to these companies - people, time and leave outside them are not shown.' },
               (search.trim() || companyF.length > 0 || deptF.length > 0 || (!!cfField && !!cfF)) && { key: 'clear', onClick: clearAllFilters, words: 'Clear Filters' },
-            ]} />
+            ]} />}
             {(loading || (showingDeleted && deletedLoading)) ? <LoadingState label="Loading people" />
               : showingDeleted && deletedError ? <ErrorBanner message={deletedError} onRetry={loadDeleted} />
+                : loadFailed ? <ErrorBanner message={error} onRetry={retryLoad} />
                 : !showingDeleted && everyone.length === 0 ? (
                   <div style={{ padding: '48px 6px', color: 'var(--muted)' }}>
                     <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>No people yet.</div>
@@ -4686,16 +4860,15 @@ export default function HR({ activeSub, onSubChange }) {
           <>
           <EmployeeDetail key={selected.id} e={selected} employees={[...employees, ...extEmployees]} isMobile={isMobile} teamView={hrTeam} page
             companyName={entityName(selected.company)} canSeeComp={canSeeComp} isAdmin={isAdmin}
-            initialTab={openTab} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
+            initialTab={openTab} jump={jump} checklists={clProgress[selected.id] || []} focusProbation={probationFocus === selected.id}
             toastOk={toastOk} toastErr={toastErr} onEmployeeUpdated={onSaved} onRemoved={onRemovedFromNexus} onRestored={onRestoredToNexus}
-            onExternalChanged={refreshPeople} onReload={refreshPeople}
-            onEdit={emp => { setEditing(emp); setFormOpen(true); }}
+            onExternalChanged={refreshPeople} onReload={refreshPeople} onChecklistsChanged={refreshChecklists}
             onBack={() => setSelectedId(null)} />
           </>
         )}
       </>)}
 
-      {formOpen && !editing && (
+      {formOpen && (
         <AddPersonSheet employees={employees} externals={extEmployees} entities={entities} isAdmin={isAdmin} canAddExternal={isAdmin}
           canSeeComp={canSeeComp} onClose={() => setFormOpen(false)} onSaved={onSaved}
           onExternalSaved={(result) => {
@@ -4706,7 +4879,7 @@ export default function HR({ activeSub, onSubChange }) {
       )}
       {roleDecisionId && <RoleChangeDecisionModal requestId={roleDecisionId} toastOk={toastOk} toastErr={toastErr}
         onClose={() => setRoleDecisionId(null)}
-        onDecided={out => { setRoleDecisionId(null); refreshPeople(); setOpenTab('access'); setSelectedId(out.employeeId); }} />}
+        onDecided={out => { setRoleDecisionId(null); refreshPeople(); openPerson(out.employeeId, 'access'); }} />}
       {toast && (
         <div role={toast.kind === 'error' ? 'alert' : 'status'}
           onMouseEnter={() => clearTimeout(toastTimer.current)}

@@ -50,7 +50,11 @@ export function guardRecordLeave(fn) {
 export function useTabDraft(saved, { label, onSave }) {
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { draft, patch, setDraft, dirty: changed, reset } = useDraft(saved);
+  // `rebase` (People review, 12/29/2026): when the record is re-read under an
+  // open edit - "Pay saved, but the workers' comp rate was not", a sync, a
+  // reload - what was typed stays and the fields nobody touched follow the
+  // server. Without it the whole draft started over and the boxes went blank.
+  const { draft, patch, setDraft, dirty: changed, reset } = useDraft(saved, { rebase: true });
   const dirty = editing && changed;
   const onSaveRef = useRef(onSave);
   useEffect(() => { onSaveRef.current = onSave; });

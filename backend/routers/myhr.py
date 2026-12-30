@@ -13,6 +13,7 @@ import re
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile, File
@@ -21,14 +22,17 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import person_phones
+import person_secrets
+from phone_format import standard
 import person_zone
 from database import get_db
+from people_guard import refuse_acting
 from auth import get_current_user
 from models import (NexusEmployee, HrEntity, HrSignRequest, HrSignParty, HrDocument,
                     ItemAssignment, ItemCheckout)
 from routers.hr import (_SUPABASE_URL, _storage_headers, _DOC_BUCKET,
                         _AVATAR_BUCKET, _IMAGE_TYPES, _MAX_AVATAR_BYTES)
-from routers.esign import _log
+from routers.esign import _log, _note_final_view
 from services.countries import COUNTRY_DIAL, NANP_COUNTRIES
 
 router = APIRouter(prefix="/myhr", tags=["My HR"], dependencies=[Depends(get_current_user)])
@@ -46,23 +50,28 @@ def _me(db: Session, email: str) -> NexusEmployee:
     return row
 
 
-def _profile_dict(e: NexusEmployee, db: Session) -> dict:
-    """Own-record view: everything about *me* except restricted HR-side data."""
+def _profile_dict(e: NexusEmployee, db: Session, acting: bool = False) -> dict:
+    """Own-record view: everything about *me* except restricted HR-side data.
+    `acting` (someone is acting as them): the private block is left out - see
+    the end."""
     manager = None
     if e.manager_email:
         m = (db.query(NexusEmployee)
              .filter(func.lower(NexusEmployee.work_email) == e.manager_email.lower()).first())
         if m:
             manager = f"{m.first_name} {m.last_name}".strip()
-    personal = dict(e.personal or {})
-    personal.pop("nationalId", None)          # masked IDs stay HR-side
-    return {
+    # The National ID stays HR-side: My HR never showed it, sealed or not, and
+    # is not sent its last four either (Neil, 12/29/2026, person_secrets.py).
+    personal = person_secrets.personal_out(e.personal)
+    personal.pop("nationalIdLast4", None)
+    out = {
         "employeeCode": e.employee_code, "firstName": e.first_name, "lastName": e.last_name,
         "workEmail": e.work_email, "personalEmail": e.personal_email, "phone": e.phone,
         "otherPhones": person_phones.of(e),
         "jobTitle": e.job_title, "department": e.department, "employmentType": e.employment_type,
         "startDate": e.start_date, "manager": manager or "", "photoUrl": e.photo_url,
         "location": e.location, "status": e.status, "personal": personal,
+        "workCountry": _phone_country(db, e),      # what a phone box starts at (Neil, 12/29/2026)
         # My Profile > Date & Time (11/13/2026): the zone and working hours the
         # person set ('' = not set) and, beside them, what the Contact
         # Directory works out for them until they do.
@@ -74,6 +83,14 @@ def _profile_dict(e: NexusEmployee, db: Session) -> dict:
         # opens in a new tab. Neither for everyone else.
         **_handbook(db, e),
     }
+    if acting:
+        # A person's own record is not opened through Act As (Neil,
+        # 12/29/2026): the screens still get the name, title, zone and hours
+        # they draw with, and every key, but not the date of birth, the
+        # addresses, the emergency contact, the personal email or an HR Only
+        # number.
+        out.update(personalEmail="", personal={}, otherPhones=person_phones.shared(person_phones.of(e)))
+    return out
 
 
 def _handbook(db: Session, e: NexusEmployee) -> dict:
@@ -112,12 +129,16 @@ def my_paperwork(user: dict = Depends(get_current_user), db: Session = Depends(g
         from models import HrLifeEvent
         ev = db.query(HrLifeEvent).filter(HrLifeEvent.id == st["eventId"]).first()
         link = hpd.subject_sign_link(db, ev) if ev is not None else ""
+    if user.get("acting_as"):
+        # Their link signs their federal forms as them: never handed to
+        # someone acting as them (Neil, 12/29/2026). The notice still shows.
+        link = ""
     return {"pending": True, "status": st["status"], "onMe": st["onThem"], "link": link}
 
 
 @router.get("/profile")
 def my_profile(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    return _profile_dict(_me(db, user["email"]), db)
+    return _profile_dict(_me(db, user["email"]), db, acting=bool(user.get("acting_as")))
 
 
 class ProfileIn(BaseModel):
@@ -134,6 +155,15 @@ class ProfileIn(BaseModel):
     work_end: Optional[str] = None
 
 
+def _phone_country(db: Session, e) -> str:
+    """The country a number typed with no code belongs to: their own, else
+    their company's (Neil, 12/29/2026, phone_format.py)."""
+    from holiday_policies import company_countries, person_country
+    if (e.country or "").strip() or not (e.company or ""):
+        return (e.country or "").strip().upper()
+    return person_country(e, company_countries(db, [e.company]).get(e.company, ""))
+
+
 def _phones_text(e) -> str:
     """Their other numbers as one line, for the audit row."""
     return ", ".join(f"{p['kind']} {p['number']}{' (HR Only)' if p.get('hrOnly') else ''}" for p in person_phones.of(e))
@@ -144,6 +174,7 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
     """Self-service subset only: contact details + emergency contact, and the
     person's own time zone and working hours. Anything else (name, job,
     department, bank, …) goes through HR."""
+    refuse_acting(user, "Changing their profile")   # Neil, 12/29/2026: their own record, as Passwords
     e = _me(db, user["email"])
     em_before = dict((e.personal or {}).get("emergency") or {})
     before = {"personal_email": e.personal_email or "", "phone": e.phone or "",
@@ -161,7 +192,8 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
             hours = person_zone.clean_hours(
                 body.work_start if body.work_start is not None else e.work_start,
                 body.work_end if body.work_end is not None else e.work_end)
-        others = person_phones.clean(body.other_phones) if body.other_phones is not None else None
+        lives_in = _phone_country(db, e)
+        others = person_phones.clean(body.other_phones, lives_in) if body.other_phones is not None else None
     except ValueError as err:
         raise HTTPException(400, str(err))
     if others is not None:
@@ -173,7 +205,7 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
     if body.personal_email is not None:
         e.personal_email = body.personal_email.strip()[:200]
     if body.phone is not None:
-        e.phone = body.phone.strip()[:50]
+        e.phone = standard(body.phone.strip()[:50], lives_in)
     if any(v is not None for v in (body.emergency_name, body.emergency_relationship, body.emergency_phone)):
         personal = dict(e.personal or {})
         emergency = dict(personal.get("emergency") or {})
@@ -182,7 +214,7 @@ def save_profile(body: ProfileIn, user: dict = Depends(get_current_user), db: Se
         if body.emergency_relationship is not None:
             emergency["relationship"] = body.emergency_relationship.strip()[:60]
         if body.emergency_phone is not None:
-            emergency["phone"] = body.emergency_phone.strip()[:50]
+            emergency["phone"] = standard(body.emergency_phone.strip()[:50], lives_in)
         personal["emergency"] = emergency
         e.personal = personal
     e.updated_at = _now()
@@ -242,7 +274,7 @@ def upload_my_photo(file: UploadFile = File(...),
     db.commit()
     import avatar_files   # the replaced photo leaves storage (11/02/2026)
     avatar_files.forget(db, old, e.id)
-    return _profile_dict(e, db)
+    return _profile_dict(e, db, acting=bool(user.get("acting_as")))
 
 
 @router.delete("/profile/photo")
@@ -256,7 +288,7 @@ def remove_my_photo(user: dict = Depends(get_current_user), db: Session = Depend
     # avatars bucket too (11/02/2026, avatar_files.py).
     import avatar_files
     avatar_files.forget(db, old, e.id)
-    return _profile_dict(e, db)
+    return _profile_dict(e, db, acting=bool(user.get("acting_as")))
 
 
 # ── Email signature (Sep 16, Neil): text-based (not an image, so it isn't
@@ -826,7 +858,7 @@ def _apply_signature(e: NexusEmployee, body: SignatureIn) -> None:
     if body.linkedin_url is not None:
         e.linkedin_url = body.linkedin_url.strip()[:300]
     if body.phone is not None:
-        e.signature_phone = body.phone.strip()[:50]
+        e.signature_phone = standard(body.phone.strip()[:50], e.country or "")
 
 
 @router.put("/signature")
@@ -895,14 +927,24 @@ def remove_my_signature_logo(user: dict = Depends(get_current_user), db: Session
 
 @router.get("/documents")
 def my_documents(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    refuse_acting(user, "Their documents")   # Neil, 12/29/2026: a person's own papers, as Passwords
     email = user["email"].lower()
     parties = db.query(HrSignParty).filter(HrSignParty.email == email).all()
+    # Their envelopes in one read, 300 at a time, and only what the list
+    # shows (People review, 12/29/2026: it was one read per party row).
+    R = HrSignRequest
+    ids = list(dict.fromkeys(p.request_id for p in parties))
+    reqs = {}
+    for i in range(0, len(ids), 300):
+        for row in (db.query(R.id, R.title, R.created_by, R.completed_at, R.status, R.final_pdf_path)
+                    .filter(R.id.in_(ids[i:i + 300])).all()):
+            reqs[row.id] = row
     out, seen = [], set()
     for p in parties:
         if p.request_id in seen:
             continue
         seen.add(p.request_id)
-        req = db.query(HrSignRequest).filter(HrSignRequest.id == p.request_id).first()
+        req = reqs.get(p.request_id)
         if not req or req.status != "completed" or not req.final_pdf_path:
             continue
         out.append({"requestId": req.id, "title": req.title, "from": req.created_by,
@@ -1057,7 +1099,13 @@ def person_card(q: str = "", user: dict = Depends(get_current_user), db: Session
     # 11/11/2026): a hover card never names someone the caller's pickers hide.
     import auth
     from sqlalchemy import false, or_
-    pq = db.query(NexusEmployee).filter(NexusEmployee.status != "offboarded")
+    # Someone with no work address yet (a hire with no account) is in no
+    # picker, so not here either - and only the fields the card and the match
+    # read, never the whole record (People review, 12/29/2026).
+    E = NexusEmployee
+    pq = (db.query(E.work_email, E.first_name, E.last_name, E.display_name, E.identity_type,
+                   E.job_title, E.department, E.photo_url, E.location, E.status)
+            .filter(E.status != "offboarded").filter(E.work_email != ""))
     scope = auth.company_scope(user, db)
     if scope is not None:
         blank = or_(NexusEmployee.company.is_(None), NexusEmployee.company == "")
@@ -1070,7 +1118,12 @@ def person_card(q: str = "", user: dict = Depends(get_current_user), db: Session
     # may not see externals finds one only by the exact address they already
     # have - never by a name or a piece of an address (q=gmail.com).
     hide_ext = not may_see_externals(user, db)
-    for e in pq.all():
+    # An address is looked up by itself first: an exact address always won,
+    # and a hover over one need not read everybody. Anything else - a name,
+    # a piece of an address - is matched over the list as before.
+    if "@" in q:
+        match = pq.filter(func.lower(E.work_email) == q).first()
+    for e in ([] if match else pq.all()):
         if hide_ext and (e.identity_type or "") in ("guest", "external") and q != (e.work_email or "").lower():
             continue
         # Both spellings are searchable: people type the Teams name they see,
@@ -1138,6 +1191,7 @@ def upload_request_attachment(file: UploadFile = File(...),
     """An older page's staged file - the private hr-docs bucket, copied onto
     the ticket when the request is filed (hr_tickets.file_ask_hr). The current
     form attaches through the ticket upload path instead."""
+    refuse_acting(user, "Ask HR")
     data = file.file.read()
     if len(data) > 15 * 1024 * 1024:
         raise HTTPException(400, "File too large (max 15 MB)")
@@ -1158,6 +1212,9 @@ def create_request(body: AskHrIn, background_tasks: BackgroundTasks,
     """Files the request as a confidential HR ticket through
     tickets.file_ticket. The answer keeps the old Ask HR fields (id, type,
     message, status) and adds the ticket's (`ticketId`, `code`, `ticket`)."""
+    # Never while acting as someone (Neil, 12/29/2026): the request would be
+    # filed in their name, and what they asked HR is theirs alone.
+    refuse_acting(user, "Ask HR")
     import hr_tickets
     import ticket_confidential
     from models import TaskTicket
@@ -1174,6 +1231,7 @@ def my_requests(user: dict = Depends(get_current_user), db: Session = Depends(ge
     """My HR tickets with their status, then my Earlier Requests (the old
     Ask HR rows, read-only) - one list; `source` ("ticket" | "earlier") tells
     them apart."""
+    refuse_acting(user, "Ask HR")   # confidential, like their documents
     import hr_tickets
     return hr_tickets.my_requests(db, user["email"])
 
@@ -1182,6 +1240,7 @@ def my_requests(user: dict = Depends(get_current_user), db: Session = Depends(ge
 
 @router.get("/paystubs")
 def my_paystubs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    refuse_acting(user, "Pay")   # Neil, 12/29/2026: pay is never opened through Act As
     e = _me(db, user["email"])
     rows = (db.query(HrDocument)
             .filter(HrDocument.employee_id == e.id, HrDocument.kind == "paystub")
@@ -1191,6 +1250,7 @@ def my_paystubs(user: dict = Depends(get_current_user), db: Session = Depends(ge
 
 @router.get("/paystubs/{did}/download")
 def download_my_paystub(did: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    refuse_acting(user, "Pay")
     e = _me(db, user["email"])
     row = (db.query(HrDocument)
            .filter(HrDocument.id == did, HrDocument.employee_id == e.id,
@@ -1209,6 +1269,7 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
     """Party-scoped download: you get the sealed PDF only for envelopes you were
     part of - no hr grant needed (it's your own document) - or for an HR
     letter issued to you (hr_letters.py), which only the company signs."""
+    refuse_acting(user, "Their documents")
     email = user["email"].lower()
     party = (db.query(HrSignParty)
              .filter(HrSignParty.request_id == rid, HrSignParty.email == email).first())
@@ -1222,6 +1283,10 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
     if not resp.is_success:
         raise HTTPException(502, "Could not create download link")
     _log(db, rid, "downloaded", f"by {user['email']} (self-service)")
+    # A sealed PDF with a sensitive field (a federal form's SSN or bank
+    # number) is audited each time it is opened (Neil, 11/02/2026) - the same
+    # event the Nexus Sign routes write (People review, 12/29/2026).
+    _note_final_view(db, req, user["email"], party_id=party.id if party else "")
     db.commit()
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
 
@@ -1239,6 +1304,7 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
 
 @router.get("/egnyte-documents")
 def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    refuse_acting(user, "Their documents")
     import cache
     import egnyte_wiring as wiring
     from services import egnyte as svc
@@ -1296,6 +1362,38 @@ def my_handbook(user: dict = Depends(get_current_user), db: Session = Depends(ge
     return {"available": files is not None, "files": files or []}
 
 
+def _egnyte_bytes(svc, path: str) -> bytes:
+    """The file, with a refusal from Egnyte answered the way /egnyte/file
+    answers it (routers/egnyte._call: a file that is gone 404, busy 429, slow
+    504) - it was a bare 500 (People review, 12/29/2026). Egnyte turning OUR
+    key away is a 424, never a 401: the app reads a 401 as a dead sign-in."""
+    try:
+        return svc.read_file(path)
+    except svc.EgnyteError as exc:
+        words = {401: "Nexus could not sign in to Egnyte - tell IT.",
+                 403: "Egnyte did not allow that file to be opened.",
+                 404: "That file is no longer in Egnyte - reload to see what is there now.",
+                 429: "Egnyte is busy just now - try again in a minute."}
+        raise HTTPException(424 if exc.status == 401 else exc.status,
+                            words.get(exc.status, "Could not get that file from Egnyte - try again in a moment."))
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Egnyte did not answer in time - try again in a moment.")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach Egnyte just now - try again in a moment.")
+
+
+def _file_disposition(disposition: str, name: str) -> str:
+    """A header value must be Latin-1: a file name with an en dash, a curly
+    quote or letters from another alphabet failed the whole download.
+    filename= carries the plain letters, filename*= (RFC 6266) the real name -
+    as documents._content_disposition does."""
+    name = (name or "download").replace('"', "")
+    plain = name.encode("ascii", "ignore").decode("ascii").strip()
+    if not plain.rsplit(".", 1)[0].strip():
+        plain = "download" + plain      # no plain letters at all: keep the ending
+    return f'{disposition}; filename="{plain}"; filename*=UTF-8\'\'{quote(name)}'
+
+
 @router.get("/egnyte-documents/file")
 def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depends(get_current_user),
                             db: Session = Depends(get_db)):
@@ -1311,11 +1409,14 @@ def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depend
     # people who may see the handbook and nobody else (employee_handbook.may_read).
     import employee_handbook
     if not employee_handbook.may_read(db, emp, want):
+        # Their own folder is not opened through Act As (Neil, 12/29/2026);
+        # the handbook above is the company's and stays readable.
+        refuse_acting(user, "Their documents")
         res = wiring.resolve_person_folder("people.person-folder", emp, db)
         folder = res["folder"]
         if not folder or not want.startswith(svc.norm(folder) + "/") or wiring.is_excluded_path(folder, want):
             raise HTTPException(403, "That file is not in your documents folder")
-    content = svc.read_file(want)
+    content = _egnyte_bytes(svc, want)
     name = want.rsplit("/", 1)[-1] or "download"
     # inline=true asks to VIEW rather than download - same allowlist as
     # /egnyte/file (PDFs, images, text) so a non-allowlisted type still
@@ -1325,7 +1426,7 @@ def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depend
     return Response(
         content=content,
         media_type=kind or "application/octet-stream",
-        headers={"Content-Disposition": f'{disposition}; filename="{name}"',
+        headers={"Content-Disposition": _file_disposition(disposition, name),
                  "X-Content-Type-Options": "nosniff",
                  "Content-Security-Policy": "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"},
     )

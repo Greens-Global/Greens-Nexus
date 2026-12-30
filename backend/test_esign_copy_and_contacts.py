@@ -142,16 +142,25 @@ class SenderContactTests(unittest.TestCase):
         self.assertIn('href="tel:+919431556836"', html)
 
     def test_a_number_that_already_carries_its_country_code_is_only_respaced(self):
-        self.assertEqual(esign._display_phone("+91 94315 56836"), "+91 9431556836")
+        # The one standard form (Neil, 12/29/2026, phone_format.py).
+        self.assertEqual(esign._display_phone("+91 9431556836"), "+91 94315 56836")
+        self.assertEqual(esign._display_phone("+919431556836"), "+91 94315 56836")
+        self.assertEqual(esign._display_phone("+19494003330"), "+1 (949) 400-3330")
+        self.assertEqual(esign._display_phone("+1 (949) 400-3330"), "+1 (949) 400-3330")
+        self.assertEqual(esign._display_phone("+44 20 7946 0000"), "+44 2079460000")
 
     def test_a_bare_number_borrows_the_deployments_country(self):
         with patch.dict(os.environ, {"NEXUS_SMS_DEFAULT_COUNTRY": "91"}):
-            self.assertEqual(esign._display_phone("9431556836"), "+91 9431556836")
+            self.assertEqual(esign._display_phone("9431556836"), "+91 94315 56836")
+        with patch.dict(os.environ, {"NEXUS_SMS_DEFAULT_COUNTRY": "1"}):
+            self.assertEqual(esign._display_phone("949-400-3330"), "+1 (949) 400-3330")
+            self.assertEqual(esign._display_phone("19494003330"), "+1 (949) 400-3330")
 
     def test_something_unparseable_is_left_exactly_as_the_directory_has_it(self):
         self.assertEqual(esign._display_phone("ext. 4410"), "ext. 4410")
+        self.assertEqual(esign._display_phone("949-400-3330 x12"), "949-400-3330 x12")
+        self.assertEqual(esign._display_phone("+1 949 400 333"), "+1 949 400 333")
         self.assertEqual(esign._display_phone(""), "")
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -1642,10 +1642,14 @@ export const api = {
 
   // HR - provisioning
   getProvisionSkus:  ()             => req('/hr/provision/skus'),
-  provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data) }),
+  // About eight Microsoft calls and two emails in one request: the default 18 s gave up on a run that was still working.
+  provisionEmployee: (empId, data)  => req(`/hr/employees/${empId}/provision`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 120000 }),
   // What Microsoft 365 holds for a person, and joining their record to it (Neil, 12/28/2026).
   getM365Account:    (empId, workEmail = '') => req(`/hr/employees/${empId}/m365-account${workEmail ? `?work_email=${encodeURIComponent(workEmail)}` : ''}`, { timeoutMs: 30000 }),
   linkM365:          (empId, data = {}) => req(`/hr/employees/${empId}/link-m365`, { method: 'POST', body: JSON.stringify(data), timeoutMs: 30000 }),
+  // The whole National ID or one bank account number, on a press (Neil, 12/29/2026): the
+  // server sends only the last four otherwise, and records each time this is asked.
+  revealPersonSecret: (empId, data) => req(`/hr/employees/${empId}/reveal`, { method: 'POST', body: JSON.stringify(data) }),
   syncM365Photos:    ()             => req('/hr/employees/sync-photos', { method: 'POST' }),
   syncM365TwoWay:       () => req('/hr/employees/sync-m365-two-way', { method: 'POST' }),
   syncM365TwoWayStatus: () => req('/hr/employees/sync-m365-two-way/status'),

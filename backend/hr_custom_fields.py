@@ -296,9 +296,20 @@ def attach_list_values(db: Session, user: dict, rows: list, out: list) -> None:
     live fields that apply to that person, filtered by what this caller may
     see of them. `rows` and `out` are the same people in the same order."""
     fields = all_fields(db)
+    # The caller is the same for every row, so who they are to a person is
+    # worked out once a company - and once more for their own row, where they
+    # are the employee (People review, 12/29/2026: it was asked per person,
+    # an HR-contact lookup each for a Viewer or Editor).
+    me = (user.get("email") or "").strip().lower()
+    audiences: dict = {}
     for e, o in zip(rows, out):
-        o["customFields"] = (values_for(e, fields_for(fields, e.company or "", audience_for(user, e, db)))
-                             if fields else {})
+        if not fields:
+            o["customFields"] = {}
+            continue
+        key = (e.company or "", bool(me) and me == (e.work_email or "").strip().lower())
+        if key not in audiences:
+            audiences[key] = audience_for(user, e, db)
+        o["customFields"] = values_for(e, fields_for(fields, e.company or "", audiences[key]))
 
 
 # ── Documents ────────────────────────────────────────────────────────────────

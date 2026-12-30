@@ -6220,6 +6220,33 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(meeting_ready_loop()))
         except Exception as e:
             print(f"[startup] meeting notes ready bell skipped: {e}")
+        # Phone numbers into the one standard form, once (Neil, 12/29/2026,
+        # phone_tidy.py): behind its nexus_settings mark, the whole pass in a
+        # thread, on the one worker that runs the background jobs.
+        try:
+            from phone_tidy import tidy_once
+            _tasks.append(_a.create_task(tidy_once()))
+        except Exception as e:
+            print(f"[startup] phone tidy skipped: {e}")
+        # National IDs and bank account numbers sealed where they are kept, once
+        # (Neil, 12/29/2026, person_secrets.py), and mailbox exports a restart
+        # cut off marked failed. In a thread, on the same one worker.
+        async def _people_once():
+            def _run():
+                import person_secrets
+                from database import SessionLocal
+                from routers.hr import fail_stale_mailbox_exports
+                print(f"[person_secrets] {person_secrets.seal_existing_once()}")
+                db = SessionLocal()
+                try:
+                    fail_stale_mailbox_exports(db)
+                finally:
+                    db.close()
+            try:
+                await _a.to_thread(_run)
+            except Exception as e:   # noqa: BLE001 - tried again on the next boot
+                print(f"[startup] sealing numbers did not finish: {type(e).__name__}")
+        _tasks.append(_a.create_task(_people_once()))
         print(f"[startup] background jobs started ({len(_tasks)} loops)")
         return _tasks
     try:

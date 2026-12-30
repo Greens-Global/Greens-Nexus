@@ -24,17 +24,17 @@ export const MODULE_CAPABILITIES = {
   },
   hr: {
     viewer: 'The People list and profiles.',
-    editor: 'Also add and edit people and HR records, hiring and checklists.',
+    editor: 'Also add and edit people and HR records, hiring and checklists. Never offboards or changes the status of someone above their own tier, an Administrator or themselves.',
     full:   'HR for the company - approvals, letters, leave, finalizing Time Sheets, confidential HR tickets and company-wide edits.',
     tiers:  {
       manager: 'sees only their own team in People, and never pay. A backup manager with no People access of their own borrows the level of the manager they stand in for, over the people they back up',
-      administrator: 'People for their company without a grant',
-      super: 'deleting or restoring a person, a candidate, a company or a work site',
+      administrator: 'People for their company without a grant, and Account Type',
+      super: 'acting on an Administrator, and deleting or restoring a person, a candidate, a company or a work site',
     },
   },
   hr_comp: {
-    viewer: 'See salary and bank details.',
-    editor: 'Change them. With Accounting at Full as well: import pay history from before Nexus (Accounting > Compensation > Pay Changes).',
+    viewer: 'See salary and bank details. A bank account number shows its last four until they press Show, which is recorded.',
+    editor: 'Change them - once pay is on file it changes only through Change Pay. With Accounting at Full as well: import pay history from before Nexus (Accounting > Compensation > Pay Changes).',
     full:   'Same as Editor.',
     // Offer pay (Neil, 12/09/2026): whoever makes an offer enters and sees the pay on that offer - no grant.
     tiers:  { super: 'the only tier that sees pay without this grant; an Administrator never does. Whoever makes an offer enters the pay on that one offer without it' },

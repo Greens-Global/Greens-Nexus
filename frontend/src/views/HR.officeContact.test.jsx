@@ -35,7 +35,7 @@ describe('People profile - Contact', () => {
     render(<HR activeSub="hr-people" onSubChange={() => {}} />);
     fireEvent.click((await screen.findAllByText('Leo Low'))[0]);
     expect(await screen.findByRole('heading', { name: 'Contact' })).toBeTruthy();
-    expect(screen.getByText('949-555-0101')).toBeTruthy();
+    expect(screen.getByText('+1 (949) 555-0101')).toBeTruthy();   // shown the standard way (Neil, 12/29/2026)
     expect(screen.getByText(/^1 Main St, San Clemente, CA 92672/)).toBeTruthy();
     expect(screen.getByText(/Synced with Microsoft 365 10\/07\/2026/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Sync Now/ }));

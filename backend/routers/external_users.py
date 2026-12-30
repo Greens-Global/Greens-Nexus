@@ -49,6 +49,8 @@ from auth import (require_administrator, invalidate_external_cache,
                   invalidate_role_cache, INTERNAL_DOMAINS)
 from models import NexusEmployee, NexusGroupMember, NexusRole, NexusAccessScope
 import cache
+import sentdm
+from phone_format import same_number, standard
 
 router = APIRouter(prefix="/external-users", tags=["External Users"])
 
@@ -227,7 +229,11 @@ class ExternalUserUpdate(BaseModel):
 
 
 def _clean_phone(raw: str) -> str:
-    return re.sub(r"[^\d+]", "", raw or "")
+    """The number in the one standard form (Neil, 12/29/2026, phone_format.py).
+    One typed with no country code takes the code its texts are sent to, so
+    saving it never moves where the sign-in codes go."""
+    typed = re.sub(r"[^\d+]", "", raw or "")
+    return standard(sentdm.normalize_phone(typed) or typed)
 
 
 # ── Routes (admin-gated - this is access management) ─────────────────────────
@@ -262,6 +268,7 @@ def enroll_external_user(body: ExternalUserCreate,
         raise HTTPException(400, "This email already belongs to a person in People")
 
     now = _now()
+    phone = _clean_phone(body.phone or "")
     row = NexusEmployee(
         id=str(uuid.uuid4()),
         employee_code="",            # externals never get a GG-xxx code
@@ -273,10 +280,10 @@ def enroll_external_user(body: ExternalUserCreate,
         external_company=(body.company or "").strip(),
         invited_by=user["email"],
         expires_at=(body.expires_at or "").strip(),
-        phone=_clean_phone(body.phone or ""),
+        phone=phone,
         # Admin-entered at invite time = attested; SMS codes work from day one
         # (see the matching update-path note). Empty phone = no stamp.
-        phone_verified_at=now if _clean_phone(body.phone or "") else "",
+        phone_verified_at=now if phone else "",
         created_by=user["email"],
         created_at=now,
         updated_at=now,
@@ -364,7 +371,13 @@ def update_external_user(email: str, body: ExternalUserUpdate,
         row.expires_at = body.expires_at.strip()
     if body.phone is not None:
         new_phone = _clean_phone(body.phone)
-        if new_phone != (row.phone or ""):
+        # The form sends the number with every save. The same number in
+        # another dress is not a new number (Neil, 12/29/2026): it is kept in
+        # the standard form and nobody is stamped verified for it.
+        if same_number(new_phone, _clean_phone(row.phone or "")):
+            if new_phone != (row.phone or ""):
+                row.phone = new_phone
+        else:
             row.phone = new_phone
             # An ADMIN typing the number here IS the attestation - stamp it
             # verified so login codes go by SMS immediately. The old reset left

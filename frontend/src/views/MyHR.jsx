@@ -8,6 +8,8 @@ import {
   FileSignature, CircleHelp, MessageSquare, UserPen, Award,
 } from 'lucide-react';
 import OtherPhones from '../people/OtherPhones';
+import PhoneField from '../components/PhoneField';
+import { formatPhone, profileCountry } from '../lib/phone';
 import { api } from '../api';
 import EmployeeHandbookRow from '../components/EmployeeHandbookRow';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
@@ -443,6 +445,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
   const leaveLabel = leave === null ? <CountSkeleton /> : leaveDaysThisYear == null ? '-' : `${fmtDays(leaveDaysThisYear)}d`;
 
   const em = profile?.personal?.emergency || {};
+  // Where a number with no country code of its own belongs: the person's country (Neil, 12/29/2026).
+  const phoneCountry = profileCountry(profile);
   const initials = profile ? `${(profile.firstName || ' ')[0]}${(profile.lastName || ' ')[0]}`.trim().toUpperCase() : '';
   const input = { width: '100%' };
   const lbl = { fontSize: 12, fontWeight: 700, color: 'var(--muted)', display: 'block', margin: '10px 0 4px' };
@@ -591,9 +595,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                 {!editing ? (
                   <div>
                     <Row Icon={Mail} label="Personal email" value={profile.personalEmail} />
-                    <Row Icon={Phone} label="Mobile phone" value={profile.phone} />
-                    {(profile.otherPhones || []).map(p => <Row key={p.number} Icon={Phone} label={p.kind} value={p.hrOnly ? `${p.number} (HR only)` : p.number} />)}
-                    <Row Icon={Heart} label="Emergency" value={em.name ? [em.name, em.relationship && `(${em.relationship})`, em.phone].filter(Boolean).join(' · ') : ''} />
+                    <Row Icon={Phone} label="Mobile phone" value={formatPhone(profile.phone, phoneCountry)} />
+                    {(profile.otherPhones || []).map(p => <Row key={p.number} Icon={Phone} label={p.kind} value={p.hrOnly ? `${formatPhone(p.number, phoneCountry)} (HR only)` : formatPhone(p.number, phoneCountry)} />)}
+                    <Row Icon={Heart} label="Emergency" value={em.name ? [em.name, em.relationship && `(${em.relationship})`, formatPhone(em.phone, phoneCountry)].filter(Boolean).join(' · ') : ''} />
                     {!profile.personalEmail && !profile.phone && !em.name && (
                       <div style={{ fontSize: 13, color: 'var(--muted)', padding: '10px 0' }}>Nothing here yet - add your contact details so HR can reach you.</div>
                     )}
@@ -602,10 +606,10 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                   <div>
                     <label style={lbl}>Personal email</label>
                     <input className="form-input" style={input} value={form.personal_email} onChange={e => setForm(f => ({ ...f, personal_email: e.target.value }))} />
-                    <label style={lbl}>Mobile phone</label>
-                    <input className="form-input" style={input} value={form.phone} onChange={e => setForm(f => ({ ...f, phone: e.target.value }))} />
+                    <label style={lbl} htmlFor="myhr-phone">Mobile phone</label>
+                    <PhoneField id="myhr-phone" value={form.phone} onChange={v => setForm(f => ({ ...f, phone: v }))} defaultCountry={phoneCountry} ariaLabel="Mobile Phone" />
                     <label style={lbl}>Other numbers</label>
-                    <OtherPhones value={form.other_phones} onChange={v => setForm(f => ({ ...f, other_phones: v }))} />
+                    <OtherPhones value={form.other_phones} onChange={v => setForm(f => ({ ...f, other_phones: v }))} defaultCountry={phoneCountry} />
                     <label style={lbl}>Emergency contact name</label>
                     <input className="form-input" style={input} value={form.emergency_name} onChange={e => setForm(f => ({ ...f, emergency_name: e.target.value }))} />
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
@@ -614,8 +618,8 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                         <input className="form-input" style={input} value={form.emergency_relationship} onChange={e => setForm(f => ({ ...f, emergency_relationship: e.target.value }))} />
                       </div>
                       <div>
-                        <label style={lbl}>Their phone</label>
-                        <input className="form-input" style={input} value={form.emergency_phone} onChange={e => setForm(f => ({ ...f, emergency_phone: e.target.value }))} />
+                        <label style={lbl} htmlFor="myhr-em-phone">Their phone</label>
+                        <PhoneField id="myhr-em-phone" value={form.emergency_phone} onChange={v => setForm(f => ({ ...f, emergency_phone: v }))} defaultCountry={phoneCountry} ariaLabel="Emergency Contact Phone" compact />
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, marginTop: 14, justifyContent: 'flex-end' }}>

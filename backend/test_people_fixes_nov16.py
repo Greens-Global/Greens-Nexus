@@ -116,7 +116,9 @@ class PeopleFixesTests(unittest.TestCase):
         self.assertIn(ADA, team)
         self.assertNotIn("nationalId", team[ADA].get("personal") or {})
         self.assertNotIn("123-45-6789", r.text)
-        self.assertEqual(team[ADA]["personal"]["maritalStatus"], "single")   # the rest of Overview stays
+        # Of the personal record a manager keeps only the emergency contact
+        # (Neil, 12/29/2026) - the marital status no longer travels either.
+        self.assertEqual(team[ADA]["personal"], {})
         self.as_(SUPER)                                                       # HR still sees it
         self.assertIn("123-45-6789", self.client.get("/hr/employees").text)
 
@@ -165,7 +167,9 @@ class PeopleFixesTests(unittest.TestCase):
     def test_change_status_export_needs_the_tier_and_is_audited(self):
         for eid in ("e-ben", "e-admin2"):
             self._set(eid, m365_id=f"m-{eid}")
+        # Only production reads a real mailbox out (People review, 12/29/2026): as there.
         with mock.patch("routers.hr._graph_token", return_value="tok"), \
+             mock.patch("routers.hr._entra_writes_enabled", return_value=True), \
              mock.patch("routers.hr._run_mailbox_export") as run:
             # A People editor (Employee tier) may not export an Administrator's mailbox.
             self.as_(EDITOR)

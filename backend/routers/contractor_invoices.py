@@ -43,6 +43,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+import person_secrets
 from auth import get_current_user
 from database import get_db
 from models import ContractorInvoice, HrEntity, NexusEmployee, NexusNotification, NexusRole
@@ -176,7 +177,9 @@ def _snapshot(emp: NexusEmployee, ent: Optional[HrEntity], inv: ContractorInvoic
         "billedTo": {"name": (ent.legal_name or ent.name) if ent else "", "address": (ent.physical_address or ent.registered_address) if ent else "",
                      # No company email column; a payer's personal mailbox is not the company's.
                      "email": "", "phone": (ent.main_phone or "") if ent else "", "taxId": (ent.tax_id or "") if ent else ""},
-        "bank": {"holder": bank.get("holder", "") or "", "number": bank.get("number", "") or "",
+        # The account number is frozen SEALED, as People keeps it (Neil,
+        # 12/29/2026, person_secrets.py); render_pdf opens it to print it.
+        "bank": {"holder": bank.get("holder", "") or "", "number": person_secrets.seal(bank.get("number") or ""),
                  "ifsc": bank.get("routingOrIfsc", "") or "", "type": bank.get("type", "") or "",
                  "bankName": bank.get("bankName", "") or ""},
     }
@@ -679,7 +682,10 @@ def render_pdf(snap: dict) -> bytes:
 
     # Who bills, who pays, and where to pay - one row, so the amount and how it was worked
     # out keep the rest of the page (12/08/2026: the bank details stood at the foot before).
-    bank_rows = [f"{k}: {v}" for k, v in (("Name", bank.get("holder")), ("Account", bank.get("number")),
+    # The invoice is the one paper that prints the whole account number: it is
+    # the contractor's own bill, and says where to pay it (person_secrets.py).
+    bank_rows = [f"{k}: {v}" for k, v in (("Name", bank.get("holder")),
+                                          ("Account", person_secrets.unseal(bank.get("number"))),
                                           ("IFSC", bank.get("ifsc")), ("Type", (bank.get("type") or "").title()),
                                           ("Bank", bank.get("bankName"))) if v]
     cols = [block("Billed By", [by.get("name"), by.get("address"), by.get("phone"), by.get("email"),

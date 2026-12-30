@@ -43,6 +43,7 @@ import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import AnchoredMenu from './AnchoredMenu';
 import { Modal } from '../tasks/components';
 import { useHiringAi } from './hiring/useHiringAi';
+import { formatPhone } from '../lib/phone';
 
 export const STAGES = ['applied', 'screening', 'interview', 'decision', 'offer', 'hired'];
 export const STAGE_META = {
@@ -567,7 +568,7 @@ export default function CandidateDetailModal({
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0 28px' }}>
       <div style={{ gridColumn: 'span 1', maxWidth: 320 }}>
         {about('Email', c.email || (canEditEmail ? 'No email yet - add it with Edit' : 'No email yet'), !c.email)}
-        {c.phone && about('Phone', c.phone)}
+        {c.phone && about('Phone', formatPhone(c.phone))}
         {c.expectedStart && about('Expected Start', usDay(c.expectedStart))}
         {c.expectedInterviewOn && ['applied', 'screening'].includes(c.stage) && about('Interview Expected By', `${usDay(c.expectedInterviewOn)} - screening due the business day before`)}
         {c.source && about('Came From', c.source)}

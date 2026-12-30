@@ -151,6 +151,17 @@ def _exit_event(db: Session, emp: NexusEmployee) -> HrLifeEvent | None:
 
 
 ISSUE_CODES = ("m365_issue", "mailbox_export_failed")
+# A leaver step that did not happen and a manager pick that no longer held
+# (People review, 12/29/2026) are shown the same way, each on its own line:
+# "leaver_step:<n>" one per sentence, "reports_manager" for the reports.
+STEP_CODE = "leaver_step"
+REPORTS_CODE = "reports_manager"
+
+
+def is_issue(code) -> bool:
+    """Is this flag an open problem HR must see on the offboarding."""
+    c = str(code or "")
+    return c in ISSUE_CODES or c == REPORTS_CODE or c.startswith(STEP_CODE)
 
 
 def flag(db: Session, emp: NexusEmployee, code: str, message: str, event: HrLifeEvent | None = None) -> None:
@@ -205,8 +216,10 @@ def move_last_day(db: Session, emp: NexusEmployee, old: str, new: str, by: str) 
 # ── Who is leaving ───────────────────────────────────────────────────────────
 
 def _left_entry(emp: NexusEmployee) -> dict:
-    """The latest status_log entry that marked them Left ({} = none)."""
-    for e in reversed(list(emp.status_log or [])):
+    """The latest status_log entry that marked them Left ({} = none). The
+    log is newest first (every writer inserts at 0); walked backward this
+    gave a rehire who left again their FIRST leaving (People review, 12/29/2026)."""
+    for e in list(emp.status_log or []):
         if (e or {}).get("to") == "offboarded":
             return e
     return {}
@@ -350,9 +363,11 @@ def exits_in_progress(db: Session, scope, include_closed: bool = False, *, money
         n_items, n_reports = len(held.get(em, [])), reports.get(em, 0)
         flags = [(f or {}) for f in ((ev.flags if ev is not None else None) or [])]
         issues = [f.get("message", "") for f in flags if f.get("code") in ISSUE_CODES]
+        missed = sum(1 for f in flags if is_issue(f.get("code")) and f.get("code") not in ISSUE_CODES)
         got = steps.get(cl.id, []) if cl is not None else []
         stand = standing(ex, st, cl, got, emp.id in canceled, names=names, package=pstate, items=n_items,
-                         reports=n_reports, issues=issues, first=(emp.first_name or "").strip(), today=today)
+                         reports=n_reports, issues=issues, first=(emp.first_name or "").strip(), today=today,
+                         missed=missed)
         if stand["finished"] and not include_closed:
             continue
         mbx = mailbox_handover(ev, got)
@@ -394,7 +409,7 @@ def split_steps(steps: list, today: str) -> dict:
 
 
 def standing(ex: dict, st: ExitStatement | None, cl, steps: list, canceled: bool, *, names: dict, package: str,
-             items: int, reports: int, issues: list, first: str, today: str) -> dict:
+             items: int, reports: int, issues: list, first: str, today: str, missed: int = 0) -> dict:
     """THE rule for whether an offboarding is finished (Neil, 12/28/2026).
     Open while a step is left, or while something Nexus can see is still owed:
     an item out, people with no manager, a package waiting for a signature.
@@ -425,6 +440,9 @@ def standing(ex: dict, st: ExitStatement | None, cl, steps: list, canceled: bool
     # A Microsoft 365 problem is shown until IT's steps are done; it never clears itself.
     if issues and not auto:
         facts.append({"key": "access", "label": "Microsoft 365 needs a look"})
+    # So is a leaver step that did not happen (People review, 12/29/2026).
+    if missed and not auto:
+        facts.append({"key": "steps", "label": f"{missed} leaver step{'s need' if missed != 1 else ' needs'} a look"})
     by_hand = st is not None and st.status == "closed"
     last = next((h for h in reversed((st.history if st else None) or []) if h.get("action") == "closed"), {}) if by_hand else {}
     waiting = {}
@@ -751,7 +769,7 @@ def build(db: Session, user: dict, emp: NexusEmployee, show_money: bool) -> dict
     st["mailboxHandover"] = mailbox_handover(ev, steps_of(db, offboarding_list(db, emp)))
     st["packageReady"] = hr_life_events.separation_package_ready(db, emp)
     st["issues"] = [{"code": f.get("code"), "message": f.get("message", "")} for f in ((ev.flags if ev else None) or [])
-                    if (f or {}).get("code") in ISSUE_CODES]
+                    if is_issue((f or {}).get("code"))]
     return st
 
 

@@ -18,10 +18,6 @@ OWN_PAY = "You can't change your own pay - another administrator or HR sets it."
 _GONE = ("inactive", "offboarded", "terminated")
 
 
-def _same(a: str, b: str) -> bool:
-    return (a or "").strip().lower() == (b or "").strip().lower()
-
-
 def _left(db: Session, emails: set) -> set:
     """The people in `emails` whose employee record says they left."""
     from models import NexusEmployee
@@ -66,7 +62,11 @@ def own_pay_locked(db: Session, user: dict, employee_email: str, *, min_level: i
     """True when `employee_email` is the caller and someone else can set
     their pay - the screen shows it read-only. False on anyone else's record
     and for the sole person who can set pay at all (the dead end)."""
-    if not _same(employee_email, user.get("email")):
+    # Under Act As the caller is two people, the one acted as and the real one
+    # (People review, 12/29/2026): the record is "yours" when it is either's,
+    # so acting as someone is no way round the rule.
+    mine = {str(user.get(k) or "").strip().lower() for k in ("email", "real_email")} - {""}
+    if (employee_email or "").strip().lower() not in mine:
         return False
     return bool(other_pay_setters(db, user.get("email"), min_level=min_level, module_id=module_id,
                                   exclude_level=exclude_level))

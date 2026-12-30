@@ -7,10 +7,13 @@ import { DateField, PersonSelect, localTodayISO } from '../tasks/components';
 import { Spinner } from '../components/AsyncState';
 import StateSelect from '../components/StateSelect';
 import { EmployeeMoreDetails } from '../components/EmployeeCustomFields';
+import PhoneField from '../components/PhoneField';
+import { formatPhone } from '../lib/phone';
 import OtherPhones from './OtherPhones';
 import { useTabDraft } from './useTabDraft';
-import { OvSection, Fact, QuietButton, TabSaveRow, ReadFacts } from './shared';
-import { BOX, DATE_BOX, PICK_BOX, maskId, changedKeys, fullName, pickRows } from './lib';
+import { useRole } from '../contexts/RoleContext';
+import { OvSection, Fact, QuietButton, TabSaveRow, ReadFacts, SecretValue } from './shared';
+import { BOX, DATE_BOX, PICK_BOX, maskLast4, changedKeys, fullName, pickRows, isGone } from './lib';
 import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 
 const ACCOUNT_TYPES = [['internal', 'Internal (Microsoft 365 Staff)'], ['guest', 'Guest (Entra B2B Partner)'], ['external', 'External (No Microsoft 365 Login)']];
@@ -48,9 +51,13 @@ function seedOf(e) {
     division: e.division || '', external_company: e.externalCompany || '',
     // Everything else in the personal record (preferred name, a hire
     // packet's details) is kept as it was - the save replaces the whole record.
+    // The national ID never comes whole (Neil, 12/29/2026): the record carries
+    // its last four, and the box starts empty - empty means unchanged, a typed
+    // one replaces it, and `nationalIdRemove` (the draft's own, never sent)
+    // marks it to be taken off.
     personal: {
       ...p0,
-      dob: p0.dob || '', gender: p0.gender || '', nationalId: p0.nationalId || '',
+      dob: p0.dob || '', gender: p0.gender || '', nationalId: '', nationalIdRemove: false,
       currentAddress: p0.currentAddress || '', permanentAddress: p0.permanentAddress || '',
       emergency: { name: '', relationship: '', phone: '', email: '', ...(p0.emergency || {}) },
     },
@@ -73,6 +80,10 @@ export default function OverviewTab({
   // The person's own page (proposal, 12/27/2026): what is not on file is ONE
   // line under a section's facts, never a cell of "Not set" each.
   compact = false,
+  // A manager's team view (Neil, 12/29/2026): the server sends them a trimmed
+  // person - no personal email, no notes, and of the personal record only the
+  // emergency contact. What is withheld is left out, never said to be missing.
+  teamView = false,
 }) {
   const saved = useMemo(() => seedOf(e), [e]);
   const t = useTabDraft(saved, {
@@ -85,6 +96,16 @@ export default function OverviewTab({
       // updated in My HR while this record was open is not written back.
       if (body.personal?.emergency) {
         body.personal = { ...body.personal, emergency: changedKeys(saved.personal.emergency, draft.personal.emergency) };
+      }
+      // The national ID goes only when a new one was typed (it replaces the
+      // one on file) or Remove was pressed ("" takes it off); the last four
+      // and the draft's own mark are never sent.
+      if (body.personal) {
+        const personal = { ...body.personal };
+        delete personal.nationalIdLast4; delete personal.nationalIdRemove;
+        if (draft.personal.nationalIdRemove) personal.nationalId = '';
+        else if (!String(personal.nationalId || '').trim()) delete personal.nationalId;
+        if (Object.keys(personal).length) body.personal = personal; else delete body.personal;
       }
       if (!Object.keys(body).length) return true;
       try {
@@ -115,9 +136,14 @@ export default function OverviewTab({
       <input id={`ov-${key}`} className="form-input" style={BOX} value={d[key]} onChange={set(key)} {...props} />
     </Fact>
   );
-  const pBox = (label, key, props = {}) => (
-    <Fact label={label} htmlFor={`ov-p-${key}`}>
-      <input id={`ov-p-${key}`} className="form-input" style={BOX} value={d.personal[key]} onChange={ev => setP(key, ev.target.value)} {...props} />
+  // A phone is the one phone box (Neil, 12/29/2026): its country code and the
+  // number, grouped as it is typed. A number with no code of its own starts at
+  // the person's country - their own, else their company's - and opening the
+  // box changes nothing until someone types.
+  const phoneCountry = (t.editing && d.country) || e.workCountry || e.country || '';
+  const phoneBox = (label, id, value, onChange) => (
+    <Fact label={label} htmlFor={id}>
+      <PhoneField id={id} value={value} onChange={onChange} fieldStyle={BOX} defaultCountry={phoneCountry} ariaLabel={label} compact />
     </Fact>
   );
   const emBox = (label, key, props = {}) => (
@@ -151,10 +177,27 @@ export default function OverviewTab({
   }, [jobEditing, d.company]);
 
   const me = (viewerEmail || '').toLowerCase();
+  // Account Type (Neil, 12/29/2026): an Administrator's to change, a Super
+  // Administrator's when the person is an Administrator or above (`tier`,
+  // auth.tier_of), and nobody's on their own record. The server answers 403
+  // otherwise, so the box is read only with the reason under it.
+  const { myLevel = 0, myEmail = '' } = useRole() || {};
+  const self = !!e.workEmail && [me, String(myEmail || '').toLowerCase()].includes(e.workEmail.toLowerCase());
+  const accountTypeWhy = self ? "You can't change your own Account Type."
+    : myLevel < 4 ? 'Only an Administrator changes Account Type.'
+      : ['admin', 'super'].includes(e.tier) && myLevel < 5 ? "Only a Super Administrator changes an Administrator's Account Type."
+        : '';
   const typeLabel = Object.fromEntries(empTypes);
   // Anyone with a work email can be the reporting line (yourself excluded);
   // external leads too (Neil, Oct 12).
-  const managers = useMemo(() => pickRows(employees.filter(x => x.workEmail && x.id !== e.id)), [employees, e.id]);
+  // Nobody who left or is inactive is offered (People review, 12/29/2026);
+  // the one already on the record stays in its own list, so the box still
+  // names them.
+  const [managers, backups] = useMemo(() => {
+    const others = employees.filter(x => x.workEmail && x.id !== e.id);
+    const offer = (current) => pickRows(others.filter(x => !isGone(x) || x.workEmail.toLowerCase() === (current || '').toLowerCase()));
+    return [offer(e.managerEmail), offer(e.backupManagerEmail)];
+  }, [employees, e.id, e.managerEmail, e.backupManagerEmail]);
   const nameFor = (em) => {
     const low = (em || '').toLowerCase();
     if (!low) return '';
@@ -179,7 +222,11 @@ export default function OverviewTab({
     e.country ? countryName(e.country) : '',
   ].filter(Boolean).join(', ');
   const p = e.personal || {};
+  // The country a number with no code of its own is read in: theirs, else their company's.
+  const readCountry = e.workCountry || e.country || '';
+  const idLast4 = p.nationalIdLast4 || '';
   const em = p.emergency || {};
+  const emergencyFact = { label: 'Emergency Contact', span: 'all', value: em.name ? [`${em.name}${em.relationship ? ` (${em.relationship})` : ''}`, formatPhone(em.phone, readCountry), em.email].filter(Boolean).join(' - ') : '' };
 
   return (
     <div className="pr-ov-wrap">
@@ -226,7 +273,7 @@ export default function OverviewTab({
                 {/* Backup Manager (Neil, Oct 13): covers this person when their manager is out, with the same rights over them. Blank = the default. */}
                 <Fact label="Backup Manager" span={2} note="Has the same rights over this person as their manager - time sheets, punches, time off and approvals.">
                   <PersonSelect value={d.backup_manager_email || null} onChange={v => t.patch({ backup_manager_email: v || '' })}
-                    people={managers.filter(m => m.email !== d.manager_email)}
+                    people={backups.filter(m => m.email !== d.manager_email)}
                     placeholder="Default - their manager's manager" noneLabel="Use the Default"
                     ariaLabel="Backup Manager" style={PICK_IN} />
                 </Fact>
@@ -234,8 +281,8 @@ export default function OverviewTab({
                 <Fact label="Division Lead Of" htmlFor="ov-division" note="Blank unless they lead one.">
                   <input id="ov-division" className="form-input" style={BOX} value={d.division} placeholder="e.g. Operations" onChange={set('division')} />
                 </Fact>
-                <Fact label="Account Type" htmlFor="ov-identity_type" span={2} note="External and guest people can be kept to specific companies on the Access tab.">
-                  <select id="ov-identity_type" className="form-input" style={BOX} value={d.identity_type} onChange={set('identity_type')}>
+                <Fact label="Account Type" htmlFor="ov-identity_type" span={2} note={accountTypeWhy || 'External and guest people can be kept to specific companies on the Access tab.'}>
+                  <select id="ov-identity_type" className="form-input" style={BOX} value={d.identity_type} disabled={!!accountTypeWhy} onChange={set('identity_type')}>
                     {ACCOUNT_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
                 </Fact>
@@ -280,11 +327,11 @@ export default function OverviewTab({
                   <datalist id="ov-office-options">{offices.map(o => <option key={o} value={o} />)}</datalist>
                 </Fact>
                 {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
-                {box('Mobile Phone', 'phone', { type: 'tel' })}
+                {phoneBox('Mobile Phone', 'ov-phone', d.phone, v => t.patch({ phone: v }))}
                 {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
-                {box('Work Phone', 'office_phone', { type: 'tel' })}
+                {phoneBox('Work Phone', 'ov-office_phone', d.office_phone, v => t.patch({ office_phone: v }))}
                 <Fact label="Other Numbers" span="all">
-                  <OtherPhones value={d.other_phones} onChange={v => t.patch({ other_phones: v })} />
+                  <OtherPhones value={d.other_phones} onChange={v => t.patch({ other_phones: v })} defaultCountry={phoneCountry} />
                 </Fact>
                 {box('Street Address', 'street_address', { placeholder: 'Work address - shown in Outlook and Teams' }, 2)}
                 {box('City', 'city')}
@@ -304,10 +351,14 @@ export default function OverviewTab({
             ) : (
               <ReadFacts compact={compact} items={[
                 { label: 'Work Email', value: e.workEmail, span: 2 },
-                { label: 'Mobile Phone', value: e.phone },
-                { label: 'Personal Email', value: e.personalEmail, span: 2 },
-                { label: 'Work Phone', value: e.officePhone },
-                ...(e.otherPhones || []).map(x => ({ label: x.kind, note: x.hrOnly ? 'HR only' : '', node: <a href={`tel:${x.number.replace(/[^+\d]/g, '')}`} className="pr-link">{x.number}</a> })),
+                /* Every number reads the one way (lib/phone.js); what is stored is not touched. */
+                { label: 'Mobile Phone', value: formatPhone(e.phone, readCountry) },
+                !teamView && { label: 'Personal Email', value: e.personalEmail, span: 2 },
+                { label: 'Work Phone', value: formatPhone(e.officePhone, readCountry) },
+                ...(e.otherPhones || []).map(x => {
+                  const shown = formatPhone(x.number, readCountry);
+                  return { label: x.kind, note: x.hrOnly ? 'HR only' : '', node: <a href={`tel:${shown.replace(/[^+\d]/g, '')}`} className="pr-link">{shown}</a> };
+                }),
                 { label: 'Office', value: e.location },
                 { label: 'Work Address', value: address, span: 2 },
               ]} />
@@ -327,10 +378,25 @@ export default function OverviewTab({
                     {GENDERS.map(g => <option key={g}>{g}</option>)}
                   </select>
                 </Fact>
-                {pBox('National ID / SSN / Aadhaar', 'nationalId', { placeholder: 'stored securely, shown masked' })}
+                {/* Starts empty: empty keeps the one on file, a typed one replaces it, Remove takes it off (Neil, 12/29/2026). */}
+                <Fact label="National ID / SSN / Aadhaar" htmlFor="ov-p-nationalId">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <input id="ov-p-nationalId" className="form-input" style={{ ...BOX, flex: 1, minWidth: 0 }} autoComplete="off"
+                      value={d.personal.nationalIdRemove ? '' : d.personal.nationalId} disabled={!!d.personal.nationalIdRemove}
+                      onChange={ev => setP('nationalId', ev.target.value)}
+                      placeholder={d.personal.nationalIdRemove ? 'Will be removed on save'
+                        : idLast4 ? `Ending ${idLast4} - type to replace` : 'stored securely, shown masked'} />
+                    {idLast4 && (
+                      <button type="button" className="pr-quiet" aria-label={d.personal.nationalIdRemove ? 'Undo Remove National ID' : 'Remove National ID'}
+                        onClick={() => t.patch({ personal: { ...d.personal, nationalId: '', nationalIdRemove: !d.personal.nationalIdRemove } })}>
+                        {d.personal.nationalIdRemove ? 'Undo' : 'Remove'}
+                      </button>
+                    )}
+                  </div>
+                </Fact>
                 {emBox('Emergency Contact Name', 'name')}
                 {emBox('Relationship', 'relationship', { placeholder: 'e.g. spouse' })}
-                {emBox('Emergency Phone', 'phone', { type: 'tel' })}
+                {phoneBox('Emergency Phone', 'ov-em-phone', d.personal.emergency.phone, v => setEm('phone', v))}
                 {emBox('Emergency Email', 'email', { type: 'email' })}
                 <Fact label="Current Address" htmlFor="ov-p-currentAddress" span="all">
                   <textarea id="ov-p-currentAddress" className="form-input" rows={2} style={{ ...BOX, resize: 'vertical', fontFamily: 'inherit' }} value={d.personal.currentAddress} onChange={ev => setP('currentAddress', ev.target.value)} />
@@ -340,12 +406,16 @@ export default function OverviewTab({
                 </Fact>
               </div>
             ) : (
-              <ReadFacts compact={compact} items={[
+              <ReadFacts compact={compact} items={teamView ? [emergencyFact] : [
                 { label: 'Date of Birth', value: formatDate(p.dob) },
                 { label: 'Gender', value: p.gender },
-                { label: 'National ID', value: p.nationalId ? maskId(p.nationalId) : '' },
+                /* The last four, with Show beside it: the whole number comes only on a press, and each press is recorded (Neil, 12/29/2026). */
+                { label: 'National ID', value: maskLast4(idLast4), node: idLast4 ? (
+                  <SecretValue key={`${e.id}-${idLast4}`} last4={idLast4} name="National ID" toastErr={toastErr}
+                    reveal={() => api.revealPersonSecret(e.id, { what: 'nationalId' })} />
+                ) : undefined },
                 /* The whole personal record reads on the main screen, addresses included (Neil, Oct 12). */
-                { label: 'Emergency Contact', span: 'all', value: em.name ? [`${em.name}${em.relationship ? ` (${em.relationship})` : ''}`, em.phone, em.email].filter(Boolean).join(' - ') : '' },
+                emergencyFact,
                 { label: 'Current Address', value: p.currentAddress, span: 2 },
                 { label: 'Permanent Address', value: p.permanentAddress },
               ]} />

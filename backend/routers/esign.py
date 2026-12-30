@@ -894,25 +894,26 @@ def _sender_identity(db: Session, req: HrSignRequest) -> dict:
 
 
 def _display_phone(raw: str) -> str:
-    """"9431556836" -> "+91 9431556836" - a number a stranger can actually dial.
+    """"9431556836" -> "+91 94315 56836" - a number a stranger can actually dial.
 
     The point of the sender block is that someone who has never seen this
     domain can check the request out of band, and a bare national number is
-    not dialable from anywhere else (Sagar, Sep 22 2026). A number already
-    carrying its country code is only re-spaced; one without borrows the
-    deployment's NEXUS_SMS_DEFAULT_COUNTRY, the same assumption the SMS sender
-    makes, so the two can never disagree. Anything unparseable is left exactly
-    as the directory has it rather than guessed at.
+    not dialable from anywhere else (Sagar, Sep 22 2026). It is printed in the
+    one standard form (Neil, 12/29/2026, phone_format.py). A number with no
+    country code borrows the deployment's NEXUS_SMS_DEFAULT_COUNTRY, the same
+    assumption the SMS sender makes, so the two can never disagree. Anything
+    unparseable is left exactly as the directory has it rather than guessed at.
     """
+    from phone_format import parts, standard
     raw = (raw or "").strip()
     if not raw:
         return ""
-    e164 = sentdm.normalize_phone(raw, sentdm.default_country())
-    if not e164:
+    if raw.startswith("+"):
+        return standard(raw)
+    if parts(raw, "IN") is None:     # not one plain number: an extension, words
         return raw
-    cc = sentdm.default_country() if not raw.lstrip().startswith("+") else ""
-    cc = cc or next((c for c in ("1", "91", "44", "61", "971") if e164[1:].startswith(c)), "")
-    return f"+{cc} {e164[1 + len(cc):]}".strip() if cc else e164
+    e164 = sentdm.normalize_phone(raw, sentdm.default_country())
+    return standard(e164) if e164 else raw
 
 
 def _from_display(sender_name: str) -> str:

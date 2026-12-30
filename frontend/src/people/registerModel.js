@@ -2,12 +2,12 @@
 // your recommendations"). ONE place for what a row says, how the list sorts
 // and what the sentence counts - the screen draws, it never works these out.
 import { formatDate } from '../lib/datetime';
-import { fullName, isExternalPerson, INACTIVE_STATUSES } from './lib';
+import { formatPhone } from '../lib/phone';
+import { fullName, isExternalPerson, isGone as gone } from './lib';
 
 // Search text: lowercased with accents folded, so "jose" finds Jose with an accent.
 export const fold = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-const gone = (e) => INACTIVE_STATUSES.has(e?.status || 'active');
 const day = (iso) => formatDate(`${String(iso).slice(0, 10)}T12:00:00`);
 
 /** What is going on with a person, as words for the row's own line - the
@@ -20,7 +20,9 @@ export function stateWords(e, { checklists = [], pendingRole = null } = {}) {
   const left = gone(e);
   if (e.deletedAt) out.push({ key: 'removed', words: `Removed ${formatDate(e.deletedAt)}` });
   else if (e.status === 'offboarded') {
-    const last = [...(e.statusLog || [])].reverse().find(s => s.to === 'offboarded')?.effectiveDate;
+    // The status log is newest first (the server inserts at 0), so the first
+    // match is the latest time they left (People review, 12/29/2026).
+    const last = (e.statusLog || []).find(s => s.to === 'offboarded')?.effectiveDate;
     out.push({ key: 'left', words: last ? `Left ${day(last)}` : 'Left' });
   } else if (e.status === 'inactive') out.push({ key: 'inactive', words: 'Inactive' });
   else if (e.status === 'staged') out.push({ key: 'staged', words: 'Staged, not released' });
@@ -89,10 +91,13 @@ export function sortPeople(rows, sort, x, extra = null) {
 }
 
 /** What the sentence counts: everyone the search and the two pickers leave,
- *  split the ways the list can be narrowed. A phrase at zero is not said. */
-export function sentenceCounts(all, { search = '', companies = [], departments = [] } = {}) {
+ *  split the ways the list can be narrowed. A phrase at zero is not said.
+ *  `keep` is any other filter the list applies (the More Details field), so
+ *  a phrase never counts someone the list would not show. */
+export function sentenceCounts(all, { search = '', companies = [], departments = [], keep = null } = {}) {
   const q = fold(search.trim());
   const base = all.filter(e => {
+    if (typeof keep === 'function' && !keep(e)) return false;
     if (companies.length && !companies.includes(e.company)) return false;
     if (departments.length && !departments.includes((e.department || '').trim())) return false;
     return !q || [fullName(e), e.workEmail, e.employeeCode, e.jobTitle, e.department, e.externalCompany].some(v => fold(v).includes(q));
@@ -125,9 +130,16 @@ export function walkOf(list, id, open) {
 
 /** The list on screen as CSV text: who they are and how to reach them - never pay. */
 export function peopleCsv(rows, x, statusLabel) {
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  // A cell a spreadsheet would run as a formula (it starts with = + - @) gets
+  // an apostrophe in front, the rule of operations/csv.js - a number shown
+  // with its country code starts with "+" (Neil, 12/29/2026).
+  const cell = (v) => {
+    let s = String(v ?? '');
+    if (/^[=+\-@\t\r]/.test(s) && !/^-?\d[\d,]*(\.\d+)?%?$/.test(s)) s = `'${s}`;
+    return `"${s.replace(/"/g, '""')}"`;
+  };
   const head = ['Name', 'Job Title', 'Department', 'Company', 'Reports To', 'Work Email', 'Mobile Phone', 'Location', 'Start Date', 'Status'];
-  return [head, ...rows.map(e => [fullName(e), e.jobTitle, e.department, x.companyOf(e), x.managerOf(e), e.workEmail, e.phone, e.location,
+  return [head, ...rows.map(e => [fullName(e), e.jobTitle, e.department, x.companyOf(e), x.managerOf(e), e.workEmail, formatPhone(e.phone, e.workCountry || e.country), e.location,
     e.startDate ? formatDate(e.startDate) : '', statusLabel(e)])].map(r => r.map(cell).join(',')).join('\n');
 }
 

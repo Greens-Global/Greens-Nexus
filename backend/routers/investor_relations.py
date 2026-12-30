@@ -35,6 +35,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from database import get_db
+from phone_format import address_country, standard
 from task_due import us_date
 from notify_company import notification_company
 from auth import (require_level_or_module, scoped_ids, invalidate_role_cache,
@@ -948,7 +949,8 @@ def create_investor(body: InvestorIn, user: dict = Depends(require_ir_edit),
         display_name=name,
         entity_type=entity_type,
         email=(body.email or "").lower().strip(),
-        phone=(body.phone or "").strip(),
+        # The one standard form (Neil, 12/29/2026): a US number unless the address ends in India.
+        phone=standard((body.phone or "").strip(), address_country(body.address)),
         address=(body.address or "").strip(),
         accredited_status=accredited,
         kyc_status=kyc,
@@ -985,7 +987,7 @@ def update_investor(investor_id: str, body: InvestorUpdate,
     if body.status is not None:
         v.status = _require_enum(body.status.strip(), _INVESTOR_STATUSES, "status")
     if body.email                  is not None: v.email                    = body.email.lower().strip()
-    if body.phone                  is not None: v.phone                    = body.phone.strip()
+    if body.phone                  is not None: v.phone                    = standard(body.phone.strip(), address_country(body.address if body.address is not None else v.address))
     if body.address                is not None: v.address                  = body.address.strip()
     if body.taxIdOnFile            is not None: v.tax_id_on_file           = bool(body.taxIdOnFile)
     if body.relationshipOwnerEmail is not None: v.relationship_owner_email = body.relationshipOwnerEmail.lower().strip()

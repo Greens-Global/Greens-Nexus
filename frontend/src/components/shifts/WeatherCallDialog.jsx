@@ -7,6 +7,7 @@ import { ErrorBanner, Spinner, SkeletonBlocks } from '../AsyncState';
 import { MODAL_BACK, MODAL_CARD, LBL } from './ScheduleToolbar';
 import { BAND_LABEL } from './WeatherChip';
 import { AvatarName } from '../../tasks/components';
+import { formatPhone } from '../../lib/phone';
 
 // The Weather Call (Weather Call, Oct 2026): one group, one day. The top is
 // the forecast for the scheduled hours; the bottom is the roster with a
@@ -200,7 +201,7 @@ export default function WeatherCallDialog({ groupId, date, place = '', onClose, 
                         const told = p.selected ? ['bell', ch.sms === 'ok' ? 'text' : '', ch.email === 'ok' ? 'email' : '', ch.teams === 'ok' ? 'Teams' : ''].filter(Boolean).join(', ') : 'bell';
                         return (
                           <tr key={p.email} data-ack-row={p.email} style={{ opacity: p.selected ? 1 : 0.6 }}>
-                            <td style={CELL}><AvatarName email={p.email} name={p.name} size={20}><b>{p.name}</b></AvatarName>{p.selected && !p.ackAt && p.phoneNumber && <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--muted)' }}><Phone size={10} /> <span style={{ userSelect: 'all' }}>{p.phoneNumber}</span></div>}</td>
+                            <td style={CELL}><AvatarName email={p.email} name={p.name} size={20}><b>{p.name}</b></AvatarName>{p.selected && !p.ackAt && p.phoneNumber && <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--muted)' }}><Phone size={10} /> <span style={{ userSelect: 'all' }}>{formatPhone(p.phoneNumber)}</span></div>}</td>
                             <td style={CELL}>{OUTCOME_TEXT[p.outcome] || p.outcome}</td>
                             <td style={{ ...CELL, color: 'var(--muted)' }}>{told}{p.selected && ch.sms && ch.sms !== 'ok' ? ` · text: ${ch.sms}` : ''}</td>
                             <td style={CELL}>{!p.selected ? <span style={{ color: 'var(--muted)' }}>-</span> : p.ackAt ? <span style={{ color: 'hsl(var(--color-green))', fontWeight: 700 }}>{formatDateTime(p.ackAt)}</span>

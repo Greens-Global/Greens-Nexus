@@ -317,6 +317,50 @@ class ContractorInvoices(unittest.TestCase):
         for shout in ("BILLED", "INVOICE", "DESCRIPTION", "TOTAL", "BANK DETAILS"):
             self.assertNotIn(shout, text)
 
+    def test_the_account_number_is_frozen_sealed_and_printed_whole(self):
+        # Neil, 12/29/2026 (person_secrets.py): the invoice's frozen copy keeps the number sealed, as
+        # People does; the PDF is the one paper that prints it - the contractor's own bill.
+        import person_secrets
+        self._finalize(CON)
+        inv = self._invoices()[0]
+        kept = inv.snapshot["bank"]["number"]
+        self.assertTrue(kept.startswith("enc:"))
+        self.assertNotIn("0012345", str(inv.snapshot))
+        self.assertEqual(person_secrets.unseal(kept), "0012345")
+        self.assertIn("Account: 0012345", self._pdf_text(inv))
+        # The change log holds neither the number nor its sealed form.
+        logged = " ".join(c.changes for c in self.db.query(models.AuditChange)
+                          .filter(models.AuditChange.table_name == "contractor_invoices").all())
+        self.assertIn('"snapshot": {"r": "sensitive"}', logged)
+        for never in ("0012345", "enc:"):
+            self.assertNotIn(never, logged)
+        # No list a screen reads carries the frozen copy.
+        self._as(ADMIN)
+        r = self.client.get("/contractor-invoices", params={"status": "all"})
+        self.assertEqual(r.status_code, 200, r.text)
+        for never in ("0012345", "enc:", "snapshot"):
+            self.assertNotIn(never, r.text)
+
+    def test_an_invoice_frozen_before_the_number_was_sealed_still_prints_it(self):
+        blob = ci.render_pdf({"number": 9, "invoiceDate": "2026-11-01", "currency": "INR", "amount": 1000,
+                              "description": "IT Development", "period": {"text": "10/01/2026 - 10/31/2026"},
+                              "billedBy": {"name": "Dev One"}, "billedTo": {"name": "GGCon"},
+                              "bank": {"holder": "Dev One", "number": "0099887"}})
+        from pypdf import PdfReader
+        import io
+        text = " ".join((pg.extract_text() or "") for pg in PdfReader(io.BytesIO(blob)).pages)
+        self.assertIn("Account: 0099887", text)
+
+    def test_a_contractor_with_an_account_sealed_on_file_bills_the_same_number(self):
+        import person_secrets
+        emp = self.db.get(models.NexusEmployee, "id-ci-con")
+        emp.bank = [{**emp.bank[0], "id": "a1", "number": person_secrets.seal("0012345")}]
+        self.db.commit()
+        self._finalize(CON)
+        inv = self._invoices()[0]
+        self.assertEqual(inv.snapshot["bank"]["number"], emp.bank[0]["number"])     # the sealed form, as it is
+        self.assertIn("Account: 0012345", self._pdf_text(inv))
+
     def test_card_payloads_carry_contractor_and_invoice(self):
         self._as(CON)
         r = self.client.get("/timeclock/my-payroll", params={"start": PS})

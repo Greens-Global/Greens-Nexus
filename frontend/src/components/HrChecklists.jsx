@@ -661,7 +661,11 @@ function StartForm({ employee, meta, onStarted, onClose, toastErr }) {
   );
 }
 
-export function ChecklistSection({ employee, canEdit = false, myEmail = '', toastOk, toastErr }) {
+// `onChanged` (People review, 12/29/2026): called after every write made here
+// - a checklist started, an audit run, a step ticked or unticked, handed over
+// or re-dated, a checklist canceled or reopened - so the page that holds this
+// tab re-reads its own progress words. It used to tell nobody.
+export function ChecklistSection({ employee, canEdit = false, myEmail = '', toastOk, toastErr, onChanged }) {
   const [lists, setLists] = useState(null);   // null = loading, false = failed
   const [meta, setMeta] = useState(null);
   const [starting, setStarting] = useState(false);
@@ -676,7 +680,8 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
   useEffect(load, [load]);
   useEffect(() => { api.getChecklistMeta().then(setMeta).catch(() => setMeta(null)); }, []);
 
-  const replace = (next) => setLists(prev => (prev || []).map(c => c.id === next.id ? next : c));
+  // Every write on a card comes back through here with the server's answer.
+  const replace = (next) => { setLists(prev => (prev || []).map(c => c.id === next.id ? next : c)); onChanged?.(); };
   // Neil, Oct 22: someone already working here gets an Onboarding Audit - what
   // is on file ticks itself with today's date, the rest becomes tasks.
   async function runAudit() {
@@ -688,6 +693,7 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
       const s = r.started[0];
       toastOk(`Onboarding audit started - ${s.onFile} of ${s.total} steps already on file.`);
       load();
+      onChanged?.();
     } catch (e) { toastErr(e?.message || 'Could not start the audit.'); }
   }
 
@@ -726,7 +732,7 @@ export function ChecklistSection({ employee, canEdit = false, myEmail = '', toas
       )}
       {starting && (
         <StartForm employee={employee} meta={meta} toastErr={toastErr} onClose={() => setStarting(false)}
-          onStarted={cl => { setStarting(false); setLists(prev => [cl, ...(prev || [])]); toastOk(`${cl.kindLabel} checklist started - ${cl.total} steps.`); }} />
+          onStarted={cl => { setStarting(false); setLists(prev => [cl, ...(prev || [])]); toastOk(`${cl.kindLabel} checklist started - ${cl.total} steps.`); onChanged?.(); }} />
       )}
       {openLists.map(c => (
         <ChecklistCard key={c.id} cl={c} canEdit={canEdit} myEmail={myEmail} people={people} onReplace={replace}
