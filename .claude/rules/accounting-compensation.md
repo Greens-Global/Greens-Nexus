@@ -79,8 +79,13 @@ paths:
   ONE list a view (`compensationColumns.js`), the panels
   `CompensationPanels.jsx`; a new figure is a line in `compensationModel.js
   LINES` and a sum in `with_totals`.
-  **Paid only a year before (Neil, 12/30/2026):** someone with nothing in the
-  period and no record in People is off the list and not counted, the way a
-  leaver is (`paidOnlyBefore`); what they cost stays in the year before's
-  total (`withPriorOf`), the sentence says how many, and Show Inactive
-  Employees lists them. Someone People has still shows with nothing.
+  **Who is on the list (Neil, 12/30/2026: "Only if they left in the current
+  year should it still show"; replaces hiding every leaver, 11/05/2026):**
+  whoever has something in the period, a leaver included ("Left 09/03/2026"
+  under the name, `leftWords`), so the period's total is everybody's. Gone -
+  left, or not in People at all - AND nothing in the period is off the list
+  and not counted (`paidOnlyBefore`); what they cost stays in the year
+  before's total (`withPriorOf`), the sentence says how many, and Show
+  Inactive Employees lists them. Someone working here still shows with
+  nothing. Annualized base, a bonus's peers, the Bonuses worksheet and Pay
+  Changes stay the people working here today.

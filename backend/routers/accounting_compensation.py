@@ -741,7 +741,7 @@ def build_report(slices: list[tuple], rates: dict, people: dict) -> list[dict]:
             "code": e["code"], "name": info.get("name") or e["name"] or e["code"], "email": info.get("email") or "",
             "company": info.get("company") or "", "companyName": info.get("companyName") or "",
             "department": info.get("department") or "", "title": info.get("title") or "", "inPeople": bool(info.get("email") or info.get("name")),
-            "active": info.get("active", True), "nameMismatch": info.get("mismatch") or "",
+            "active": info.get("active", True), "leftOn": info.get("leftOn") or "", "nameMismatch": info.get("mismatch") or "",
             "hasRate": bool(entries), "priorOnly": not has_activity(cur),
             "cur": cur, "prior": prior,
             "accounts": {"cur": e["cur"]["accounts"], "prior": e["prior"]["accounts"]},
@@ -798,6 +798,15 @@ def match_person(people: dict, code_u: str, ledger_name: str) -> dict:
     return hits[0] if key and len(hits) == 1 else {}
 
 
+def left_on(status: str, log) -> str:
+    """The last day (YYYY-MM-DD) of someone marked Left in People: the newest
+    status change to it (the log is newest first). '' for anybody else. Pure."""
+    if (status or "") != "offboarded":
+        return ""
+    entry = next((x for x in log or [] if isinstance(x, dict) and x.get("to") == "offboarded"), {})
+    return _day(entry.get("effectiveDate"))
+
+
 def _people_and_rates() -> tuple[dict, dict]:
     """Nexus People by employee code (the Intacct employee ID - Valinda
     Cranfill is E-0084 in both), and the workers' comp rates by the same code.
@@ -816,7 +825,8 @@ def _people_and_rates() -> tuple[dict, dict]:
                     "company": e.company or "", "companyName": companies.get(e.company or "", ""),
                     "department": e.department or "", "title": e.job_title or e.designation or "",
                     # Someone still onboarding works here (the 12/17/2026 review: they read as inactive).
-                    "active": (e.status or "active") in ("active", "onboarding") and not (e.deleted_at or "")}
+                    "active": (e.status or "active") in ("active", "onboarding") and not (e.deleted_at or ""),
+                    "leftOn": left_on(e.status, e.status_log)}
             for k in {_name_key(info["name"]), _name_key(f"{e.first_name or ''} {e.last_name or ''}")} - {""}:
                 by_name.setdefault(k, []).append(info)
             code = (e.employee_code or "").strip().upper()
@@ -938,9 +948,14 @@ async def _in_time(params: dict, splits: int = MAX_SPLITS) -> dict:
     except accounting.UpstreamError as e:
         if not e.timed_out:
             raise
-        cut = halves(params["from"], params["to"]) if splits else None
-        if not cut:
-            raise HTTPException(status_code=424, detail=LEDGER_BUSY) from None
+    return await in_halves(params, splits)
+
+
+async def in_halves(params: dict, splits: int = MAX_SPLITS) -> dict:
+    """A buckets read the ledger stopped, asked again as two halves of its dates."""
+    cut = halves(params["from"], params["to"]) if splits else None
+    if not cut:
+        raise HTTPException(status_code=424, detail=LEDGER_BUSY)
     one, two = await asyncio.gather(*[_in_time({**params, "from": f, "to": t}, splits - 1) for f, t in cut])
     return add_buckets(one, two)
 
@@ -1291,7 +1306,7 @@ async def compensation_person(code: str = Query(...), from_: str = Query(alias="
     return {
         "code": code, "name": info.get("name") or ledger_name or code, "email": info.get("email") or "",
         "companyName": info.get("companyName") or "", "department": info.get("department") or "", "title": info.get("title") or "",
-        "inPeople": bool(info.get("email") or info.get("name")), "active": info.get("active", True), "nameMismatch": info.get("mismatch") or "",
+        "inPeople": bool(info.get("email") or info.get("name")), "active": info.get("active", True), "leftOn": info.get("leftOn") or "", "nameMismatch": info.get("mismatch") or "",
         "hasRate": bool(entries), "from": first, "to": month_end(months[-1]), "through": through, "today": today,
         "years": by_period(years, pj_years, entries),
         "months": by_period(by_month or {}, pj_months, entries),

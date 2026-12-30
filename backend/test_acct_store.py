@@ -205,6 +205,37 @@ class StoreTests(unittest.TestCase):
             store.SYNC_GAP = gap
         self.assertEqual(len(asked), 2)          # the first had one under way; the second took it
 
+    def test_the_refresh_button_starts_a_sync_and_says_what_it_was_before(self):
+        store.set_version("A")
+        status = {"last_success_at": "S", "last_sync_at": "L", "last_sync_ok": False, "last_sync_error": "<xml>", "auto_sync": True}
+        started = []
+        saved = accounting._acct_get_sync, accounting.start_sync
+        accounting._acct_get_sync = lambda path, params: dict(status)
+        accounting.start_sync = lambda: started.append(1) or {"started": True}
+        try:
+            self.assertEqual(accounting.ledger_sync_start(), {"lastSuccessAt": "S", "lastSyncAt": "L", "ok": False,
+                                                              "running": False, "auto": True, "started": True})
+            self.assertEqual(store._poll_seconds(), 15.0)            # its version is looked for sooner
+            self.assertNotIn("<xml>", str(accounting.ledger_sync_status()))
+            status["auto_sync"] = False                              # switched off is somebody's decision
+            self.assertFalse(accounting.ledger_sync_start()["started"])
+        finally:
+            accounting._acct_get_sync, accounting.start_sync = saved
+        self.assertEqual(len(started), 1)
+
+    def test_a_refresh_with_no_accounting_service_is_a_424_never_a_500(self):
+        accounting._acct_get_sync = self.saved[0]                # the real one, not setUp's
+        base = accounting._ACCT_BASE
+        try:
+            for url in ("", "http://127.0.0.1:9"):          # not set up (dev), and not answering
+                accounting._ACCT_BASE = url
+                for ask in (accounting.ledger_sync_start, accounting.ledger_sync_status):
+                    with self.assertRaises(accounting.HTTPException) as e:
+                        ask()
+                    self.assertEqual(e.exception.status_code, 424)
+        finally:
+            accounting._ACCT_BASE = base
+
     def test_an_accounting_service_that_cannot_be_asked_changes_nothing(self):
         store.set_version("A")
 

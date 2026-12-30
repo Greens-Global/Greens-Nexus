@@ -15,7 +15,7 @@ import { formatAmount } from './Amount';
 import { formatDate } from '../../lib/datetime';
 import { formatHM } from '../../lib/hoursText';
 import {
-  COLUMN_LINES, employmentLabel, HOUR_COLUMNS, hoursOf, insight, INSIGHT_COLUMNS, payTypeLabel, payUnit, pctText, periodShort, priorHeading,
+  COLUMN_LINES, employmentLabel, HOUR_COLUMNS, hoursOf, insight, INSIGHT_COLUMNS, leftWords, payTypeLabel, payUnit, pctText, periodShort, priorHeading,
   tenureText, vsPrior, worksAs,
 } from './compensationModel';
 
@@ -42,7 +42,7 @@ function peopleColumns(report) {
     // The pay setup and tenure from People (12/01/2026). Pay Type and the rate keep their keys (saved views name them).
     { key: 'startDate', label: 'Hired', type: 'date', value: (r) => r.pay?.startDate || '', text: (r) => (r.pay?.startDate ? formatDate(r.pay.startDate) : ''),
       exportAs: [{ label: 'Hire Date', width: 100, get: (r) => (r.pay?.startDate ? formatDate(r.pay.startDate) : '') }, { label: 'Tenure', width: 130, get: (r) => tenureText(r.pay?.tenureMonths) },
-        { label: 'Tenure (Months)', num: true, width: 90, get: (r) => r.pay?.tenureMonths ?? '' }] },
+        { label: 'Tenure (Months)', num: true, width: 90, get: (r) => r.pay?.tenureMonths ?? '' }, { label: 'Left', width: 100, get: (r) => leftWords(r).replace(/^Left /, '') }] },
     { key: 'rate', label: 'Pay Today', type: 'amount', value: (r) => Number(payOf(r).rate) || '', text: (r) => (payOf(r).rate ? formatAmount(payOf(r).rate) : ''),
       exportAs: [{ label: 'Current Rate', num: true, width: 100, get: (r) => Number(payOf(r).rate) || '' }, { label: 'Rate Is', width: 80, get: (r) => payUnit(payOf(r).payType) },
         { label: 'Currency', width: 70, get: (r) => (payOf(r).rate ? payOf(r).currency || 'USD' : '') }, { label: 'Rate Effective', width: 100, get: (r) => (r.pay?.rateEffective ? formatDate(r.pay.rateEffective) : '') }] },

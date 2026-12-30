@@ -1,7 +1,9 @@
 """A small Sage Intacct Web Services client (Oct 21 2026). Reads only, but
 for the switched-off-by-default AMA writes at the end (CR-13, Oct 23): the
 edit of an original entry (update_gl_batch, the default) and the older new
-reclass entry (create_gl_batch, only with AMA_RECLASS_MODE=new_entry).
+reclass entry (create_gl_batch, only with AMA_RECLASS_MODE=new_entry); and
+the vendor, customer, item, class and department changes at the very end
+(12/29/2026, sent only by partner_push.py).
 
 Used by People > Sync Employee Codes From Intacct (routers/hr_intacct_codes.py)
 to read the EMPLOYEE list straight from Intacct - the accounting app is not
@@ -989,3 +991,177 @@ def read_entry_audit(from_iso: str, to_iso: str, journals=None, keep=None, post:
         h["amount"] = round(t["amount"], 2)
         h["locations"] = sorted(t["locations"])
     return {"entries": kept, "users": users}
+
+# ── Vendors, customers, items, classes and departments (Neil, 12/29/2026) ────
+# "Edit vendors directly in nexus and push it back to intacct." Only the
+# fields named here are ever read or written: a vendor's bank and payment
+# details are not among them, so no path in Nexus can show or change them.
+# Email, phone, print-as and address are the record's display CONTACT in
+# Intacct, and a contact can stand behind more than one record - the caller
+# checks that (partner_push.py) before it is changed.
+MASTER = {  # kind: (object, its id field, its name field)
+    "vendor": ("VENDOR", "VENDORID", "NAME"), "customer": ("CUSTOMER", "CUSTOMERID", "NAME"),
+    "item": ("ITEM", "ITEMID", "NAME"), "class": ("CLASS", "CLASSID", "NAME"), "department": ("DEPARTMENT", "DEPARTMENTID", "TITLE"),
+}
+WITH_CONTACT = ("vendor", "customer")
+_CONTACT = {"displayName": "PRINTAS", "phone": "PHONE1", "email": "EMAIL1"}
+_ADDRESS = {"address.line1": "ADDRESS1", "address.line2": "ADDRESS2", "address.city": "CITY", "address.state": "STATE",
+            "address.zip": "ZIP", "address.country": "COUNTRY"}
+_COUNTRY_CODE = "DISPLAYCONTACT.MAILADDRESS.COUNTRYCODE"
+CONTACT_FIELDS = (*_CONTACT, *_ADDRESS)
+_US = {"us", "usa", "united states", "united states of america"}
+
+
+def _master(kind: str) -> tuple:
+    if kind not in MASTER:
+        raise IntacctError("Nexus does not change this kind of record in Intacct.")
+    return MASTER[kind]
+
+
+def _said(v) -> str:
+    """A value inside a query's quotes (Intacct escapes a quote with a backslash)."""
+    return str(v or "").replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _master_fields(kind: str) -> list:
+    _, id_field, name_field = _master(kind)
+    out = ["RECORDNO", id_field, name_field, "STATUS"]
+    if kind in WITH_CONTACT:
+        out += ["TERMNAME", "TAXID", "TOTALDUE", "DISPLAYCONTACT.CONTACTNAME", *(f"DISPLAYCONTACT.{t}" for t in _CONTACT.values()),
+                *(f"DISPLAYCONTACT.MAILADDRESS.{t}" for t in _ADDRESS.values()), _COUNTRY_CODE]
+    return out
+
+
+def _master_row(kind: str, row: dict) -> dict:
+    _, id_field, name_field = _master(kind)
+    c = "DISPLAYCONTACT."
+    out = {"recordNo": row.get("RECORDNO", ""), "id": row.get(id_field, ""), "name": row.get(name_field, ""), "status": row.get("STATUS", "")}
+    if kind in WITH_CONTACT:
+        out.update({"terms": row.get("TERMNAME", ""), "taxId": row.get("TAXID", ""), "totalDue": row.get("TOTALDUE", ""),
+                    "contactName": row.get(f"{c}CONTACTNAME", ""), "countryCode": row.get(f"{c}MAILADDRESS.COUNTRYCODE", ""),
+                    **{f: row.get(c + t, "") for f, t in _CONTACT.items()}, **{f: row.get(f"{c}MAILADDRESS.{t}", "") for f, t in _ADDRESS.items()}})
+    return out
+
+
+def _master_query(conn, kind: str, query: str) -> list:
+    fields = _master_fields(kind)
+    try:
+        rows = _query_all(conn, _master(kind)[0], query, ",".join(fields))
+    except IntacctError:
+        if fields[-1] != _COUNTRY_CODE:
+            raise
+        rows = _query_all(conn, _master(kind)[0], query, ",".join(fields[:-1]))     # only a company with ISO country codes on has it
+    return [_master_row(kind, r) for r in rows]
+
+
+def list_master(kind: str, post: Optional[Poster] = None) -> list:
+    """Every item, class or department: [{recordNo, id, name, status}]."""
+    return [r for r in _master_query(_open(post, "read"), kind, "") if r["id"]]
+
+
+def read_master(kind: str, record_id: str = "", record_no: str = "", post: Optional[Poster] = None) -> Optional[dict]:
+    """One record as Intacct holds it now, None when it is not there."""
+    _, id_field, _ = _master(kind)
+    if record_no and not _NUM.match(str(record_no)):
+        raise IntacctError("The record has no Intacct record number. Nothing was read.")
+    if not (record_id or record_no):
+        raise IntacctError("Which record? Nothing was read.")
+    rows = _master_query(_open(post, "read"), kind, f"RECORDNO = {record_no}" if record_no else f"{id_field} = '{_said(record_id)}'")
+    return next((r for r in rows if (str(r["recordNo"]) == str(record_no) if record_no else r["id"] == record_id)), None)
+
+
+def find_master(kind: str, name: str, post: Optional[Poster] = None) -> list:
+    """The records with exactly this name: what was there before a new one was sent, and after."""
+    _, _, name_field = _master(kind)
+    return _master_query(_open(post, "read"), kind, f"{name_field} = '{_said(name)}'")
+
+
+def contact_users(contact: str, post: Optional[Poster] = None) -> list:
+    """Every vendor and customer whose display contact is this one: [(kind, id, name)]."""
+    conn = _open(post, "read")
+    out = []
+    for kind in WITH_CONTACT:
+        obj, id_field, name_field = MASTER[kind]
+        rows = _query_all(conn, obj, f"DISPLAYCONTACT.CONTACTNAME = '{_said(contact)}'", f"RECORDNO,{id_field},{name_field}")
+        out += [(kind, r.get(id_field, ""), r.get(name_field, "")) for r in rows if r.get(id_field)]
+    return out
+
+
+def _tag(tag: str, value) -> str:
+    # An emptied field goes as an empty element: Intacct keeps one that is only left out.
+    return f"<{tag}>{escape(str(value or '').strip())}</{tag}>"
+
+
+def _address_xml(now: dict, country_code: str) -> str:
+    """The WHOLE address, never one line of it: Intacct checks its parts together."""
+    parts = "".join(_tag(t, now.get(f)) for f, t in _ADDRESS.items() if t != "COUNTRY" or str(now.get(f) or "").strip())
+    return f"<MAILADDRESS>{parts}{_tag('COUNTRYCODE', country_code) if country_code else ''}</MAILADDRESS>"
+
+
+def master_update_xml(kind: str, live: dict, to: dict) -> list:
+    """The <update> functions for one record (pure): its contact card first,
+    then the record's own fields. `live` = as just read; `to` = {field: value},
+    only what changes."""
+    obj, _, name_field = _master(kind)
+    out = []
+    contact = {f: v for f, v in to.items() if f in CONTACT_FIELDS}
+    if contact:
+        if kind not in WITH_CONTACT or not live.get("contactName"):
+            raise IntacctError("This record has no contact card in Intacct to change. Nothing was sent.")
+        xml = _tag("CONTACTNAME", live["contactName"]) + "".join(_tag(t, contact[f]) for f, t in _CONTACT.items() if f in contact)
+        if any(f in contact for f in _ADDRESS):
+            now = {f: contact.get(f, live.get(f, "")) for f in _ADDRESS}
+            code = live.get("countryCode") or ""
+            if "address.country" in contact:
+                code = "US" if contact["address.country"].strip().lower() in _US else ""
+            xml += _address_xml(now, code)
+        out.append(f"<update><CONTACT>{xml}</CONTACT></update>")
+    own = {"name": name_field, "status": "STATUS"}
+    if kind in WITH_CONTACT:
+        own.update({"terms": "TERMNAME", "taxId": "TAXID"})
+    changed = [(t, to[f]) for f, t in own.items() if f in to]
+    if changed:
+        if not _NUM.match(str(live.get("recordNo") or "")):
+            raise IntacctError("The record has no Intacct record number. Nothing was sent.")
+        out.append(f"<update><{obj}>{_tag('RECORDNO', live['recordNo'])}{''.join(_tag(t, v) for t, v in changed)}</{obj}></update>")
+    unknown = [f for f in to if f not in contact and f not in own]
+    if unknown or not out:
+        raise IntacctError("Nexus does not change this field in Intacct. Nothing was sent.")
+    return out
+
+
+def update_master(kind: str, live: dict, to: dict, post: Optional[Poster] = None) -> None:
+    """Send the change once. IntacctUnsure = it may have gone through; an
+    IntacctError on the second part leaves the first one done. The caller
+    reads the record back either way."""
+    functions = master_update_xml(kind, live, to)
+    post_, url, creds, sess = _open(post, "changed")
+    for xml in functions:
+        _call(post_, url, creds, sess, xml)
+
+
+def master_create_xml(kind: str, fields: dict) -> str:
+    """A new vendor or customer (pure). Intacct gives it the next number and names its contact."""
+    if kind not in WITH_CONTACT:
+        raise IntacctError("New records of this kind are made in Intacct. Nothing was sent.")
+    if not str(fields.get("name") or "").strip():
+        raise IntacctError("A new record needs a name. Nothing was sent.")
+    given = {f: v for f, v in fields.items() if str(v or "").strip()}
+    contact = _tag("PRINTAS", given.get("displayName") or given["name"]) + "".join(_tag(t, given[f]) for f, t in _CONTACT.items() if f in given and f != "displayName")
+    if any(f in given for f in _ADDRESS):
+        contact += _address_xml(given, "US" if str(given.get("address.country") or "").strip().lower() in _US else "")
+    own = "".join(_tag(t, given[f]) for f, t in (("terms", "TERMNAME"), ("taxId", "TAXID")) if f in given)
+    obj = _master(kind)[0]
+    return f"<create><{obj}>{_tag('NAME', given['name'])}<DISPLAYCONTACT>{contact}</DISPLAYCONTACT>{own}</{obj}></create>"
+
+
+def create_master(kind: str, fields: dict, post: Optional[Poster] = None) -> str:
+    """Create it and return its RECORDNO ('' when Intacct said yes without
+    naming it). IntacctUnsure = it may exist: look for it, never send again."""
+    xml = master_create_xml(kind, fields)
+    post_, url, creds, sess = _open(post, "changed")
+    data = _call(post_, url, creds, sess, xml).find("data")
+    for el in data.iter() if data is not None else ():
+        if el.tag.upper() == "RECORDNO" and _NUM.match((el.text or "").strip()):
+            return el.text.strip()
+    return ""

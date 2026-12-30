@@ -8,13 +8,17 @@ import { Users } from 'lucide-react';
 import { Avatar } from '../tasks/components';
 import { runsInline } from '../lib/approvalActions';
 
-export const NO_KEYS = new Set(['reject', 'decline', 'deny', 'no']);
+export const NO_KEYS = new Set(['reject', 'reject_work', 'reject_other', 'decline', 'deny', 'no', 'no_waiver']);
 export const YES_KEYS = new Set(['approve', 'accept', 'yes']);
 
 // What the note box says for each action that takes one.
 export const NOTE_ASK = {
   reject: { title: 'Reject', message: 'Sent to them with the decision.', placeholder: 'Reason (optional)' },
   decline: { title: 'Decline', message: 'Sent to them with the decision.', placeholder: 'Reason (optional)' },
+  reject_work: { title: 'Decline for Work Needs', message: 'Sent to them with the decision.', placeholder: 'Why the work cannot spare them' },
+  reject_other: { title: 'Decline for Another Reason', message: 'Sent to them with the decision.', placeholder: 'Reason' },
+  start: { title: 'Start Waiver', message: 'They keep earning past their limit until HR ends it. The reason stays on the record.', placeholder: 'Reason' },
+  no_waiver: { title: 'No Waiver', message: 'They stop earning at their limit. The reason stays on the record.', placeholder: 'Why no waiver is needed' },
   send_back: { title: 'Send Back', message: 'Say what needs to change - they see this note.', placeholder: 'What needs to change' },
   yes: { title: 'Vote Yes', message: 'Say why - it goes on the candidate\'s notes in Hiring.', placeholder: 'Why yes' },
   no: { title: 'Vote No', message: 'Say why - it goes on the candidate\'s notes in Hiring.', placeholder: 'Why no' },

@@ -488,6 +488,25 @@ describe('CompensationReport - paid only a year before (Neil, 12/30/2026)', () =
     expect(screen.getByTestId('comp-sentence').textContent).not.toContain('paid only a year before');
   });
 
+  // Neil, 12/30/2026: "Only if they left in the current year should it still show."
+  it('lists someone who left and was paid in the period, with their last day, and counts their pay in the total', async () => {
+    const left = { ...lee, active: false, leftOn: '2026-09-03', inPeople: true };
+    const longGone = { ...known, name: 'Long Gone', active: false, leftOn: '2025-06-30' };
+    lists(valinda, left, longGone);
+    render(<CompensationReport />);
+    await screen.findByText('Lee Salaried');
+    expect(screen.getByText('Left 09/03/2026')).toBeTruthy();
+    expect(screen.queryByText('Long Gone')).toBeNull();
+    const says = screen.getByTestId('comp-sentence').textContent;
+    expect(says).toContain(', 2 people, 1 of whom has left.');
+    expect(says).toContain('$60,097 all in');   // 58,096.87 + 2,000.00
+    expect(says).toContain('1 person paid only a year before is not listed');
+    // A bonus is worked out for the people working here.
+    fireEvent.click(viewButton('Bonuses'));
+    await screen.findByText('Valinda Cranfill');
+    expect(screen.queryByText('Lee Salaried')).toBeNull();
+  });
+
   it('Customize > Show Inactive Employees lists them again', async () => {
     lists(valinda, once);
     render(<CompensationReport />);

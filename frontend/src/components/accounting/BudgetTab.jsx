@@ -139,8 +139,9 @@ export default function BudgetTab({ canEdit = false }) {
   // budget edits: those would be lost, so Save comes first.
   const ts = useTableSync(useCallback(() => {
     if (view === 'bva') { setActualsTick((n) => n + 1); return undefined; }
+    if (dirty) return undefined;
     return load(location, year);
-  }, [view, location, year, load]));
+  }, [view, location, year, load, dirty]));
   const [box, setBox] = useState(null);
   const fit = useFitHeight(box);   // item 05: the grid scrolls inside its own box
 
@@ -301,7 +302,7 @@ export default function BudgetTab({ canEdit = false }) {
             <BarMore level={4}>
             {dirty && view === 'grid'
               ? <button type="button" className="secondary-btn" disabled title="Save your changes first - a Refresh would read the saved budget over them" style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }} aria-label="Refresh">Refresh</button>
-              : <SyncButton onSync={ts.sync} busy={view === 'bva' ? actualsBusy : state.loading && !!data} syncedAt={ts.syncedAt} />}
+              : <SyncButton onSync={ts.sync} ledger={view === 'bva'} busy={view === 'bva' ? actualsBusy : state.loading && !!data} syncedAt={ts.syncedAt} />}
             </BarMore>
           </div>
         </ControlBar>

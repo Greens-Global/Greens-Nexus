@@ -129,14 +129,24 @@ def sync_status() -> dict:
 # ── Read Intacct now ─────────────────────────────────────────────────────────
 # The accounting app reads Intacct every half hour. A change made in between
 # (Urmi, 12/29/2026: a memo changed in Intacct, "still not on Nexus") is asked
-# for when Nexus itself has just written to Intacct, or somebody pressed
-# Refresh. Any worker leaves the ask; the one that keeps the version sends it.
+# for when Nexus itself has just written to Intacct: any worker leaves the ask,
+# the one that keeps the version sends it. Somebody pressing Refresh asks at
+# once (POST /accounting/ledger-sync) and only notes it here.
 SYNC_GAP = 60.0
 
 
 def want_sync() -> None:
     try:
         _write(_p("wanted"), b"1")
+    except OSError:
+        pass
+
+
+def asked_now() -> None:
+    """A sync was just asked for: look for its version sooner."""
+    now = time.time()
+    try:
+        _write(_p("asked.json"), json.dumps({"at": now, "for": now}).encode())
     except OSError:
         pass
 

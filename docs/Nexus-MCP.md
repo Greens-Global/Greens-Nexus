@@ -463,6 +463,7 @@ people don't abuse it even accidentally". Three AREAS ride the one server:
 | Schedule discards, counted apart from shares | 10 | `NEXUS_MCP_DISCARDS_DAILY` (it followed the shares' setting until 12/29/2026) |
 | Day notes and reminders together | 20 | none |
 | Time off decisions | 20 | `NEXUS_MCP_DECISIONS_DAILY` |
+| Vendor and customer changes proposed | 500 | `NEXUS_MCP_RECORDS_DAILY` |
 
 | Limit a call | |
 |---|---|
@@ -962,6 +963,31 @@ Code: `backend/nexus_mcp_requests.py`.
   The approver gets the form's own bell. Never for somebody else, never a
   reimbursement (it needs receipts), and nothing here approves, declines,
   checks out, returns or assigns.
+
+## Vendor and customer records (Neil, 12/29/2026)
+
+"We should be able to scan our emails and make massive edits that can get
+approved and pushed to Intacct." Code: `backend/nexus_mcp_partners.py`; for
+people with the Accounting grant, inside their entities; off with
+`NEXUS_MCP_AREAS_OFF=accounting`.
+
+- **`intacct_records`**: vendors, customers, items, classes or departments with
+  their contact details. With nothing asked, how many records each Clean Up
+  check found; `check` lists one (`no_email`, `no_address`, `duplicates`,
+  `unused` = no ledger line in 3 years, `never`); `query` finds by name or id.
+- **`propose_record_changes`** (a preview, then a one-use code): up to 50
+  records a call, each with the email it came from (who, when, subject) or a
+  reason. They wait in Accounting > Vendors & Customers > Requests as one batch
+  for a bookkeeper, or for the person themselves when they are one. Approving,
+  declining and sending to Intacct are done in Nexus only.
+
+How a mailbox is scanned: the person asks their own Claude, which reads their
+mail with their own Microsoft 365 connector, compares it with
+`intacct_records` and proposes what the emails say. Nexus reads no mail and
+calls no AI. An email asking for new bank or payment details is never filed:
+the tool tells the assistant to say so and to have the vendor called on a
+number already on file. A tax ID, a bank detail and a balance never leave and
+are never taken.
 
 ## Sources (Neil, 12/26/2026)
 

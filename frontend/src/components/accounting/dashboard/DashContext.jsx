@@ -58,6 +58,13 @@ const NO_ROWS = [];
 const rowsOf = (d) => (d && Array.isArray(d.rows) ? d.rows : []);
 const n = (v) => Number(v ?? 0);
 
+/** The last sync failed, or none has finished for an hour and a half (they run
+ *  every 30 minutes): the figures are older than people expect. */
+export function isLedgerBehind(sync, now = Date.now()) {
+  if (!sync?.last_success_at) return false;
+  return sync.last_sync_ok === false || now - new Date(sync.last_success_at).getTime() > 90 * 60_000;
+}
+
 export function DashProvider({ children }) {
   const qc = useQueryClient();
   const saved = useMemo(() => readLS(), []);
@@ -203,6 +210,7 @@ export function DashProvider({ children }) {
   const t0 = tablesQ.data;
   // The accounting app reports it as `sync.last_success_at` on the tables read.
   const ledgerSyncedAt = t0?.sync?.last_success_at ?? t0?.lastSyncAt ?? null;
+  const ledgerBehind = isLedgerBehind(t0?.sync);
   /** One write to the accounting app; the shared tables refetch after it. */
   const act = useCallback(async (op, payload = {}) => {
     const r = await api.accountingDashAction(op, payload);
@@ -221,6 +229,7 @@ export function DashProvider({ children }) {
   const refetch = useCallback(() => { refetchMonthly(); refetchTables(); }, [refetchMonthly, refetchTables]);
   const tablesLoading = tablesQ.isLoading;
   const reconAccountsLoading = reconAccountsQ.isLoading;
+  const reconAccountsDown = !!reconAccountsQ.error && !reconAccountsQ.data;
   // The ledger or the entity list failed and nothing was ever read (11/11/2026,
   // Neil approved picture 13): every figure would be a zero, so each one stays
   // in its loading state, which then reads "Could not load", never "$0".
@@ -240,7 +249,7 @@ export function DashProvider({ children }) {
     scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m,
     monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
-    reconAccounts, reconAccountsLoading,
+    reconAccounts, reconAccountsLoading, reconAccountsDown,
     liabilityRecons,
     tables, tablesLoading, tablesDown,
     cashLoading, cashDown, noiLoading, noiDown,
@@ -248,11 +257,11 @@ export function DashProvider({ children }) {
     loading,
     error,
     refetch,
-    refetchAll, fetching, updatedAt, ledgerSyncedAt, invalidate, act,
+    refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act,
   }), [scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m, monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
-    reconAccounts, reconAccountsLoading, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
-    refetchAll, fetching, updatedAt, ledgerSyncedAt, invalidate, act]);
+    reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
+    refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act]);
   return (
     <Ctx.Provider value={value}>
       {error ? (
