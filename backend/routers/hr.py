@@ -7,6 +7,7 @@ import uuid
 import httpx
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -6588,7 +6589,7 @@ def reveal_number(eid: str, body: RevealIn, user: dict = Depends(require_hr_read
     if not value:
         raise HTTPException(404, "No number on file")
     person_secrets.note_shown(db, user, row, body.what)
-    return {"value": value}
+    return JSONResponse({"value": value}, headers={"Cache-Control": "no-store"})   # never kept by a cache
 
 
 PAY_ON_FILE = ("Their pay changes through Change Pay on their profile - it sends the letter "

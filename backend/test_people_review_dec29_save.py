@@ -429,5 +429,27 @@ class EarlierRequests(Base):
         self.assertEqual(asked, [A, B])                     # Ben, Dee: Co A once; Carl: Co B
 
 
+class PhonesSavedOneWay(Base):
+    """One phone standard (Neil, 12/29/2026, phone_format.py) on the People saves."""
+
+    def test_a_save_and_an_add_store_the_standard_form(self):
+        r = self.client.patch("/hr/employees/e-ben", json={
+            "phone": "7605550142", "office_phone": "949.555.0110 x12",
+            "personal": {"emergency": {"name": "Bo", "phone": "760-555-0177"}}})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._emp("e-ben").phone, "+1 (760) 555-0142")
+        self.assertEqual(self._emp("e-ben").office_phone, "949.555.0110 x12")      # not plainly a number
+        self.assertEqual(self._emp("e-ben").personal["emergency"], {"name": "Bo", "phone": "+1 (760) 555-0177"})
+        r = self.client.patch("/hr/employees/e-ben", json={"country": "IN", "phone": "9876543210"})
+        self.assertEqual(r.json()["phone"], "+91 98765 43210")
+        r = self.client.post("/hr/employees", json={"first_name": "New", "company": A, "phone": "(760) 555-0199"})
+        self.assertEqual(r.json()["phone"], "+1 (760) 555-0199")
+        self.assertEqual(self.client.patch("/hr/employees/e-ben", json={"phone": ""}).json()["phone"], "")
+
+    def test_a_company_main_phone_too(self):
+        r = self.client.patch(f"/hr/entities/{A}", json={"main_phone": "7605550100"})
+        self.assertEqual(r.json()["mainPhone"], "+1 (760) 555-0100", r.text)
+
+
 if __name__ == "__main__":
     unittest.main()
