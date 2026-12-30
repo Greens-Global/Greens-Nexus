@@ -258,13 +258,16 @@ export function combine(rows) {
 }
 
 /**
- * Paid only in the period a year before, with no record in People (Neil,
- * 12/30/2026: a person with one paycheck in December 2025 stood on the 2026
- * list with nothing in it). They worked here once and nobody marked them as
- * left, so they are off the list the way a leaver is; `withPriorOf` keeps what
- * they cost in the period before's total. Pure.
+ * Nothing in this period, and gone: marked as left in People, or not in People
+ * at all (Neil, 12/30/2026: "Only if they left in the current year should it
+ * still show"). They are off the list; `withPriorOf` keeps what they cost in
+ * the period before's total. Someone who left and was paid in the period IS on
+ * the list (`leftWords`), so the period's total is everybody's. Pure.
  */
-export const paidOnlyBefore = (r) => !!r.priorOnly && !r.inPeople;
+export const paidOnlyBefore = (r) => !!r.priorOnly && (r.active === false || !r.inPeople);
+
+/** "Left 09/03/2026" for someone no longer working here, else ''. */
+export const leftWords = (r) => (r?.active !== false ? '' : r.leftOn ? `Left ${formatDate(r.leftOn)}` : 'No longer working here');
 
 /** A total with the period-before figures of people who are not on the list. They are not counted as people. Pure. */
 export const withPriorOf = (rows, offList) => (offList?.length ? { ...combine([...rows, ...offList]), people: combine(rows).people } : combine(rows));
