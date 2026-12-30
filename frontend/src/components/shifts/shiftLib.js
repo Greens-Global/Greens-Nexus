@@ -123,8 +123,58 @@ export function shiftState(s) {
 }
 export const isUnshared = (s) => s?.published === false || !!s?.hasChanges || !!s?.pendingDelete;
 
+// ── The type's name on a block (Neil, 12/29/2026) ────────────────────────
+// Most shift types are named after their team and its hours ("Construction
+// Team (8:30 AM - 5:00 PM)"), so on a block - which already sits in that
+// team's row and leads with the time - the name said nothing and ended in a
+// cut-off "Cons...". The block shows a type's name only when it says more:
+// take away the team's own name (with or without the word "Team"), any hours
+// ("8:30 AM - 5:00 PM", "9:00 am - 5:30pm", "07:30 AM", "9:30-5:30") and the
+// punctuation between them; nothing left = nothing to show. "GSV", "Relief",
+// "Accounting - half day" and "India Administration Team" on the
+// Administration Team all say more and stay. `teamNames` is one name or a
+// list (the shift's own team and the row it sits in). The hover title, the
+// editor and the accessible name always keep the full name.
+// A time is "8:30", "8:30 AM", "5:30pm", "8:30a" or "9 am" - never a bare
+// number or a code like "2A" (a type may well be called that). No
+// lookbehind here: an older iPhone cannot parse one.
+const EDGE = '(^|[^\\p{L}\\p{N}])';
+const END = '(?![\\p{L}\\p{N}])';
+const TIME_WORDS = new RegExp(`${EDGE}(?:\\d{1,2}:\\d{2}(?:\\s*[ap]\\.?(?:m\\.?)?${END})?|\\d{1,2}\\s*[ap]\\.?m\\.?${END})`, 'gu');
+const wordRe = (word) => new RegExp(`${EDGE}${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}${END}`, 'gu');
+export function typeNameOnBlock(typeName, teamNames = []) {
+  const full = String(typeName || '').trim();
+  if (!full) return '';
+  // Each removal leaves a space, so two names or two times side by side
+  // ("8:30 AM-5:00 PM") are both found.
+  const cut = (text, re) => text.replace(re, '$1 ');
+  let rest = full.toLowerCase();
+  const teams = (Array.isArray(teamNames) ? teamNames : [teamNames])
+    .map((t) => String(t || '').trim().toLowerCase()).filter(Boolean)
+    .flatMap((t) => [t, t.replace(/\s+team$/, '')]).filter(Boolean)
+    .sort((a, b) => b.length - a.length);
+  let named = false;
+  teams.forEach((t) => {
+    const next = cut(rest, wordRe(t));
+    if (next !== rest) { named = true; rest = next; }
+  });
+  const untimed = cut(cut(rest, TIME_WORDS), TIME_WORDS);
+  const timed = untimed !== rest;
+  rest = untimed;
+  // "Team" is filler only once the team itself was named ("Construction Team"
+  // on Construction), "to" only between hours ("9:00 to 5:30").
+  if (named) rest = cut(rest, wordRe('team'));
+  if (timed) rest = cut(rest, wordRe('to'));
+  if (!named && !timed) return full;   // nothing was repeated: a name that is only a symbol is still its name
+  return rest.replace(/[^\p{L}\p{N}]+/gu, '') ? full : '';
+}
+
 // Same palette as a shift type's, for a shift's own color.
 export const SHIFT_COLORS = ['#2563eb', '#16a34a', '#8b5cf6', '#f59e0b', '#ec4899', '#0891b2', '#dc2626', '#64748b'];
+// A color is said by its name, never its hex (12/29/2026, as the editor's
+// color row says them): what a screen reader hears on the menu's swatches.
+export const SHIFT_COLOR_NAMES = { '#2563eb': 'Blue', '#16a34a': 'Green', '#8b5cf6': 'Purple', '#f59e0b': 'Amber', '#ec4899': 'Pink', '#0891b2': 'Teal', '#dc2626': 'Red', '#64748b': 'Gray' };
+export const shiftColorName = (c) => SHIFT_COLOR_NAMES[String(c || '').toLowerCase()] || 'Shift color';
 export const DEFAULT_SHIFT_COLOR = '#64748b';
 export const OPEN_SHIFT_COLOR = '#16a34a';
 

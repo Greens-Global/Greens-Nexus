@@ -20,6 +20,7 @@ vi.mock('../tasks/exporting', () => ({ exportExcel: vi.fn() }));
 
 const ShiftSchedule = (await import('./ShiftSchedule')).default;
 const { formatRangeShort } = await import('../lib/datetime');
+const { ALL_TEAMS } = await import('./shifts/TeamPicker');
 
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const monday = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return iso(d); })();
@@ -338,17 +339,43 @@ describe('Coverage and conflicts', () => {
 });
 
 describe('The team line (Neil, Oct 30 2026)', () => {
-  it('says this team\'s unshared changes, every team\'s, and where the rest are - the total matches Save & Share', async () => {
+  // ONE unshared count (Neil, 12/29/2026): the button used to wear every
+  // team's and every week's total (33) over a line that said "1 Unshared On
+  // This Team". The button now wears what Save & Share sends from this
+  // screen, and the line says only where the rest are.
+  it('Save & Share wears what it will send from this screen, and the line says where the rest are', async () => {
     api.timeSchedule.mockResolvedValue({ ...data([shift({ published: false }), shift({ id: 'c1', email: C, published: false })]), unsharedCount: 33,
       unsharedByDate: { [monday]: 2, [plusDays(monday, 9)]: 29, [plusDays(monday, 40)]: 2 } });
     render(<ShiftSchedule />);
     await screen.findByText('Amy Adams');
-    const bar = document.querySelector('[data-team-bar]');
-    expect(bar.querySelector('[data-unshared-line]').textContent).toBe('1 Unshared On This Team · 33 across all teams (1 on other teams, 29 next week, 2 in other weeks)');
-    expect(screen.getByRole('button', { name: 'Save & Share, 33 unsaved' })).toBeTruthy();
+    const line = () => document.querySelector('[data-team-bar] [data-unshared-line]').textContent;
+    expect(screen.getByRole('button', { name: 'Save & Share, 1 unsaved' })).toBeTruthy();   // Front's one draft, this week
+    expect(line()).toBe('32 more unshared: 1 on other teams, 29 next week, 2 in other weeks');
     // The picker says the same per team, in words - no pill.
     fireEvent.click(teamButton());
     expect(screen.getByRole('option', { name: /^Back/ }).textContent).toContain('1 unshared');
+  });
+  it('counts every team in All Teams, where Save & Share opens on every team', async () => {
+    localStorage.setItem('nexus.shifts.team.anon', ALL_TEAMS);
+    api.timeSchedule.mockResolvedValue({ ...data([shift({ published: false }), shift({ id: 'c1', email: C, published: false })]), unsharedCount: 33,
+      unsharedByDate: { [monday]: 2, [plusDays(monday, 9)]: 29, [plusDays(monday, 40)]: 2 } });
+    render(<ShiftSchedule />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save & Share, 2 unsaved' })).toBeTruthy());
+    expect(document.querySelector('[data-team-bar] [data-unshared-line]').textContent).toBe('31 more unshared: 29 next week, 2 in other weeks');
+  });
+  it('says one plain thing when the rest are in one place, and nothing when there is no rest', async () => {
+    api.timeSchedule.mockResolvedValue({ ...data([shift()]), unsharedCount: 29, unsharedByDate: { [plusDays(monday, 9)]: 29 } });
+    const { unmount } = render(<ShiftSchedule />);
+    await screen.findByText('Amy Adams');
+    expect(screen.getByRole('button', { name: 'Save & Share' })).toBeTruthy();   // nothing to send from here: no number
+    expect(document.querySelector('[data-unshared-line]').textContent).toBe('29 unshared next week');
+    unmount();
+    // A draft another manager owns is not this caller's to share (the server's `canEdit`).
+    api.timeSchedule.mockResolvedValue({ ...data([shift({ published: false }), shift({ id: 'a2', date: plusDays(monday, 1), published: false, canEdit: false })]), unsharedCount: 1, unsharedByDate: { [monday]: 1 } });
+    render(<ShiftSchedule />);
+    await screen.findByText('Amy Adams');
+    expect(screen.getByRole('button', { name: 'Save & Share, 1 unsaved' })).toBeTruthy();
+    expect(document.querySelector('[data-unshared-line]')).toBeNull();
   });
   it('names only the teams on screen in the weather setup note', async () => {
     api.timeSchedule.mockResolvedValue(data([shift()], { groups: [{ id: 'g1', name: 'Front', members: [A, B], canEdit: true, sortOrder: 0, workSiteId: 's1', siteLocated: true },
@@ -368,8 +395,10 @@ describe('Share summary and motion', () => {
     api.timeSchedUnshared.mockResolvedValueOnce({ count: 4 }).mockResolvedValueOnce({ count: 8 }).mockResolvedValue({ count: 12 });
     render(<ShiftSchedule />);
     await screen.findByText('Amy Adams');
-    const share = screen.getByRole('button', { name: /^Save & Share, 242 unsaved/ });
-    expect(share.getAttribute('title')).toBe('242 changes your team has not seen yet. Save & Share sends them and tells the people affected.');
+    // The button wears this screen's one draft (12/29/2026); the dialog still leads with all 242.
+    const share = screen.getByRole('button', { name: /^Save & Share, 1 unsaved/ });
+    expect(share.getAttribute('title')).toBe('1 change your team has not seen yet. Save & Share sends them and tells the people affected.');
+    expect(document.querySelector('[data-unshared-line]').textContent).toBe('241 more unshared in other weeks or teams');
     fireEvent.click(share);
     const dlg = screen.getByRole('dialog', { name: 'Save & Share' });
     await waitFor(() => expect(dlg.textContent).toContain('This week: 4 · Next week: 8 · Other weeks: 230'));

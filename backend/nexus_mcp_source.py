@@ -45,6 +45,7 @@ PLACES = {
     "list_reviews": "Marketing > Reviews", "get_review": "Marketing > Reviews", "marketing_numbers": "Marketing > Insights",
     "my_schedule": "Workday > My Schedule", "schedule_live": "Shift Planner", "schedule_teams": "Shift Planner",
     "team_schedule": "Shift Planner", "schedule_unshared": "Shift Planner", "schedule_confirmations": "Shift Planner",
+    "schedule_who_can_cover": "Shift Planner",
     "approvals_waiting": "Dashboard > Approvals", "facility_numbers": "Operations",
     "task_files": "Tasks", "read_task_file": "Tasks", "ticket_files": "Tickets", "read_ticket_file": "Tickets",
     "my_day": "Tasks > My Day", "who_is_in": "People > Contact Directory", "nexus_status": "What's New > Status",

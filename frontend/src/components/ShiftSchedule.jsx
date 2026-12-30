@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { CalendarPlus, CalendarX, Copy as CopyIcon, CalendarDays, Undo2, X as XIcon, CloudRain, ChevronDown, ChevronUp } from 'lucide-react';
+import { CalendarPlus, CalendarX, Copy as CopyIcon, CalendarDays, Undo2, RotateCcw, X as XIcon, CloudRain, ChevronDown, ChevronUp } from 'lucide-react';
 import { api } from '../api';
 import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
@@ -8,6 +8,7 @@ import { formatDate, formatWeekday, formatMonthYear, formatHHMM } from '../lib/d
 import { zoneOptionLabel } from '../lib/worldClockZones';
 import { exportExcel } from '../tasks/exporting';
 import { dialog } from '../ui/dialog';
+import LoadingButton from '../ui/LoadingButton';
 import { setLeaveGuard } from '../lib/dialogGuard';
 import UnsavedChangesPrompt from './UnsavedChangesPrompt';
 import { ErrorBanner, SkeletonBlocks } from './AsyncState';
@@ -15,7 +16,7 @@ import { ShiftTypeWeek, ImportModal, ShiftMenu, PersonMenu, ShiftDetails } from 
 import { printSchedule, DEFAULT_VIEW_PREFS, timeOffLabel } from './shiftScheduleLib';
 import RequestsStrip from './shifts/RequestsStrip';
 import { AddMembersModal, ReorderTeamsModal, TeamMenu } from './ShiftTeams';
-import { ScheduleToolbar, ConfirmChip, ShareDialog, DayNoteDialog, ViewOptionsDialog, MODAL_BACK, MODAL_CARD, DialogHead } from './shifts/ScheduleToolbar';
+import { ScheduleToolbar, ConfirmChip, ShareDialog, DayNoteDialog, ViewOptionsDialog, PlannerSheet, answered } from './shifts/ScheduleToolbar';
 import TeamPicker, { ALL_TEAMS, NO_TEAM } from './shifts/TeamPicker';
 import { MOTION, useReducedMotion } from './shifts/motion';
 import { CopyModal, ClearModal, BulkModal } from './shifts/ScheduleDialogs';
@@ -26,11 +27,12 @@ import ScheduleDay from './shifts/ScheduleDay';
 import ScheduleMonth from './shifts/ScheduleMonth';
 import SchedulePhone from './shifts/SchedulePhone';
 import ShiftPanel, { HistoryList } from './shifts/ShiftPanel';
-import { applyLive, draftFrom, movedTo, editedFields } from './shifts/shiftLive';
+import { applyLive, draftFrom, movedTo, assignedTo, editedFields } from './shifts/shiftLive';
 import { teamsForCell, typesForTeams } from './shifts/shiftTypeTeams';
 import { weekKey, getWeek, putWeek, prefetchWeek } from './shifts/weekCache';
 import { formatHoursWords } from '../lib/hoursText';
-import { isoDate, viewDays, weekStartOf, paidMinutes, counts, fmtHrs, hrsNumber, timeOffOn, shiftState, isUnshared, orderGroups, shiftTimeText, shiftShortText, sectionKey, teamColor, dayFullyOff, addDaysIso, parseIso, conflictMap, coverageFor, todayIso, adherenceLine, flagOf, FLAG_KINDS, FLAG_ORDER } from './shifts/shiftLib';
+import { FS } from '../lib/typeScale';
+import { isoDate, viewDays, weekStartOf, paidMinutes, counts, fmtHrs, hrsNumber, timeOffOn, shiftState, isUnshared, orderGroups, shiftTimeText, sectionKey, teamColor, dayFullyOff, addDaysIso, parseIso, conflictMap, coverageFor, todayIso, adherenceLine, flagOf, FLAG_KINDS, FLAG_ORDER, typeNameOnBlock } from './shifts/shiftLib';
 
 // ── The schedule (Microsoft Teams "Shifts" style, rebuilt Oct 2026) ────────
 // This file is the container: it owns the data, the API calls and the
@@ -74,11 +76,17 @@ const presetOnDay = (p, ds) => presetWeekdays(p).includes((parseIso(ds).getDay()
 // What it takes to put a shift back exactly as it was (Undo).
 const createPayload = (s) => ({ employee_email: s.email || '', work_date: s.date, shift_id: s.shiftId || '', start_hhmm: s.start, end_hhmm: s.end, label: s.label || '', note: s.note || '',
   break_min: s.breakMin ?? 0, color: s.ownColor || '', activities: s.activities || [], group_id: s.groupId || '', jobsite: s.jobsite || '', ...(s.email ? {} : { open_slots: s.openSlots || 1 }) });
+// Exactly what the keys do (WeekGrid's gridKeys and the two key listeners
+// below) - change one, change the other.
 const SHORTCUTS = [
   ['Left / Right', 'Previous or next week (outside the grid)'], ['T', 'Today'], ['1 - 9', 'Switch to that team'],
-  ['Arrow keys', 'Move the selection between days'], ['Enter', 'Open the day or shift'], ['Shift + Click', 'Open the editor on an empty day'],
-  ['Click', 'Select a day or a shift'], ['Double-click', 'Add to the day, or open the shift'],
-  ['Delete', 'Remove a draft'], ['Ctrl + C / Ctrl + X', 'Copy or cut the selected shift'], ['Ctrl + Click', 'Add a day to the selection'], ['Ctrl + V', 'Paste it on the selected day (or every selected day)'], ['Esc', 'Clear the selection and the clipboard'],
+  ['Arrow keys', 'Move the selection between days and shifts'],
+  ['Enter', 'Open the selected shift, or add one to an empty day (their usual hours when they have them)'],
+  ['F2', 'Open the editor for the selected shift or day'],
+  ['Delete / Backspace', 'Remove the selected shift'],
+  ['Click', 'Select a day or a shift'], ['Double-click', 'Add to the day, or open the shift'], ['Shift + Click', 'Open the editor on an empty day'],
+  ['Ctrl + C / Ctrl + X', 'Copy or cut the selected shift'], ['Ctrl + Click', 'Add a day to the selection'], ['Ctrl + V', 'Paste it on the selected day (or every selected day)'],
+  ['Ctrl + Z', 'Undo the last change while its Undo bar is up'], ['Shift + F10', 'Open the menu for the selected day or shift'], ['Esc', 'Clear the selection and the clipboard'],
 ];
 
 
@@ -188,6 +196,10 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const [ghost, setGhost] = useState(null);
   const [dropKey, setDropKey] = useState('');
   const [open, setOpen] = useState('');            // which dialog: share | copy | clear | fill | import | view | note | reorder
+  // A sheet closes ITSELF by name (12/29/2026): its close can land a beat
+  // after its work (once the button's check has been seen), and must never
+  // shut a different sheet that was opened meanwhile.
+  const closeOpen = (name) => () => setOpen((o) => (o === name ? '' : o));
   // What the Share dialog had picked and typed when a warning jump closed
   // it (Oct 15) - restored when it reopens, on Review And Share.
   const [shareMemo, setShareMemo] = useState(null);
@@ -197,9 +209,11 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const [weatherCall, setWeatherCall] = useState(null);   // { groupId, date, place } while the Weather Call is open
   const [noteDate, setNoteDate] = useState('');
   const [addTo, setAddTo] = useState(null);
-  const [undo, setUndo] = useState(null);          // { msg, fn, key } - the 5-second Undo bar
+  const [undo, setUndo] = useState(null);          // { msg, fn, key } - the 8-second Undo bar
   const [leaving, setLeaving] = useState(() => new Set());   // drafts shrinking out
   const [fresh, setFresh] = useState(() => new Set());       // blocks that just arrived
+  const [settled, setSettled] = useState(() => new Set());   // blocks a Share just sent: one soft pulse as they turn solid
+  const [refused, setRefused] = useState(() => new Set());   // blocks a refused save put back: one short shake
   const [slide, setSlide] = useState(0);           // -1 / 1: which way the last week change went
   const reduce = useReducedMotion();
   const teamKey = `nexus.shifts.team.${me || 'anon'}`;
@@ -374,7 +388,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         ? { ...r, publishes: r.publishes.map((p) => (p.confirmedAt ? p : { ...p, nudgedAt: now })) } : r)));
       // The API skips anyone who confirmed or was nudged since the list loaded.
       toastOk?.(n ? `Nudged ${n === 1 ? '1 person' : `${n} people`}.` : 'Nothing to nudge - everyone was already nudged or has confirmed.');
-    } catch (e) { toastErr?.(e?.message || 'Could not send the nudge.'); }
+      return n > 0;   // the button that asked shows its check, or rolls back quietly
+    } catch (e) { toastErr?.(e?.message || 'Could not send the nudge.'); return null; }
   }
 
   const presets = data?.shifts || [];
@@ -661,9 +676,29 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const weekMin = shown.filter((s) => s.email && counts(s)).reduce((a, s) => a + paidMinutes(s), 0);
   const rowEditable = (email) => canManage && (!email || empByEmail[email]?.canEdit !== false);
   const shiftEditable = (s) => canManage && s.canEdit !== false;
-  const readOnlyMsg = 'You can view this group, but only its own manager can change its schedule.';
+  const readOnlyMsg = 'You can view this group, but only its manager or one of its schedulers can change its schedule.';
   const localUnshared = (data?.scheduled || []).filter(isUnshared).length;
-  const unsharedCount = Number.isFinite(Number(data?.unsharedCount)) && data?.unsharedCount != null ? Number(data.unsharedCount) : localUnshared;
+  // The server counted before the changes still being saved; theirs are added
+  // here (12/29/2026), or removing the only draft read "1 unshared on other
+  // teams" until the schedule came back.
+  // Only the caller's own to share, as the server counts them.
+  const mineUnshared = (d) => (d?.scheduled || []).filter((x) => isUnshared(x) && x.canEdit !== false).length;
+  const notCounted = mineUnshared(data) - mineUnshared(rawData);
+  const unsharedCount = Number.isFinite(Number(data?.unsharedCount)) && data?.unsharedCount != null ? Math.max(0, Number(data.unsharedCount) + notCounted) : localUnshared;
+  // ONE unshared count (Neil, 12/29/2026: the button said 69 while the line
+  // under it said "0 Unshared On This Team"). `shareHere` is what Save &
+  // Share sends as it opens: the changes the caller may share (the server's
+  // own rule, `canEdit`) in the dates on screen, for the team on screen -
+  // every team in All Teams and People Without a Team, where the dialog
+  // opens on "Every team". The button wears this number; the team line says
+  // where the rest are. `unsharedCount` stays the whole schedule's: what
+  // Discard throws away and what leaving the Schedule asks about.
+  const shareHere = (() => {
+    if (!data || !canManage) return 0;
+    const team = mode === 'group' ? new Set(groups.find((g) => g.id === groupFilter)?.members || []) : null;
+    return (data.scheduled || []).filter((x) => isUnshared(x) && x.canEdit !== false
+      && (!team || (x.email ? team.has(x.email) : x.groupId === groupFilter))).length;
+  })();
 
   // ── API actions ────────────────────────────────────────────────────────
   // Undo (10/02): after a delete, move, paste, place or fill, a bar with
@@ -677,7 +712,25 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     undoTimer.current = setTimeout(() => setUndo((u) => (u?.key === key ? null : u)), MOTION.undoMs);
   };
   useEffect(() => () => clearTimeout(undoTimer.current), []);
-  async function run(fn, { ok, fail, after, undo: undoOf } = {}) {
+  // Undo is for the LAST change only (12/29/2026): whatever starts next takes
+  // the bar down. It used to stay up through a change that has no Undo of its
+  // own (an edit, a share), and Ctrl+Z then took back the change before it -
+  // place a shift, edit it, Ctrl+Z, and the whole shift was gone.
+  const dropUndo = () => { clearTimeout(undoTimer.current); setUndo(null); };
+  // What every handler below answers with (12/29/2026): the server's reply
+  // when the work went through (true when the server sent none), and null
+  // when it was refused - the toast has said why. A handler never closes the
+  // sheet it was called from: the sheet's own button does, once its check has
+  // been seen (ScheduleToolbar's answeredThen). Until now each closed the
+  // sheet the instant the server answered, so "Shared", "Copied" and "Saved"
+  // were never seen, and the sheets had to guess a refusal from still being
+  // open a beat later.
+  // `inSheet`: the call came from a sheet that stays open when it is refused.
+  // The page's toast is drawn UNDER an open sheet, so the reason goes back to
+  // the sheet as `{ error }` - the server's own sentence - and the sheet says
+  // it above its buttons (PlannerSheet's `error`); no toast nobody could see.
+  async function run(fn, { ok, fail, after, undo: undoOf, inSheet = false } = {}) {
+    dropUndo();
     setBusy(true);
     try {
       const r = await fn();
@@ -687,10 +740,12 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       else if (msg) toastOk?.(msg);
       after?.(r);
       load();
-      return r;
+      return r ?? true;
     } catch (e) {
       setLeaving(new Set());
-      toastErr?.(e?.message || fail || 'Something went wrong.'); return null;
+      const why = e?.message || fail || 'Something went wrong.';
+      if (inSheet) return { error: why };
+      toastErr?.(why); return null;
     } finally { setBusy(false); }
   }
   // An instant change (11/04/2026): `change` ({ adds, removes, patches },
@@ -701,6 +756,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // read again quietly once the saves stop.
   const liveSeq = useRef(0);
   function runLive(change, fn, { ok, fail, settle, undo: undoOf, after, onFail } = {}) {
+    dropUndo();
     const key = `live-${++liveSeq.current}`;
     edits.current += 1; flying.current += 1;
     setLive((l) => [...l, { ...change, key }]);
@@ -718,11 +774,34 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     }, (e) => {
       setLive((l) => l.filter((x) => x.key !== key));
       setLeaving(new Set());
-      onFail?.(e);
-      toastErr?.(e?.message || fail || 'Something went wrong.');
+      sayRefused(change);
+      // `onFail` answers true when it has said why itself (the editor, opened
+      // again with the reason above its buttons): then no toast - it would sit
+      // under the sheet and show, stale, once the sheet closed.
+      if (!onFail?.(e)) toastErr?.(e?.message || fail || 'Something went wrong.');
       return null;
     }).finally(() => { flying.current -= 1; syncSoon(); });
   }
+  // A save the server refused (12/29/2026): the block that snapped back
+  // shakes once, and a shift that never landed rings the day it was meant
+  // for - the toast says why, this says where.
+  const refusedTimer = useRef(null);
+  const refusedIds = useRef(new Set());   // back on the grid, but not new: they shake, they do not pop in
+  const sayRefused = (change) => {
+    const back = [...(change.removes || []).map((r) => r.id), ...(change.patches || []).map((x) => x.id)];
+    const days = back.length ? [] : (change.adds || []).map((x) => `${x.email || ''}|${x.date}`);
+    clearTimeout(refusedTimer.current);
+    if (back.length && !reduce) {
+      refusedIds.current = new Set(back);
+      setRefused(new Set(back));
+      refusedTimer.current = setTimeout(() => { refusedIds.current = new Set(); setRefused(new Set()); }, MOTION.nudge + 80);
+    } else if (days.length) {
+      clearTimeout(pulseTimer.current);
+      setPulseCells(new Set(days));
+      pulseTimer.current = setTimeout(() => setPulseCells(null), 1500);
+    }
+  };
+  useEffect(() => () => clearTimeout(refusedTimer.current), []);
   const undoNow = () => {
     const u = undo; if (!u) return;
     clearTimeout(undoTimer.current); setUndo(null);
@@ -730,8 +809,14 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   };
   // Phase 2 (Oct 14): the Share dialog shows a refusal (e.g. "A reason is
   // needed...") in place, so the error comes back to it as well as toasting.
+  // What a Share just sent (12/29/2026): the blocks that were dashed and are
+  // solid once the schedule comes back pulse once, so the eye sees them land.
+  const sharedRef = useRef(null);
+  const settleTimer = useRef(null);
+  useEffect(() => () => clearTimeout(settleTimer.current), []);
   const publish = async (payload) => {
     let failed = null;
+    const waiting = new Set((data?.scheduled || []).filter((x) => isUnshared(x) && !x.pendingDelete).map((x) => x.id));
     const r = await run(() => api.timeSchedPublish(payload).catch((e) => { failed = e; throw e; }), {
     ok: (r) => {
       const bits = [];
@@ -741,7 +826,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       const told = r.notified ? ` ${r.notified} ${r.notified === 1 ? 'person' : 'people'} notified.` : '';
       if (r.quiet) return r.published ? `Saved to the schedule without notifying anyone: ${bits.length ? bits.join(', ') : `${r.published} shift${r.published !== 1 ? 's' : ''}`}.` : 'Nothing new to save.';
       return r.published ?`Shared with the team: ${bits.length ? bits.join(', ') : `${r.published} shift${r.published !== 1 ? 's' : ''}`}.${told}` : 'Nothing new to share.';
-    }, fail: 'Could not share the schedule.', after: () => setOpen('') });
+    }, fail: 'Could not share the schedule.', after: (res) => { if (res?.published) sharedRef.current = waiting; } });
     return r ?? (failed ? { error: failed?.message || 'Could not share the schedule.' } : null);
   };
   const pastePayload = (email, date, groupId = '') => ({ employee_email: email, work_date: date, shift_id: copied.shiftId,
@@ -766,36 +851,96 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   };
   // A cut shift moves on its first paste; the clipboard is then empty.
   const pasteCut = (email, date) => { const s0 = copied; setCopied(null); setCut(false); moveShift(s0, email, date, false); };
-  // The side panel closes the moment Save is pressed; a refusal opens it
-  // again on the same shift with the reason.
+  // The editor's instant changes - Save, Delete, Assign, Move To Open Shifts
+  // (12/29/2026): each shows on the grid the moment it is made (runLive), so
+  // the editor leaves at once - through its own exit, the slide out - and the
+  // change is seen where the sheet stood. Waiting for a check there would
+  // only hold the sheet over a grid that has already changed. These answer
+  // null when nothing was started (the shift is still saving), and the editor
+  // then stays. A refusal opens the editor again on the same shift - with
+  // what was typed or picked (it used to come back empty) - and says the
+  // server's reason above its buttons, in place of the toast, which sits
+  // under the sheet. `again` makes it a new sheet: the one that asked may
+  // still be sliding out. Answers whether it did (false from the grid, where
+  // no editor asked and the toast speaks). When a DIFFERENT editor has been
+  // opened meanwhile the refused one waits its turn and opens once that one
+  // closes: taking its place threw away what was being typed there, and a
+  // toast alone would have lost what was typed here.
+  const panelNow = useRef(null);
+  useEffect(() => { panelNow.current = panel; });
+  const refusedEditors = useRef([]);
+  const reopen = (was, error = '', more = null) => {
+    if (!was) return false;
+    const next = { ...was, cell: { ...was.cell, error, ...more }, again: (was.again || 0) + 1 };
+    if (panelNow.current && panelNow.current !== was) refusedEditors.current.push(next);
+    else setPanel(next);
+    return true;
+  };
+  useEffect(() => {
+    if (!panel && refusedEditors.current.length) setPanel(refusedEditors.current.shift());
+  }, [panel]);
   const saveCell = (payload) => {
     const was = panel;
     const opts = { ok: (r) => (r?.hasChanges ? 'Change saved. The team sees it once you share.' : 'Shift saved.'), fail: 'Could not save.',
-      after: () => setPanel(null), onFail: () => setPanel(was) };
+      onFail: (e) => reopen(was, e?.message || 'Could not save.', { retry: payload }) };
     if (!payload.id) return createLive([payload], { ...opts, ok: 'Shift saved.' });
     const s = (data?.scheduled || []).find((x) => x.id === payload.id);
-    if (!s || stillSaving(s)) return null;
+    // Gone while the editor was open (someone removed or moved it): say so in the editor - Save used to do nothing at all.
+    if (!s) { reopen(was, 'This shift is no longer on the schedule, so it cannot be changed. Close this and add it again.', { retry: payload }); return null; }
+    if (stillSaving(s)) return null;
     return runLive({ patches: [{ id: s.id, fields: editedFields(s, payload) }] }, () => api.timeSchedUpdate(payload.id, payload),
       { ...opts, settle: (r) => (r?.id ? { adds: [r] } : null) });
   };
+  const deleting = useRef(new Set());   // on their way out: a second press on the same shift asks for nothing
   const delCell = (id) => {
     const s = (data?.scheduled || []).find((x) => x.id === id);
-    if (stillSaving(s)) return null;
+    if (stillSaving(s) || deleting.current.has(id)) return null;
+    deleting.current.add(id);
+    dropUndo();   // now, not when the block's exit has played
     const pending = !!(s && (s.published || s.hasChanges));
-    return runLive({ removes: [{ id, pending }] }, () => api.timeSchedDelete(id), {
-      ok: (r) => (r?.pending ? "Marked for removal. It stays on the team's schedule until you share." : 'Shift removed.'), fail: 'Could not remove.', after: () => setPanel(null),
+    // A draft shrinks out before it goes (12/29/2026): the m-leave class was
+    // defined and never put on a block, so a removed shift just vanished. A
+    // shared shift stays, struck through, until the next share - no exit.
+    const gone = () => setLeaving((l) => { if (!l.has(id)) return l; const n = new Set(l); n.delete(id); return n; });
+    const exit = !pending && !reduce && s ? new Promise((res) => { setLeaving((l) => new Set(l).add(id)); setTimeout(res, MOTION.pop); }) : Promise.resolve();
+    // The save starts at once; only the block's going waits for its exit.
+    const call = Promise.resolve().then(() => api.timeSchedDelete(id)); call.catch(() => {});
+    return exit.then(() => runLive({ removes: [{ id, pending }] }, () => call, {
+      ok: (r) => (r?.pending ? "Marked for removal. It stays on the team's schedule until you share." : 'Shift removed.'), fail: 'Could not remove.',
       undo: (r) => (!s ? null : r?.pending ? (s.hasChanges ? null : () => api.timeSchedDiscard(id)) : () => api.timeSchedCreate(createPayload(s))),
       settle: (r) => ({ removes: [{ id, pending: !!r?.pending }] }),
-    });
+    })).finally(() => { deleting.current.delete(id); gone(); });
   };
-  const discardCell = (id) => run(() => api.timeSchedDiscard(id), { ok: 'Changes discarded.', fail: 'Could not discard the changes.', after: () => setPanel(null) });
-  const assignOpen = (id, email) => run(() => api.timeSchedAssign(id, email), { ok: 'Shift assigned.', fail: 'Could not assign.', after: () => setPanel(null) });
+  const discardCell = (id) => run(() => api.timeSchedDiscard(id), { ok: 'Changes discarded.', fail: 'Could not discard the changes.', inSheet: true });
+  // An open shift given to a person - the panel's Assign, a drop on their
+  // day, Assign To in its menu - shows at once like every other change
+  // (12/29/2026). Undo only for an open shift the team has not seen: the
+  // person's draft goes and the spot comes back as it was. A SHARED open
+  // shift gave up its spot the moment it was assigned (the server's rule,
+  // assign_open_shift), and putting it back could only make a new draft -
+  // not what the team had - so that one has no Undo.
+  const assignOpen = (id, email) => {
+    const s = (data?.scheduled || []).find((x) => x.id === id);
+    if (!s || !email || stillSaving(s)) return null;
+    const was = panel;
+    const draft = s.published === false && !s.hasChanges;
+    const slots = Math.max(1, Number(s.openSlots) || 1);
+    return runLive(assignedTo(s, email), () => api.timeSchedAssign(id, email), {
+      ok: `Assigned to ${names[email] || nameOf(email)} as a draft. They see it once you share.`, fail: 'Could not assign.',
+      onFail: (e) => reopen(was, e?.message || 'Could not assign.', { assignee: email }),
+      settle: (r) => (r?.id ? assignedTo(s, email, r) : null),
+      undo: (r) => (!r?.id || !draft ? null : async () => {
+        await api.timeSchedDelete(r.id);
+        if (slots > 1) await api.timeSchedUpdate(id, createPayload(s));
+        else await api.timeSchedCreate(createPayload(s));
+      }) });
+  };
   const moveShift = (s, email, date, duplicate) => {
-    if (!duplicate && s.email === email && s.date === date) return;
-    if (stillSaving(s)) return;
-    runLive(movedTo(s, email, date, duplicate), () => api.timeSchedMove(s.id, { employee_email: email, work_date: date, duplicate }), {
+    if (!duplicate && s.email === email && s.date === date) return null;
+    if (stillSaving(s)) return null;
+    return runLive(movedTo(s, email, date, duplicate), () => api.timeSchedMove(s.id, { employee_email: email, work_date: date, duplicate }), {
       ok: (r) => (duplicate ? 'Shift copied here as a draft.' : !email ? 'Moved to open shifts.' : r?.sourcePending ? 'Shift moved. The team keeps the original until you share.' : 'Shift moved.'),
-      fail: 'Could not move the shift.', after: () => setPanel(null),
+      fail: 'Could not move the shift.',
       settle: (r) => (r?.shift ? { adds: [r.shift], removes: duplicate || r.moved === false ? [] : [{ id: s.id, pending: !!r.sourcePending }] } : null),
       undo: (r) => (!r?.shift?.id || (!duplicate && s.hasChanges) ? null : async () => {
         await api.timeSchedDelete(r.shift.id);
@@ -807,13 +952,16 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const placePreset = (p, email, date, groupId = '') => createLive([{ employee_email: email, work_date: date, shift_id: p.id, group_id: groupId, ...(email ? {} : { open_slots: 1 }) }],
     { ok: `${p.name || p.code} placed as a draft.`, fail: 'Could not place the shift.', undo: (rs) => (rs?.[0]?.id ? () => api.timeSchedDelete(rs[0].id) : null) });
   // Fill usual hours for some people across the visible dates (one bulk call
-  // per shift type); Undo removes exactly the drafts it made.
+  // per shift type); Undo removes exactly the drafts it made. Answers how
+  // many shifts it placed, null when it could not.
   async function fillUsual(emails, who, opts = {}) {
     const from = opts.start_date || start, to = opts.end_date || end;
     const byPreset = {};
     emails.forEach((e) => { const p = usualOf(e); if (p) (byPreset[p.id] ||= { p, emails: [] }).emails.push(e); });
     const batches = Object.values(byPreset);
-    if (!batches.length) { toastErr?.(`${who} ${emails.length === 1 ? 'has' : 'have'} no usual hours yet. Set them from a person's ⋯ menu.`); return; }
+    // From the Fill sheet (`inSheet`) a refusal goes back to the sheet, which says it in place - as `run` does.
+    const refuse = (why) => { if (opts.inSheet) return { error: why }; toastErr?.(why); return null; };
+    if (!batches.length) return refuse(`${who} ${emails.length === 1 ? 'has' : 'have'} no usual hours yet. Set them from a person's ⋯ menu.`);
     const before = new Set((data?.scheduled || []).map((x) => x.id));
     setBusy(true);
     try {
@@ -833,10 +981,14 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         : `Nothing to fill - every usual day for ${who} already has a shift, time off or a company holiday.`;
       // A fill that replaced shifts cannot be put back by deleting what it made.
       offerUndo(msg, ids.length && !opts.overwrite ? async () => { for (const id of ids) await api.timeSchedDelete(id); } : null);
-      opts.after?.();
-    } catch (e) { toastErr?.(e?.message || 'Could not fill the usual hours.'); }
+      return made;
+    } catch (e) { return refuse(e?.message || 'Could not fill the usual hours.'); }
     finally { setBusy(false); }
   }
+  // For a button that carries its own answer (ui/LoadingButton), `answered`
+  // (ScheduleToolbar) reads these replies: a call that failed (`run` and
+  // fillUsual answer null, having said why) rolls the button back with a
+  // nudge; one that did nothing rolls back quietly.
   const copyLastWeek = (g) => run(() => api.timeSchedCopy({ source_start: addDaysIso(start, -7), source_end: addDaysIso(start, -1), target_start: start, weeks: 1,
     include_open: !g?.id, include_notes: true, include_activities: true, skip_timeoff: true, skip_holidays: true, overwrite: false, include_timeoff: false, ...(g?.id ? { group_id: g.id } : {}) }), {
     ok: (r) => (r?.created ? `Copied ${r.created} shift${r.created === 1 ? '' : 's'} from last week as drafts. Share to send them.` : 'Last week had no shifts to copy.'),
@@ -851,14 +1003,11 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const setUsual = (email, shiftId) => run(() => api.timeShiftAssign({ shift_id: shiftId || '', emails: [email] }),
     { ok: shiftId ? `${names[email]} is on ${presets.find((p) => p.id === shiftId)?.name || 'that shift type'} as their usual hours.` : `${names[email]} has no usual hours now.`, fail: 'Could not change the usual hours.' });
   const saveTimeOff = (payload, approve) => run(async () => { const r = await api.timeOffOnBehalf(payload); if (approve) await api.timeOffDecide(r.id, { status: 'approved', note: '' }); return r; },
-    { ok: approve ? `Time off added for ${names[payload.employee_email] || nameOf(payload.employee_email)}.` : `Time-off request added for ${names[payload.employee_email] || nameOf(payload.employee_email)} - decide it in Approvals.`, fail: 'Could not add the time off.', after: () => setPanel(null) });
+    { ok: approve ? `Time off added for ${names[payload.employee_email] || nameOf(payload.employee_email)}.` : `Time-off request added for ${names[payload.employee_email] || nameOf(payload.employee_email)} - decide it in Approvals.`, fail: 'Could not add the time off.', inSheet: true });
   const saveDayNote = (date, note, groupId) => run(() => api.timeSchedDayNote({ work_date: date, note, ...(groupId ? { group_id: groupId } : {}) }),
-    { ok: note.trim() ? 'Day note saved.' : 'Day note removed.', fail: 'Could not save the note.', after: () => setOpen('') });
-  const importRows = async (rows) => {
-    const r = await run(() => api.timeSchedImport({ rows }), { ok: (x) => `Added ${x.created} shift${x.created === 1 ? '' : 's'} as drafts.${x.errorCount ? ` ${x.errorCount} row${x.errorCount === 1 ? '' : 's'} skipped.` : ''} Share to send them.`, fail: 'Could not import the schedule.' });
-    if (r && !r.errorCount) setOpen('');
-    return r;
-  };
+    { ok: note.trim() ? 'Day note saved.' : 'Day note removed.', fail: 'Could not save the note.', inSheet: true });
+  // The Import sheet closes itself when every row came in, and stays, with the rows that were skipped, when some did not.
+  const importRows = (rows) => run(() => api.timeSchedImport({ rows }), { ok: (x) => `Added ${x.created} shift${x.created === 1 ? '' : 's'} as drafts.${x.errorCount ? ` ${x.errorCount} row${x.errorCount === 1 ? '' : 's'} skipped.` : ''} Share to send them.`, fail: 'Could not import the schedule.', inSheet: true });
   const copySchedule = (payload) => run(() => api.timeSchedCopy(payload), {
     ok: (r) => {
       const bits = [`Copied ${r.created} shift${r.created !== 1 ? 's' : ''} to ${formatDate(r.targetStart)} - ${formatDate(r.targetEnd)} as drafts`];
@@ -868,26 +1017,35 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       if (r.holidaySkipped) bits.push(`skipped ${r.holidaySkipped} on company holidays`);
       if (r.timeoffCopied) bits.push(`${r.timeoffCopied} time-off request${r.timeoffCopied !== 1 ? 's' : ''} to approve in Approvals`);
       return `${bits.join(' · ')}. Share to send them.`;
-    }, fail: 'Could not copy the schedule.', after: () => setOpen('') });
+    }, fail: 'Could not copy the schedule.', inSheet: true });
   const clearSchedule = (payload) => run(() => api.timeSchedClear(payload), {
     ok: (r) => { const bits = []; if (r.removed) bits.push(`${r.removed} draft${r.removed !== 1 ? 's' : ''} removed`); if (r.pending) bits.push(`${r.pending} shared shift${r.pending !== 1 ? 's' : ''} marked for removal until you share`); return bits.length ? `${bits.join(' · ')}.` : 'There were no shifts to clear.'; },
-    fail: 'Could not clear the schedule.', after: () => setOpen('') });
+    fail: 'Could not clear the schedule.', inSheet: true });
   const bulkAssign = (payload) => run(() => api.timeSchedBulk(payload), {
     ok: (r) => { const bits = [`Placed ${r.created} shift${r.created !== 1 ? 's' : ''} across ${r.people} ${r.people === 1 ? 'person' : 'people'}`]; if (r.replaced) bits.push(`replaced ${r.replaced}`); if (r.skipped) bits.push(`kept ${r.skipped} existing`); if (r.timeoffSkipped) bits.push(`skipped ${r.timeoffSkipped} on time off`); if (r.holidaySkipped) bits.push(`skipped ${r.holidaySkipped} on company holidays`); return `${bits.join(' · ')}.`; },
-    fail: 'Could not fill the schedule.', after: () => setOpen('') });
+    fail: 'Could not fill the schedule.', inSheet: true });
   // Fill Automatically: each person's usual hours, or one shift type for all.
   const fillAuto = (payload) => (payload.usual
-    ? fillUsual(payload.emails, groupFilter ? (groups.find((g) => g.id === groupFilter)?.name || 'the team') : 'everyone in view', { ...payload, after: () => setOpen('') })
+    ? fillUsual(payload.emails, groupFilter ? (groups.find((g) => g.id === groupFilter)?.name || 'the team') : 'everyone in view', { ...payload, inSheet: true })
     : bulkAssign(payload));
   // Discard (Neil, Oct 28 2026): everything not shared yet goes - new drafts
   // deleted, edited and removed shifts back to what the team sees. A group id
   // narrows it to one team; no dates = every week.
   const discardEverything = (groupId = '') => run(() => api.timeSchedDiscardAll({ include_drafts: true, ...(groupId ? { group_id: groupId } : {}) }),
     { ok: (r) => (r.discarded ? `Discarded ${r.discarded} unsaved change${r.discarded === 1 ? '' : 's'}.` : 'There was nothing to discard.'), fail: 'Could not discard the changes.' });
-  async function discardAll() {
-    const ok = await dialog.confirm(`Discard ${unsharedCount} unsaved change${unsharedCount === 1 ? '' : 's'}? New shifts you placed are removed, and edited or removed shifts go back to what the team sees now. This covers every week, not just the one on screen.`,
-      { title: 'Discard Changes', confirmText: 'Discard', danger: true });
-    if (ok) discardEverything();
+  // Hold to confirm (Neil, Oct 30 2026; here 12/29/2026): a discard cannot be
+  // taken back, and it reaches every week and every team, so it is held
+  // inside the dialog that says what goes. The dialog waits for the server
+  // and shows a refusal under the button.
+  function discardAll() {
+    return dialog.confirm(`Discard ${unsharedCount} unsaved change${unsharedCount === 1 ? '' : 's'}? New shifts you placed are removed, and edited or removed shifts go back to what the team sees now. This covers every week, not just the one on screen.`,
+      { title: 'Discard Changes', confirmText: 'Discard', doneText: 'Discarded', hold: true, holdIcon: RotateCcw, danger: true,
+        onConfirm: async () => {
+          dropUndo();
+          const r = await api.timeSchedDiscardAll({ include_drafts: true });
+          toastOk?.(r?.discarded ? `Discarded ${r.discarded} unsaved change${r.discarded === 1 ? '' : 's'}.` : 'There was nothing to discard.');
+          load();
+        } });
   }
   async function teamAction(g, action) {
     const group = groups.find((x) => x.id === g.id) || g;
@@ -900,14 +1058,18 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     } else if (action === 'reorder') setOpen('reorder');
     else if (action === 'manage') window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'shifts' } }));
     else if (action === 'delete') {
-      const ok = await dialog.confirm(`Delete the group ${group.name}? Its people stay on the schedule; only the group goes.`, { title: 'Delete Group', confirmText: 'Delete', danger: true });
-      if (ok) { if (groupFilter === group.id) { setTeamPick(null); setFrozenDefault(null); try { localStorage.removeItem(teamKey); } catch { /* */ } } run(() => api.timeShiftGroupDelete(group.id), { ok: 'Group deleted.', fail: 'Could not delete the group.' }); }
+      // Held too (12/29/2026): the group cannot be brought back.
+      await dialog.confirm(`Delete the group ${group.name}? Its people stay on the schedule; only the group goes.`,
+        { title: 'Delete Group', confirmText: 'Delete', doneText: 'Deleted', hold: true, danger: true,
+          onConfirm: async () => {
+            await api.timeShiftGroupDelete(group.id);
+            if (groupFilter === group.id) { setTeamPick(null); setFrozenDefault(null); try { localStorage.removeItem(teamKey); } catch { /* */ } }
+            toastOk?.('Group deleted.');
+            load();
+          } });
     }
   }
-  const saveOrder = async (ids) => {
-    const r = await run(() => api.timeShiftGroupOrder(ids).catch((e) => (e?.status === 404 ? api.timeShiftGroupReorder(ids) : Promise.reject(e))), { ok: 'Group order saved.', fail: 'Could not save the order.' });
-    if (r) setOpen('');
-  };
+  const saveOrder = (ids) => run(() => api.timeShiftGroupOrder(ids).catch((e) => (e?.status === 404 ? api.timeShiftGroupReorder(ids) : Promise.reject(e))), { ok: 'Group order saved.', fail: 'Could not save the order.', inSheet: true });
 
   // ── Clipboard, menus, keyboard ─────────────────────────────────────────
   const copyShift = (s, asCut = false) => {
@@ -915,8 +1077,20 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     toastOk?.(asCut ? 'Shift cut. Select a day and press Ctrl+V to move it there.' : 'Shift copied. Select a day and press Ctrl+V, or double-click an empty day.');
   };
   const openShiftEditor = (s, email, ds) => {
+    // Whether a shift may be changed is the SERVER's answer (`canEdit` on the
+    // shift: the caller's own people, an open shift they posted, and - since
+    // 12/29/2026 - the open shifts of a team they are a named Scheduler on).
+    // The screen adds no rule of its own: a line here used to say "only they
+    // or an administrator can change it", which the server no longer holds.
+    // A shift the server calls read-only opens its details; a refusal the
+    // server gives on a save is shown in its own words (the toast).
     if (!shiftEditable(s)) { setDetails({ x: 200, y: 200, shift: s, readOnly: true }); return; }
-    if (!email && s.canEdit === false) { toastErr?.('This open shift was posted by another manager - only they or an administrator can change it.'); return; }
+    // Not before its first save is back (12/29/2026): the block on screen is a
+    // stand-in until then, and an editor opened on it could never save.
+    if (stillSaving(s)) return;
+    // The shift being edited is the selected one (12/29/2026): opened from its
+    // menu it was not, and nothing behind the sheet said which shift it was.
+    setSel({ key: `${email || ''}|${ds}`, groupId: s.groupId || '', shiftId: s.id });
     setPanel({ cell: { email: email || '', date: ds, existing: s, groupId: s.groupId || '' }, mode: 'shift' });
   };
   // The history an empty cell still has, fetched when its menu opens and
@@ -943,10 +1117,24 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     else if (action === 'timeoff') setPanel({ cell: { email: m.email, date: m.date }, mode: 'timeoff' });
     else if (action === 'color') recolor(s, arg);
     else if (action === 'toOpen') moveShift(s, '', s.date, false);
+    else if (action === 'assign') assignOpen(s.id, arg);
     else if (action === 'copy') copyShift(s);
     else if (action === 'paste') pasteInto(m.email, m.date, m.groupId);
     else if (action === 'delete') delCell(s.id);
   }
+  // Who an open shift can go to from its menu (12/29/2026): its team's
+  // people (everyone on screen for one with no team) the caller may schedule
+  // who are free that day - no shift, no whole day off, no company holiday.
+  const freeFor = (s) => {
+    if (!s || s.email) return [];
+    const team = s.groupId ? groups.find((g) => g.id === s.groupId) : null;
+    const pool = team ? (team.members || []) : [...visibleEmails];
+    const busyThatDay = new Set((data?.scheduled || []).filter((x) => x.email && x.date === s.date && !x.pendingDelete).map((x) => x.email));
+    return pool.filter((em) => empByEmail[em] && rowEditable(em) && !busyThatDay.has(em)
+      && !dayFullyOff(offOn(em, s.date)) && !holOn(em, s.date))
+      .map((em) => ({ email: em, name: names[em] || nameOf(em) }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  };
   function personAction(action, arg) {
     const m = personMenu; setPersonMenu(null);
     if (!m) return;
@@ -1004,7 +1192,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     pressRef.current = { timer };
   };
   const keysRef = useRef(null);
-  useEffect(() => { keysRef.current = { copied, cut, canManage, copyShift, pasteInto, pasteMany, sel, setSel, setCopied, setCut, byCell, scheduled: data?.scheduled || [] }; });
+  useEffect(() => { keysRef.current = { copied, cut, canManage, copyShift, pasteInto, pasteMany, sel, setSel, setCopied, setCut, byCell, scheduled: data?.scheduled || [], undo, undoNow }; });
   useEffect(() => {
     const onKey = (e) => {
       const k = keysRef.current;
@@ -1020,6 +1208,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         : k.sel ? (k.byCell[k.sel.key] || []).find((x) => !x.pendingDelete) : null;
       const shift = selShift || (!k.sel ? hover.shift : null);
       const at = k.sel ? { email: k.sel.key.split('|')[0], date: k.sel.key.split('|')[1], groupId: k.sel.groupId || '' } : hover.cell;
+      // Ctrl+Z takes back the last change while its Undo bar is up (12/29/2026).
+      if (key === 'z' && !e.shiftKey && k.undo) { e.preventDefault(); k.undoNow(); return; }
       if ((key === 'c' || key === 'x') && shift && !shift.pendingDelete) { e.preventDefault(); k.copyShift(shift, key === 'x'); }
       else if (key === 'v' && k.copied && k.sel?.cells?.length > 1 && !k.cut) { e.preventDefault(); k.pasteMany(k.sel.cells); }
       else if (key === 'v' && at && k.copied) { e.preventDefault(); k.pasteInto(at.email, at.date, at.groupId); }
@@ -1040,8 +1230,11 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
 
   // ── Drag and drop (pointer events: mouse and pen; touch long-presses) ──
   // Drop = move, Ctrl/Alt-drop = copy. A person's shift can go to anyone or
-  // to an Open Shifts row; an open shift stays open (Assign gives it away).
-  const accepts = (payload, email) => !!payload && rowEditable(email) && (!!payload.email || !email);
+  // to an Open Shifts row. An open shift moves along the Open Shifts row, or
+  // - dropped on a person's day, the SAME day - is assigned to them
+  // (12/29/2026; another day is refused, since Assign keeps the shift's date).
+  const accepts = (payload, email, ds) => !!payload && rowEditable(email) && (!!payload.email || !email || ds === payload.date);
+  const fillsOpen = (payload, email) => !payload.email && !!email;
   const dropAt = (x, y) => document.elementFromPoint?.(x, y)?.closest?.('[data-drop]') ?? null;
   const beginDrag = (e, payload) => {
     const btn = e.target.closest?.('button');
@@ -1049,14 +1242,17 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     e.preventDefault();
     const from = { x: e.clientX, y: e.clientY };
     let moved = false;
-    const label = `${payload.shiftName || 'Shift'} ${shiftTimeText(payload)}`;
+    const label = `${saidName(payload) || 'Shift'} ${shiftTimeText(payload)}`;
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 5) return;
       if (!moved) { moved = true; setDrag(payload); document.body.classList.add('sched-dragging'); }
-      setGhost({ x: ev.clientX, y: ev.clientY, label, copy: !!(ev.ctrlKey || ev.altKey) });
       const el = dropAt(ev.clientX, ev.clientY);
       const key = el?.getAttribute('data-drop');
-      setDropKey(key != null && accepts(payload, key.split('|')[0]) ? key : '');
+      const ok = key != null && accepts(payload, ...key.split('|'));
+      const assign = ok && fillsOpen(payload, key.split('|')[0]);
+      // The label under the pointer says what a drop here will do.
+      setGhost({ x: ev.clientX, y: ev.clientY, label, copy: !assign && !!(ev.ctrlKey || ev.altKey), assign: assign ? (names[key.split('|')[0]] || 'them') : '' });
+      setDropKey(ok ? key : '');
     };
     const up = (ev) => {
       window.removeEventListener('pointermove', move);
@@ -1070,8 +1266,9 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       const key = el?.getAttribute('data-drop');
       if (key == null) return;
       const [email, ds] = key.split('|');
-      if (!accepts(payload, email)) return;
-      moveShift(payload, email, ds, !!(ev.ctrlKey || ev.altKey));
+      if (!accepts(payload, email, ds)) return;
+      if (fillsOpen(payload, email)) assignOpen(payload.id, email);
+      else moveShift(payload, email, ds, !!(ev.ctrlKey || ev.altKey));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -1170,6 +1367,11 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // ── Export, print ──────────────────────────────────────────────────────
   const presetName = (id) => { const p = presets.find((x) => x.id === id); return p ? (p.code || p.name) : ''; };
   const groupName = (id) => groups.find((g) => g.id === id)?.name || '';
+  // A shift's name where its hours stand right beside it (the Copied line,
+  // the label a dragged shift carries): its type's name, else its own label,
+  // and neither when it only repeats the team and those hours - the rule the
+  // block follows (12/29/2026, shiftLib.typeNameOnBlock).
+  const saidName = (s) => typeNameOnBlock(s.shiftName || s.label || '', groupName(s.groupId));
   async function exportSchedule() {
     const rows = [...shown].sort((a, b) => a.date.localeCompare(b.date) || (names[a.email] || '~').localeCompare(names[b.email] || '~') || a.start.localeCompare(b.start));
     try {
@@ -1229,16 +1431,33 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   }, [sections, fold]);
   const toggleCollapse = (key) => setFold({ ...fold, [key]: !collapsed.has(key) });
 
+  // An empty day, double-clicked or entered: paste what is copied, else the
+  // person's usual hours, else the editor (Shift+click goes straight to it).
+  const cellClick = (email, ds, groupId, e) => {
+    if (copied) { pasteInto(email, ds, groupId); return; }
+    const usual = !e?.shiftKey && ghostOf(email, ds);
+    if (usual) placePreset(usual, email, ds, groupId);
+    else setPanel({ cell: { email, date: ds, groupId }, mode: 'shift' });
+  };
   const gridOn = {
     weather: managing ? (ds) => openWeatherCall(ds) : null,
-    cellClick: (email, ds, groupId, e) => {
-      if (copied) { pasteInto(email, ds, groupId); return; }
-      const usual = !e?.shiftKey && ghostOf(email, ds);
-      if (usual) placePreset(usual, email, ds, groupId);
-      else setPanel({ cell: { email, date: ds, groupId }, mode: 'shift' });
+    cellClick,
+    // Enter or F2 on a selected day (12/29/2026): a day with a shift opens
+    // its first one (Enter used to open Add Shift over it); an empty day gets
+    // exactly what a double-click gives it - the team it is in included -
+    // and F2 (`editor`) opens the editor there instead.
+    enterCell: (key, { groupId = '', editor = false } = {}) => {
+      const [email, ds] = key.split('|');
+      const items = email ? (byCell[key] || []) : (openCells[`${groupId}|${ds}`] || []);
+      const first = items.find((x) => !x.pendingDelete) || items[0];
+      if (first) { openShiftEditor(first, email, ds); return; }
+      if (!rowEditable(email)) return;
+      if (editor) setPanel({ cell: { email, date: ds, groupId }, mode: 'shift' });
+      else cellClick(email, ds, groupId);
     },
-    enterCell: (key) => { const [email, ds] = key.split('|'); if (!rowEditable(email)) return; if (copied) pasteInto(email, ds); else setPanel({ cell: { email, date: ds }, mode: 'shift' }); },
-    deleteKey: (id) => { const s = (data?.scheduled || []).find((x) => x.id === id); if (s && shiftEditable(s) && s.published === false && !s.pendingDelete) delCell(s.id); },
+    // Delete works on a shared shift too (12/29/2026): it is marked for removal
+    // with Undo, as the panel's Delete does - before, the key did nothing.
+    deleteKey: (id) => { const s = (data?.scheduled || []).find((x) => x.id === id); if (s && shiftEditable(s) && !s.pendingDelete) delCell(s.id); },
     menuAt: ({ x, y, cell, shift }) => { const [email, ds] = cell.split('|'); const s = shift ? (data?.scheduled || []).find((q) => q.id === shift) : null; openMenu({ preventDefault() {}, stopPropagation() {}, clientX: x, clientY: y }, { email, date: ds, shift: s, groupId: s?.groupId || '' }); },
     openShift: (e, s, email, ds) => openShiftEditor(s, email, ds),
     menu: openMenu, longPress,
@@ -1263,6 +1482,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       });
     },
     selectShift: (s, email, ds) => setSel({ key: `${email}|${ds}`, groupId: s.groupId || '', shiftId: s.id }),
+    // The arrow keys landed on a shift (WeekGrid's gridKeys).
+    selectShiftAt: (id, key) => { const s = (data?.scheduled || []).find((x) => x.id === id); if (s) setSel({ key, groupId: s.groupId || '', shiftId: s.id }); },
     // Cancel an approved leave from its bar (Pranshu, 11/11/2026): hold to
     // confirm with an optional reason - the person gets the yellow bar and an
     // email with a Teams button - then offer their usual shift on the days
@@ -1311,14 +1532,27 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     seenRef.current = { start, ids, guessed };
     setLeaving((l) => (l.size ? new Set() : l));
     if (reduce || !prev || prev.start !== start) return undefined;
-    const added = [...ids].filter((id) => !prev.ids.has(id))
+    const added = [...ids].filter((id) => !prev.ids.has(id) && !refusedIds.current.has(id))
       .filter((id) => { const x = data.scheduled.find((y) => y.id === id); return !x || x.live || !prev.guessed?.has(spot(x)); });
     if (!added.length) return undefined;
     setFresh(new Set(added));
     const t = setTimeout(() => setFresh(new Set()), MOTION.pop + 240);
     return () => clearTimeout(t);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const blockClass = (x) => (reduce ? '' : leaving.has(x.id) ? 'm-leave' : fresh.has(x.id) ? 'm-pop' : '');
+  // A Share landed: the blocks it sent are solid in the schedule that came
+  // back, and pulse once (m-settle) so the change from dashed is seen.
+  useEffect(() => {
+    const waiting = sharedRef.current;
+    if (!waiting || !data) return;
+    const done = (data.scheduled || []).filter((x) => waiting.has(x.id) && !isUnshared(x)).map((x) => x.id);
+    if (!done.length) return;
+    sharedRef.current = null;
+    if (reduce) return;
+    clearTimeout(settleTimer.current);
+    setSettled(new Set(done));
+    settleTimer.current = setTimeout(() => setSettled(new Set()), MOTION.settle + 100);
+  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const blockClass = (x) => (reduce ? '' : refused.has(x.id) ? 'm-nudge' : leaving.has(x.id) ? 'm-leave' : fresh.has(x.id) ? 'm-pop' : settled.has(x.id) ? 'm-settle' : '');
   useEffect(() => { if (data) { const t = setTimeout(() => { glowRef.current = false; }, MOTION.glow); return () => clearTimeout(t); } return undefined; }, [data]);
 
   // Keyboard: Left / Right move a week (outside the grid and any field), T
@@ -1377,9 +1611,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const teamName = mode === 'none' ? 'People Without a Team' : soleSection?.name || '';
   const emptyNote = teamIsEmpty ? (
     <div style={{ position: 'sticky', left: 0, display: 'flex', alignItems: 'center', gap: 14, padding: '14px 16px', flexWrap: 'wrap', maxWidth: 'min(100%, 92vw)' }}>
-      <span aria-hidden="true" style={{ width: 36, height: 36, borderRadius: 10, background: 'var(--wk-brand-tint)', color: 'var(--wk-brand-ink)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        <CalendarPlus size={17} />
-      </span>
+      <CalendarPlus size={17} aria-hidden="true" style={{ color: 'var(--muted)', flexShrink: 0 }} />
       <span style={{ minWidth: 0, flex: '1 1 260px' }}>
         <div style={{ fontSize: 13, fontWeight: 700 }}>No shifts yet for {teamName} {days.length > 7 ? 'in these two weeks' : 'this week'}</div>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
@@ -1388,10 +1620,10 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       </span>
       {managing && (
         <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="primary-btn" disabled={busy} onClick={() => fillUsual(soleSection.members.filter((m) => rowEditable(m.email)).map((m) => m.email), teamName)}
-            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><CalendarDays size={13} /> Fill Automatically</button>
-          <button type="button" className="secondary-btn" disabled={busy} onClick={() => copyLastWeek(soleSection.isGroup ? soleSection : null)}
-            style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><CopyIcon size={13} /> Copy Last Week</button>
+          <LoadingButton disabled={busy} icon={<CalendarDays size={13} />} busyLabel="Filling…" doneLabel="Filled" style={{ fontSize: 13 }}
+            onClick={() => answered(fillUsual(soleSection.members.filter((m) => rowEditable(m.email)).map((m) => m.email), teamName), (made) => made > 0)}>Fill Automatically</LoadingButton>
+          <LoadingButton className="secondary-btn" disabled={busy} icon={<CopyIcon size={13} />} busyLabel="Copying…" doneLabel="Copied" style={{ fontSize: 13 }}
+            onClick={() => answered(copyLastWeek(soleSection.isGroup ? soleSection : null), (r) => r?.created > 0)}>Copy Last Week</LoadingButton>
         </span>
       )}
     </div>
@@ -1439,6 +1671,16 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // the grid to that week when it is out of view, then scroll to the cell
   // and pulse it once the rows are there.
   const [pendingJump, setPendingJump] = useState(null);
+  // What the Save & Share sheet had, kept for its return from Show On Schedule
+  // - and only for the dates and team that jump landed on (12/29/2026).
+  // Another week or team is another share: the sheet used to come back on the
+  // old week and send that, under a button counting this one.
+  const shareView = `${start}|${end}|${mode}|${groupFilter}`;
+  useEffect(() => {
+    if (!shareMemo) return;
+    if (!shareMemo.view) setShareMemo((m) => (m && !m.view ? { ...m, view: shareView } : m));
+    else if (shareMemo.view !== shareView) setShareMemo(null);
+  }, [shareMemo, shareView]);
   const jumpToShift = (email, date) => {
     if (!email || !date) return;
     setOpen('');
@@ -1474,25 +1716,29 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // The weather setup note names only the teams on screen (Oct 30 2026: it
   // used to name every team, whichever one the manager was looking at).
   const weatherNote = managing ? weatherSetup.filter((g) => visibleGroupIds.has(g.id)) : [];
-  // Where the unshared changes are (Oct 30 2026): this team on screen, then
-  // every team, then where the rest sit - one honest set of numbers, the
-  // same total as Save & Share.
+  // Where the REST of the unshared changes are (Oct 30 2026; one count,
+  // 12/29/2026): Save & Share wears what it will send from this screen
+  // (`shareHere`), and this line says only what is waiting elsewhere - on
+  // other teams in these dates, next week, other weeks - and nothing when
+  // there is nothing else. "69 unshared next week"; "12 more unshared on
+  // other teams"; "81 more unshared: 12 on other teams, 69 next week".
+  const unsharedElsewhere = managing ? Math.max(0, unsharedCount - shareHere) : 0;
   const unsharedLine = (() => {
-    if (!managing || !data) return '';
-    const here = shown.filter(isUnshared).length;
+    if (!data || !unsharedElsewhere) return '';
+    const rest = unsharedElsewhere;
     const by = data.unsharedByDate || null;
-    const total = unsharedCount;
-    if (!here && !total) return '';
-    const sum = (a, b) => (by ? Object.entries(by).reduce((n, [d, c]) => (d >= a && d <= b ? n + c : n), 0) : 0);
-    const inView = by ? sum(start, end) : localUnshared;
-    const nextFrom = addDaysIso(end, 1), nextTo = addDaysIso(end, 7);
-    const next = sum(nextFrom, nextTo);
+    const more = shareHere ? 'more ' : '';
+    if (!by) return `${rest} ${more}unshared in other weeks or teams`;
+    const sum = (a, b) => Object.entries(by).reduce((n, [d, c]) => (d >= a && d <= b ? n + c : n), 0);
+    // The server's by-day counts can be a beat behind an instant edit: never more than the rest.
+    const otherTeams = Math.min(rest, Math.max(0, sum(start, end) - shareHere));
+    // The week after the dates on screen is named apart; a month has no "next week".
+    const next = view === 'month' ? 0 : Math.min(rest - otherTeams, sum(addDaysIso(end, 1), addDaysIso(end, 7)));
+    const later = rest - otherTeams - next;
     const nowIn = todayIso() >= start && todayIso() <= end;
-    const where = by ? [inView - here > 0 ? `${inView - here} ${mode === 'all' ? 'not on screen' : 'on other teams'}` : '', next ? `${next} ${view === 'day' ? 'in the next 7 days' : nowIn ? 'next week' : 'the week after'}` : '',
-      total - inView - next > 0 ? `${total - inView - next} in other weeks` : ''].filter(Boolean) : [];
-    const head = `${here} Unshared${mode === 'all' ? '' : ' On This Team'}`;
-    if (total <= here) return head;
-    return `${head} · ${total} ${mode === 'all' ? 'in all' : 'across all teams'}${where.length ? ` (${where.join(', ')})` : ''}`;
+    const where = [otherTeams ? `${otherTeams} on other teams` : '', next ? `${next} ${view === 'day' ? 'in the next 7 days' : nowIn && view === 'week' ? 'next week' : 'the week after'}` : '',
+      later ? `${later} in other ${view === 'month' ? 'months' : 'weeks'}` : ''].filter(Boolean);
+    return where.length === 1 ? where[0].replace(/^(\d+) /, `$1 ${more}unshared `) : `${rest} ${more}unshared: ${where.join(', ')}`;
   })();
   // The team picker (Neil, Oct 28 2026): on its own line above the schedule
   // in Day, Week and Month, so the grid always says which team it shows.
@@ -1511,21 +1757,45 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   // alone go amber - the scheduled figures stay muted, so the eye lands on
   // the budget and not the whole line.
   const overBudget = laborOver(labor);
+  // Two totals stand on this line and both began "Scheduled" (12/29/2026:
+  // "Scheduled 646h" beside "Scheduled 153h" read as two answers to one
+  // question). They count different things, so each now says whose hours
+  // and which days: labor is everyone this scheduler manages across the
+  // whole range, drafts included ("All teams this week"); adherence is the
+  // people on screen on the days that have begun ("This team so far this
+  // week"). Nothing else about either line changed.
+  const rangeHasToday = todayIso() >= start && todayIso() <= end;
+  const rangeWords = (() => {
+    const t = todayIso();
+    if (view === 'day') return rangeHasToday ? 'today' : `on ${formatDate(start)}`;
+    if (view === 'month') return rangeHasToday ? 'this month' : `in ${formatMonthYear(parseIso(start))}`;
+    if (view === 'twoweeks') return rangeHasToday ? 'these two weeks' : `${formatDate(start)} - ${formatDate(end)}`;
+    if (rangeHasToday) return 'this week';
+    if (t < start && t >= addDaysIso(start, -7)) return 'next week';
+    if (t > end && t <= addDaysIso(end, 7)) return 'last week';
+    return `the week of ${formatDate(start)}`;
+  })();
+  const laborScope = `${!data?.canConfigure ? 'Everyone you schedule' : liveGroups.length > 1 ? 'All teams' : 'Everyone'} ${rangeWords}`;
+  const narrowed = !!query.trim() || !!presetFilter || !!prefs.mine || !!prefs.hideEmpty;
+  const adherenceScope = `${narrowed ? 'People shown' : mode === 'all' ? 'Everyone' : mode === 'none' ? 'People without a team' : 'This team'} ${rangeHasToday ? 'so far ' : ''}${rangeWords}`;
   // A title is unreachable on a phone: there the explanation is a visible line.
   const teamFacts = [
     laborLine.length ? (
       <span data-labor-line="" {...(overBudget ? { 'data-labor-over': '' } : {})} title={phone ? undefined : laborHelp(!!labor?.payHidden)}
         style={phone ? { display: 'grid', gap: 2 } : undefined}>
-        <span data-labor-text="">
-          {laborLine.map((p, i) => (p.budget
-            ? <span key={i} data-labor-budget="" style={overBudget ? { color: 'hsl(var(--color-orange))', fontWeight: 600 } : undefined}>{p.text}</span>
-            : <Fragment key={i}>{p.text}</Fragment>))}
+        <span>
+          <span data-labor-scope="">{laborScope}: </span>
+          <span data-labor-text="">
+            {laborLine.map((p, i) => (p.budget
+              ? <span key={i} data-labor-budget="" style={overBudget ? { color: 'hsl(var(--color-orange))', fontWeight: 600 } : undefined}>{p.text}</span>
+              : <Fragment key={i}>{p.text}</Fragment>))}
+          </span>
         </span>
         {phone && <span data-labor-help="" style={{ fontSize: 12, color: 'var(--muted)' }}>{laborHelp(!!labor?.payHidden)}</span>}
       </span>
     ) : null,
-    adherence ? <AdherenceLine text={adherence} style={{ marginBottom: 0, minWidth: 0, whiteSpace: phone ? 'normal' : undefined }} /> : null,
-    unsharedLine ? <span data-unshared-line="" title="Changes the team has not seen yet. Save & Share sends them.">{unsharedLine}</span> : null,
+    adherence ? <AdherenceLine text={adherence} scope={adherenceScope} style={{ marginBottom: 0, minWidth: 0, whiteSpace: phone ? 'normal' : undefined }} /> : null,
+    unsharedLine ? <span data-unshared-line="" title="Changes the team has not seen yet that are not on this screen. Save & Share sends the ones on screen; open that week or team to send these.">{unsharedLine}</span> : null,
     managing && confirmations && confirmations.total > 0 ? <ConfirmChip c={confirmations} onNudge={nudge} compact={phone} /> : null,
   ].filter(Boolean);
 
@@ -1535,7 +1805,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         range={{ first: start, last: isoDate(days[days.length - 1] || allDays[allDays.length - 1]), weekStart }} onJump={jumpTo} showToday={showToday} slide={reduce ? 0 : slide}
         teamSwitcher={phone ? teamPicker : null}
         canManage={toolbarManage} busy={busy} ready={ready}
-        unsharedCount={managing ? unsharedCount : 0} phone={phone}
+        unsharedCount={managing ? shareHere : 0} unsharedElsewhere={unsharedElsewhere} phone={phone}
         onAdd={(kind) => {
           if (kind === 'note') { setNoteDate(view === 'day' ? start : isoDate(new Date()) >= start && isoDate(new Date()) <= end ? isoDate(new Date()) : start); setOpen('note'); return; }
           const date = view === 'day' ? start : (isoDate(new Date()) >= start && isoDate(new Date()) <= end ? isoDate(new Date()) : start);
@@ -1548,8 +1818,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
           exportFile: exportSchedule, print: printView, viewOptions: () => setOpen('view'), discard: discardAll, shortcuts: () => setKeysOpen(true) }} />
 
       {weatherNote.length > 0 && !weatherSetupHidden && (
-        <div role="note" aria-label="Weather setup" data-weather-setup="" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, padding: '8px 12px', borderRadius: 10, fontSize: 13, flexWrap: 'wrap',
-          background: 'hsl(var(--color-orange) / 0.1)', color: 'var(--ink)', border: '1px solid hsl(var(--color-orange) / 0.35)' }}>
+        <div role="note" aria-label="Weather setup" data-weather-setup="" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, paddingBottom: 8, fontSize: 13, flexWrap: 'wrap',
+          color: 'var(--ink)', borderBottom: '1px solid var(--line)' }}>
           <CloudRain size={14} style={{ color: 'hsl(var(--color-orange))', flexShrink: 0 }} />
           <span style={{ flex: 1, minWidth: 200 }}>
             {weatherNote.length === 1
@@ -1570,8 +1840,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         </div>
       )}
       {copied && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, padding: '8px 12px', background: 'var(--wk-brand-tint)', border: '1px dashed var(--wk-brand)', borderRadius: 10, fontSize: 13 }}>
-          <span style={{ fontWeight: 700 }}>{cut ? 'Cut' : 'Copied'} {copied.shiftName || copied.label || 'shift'} ({shiftTimeText(copied)})</span>
+        <div data-copied-line="" style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--line)', fontSize: 13, flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700 }}>{cut ? 'Cut' : 'Copied'} {saidName(copied) || 'shift'} ({shiftTimeText(copied)})</span>
           <span style={{ color: 'var(--muted)' }}>- select a day and press Ctrl+V{cut ? ' to move it there' : ' (Ctrl+click to pick several days), or double-click an empty day'}.</span>
           <div style={{ flex: 1 }} />
           <button type="button" className="secondary-btn" onClick={() => { setCopied(null); setCut(false); }} style={{ fontSize: 12 }}>Cancel</button>
@@ -1620,16 +1890,19 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       ) : data === null ? (
         <SkeletonBlocks count={6} height={60} borderRadius={10} />
       ) : (
-      <div key={`${start}|${view}|${team}`} className={`${reduce ? '' : slide > 0 ? 'm-slide-next' : slide < 0 ? 'm-slide-prev' : 'm-fade'} ${panel ? 'm-dim' : 'm-undim'}`}>
+      // No dim of its own behind the editor (12/29/2026): the editor is a
+      // sheet now and its scrim dims the page - with `m-dim` on the grid as
+      // well the two read as a double dim.
+      <div key={`${start}|${view}|${team}`} className={reduce ? '' : slide > 0 ? 'm-slide-next' : slide < 0 ? 'm-slide-prev' : 'm-fade'}>
       {phone && view !== 'month' && groupBy !== 'shift' ? (
         <SchedulePhone single={single} emptyNote={emptyNote} days={days} sections={sections} byCell={byCell} openCells={openCells} offOn={offOn} holOn={holOn} usualOf={usualOf}
           notes={notes} weather={weather} holidayDates={holidayDates} holidayNames={holidayNames} me={me} prefs={prefs} teamZone={teamZone} canManage={managing}
           rowEditable={rowEditable} empWeekMin={empWeekMin} dayStats={dayStats} dragId={drag?.id} collapsed={collapsed} copied={copied} on={gridOn}
-          actualOf={actuals ? actualOf : null} />
+          actualOf={actuals ? actualOf : null} teamNameOf={groupName} />
       ) : view === 'day' ? (
         <ScheduleDay single={single} date={start} sections={sections} shifts={shown} openCells={openCells} notes={notes} weather={weather} canManage={managing} offOn={offOn} holOn={holOn}
           copied={copied} prefs={prefs} rowEditable={rowEditable} shiftEditable={shiftEditable} dragId={drag?.id} on={gridOn}
-          dragProps={dragProps} dropProps={dropProps} dropStyle={dropStyle} clickable={clickable} teamZone={teamZone} />
+          dragProps={dragProps} dropProps={dropProps} dropStyle={dropStyle} clickable={clickable} teamZone={teamZone} blockClass={blockClass} teamNameOf={groupName} />
       ) : view === 'month' ? (
         <ScheduleMonth days={days} shifts={shown.filter((s) => s.email)} openShifts={shown.filter((s) => !s.email)} timeoff={data.timeoff || []}
           holidayDates={holidayDates} holidayNames={holidayNames} notes={notes} visibleEmails={visibleEmails} names={names} people={empByEmail} weekStart={weekStart} onOpenDay={openDay} teamZone={teamZone} />
@@ -1645,7 +1918,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
           single={single} emptyNote={emptyNote} cornerTools={cornerTools} ghostOf={ghostOf} blockClass={blockClass} motion={!reduce} glowToday={glowRef.current}
           personFill={managing ? personFill : null} usualCan={(email) => !!usualOf(email)}
           coverageOf={coverageOf} onCoverage={managing ? onCoverage : null} pulseCells={pulseCells}
-          actualOf={actuals ? actualOf : null} confirmOf={managing && confirmations ? confirmOf : null} />
+          actualOf={actuals ? actualOf : null} confirmOf={managing && confirmations ? confirmOf : null} teamNameOf={groupName} />
       )}
       </div>
       )}
@@ -1664,7 +1937,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
                 <div role="listitem" key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 0', borderTop: '1px solid var(--line)' }}>
                   <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</span>
                   {managing && p.canEdit !== false && (
-                    <button type="button" className="secondary-btn" disabled={busy} onClick={() => putBackOnSchedule(p)} style={{ fontSize: 12 }}>Put Back</button>
+                    <LoadingButton className="secondary-btn" disabled={busy} onClick={() => answered(putBackOnSchedule(p))} busyLabel="Putting Back…" doneLabel="Back On"
+                      style={{ fontSize: 12 }}>Put Back</LoadingButton>
                   )}
                 </div>
               ))}
@@ -1682,7 +1956,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       {ghost && (
         <div style={{ position: 'fixed', left: ghost.x + 12, top: ghost.y + 10, zIndex: 1600, pointerEvents: 'none', fontSize: 12, fontWeight: 800, transform: reduce ? 'none' : 'rotate(-2deg)',
           background: 'var(--card)', border: '1px solid var(--wk-brand)', borderRadius: 6, padding: '4px 9px', boxShadow: '0 6px 18px rgba(0,0,0,0.18)' }}>
-          {ghost.copy ? `Copy ${ghost.label}` : ghost.label}
+          {ghost.assign ? `Assign ${ghost.label} to ${ghost.assign}` : ghost.copy ? `Copy ${ghost.label}` : ghost.label}
         </div>
       )}
       {details && (
@@ -1690,33 +1964,34 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
           status={shiftState(details.shift).text} onClose={() => setDetails(null)}
           onEdit={details.readOnly ? undefined : () => { const s = details.shift; setDetails(null); openShiftEditor(s, s.email, s.date); }} />
       )}
-      {menu && <ShiftMenu menu={menu} presets={typesForTeams(presets, teamsForCell(groups, menu.email, menu.groupId), [data?.usual?.[menu.email]])} canTimeOff={canTimeOff} hasCopied={!!copied} onAction={menuAction} onClose={() => setMenu(null)} />}
-      {personMenu && <PersonMenu menu={personMenu} presets={typesForTeams(presets, teamsForCell(groups, personMenu.emp.email, ''), [data?.usual?.[personMenu.emp.email]])} usualId={data?.usual?.[personMenu.emp.email] || ''} canTimeOff={canTimeOff} onAction={personAction} onClose={() => setPersonMenu(null)} />}
+      {menu && <ShiftMenu menu={menu} groups={groups} assignees={freeFor(menu.shift)} presets={typesForTeams(presets, teamsForCell(groups, menu.email, menu.groupId), [data?.usual?.[menu.email]])} canTimeOff={canTimeOff} hasCopied={!!copied} onAction={menuAction} onClose={() => setMenu(null)} />}
+      {personMenu && <PersonMenu menu={personMenu} groups={groups} presets={typesForTeams(presets, teamsForCell(groups, personMenu.emp.email, ''), [data?.usual?.[personMenu.emp.email]])} usualId={data?.usual?.[personMenu.emp.email] || ''} canTimeOff={canTimeOff} onAction={personAction} onClose={() => setPersonMenu(null)} />}
       {panel && (
-        <ShiftPanel key={`${panel.cell.email}|${panel.cell.date}|${panel.cell.existing?.id || ''}|${panel.mode}`} cell={panel.cell} initialMode={panel.mode}
+        <ShiftPanel key={`${panel.cell.email}|${panel.cell.date}|${panel.cell.existing?.id || ''}|${panel.mode}|${panel.again || 0}`} cell={panel.cell} initialMode={panel.mode}
           presets={typesForTeams(presets, teamsForCell(groups, panel.cell.email, panel.cell.groupId), [panel.cell.existing?.shiftId, data?.usual?.[panel.cell.email]])} quickPicks={quickPicks} groups={groups.filter((g) => !g.archived)} people={Object.values(empByEmail).filter((e) => e.canEdit !== false)} nameOf={nameOf}
           teamZone={teamZoneLabel} busy={busy} canTimeOff={canTimeOff} jobsites={data?.jobsites || []}
           onSave={saveCell} onAssign={assignOpen} onDelete={delCell} onDiscard={discardCell}
-          onCopy={(s) => { copyShift(s); setPanel(null); }} onToOpen={(s) => moveShift(s, '', s.date, false)}
-          onSaveTimeOff={saveTimeOff} onClose={() => setPanel(null)} />
+          onCopy={copyShift} onToOpen={(s) => moveShift(s, '', s.date, false)}
+          onSaveTimeOff={saveTimeOff} onClose={() => setPanel((p) => (p === panel ? null : p))} />
       )}
       {open === 'share' && (
         <ShareDialog defaultStart={start} defaultEnd={end} defaultGroupId={shareGroup} lastPublishedAt={data?.lastPublishedAt || ''} groups={groups.filter((g) => !g.archived)}
           totalCount={unsharedCount} thisWeek={{ start: isoDate(weekStartOf(new Date(), weekStart)) }}
-          busy={busy} onPublish={publish} onJump={jumpToShift} onClose={() => setOpen('')} memo={shareMemo} onMemo={setShareMemo} />
+          busy={busy} onPublish={publish} onJump={jumpToShift} onClose={closeOpen('share')} memo={shareMemo} onMemo={setShareMemo} />
       )}
+      {/* A record, so a sheet from the right like the editor (12/29/2026) - it was a centered card. Nothing to save: closing never asks. */}
       {cellHistory && (
-        <div style={MODAL_BACK} onClick={(e) => e.target === e.currentTarget && setCellHistory(null)}>
-          <div role="dialog" aria-label="Cell History" className="nx-popup" style={MODAL_CARD}>
-            <DialogHead title="History" onClose={() => setCellHistory(null)} />
-            <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>{nameOf(cellHistory.email)} · {formatDate(cellHistory.date)}. Shifts that were on this day and are not anymore.</div>
-            <HistoryList rows={cellHistory.entries} nameOf={nameOf} groupNameOf={(id) => groups.find((g) => g.id === id)?.name || ''} />
+        <PlannerSheet label="History" onClose={() => setCellHistory(null)} noguard
+          sub={`${formatWeekday(cellHistory.date)}, ${formatDate(cellHistory.date)} · ${names[cellHistory.email] || nameOf(cellHistory.email)}`}>
+          <div style={{ fontSize: FS.body, color: 'var(--muted)', marginBottom: 12 }}>Shifts that were on this day and are not anymore.</div>
+          <div className="nx-fill" style={{ overflowY: 'auto', display: 'block' }}>
+            <HistoryList rows={cellHistory.entries} nameOf={nameOf} groupNameOf={groupName} />
           </div>
-        </div>
+        </PlannerSheet>
       )}
       {open === 'note' && (
         <DayNoteDialog date={noteDate} onDateChange={setNoteDate} groups={groups.filter((g) => !g.archived)} notes={data?.dayNotes || []} busy={busy}
-          onSave={saveDayNote} onClose={() => setOpen('')} />
+          onSave={saveDayNote} onClose={closeOpen('note')} />
       )}
       {weatherCall && (
         <WeatherCallDialog key={`${weatherCall.groupId}|${weatherCall.date}|${weatherCall.place || ''}`} groupId={weatherCall.groupId} date={weatherCall.date} place={weatherCall.place || ''} onClose={() => setWeatherCall(null)} onChanged={() => load()} toastOk={toastOk} toastErr={toastErr} />
@@ -1727,19 +2002,19 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
           twoWeeks={view === 'twoweeks' || !!prefs.twoWeeks}
           coverage={showCoverage} onCoverage={groupBy === 'group' ? (on) => setPrefs({ ...prefs, coverage: on }) : null}
           onTwoWeeks={(on) => { setPrefs({ ...prefs, twoWeeks: on }); if (view === 'week' || view === 'twoweeks') setView(on ? 'twoweeks' : 'week'); }}
-          onClose={() => setOpen('')} />
+          onClose={closeOpen('view')} />
       )}
-      {open === 'import' && <ImportModal employees={data?.employees || []} busy={busy} onImport={importRows} onClose={() => setOpen('')} />}
-      {open === 'copy' && <CopyModal groups={groups.filter((g) => !g.archived)} defaultStart={start} defaultEnd={end} busy={busy} onApply={copySchedule} onClose={() => setOpen('')} />}
-      {open === 'clear' && <ClearModal groups={groups.filter((g) => !g.archived)} defaultStart={start} defaultEnd={end} busy={busy} onApply={clearSchedule} onClose={() => setOpen('')} />}
+      {open === 'import' && <ImportModal employees={data?.employees || []} busy={busy} onImport={importRows} onClose={closeOpen('import')} />}
+      {open === 'copy' && <CopyModal groups={groups.filter((g) => !g.archived)} defaultStart={start} defaultEnd={end} busy={busy} onApply={copySchedule} onClose={closeOpen('copy')} />}
+      {open === 'clear' && <ClearModal groups={groups.filter((g) => !g.archived)} defaultStart={start} defaultEnd={end} busy={busy} onApply={clearSchedule} onClose={closeOpen('clear')} />}
       {open === 'fill' && (
         <BulkModal groups={groups.filter((g) => !g.archived)} shifts={presets} allEmails={[...visibleEmails]} defaultGroupId={groupFilter}
-          usualOf={usualOf} nameOf={(e) => names[e] || nameOf(e)} defaultStart={start} defaultEnd={end} busy={busy} onApply={fillAuto} onClose={() => setOpen('')} />
+          usualOf={usualOf} nameOf={(e) => names[e] || nameOf(e)} defaultStart={start} defaultEnd={end} busy={busy} onApply={fillAuto} onClose={closeOpen('fill')} />
       )}
-      {open === 'reorder' && <ReorderTeamsModal groups={groups} busy={busy} onClose={() => setOpen('')} onSave={saveOrder} />}
+      {open === 'reorder' && <ReorderTeamsModal groups={groups} busy={busy} onClose={closeOpen('reorder')} onSave={saveOrder} />}
       {addTo && (
-        <AddMembersModal team={addTo} busy={busy} onClose={() => setAddTo(null)} onManage={() => { setAddTo(null); teamAction(addTo, 'manage'); }}
-          onAdd={async (emails) => { const r = await run(() => api.timeShiftGroupMembers(addTo.id, { add: emails }), { ok: `Added ${emails.length} ${emails.length === 1 ? 'person' : 'people'} to ${addTo.name}.`, fail: 'Could not add them.' }); if (r) setAddTo(null); }} />
+        <AddMembersModal team={addTo} busy={busy} onClose={() => setAddTo((t) => (t === addTo ? null : t))} onManage={() => { setAddTo(null); teamAction(addTo, 'manage'); }}
+          onAdd={(emails) => run(() => api.timeShiftGroupMembers(addTo.id, { add: emails }), { ok: `Added ${emails.length} ${emails.length === 1 ? 'person' : 'people'} to ${addTo.name}.`, fail: 'Could not add them.', inSheet: true })} />
       )}
 
       {leaveAsk && (
@@ -1757,18 +2032,18 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
             style={{ border: 'none', background: 'none', color: 'inherit', opacity: 0.7, cursor: 'pointer', display: 'inline-flex', padding: 4 }}><XIcon size={14} /></button>
         </div>
       )}
+      {/* A small reference card, centered (12/29/2026): the app's own card -
+          it was a hand-built box 72% of the window wide, most of it empty,
+          that Escape did not close (nothing put the keyboard inside it). */}
       {keysOpen && (
-        <div style={MODAL_BACK} onClick={(e) => e.target === e.currentTarget && setKeysOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') setKeysOpen(false); }}>
-          <div role="dialog" aria-label="Keyboard Shortcuts" className="m-menu nx-popup" style={MODAL_CARD}>
-            <DialogHead title="Keyboard Shortcuts" onClose={() => setKeysOpen(false)} />
-            <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 14px', marginTop: 10, alignItems: 'center' }}>
-              {SHORTCUTS.map(([k, what]) => [
-                <span key={`k${k}`} style={{ justifySelf: 'start', fontSize: 12, fontWeight: 700, padding: '2px 7px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--bg)', whiteSpace: 'nowrap' }}>{k}</span>,
-                <span key={`w${k}`} style={{ fontSize: 13, color: 'var(--muted)' }}>{what}</span>,
-              ])}
-            </div>
+        <PlannerSheet label="Keyboard Shortcuts" placement="center" width={620} noguard onClose={() => setKeysOpen(false)}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '8px 14px', alignItems: 'center' }}>
+            {SHORTCUTS.map(([k, what]) => [
+              <span key={`k${k}`} style={{ justifySelf: 'start', fontSize: FS.label, fontWeight: 700, padding: '2px 7px', borderRadius: 6, border: '1px solid var(--line)', background: 'var(--bg)', whiteSpace: 'nowrap' }}>{k}</span>,
+              <span key={`w${k}`} style={{ fontSize: FS.body, color: 'var(--muted)' }}>{what}</span>,
+            ])}
           </div>
-        </div>
+        </PlannerSheet>
       )}
 
       <style>{`.sched-cell:hover .sched-add, .sched-cell:focus-visible .sched-add { opacity: 1 !important; }

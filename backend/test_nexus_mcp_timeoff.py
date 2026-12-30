@@ -276,3 +276,25 @@ def test_wired_into_the_confirm_machinery(monkeypatch):
         assert "changed after the preview" in str(e.value.detail)
     assert sorted(r.id for r in _requests(ANA) if r.start_date == DAY2) == ["meanwhile"] and not _requests(BO)
     assert timeclock.TIMEOFF_TYPES[:3] == ("vacation", "sick", "personal")   # the built-in keys the form stores
+
+
+# ── a time of day, as people say it (12/29/2026) ─────────────────────────────
+def test_part_of_a_day_is_read_as_the_schedule_reads_hours_and_shown_before_the_yes():
+    """nexus_mcp_args.tidy reads 1pm and 4:30 PM for every tool whose hour has the HOUR pattern - this one too. A bare
+    1:00 is read as written, the morning, and the preview says "1:00 AM" before the person says yes."""
+    import nexus_mcp_args as ARGS
+    schema = W.BY_NAME[NAME]["inputSchema"]
+    assert TO._TIME["pattern"] == ARGS.HOUR                                             # the one pattern: the one reading
+    said = ARGS.tidy(schema, {"type": "sick", "start": DAY, "start_time": "1pm", "end_time": "4:30 PM"})
+    assert (said["start_time"], said["end_time"]) == ("13:00", "16:30") and W._bad_args(schema, said) == ""
+    assert "(1:00 PM - 4:30 PM)" in _ask(BO, **said)["wouldDo"]
+    bare = ARGS.tidy(schema, {"type": "sick", "start": DAY2, "start_time": "1:00", "end_time": "5:00"})
+    assert (bare["start_time"], bare["end_time"]) == ("01:00", "05:00") and W._bad_args(schema, bare) == ""
+    pv = _ask(BO, **bare)
+    assert "(1:00 AM - 5:00 AM)" in pv["wouldDo"] and _requests(BO) == []               # shown as the morning; nothing asked yet
+    # "9 to 5" with no AM or PM would end before it starts: the form's own rule refuses it.
+    nine = ARGS.tidy(schema, {"type": "sick", "start": DAY3, "start_time": "9:00", "end_time": "5:00"})
+    assert "after the start time" in _refused(BO, **nine)[1]
+    for wrong in ("1", "1.30", "0100", "25:00"):
+        left = ARGS.tidy(schema, {"type": "sick", "start": DAY, "start_time": wrong, "end_time": "17:00"})
+        assert left["start_time"] == wrong and "start_time must be" in W._bad_args(schema, left)

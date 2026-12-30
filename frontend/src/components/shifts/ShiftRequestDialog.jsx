@@ -7,18 +7,24 @@
 // the open pool for a teammate to pick up. It shows only when the company
 // turned releases on; a manager approves it unless the company lets a
 // release go straight to the pool (`releaseNeedsApproval: false`). An open
-// shift from another group wears an "Other Team" chip when the company
-// lets people claim across teams.
+// shift from another group says "Other Team" when the company lets people
+// claim across teams.
+// 12/29/2026: the app's sheet from the right (PlannerSheet); the button that
+// sends carries its own answer (the Roll) and the sheet closes once its check
+// has been seen; "nothing to ask for" is said in words, not in a tinted box.
 import { useState } from 'react';
-import { ArrowLeftRight, Send, Hand, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Send, Hand, Undo2 } from 'lucide-react';
 import { api } from '../../api';
 import { formatDate, formatWeekday } from '../../lib/datetime';
 import { ShiftBlock } from './ShiftBlock';
 import { shiftTimeText, todayIso } from './shiftLib';
+import { PlannerSheet, LBL } from './ScheduleToolbar';
+import LoadingButton from '../../ui/LoadingButton';
+import { FS } from '../../lib/typeScale';
 
 export const PENDING = ['pending_peer', 'pending_manager'];
 export const span = (s) => (s ? `${formatWeekday(s.date, 'short')} ${formatDate(s.date)} · ${shiftTimeText(s)}` : '');
-const LBL = { fontSize: 11, color: 'var(--muted)', fontWeight: 600, marginBottom: 4 };
+const FIELDS = { display: 'grid', gap: 14, maxWidth: 640 };
 
 export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, kind: initialKind = '', nameOf, onClose, onDone }) {
   const cfg = reqs?.settings || {};
@@ -54,37 +60,40 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
   const mine = free.find((s) => s.id === shiftId) || shift;
   const picked = theirs.find((s) => s.id === targetShift);
 
+  // Resolves what to do once the check has been seen: tell the screen that
+  // opened this (it closes the sheet and says what was sent). A refusal is
+  // said under the fields and the button rolls back.
   async function send() {
     setBusy(true); setErr('');
     try {
+      let said;
       if (kind === 'open') {
         await api.shiftRequestCreate({ kind: 'open', shift_id: openId });
-        onDone('Request sent. A manager will approve it.');
-        return;
-      }
-      if (kind === 'release') {
+        said = 'Request sent. A manager will approve it.';
+      } else if (kind === 'release') {
         const r = await api.shiftRequestCreate({ kind: 'release', shift_id: shiftId, note });
         // The server's answer, not the setting: it returns the request with
         // `status` 'approved' (and decidedBy = me) when no approval was needed.
-        onDone(r?.status === 'approved' ? 'Shift released to the open pool.' : 'Release requested. A manager will approve it.');
-        return;
+        said = r?.status === 'approved' ? 'Shift released to the open pool.' : 'Release requested. A manager will approve it.';
+      } else {
+        await api.shiftRequestCreate({ kind, shift_id: shiftId, target_email: target, target_shift_id: kind === 'swap' ? targetShift : '', note });
+        const name = who(target, teammates.find((t) => t.email === target)?.name);
+        said = kind === 'swap' ? `Swap request sent to ${name}.` : `Shift offered to ${name}.`;
       }
-      await api.shiftRequestCreate({ kind, shift_id: shiftId, target_email: target, target_shift_id: kind === 'swap' ? targetShift : '', note });
-      const name = who(target, teammates.find((t) => t.email === target)?.name);
-      onDone(kind === 'swap' ? `Swap request sent to ${name}.` : `Shift offered to ${name}.`);
-    } catch (e) { setErr(e.message || 'Could not send the request.'); setBusy(false); }
+      return () => onDone(said);
+    } catch (e) { setErr(e.message || 'Could not send the request.'); setBusy(false); throw e; }
   }
+  const sendWord = kind === 'swap' ? 'Send Swap Request' : kind === 'offer' ? 'Send Offer' : kind === 'release' ? 'Release Shift' : 'Request Shift';
 
   return (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="New Request" className="nx-popup"
-        style={{ background: 'var(--card)', borderRadius: 14, padding: 20, overflowY: 'auto', fontFamily: 'Inter,sans-serif' }}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 12 }}>
-          <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>New Request</span>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
-        </div>
-        <div role="group" aria-label="Request type" style={{ display: 'grid', gridTemplateColumns: `repeat(${kinds.length}, minmax(0, 1fr))`, gap: 8, marginBottom: 14 }}>
+    <PlannerSheet label="New Request" onClose={onClose} bodyStyle={{ gap: 14 }}
+      footer={(exit) => (
+        <>
+          <button type="button" className="secondary-btn" onClick={exit} disabled={busy}>Cancel</button>
+          <LoadingButton onClick={send} disabled={!ready} busyLabel={kind === 'release' ? 'Releasing…' : 'Sending…'} doneLabel={kind === 'release' ? 'Released' : 'Sent'}>{sendWord}</LoadingButton>
+        </>
+      )}>
+        <div role="group" aria-label="Request type" style={{ display: 'grid', gridTemplateColumns: `repeat(${kinds.length}, minmax(0, 1fr))`, gap: 8, maxWidth: 640 }}>
           {kinds.map(([k, label, Icon, on]) => (
             <button key={k} type="button" aria-pressed={kind === k} disabled={!on} title={on ? undefined : 'Turned off by your company'}
               onClick={() => { setKind(k); setErr(''); setTargetShift(''); }}
@@ -96,14 +105,14 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
             </button>
           ))}
         </div>
-        <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>
+        <div style={{ fontSize: FS.body, color: 'var(--muted)' }}>
           {kinds.find((k) => k[0] === kind)[4]}.{kind === 'open' ? ' A manager approves it.' : kind === 'release' ? (instantRelease ? ' It goes to the open pool right away.' : ' A manager approves it.') : ' Your teammate accepts first, then a manager approves.'}
         </div>
 
         {blocked ? (
-          <div role="note" style={{ fontSize: 13, color: 'var(--ink)', background: 'hsla(var(--color-orange),0.1)', border: '1px solid hsla(var(--color-orange),0.4)', borderRadius: 8, padding: '9px 12px' }}>{blocked}</div>
+          <div role="note" style={{ fontSize: FS.body, fontWeight: 600, color: 'var(--ink)', paddingTop: 12, borderTop: '1px solid var(--line)' }}>{blocked}</div>
         ) : kind === 'open' ? (
-          <div style={{ display: 'grid', gap: 8 }}>
+          <div className="nx-fill" style={{ display: 'grid', gap: 8, alignContent: 'start', maxWidth: 640 }}>
             <div style={LBL}>Open shifts</div>
             {openShifts.map((s) => (
               <label key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: s.requested ? 'default' : 'pointer', opacity: s.requested ? 0.6 : 1 }}>
@@ -112,7 +121,7 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
                   <ShiftBlock shift={s} open style={{ marginBottom: 0 }}>
                     <div style={{ fontSize: 11, color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                       <span>{formatWeekday(s.date, 'short')} {formatDate(s.date)} · {s.openSlots || 1} {s.openSlots === 1 ? 'spot' : 'spots'}{s.team ? ` · ${s.team}` : ''}{s.requested ? ' · Requested' : ''}</span>
-                      {s.crossTeam && <span data-cross-team title="A shift of another team. Your company lets open shifts be claimed across teams." style={{ fontSize: 11, fontWeight: 700, color: 'hsl(var(--color-blue))', border: '1px solid hsla(var(--color-blue),0.4)', borderRadius: 5, padding: '0 5px', lineHeight: 1.5 }}>Other Team</span>}
+                      {s.crossTeam && <span data-cross-team title="A shift of another team. Your company lets open shifts be claimed across teams." style={{ fontSize: FS.meta, fontWeight: 700, color: 'hsl(var(--color-blue))' }}>Other Team</span>}
                     </div>
                   </ShiftBlock>
                 </span>
@@ -120,7 +129,7 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
             ))}
           </div>
         ) : kind === 'release' ? (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div style={FIELDS}>
             <label><div style={LBL}>Your shift</div>
               <select className="form-select" aria-label="Your shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)} style={{ width: '100%' }}>
                 <option value="">Pick one of your shifts</option>
@@ -133,7 +142,7 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
             </label>
           </div>
         ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div style={FIELDS}>
             <label><div style={LBL}>Your shift</div>
               <select className="form-select" aria-label="Your shift" value={shiftId} onChange={(e) => setShiftId(e.target.value)} style={{ width: '100%' }}>
                 <option value="">Pick one of your shifts</option>
@@ -170,14 +179,7 @@ export default function ShiftRequestDialog({ reqs, myShifts = [], shift = null, 
             </label>
           </div>
         )}
-        {err && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 10 }}>{err}</div>}
-        <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-          <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
-          <button type="button" className="primary-btn" onClick={send} disabled={!ready} style={{ opacity: ready ? 1 : 0.55 }}>
-            {busy ? '…' : kind === 'swap' ? 'Send Swap Request' : kind === 'offer' ? 'Send Offer' : kind === 'release' ? 'Release Shift' : 'Request Shift'}
-          </button>
-        </div>
-      </div>
-    </div>
+        {err && <div role="alert" style={{ fontSize: FS.body, color: 'hsl(var(--color-red))' }}>{err}</div>}
+    </PlannerSheet>
   );
 }

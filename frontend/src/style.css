@@ -1553,6 +1553,11 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .nx-sheet { background: var(--card); border-radius: 16px; box-shadow: var(--shadow-md); padding: 28px 32px 32px; min-width: 0; }
 .nx-sheet.is-list { padding: 10px 18px 14px; }
 @media (max-width: 640px) { .nx-sheet { padding: 16px; border-radius: 14px; } .nx-sheet.is-list { padding: 6px 12px 10px; } }
+/* The shared Modal's panel has carried the class nx-sheet since before the
+   white sheet above took the name (12/28/2026), so every popup was inset by
+   the page's 28/32px: its header rule and footer band stopped short of its
+   edges. A popup shapes itself (12/29/2026, the planner review). */
+.nx-overlay > .nx-sheet { padding: 0; }
 
 /* â”€â”€ Status badges â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .status-badge {
@@ -7556,6 +7561,29 @@ body.sched-stretching, body.sched-stretching * { cursor: ew-resize !important; u
   .m-leave { animation: none !important; opacity: 0; }
   .m-dim, .m-undim, .sched-chip, .sched-arrow, .date-block, .team-picker-btn { transition: none !important; }
   .sched-chip[role="button"]:hover, .sched-arrow:active { transform: none; }
+}
+/* It happened (12/29/2026). A Share landed: the blocks it sent turn from
+   dashed to solid under one soft wash of the brand green (m-glow, the same
+   fade as today's column) - green is "done". A save the server refused: the
+   block that snapped back shakes once, sideways, so the toast is not the
+   only sign. Opacity and transform only; the classes are never put on under
+   reduced motion (ShiftSchedule's blockClass), and the rule below stops them
+   too. */
+@keyframes m-nudge { 0%, 100% { transform: none; } 20% { transform: translateX(-4px); } 50% { transform: translateX(4px); } 80% { transform: translateX(-2px); } }
+.m-settle::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+  box-shadow: inset 0 0 0 2px var(--wk-brand); background: color-mix(in srgb, var(--wk-brand) 12%, transparent);
+  animation: m-glow 900ms ease-out 1 both; }
+.m-nudge { animation: m-nudge var(--m-panel) ease-in-out 1 both; }
+/* Where a dragged shift will land (12/29/2026): the day under the pointer
+   wears the dashed brand outline (ShiftSchedule's dropStyle). On a day that
+   already has shifts they step back, so the outline and its wash read as
+   they do on an empty day; the blocks under the pointer neither lift nor
+   show their copy grips while something is being carried. */
+body.sched-dragging [data-drop-on] > .sched-chip { opacity: .55 !important; }
+body.sched-dragging .sched-chip[role="button"]:hover { transform: none; box-shadow: none; }
+body.sched-dragging .sched-chip:hover .sched-stretch { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .m-nudge, .m-settle::after { animation: none !important; }
 }
 
 /* Accounting header (10/02): one layout on every tab so the search never

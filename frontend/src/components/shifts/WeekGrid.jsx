@@ -60,7 +60,15 @@ const colBg = (d, today) => { const ds = isoDate(d); return ds === today ? TODAY
 // An opaque background for sticky header cells: the column tint over the card.
 const solid = (tint) => (tint ? `linear-gradient(${tint}, ${tint}), var(--card)` : 'var(--card)');
 
-// Arrow keys between cells; Enter opens; Delete removes a draft.
+// The keyboard, like Excel (Neil and Charmi, Oct 28 2026; all of it reachable
+// without a mouse, 12/29/2026). The arrow keys move the selection: onto a
+// day's shift when the day has one (Down and Up step through a day's shifts
+// before they leave it), else onto the empty day. Enter or F2 opens the
+// selected shift; on an empty day Enter adds as a double-click does and F2
+// opens the editor. Delete or Backspace removes the selected SHIFT, one a
+// press: never a day's shift while only the day is selected, and never again
+// from a key held down. The day takes the focus once its shift goes, so a
+// second tap would otherwise remove a shift nobody picked (review, 12/29/2026).
 export function gridKeys(e, on) {
   const t = e.target;
   const block = t.closest?.('[data-shift]');
@@ -68,13 +76,42 @@ export function gridKeys(e, on) {
   if (!cell || !on) return;
   const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
   const grid = e.currentTarget;
-  const go = (nr, nc) => { const el = grid.querySelector(`[data-cell][data-r="${nr}"][data-c="${nc}"]`); if (el) { e.preventDefault(); el.focus(); } };
+  const go = (nr, nc, last = false) => {
+    const el = grid.querySelector(`[data-cell][data-r="${nr}"][data-c="${nc}"]`);
+    if (!el) return;
+    e.preventDefault();
+    const blocks = [...el.querySelectorAll('[data-shift]')];
+    if (blocks.length) land(blocks[last ? blocks.length - 1 : 0], el); else el.focus();
+  };
+  // The selection goes with the focus: a shift the keys land on is selected
+  // (a click selects it itself; a day selects itself when it takes the focus).
+  const land = (el, inCell) => { el.focus(); on.selectShiftAt?.(el.dataset.shift, inCell.dataset.cell); };
+  // Down and Up inside a day with several shifts.
+  const beside = (step) => {
+    if (!block) return false;
+    const blocks = [...cell.querySelectorAll('[data-shift]')];
+    const next = blocks[blocks.indexOf(block) + step];
+    if (!next) return false;
+    e.preventDefault(); land(next, cell);
+    return true;
+  };
+  const mods = e.ctrlKey || e.metaKey || e.altKey;
+  // Enter, F2 and Delete pressed on something of its own inside the day (a
+  // time-off bar's Cancel) are that thing's keys, not the day's.
+  const own = !block && t !== cell;
   if (e.key === 'ArrowRight') go(r, c + 1);
   else if (e.key === 'ArrowLeft') go(r, c - 1);
-  else if (e.key === 'ArrowDown') go(r + 1, c);
-  else if (e.key === 'ArrowUp') go(r - 1, c);
-  else if (e.key === 'Enter' && !block && t === cell) { e.preventDefault(); on.enterCell(cell.dataset.cell); }
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && block) { e.preventDefault(); on.deleteKey(block.dataset.shift); }
+  else if (e.key === 'ArrowDown') { if (!beside(1)) go(r + 1, c); }
+  else if (e.key === 'ArrowUp') { if (!beside(-1)) go(r - 1, c, true); }
+  else if ((e.key === 'Enter' || e.key === 'F2') && !block && !own && !mods) { e.preventDefault(); on.enterCell(cell.dataset.cell, { groupId: cell.dataset.group || '', editor: e.key === 'F2' }); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && !own && !mods) {
+    if (!block) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    // The block is about to go: the day keeps the focus, so the arrows go on from here.
+    cell.focus({ preventScroll: true });
+    on.deleteKey(block.dataset.shift);
+  }
   else if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
     const box = (block || cell).getBoundingClientRect();
     e.preventDefault();
@@ -299,6 +336,9 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
   single = false, emptyNote = null, cornerTools = null, ghostOf = () => null, blockClass = () => '', motion = true, glowToday = false,
   personFill = null, usualCan = () => false, coverageOf = null, onCoverage = null, pulseCells = null,
   actualOf = null, adherence = null, confirmOf = null, nameExtra = null,
+  // The name of a team by its id (12/29/2026): a block leaves its type's
+  // name off when it only repeats the team it sits in and its hours.
+  teamNameOf = null,
   // Hours are a manager's number (Pranshu, Oct 21 2026): someone reading their
   // team's schedule sees names, status and usual hours, never "0 Hrs" lines.
   showHours = canManage }) {
@@ -331,8 +371,10 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
         onClick={stop} onDoubleClick={stop} onContextMenu={stop} {...sp(side)} />
     ));
   };
+  const rowTeams = Object.fromEntries(sections.filter((g) => g.isGroup && g.id).map((g) => [g.id, g.name]));
+  const teamNames = (s, groupId) => [...new Set([s.groupId ? (teamNameOf?.(s.groupId) || rowTeams[s.groupId]) : '', rowTeams[groupId]].filter(Boolean))];
   const block = (s, email, ds, groupId, sole = false) => (
-    <ShiftBlock key={s.id} shift={s} open={!email} compact={compact} teamZone={teamZone} tabIndex={-1} dragging={dragId === s.id} className={blockClass(s)}
+    <ShiftBlock key={s.id} shift={s} open={!email} compact={compact} teamZone={teamZone} teamName={teamNames(s, groupId)} tabIndex={-1} dragging={dragId === s.id} className={blockClass(s)}
       selected={selected?.shiftId === s.id}
       showConflicts={prefs.conflicts !== false} style={{ marginBottom: 0 }} actual={actualOf && email ? actualFor(actualOf(email, ds), s, sole) : null} tapActual={coarse}
       {...(on ? {
@@ -375,6 +417,7 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
         data-off-day={offDay ? '' : undefined}
         className={`sched-cell${pulseCells?.has(`${email}|${ds}`) ? ' m-pulse-cell' : ''}`} {...handlers}
         data-selected={isSel(`${email}|${ds}`) ? '' : undefined}
+        data-drop-on={dropKey === `${email}|${ds}` ? '' : undefined}
         style={cellStyle(row, c, d, { cursor: on && !items.length && editable ? 'pointer' : 'default', paddingTop: (compact ? 3 : PAD) + top,
           ...(offDay ? { background: OFF_DAY_BG } : {}),
           ...(isSel(`${email}|${ds}`) ? { outline: '2px solid var(--wk-brand)', outlineOffset: -2, zIndex: 1 } : {}),
@@ -620,11 +663,13 @@ export default function WeekGrid({ days, compact = false, sections, byCell, open
 // The week's adherence (Phase 1): "Scheduled 312h 30m · Worked 298h 05m ·
 // 4 Late · 1 No-Show · 2 Left Early" for the people on screen, past and
 // running days only. One muted line above the grid; shared with the phone.
-export function AdherenceLine({ text, style }) {
+// `scope` (12/29/2026) says whose hours and which days these are ("This team
+// so far this week") when the line stands beside another total.
+export function AdherenceLine({ text, scope = '', style }) {
   return (
     <div role="status" aria-label="Week adherence" data-adherence="" title="Scheduled against what the clock recorded, for the people shown - past and running days only."
       style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, marginBottom: 8, ...ELLIPSIS, ...style }}>
-      {text}
+      {scope && <span data-adherence-scope="" style={{ fontWeight: 500 }}>{scope}: </span>}{text}
     </div>
   );
 }

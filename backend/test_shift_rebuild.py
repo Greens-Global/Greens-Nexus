@@ -216,7 +216,10 @@ class RebuildTests(unittest.TestCase):
     def test_the_same_shift_twice_is_refused(self):
         self._placed(A)
         again = self._place(A)
-        self.assertEqual((again.status_code, again.json()["detail"]), (409, "Already on the schedule for that day"))
+        # The refusal names the person, the day and the times (12/29/2026, the planner review).
+        day = f"{MON[5:7]}/{MON[8:10]}/{MON[:4]}"
+        self.assertEqual((again.status_code, again.json()["detail"]),
+                         (409, f"A@GREENSGLOBAL X is already on the schedule for {day}, 9:00 AM - 5:00 PM."))
         self.assertEqual(self._place(A, start_hhmm="10:00").status_code, 200)   # other times are fine
         other = self._placed(A, day=TUE)
         # An edit onto an existing one, and a move onto one, are refused too.

@@ -1228,9 +1228,12 @@ def _undo_last(args, user, db, bg):
     from routers import notes, tasks
     from routers.task_my_day import MyDayTask, remove_from_my_day
     since = (datetime.now(timezone.utc) - timedelta(minutes=UNDO_MIN)).isoformat()
-    undone = {rid for (rid,) in db.query(models.AuditLog.resource_id).filter(
+    past = db.query(models.AuditLog.resource_id, models.AuditLog.details).filter(
         models.AuditLog.user_email == user["email"], models.AuditLog.action == UNDONE,
-        models.AuditLog.timestamp >= since).all()}
+        models.AuditLog.timestamp >= since).order_by(models.AuditLog.timestamp).all()
+    undone = {rid for rid, _ in past}
+    # Shifts an earlier undo made again under a new id (nexus_mcp_schedule.undo, 12/29/2026).
+    aka = {k: v for _, d in past for k, v in ((json.loads(d or "{}") or {}).get("aka") or {}).items()}
     rows = (db.query(models.AuditLog).filter(models.AuditLog.user_email == user["email"],
                                               models.AuditLog.action.like(DID + "%"),
                                               models.AuditLog.timestamp >= since)
@@ -1277,7 +1280,7 @@ def _undo_last(args, user, db, bg):
     elif kind == "review_replies":
         missed = M.undo(undo["items"], dict(user), db)
     elif kind == "sched":
-        missed = S.undo(undo["items"], dict(user), db)
+        missed = S.undo(undo["items"], dict(user), db, aka)
         if missed == len(undo["items"]):
             raise HTTPException(409, "Those shifts have been changed or shared since, so they were left as they are.")
     elif kind == "day_note":
@@ -1285,7 +1288,7 @@ def _undo_last(args, user, db, bg):
             raise HTTPException(409, "That day note has been changed since, so it was left as it is.")
     db.add(models.AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
                            user_role=user.get("role") or "", action=UNDONE, resource_type="nexus-mcp",
-                           resource_id=str(row.id), details="{}", ip_address="", module="settings", kind="update"))
+                           resource_id=str(row.id), details=json.dumps({"aka": aka}) if aka else "{}", ip_address="", module="settings", kind="update"))
     db.commit()
     note = {"trash_tasks": "moved to the Trash (restorable there)", "task_fields": "put back as it was",
             "delete_comment": "comment removed", "my_day_remove": "taken off My Day",

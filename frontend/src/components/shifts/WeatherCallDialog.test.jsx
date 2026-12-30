@@ -64,7 +64,8 @@ beforeEach(() => {
 // of: Delay the Start"). Wait for the loaded title, which only the data draws.
 async function openDialog() {
   const dlg = await screen.findByRole('dialog', { name: 'Weather Call' });
-  await within(dlg).findByText(/Weather Call - /);
+  // The sheet is NAMED "Weather Call"; the team follows the name in the heading.
+  await waitFor(() => expect(dlg.textContent).toMatch(/Weather Call - /));
   return dlg;
 }
 
@@ -81,6 +82,7 @@ describe('Weather Call dialog', () => {
     expect(dlg.textContent).toContain('2 picked · texts to 1 · 1 has no phone on file');
     fireEvent.click(within(dlg).getByRole('button', { name: /Make the Call/ }));
     expect(toastErr).toHaveBeenCalledWith('Give the crew a short reason.');            // nothing posted without a reason
+    expect(dlg.querySelector('[data-sheet-error]').textContent).toBe('Give the crew a short reason.');   // said in the sheet too: the page's toast sits under it (12/29/2026)
     expect(weatherCallDecide).not.toHaveBeenCalled();
     fireEvent.change(within(dlg).getByLabelText('Reason'), { target: { value: 'Flooded access road' } });
     fireEvent.click(within(dlg).getByRole('button', { name: /Make the Call/ }));

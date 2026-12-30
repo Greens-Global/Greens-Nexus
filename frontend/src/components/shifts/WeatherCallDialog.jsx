@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CloudRain, CloudLightning, TriangleAlert, Check, Phone, RotateCcw, Send, X } from 'lucide-react';
+import { CloudRain, CloudLightning, TriangleAlert, Check, Phone, RotateCcw, Send } from 'lucide-react';
 import { api } from '../../api';
 import { dialog } from '../../ui/dialog';
 import { formatDate, formatHHMM, formatDateTime, formatWeekday } from '../../lib/datetime';
-import { ErrorBanner, Spinner, SkeletonBlocks } from '../AsyncState';
-import { MODAL_BACK, MODAL_CARD, LBL } from './ScheduleToolbar';
+import { ErrorBanner, SkeletonBlocks } from '../AsyncState';
+import { LBL, PlannerSheet } from './ScheduleToolbar';
+import LoadingButton from '../../ui/LoadingButton';
+import { FS } from '../../lib/typeScale';
 import { BAND_LABEL } from './WeatherChip';
 import { AvatarName } from '../../tasks/components';
 import { formatPhone } from '../../lib/phone';
@@ -21,6 +23,10 @@ import { formatPhone } from '../../lib/phone';
 // 11/02/2026): a tab per place, the rainiest first, and each tab's roster,
 // forecast and call are that place's only - a call for the wet jobsite can
 // never cancel anyone working somewhere dry.
+// 12/29/2026: the app's sheet from the right (PlannerSheet) - the forecast,
+// then who it applies to beside the call itself, Make the Call in the foot.
+// Sections are divided by hairlines (each was a bordered box), and the three
+// buttons that reach the crew carry their own answer (the Roll).
 
 const KINDS = [
   ['cancel', 'Cancel the Day', 'The picked people are off. The day is unpaid.'],
@@ -54,7 +60,7 @@ function Hourly({ hours }) {
         const hh = Number((h.time || '').slice(11, 13));
         return (
           <div key={h.time} title={`${formatHHMM(`${String(hh).padStart(2, '0')}:00`)} · ${chance}% · ${Number(h.inches || 0).toFixed(2)} in`} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, minWidth: 0 }}>
-            <div style={{ width: '100%', height: `${Math.max(3, Math.round((Number(h.inches) || 0) / max * 44))}px`, background: `hsl(var(--color-blue) / ${0.25 + chance / 140})`, borderRadius: 3 }} />
+            <div style={{ width: '100%', height: `${Math.max(3, Math.round((Number(h.inches) || 0) / max * 44))}px`, background: `hsla(var(--color-blue), ${(0.25 + chance / 140).toFixed(2)})`, borderRadius: 3 }} />
             <span style={{ fontSize: 9, /* type-ok: 24 hour ticks share one row, a phone gives each ~12px */ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{hh % 12 || 12}{hh < 12 ? 'a' : 'p'}</span>
           </div>
         );
@@ -76,7 +82,9 @@ export default function WeatherCallDialog({ groupId, date, place = '', onClose, 
   const [moveTo, setMoveTo] = useState('');
   const [reason, setReason] = useState('');
   const [sms, setSms] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState('');         // 'call' | 'remind' | 'reinstate': the button at work
+  const [did, setDid] = useState('');             // the one that just went through: its check
+  const busy = !!doing;
   const [another, setAnother] = useState(false);  // show the form again over an active call
   useEffect(() => {
     let live = true;
@@ -104,193 +112,200 @@ export default function WeatherCallDialog({ groupId, date, place = '', onClose, 
   const toggle = (em) => setPicked((s) => { const n = new Set(s); if (n.has(em)) n.delete(em); else n.add(em); return n; });
   const allPicked = picked && people.length > 0 && people.every((p) => picked.has(p.email));
 
-  async function confirm() {
-    if (!reason.trim()) { toastErr?.('Give the crew a short reason.'); return; }
-    if (kind === 'move' && !moveTo.trim()) { toastErr?.('Say where the crew should go instead.'); return; }
+  // What did not go through, said in the sheet above its buttons
+  // (12/29/2026): the page's toast sits UNDER an open sheet, so "Give the
+  // crew a short reason." was never seen. The toast still fires for the page.
+  const [refusal, setRefusal] = useState('');
+  const refuse = (msg) => { setRefusal(msg); toastErr?.(msg); };
+  // A missing reason answers at once; the question comes next, then the call.
+  function confirm() {
+    setRefusal('');
+    if (!reason.trim()) { refuse('Give the crew a short reason.'); return; }
+    if (kind === 'move' && !moveTo.trim()) { refuse('Say where the crew should go instead.'); return; }
+    decide();
+  }
+  async function decide() {
     const n = picked.size;
     const what = KINDS.find(([k]) => k === kind)?.[1] || kind;
     const ok = await dialog.confirm(`${what} for ${n} of ${people.length}${placeName ? ` at ${placeName}` : ''} on ${formatDate(date)}? ${kind === 'cancel' ? 'Their day is unpaid. ' : ''}`
       + `Nexus changes their shifts now and tells them on every channel${sms ? ', including a text' : ''}.`, { title: 'Make the Weather Call', confirmText: 'Confirm', danger: kind === 'cancel' });
     if (!ok) return;
-    setBusy(true);
+    setDoing('call'); setDid('');
     try {
       await api.weatherCallDecide(groupId, date, { kind, emails: [...picked], new_start: kind === 'delay' ? newStart : undefined,
         new_end: kind === 'end_early' ? newEnd : undefined, move_to: kind === 'move' ? moveTo.trim() : undefined, reason: reason.trim(), sms }, at);
-      toastOk?.('Weather call made. The crew is being told.');
+      toastOk?.('Weather call made. The crew is being told.'); setDid('call');
       setAnother(false); setReason('');
       reload(); onChanged?.();
-    } catch (e) { toastErr?.(e?.message || 'The weather call could not be made.'); }
-    setBusy(false);
+    } catch (e) { refuse(e?.message || 'The weather call could not be made.'); }
+    setDoing('');
   }
   async function reinstate() {
     const ok = await dialog.confirm('Put every shift back as it was and tell the same people? Use this when the weather clears.', { title: 'Reinstate the Shifts', confirmText: 'Reinstate' });
     if (!ok) return;
-    setBusy(true);
-    try { await api.weatherCallReinstate(decision.id); toastOk?.('Shifts reinstated. The crew is being told.'); reload(); onChanged?.(); }
-    catch (e) { toastErr?.(e?.message || 'Could not reinstate.'); }
-    setBusy(false);
+    setDoing('reinstate'); setDid(''); setRefusal('');
+    try { await api.weatherCallReinstate(decision.id); toastOk?.('Shifts reinstated. The crew is being told.'); setDid('reinstate'); reload(); onChanged?.(); }
+    catch (e) { refuse(e?.message || 'Could not reinstate.'); }
+    setDoing('');
   }
   async function remind() {
-    setBusy(true);
-    try { const r = await api.weatherCallRemind(decision.id); toastOk?.(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}.` : 'Everyone has acknowledged.'); reload(); }
-    catch (e) { toastErr?.(e?.message || 'Could not send the reminder.'); }
-    setBusy(false);
+    setDoing('remind'); setDid(''); setRefusal('');
+    try { const r = await api.weatherCallRemind(decision.id); toastOk?.(r.reminded ? `Reminded ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}.` : 'Everyone has acknowledged.'); setDid('remind'); reload(); }
+    catch (e) { refuse(e?.message || 'Could not send the reminder.'); }
+    setDoing('');
   }
 
   const BandIcon = o.band === 'warning' ? TriangleAlert : o.storm ? CloudLightning : CloudRain;
   const showForm = data && data.canDecide && (!decision || another);
+  const SECTION = { paddingBottom: 16, borderBottom: '1px solid var(--line)' };
+  const QUIET = { fontSize: FS.label, display: 'inline-flex', alignItems: 'center', gap: 5 };
   return (
-    <div style={MODAL_BACK} onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Weather Call" className="nx-popup" style={MODAL_CARD}>
-        <div style={{ display: 'flex', alignItems: 'center', marginBottom: 4, gap: 8 }}>
-          <span style={{ fontSize: 15, fontWeight: 800, flex: 1 }}>Weather Call{data ? ` - ${data.group.name}` : ''}</span>
-          <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex' }}><X size={18} /></button>
+    <PlannerSheet label="Weather Call" titleMore={data ? ` - ${data.group.name}` : null} onClose={onClose} bodyStyle={{ gap: 16 }} error={refusal}
+      sub={`${formatWeekday(date)}, ${formatDate(date)}${data?.group?.workSiteName ? ` · ${data.group.workSiteName}` : ''}`}
+      tabs={places.length > 1 ? (
+        <div role="tablist" aria-label="Places" className="scroll-tabs" style={{ display: 'flex', gap: 6, marginTop: 10 }}>
+          {places.map((p) => {
+            const on = p.key === at;
+            const Icon = p.band === 'warning' ? TriangleAlert : CloudRain;
+            return (
+              <button key={p.key || 'team'} type="button" role="tab" aria-selected={on} data-place={p.key} onClick={() => pickPlace(p.key)}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: FS.label, fontWeight: 700,
+                  border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
+                {p.band !== 'quiet' && <Icon size={12} style={{ color: BAND_COLOR[p.band] }} aria-label={BAND_LABEL[p.band] || ''} />}
+                {p.name} ({p.people})
+              </button>
+            );
+          })}
         </div>
-        <div style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 12 }}>{formatWeekday(date)}, {formatDate(date)}{data?.group?.workSiteName ? ` · ${data.group.workSiteName}` : ''}</div>
-        {places.length > 1 && (
-          <div role="tablist" aria-label="Places" className="scroll-tabs" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
-            {places.map((p) => {
-              const on = p.key === at;
-              const Icon = p.band === 'warning' ? TriangleAlert : CloudRain;
-              return (
-                <button key={p.key || 'team'} type="button" role="tab" aria-selected={on} data-place={p.key} onClick={() => pickPlace(p.key)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: '5px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: 'inherit', fontSize: 12, fontWeight: 700,
-                    border: `1px solid ${on ? 'var(--wk-brand)' : 'var(--line)'}`, background: on ? 'var(--wk-brand-tint)' : 'var(--card)', color: on ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>
-                  {p.band !== 'quiet' && <Icon size={12} style={{ color: BAND_COLOR[p.band] }} aria-label={BAND_LABEL[p.band] || ''} />}
-                  {p.name} ({p.people})
-                </button>
-              );
-            })}
+      ) : null}
+      footer={showForm ? (
+        <>
+          <span style={{ fontSize: FS.label, color: 'var(--muted)', flex: 1, minWidth: 0 }}>{picked ? smsSummary(people, picked, sms) : ''}</span>
+          {another && <button type="button" className="secondary-btn" onClick={() => setAnother(false)} disabled={busy}>Cancel</button>}
+          <LoadingButton icon={<Check size={13} />} onClick={confirm} busy={doing === 'call'} done={did === 'call'} busyLabel="Telling the Crew…" doneLabel="Crew Told"
+            disabled={busy || !people.length || (!picked?.size && kind !== 'proceed')}>Make the Call</LoadingButton>
+        </>
+      ) : null}>
+      {error ? <ErrorBanner message={error} onRetry={reload} /> : !data ? <SkeletonBlocks count={3} height={56} borderRadius={10} /> : (
+        <>
+          {/* The forecast for the scheduled hours */}
+          <div style={SECTION}>
+            {o.band ? (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <BandIcon size={16} style={{ color: BAND_COLOR[o.band] || 'var(--muted)', flexShrink: 0 }} />
+                  <span style={{ fontSize: FS.body, fontWeight: 800, color: BAND_COLOR[o.band] || 'var(--ink)' }}>
+                    {o.band === 'warning' && o.alerts?.length ? o.alerts.join(', ') : o.storm ? 'Thunderstorms' : BAND_LABEL[o.band] || 'Quiet'}
+                  </span>
+                  <span style={{ fontSize: FS.body, color: 'var(--muted)' }}>{o.chance}% chance · {Number(o.inches || 0).toFixed(2)} in during {o.windowStart} - {o.windowEnd}</span>
+                  {o.updatedAt && <span style={{ fontSize: FS.meta, color: 'var(--muted)', marginLeft: 'auto' }}>Forecast as of {formatDateTime(o.updatedAt)}</span>}
+                </div>
+                <Hourly hours={o.hourly} />
+              </>
+            ) : <div style={{ fontSize: FS.body, color: 'var(--muted)' }}>No forecast on record for this day yet. The watch checks every half hour; a call can still be made.</div>}
           </div>
-        )}
 
-        {error ? <ErrorBanner message={error} onRetry={reload} /> : !data ? <SkeletonBlocks count={3} height={56} borderRadius={10} /> : (
-          <div style={{ display: 'grid', gap: 14 }}>
-            {/* The forecast for the scheduled hours */}
-            <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px' }}>
-              {o.band ? (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                    <BandIcon size={16} style={{ color: BAND_COLOR[o.band] || 'var(--muted)', flexShrink: 0 }} />
-                    <span style={{ fontSize: 13, fontWeight: 800, color: BAND_COLOR[o.band] || 'var(--ink)' }}>
-                      {o.band === 'warning' && o.alerts?.length ? o.alerts.join(', ') : o.storm ? 'Thunderstorms' : BAND_LABEL[o.band] || 'Quiet'}
-                    </span>
-                    <span style={{ fontSize: 13, color: 'var(--muted)' }}>{o.chance}% chance · {Number(o.inches || 0).toFixed(2)} in during {o.windowStart} - {o.windowEnd}</span>
-                    {o.updatedAt && <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>Forecast as of {formatDateTime(o.updatedAt)}</span>}
-                  </div>
-                  <Hourly hours={o.hourly} />
-                </>
-              ) : <div style={{ fontSize: 13, color: 'var(--muted)' }}>No forecast on record for this day yet. The watch checks every half hour; a call can still be made.</div>}
+          {/* An active call: who was told, who has acknowledged */}
+          {decision && (
+            <div style={showForm ? SECTION : null}>
+              <div style={{ fontSize: FS.title, fontWeight: 700 }}>{decision.kind === 'proceed' ? 'Going Ahead as Planned' : decision.kind === 'cancel' ? 'Day Canceled for Weather (Unpaid)'
+                : decision.kind === 'delay' ? `Start Delayed to ${formatHHMM(decision.newStart)}` : decision.kind === 'end_early' ? `Ending Early at ${formatHHMM(decision.newEnd)}` : `Moved to ${/^\d{4}-\d{2}-\d{2}$/.test(decision.moveTo || '') ? formatDate(decision.moveTo) : decision.moveTo}`}</div>
+              <div style={{ fontSize: FS.label, color: 'var(--muted)', marginTop: 2 }}><AvatarName email={decision.decidedBy} name={decision.decidedByName} size={18} /> · {formatDateTime(decision.decidedAt)} · {decision.reason}</div>
+              <div style={{ fontSize: FS.body, marginTop: 10, fontWeight: 700 }}>
+                {decision.ackedCount} of {decision.selectedCount} acknowledged{decision.pendingCount ? ` · ${decision.pendingCount} waiting` : ''}
+              </div>
+              <div style={{ overflowX: 'auto', marginTop: 6 }}>
+                <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 420 }}>
+                  <thead><tr>{['Person', 'Outcome', 'Told by', 'Acknowledged'].map((h) => <th key={h} style={{ ...LBL, textAlign: 'left', padding: '0 8px 4px' }}>{h}</th>)}</tr></thead>
+                  <tbody>
+                    {decision.people.map((p) => {
+                      const ch = p.channels || {};
+                      const told = p.selected ? ['bell', ch.sms === 'ok' ? 'text' : '', ch.email === 'ok' ? 'email' : '', ch.teams === 'ok' ? 'Teams' : ''].filter(Boolean).join(', ') : 'bell';
+                      return (
+                        <tr key={p.email} data-ack-row={p.email} style={{ opacity: p.selected ? 1 : 0.6 }}>
+                          <td style={CELL}><AvatarName email={p.email} name={p.name} size={20}><b>{p.name}</b></AvatarName>{p.selected && !p.ackAt && p.phoneNumber && <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: FS.label, color: 'var(--muted)' }}><Phone size={10} /> <span style={{ userSelect: 'all' }}>{formatPhone(p.phoneNumber)}</span></div>}</td>
+                          <td style={CELL}>{OUTCOME_TEXT[p.outcome] || p.outcome}</td>
+                          <td style={{ ...CELL, color: 'var(--muted)' }}>{told}{p.selected && ch.sms && ch.sms !== 'ok' ? ` · text: ${ch.sms}` : ''}</td>
+                          <td style={CELL}>{!p.selected ? <span style={{ color: 'var(--muted)' }}>-</span> : p.ackAt ? <span style={{ color: 'hsl(var(--color-green))', fontWeight: 700 }}>{formatDateTime(p.ackAt)}</span>
+                            : <span style={{ color: 'hsl(var(--color-orange))', fontWeight: 700 }}>Waiting{p.remindedAt ? ' · reminded' : ''}</span>}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {data.canDecide && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  {decision.pendingCount > 0 && <LoadingButton className="secondary-btn" icon={<Send size={12} />} onClick={() => { remind(); }} busy={doing === 'remind'} done={did === 'remind'} busyLabel="Reminding…" doneLabel="Reminded" disabled={busy} style={QUIET}>Remind the Silent</LoadingButton>}
+                  <LoadingButton className="secondary-btn" icon={<RotateCcw size={12} />} onClick={() => { reinstate(); }} busy={doing === 'reinstate'} done={did === 'reinstate'} busyLabel="Reinstating…" doneLabel="Reinstated" disabled={busy} style={QUIET}>Reinstate</LoadingButton>
+                  {!another && <button type="button" className="secondary-btn" onClick={() => setAnother(true)} disabled={busy} style={{ fontSize: FS.label }}>Make Another Call</button>}
+                </div>
+              )}
             </div>
+          )}
+          {history && (
+            <div style={{ fontSize: FS.label, color: 'var(--muted)' }}>
+              {history.status === 'reinstated' ? `A weather call on this day was reversed by ${history.reinstatedBy} on ${formatDateTime(history.reinstatedAt)}.` : 'An earlier call on this day was superseded.'}
+            </div>
+          )}
 
-            {/* An active call: who was told, who has acknowledged */}
-            {decision && (
-              <div style={{ border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px', background: 'var(--card)' }}>
-                <div style={{ fontSize: 13, fontWeight: 800 }}>{decision.kind === 'proceed' ? 'Going Ahead as Planned' : decision.kind === 'cancel' ? 'Day Canceled for Weather (Unpaid)'
-                  : decision.kind === 'delay' ? `Start Delayed to ${formatHHMM(decision.newStart)}` : decision.kind === 'end_early' ? `Ending Early at ${formatHHMM(decision.newEnd)}` : `Moved to ${/^\d{4}-\d{2}-\d{2}$/.test(decision.moveTo || '') ? formatDate(decision.moveTo) : decision.moveTo}`}</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}><AvatarName email={decision.decidedBy} name={decision.decidedByName} size={18} /> · {formatDateTime(decision.decidedAt)} · {decision.reason}</div>
-                <div style={{ fontSize: 13, marginTop: 8, fontWeight: 700 }}>
-                  {decision.ackedCount} of {decision.selectedCount} acknowledged{decision.pendingCount ? ` · ${decision.pendingCount} waiting` : ''}
+          {/* The call: who, beside what - one column where there is no room. */}
+          {showForm && (
+            <div className="nx-fill" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(380px, 100%), 1fr))', gap: '18px 36px', alignItems: 'start', alignContent: 'start' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>
+                  <span style={{ flex: 1, fontSize: FS.body, fontWeight: 700 }}>Who This Applies To</span>
+                  <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(people.map((p) => p.email)))} style={{ border: 'none', background: 'none', color: 'var(--wk-brand-ink)', cursor: 'pointer', fontSize: FS.label, fontWeight: 700, padding: 0, fontFamily: 'inherit' }}>
+                    {allPicked ? 'Clear All' : 'Pick All'}
+                  </button>
                 </div>
-                <div style={{ overflowX: 'auto', marginTop: 6 }}>
-                  <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 420 }}>
-                    <thead><tr>{['Person', 'Outcome', 'Told by', 'Acknowledged'].map((h) => <th key={h} style={{ ...LBL, textAlign: 'left', padding: '0 8px 4px' }}>{h}</th>)}</tr></thead>
-                    <tbody>
-                      {decision.people.map((p) => {
-                        const ch = p.channels || {};
-                        const told = p.selected ? ['bell', ch.sms === 'ok' ? 'text' : '', ch.email === 'ok' ? 'email' : '', ch.teams === 'ok' ? 'Teams' : ''].filter(Boolean).join(', ') : 'bell';
-                        return (
-                          <tr key={p.email} data-ack-row={p.email} style={{ opacity: p.selected ? 1 : 0.6 }}>
-                            <td style={CELL}><AvatarName email={p.email} name={p.name} size={20}><b>{p.name}</b></AvatarName>{p.selected && !p.ackAt && p.phoneNumber && <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--muted)' }}><Phone size={10} /> <span style={{ userSelect: 'all' }}>{formatPhone(p.phoneNumber)}</span></div>}</td>
-                            <td style={CELL}>{OUTCOME_TEXT[p.outcome] || p.outcome}</td>
-                            <td style={{ ...CELL, color: 'var(--muted)' }}>{told}{p.selected && ch.sms && ch.sms !== 'ok' ? ` · text: ${ch.sms}` : ''}</td>
-                            <td style={CELL}>{!p.selected ? <span style={{ color: 'var(--muted)' }}>-</span> : p.ackAt ? <span style={{ color: 'hsl(var(--color-green))', fontWeight: 700 }}>{formatDateTime(p.ackAt)}</span>
-                              : <span style={{ color: 'hsl(var(--color-orange))', fontWeight: 700 }}>Waiting{p.remindedAt ? ' · reminded' : ''}</span>}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                {data.canDecide && (
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-                    {decision.pendingCount > 0 && <button type="button" className="secondary-btn" onClick={remind} disabled={busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Send size={12} /> Remind the Silent</button>}
-                    <button type="button" className="secondary-btn" onClick={reinstate} disabled={busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}><RotateCcw size={12} /> Reinstate</button>
-                    {!another && <button type="button" className="secondary-btn" onClick={() => setAnother(true)} disabled={busy} style={{ fontSize: 12 }}>Make Another Call</button>}
-                  </div>
-                )}
+                <div style={{ fontSize: FS.label, color: 'var(--muted)', padding: '6px 0' }}>Uncheck anyone who can still work with pay.</div>
+                {people.length === 0 && <div style={{ padding: '10px 0', fontSize: FS.body, color: 'var(--muted)' }}>Nobody is scheduled for this group {placeName ? 'here ' : ''}that day.</div>}
+                {people.map((p) => (
+                  <label key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--line)', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={picked?.has(p.email) || false} onChange={() => toggle(p.email)} aria-label={`Apply to ${p.name}`} />
+                    <span style={{ fontSize: FS.body, fontWeight: 700, flex: 1, minWidth: 0 }}>{p.name}</span>
+                    <span style={{ fontSize: FS.label, color: 'var(--muted)' }}>{p.shifts.map((x) => `${formatHHMM(x.originalStart || x.start)} - ${formatHHMM(x.originalEnd || x.end)}${x.weatherStatus ? ` (${OUTCOME_TEXT[x.weatherStatus] || x.weatherStatus})` : ''}`).join(', ')}</span>
+                    <span title={!p.phone ? 'No phone on file' : !p.smsOn ? 'Texts turned off' : 'Will be texted'} style={{ fontSize: FS.meta, color: !p.phone || !p.smsOn ? 'hsl(var(--color-orange))' : 'var(--muted)' }}>
+                      {!p.phone ? 'no phone' : !p.smsOn ? 'texts off' : ''}
+                    </span>
+                  </label>
+                ))}
               </div>
-            )}
-            {history && (
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                {history.status === 'reinstated' ? `A weather call on this day was reversed by ${history.reinstatedBy} on ${formatDateTime(history.reinstatedAt)}.` : 'An earlier call on this day was superseded.'}
-              </div>
-            )}
-
-            {/* The call */}
-            {showForm && (
-              <div style={{ display: 'grid', gap: 12 }}>
+              <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
                 <div>
-                  <div style={{ ...LBL, display: 'flex', alignItems: 'center' }}>
-                    <span style={{ flex: 1 }}>Who this applies to - uncheck anyone who can still work with pay</span>
-                    <button type="button" onClick={() => setPicked(allPicked ? new Set() : new Set(people.map((p) => p.email)))} style={{ border: 'none', background: 'none', color: 'var(--wk-brand-ink)', cursor: 'pointer', fontSize: 12, fontWeight: 700, padding: 0 }}>
-                      {allPicked ? 'Clear All' : 'Pick All'}
-                    </button>
-                  </div>
-                  <div style={{ border: '1px solid var(--line)', borderRadius: 10, maxHeight: 220, overflowY: 'auto' }}>
-                    {people.length === 0 && <div style={{ padding: 12, fontSize: 13, color: 'var(--muted)' }}>Nobody is scheduled for this group {placeName ? 'here ' : ''}that day.</div>}
-                    {people.map((p) => (
-                      <label key={p.email} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}>
-                        <input type="checkbox" checked={picked?.has(p.email) || false} onChange={() => toggle(p.email)} aria-label={`Apply to ${p.name}`} />
-                        <span style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>{p.name}</span>
-                        <span style={{ fontSize: 12, color: 'var(--muted)' }}>{p.shifts.map((s) => `${formatHHMM(s.originalStart || s.start)} - ${formatHHMM(s.originalEnd || s.end)}${s.weatherStatus ? ` (${OUTCOME_TEXT[s.weatherStatus] || s.weatherStatus})` : ''}`).join(', ')}</span>
-                        <span title={!p.phone ? 'No phone on file' : !p.smsOn ? 'Texts turned off' : 'Will be texted'} style={{ fontSize: 11, color: !p.phone || !p.smsOn ? 'hsl(var(--color-orange))' : 'var(--muted)' }}>
-                          {!p.phone ? 'no phone' : !p.smsOn ? 'texts off' : ''}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <div style={LBL}>The call</div>
-                  <div role="radiogroup" aria-label="Decision" style={{ display: 'grid', gap: 6 }}>
+                  <div style={{ fontSize: FS.body, fontWeight: 700, paddingBottom: 6, borderBottom: '1px solid var(--line)' }}>The Call</div>
+                  <div role="radiogroup" aria-label="Decision">
                     {KINDS.map(([k, label, hint]) => (
-                      <label key={k} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '7px 10px', border: `1px solid ${kind === k ? 'var(--wk-brand)' : 'var(--line)'}`, borderRadius: 10, cursor: 'pointer', background: kind === k ? 'var(--wk-brand-tint)' : 'transparent' }}>
+                      <label key={k} style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}>
                         <input type="radio" name="weather-kind" value={k} checked={kind === k} onChange={() => setKind(k)} aria-label={label} style={{ marginTop: 2 }} />
                         <span style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 700 }}>{label}</div>
-                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>{hint}</div>
-                          {kind === k && k === 'delay' && <input type="time" className="form-input" value={newStart} onChange={(e) => setNewStart(e.target.value)} aria-label="New start time" style={{ marginTop: 6, fontSize: 13, width: 140 }} />}
-                          {kind === k && k === 'end_early' && <input type="time" className="form-input" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} aria-label="New end time" style={{ marginTop: 6, fontSize: 13, width: 140 }} />}
-                          {kind === k && k === 'move' && <input className="form-input" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} placeholder="e.g. Shop - indoor prep" aria-label="Where to" maxLength={80} style={{ marginTop: 6, fontSize: 13, width: '100%' }} />}
+                          <div style={{ fontSize: FS.body, fontWeight: 700, color: kind === k ? 'var(--wk-brand-ink)' : 'var(--ink)' }}>{label}</div>
+                          <div style={{ fontSize: FS.label, color: 'var(--muted)' }}>{hint}</div>
+                          {kind === k && k === 'delay' && <input type="time" className="form-input" value={newStart} onChange={(e) => setNewStart(e.target.value)} aria-label="New start time" style={{ marginTop: 6, fontSize: FS.body, width: 140 }} />}
+                          {kind === k && k === 'end_early' && <input type="time" className="form-input" value={newEnd} onChange={(e) => setNewEnd(e.target.value)} aria-label="New end time" style={{ marginTop: 6, fontSize: FS.body, width: 140 }} />}
+                          {kind === k && k === 'move' && <input className="form-input" value={moveTo} onChange={(e) => setMoveTo(e.target.value)} placeholder="e.g. Shop - indoor prep" aria-label="Where to" maxLength={80} style={{ marginTop: 6, fontSize: FS.body, width: '100%' }} />}
                         </span>
                       </label>
                     ))}
                   </div>
                 </div>
                 <label><div style={LBL}>Reason - the crew sees this</div>
-                  <textarea className="form-input" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Flooded access road, 1 in of rain by 9 AM" aria-label="Reason" style={{ width: '100%', fontSize: 13, resize: 'vertical', fontFamily: 'inherit' }} />
+                  <textarea className="form-input" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Flooded access road, 1 in of rain by 9 AM" aria-label="Reason" style={{ width: '100%', fontSize: FS.body, resize: 'vertical', fontFamily: 'inherit' }} />
                 </label>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: FS.body, cursor: 'pointer' }}>
                   <input type="checkbox" checked={sms} onChange={(e) => setSms(e.target.checked)} aria-label="Text the crew" /> Text the crew, besides the bell, email and Teams
                 </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 12, color: 'var(--muted)', flex: 1 }}>{picked ? smsSummary(people, picked, sms) : ''}</span>
-                  {another && <button type="button" className="secondary-btn" onClick={() => setAnother(false)}>Cancel</button>}
-                  <button type="button" className="primary-btn" onClick={confirm} disabled={busy || !people.length || (!picked?.size && kind !== 'proceed')} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {busy ? <Spinner size={13} /> : <Check size={13} />} Make the Call
-                  </button>
-                </div>
               </div>
-            )}
-            {data && !data.canDecide && !decision && (
-              <div style={{ fontSize: 13, color: 'var(--muted)' }}>
-                The weather call for this group is made by {data.group.deciders.length ? data.group.deciders.map((d) => d.name).join(', ') : "the group's schedulers or the company's managers"}.
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+            </div>
+          )}
+          {data && !data.canDecide && !decision && (
+            <div style={{ fontSize: FS.body, color: 'var(--muted)' }}>
+              The weather call for this group is made by {data.group.deciders.length ? data.group.deciders.map((d) => d.name).join(', ') : "the group's schedulers or the company's managers"}.
+            </div>
+          )}
+        </>
+      )}
+    </PlannerSheet>
   );
 }

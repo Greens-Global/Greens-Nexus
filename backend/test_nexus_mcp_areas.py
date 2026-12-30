@@ -235,7 +235,8 @@ def test_adding_a_shift_is_a_draft_only_schedulers_see():
     ({"person": ANA, "date": DAY}, "Give start and end, or a shift_type"),
     ({"date": DAY, "start": "09:00", "end": "17:00"}, "Which team?"),
     ({"person": BO, "date": DAY, "start": "09:00", "end": "17:00"}, "The same shift is in this list twice"),
-    ({"person": ANA, "date": DAY, "start": "9am", "end": "17:00"}, "24-hour HH:MM")])
+    ({"person": ANA, "date": DAY, "start": "morning", "end": "17:00"}, "start must be a time of day with its AM or PM"),
+    ({"person": ANA, "date": DAY, "start": "8", "end": "17:00"}, "like 8am or 4:30 PM")])     # 8 alone: morning or evening?
 def test_one_bad_shift_refuses_the_whole_call(shift, why):
     err, said = _tool(_connect(MIA), "schedule_add_shifts",
                       shifts=[{"person": BO, "date": DAY, "start": "09:00", "end": "17:00"}, shift])
@@ -334,15 +335,33 @@ def test_sharing_previews_everything_then_tells_the_people_once():
         assert {r.reason for r in db.query(m.ShiftChangeLog).filter(m.ShiftChangeLog.action == "shared").all()} == {"Through Claude"}
 
 
-def test_a_schedule_that_moved_after_the_preview_is_not_shared():
+def test_a_shift_that_changed_after_the_preview_is_previewed_again_not_shared():
+    """12/29/2026: as a task or a ticket somebody changed since - nothing is done, and the new preview comes back."""
+    mia = _connect(MIA)
+    sid = _add(mia)
+    pv = _tool(mia, "schedule_share", start=DAY, end=DAY2)[1]
+    assert not _tool(mia, "schedule_change_shift", id=sid, start="10:00")[0]             # anyone, any way: a shift it showed moved
+    err, again = _tool(mia, "schedule_share", start=DAY, end=DAY2, confirm=pv["confirm"])
+    assert not err and again["preview"] and "done" not in again
+    assert "changed after the preview, so nothing was shared" in again["note"] and "NEW preview" in again["note"]
+    assert "10:00 AM - 5:00 PM" in again["wouldDo"] and again["confirm"] != pv["confirm"]
+    assert not any(s[4] for s in _shifts()) and _bells() == 0
+    err, out = _tool(mia, "schedule_share", start=DAY, end=DAY2, confirm=again["confirm"])   # the new code, after a new yes
+    assert not err and out["done"] and all(s[4] for s in _shifts())
+
+
+def test_a_shift_added_after_the_preview_is_left_unshared_and_said_to_be():
+    """12/29/2026: a share reaches only the rows its preview showed (the publish route's `only_ids`)."""
     mia = _connect(MIA)
     _add(mia)
     pv = _tool(mia, "schedule_share", start=DAY, end=DAY2)[1]
-    _add(mia, BO, DAY2)                                                                 # anyone, any way: one more change in range
-    err, said = _tool(mia, "schedule_share", start=DAY, end=DAY2, confirm=pv["confirm"])
-    assert err and "changed after the preview, so nothing was shared" in said
-    assert not any(s[4] for s in _shifts()) and _bells() == 0
-    assert not _go(mia, "schedule_share", start=DAY, end=DAY2)[0]                       # a new preview, the code free again
+    _add(mia, BO, DAY2)                                                                 # one more change in range, never shown
+    err, out = _tool(mia, "schedule_share", start=DAY, end=DAY2, confirm=pv["confirm"])
+    assert not err and out["done"] and "Shared 1 change (1 new, 0 changed, 0 removed)" in out["summary"]
+    assert "1 other change in these dates was added after the preview and was not shared" in out["summary"]
+    assert out["leftUnshared"] == 1 and "sharedMoreThanShown" not in out
+    assert _one(ANA).published and not _one(BO).published and _bells(BO) == 0           # Bo: still a draft, and not told
+    assert "Bo Lee" in _tool(mia, "schedule_share", start=DAY, end=DAY2)[1]["wouldDo"]  # asked again, it is there to see
 
 
 def test_a_share_is_one_team_or_range_and_never_the_past():
@@ -482,6 +501,9 @@ def test_time_off_leaves_as_dates_never_the_kind_or_the_note():
     ("Overlaps approved time off (sick, 01/04/2027 2:00 PM - 4:00 PM).", "Overlaps approved time off (01/04/2027 2:00 PM - 4:00 PM)."),
     ("Time off requested that day (bereavement).", "Time off requested that day."),
     ("On approved time off that day (vacation).", "On approved time off that day."),
+    ("Overlaps requested time off (Leave, unpaid (FMLA), 2:00 PM - 4:00 PM).", "Overlaps requested time off (2:00 PM - 4:00 PM)."),
+    ("On approved time off that day (medical (surgery), see HR).", "On approved time off that day."),
+    ("Overlaps approved time off (a kind with no hours).", "Overlaps approved time off."),
     ("Marked unavailable on Mon (chemo in the morning).", "Marked unavailable on Mon."),
     ("Marked unavailable on Mon.", "Marked unavailable on Mon."),
     ("Less than 8 hours of rest before this shift (6 hours).", "Less than 8 hours of rest before this shift (6 hours)."),
