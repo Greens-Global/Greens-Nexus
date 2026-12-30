@@ -1571,7 +1571,10 @@ def _next_register_number(db: Session, model, project_id: str, prefix: str) -> s
     and removed rows included. A number typed in another form (the
     architect's "ASI-2024") is kept as typed and never moves the sequence
     (review, 11/11/2026)."""
-    own = re.compile(rf"^{re.escape(prefix)}-(\d{{1,6}})$")
+    # A plain number typed by hand ("1", "003") counts too (12/29/2026): four
+    # RFIs read 1, 003, 004 and RFI-001 on one job. Another party's own form
+    # ("ASI-2024") still never moves the sequence.
+    own = re.compile(rf"^(?:{re.escape(prefix)}-?)?0*(\d{{1,6}})$", re.IGNORECASE)
     top = 0
     for (n,) in db.query(model.number).filter(model.project_id == project_id).all():
         m = own.match(str(n or "").strip())
@@ -1647,6 +1650,10 @@ def create_register(project_id: str, kind: str, body: dict,
             return _register_out(db, user, p, kind, [was])[0]
     if kind in _REGISTER_PREFIX and not str(data.get("number") or "").strip():
         data["number"] = _next_register_number(db, model, p.id, _REGISTER_PREFIX[kind])
+    # An RFI entered with its answer already in hand (back-entry) is Answered,
+    # not Open: left Open it aged, went Overdue and marked the job At Risk.
+    if kind == "rfis" and str(data.get("answer") or "").strip() and not data.get("status"):
+        data["status"] = "answered"
     row = model(id=rid or gen_id(), project_id=p.id, created_at=now, modified_at=now, **data)
     _stamp_back(db, kind, row, p, data, "")
     db.add(row)

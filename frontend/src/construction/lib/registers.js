@@ -16,6 +16,9 @@ const OPEN = {
   milestones: (r) => ['upcoming', 'at_risk'].includes(r.status || 'upcoming'),
 };
 
+// Still waiting on its answer or decision.
+export const isOpen = (kind, row) => !!OPEN[kind]?.(row);
+
 const DUE = { rfis: 'dueOn', submittals: 'dueOn', milestones: 'targetDate' };
 
 export function isOverdue(kind, row, todayISO) {

@@ -41,7 +41,7 @@ import DictateButton from '../components/DictateButton';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { dialog } from '../ui/dialog';
 import { useRole } from '../contexts/RoleContext';
-import { LOG_TAGS, TAG_COLOR, TONE } from './ui';
+import { LOG_TAGS, TAG_COLOR, TONE, personName } from './ui';
 import { formatDateTime, formatTime } from '../lib/datetime';
 import { isOffline } from '../lib/offline/store';
 import SyncState from '../components/offline/SyncState';
@@ -85,13 +85,13 @@ const unanswered = (e) => !!e && (e.isNetworkError || !e.status);
 
 // What today's log was drafted from (construction_field.prefill) - shown, so
 // the person can see where each number came from and fix what is wrong.
-function DraftedFrom({ pre, savedAt }) {
+function DraftedFrom({ pre, savedAt, folded }) {
   if (!pre) return null;
   const done = pre.punch?.done || [];
   const verified = pre.punch?.verified || [];
   const line = { fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 };
   return (
-    <details data-drafted-from="" open style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-primary)' }}>
+    <details data-drafted-from="" open={!folded} style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-primary)' }}>
       <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13 }}>Drafted From Today</summary>
       {savedAt && <div style={line}>From this phone (saved {formatDateTime(savedAt, '')}).</div>}
       <div style={line}><b>Weather:</b> {pre.weather?.text ? `${pre.weather.text} (forecast)` : 'No forecast for this jobsite - type it in.'}</div>
@@ -143,18 +143,18 @@ const newItem = (file) => ({
   file, kind: kindOf(file), status: 'uploading', error: '', media: null, preview: '',
 });
 
-function Tile({ icon: Icon, label, onClick, disabled, danger }) {
+function Tile({ icon: Icon, label, onClick, disabled, danger, compact }) {
   return (
     <button type="button" onClick={onClick} disabled={disabled}
       style={{
-        flex: 1, minWidth: 96, display: 'flex', flexDirection: 'column', alignItems: 'center',
-        justifyContent: 'center', gap: 8, padding: '20px 8px', borderRadius: 14, cursor: 'pointer',
+        flex: 1, minWidth: compact ? 0 : 96, display: 'flex', flexDirection: 'column', alignItems: 'center',
+        justifyContent: 'center', gap: compact ? 6 : 8, padding: compact ? '12px 4px' : '20px 8px', borderRadius: 14, cursor: 'pointer',
         border: `1px solid ${danger ? 'hsl(var(--color-red))' : 'var(--border-color)'}`,
         backgroundColor: danger ? 'hsl(var(--color-red) / 0.08)' : 'var(--bg-card)',
         color: danger ? 'hsl(var(--color-red))' : 'var(--text-primary)',
         opacity: disabled ? 0.5 : 1, fontFamily: 'inherit', fontSize: 13, fontWeight: 600,
       }}>
-      <Icon size={26} />{label}
+      <Icon size={compact ? 22 : 26} />{label}
     </button>
   );
 }
@@ -191,6 +191,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
     return () => { live = false; };
   }, [project.id]);
   const [signedName, setSignedName] = useState('');
+  const signedTouched = useRef(false);
   const [pre, setPre] = useState(null);
   const [preSaved, setPreSaved] = useState('');
   const [queuedSubmit, setQueuedSubmit] = useState('');
@@ -199,6 +200,13 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
   const fix = usePhoneLocation();
   const { myEmail } = useRole() || {};
   const isMobile = useIsMobile();
+  // The signature starts as the person's own name (still theirs to type over):
+  // a blank box at the foot of the sheet was the step nobody found on a phone.
+  useEffect(() => {
+    if (signedTouched.current || !myEmail) return;
+    const mine = (pre?.crew?.people || []).find((p) => (p.email || '').toLowerCase() === myEmail)?.name;
+    setSignedName((cur) => cur || mine || personName(myEmail, {}));
+  }, [myEmail, pre]);
   const toggleTag = (k) => setTags((t) => (t.includes(k) ? t.filter((x) => x !== k) : [...t, k]));
   const camRef = useRef(null);
   const vidRef = useRef(null);
@@ -328,6 +336,9 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
   // A voice note still recording: Submit and Save & Close wait for Stop - the
   // clip is only kept once it is stopped.
   const canSubmit = !submitting && !pending && !recording && (attached > 0 || notes.trim().length > 0) && signedName.trim().length > 1;
+  // What still stands between this log and Submit, in words (a phone shows no hover tip).
+  const missing = !(attached > 0 || notes.trim().length > 0) ? 'Add a photo or a note to submit'
+    : signedName.trim().length <= 1 ? 'Type your name at the bottom to sign' : '';
 
   // The typed half of the log. Media uploads itself the moment it is picked;
   // notes, crew and hours only exist in component state until this runs.
@@ -404,6 +415,11 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           )}
         </div>
 
+        {/* On a phone everything between the title and the Submit bar scrolls as
+            ONE page; on a computer the wrapper is not there (display: contents). */}
+        <div data-dl-body="" className={isMobile ? 'nx-scroll' : undefined}
+          style={isMobile ? { flex: 1, minHeight: 0, overflowY: 'auto', WebkitOverflowScrolling: 'touch' } : { display: 'contents' }}>
+
         {/* Sent back: the reviewer's question, where the answer gets written. */}
         {log.status === 'needs_info' && log.reviewNote && (
           <div data-review-note="" style={{ marginTop: 16, padding: '10px 14px', borderRadius: 8, fontSize: 13,
@@ -412,7 +428,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           </div>
         )}
 
-        <DraftedFrom pre={pre} savedAt={preSaved} />
+        <DraftedFrom pre={pre} savedAt={preSaved} folded={isMobile} />
 
         {queuedSubmit && (
           <div role="status" style={{ marginTop: 16, padding: '12px 14px', borderRadius: 8, border: '1px solid var(--border-color)', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -436,13 +452,13 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
           </div>
         )}
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 20, flexWrap: 'wrap' }}>
-          <Tile icon={Camera} label="Photo" onClick={() => camRef.current?.click()} disabled={recording} />
-          <Tile icon={Video} label="Video" onClick={() => vidRef.current?.click()} disabled={recording} />
+        <div style={{ display: 'flex', gap: isMobile ? 8 : 10, marginTop: isMobile ? 14 : 20, flexWrap: isMobile ? 'nowrap' : 'wrap' }}>
+          <Tile compact={isMobile} icon={Camera} label="Photo" onClick={() => camRef.current?.click()} disabled={recording} />
+          <Tile compact={isMobile} icon={Video} label="Video" onClick={() => vidRef.current?.click()} disabled={recording} />
           {recording
-            ? <Tile icon={Square} label="Stop" onClick={stopVoice} danger />
-            : <Tile icon={Mic} label="Voice" onClick={startVoice} />}
-          <Tile icon={Paperclip} label="File" onClick={() => fileRef.current?.click()} disabled={recording} />
+            ? <Tile compact={isMobile} icon={Square} label="Stop" onClick={stopVoice} danger />
+            : <Tile compact={isMobile} icon={Mic} label="Voice" onClick={startVoice} />}
+          <Tile compact={isMobile} icon={Paperclip} label="File" onClick={() => fileRef.current?.click()} disabled={recording} />
         </div>
 
         {recording && (
@@ -461,10 +477,10 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
         <input ref={fileRef} type="file" accept="image/*,video/*,audio/*" multiple hidden
           onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
 
-        <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflowY: 'auto', marginTop: 18 }}>
+        <div className={isMobile ? undefined : 'nx-scroll'} style={isMobile ? { marginTop: 14 } : { flex: 1, minHeight: 0, overflowY: 'auto', marginTop: 18 }}>
           {items.length === 0 ? (
             <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13, padding: '20px 0' }}>
-              Nothing attached yet. Take a photo, record a clip, or press Ctrl+V to paste one.
+              {isMobile ? 'Nothing attached yet. Take a photo or record a clip.' : 'Nothing attached yet. Take a photo, record a clip, or press Ctrl+V to paste one.'}
             </p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 10 }}>
@@ -658,7 +674,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
 
           <div style={{ marginTop: 14 }}>
             <label className="form-label" htmlFor="dl-sign">Sign With Your Name</label>
-            <input id="dl-sign" className="form-input" value={signedName} onChange={(e) => setSignedName(e.target.value)}
+            <input id="dl-sign" className="form-input" value={signedName} onChange={(e) => { signedTouched.current = true; setSignedName(e.target.value); }}
               placeholder="Type your full name to sign this log" autoComplete="name" />
           </div>
 
@@ -667,6 +683,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
               <MapPin size={12} />Your location goes with this log.
             </div>
           )}
+        </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border-color)', flexWrap: 'wrap' }}>
@@ -679,7 +696,7 @@ export default function DailyLogCapture({ log, project, onClose, onSubmitted }) 
             {recording ? STOP_VOICE_FIRST
               : pending > 0 ? `Uploading ${pending}…`
               : failed > 0 ? `${attached} attached, ${failed} failed`
-                : attached > 0 ? `${attached} attached` : 'Nothing attached yet'}
+                : missing || `${attached > 0 ? `${attached} attached. ` : ''}Signing as ${signedName.trim()}`}
           </div>
           {!isMobile && (
             <button className="secondary-btn" onClick={saveAndClose} disabled={submitting || recording}>

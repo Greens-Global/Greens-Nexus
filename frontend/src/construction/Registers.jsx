@@ -35,7 +35,7 @@ import { useRole } from '../contexts/RoleContext';
 import { useNexusPeople } from './lib/jobForm';
 import { formatDate } from '../lib/datetime';
 import { CARD, LINE, TONE, personName } from './ui';
-import { isOverdue, daysOpen, browserTodayISO } from './lib/registers';
+import { isOverdue, isOpen, daysOpen, browserTodayISO } from './lib/registers';
 import { filesFromPaste, uploadJobDocument } from './lib/upload';
 import { clientId } from './lib/job';
 import { usd } from './lib/money';
@@ -69,11 +69,11 @@ const REGISTERS = {
       { key: 'question', read: 'question', label: 'Question', placeholder: 'The question as submitted', multiline: true },
       { key: 'ball_in_court', read: 'ballInCourt', label: 'Ball In Court', placeholder: 'The party who owes the answer' },
       // The Nexus person who answers it (11/03/2026): the RFI waits in their Approvals.
-      { key: 'responder_email', read: 'responderEmail', label: 'Answered By', type: 'person', placeholder: 'No one named' },
+      { key: 'responder_email', read: 'responderEmail', label: 'Who Answers', type: 'person', placeholder: 'No one named' },
       { key: 'submitted_on', read: 'submittedOn', label: 'Sent On', type: 'date' },
       { key: 'due_on', read: 'dueOn', label: 'Response Due', type: 'date' },
       { key: 'answer', read: 'answer', label: 'Answer', placeholder: 'Fill in when it comes back', multiline: true },
-      { key: 'answered_on', read: 'answeredOn', label: 'Answered On', type: 'date', sheetOnly: true },
+      { key: 'answered_on', read: 'answeredOn', label: 'Answered On', type: 'date' },
       // A dollar figure: shown to the people who may see the job's money only (the server sends null to everyone else).
       { key: 'cost_impact', read: 'costImpact', label: 'Cost Impact ($)', type: 'money', sheetOnly: true, costOnly: true },
       { key: 'schedule_impact_days', read: 'scheduleImpactDays', label: 'Schedule Impact (Days)', type: 'number', sheetOnly: true },
@@ -85,9 +85,10 @@ const REGISTERS = {
     ownerKey: 'responderEmail', ownerFields: ['answer', 'answered_on', 'status'], ownerStatuses: ['answered'],
     meta: (r, names) => [
       r.ballInCourt && `Ball in court: ${r.ballInCourt}`,
-      r.responderEmail && `Answered by ${personName(r.responderEmail, names)}`,
+      // Still open: who owes the answer. Answered: who gave it, on the Answered line.
+      r.responderEmail && (r.status || 'open') === 'open' && `${personName(r.responderEmail, names)} to answer`,
       r.dueOn && `Due ${formatDate(r.dueOn, r.dueOn)}`,
-      r.answeredOn && `Answered ${formatDate(r.answeredOn, r.answeredOn)}${r.answeredBy ? ` by ${r.answeredBy.replace(/\s*<[^>]*>$/, '')} (outside link)` : ''}`,
+      r.answeredOn && `Answered ${formatDate(r.answeredOn, r.answeredOn)}${r.answeredBy ? ` by ${r.answeredBy.replace(/\s*<[^>]*>$/, '')} (outside link)` : r.responderEmail && (r.status || 'open') !== 'open' ? ` by ${personName(r.responderEmail, names)}` : ''}`,
       r.costImpact ? `${usd(r.costImpact)} cost impact` : '',
       r.scheduleImpactDays ? `${r.scheduleImpactDays} day schedule impact` : '',
       r.changeOrder?.number && `On change order ${r.changeOrder.number}`,
@@ -515,7 +516,9 @@ export default function Registers({ project, canReview, onChanged, onOpenChanges
                     <Chip cfg={cfg} status={r.status} />
                     {late && <StatusLabel size="sm" label="Overdue" color={TONE.red} />}
                     {days != null && (
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>{days} day{days === 1 ? '' : 's'} open</span>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {isOpen(kind, r) ? `${days} day${days === 1 ? '' : 's'} open` : `${kind === 'rfis' ? 'answered' : 'back'} in ${days} day${days === 1 ? '' : 's'}`}
+                      </span>
                     )}
                   </div>
                   {meta.length > 0 && (
