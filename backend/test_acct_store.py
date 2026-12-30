@@ -224,6 +224,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(len(started), 1)
 
     def test_a_refresh_with_no_accounting_service_is_a_424_never_a_500(self):
+        accounting._acct_get_sync = self.saved[0]                # the real one, not setUp's
         base = accounting._ACCT_BASE
         try:
             for url in ("", "http://127.0.0.1:9"):          # not set up (dev), and not answering
