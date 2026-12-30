@@ -27,7 +27,7 @@ If you already had your own Claude account, you now have two. They do not share 
 {"kind": "shot", "title": "The Menu on the Left", "src": "/course-shots/ai-fundamentals/menu.webp", "alt": "The left menu in Claude: New, Search, Projects, Meetings, Artifacts, Scheduled and Plugins", "w": 388, "h": 440, "callouts": [{"x": 46, "y": 60, "w": 332, "h": 40, "text": "New: start a conversation. One subject each."}, {"x": 46, "y": 103, "w": 332, "h": 37, "text": "Search: find a conversation you had before."}, {"x": 46, "y": 145, "w": 332, "h": 37, "text": "Projects: a folder with its own files and instructions, for work that keeps coming back."}, {"x": 46, "y": 228, "w": 332, "h": 37, "text": "Artifacts: pages, charts and small tools Claude made for you."}, {"x": 46, "y": 270, "w": 332, "h": 37, "text": "Scheduled: jobs Claude runs by itself, such as every Monday."}, {"x": 46, "y": 395, "w": 332, "h": 37, "text": "Plugins: connect our apps and add ready-made skills."}]}
 ```
 
-Anthropic, the company that makes Claude, moves these around now and then. If a name here is not on your screen, look at the lesson about what is new this month.
+Anthropic, the company that makes Claude, moves these around now and then. If a name here is not on your screen, look for the same word close by, or ask Claude where it went.
 
 ## The Message Box
 

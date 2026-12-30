@@ -20,7 +20,7 @@ ORDER = ["nexus-fundamentals", "self-storage-fundamentals", "cubby-fundamentals"
          "fundamentals-of-accounting", "intacct-fundamentals", "leading-with-nexus",   # 11/07/2026: accounting, Intacct, leaders
          # 12/24/2026: the new-hire courses the onboarding paths name (hr_onboarding_training.PATHS)
          "nexus-tasks", "nexus-tickets", "egnyte", "nexus-operations", "it-fundamentals", "networking-fundamentals", "nexus-it", "nexus-accounting",
-         "ai-fundamentals"]   # 12/30/2026: Claude at work, refreshed monthly (docs/AI-Course-Updates.md)
+         "ai-fundamentals"]   # 12/30/2026: Claude at work, refreshed yearly (docs/AI-Course-Updates.md)
 
 
 @dataclass
