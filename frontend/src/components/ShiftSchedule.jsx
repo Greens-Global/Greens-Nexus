@@ -78,7 +78,7 @@ const SHORTCUTS = [
   ['Left / Right', 'Previous or next week (outside the grid)'], ['T', 'Today'], ['1 - 9', 'Switch to that team'],
   ['Arrow keys', 'Move the selection between days'], ['Enter', 'Open the day or shift'], ['Shift + Click', 'Open the editor on an empty day'],
   ['Click', 'Select a day or a shift'], ['Double-click', 'Add to the day, or open the shift'],
-  ['Delete', 'Remove a draft'], ['Ctrl + C / Ctrl + X', 'Copy or cut the selected shift'], ['Ctrl + Click', 'Add a day to the selection'], ['Ctrl + V', 'Paste it on the selected day (or every selected day)'], ['Esc', 'Clear the selection and the clipboard'],
+  ['Delete', 'Remove the selected shift'], ['Ctrl + Z', 'Undo the last change'], ['Ctrl + C / Ctrl + X', 'Copy or cut the selected shift'], ['Ctrl + Click', 'Add a day to the selection'], ['Ctrl + V', 'Paste it on the selected day (or every selected day)'], ['Esc', 'Clear the selection and the clipboard'],
 ];
 
 
@@ -197,7 +197,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
   const [weatherCall, setWeatherCall] = useState(null);   // { groupId, date, place } while the Weather Call is open
   const [noteDate, setNoteDate] = useState('');
   const [addTo, setAddTo] = useState(null);
-  const [undo, setUndo] = useState(null);          // { msg, fn, key } - the 5-second Undo bar
+  const [undo, setUndo] = useState(null);          // { msg, fn, key } - the 8-second Undo bar
   const [leaving, setLeaving] = useState(() => new Set());   // drafts shrinking out
   const [fresh, setFresh] = useState(() => new Set());       // blocks that just arrived
   const [slide, setSlide] = useState(0);           // -1 / 1: which way the last week change went
@@ -782,11 +782,18 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     const s = (data?.scheduled || []).find((x) => x.id === id);
     if (stillSaving(s)) return null;
     const pending = !!(s && (s.published || s.hasChanges));
-    return runLive({ removes: [{ id, pending }] }, () => api.timeSchedDelete(id), {
+    // A draft shrinks out before it goes (12/30/2026): the m-leave class was
+    // defined and never put on a block, so a removed shift just vanished. A
+    // shared shift stays, struck through, until the next share - no exit.
+    const gone = () => setLeaving((l) => { if (!l.has(id)) return l; const n = new Set(l); n.delete(id); return n; });
+    const exit = !pending && !reduce && s ? new Promise((res) => { setLeaving((l) => new Set(l).add(id)); setTimeout(res, MOTION.pop); }) : Promise.resolve();
+    // The save starts at once; only the block's going waits for its exit.
+    const call = Promise.resolve().then(() => api.timeSchedDelete(id)); call.catch(() => {});
+    return exit.then(() => runLive({ removes: [{ id, pending }] }, () => call, {
       ok: (r) => (r?.pending ? "Marked for removal. It stays on the team's schedule until you share." : 'Shift removed.'), fail: 'Could not remove.', after: () => setPanel(null),
       undo: (r) => (!s ? null : r?.pending ? (s.hasChanges ? null : () => api.timeSchedDiscard(id)) : () => api.timeSchedCreate(createPayload(s))),
       settle: (r) => ({ removes: [{ id, pending: !!r?.pending }] }),
-    });
+    })).finally(gone);
   };
   const discardCell = (id) => run(() => api.timeSchedDiscard(id), { ok: 'Changes discarded.', fail: 'Could not discard the changes.', after: () => setPanel(null) });
   const assignOpen = (id, email) => run(() => api.timeSchedAssign(id, email), { ok: 'Shift assigned.', fail: 'Could not assign.', after: () => setPanel(null) });
@@ -1004,7 +1011,7 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
     pressRef.current = { timer };
   };
   const keysRef = useRef(null);
-  useEffect(() => { keysRef.current = { copied, cut, canManage, copyShift, pasteInto, pasteMany, sel, setSel, setCopied, setCut, byCell, scheduled: data?.scheduled || [] }; });
+  useEffect(() => { keysRef.current = { copied, cut, canManage, copyShift, pasteInto, pasteMany, sel, setSel, setCopied, setCut, byCell, scheduled: data?.scheduled || [], undo, undoNow }; });
   useEffect(() => {
     const onKey = (e) => {
       const k = keysRef.current;
@@ -1020,6 +1027,8 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
         : k.sel ? (k.byCell[k.sel.key] || []).find((x) => !x.pendingDelete) : null;
       const shift = selShift || (!k.sel ? hover.shift : null);
       const at = k.sel ? { email: k.sel.key.split('|')[0], date: k.sel.key.split('|')[1], groupId: k.sel.groupId || '' } : hover.cell;
+      // Ctrl+Z takes back the last change while its Undo bar is up (12/30/2026).
+      if (key === 'z' && !e.shiftKey && k.undo) { e.preventDefault(); k.undoNow(); return; }
       if ((key === 'c' || key === 'x') && shift && !shift.pendingDelete) { e.preventDefault(); k.copyShift(shift, key === 'x'); }
       else if (key === 'v' && k.copied && k.sel?.cells?.length > 1 && !k.cut) { e.preventDefault(); k.pasteMany(k.sel.cells); }
       else if (key === 'v' && at && k.copied) { e.preventDefault(); k.pasteInto(at.email, at.date, at.groupId); }
@@ -1238,7 +1247,9 @@ export default function ShiftSchedule({ toastOk, toastErr, focus = null }) {
       else setPanel({ cell: { email, date: ds, groupId }, mode: 'shift' });
     },
     enterCell: (key) => { const [email, ds] = key.split('|'); if (!rowEditable(email)) return; if (copied) pasteInto(email, ds); else setPanel({ cell: { email, date: ds }, mode: 'shift' }); },
-    deleteKey: (id) => { const s = (data?.scheduled || []).find((x) => x.id === id); if (s && shiftEditable(s) && s.published === false && !s.pendingDelete) delCell(s.id); },
+    // Delete works on a shared shift too (12/30/2026): it is marked for removal
+    // with Undo, as the panel's Delete does - before, the key did nothing.
+    deleteKey: (id) => { const s = (data?.scheduled || []).find((x) => x.id === id); if (s && shiftEditable(s) && !s.pendingDelete) delCell(s.id); },
     menuAt: ({ x, y, cell, shift }) => { const [email, ds] = cell.split('|'); const s = shift ? (data?.scheduled || []).find((q) => q.id === shift) : null; openMenu({ preventDefault() {}, stopPropagation() {}, clientX: x, clientY: y }, { email, date: ds, shift: s, groupId: s?.groupId || '' }); },
     openShift: (e, s, email, ds) => openShiftEditor(s, email, ds),
     menu: openMenu, longPress,

@@ -10,7 +10,7 @@ import { createElement, useEffect, useRef, useState } from 'react';
 import { prefersReducedMotion, useReducedMotion } from '../../lib/motion';
 export { prefersReducedMotion, useReducedMotion };
 
-export const MOTION = { fast: 120, base: 150, pop: 160, slide: 180, panel: 200, glow: 1500, stagger: 15, staggerCap: 200, undoMs: 5000 };
+export const MOTION = { fast: 120, base: 150, pop: 160, slide: 180, panel: 200, glow: 1500, stagger: 15, staggerCap: 200, undoMs: 8000 };
 
 // A number that rolls up or down when it changes (the Share count).
 export function RollingNumber({ value }) {

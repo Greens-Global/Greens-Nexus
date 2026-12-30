@@ -61,7 +61,8 @@ describe('Instant changes', () => {
     const loads = api.timeSchedule.mock.calls.length;
     blockOf('d1').focus();
     fireEvent.keyDown(blockOf('d1'), { key: 'Delete' });
-    expect(blockOf('d1')).toBeNull();                                 // gone now, still saving
+    expect(blockOf('d1').className).toContain('m-leave');             // shrinking out (12/30/2026), still saving
+    await waitFor(() => expect(blockOf('d1')).toBeNull());            // gone once the exit has played
     expect(api.timeSchedDelete).toHaveBeenCalledWith('d1');
     api.timeSchedule.mockResolvedValue(data([]));
     await act(async () => { del.res({ ok: true, pending: false }); });
@@ -77,9 +78,10 @@ describe('Instant changes', () => {
     render(<ShiftSchedule toastOk={toastOk} toastErr={toastErr} />);
     await screen.findByText('Amy Adams');
     fireEvent.keyDown(blockOf('d1'), { key: 'Delete' });
-    expect(blockOf('d1')).toBeNull();
+    await waitFor(() => expect(blockOf('d1')).toBeNull());
     await act(async () => { del.rej(new Error('Outside your team')); });
-    expect(blockOf('d1')).toBeTruthy();
+    await waitFor(() => expect(blockOf('d1')).toBeTruthy());
+    expect(blockOf('d1').className).not.toContain('m-leave');
     expect(toastErr).toHaveBeenCalledWith('Outside your team');
   });
 });

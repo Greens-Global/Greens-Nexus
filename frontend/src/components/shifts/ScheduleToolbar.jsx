@@ -20,6 +20,7 @@ import { RollingNumber } from './motion';
 import { addDaysIso } from './shiftLib';
 import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
+import LoadingButton from '../../ui/LoadingButton';
 
 const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
 export const MODAL_BACK = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1400, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, fontFamily: 'Inter,sans-serif' };
@@ -371,6 +372,7 @@ export function ShareDialog({ defaultStart, defaultEnd, defaultGroupId = '', las
     const r = await onPublish({ start_date: from, end_date: to, notify, ...(groupId ? { group_id: groupId } : {}), reason: reason.trim().slice(0, REASON_MAX) });
     if (liveRef.current && r?.error) setShareErr(r.error);
     else if (liveRef.current && r && !r.error) onMemo?.(null);
+    return !!r && !r.error;   // false = nothing was shared: the button rolls back
   }
   // Save Without Sharing (Neil, 11/04/2026): the changes go onto the team's
   // schedule with no notification, for MINOR updates (the server's rule,
@@ -393,6 +395,7 @@ export function ShareDialog({ defaultStart, defaultEnd, defaultGroupId = '', las
     const r = await onPublish({ start_date: from, end_date: to, notify: 'none', confirm_major: confirm, ...(groupId ? { group_id: groupId } : {}), reason: reason.trim().slice(0, REASON_MAX) });
     if (liveRef.current && r?.error) setShareErr(r.error);
     else if (liveRef.current && r && !r.error) onMemo?.(null);
+    return !!r && !r.error;   // false = nothing was shared: the button rolls back
   }
   const cancel = () => { onMemo?.(null); onClose(); };
   const teamName = groupId ? (groups.find((g) => g.id === groupId)?.name || 'One team') : (groups.length ? 'Every team' : '');
@@ -554,8 +557,9 @@ export function ShareDialog({ defaultStart, defaultEnd, defaultGroupId = '', las
               title={review.major.length ? 'Some of these changes are not minor - you will be asked first.' : 'Minor updates only: put them on the schedule with no notification.'}
               disabled={busy || !ready || changes.length === 0 || (needReason && !reason.trim())}>Save Without Sharing</button>
           )}
-          <button type="button" className="primary-btn" onClick={share}
-            disabled={busy || !ready || changes.length === 0 || (needReason && !reason.trim())}>{busy ? '…' : 'Share'}</button>
+          {/* The Roll (12/30/2026): a ring and "Sharing…" in place of a bare "…". */}
+          <LoadingButton onClick={share} busyLabel="Sharing…" doneLabel="Shared"
+            disabled={!ready || changes.length === 0 || (needReason && !reason.trim())}>Share</LoadingButton>
         </div>
       </div>
     </div>
