@@ -458,6 +458,16 @@ class RuleTests(Base):
         self.assertAlmostEqual(self.balance(), 80 * 80 / 2080, 6)
         self.assertIn(E, [p["email"] for p in cav.readiness(self.db)])
 
+    def test_a_split_request_draws_and_docks_only_its_own_parts(self):
+        """Personal time over three days: 4 h sick, 12 h vacation, 8 h unpaid
+        (the third day). Vacation loses 12 h; one of ten days is unpaid."""
+        self.person("B", opening=50, exempt=True)
+        self.off(d(0, 1), d(0, 3), kind="Personal")
+        self.db.query(models.TimeOffRequest).one().pay_split = '{"sick": 4, "vacation": 12, "unpaid": 8}'
+        self.db.commit()
+        self.sync()
+        self.assertAlmostEqual(self.balance(), 50 - 12 + 80 / 26 * (0.5 + 0.9), 6)      # 02/01 - 02/06 is half a period
+
     def test_an_exempt_person_never_goes_below_zero(self):
         self.person("first", exempt=True)
         self.off(d(0, 3), d(0, 3), st="13:00", et="17:00")

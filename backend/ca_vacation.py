@@ -266,7 +266,9 @@ def _worked_hours(db: Session, email: str, ps: str, pe: str, finals: list, kept:
 def _requests(db: Session, email: str, since: str, hours_per_day: float) -> tuple:
     """({day: approved vacation hours}, {full days of unpaid leave}) - how an
     exempt person's time off reaches the balance. Only a request that says
-    Unpaid (or protected leave they chose to take unpaid) is unpaid leave."""
+    Unpaid (or protected leave they chose to take unpaid) is unpaid leave. One
+    that says how it is split (leave_balances.split_of) fills its days with the
+    sick hours, then vacation; a day with neither is unpaid."""
     import bereavement
     import timeoff_recommend
     vac, unpaid, memo = {}, set(), timeoff_recommend.Memo(db)
@@ -274,7 +276,19 @@ def _requests(db: Session, email: str, since: str, hours_per_day: float) -> tupl
               .filter(models.TimeOffRequest.employee_email == email, models.TimeOffRequest.status == "approved",
                       models.TimeOffRequest.end_date >= since).all()):
         kind, part = bereavement.draw_type(r), bool(r.start_time and r.end_time)
-        if lb.bucket_of(kind) == "vacation":
+        split = lb.split_of(r)
+        if split:
+            sick, vacation = _f(split.get("sick")), _f(split.get("vacation"))
+            each = _f(lb.request_hours(r, hours_per_day) if part else hours_per_day)
+            for ds in timeoff_recommend.working_days(db, r, memo):
+                s = min(each, sick)
+                v = min(each - s, vacation)
+                sick, vacation = sick - s, vacation - v
+                if v:
+                    vac[ds] = vac.get(ds, Fraction(0)) + v
+                elif not s and not part:
+                    unpaid.add(ds)
+        elif lb.bucket_of(kind) == "vacation":
             each = lb.request_hours(r, hours_per_day) if part else hours_per_day
             for ds in timeoff_recommend.working_days(db, r, memo):
                 vac[ds] = vac.get(ds, Fraction(0)) + _f(each)
