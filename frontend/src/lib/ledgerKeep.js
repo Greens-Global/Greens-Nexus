@@ -50,12 +50,21 @@ export function heard(path, v, text, now = Date.now()) {
   if (reports.size > REPORTS_MAX) reports.delete(reports.keys().next().value);
 }
 
+// This person's Refresh brought a newer ledger. The server moves everyone to it
+// once its reports are prepared (up to two minutes, backend/acct_store.py);
+// until then this browser asks for the new figures itself, or the next report
+// opened would show the old ones again.
+const NEWER_MS = 180_000;
+let newerUntil = 0;
+export function newerLedger(now = Date.now()) { reports.clear(); ahead.clear(); newerUntil = now + NEWER_MS; }
+export const wantsNewer = (path, now = Date.now()) => now < newerUntil && (REPORTS.test(path) || path.startsWith('/accounting/dashboard/'));
+
 /** A change was saved: what was read ahead may be from before it. */
 export function dropAhead() { ahead.clear(); }
 
 export function clearLedgerKeep() {
   reports.clear(); ahead.clear(); lastReads.clear();
-  version = ''; heardAt = 0;
+  version = ''; heardAt = 0; newerUntil = 0;
 }
 
 /** The tab on screen: the reads made from now on are its own. */
