@@ -136,5 +136,15 @@ paths:
   the ledger alone decides its answer - never a search, an entry, or a table
   people edit. Entity limits are applied BEFORE the read, so they are part of
   the question. A write from Nexus that changes a kept answer calls
-  `acct_store.forget`. Refresh always reads live. The browser keeps a person's
+  `acct_store.forget`. Refresh always reads live.
+  Refresh also reads INTACCT, and waits for it (Neil, 12/29/2026: "not sure why
+  it's not refreshing when we click sync"): `SyncButton` reads its table at
+  once, keeps turning while the sync runs (about 35 seconds) and reads the
+  table again when it is done; `LedgerSyncNote` says syncing, done or failed,
+  and since when the figures are. One sync for the whole app
+  (`lib/ledgerSync.js`, `POST /accounting/ledger-sync`) - never a second one per
+  screen, and never a reload over unsaved typing (Budget). A read with fresh=1
+  does not start a sync by itself. A table with nothing from Intacct passes
+  `ledger={false}`. The dashboard says "Not synced from Intacct since" when the
+  last sync failed or is over 90 minutes old. The browser keeps a person's
   last reports in memory only, per account and Act As session.

@@ -109,13 +109,13 @@ const whenShort = (v) => { const d = new Date(v); return Number.isNaN(d.getTime(
  *  freshness line shortens and
  *  then moves into More before any control does. */
 export function RefreshButton() {
-  const { refetchAll, fetching, updatedAt, ledgerSyncedAt } = useDash();
+  const { refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind } = useDash();
   const synced = ledgerSyncedAt ? whenShort(ledgerSyncedAt) : '';
-  const fresh = `${updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}${updatedAt && synced ? ' · ' : ''}${synced ? `Ledger synced from Intacct ${synced}` : ''}`;
+  const fresh = `${updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}${updatedAt && synced ? ' · ' : ''}${synced ? `${ledgerBehind ? 'Not synced from Intacct since' : 'Ledger synced from Intacct'} ${synced}` : ''}`;
   return (
     <>
-      {fresh ? <BarSummary level={1} style={{ fontSize: 12, color: 'var(--text-muted)' }}>{fresh}</BarSummary> : null}
-      <SyncButton onSync={refetchAll} busy={fetching} what="Figures" title={`Read the dashboard's figures again from the accounting app.${fresh ? ` ${fresh}.` : ''}`} />
+      {fresh ? <BarSummary level={1} style={{ fontSize: 12, color: ledgerBehind ? 'var(--warn-fg)' : 'var(--text-muted)' }}>{fresh}</BarSummary> : null}
+      <SyncButton onSync={refetchAll} busy={fetching} what="Figures" title={`Read the dashboard's figures again, with the latest from Intacct.${fresh ? ` ${fresh}.` : ''}`} />
     </>
   );
 }
