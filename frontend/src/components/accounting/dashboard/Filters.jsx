@@ -4,6 +4,7 @@ import { monthLong, shiftKey } from '../../../accounting/dashboard/model/months'
 import { SCOPE_LABEL } from '../../../accounting/dashboard/model/scope';
 import { useDash } from './DashContext';
 import { card, input, pill } from './Bits';
+import { WarnMark } from '../warnMark';
 import { BarMore, BarSummary, ControlBar, EntityPicker, SyncButton } from '../reportControls';
 import { formatDateTime, formatTime } from '../../../lib/datetime';
 
@@ -109,12 +110,12 @@ const whenShort = (v) => { const d = new Date(v); return Number.isNaN(d.getTime(
  *  freshness line shortens and
  *  then moves into More before any control does. */
 export function RefreshButton() {
-  const { refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind } = useDash();
+  const { refetchAll, fetching, updatedAt, ledgerSyncedAt } = useDash();
   const synced = ledgerSyncedAt ? whenShort(ledgerSyncedAt) : '';
-  const fresh = `${updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}${updatedAt && synced ? ' · ' : ''}${synced ? `${ledgerBehind ? 'Not synced from Intacct since' : 'Ledger synced from Intacct'} ${synced}` : ''}`;
+  const fresh = `${updatedAt ? `Updated ${formatTime(updatedAt)}` : ''}${updatedAt && synced ? ' · ' : ''}${synced ? `Ledger synced from Intacct ${synced}` : ''}`;
   return (
     <>
-      {fresh ? <BarSummary level={1} style={{ fontSize: 12, color: ledgerBehind ? 'var(--warn-fg)' : 'var(--text-muted)' }}>{fresh}</BarSummary> : null}
+      {fresh ? <BarSummary level={1} style={{ fontSize: 12, color: 'var(--text-muted)' }}>{fresh}</BarSummary> : null}
       <SyncButton onSync={refetchAll} busy={fetching} what="Figures" title={`Read the dashboard's figures again, with the latest from Intacct.${fresh ? ` ${fresh}.` : ''}`} />
     </>
   );
@@ -125,13 +126,14 @@ export function RefreshButton() {
  *  card row, directly under the tabs and left aligned, that Reports, Budget,
  *  Vendors & Customers and Allocations draw. */
 export function Toolbar({ right, hidePeriod }) {
-  const { ix, scope, book } = useDash();
+  const { ix, scope, book, ledgerBehind, ledgerSyncedAt } = useDash();
   const partners = ['ALL', 'CTL', 'NC'].includes(scope) ? '' : ix.byCode.get(scope)?.partners;
   return (
     // 10/23 meeting, item 02: the shared one-line control bar (reportControls).
     // Round 3 (UI test 10/24: still two rows at 1366): the partner note
     // shortens with "..." first; then the freshness line, the tab's own
     // controls, then the book, move into the More menu.
+    <>
     <ControlBar style={{ ...card, padding: '8px 10px' }}>
       {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities, then the book where it already was. */}
       {!hidePeriod ? <MonthStepper /> : null}
@@ -145,5 +147,8 @@ export function Toolbar({ right, hidePeriod }) {
         <RefreshButton />
       </div>
     </ControlBar>
+    {/* A line of its own: the freshness line in the bar folds into More at an ordinary width. */}
+    {ledgerBehind ? <div role="status" style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />Not synced from Intacct since {whenShort(ledgerSyncedAt)}. These figures may be out of date.</div> : null}
+    </>
   );
 }

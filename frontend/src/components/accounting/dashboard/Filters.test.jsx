@@ -25,7 +25,7 @@ vi.mock('../../../api', () => ({
 
 import { api } from '../../../api';
 import { DashProvider } from './DashContext';
-import { RefreshButton, ScopeSelect } from './Filters';
+import { RefreshButton, ScopeSelect, Toolbar } from './Filters';
 
 const wrap = (ui) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,8 +84,8 @@ describe('Dashboard Refresh', () => {
   it('says so when the last sync failed', async () => {
     const at = new Date().toISOString();
     state.tables = { sync: { last_success_at: at, last_sync_at: at, last_sync_ok: false } };
-    wrap(<RefreshButton />);
-    await waitFor(() => expect(screen.getByText(/^Not synced from Intacct since \d{1,2}:\d{2} (AM|PM)$/)).toBeTruthy());
+    wrap(<Toolbar />);
+    await waitFor(() => expect(screen.getByText(/^Not synced from Intacct since \d{1,2}:\d{2} (AM|PM)\./)).toBeTruthy());
   });
 
   it('shows nothing about the ledger when the accounting app does not say', async () => {

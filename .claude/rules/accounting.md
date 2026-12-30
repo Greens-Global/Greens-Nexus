@@ -145,6 +145,6 @@ paths:
   (`lib/ledgerSync.js`, `POST /accounting/ledger-sync`) - never a second one per
   screen, and never a reload over unsaved typing (Budget). A read with fresh=1
   does not start a sync by itself. A table with nothing from Intacct passes
-  `ledger={false}`. The dashboard says "Not synced from Intacct since" when the
+  `ledger={false}`. The dashboard says "Not synced from Intacct since", on a line of its own, when the
   last sync failed or is over 90 minutes old. The browser keeps a person's
   last reports in memory only, per account and Act As session.
