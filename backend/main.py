@@ -1852,6 +1852,10 @@ def _run_migrations():
             "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
             "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_delete BEFORE DELETE ON leave_ledger "
             "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
+            "ALTER TABLE vacation_waivers ADD COLUMN status VARCHAR DEFAULT 'active'",
+            "ALTER TABLE vacation_waivers ADD COLUMN request_id VARCHAR DEFAULT ''",
+            "ALTER TABLE vacation_waivers ADD COLUMN denied_on VARCHAR DEFAULT ''",
+            "ALTER TABLE time_off_requests ADD COLUMN denied_for_work VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4462,6 +4466,11 @@ def _run_migrations():
         "DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'leave_ledger_sealed_row') THEN "
         "CREATE TRIGGER leave_ledger_sealed_row BEFORE UPDATE OR DELETE ON leave_ledger "
         "FOR EACH ROW WHEN (OLD.sealed = 1) EXECUTE FUNCTION leave_ledger_sealed(); END IF; END $$",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'active'",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS request_id VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_waivers ADD COLUMN IF NOT EXISTS denied_on VARCHAR DEFAULT ''",
+        "ALTER TABLE time_off_requests ADD COLUMN IF NOT EXISTS denied_for_work VARCHAR DEFAULT ''",
+        "ALTER TABLE vacation_notices ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

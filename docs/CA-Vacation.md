@@ -55,7 +55,41 @@ such as organ or bone marrow donor leave, one day at a time with a reason
 - 02/01/2027 falls inside the pay period 01/24 - 02/06/2027: days before it
   stay on the old rules, days from it on these.
 
-## Not built yet
+## What people do with it (`backend/ca_vacation_flow.py`, `test_ca_vacation_flow.py`)
 
-Request limits, denial reasons, waiver screens, notices and the monthly report
-(Part 2); the employee and HR screens and final pay (Part 3).
+- **Requests.** One that would spend more than the person will have in its pay
+  period is refused, whoever files it. Hours earned by then count, booked
+  vacation does not. Approving checks again.
+- **Declining.** A decline says whether it was for work needs
+  (`time_off_requests.denied_for_work`). If it was, and the person is at or
+  above their warning, HR gets a Vacation Waiver row in Approvals, due when
+  that pay period ends, with a second notice on the day. An open one never
+  holds up pay: a late waiver recalculates from the day of the decline.
+- **Waivers** (`vacation_waivers`: open, active, ended, dismissed). HR starts
+  and ends them, always with a reason; ending records the dates offered. A
+  waiver on any day of a pay period covers all of it.
+- **Notices** (`vacation_notices`), once a crossing: warning (employee,
+  supervisor), limit reached (with HR; never while a waiver is active), earning
+  again (employee). Bell at once, email from the loop within a minute or two.
+  Someone past both lines at once hears only that the limit is reached.
+- **Report**: Time Off > Balances > California Vacation, and a notice to HR on
+  the first run of each month.
+- **Final pay**: unrounded hours x unrounded rate, to the cent, on the Final
+  Settlement Statement with the date it is due. Payroll (Charmi and the
+  company's HR contact) hears when HR records the exit. Record Vacation Paid
+  puts the payout on the ledger.
+
+  | Leaving | Due |
+  | --- | --- |
+  | Fired, laid off, contract ended | the last day |
+  | Quit or retired, 72 hours' notice or more | the last day |
+  | Quit or retired, less notice | 3 days after the last day |
+  | Job abandonment, death | the day HR records it |
+
+- **Settings > Time Off & Leave > California Vacation** holds the policy.
+  Saving it is the switch.
+
+## Before it is turned on in production
+
+HR corrects who is Full Time, fills the missing work states and records the
+exempt answers; Neil approves in writing.
