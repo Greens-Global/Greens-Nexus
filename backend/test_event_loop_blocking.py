@@ -34,8 +34,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # file -> the functions that must not block the loop. "Class.method" for a
 # middleware's dispatch.
 GUARDED = {
-    "routers/hr.py": ["upload_resume", "upload_document", "upload_paystub", "upload_photo",
-                      "upload_entity_logo", "upload_sender_override_logo"],
+    "routers/hr.py": ["upload_document", "upload_paystub"],
+    "routers/hr_hiring.py": ["upload_resume"],
+    "routers/hr_microsoft.py": ["upload_photo"],
+    "routers/hr_companies.py": ["upload_entity_logo", "upload_sender_override_logo"],
     "routers/myhr.py": ["upload_my_photo", "upload_my_signature_logo", "upload_request_attachment"],
     "routers/esign.py": ["save_draft"],
     "routers/qa.py": ["import_xlsx"],

@@ -24,7 +24,7 @@ const confirm = vi.fn(() => Promise.resolve(true));
 vi.mock('../ui/dialog', () => ({ dialog: { confirm: (...a) => confirm(...a), prompt: vi.fn(() => Promise.resolve('')), alert: vi.fn() } }));
 vi.mock('../lib/queries', async (real) => ({ ...(await real()), useEntities: () => ({ data: [] }), usePeopleDirectory: () => ({ data: [] }) }));
 vi.mock('../contexts/RoleContext', async (real) => ({ ...(await real()), useRole: () => ({ canAccessModule: () => true, can: () => true, myEmail: 'hr@x.com', myGrantedModules: new Set() }) }));
-const { HiringTab } = await import('./HR');
+const { HiringTab } = await import('../components/hiring/HiringTab');
 
 const jane = { id: 'c1', firstName: 'Jane', lastName: 'Doe', email: 'jane@gmail.com', roleTitle: 'Analyst', stage: 'interview', canSkip: true, canEdit: true,
   interview: { status: 'scheduled', at: '2027-01-05T18:00:00Z', interviewers: [] } };

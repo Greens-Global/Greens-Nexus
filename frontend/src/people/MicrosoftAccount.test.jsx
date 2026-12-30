@@ -124,7 +124,7 @@ describe('the person page around it', () => {
   const src = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
   it('draws the Microsoft button, never a bare Provision, and offers the link from the Provision form', () => {
-    const hr = src('views/HR.jsx');
+    const hr = src('people/PersonRecord.jsx') + src('people/ProvisionModal.jsx') + src('people/recordUi.jsx');
     expect(hr).toContain('<MicrosoftAccountButton e={e} canEdit={canEdit}');
     expect(hr).not.toContain('!e.m365Id && (\n            <button className="primary-btn is-midnight"');
     expect(hr).toContain("if (err?.status === 409) setTaken(");
@@ -132,7 +132,7 @@ describe('the person page around it', () => {
   });
 
   it('Actions is the green button on the page (Neil, 12/28/2026)', () => {
-    const hr = src('views/HR.jsx');
+    const hr = src('people/PersonRecord.jsx') + src('people/ProvisionModal.jsx') + src('people/recordUi.jsx');
     expect(hr).toContain('<ActionsMenu items={actions} />');
     expect(hr).not.toContain('quiet={page}');
     expect(hr).toContain('<button type="button" className="primary-btn" aria-haspopup="menu"');

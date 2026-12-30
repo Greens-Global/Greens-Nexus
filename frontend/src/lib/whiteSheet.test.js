@@ -19,7 +19,7 @@ describe('the white sheet', () => {
 
   it('carries the People list and a person\'s page', () => {
     expect(src('people/PeopleRegister.jsx')).toContain('className="ppl-reg-wrap nx-sheet is-list"');
-    expect(src('views/HR.jsx')).toContain("page ? 'pr-record is-page nx-sheet' : 'pr-record'");
+    expect(src('people/PersonRecord.jsx')).toContain("page ? 'pr-record is-page nx-sheet' : 'pr-record'");
     // The page no longer strips its own surface.
     expect(src('people/peopleRegister.css')).not.toMatch(/\.pr-record\.is-page \{[^}]*background: none/);
   });

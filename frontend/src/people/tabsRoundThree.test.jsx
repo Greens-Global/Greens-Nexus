@@ -9,11 +9,11 @@ const src = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
 
 describe('one switch across the People tabs', () => {
   it('Hiring and Reports use the segmented switch Offboarding, Analytics and Tools use', () => {
-    expect(src('views/HR.jsx')).toContain('<div className="wk-seg" role="tablist" aria-label="Hiring">');
+    expect(src('components/hiring/HiringTab.jsx')).toContain('<div className="wk-seg" role="tablist" aria-label="Hiring">');
     expect(src('components/PeopleReports.jsx')).toContain('<div className="wk-seg" role="group" aria-label="Report">');
     expect(src('components/OffboardingTab.jsx')).toContain('className="wk-seg"');
     // No green-button or outlined-pill switch left behind.
-    expect(src('views/HR.jsx')).not.toContain("className={hView === k ? 'primary-btn' : 'secondary-btn'}");
+    expect(src('components/hiring/HiringTab.jsx')).not.toContain("className={hView === k ? 'primary-btn' : 'secondary-btn'}");
     expect(src('components/PeopleReports.jsx')).not.toContain('borderRadius: 20');
   });
 
