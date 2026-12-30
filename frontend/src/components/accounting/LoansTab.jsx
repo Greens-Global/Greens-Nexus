@@ -387,7 +387,7 @@ function DateInPlace({ value, title, disabled, onSave, onCancel }) {
     const onDown = (e) => { if (!wrap.current?.contains(e.target) && !e.target.closest?.('[data-nx-calendar]')) leave(); };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
-  }, []);
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- `leave` reads refs only
   return (
     <span ref={wrap} role="presentation" className="acct-term-date" data-nx-esc-layer="" onClick={(e) => e.stopPropagation()} onBlur={() => leave()}
       onKeyDownCapture={(e) => { if (e.key === 'Escape' && !calendarOpen()) { dropTyped(e); live.current.dropped = true; onCancel(); } }}
@@ -1139,7 +1139,7 @@ export default function LoansTab({ canEdit = false }) {
       {(dialog === 'manual' || dialog === 'line') && <ManualLoanDialog loanType={dialog === 'line' ? 'line_of_credit' : 'term'} entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {/* Over the loan's sheet: portalled after it, so they paint on top. */}
-      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} month={to.slice(0, 7)} onClose={() => setDialog(null)} />, document.body)}
+      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} asOf={to} onClose={() => setDialog(null)} />, document.body)}
       {dialog?.plan === 'stress' && createPortal(<LoanStressDialog loan={dialog.loan} canEdit={canEdit} onClose={() => setDialog(null)} />, document.body)}
       {entry && createPortal(<EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />, document.body)}
       {lines && createPortal(<LinesPanel label={lines.title} title={lines.title} caption={lines.caption} queries={lines.queries} widthsKey="loans-lines" onClose={() => setLines(null)} />, document.body)}

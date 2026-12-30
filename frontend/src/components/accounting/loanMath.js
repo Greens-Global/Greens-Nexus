@@ -96,7 +96,8 @@ export function impliedRemainingMonths(balance, ratePct, monthlyPayment) {
   if (!(b > 0) || !(p > 0)) return null;
   if (!r) return Math.ceil(b / p);
   if (p <= b * r) return null;
-  return Math.ceil(-Math.log(1 - (b * r) / p) / Math.log(1 + r));
+  // A payment is rounded to cents: one a fraction of a cent short is not a month more.
+  return Math.ceil(-Math.log(1 - (b * r) / p) / Math.log(1 + r) - 0.01);
 }
 
 /** The European 30/360 (30E/360): a 31st is always read as the 30th. */
@@ -175,7 +176,8 @@ export function periodYears(dayCount, from, to, whole = false, months = 1) {
  *                     leaves a balloon at maturity (e.g. 10-year term on a
  *                     30-year amortization); defaults to the term
  *   ioMonths          interest-only months first; the amortizing payment is
- *                     then sized over amortMonths from the end of them
+ *                     then sized over amortMonths from the end of them. A
+ *                     payment typed from the note is not sized over anything
  *   frequency         monthly (default) | quarterly | semiannual | annual; the
  *                     months above are whole payments
  *   firstPaymentDate  YYYY-MM-DD, then the same day each month
@@ -197,10 +199,11 @@ export function buildSchedule(params = {}) {
   const ratePct = Number(params.ratePct) || 0;
   const f = frequencyOf(params.frequency);
   const termMonths = Math.floor(Number(params.termMonths) || 0);
-  const amortMonths = Math.floor(Number(params.amortMonths) || 0) || termMonths;
   const type = PAYMENT_TYPES.some((t) => t.key === params.paymentType) ? params.paymentType : 'level';
   const ioMonths = type === 'interest' ? termMonths : Math.max(0, Math.floor(Number(params.ioMonths) || 0));
   const sizing = PAYMENT_SIZING.some((t) => t.key === params.paymentSizing) ? params.paymentSizing : 'standard';
+  const sized = type === 'principal' || (type === 'level' && sizing !== 'typed');
+  const amortMonths = (sized && Math.floor(Number(params.amortMonths) || 0)) || termMonths;
   const first = params.firstPaymentDate || '';
   const dayCount = dayCountOf(params.dayCount).key;
   const errors = [];
@@ -209,7 +212,7 @@ export function buildSchedule(params = {}) {
   if (!(termMonths >= 1 && termMonths <= 1200)) errors.push('The term must be 1 to 1,200 months.');
   if (type !== 'interest') {
     if (!(amortMonths >= 1 && amortMonths <= 1200)) errors.push('The amortization must be 1 to 1,200 months.');
-    if (amortMonths < termMonths - ioMonths) errors.push('The amortization cannot be shorter than the amortizing part of the term.');
+    if (sized && amortMonths < termMonths - ioMonths) errors.push('The amortization cannot be shorter than the amortizing part of the term.');
     if (ioMonths > termMonths) errors.push('Interest-only months cannot exceed the term.');
   }
   if (f.months > 1 && [termMonths, type === 'interest' ? 0 : amortMonths, ioMonths].some((m) => m % f.months)) errors.push(`With ${f.label.toLowerCase()} payments the months must be a multiple of ${f.months}.`);
@@ -284,15 +287,29 @@ export function scheduleTotals(rows = []) {
   return t;
 }
 
-/** What the schedule says is owed at the end of `month` (YYYY-MM): the
- *  balance after the last payment dated in or before it; before the first
+/** Payments whose balance is not the one before it less the principal and the
+ *  balloon (more than 2 cents out): a bank's file read with a wrong column, or
+ *  one that does not add up. [{ n, date, by }] */
+export function footingGaps(rows = []) {
+  const out = [];
+  rows.forEach((r, i) => {
+    if (!i) return;
+    const by = round2(r.balance - (rows[i - 1].balance - r.principal - (r.balloon || 0)));
+    if (Math.abs(by) > 0.02) out.push({ n: r.n, date: r.date, by });
+  });
+  return out;
+}
+
+/** What the schedule says is owed at the end of `month` - a month (YYYY-MM) or
+ *  a day (YYYY-MM-DD): the balance after the last payment dated in or before
+ *  it; before the first
  *  payment, the starting balance. Mirrors expected_balance in
  *  routers/accounting_loan_plans.py. */
 export function expectedBalanceAt(rows = [], month) {
   if (!rows.length) return null;
   let last = null;
   for (const r of rows) {
-    if (String(r.date).slice(0, 7) <= month) last = r;
+    if (String(r.date).slice(0, String(month).length) <= month) last = r;
     else break;
   }
   if (!last) return { balance: round2(rows[0].balance + rows[0].principal + (rows[0].balloon || 0)), asOf: null, n: 0 };
