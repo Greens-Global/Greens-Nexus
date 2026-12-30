@@ -125,6 +125,40 @@ describe('Photos', () => {
     expect(screen.getByRole('button', { name: 'Add Photos' })).not.toBeDisabled();
   });
 
+  it('takes a Photo Date for the photos being added, and changes one already there', async () => {
+    offline.loadTimeline.mockResolvedValue(timeline({ photos: [
+      { id: 'a', url: 'https://x/a.jpg', takenAt: '2026-12-29T04:30:00+00:00', day: '2026-12-28', tags: [], uploadedBy: ANA, uploadedAt: '2026-12-29T09:20:00Z', uploadedByName: 'Ana Lopez' },
+      { id: 'b', url: 'https://x/b.jpg', takenAt: '2026-12-15', day: '2026-12-15', tags: [], uploadedBy: ANA, uploadedAt: '2026-12-29T09:20:00Z', uploadedByName: 'Ana Lopez' },
+    ] }));
+    offline.addJobPhoto.mockResolvedValue({});
+    api.updateMediaMeta.mockResolvedValue({});
+    // `today` far off: the calendar opens on the real month, whenever this runs.
+    const { container } = render(<PhotosTab project={{ ...project, today: '2999-12-31' }} />);
+    const lib = await find(container, '[data-photo-library]');
+    // Left alone, each photo speaks for itself.
+    fireEvent.change(lib, { target: { files: [picture('one.png')] } });
+    await waitFor(() => expect(offline.addJobPhoto).toHaveBeenCalledTimes(1));
+    expect(offline.addJobPhoto.mock.calls[0][2]).not.toHaveProperty('taken_on');
+    await waitFor(() => expect(container.querySelector('[data-photo-adding]')).toBeNull());
+    fireEvent.click(screen.getByTitle('Photo Date'));
+    const pick = await find(document, '[data-day$="-16"]');
+    const day = pick.getAttribute('data-day');
+    fireEvent.click(pick);
+    expect(await screen.findByText(`Every photo you add now is dated ${day.slice(5, 7)}/16/${day.slice(0, 4)}.`)).toBeInTheDocument();
+    fireEvent.change(lib, { target: { files: [picture('two.png'), picture('three.png')] } });
+    await waitFor(() => expect(offline.addJobPhoto).toHaveBeenCalledTimes(3));
+    expect(offline.addJobPhoto.mock.calls.slice(1).map((c) => c[2].taken_on)).toEqual([day, day]);
+    // A photo known only by its day claims no time; one with a time says it on the jobsite's clock.
+    expect(container.querySelector('[data-photo="b"] button').getAttribute('aria-label')).toBe('Open the photo from 12/15/2026');
+    expect(container.querySelector('[data-photo="a"] button').getAttribute('aria-label')).toBe('Open the photo from 12/28/2026, 8:30 PM');
+    fireEvent.click(container.querySelector('[data-photo="a"] button'));
+    const sheet = await screen.findByRole('dialog');
+    fireEvent.click(within(sheet).getByTitle('Photo Date'));
+    fireEvent.click(await find(document, '[data-day="2026-12-14"]'));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateMediaMeta).toHaveBeenCalledWith('a', expect.objectContaining({ taken_on: '2026-12-14' })));
+  });
+
   it('leaves a paste to the popup that is open over the tab', async () => {
     offline.loadTimeline.mockResolvedValue(timeline());
     offline.addJobPhoto.mockResolvedValue({});

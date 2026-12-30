@@ -21,7 +21,7 @@ import { useRole } from '../../contexts/RoleContext';
 import { ErrorBanner, SkeletonBlocks } from '../../components/AsyncState';
 import { StatusLabel } from '../StateWord';
 import SyncState from '../../components/offline/SyncState';
-import { Modal } from '../../tasks/components';
+import { DateField, Modal } from '../../tasks/components';
 import LoadingButton from '../../ui/LoadingButton';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
@@ -37,17 +37,21 @@ import { addJobPhoto, loadTimeline } from '../constructionOffline';
 const quiet = { fontSize: 13, color: 'var(--text-secondary)' };
 const btn = { padding: '7px 12px', fontSize: 13, minHeight: 36 };
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DATE_BOX = { width: '100%', boxSizing: 'border-box', padding: '9px 13px', border: '1px solid var(--wk-line2)', borderRadius: 10, background: 'var(--card)', fontSize: 13 };
+// A photo's date with no time (a Photo Date somebody gave) reads as the day alone.
+const hasTime = (at) => String(at || '').includes('T');
+const whenTaken = (p, tz) => (hasTime(p.takenAt) ? formatDateTime(p.takenAt, '', tz) : formatDate(p.takenAt, ''));
 // A popup is open over the tab (the daily log, a photo, the shared dialog): a
 // paste belongs to it, never to the timeline behind it.
 const POPUP = '.modal-overlay, .nx-overlay, [role="dialog"][aria-modal="true"]';
 const popupOpen = () => typeof document !== 'undefined'
   && [...document.querySelectorAll(POPUP)].some((el) => !el.closest('[inert], [hidden]'));
 
-function Thumb({ p, picked, onPick, onOpen, pairRole, big }) {
+function Thumb({ p, picked, onPick, onOpen, pairRole, big, tz }) {
   return (
     <div data-photo={p.id} style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', background: 'var(--mist, #eef1f5)',
       border: `2px solid ${picked ? 'var(--wk-brand, #2b45e1)' : 'transparent'}`, aspectRatio: '1 / 1' }}>
-      <button type="button" onClick={() => onOpen(p)} aria-label={`Open the photo from ${formatDateTime(p.takenAt, '')}`}
+      <button type="button" onClick={() => onOpen(p)} aria-label={`Open the photo from ${whenTaken(p, tz)}`}
         style={{ display: 'block', width: '100%', height: '100%', padding: 0, border: 'none', background: 'none', cursor: 'pointer' }}>
         <img src={p.thumbnailUrl || p.url} alt={p.caption || p.locationText || 'Job photo'} loading="lazy"
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
@@ -66,17 +70,19 @@ function Thumb({ p, picked, onPick, onOpen, pairRole, big }) {
   );
 }
 
-function PhotoSheet({ photo, project, canEdit, canReview, me, onClose, onSaved }) {
+function PhotoSheet({ photo, project, canEdit, canReview, me, tz, onClose, onSaved }) {
   const [tags, setTags] = useState((photo.tags || []).join(', '));
   const [where, setWhere] = useState(photo.locationText || '');
   const [caption, setCaption] = useState(photo.caption || '');
+  const [day, setDay] = useState(photo.day || '');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [openedAt] = useState(() => Date.now());
   const save = async () => {
     setBusy('save'); setError('');
     try {
-      await api.updateMediaMeta(photo.id, { tags: tags.split(',').map((t) => t.trim()).filter(Boolean), location_text: where, caption: caption.trim() });
+      await api.updateMediaMeta(photo.id, { tags: tags.split(',').map((t) => t.trim()).filter(Boolean), location_text: where, caption: caption.trim(),
+        ...(day && day !== photo.day ? { taken_on: day } : {}) });
     } catch (e) { setError(e.message || 'Could not save that.'); setBusy(''); throw e; }
     setBusy('');
     return () => onSaved();
@@ -106,11 +112,11 @@ function PhotoSheet({ photo, project, canEdit, canReview, me, onClose, onSaved }
     });
     if (ok) onSaved();
   };
-  const dirty = canEdit && (tags !== (photo.tags || []).join(', ') || where !== (photo.locationText || '') || caption !== (photo.caption || ''));
+  const dirty = canEdit && (tags !== (photo.tags || []).join(', ') || where !== (photo.locationText || '') || caption !== (photo.caption || '') || day !== (photo.day || ''));
   return (
     <Modal title="Photo" onClose={onClose} width={760} isDirty={dirty} onSave={() => save().then((done) => done()).catch(() => {})}>
       <div style={{ ...quiet, flexShrink: 0, marginBottom: 10 }}>
-        {[photo.uploadedByName || '', formatDateTime(photo.takenAt, ''), photo.logDate ? `Daily log ${formatDate(photo.logDate, photo.logDate)}` : 'Job photo'].filter(Boolean).join(' · ')}
+        {[photo.uploadedByName || '', whenTaken(photo, tz), photo.logDate ? `Daily log ${formatDate(photo.logDate, photo.logDate)}` : 'Job photo'].filter(Boolean).join(' · ')}
       </div>
       {error && <ErrorBanner message={error} onRetry={() => setError('')} />}
       <div className="nx-fill" style={{ minHeight: 200, display: 'flex', justifyContent: 'center', background: 'var(--mist, #eef1f5)', borderRadius: 10, overflow: 'hidden' }}>
@@ -127,6 +133,10 @@ function PhotoSheet({ photo, project, canEdit, canReview, me, onClose, onSaved }
           <label className="form-label cj-label">Where
             <input className="form-input" value={where} onChange={(e) => setWhere(e.target.value)} placeholder="e.g. Grid C-4" />
           </label>
+          <div>
+            <span className="form-label cj-label" style={{ display: 'block' }}>Photo Date</span>
+            <DateField value={day} onChange={(v) => setDay(v || photo.day || '')} max={project.today || ''} title="Photo Date" style={DATE_BOX} />
+          </div>
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 12, flexShrink: 0 }}>
@@ -162,6 +172,7 @@ export default function PhotosTab({ project }) {
   const [failed, setFailed] = useState([]);       // [{ name, why }] - every photo that did not go, by name
   const [addTag, setAddTag] = useState('');
   const [addWhere, setAddWhere] = useState('');
+  const [addDay, setAddDay] = useState('');       // Photo Date for the photos being added; '' = the date in each photo
   const camRef = useRef(null);
   const libRef = useRef(null);
   const isMobile = useIsMobile();
@@ -245,7 +256,7 @@ export default function PhotosTab({ project }) {
       if (why) { bad.push({ name: f.name || `Photo ${i + 1}`, why }); continue; }
       try {
         const out = await addJobPhoto(project, f, {
-          tags: addTag.split(',').map((t) => t.trim()).filter(Boolean), location_text: addWhere.trim(),
+          tags: addTag.split(',').map((t) => t.trim()).filter(Boolean), location_text: addWhere.trim(), ...(addDay ? { taken_on: addDay } : {}),
         });
         if (out?.queued) setQueued((x) => [...x, { entryId: out.queued.id, preview: URL.createObjectURL(f) }]);
       } catch (e) { bad.push({ name: f.name || `Photo ${i + 1}`, why: e.message || 'Could not add that photo.' }); }
@@ -290,6 +301,10 @@ export default function PhotosTab({ project }) {
           <label className="form-label cj-label" style={{ flex: '1 1 160px', margin: 0 }}>Where
             <input className="form-input" value={addWhere} onChange={(e) => setAddWhere(e.target.value)} placeholder="e.g. North wall" />
           </label>
+          <div style={{ flex: '0 1 170px' }}>
+            <span className="form-label cj-label" style={{ display: 'block' }}>Photo Date</span>
+            <DateField value={addDay} onChange={(v) => setAddDay(v || '')} max={project.today || ''} placeholder="From Each Photo" title="Photo Date" style={DATE_BOX} />
+          </div>
           <button className="primary-btn" disabled={!!adding} onClick={() => camRef.current?.click()} style={{ minHeight: isMobile ? 44 : 40 }}><Camera size={16} />{isMobile ? 'Take Photos' : 'Add Photos'}</button>
           {isMobile && <button type="button" className="secondary-btn" disabled={!!adding} onClick={() => libRef.current?.click()} style={{ minHeight: 44 }}>Pick From This Phone</button>}
           <input ref={libRef} type="file" accept="image/*" multiple hidden data-photo-library=""
@@ -298,6 +313,8 @@ export default function PhotosTab({ project }) {
             onChange={(e) => { const fs = e.target.files; addFiles(fs); e.target.value = ''; }} />
           {adding && <div role="status" data-photo-adding="" style={{ width: '100%', fontSize: 13, fontWeight: 600, color: 'var(--wk-live-ink, var(--text-primary))' }}>Adding {adding.at} of {adding.of}…</div>}
           {!adding && !isMobile && <div style={{ ...quiet, width: '100%' }}>Or press Ctrl+V to paste a picture.</div>}
+          {!adding && <div style={{ ...quiet, width: '100%' }}>{addDay ? `Every photo you add now is dated ${formatDate(addDay, addDay)}.`
+            : 'Each photo keeps the date it was taken. One with no date inside gets today\'s - for older photos, set Photo Date first.'}</div>}
           {failed.length > 0 && (
             <div role="alert" data-photo-failed="" style={{ width: '100%', fontSize: 13, color: 'hsl(var(--color-red))' }}>
               {failed.length === 1 ? '1 photo was not added.' : `${failed.length} photos were not added.`}
@@ -362,7 +379,7 @@ export default function PhotosTab({ project }) {
                     {[['Before', b], ['After', a]].map(([w, p]) => (
                       <figure key={w} style={{ margin: 0 }}>
                         <img src={p.thumbnailUrl || p.url} alt={`${w}: ${p.locationText || 'job photo'}`} style={{ width: '100%', aspectRatio: '4 / 3', objectFit: 'cover', borderRadius: 6, display: 'block' }} />
-                        <figcaption style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}><b>{w}</b> · {formatDate(p.takenAt, '')}</figcaption>
+                        <figcaption style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}><b>{w}</b> · {formatDate(p.day || p.takenAt, '')}</figcaption>
                       </figure>
                     ))}
                   </div>
@@ -389,9 +406,9 @@ export default function PhotosTab({ project }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8 }}>
             {d.photos.map((p) => (
               <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-                <Thumb p={p} picked={picked.includes(p.id)} onPick={togglePick} onOpen={setOpen} pairRole={roleOf(p.id)} big={isMobile} />
+                <Thumb p={p} picked={picked.includes(p.id)} onPick={togglePick} onOpen={setOpen} pairRole={roleOf(p.id)} big={isMobile} tz={data.timeZone} />
                 <div style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {formatTimeIn(p.takenAt, data.timeZone, '')}{p.uploadedByName ? ` · ${p.uploadedByName}` : ''}
+                  {[hasTime(p.takenAt) ? formatTimeIn(p.takenAt, data.timeZone, '') : '', p.uploadedByName].filter(Boolean).join(' · ')}
                 </div>
                 {(p.locationText || (p.tags || []).length > 0) && (
                   <div style={{ fontSize: 12, color: 'var(--text-secondary)', display: 'flex', gap: 6, overflow: 'hidden', whiteSpace: 'nowrap' }}>
@@ -406,7 +423,7 @@ export default function PhotosTab({ project }) {
       ))}
 
       {open && (
-        <PhotoSheet photo={open} project={project} canEdit={data.canAdd || data.canReview} canReview={!!data.canReview} me={me}
+        <PhotoSheet photo={open} project={project} canEdit={data.canAdd || data.canReview} canReview={!!data.canReview} me={me} tz={data.timeZone}
           onClose={() => setOpen(null)} onSaved={() => { setOpen(null); reload(); }} />
       )}
     </div>
