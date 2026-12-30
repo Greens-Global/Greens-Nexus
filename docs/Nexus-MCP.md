@@ -558,7 +558,7 @@ and the assistant asks the person for the reason.
   person, team, shift type, break, open slots, time zone, note, weather), the
   whole edit waiting on it, and the note's words, the jobsite, the activities
   and the color - and of the warnings and the shift requests the share cancels.
-  The preview itself now shows each shift's jobsite, shift type, unpaid break
+  The preview itself now shows each shift's jobsite, shift type, unpaid break, activities
   and note (and, for an edit, what the team sees now), so no words reach a
   worker that the person saying yes did not see. When the code comes back
   (`_only_previewed`):
