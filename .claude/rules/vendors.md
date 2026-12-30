@@ -62,6 +62,9 @@ paths:
   with the reason); only the fields that differ go, ONCE; then it is read back.
   No answer = read, never sent again (Check In Intacct). A duplicate or unused
   record is made INACTIVE, never deleted; Put Back is a change of its own.
+  The accounting app reads vendors and customers from Intacct once a DAY, so
+  `accounting_partners._get` lays what Nexus wrote since (`push_log.after`,
+  Intacct's own answer) over that copy: read a vendor through it, never `_copy`.
   BANK AND PAYMENT DETAILS ARE NEVER READ, SHOWN OR CHANGED HERE - no field,
   no import, no assistant. A tax ID is kept encrypted until it is sent, shown
   by its last 4, and never through an assistant. An address change on a vendor
