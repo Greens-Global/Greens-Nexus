@@ -668,11 +668,13 @@ def test_an_open_shift_the_team_sees_or_somebody_asked_for_is_not_filled_from_he
     _seed_open(published, asks)
     mia = _connect(MIA)
     rows, waiting, staff = _rows(), _asks(), _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1]
+    assert staff["source"].pop("readAt")                                                # the clock of each read, never the schedule
     err, said = _tool(mia, "schedule_change_shift", id="open1", move_to_person="Bo")
     assert err and said == why
     assert _rows() == rows and _asks() == waiting and _bells() == 0 and _log("assigned") == 0
     assert all(a[2] == "pending_manager" for a in _asks())                              # nobody's request was decided
-    assert _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1] == staff          # and the team sees what it saw
+    after = _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1]
+    assert after["source"].pop("readAt") and after == staff                             # and the team sees what it saw
     assert "is filled in Nexus" in _listed(mia)["schedule_change_shift"]["description"]
 
 
