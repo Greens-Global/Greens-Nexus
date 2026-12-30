@@ -31,6 +31,7 @@ import json
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 
 from sqlalchemy.orm import Session
 
@@ -49,6 +50,13 @@ BASES = ("worked", "paid")
 # 12/01/2026: "also not on OT ... effective from 11/29"). By DAY, so a period
 # before it that is finalized or rebuilt later keeps what it earned then.
 NO_OVERTIME_FROM = "2026-11-29"
+# From this day Nexus earns vacation at the rate QuickBooks can hold (Neil,
+# 12/30/2026: "set Nexus to round down to match ... I want less work on HR and
+# accounting"). QuickBooks keeps the rate in whole seconds, so 80 h a year is
+# 0:02:18 an hour there, not 2 min 18.46 s, and the two drifted by minutes. By
+# DAY, the first pay period after the balances were lined up once: a period
+# before it that is finalized or rebuilt later keeps the exact rate.
+QB_RATE_FROM = "2026-12-27"
 
 # Phase 1A of the Benefit Accrual roadmap (10/26/2026 plan doc). The ledger
 # today has two first-class buckets - vacation and sick (BUCKETS). The plan
@@ -445,6 +453,21 @@ def _tier(tiers: list, years: int) -> float:
     return rate
 
 
+def qb_hourly(annual, base) -> Fraction:
+    """Vacation earned per hour worked, in hours, as QuickBooks holds it: the
+    nearest whole second (40 h a year 0:01:09, 80 h 0:02:18, 120 h 0:03:28)."""
+    return Fraction(round(Fraction(str(annual or 0)) * 3600 / Fraction(str(base or 2080))), 3600)
+
+
+def lined_up(rows: list) -> Fraction:
+    """What makes the vacation balance before QB_RATE_FROM a whole minute, never
+    more than 30 seconds. QuickBooks was given that balance in hours and
+    minutes, so both start from the same one and stay on the same minute.
+    `rows`: the person's vacation rows that count (_after_cut)."""
+    before = sum((Fraction(str(r.hours or 0)) for r in rows if (r.effective_date or "") < QB_RATE_FROM), Fraction(0))
+    return Fraction((before * 60 + Fraction(1, 2)).__floor__(), 60) - before
+
+
 def tier_since(tiers: list, start: date, years: int) -> tuple[float, str]:
     """(hours a year, the day that rate began) for someone `years` in - the
     anniversary that put them on their tier ('' when it is the start date)."""
@@ -697,6 +720,8 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     vac_total = sum(float(r.hours or 0) for r in vac_rows)
     grants = []
     vp = pol.get("vacation") or {}
+    if vp.get("method") == "per_hour" and today.isoformat() >= QB_RATE_FROM:
+        vac_total += float(lined_up(vac_rows))
     rate_now = 0.0
     next_tier = None
     if eligible and vp.get("method") == "anniversary":
@@ -717,6 +742,8 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     elif eligible and vp.get("method") == "per_hour":
         yrs = _years_on(start, today)
         rate_now = _tier(vp.get("tiers"), yrs) / float(vp.get("baseHoursPerYear") or 2080)
+        if today.isoformat() >= QB_RATE_FROM:
+            rate_now = float(qb_hourly(_tier(vp.get("tiers"), yrs), vp.get("baseHoursPerYear")))
         if not rate_now:
             first = min((int(t.get("fromYears", 0)) for t in vp.get("tiers") or [] if t.get("hoursPerYear")), default=None)
             if first is not None:
@@ -795,7 +822,7 @@ def balances(db: Session, email: str, today: date | None = None, pols: dict | No
     per_year, since = (tier_since(vp.get("tiers"), start, _years_on(start, today))
                        if eligible and vp.get("method") == "per_hour" else (0.0, ""))
     out["vacation"] = {
-        "method": vp.get("method", "none"), "available": round(vac_total, 2),
+        "method": vp.get("method", "none"), "available": round(vac_total, 4),   # 2 decimals is 36 seconds: enough to show a minute off
         "upcoming": round(upcoming["vacation"], 2), "pending": round(pending["vacation"], 2),
         "accrualPerHour": round(rate_now, 5), "grants": grants, "next": next_tier,
         "hoursPerYear": per_year, "tierSince": since,
@@ -1040,7 +1067,8 @@ def period_entries(db: Session, email: str, start: str, end: str) -> list[dict]:
             basis_min = worked - ot
             no_ot = no_ot or ot > 0
         if per_hour and basis_min and not ca:
-            rate = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds))) / base
+            annual = _tier(vp.get("tiers"), _years_on(start_d, date.fromisoformat(ds)))
+            rate = float(qb_hourly(annual, base)) if ds >= QB_RATE_FROM else annual / base
             earned += basis_min / 60 * rate
             if rate:
                 on_hours += basis_min / 60

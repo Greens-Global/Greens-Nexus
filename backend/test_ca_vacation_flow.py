@@ -145,7 +145,7 @@ class Waivers(Flow):
         ok = self.client.post(f"/leave-balances/ca-vacation/waivers/{w.id}", json={"action": "start", "reason": "short staffed"})
         self.assertEqual(ok.status_code, 200, ok.text)
         self.db.expire_all()
-        self.assertAlmostEqual(self.balance(), 120 + 80 * 80 / 2080, 6)      # only the period it was declined in
+        self.assertAlmostEqual(self.balance(), 120 + 80 * 138 / 3600, 6)      # only the period it was declined in
         self.assertTrue(all(n.actioned for n in self.bells(HR, flow.TASK_TITLE)))
         logged = self.db.query(models.LeaveLedgerEntry).filter_by(kind="waiver").one()
         self.assertEqual((logged.sealed, logged.created_by), (1, BOSS))
@@ -165,7 +165,7 @@ class Waivers(Flow):
         r = self.client.post(f"/leave-balances/ca-vacation/waivers/{w.id}", json=body)
         self.assertEqual((r.status_code, r.json().get("offeredDates")), (200, "04/05/2027 - 04/09/2027"), r.text)
         self.db.expire_all()
-        self.assertAlmostEqual(self.balance(), 120 + 80 * 80 / 2080, 6)
+        self.assertAlmostEqual(self.balance(), 120 + 80 * 138 / 3600, 6)
         self.assertEqual(len(self.bells(E, "Limit Reached")), 1)
 
     def test_only_hr_and_never_in_the_first_year(self):
@@ -193,7 +193,7 @@ class Notices(Flow):
             self.sync(n)
         got = self.bells(E, "Close to Its Limit")
         self.assertEqual(len(got), 1)
-        self.assertEqual(got[0].body, "You have 50.54 vacation hours. Please schedule time off. You stop earning at 60.")
+        self.assertEqual(got[0].body, "You have 50.53 vacation hours. Please schedule time off. You stop earning at 60.")
         self.assertEqual(len(self.bells(MGR, "Close to Its Limit")), 1)
         self.assertEqual(self.bells(HR), [])
         self.assertEqual(self.db.query(models.VacationNotice).one().language, "English")
@@ -209,7 +209,7 @@ class Notices(Flow):
         self.work(1, vacation=8)
         self.today = d(2)
         self.sync(1)
-        self.assertEqual(self.bells(E, "Earning Vacation Again")[0].body, "You are earning vacation again. Your balance is 114.77 hours.")
+        self.assertEqual(self.bells(E, "Earning Vacation Again")[0].body, "You are earning vacation again. Your balance is 114.76 hours.")
         self.assertEqual(self.bells(MGR, "Earning Vacation Again"), [])
         for n in (2, 3):
             self.work(n)
@@ -290,8 +290,8 @@ class FinalPay(Flow):
         self.today = d(1)
         self.sync()
         line = exit_statement._leave(self.db, self.emp, E, last.isoformat(), True)["payouts"][0]
-        print("  26  statement: expected 3496.15, actual", line["amount"])
-        self.assertEqual((line["amount"], line["hours"], line["dueOn"], line["estimate"]), (3496.15, 116.54, last.isoformat(), False))
+        print("  26  statement: expected 3496.0, actual", line["amount"])
+        self.assertEqual((line["amount"], line["hours"], line["dueOn"], line["estimate"]), (3496.0, 116.53, last.isoformat(), False))
 
     def test_payroll_is_told_once_and_again_when_the_day_moves(self):
         self.staff(opening=40)
