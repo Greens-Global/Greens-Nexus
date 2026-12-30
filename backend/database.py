@@ -90,6 +90,16 @@ if DATABASE_URL.startswith("sqlite"):
             cur.close()
         except Exception as e:      # noqa: BLE001 - never block a connection
             print(f"[db] sqlite pragma skipped: {e}")
+
+    @event.listens_for(engine, "savepoint")
+    def _sqlite_savepoint_takes_the_lock(conn, _name):
+        """A savepoint that opens the transaction starts it as a reader, and
+        SQLite then refuses its first write at once - "database is locked", no
+        wait - when anything else committed in between (a thread that runs
+        after a save). Taking the write lock first waits its turn instead.
+        SQLite only: Postgres has no such rule."""
+        if not conn.connection.dbapi_connection.in_transaction:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
 else:
     # psycopg2-binary bundles its own libpq - no system dependencies needed on
     # Azure App Service. sslmode=require encrypts without verifying the cert chain;

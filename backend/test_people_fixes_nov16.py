@@ -119,8 +119,13 @@ class PeopleFixesTests(unittest.TestCase):
         # Of the personal record a manager keeps only the emergency contact
         # (Neil, 12/29/2026) - the marital status no longer travels either.
         self.assertEqual(team[ADA]["personal"], {})
-        self.as_(SUPER)                                                       # HR still sees it
-        self.assertIn("123-45-6789", self.client.get("/hr/employees").text)
+        # Nor does HR's list any more, only its last four (Neil, 12/29/2026,
+        # person_secrets.py): the whole number is a press of Show.
+        self.as_(SUPER)
+        r = self.client.get("/hr/employees")
+        self.assertNotIn("123-45-6789", r.text)
+        ada = next(p for p in r.json() if p["workEmail"] == ADA)
+        self.assertEqual(ada["personal"]["nationalIdLast4"], "6789")
 
     # 9 ── the emergency contact merges field by field ─────────────────────────
     def test_an_emergency_contact_edit_keeps_what_the_person_changed_meanwhile(self):
