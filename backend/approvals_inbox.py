@@ -1612,43 +1612,55 @@ _PARTNER_FIELDS = {"displayName": "Print As", "name": "Name", "email": "Email", 
 
 @source("accounting_partner_change", "Vendor And Customer Changes", "money")
 def _partner_changes(db: Session, user: dict, ctx: dict) -> list:
-    """Vendor / customer change requests to approve (the decide routes'
-    _decide: a manager who holds the Accounting grant, or its Full level),
-    never the caller's own. Only for a caller with NO entity limit
-    (entity_scope's allowed is None): the Accounting screen holds a limited
-    person to the partners of their entities, which needs the Intacct records
-    - too slow to poll - so they decide on that screen. Approve / Decline
-    (an optional note) through POST /accounting/partners/changes/{id}/..."""
+    """Vendor, customer, item, class and department changes to approve, by the
+    journal entry rule (Neil, 12/29/2026: "just like editing intacct
+    entries"): a bookkeeper's to decide, and one an accountant had Claude
+    propose stands for that accountant alone. Only for a caller with NO entity
+    limit (entity_scope's allowed is None): a limited person decides on the
+    Accounting screen, which reads the records. Asked for together = ONE row,
+    opened there."""
+    import ama_review
     from auth import require_module_grant
     from routers.accounting import entity_scope
-    from routers.accounting_partners import _decide
-    _decide(user={**user}, db=db)
+    from routers.accounting_partners import LABELS
+    me = _me(user)
+    if not ama_review.may_push(db, me):
+        return []
     scope = entity_scope(user=require_module_grant("accounting", "viewer")(user={**user}, db=db), db=db)
     if scope["allowed"] is not None:
         return []
-    me = _me(user)
+    keeper, who_push = ama_review.is_bookkeeper(db, me), {e.lower() for e in ama_review.pushers(db)}
     P = models.AccountingPartnerChange
+    groups: dict[str, list] = {}
+    for r in db.query(P).filter(P.status == "pending").order_by(P.requested_at).limit(2000).all():
+        by = (r.requested_by or "").lower()
+        if by == me or (keeper and by not in who_push):
+            groups.setdefault(r.batch_id or r.id, []).append(r)
     out = []
-    for r in db.query(P).filter(P.status == "pending").order_by(P.requested_at).limit(500).all():
-        if (r.requested_by or "").lower() == me:
+    for rows in groups.values():
+        r, label = rows[0], LABELS.get(rows[0].kind, "Record")
+        who = (r.requested_by or "").lower()
+        link = {"view": "accounting", "sub": "customers" if r.kind == "customer" else "partners"}
+        if len(rows) > 1:
+            out.append(row("accounting_partner_change", r.batch_id, person_email=who, person_name=_name(db, ctx, who) if who else "",
+                           title=f"{len(rows)} {label} Changes", detail=_short(", ".join(x.partner_name or x.partner_id for x in rows[:6])),
+                           created_at=r.requested_at, actions=(a_open("Review"),), link=link, facts=(("Records", str(len(rows))), ("Note", r.note or ""))))
             continue
-        label = "Vendor" if r.kind == "vendor" else "Customer"
         changes = r.changes if isinstance(r.changes, dict) else {}
         names = [_PARTNER_FIELDS.get(f, f) for f in changes]
         # The from -> to values are what the Accounting screen's requests list
         # shows the same (unlimited) people; the tax ID only ever by name.
         values = [(f"{_PARTNER_FIELDS.get(f, f)}", f"{(v or {}).get('from') or '(blank)'} to {(v or {}).get('to') or '(blank)'}")
                   for f, v in changes.items() if f != "taxId" and isinstance(v, dict)]
-        who = (r.requested_by or "").lower()
+        call = r.kind == "vendor" and r.op != "create" and any(f.startswith("address.") for f in changes)
         out.append(row("accounting_partner_change", r.id, person_email=who, person_name=_name(db, ctx, who) if who else "",
-                       title=f"{label} Change - {r.partner_name or r.partner_id}",
+                       title=f"New {label} - {r.partner_name}" if r.op == "create" else f"{label} Change - {r.partner_name or r.partner_id}",
                        detail=_short(", ".join(names)), created_at=r.requested_at,
-                       actions=(A_APPROVE, A_DECLINE),
-                       link={"view": "accounting", "sub": "partners" if r.kind == "vendor" else "customers"},
+                       actions=(A_APPROVE, A_DECLINE), link=link,
                        facts=((label, f"{r.partner_name or ''} ({r.partner_id})" if r.partner_id else r.partner_name or ""),
-                              ("Fields", ", ".join(names)), *values, ("Note", r.note or ""))))
+                              ("Fields", ", ".join(names)), *values, ("Before You Approve", "Call them first, on a number already on file" if call else ""),
+                              ("Last Push", r.push_error or ""), ("Note", r.note or ""))))
     return out
-
 
 
 @source("ama_reclass", "Bookkeeper Approvals", "money")

@@ -346,7 +346,6 @@ export default function Accounting({ activeSub, onSubChange }) {
   // Vendor / customer change requests are decided by a manager who holds
   // the Accounting grant, or anyone at the Full level on it (the backend
   // checks the same).
-  const canApprovePartners = canAccessModule('accounting', 'manager', 'full');
   // Personal financial statements: owners and the explicit grant, nobody else
   // - an administrator does not see the tab (and the backend refuses them).
   const canPfs = canAccessModule('pfs', 'owner', 'viewer');
@@ -493,7 +492,7 @@ export default function Accounting({ activeSub, onSubChange }) {
     </>
   );
   const partnersTab = (sub === 'partners' || sub === 'customers') && (
-    <PartnersTab canApprove={canApprovePartners} initialKind={sub === 'customers' ? 'customer' : 'vendor'} />
+    <PartnersTab initialKind={sub === 'customers' ? 'customer' : 'vendor'} />
   );
   // Every tab has the same one-line header (10/02): the statement still
   // starts high on the page (Neil, Sep 25; Charmi, 10/02) and nothing moves

@@ -833,6 +833,7 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(self._rows(EMP, "role_change"), [])
 
     def test_vendor_changes_wait_on_unlimited_deciders(self):
+        self.db.query(models.AccountingAmaSetting).delete()
         for pid, by in (("pc1", EMP), ("pc2", HRC)):
             self.db.add(models.AccountingPartnerChange(
                 id=pid, kind="vendor", partner_id="V-100", partner_name="Acme Supply", requested_by=by,
@@ -840,8 +841,16 @@ class InboxCase(unittest.TestCase):
                 status="pending", requested_at="2026-10-22T08:00:00+00:00", note="New office"))
         self.db.commit()
         self._grant("g-ai-acct", HRC, "accounting:full")
+        self.assertEqual(self._rows(HRC, "accounting_partner_change"), [])      # the Full level alone does not decide (12/29/2026)
+        self.db.add(models.AccountingAmaSetting(entity_code="", bookkeepers=[HRC]))
+        for i in range(3):                                                      # asked for together = one row, opened on the screen
+            self.db.add(models.AccountingPartnerChange(id=f"b{i}", kind="vendor", partner_id=f"V-20{i}", partner_name=f"Old {i}", requested_by=EMP, batch_id="batch1",
+                                                       changes={"status": {"from": "active", "to": "inactive"}}, status="pending", requested_at="2026-10-23T08:00:00+00:00"))
+        self.db.commit()
         rows = self._rows(HRC, "accounting_partner_change")
-        self.assertEqual([r["key"] for r in rows], ["accounting_partner_change:pc1"])   # never their own request
+        # pc2 is their own: only an assistant files one for a bookkeeper, and it waits for them alone.
+        self.assertEqual([r["key"] for r in rows], [f"accounting_partner_change:{k}" for k in ("pc1", "pc2", "batch1")])
+        self.assertEqual((rows[2]["title"], [a["key"] for a in rows[2]["actions"]]), ("3 Vendor Changes", ["open"]))
         row = rows[0]
         self.assertEqual(row["title"], "Vendor Change - Acme Supply")
         self.assertEqual(row["link"], {"view": "accounting", "sub": "partners"})
@@ -849,7 +858,7 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(facts["Fields"], "Phone, Tax ID")
         self.assertEqual(facts["Phone"], "555-0100 to 555-0199")
         self.assertNotIn("9876", str(row))                                  # the tax ID only by name
-        self.assertEqual(self._counts(HRC)["accounting"]["partners"], 1)
+        self.assertEqual(self._counts(HRC)["accounting"]["partners"], 3)
         # Limited to certain entities: decided on the Accounting screen, not here.
         self.db.add(models.NexusAccessScope(id="sc1", email=HRC, module_id="accounting", scope_id="15001"))
         self.db.commit()

@@ -5886,7 +5886,7 @@ class AccountingFluxNote(Base):
 class AccountingPartnerChange(Base):
     """A requested change to a vendor or customer record (Charmi and Neil,
     10/01: "edit a vendor, change all the details and get pushed to manager
-    for approval"). Intacct stays the source of truth, one way: the record
+    for approval"). Intacct stays the source of truth: the record
     itself lives there, Nexus keeps the ask. `changes` is {field: {from, to}}
     for the fields edited; `status` runs pending -> approved | declined. An
     approved row shows on the record as its current values with an "Awaiting
@@ -5913,6 +5913,19 @@ class AccountingPartnerChange(Base):
     note         = Column(String, default="")
     intacct_seen_at = Column(String, default="")                 # when a read of Intacct closed it
     intacct_check   = Column(JSON, default=dict)                 # {field: {"state": .., "intacct": ..}}
+    # Nexus writes the change to Intacct itself (Neil, 12/29/2026, partner_push.py).
+    # More kinds: item | class | department. More statuses: pushing (the row IS
+    # the queue), check (sent, and Intacct could not say what happened), failed
+    # (a person's own edit that did not go through; they still have it on screen).
+    op           = Column(String, default="edit")                # edit | create (partner_id is '' until Intacct numbers it)
+    batch_id     = Column(String, default="", index=True)        # proposed together; its bell carries this id
+    source       = Column(JSON, default=None)                    # why: {via, check} or {via, from, date, subject} of an email
+    secret       = Column(Text, default="")                      # a tax ID, encrypted, until it is sent; `changes` holds its last 4
+    push_by      = Column(String, default="", index=True)
+    push_at      = Column(String, default="")                    # when the worker took it, then when it ended
+    push_step    = Column(String, default="")                    # working | sending ("" = waiting for a worker)
+    push_error   = Column(String, default="")
+    push_log     = Column(JSON, default=None)                    # {before, sent, after}: what Intacct held, was sent and holds
 
 
 class AccountingAllocationRun(Base):

@@ -18,6 +18,10 @@ vi.mock('../../api', () => ({
     getAccountingPartners: vi.fn(async () => ({ kind: 'vendor', partners: vendors })),
     getAccountingPartnerChanges: vi.fn(async () => ({ changes })),
     createAccountingPartnerChange: vi.fn(async (body) => ({ id: 'c2', ...body, status: 'pending' })),
+    decideAccountingPartnerChanges: vi.fn(async (ids, decision) => ({ decided: ids.length, status: decision === 'approve' ? 'pushing' : 'declined' })),
+    createAccountingPartnerChanges: vi.fn(async ({ items }) => ({ filed: items.length, status: 'pushing', skipped: [] })),
+    checkAccountingPartnerChange: vi.fn(async (id) => ({ id, status: 'in_intacct' })),
+    getAccountingPartnerCleanup: vi.fn(),
     decideAccountingPartnerChange: vi.fn(async (id, decision) => ({ id, status: decision === 'approve' ? 'approved' : 'declined' })),
     exportAccountingPartnerChanges: vi.fn(async () => ({ blob: new Blob(['x']), filename: 'partner-changes-approved.csv' })),
     getAccountingPartnerRecord: vi.fn(async () => ({ kind: 'vendor', source: 'intacct', record: vendors[0], history: changes,
@@ -78,13 +82,16 @@ describe('PartnersTab', () => {
     expect(screen.getByText('Bay Electric')).toBeTruthy();
   });
 
-  it('lets a manager approve a pending request and export the approved ones', async () => {
-    render(<PartnersTab canApprove />);
+  it('lets a bookkeeper approve a pending request and export the approved ones', async () => {
+    api.getAccountingPartnerChanges.mockImplementation(async () => ({ changes, mayPush: true, pushOn: false }));
+    render(<PartnersTab />);
     await screen.findByText('Acme Plumbing');
     fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
     expect(await screen.findByText('760-555-0199')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(api.decideAccountingPartnerChange).toHaveBeenCalledWith('c1', 'approve', 'Please'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick Acme Plumbing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 1' }));
+    await waitFor(() => expect(api.decideAccountingPartnerChanges).toHaveBeenCalledWith(['c1'], 'approve', ''));
+    api.getAccountingPartnerChanges.mockImplementation(async () => ({ changes }));
     fireEvent.click(screen.getByRole('button', { name: /Export Approved CSV/ }));
     // Item 15 (10/27): on Vendors it is Intacct's vendor import file.
     await waitFor(() => expect(api.exportAccountingPartnerChanges).toHaveBeenCalledWith('approved', 'vendor', 'intacct'));
@@ -110,7 +117,7 @@ describe('PartnersTab', () => {
       { ...changes[0], id: 'c9', status: 'intacct_changed', decidedByName: 'Charmi Desai', decidedAt: '2026-10-26T18:13:00Z', intacctSeenAt: '2026-10-27T16:31:00Z',
         intacctCheck: { phone: { state: 'changed', intacct: '760-555-0111' } } },
     ] });
-    render(<PartnersTab canApprove />);
+    render(<PartnersTab />);
     await screen.findByText('Acme Plumbing');
     fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
     const row = (await screen.findByText('Amy Bolanos')).closest('tr');
@@ -118,7 +125,7 @@ describe('PartnersTab', () => {
     expect(within(row).getByText(/Seen in Intacct 10\/27\/2026/)).toBeTruthy();
     expect(within(row).getByText('Phone: Intacct has 760-555-0111')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'In Intacct' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Approve' }), 'only a pending request is decided').toBeNull();
+    expect(screen.queryByRole('button', { name: /^Approve/ }), 'only a pending request is decided').toBeNull();
     api.getAccountingPartnerChanges.mockImplementation(async () => ({ changes }));
   });
 
@@ -139,7 +146,7 @@ describe('PartnersTab', () => {
     await screen.findByText('Acme Plumbing');
     fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
     await screen.findByText('760-555-0199');
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Approve/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
   });
 
@@ -328,7 +335,7 @@ describe('PartnersTab - the 10/23 call', () => {
     const more = [...changes, { ...changes[0], id: 'c9', partnerId: 'V00013', partnerName: 'Bay Electric', changes: { email: { from: 'old@bay.com', to: 'new@bay.com' } }, status: 'approved', requestedByName: 'Neil Patel', decidedByName: 'Charmi Shah' }];
     api.getAccountingPartnerChanges.mockImplementation(async () => ({ changes: more }));
     try {
-      render(<PartnersTab canApprove />);
+      render(<PartnersTab />);
       await screen.findByText('Acme Plumbing');
       fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
       expect(await screen.findByText('Bay Electric', { selector: 'strong' })).toBeTruthy();
@@ -434,7 +441,7 @@ describe('PartnersTab - the 10/23 call', () => {
   });
 
   it('Requests has its own Refresh too, reading only the requests again', async () => {
-    render(<PartnersTab canApprove />);
+    render(<PartnersTab />);
     await screen.findByText('Acme Plumbing');
     fireEvent.click(screen.getByRole('button', { name: /^Requests/ }));
     await screen.findByText('Amy Bolanos');
@@ -469,5 +476,114 @@ describe('PartnersTab - a vendor asked for from somewhere else', () => {
     window.dispatchEvent(new CustomEvent('nexus:open-vendor', { detail: { id: 'V99999' } }));
     expect(await screen.findByText('Vendor V99999 is not on the list you can open.')).toBeTruthy();
     expect(api.getAccountingPartnerRecord).not.toHaveBeenCalled();
+  });
+});
+
+// Neil, 12/29/2026: "edit vendors directly in nexus and push it back to intacct".
+describe('PartnersTab writing to Intacct', () => {
+  const MAY = { mayPush: true, pushOn: true };
+  const open = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Acme Plumbing' }));
+    return screen.getByRole('dialog', { name: 'Vendor V00012' });
+  };
+  beforeEach(() => {
+    api.getAccountingPartners.mockImplementation(async (kind) => ({ kind, source: 'intacct', partners: kind === 'vendor' ? vendors : [{ id: 'C1', kind, name: 'Field Work', displayName: 'Field Work', status: 'active', address: {} }], ...MAY }));
+    api.getAccountingPartnerChanges.mockImplementation(async () => ({ changes, ...MAY, pushing: 0 }));
+  });
+
+  it('saves a bookkeeper\'s edit straight in, with no note asked', async () => {
+    api.createAccountingPartnerChange.mockResolvedValueOnce({ status: 'in_intacct', partnerId: 'V00012' });
+    render(<PartnersTab />);
+    const panel = await open();
+    fireEvent.change(await within(panel).findByLabelText('Address Line 1'), { target: { value: '9 Oak Ave' } });
+    expect(within(panel).getByRole('note').textContent).toContain('Call them first, on a number already on file');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save to Intacct' }));
+    expect(await screen.findByText('Saved in Intacct: Acme Plumbing (V00012).')).toBeTruthy();
+    expect(appDialog.prompt).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form and says why when Intacct refuses', async () => {
+    api.createAccountingPartnerChange.mockResolvedValueOnce({ status: 'failed', pushError: 'It has an open balance of $125.50 in Intacct, so it was not made inactive.' });
+    render(<PartnersTab />);
+    const panel = await open();
+    fireEvent.change(await within(panel).findByLabelText('Status'), { target: { value: 'inactive' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save to Intacct' }));
+    expect((await within(panel).findByRole('alert')).textContent).toContain('open balance of $125.50');
+    expect(within(panel).getByLabelText('Status').value).toBe('inactive');
+  });
+
+  it('adds a vendor, asking first when the name is already there', async () => {
+    api.createAccountingPartnerChange.mockRejectedValueOnce(Object.assign(new Error('Already on the list: V00012 Acme Plumbing.'), { status: 409 })).mockResolvedValueOnce({ status: 'in_intacct', partnerId: 'V09001' });
+    render(<PartnersTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New Vendor' }));
+    const panel = await screen.findByRole('dialog', { name: 'New Vendor' });
+    expect(within(panel).queryByLabelText('Status')).toBeNull();
+    fireEvent.change(within(panel).getByLabelText('Name'), { target: { value: 'Acme Plumbing LLC' } });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Save to Intacct' }));
+    expect(await screen.findByText('Saved in Intacct: Acme Plumbing LLC (V09001).')).toBeTruthy();
+    expect(api.createAccountingPartnerChange.mock.calls[1][0]).toMatchObject({ op: 'create', duplicateOk: true, changes: { name: { from: '', to: 'Acme Plumbing LLC' } } });
+  });
+
+  it('approves many at once by holding, and shows what came from an email', async () => {
+    api.getAccountingPartnerChanges.mockImplementation(async () => ({ ...MAY, pushing: 0, changes: [changes[0], { ...changes[0], id: 'c2', partnerId: 'V00013', partnerName: 'Bay Electric', callFirst: true,
+      source: { via: 'Claude', from: 'pat@bay.com', date: '2026-12-20', subject: 'We moved' } }] }));
+    render(<PartnersTab />);
+    await screen.findByText('Acme Plumbing');
+    fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
+    expect(await screen.findByText('Email from pat@bay.com, 12/20/2026: "We moved" (through Claude)')).toBeTruthy();
+    expect(screen.getByText(/Call them first/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pick every pending request listed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Approve and Push 2' }));
+    await waitFor(() => expect(appDialog.confirm).toHaveBeenCalled());
+    const [words, opts] = appDialog.confirm.mock.calls[0];
+    expect(words).toContain('One changes an address: call them first');
+    expect(opts.hold).toBe(true);
+    await opts.onConfirm();
+    expect(api.decideAccountingPartnerChanges).toHaveBeenCalledWith(['c1', 'c2'], 'approve', '');
+  });
+
+  it('puts a change back from the history', async () => {
+    api.getAccountingPartnerRecord.mockResolvedValueOnce({ kind: 'vendor', source: 'intacct', record: { ...vendors[0], phone: '760-555-0199' }, activity: null, activityError: '', history: [{ ...changes[0], status: 'in_intacct' }] });
+    api.createAccountingPartnerChange.mockResolvedValueOnce({ status: 'in_intacct', partnerId: 'V00012' });
+    render(<PartnersTab />);
+    const panel = await open();
+    fireEvent.click(within(panel).getByRole('tab', { name: 'Change History' }));
+    fireEvent.click(await within(panel).findByRole('button', { name: 'Put Back' }));
+    await waitFor(() => expect(api.createAccountingPartnerChange).toHaveBeenCalled());
+    expect(api.createAccountingPartnerChange.mock.calls[0][0].changes).toEqual({ phone: { from: '760-555-0199', to: '760-555-0100' } });
+  });
+
+  it('cleans up: types the missing emails, and makes the unused inactive', async () => {
+    const checks = [{ key: 'no_email', title: 'Used in the Last 12 Months, No Email', why: 'w', count: 1 }, { key: 'unused', title: 'Not Used in 3 Years', why: 'w', count: 1 }];
+    api.getAccountingPartnerCleanup.mockImplementation(async (kind, check) => ({ kind, checks, most: 500, ...(check ? { rows: [{ ...vendors[1], email: '', used: 'Over 3 Years Ago', lines: 4 }, { ...vendors[0], pendingChange: true }] } : {}) }));
+    render(<PartnersTab />);
+    await screen.findByText('Acme Plumbing');
+    fireEvent.click(screen.getByRole('button', { name: 'Clean Up' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Used in the Last 12 Months, No Email' }));
+    fireEvent.change(await screen.findByLabelText('Email of Bay Electric'), { target: { value: 'ap@bay.com' } });
+    expect(screen.getByLabelText('Email of Acme Plumbing').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Intacct (1)' }));
+    await waitFor(() => expect(api.createAccountingPartnerChanges).toHaveBeenCalledWith({ kind: 'vendor', check: checks[0].title,
+      items: [{ partnerId: 'V00013', partnerName: 'Bay Electric', changes: { email: { from: '', to: 'ap@bay.com' } } }] }));
+    expect(await screen.findByText(/1 change on the way to Intacct/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All Checks' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Review Not Used in 3 Years' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pick every one on this page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make Inactive (1)' }));
+    const [words, opts] = appDialog.confirm.mock.calls.at(-1);
+    expect(words).toMatch(/^1 vendor will be marked Inactive in Intacct\. Nothing is deleted/);
+    await opts.onConfirm();
+    expect(api.createAccountingPartnerChanges.mock.calls[1][0].items).toEqual([{ partnerId: 'V00013', partnerName: 'Bay Electric', changes: { status: { from: 'active', to: 'inactive' } } }]);
+  });
+
+  it('has classes with a name and a status only', async () => {
+    render(<PartnersTab />);
+    await screen.findByText('Acme Plumbing');
+    fireEvent.click(screen.getByRole('button', { name: 'Classes' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Field Work' }));
+    const panel = screen.getByRole('dialog', { name: 'Class C1' });
+    expect(await within(panel).findByLabelText('Name')).toBeTruthy();
+    expect(within(panel).queryByLabelText('Email')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^New/ })).toBeNull();
   });
 });
