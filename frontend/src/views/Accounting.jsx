@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { openTab } from '../lib/ledgerKeep';
+import LedgerSyncNote from '../components/accounting/LedgerSyncNote';
 import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import ModuleTabs, { ModuleActions, useNarrow } from '../components/ModuleTabs';
@@ -525,6 +526,7 @@ export default function Accounting({ activeSub, onSubChange }) {
     <AcctFullScreen.Provider value={fullScreenApi}>
     <BarSearchSlotContext.Provider value={searchSlotApi}>
     {fullScreenApi.on && <FullScreenLine trail={fsTrail} onExit={exitFullScreen} />}
+    <LedgerSyncNote />
     <div className="acct-module" style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
       {/* One header for every tab (Visesh, 10/02: the search "keeps jumping
           on every screen change"). Oct 6 (Neil): the search sits at the TOP

@@ -180,6 +180,38 @@ def start_sync() -> dict:
     return r.json()
 
 
+def _sync_says() -> dict:
+    # 424, never a 5xx: that would raise the "Service is reconnecting" banner over all of Nexus.
+    try:
+        d = _acct_get_sync("/api/internal/sync-status", {})
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        raise HTTPException(status_code=424, detail="The accounting service did not answer")
+    # Why it failed is Intacct's own reply (XML, record numbers): the log's, not the screen's.
+    return {"lastSuccessAt": d.get("last_success_at") or "", "lastSyncAt": d.get("last_sync_at") or "",
+            "ok": d.get("last_sync_ok") is not False, "running": bool(d.get("running")), "auto": d.get("auto_sync") is not False}
+
+
+@router.get("/ledger-sync")
+def ledger_sync_status():
+    """How the last read of Intacct went and whether one is running - asked live, never kept."""
+    return _sync_says()
+
+
+@router.post("/ledger-sync")
+def ledger_sync_start():
+    """Refresh: read Intacct now. The answer is the state BEFORE it, so the
+    screen can tell when a newer one lands. started False = one is under way."""
+    before = _sync_says()
+    started = False
+    if before["auto"]:
+        try:
+            started = bool(start_sync().get("started"))
+        except (httpx.HTTPError, ValueError):
+            raise HTTPException(status_code=424, detail="The accounting service did not answer")
+        acct_store.asked_now()
+    return {**before, "started": started}
+
+
 class LedgerVersion:
     """Pure ASGI middleware (main.py): every accounting answer says which sync
     of Intacct it was read from, so the browser knows when a report it already
@@ -214,8 +246,6 @@ class AccountingFreshReads:
             await self.app(scope, receive, send)
             return
         token = _ACCT_FRESH.set(True)
-        # A Refresh also asks for what changed in Intacct itself since the last sync.
-        await asyncio.to_thread(acct_store.want_sync)
         try:
             await self.app(scope, receive, send)
         finally:
