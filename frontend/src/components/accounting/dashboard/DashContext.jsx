@@ -229,6 +229,7 @@ export function DashProvider({ children }) {
   const refetch = useCallback(() => { refetchMonthly(); refetchTables(); }, [refetchMonthly, refetchTables]);
   const tablesLoading = tablesQ.isLoading;
   const reconAccountsLoading = reconAccountsQ.isLoading;
+  const reconAccountsDown = !!reconAccountsQ.error && !reconAccountsQ.data;
   // The ledger or the entity list failed and nothing was ever read (11/11/2026,
   // Neil approved picture 13): every figure would be a zero, so each one stays
   // in its loading state, which then reads "Could not load", never "$0".
@@ -248,7 +249,7 @@ export function DashProvider({ children }) {
     scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m,
     monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
-    reconAccounts, reconAccountsLoading,
+    reconAccounts, reconAccountsLoading, reconAccountsDown,
     liabilityRecons,
     tables, tablesLoading, tablesDown,
     cashLoading, cashDown, noiLoading, noiDown,
@@ -259,7 +260,7 @@ export function DashProvider({ children }) {
     refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act,
   }), [scope, hasPartners, period, fromKey, isRange, periodLabel, book, scenarioId, view, setScope, setPeriod, setRange, setBook, setScenario, setView, lastClosed, periodOptions,
     ix, entities, currency, m, monthly, ledger, ledgerNc, lines, budgetAhead, cashEntities, cashSplit, noiRows, noiT12ByType, noiT12Rows,
-    reconAccounts, reconAccountsLoading, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
+    reconAccounts, reconAccountsLoading, reconAccountsDown, liabilityRecons, tables, tablesLoading, tablesDown, cashLoading, cashDown, noiLoading, noiDown, down, loading, error, refetch,
     refetchAll, fetching, updatedAt, ledgerSyncedAt, ledgerBehind, invalidate, act]);
   return (
     <Ctx.Provider value={value}>
