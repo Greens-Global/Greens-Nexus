@@ -241,8 +241,11 @@ def test_one_job_reads_its_overview_moves_counts_subs_and_newest_logs():
     _seed_job_a()
     out = _run("construction_job", MANAGER_A, job="pa")
     assert (out["start"], out["units"], out["squareFeet"], out["description"]) == (_iso(-60), 120, 48000, "Phase two: 120 more units.")
+    # The day it moved is the JOBSITE's (12/29/2026), never UTC's: the job is in Los Angeles.
+    from zoneinfo import ZoneInfo
     assert out["targetFinishMoves"] == [{"from": _iso(60), "to": _iso(90), "reason": "Rain took two weeks.",
-                                         "on": TODAY.isoformat(), "by": "Mona Person"}]
+                                         "on": datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat(),
+                                         "by": "Mona Person"}]
     assert out["counts"] == {"punchOpen": 1, "punchWaitingToBeVerified": 1, "punchVerified": 1, "inspectionsComingUp": 2,
                              "inspections": 3, "permits": 1, "subsOnTheJob": 2, "drawingSheets": 1, "dailyLogs": 3}
     assert sorted((s["name"], s["trade"], s["papers"]) for s in out["subs"]) == [

@@ -112,7 +112,7 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
               india && { label: 'PAN (India)', value: cur.pan ? maskId(cur.pan) : '' },
               { label: 'Doc Expiry', value: cur.expiryDate || '', node: cur.expiryDate ? (
                 <span style={{ color: warn ? (dd < 0 ? 'hsl(var(--color-red))' : 'var(--dk-amber-ink, #b45309)') : 'inherit', fontWeight: warn ? 600 : 400 }}>
-                  {formatDate(cur.expiryDate, cur.expiryDate)}{dd !== null && (dd < 0 ? ', expired' : `, in ${dd} days`)}
+                  {formatDate(cur.expiryDate, cur.expiryDate)}{dd !== null && (dd < 0 ? ', expired' : dd === 0 ? ', today' : `, in ${dd} ${dd === 1 ? 'day' : 'days'}`)}
                 </span>
               ) : undefined },
             ]} />

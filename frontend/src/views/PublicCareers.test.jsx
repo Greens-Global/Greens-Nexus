@@ -67,6 +67,7 @@ describe('PublicCareers', () => {
     const [id, form] = submit.mock.calls[0];
     expect(id).toBe('op-1');
     expect(form.get('first_name')).toBe('Jane');
+    expect(form.get('phone')).toBe('+1 (512) 555-0100');   // the one phone box (Neil, 12/29/2026)
     expect(form.get('consent')).toBe('true');
     expect(form.get('nx_f2')).toBe('');              // the honeypot stays empty for people
     expect(form.get('website')).toBeNull();          // renamed: no semantic name for autofill to match

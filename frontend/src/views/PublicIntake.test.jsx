@@ -26,11 +26,14 @@ describe('PublicIntake', () => {
     expect(screen.getByText('Analyst')).toBeTruthy();
     expect(screen.getByText(/10\/28\/2030/)).toBeTruthy();
     expect(screen.getByLabelText('Legal First Name').value).toBe('Jen');
-    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '555-0100' } });
+    // The one phone box (Neil, 12/29/2026): the number goes out in the standard form.
+    expect(screen.getByLabelText('Phone Country Code').value).toBe('+1');
+    fireEvent.change(screen.getByLabelText('Phone'), { target: { value: '512-555-0100' } });
+    expect(screen.getByLabelText('Phone').required).toBe(true);
     fireEvent.change(screen.getByLabelText('Street Address 1'), { target: { value: '12 Pine St' } });
     fireEvent.click(screen.getByText('Send To HR'));
     await waitFor(() => expect(screen.getByText(/^Thank You/)).toBeTruthy());
-    expect(submit.mock.calls[0][1]).toMatchObject({ first_name: 'Jen', phone: '555-0100', street: '12 Pine St', same_address: true });
+    expect(submit.mock.calls[0][1]).toMatchObject({ first_name: 'Jen', phone: '+1 (512) 555-0100', street: '12 Pine St', same_address: true });
   });
 
   it("asks for the packet's own Details Form and sends the answers", async () => {

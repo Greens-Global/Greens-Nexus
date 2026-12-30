@@ -994,6 +994,16 @@ def run_m365_pushback() -> dict:
         if not targets:
             return {"pushed": 0, "failed": 0}
         token = _graph_token()
+        # A row linked to a shared mailbox or a room is listed for a person
+        # to settle, never deleted (Neil, 12/29/2026) - so it is still here,
+        # and a person's name must not be written onto that mailbox. An
+        # account the directory did not return stays a target, as before.
+        try:
+            remote = m365_profile_sync._fetch_all(token)
+            targets = [e for e in targets
+                       if not m365_profile_sync.not_a_person(remote.get((e.m365_id or "").lower()) or {})]
+        except Exception as e:   # noqa: BLE001 - the push still runs
+            print(f"[m365-pushback] could not tell mailboxes from people: {type(e).__name__}")
         for emp in targets:
             try:
                 _graph_writeback(token, emp, db)

@@ -14,16 +14,23 @@
 //
 // An Approve can be taken back for a few seconds (the Undo toast): the undo is
 // the server's Reopen, with the reason on the record.
+//
+// 12/29/2026: an open card reads the WHOLE log back (LogView's LogDetails -
+// the delays and the hours they cost, the subs on site, the weather, who
+// signed it, the photos). A reviewer used to decide on the notes and a photo
+// count; the rest of what the crew captured was shown nowhere.
 import { useCallback, useEffect, useState } from 'react';
-import { LoadingState } from '../components/AsyncState';
+import { ErrorBanner, SkeletonBlocks } from '../components/AsyncState';
 import {
-  ClipboardCheck, AlertTriangle, ShieldAlert, Clock, MapPin, Image as ImageIcon,
+  ClipboardCheck, ShieldAlert, Clock, MapPin, Image as ImageIcon,
   Check, Undo2, ChevronDown, ChevronRight, Sparkles,
 } from 'lucide-react';
 import { api } from '../api';
 import { formatDate } from '../lib/datetime';
 import { StatusLabel } from './StateWord';
+import { LogDetails } from './LogView';
 import { dialog } from '../ui/dialog';
+import LoadingButton from '../ui/LoadingButton';
 import { CARD, LINE, TAG_COLOR, TONE, personName, tagLabel } from './ui';
 import { useConstructionMeta } from './lib/meta';
 import { formatHoursWords } from '../lib/hoursText';
@@ -50,17 +57,9 @@ function Confidence({ value }) {
   );
 }
 
-function LogCard({ log, onDecide, busy, aiEnabled }) {
+function LogCard({ log, onDecide, busy, aiEnabled, names }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
-  const [media, setMedia] = useState(null);
-
-  // Media is fetched only when the card is opened. A queue of forty logs would
-  // otherwise fire forty requests to render thumbnails nobody has looked at.
-  useEffect(() => {
-    if (!open || media !== null) return;
-    api.getConstructionMedia(log.id).then(setMedia).catch(() => setMedia([]));
-  }, [open, media, log.id]);
 
   const safety = aiEnabled ? (log.aiSafetyFlags || []) : [];
   const delays = aiEnabled ? (log.aiDelayFlags || []) : [];
@@ -125,15 +124,14 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
                 </p>
               </div>
             </div>
-          ) : (
-            <div>
-              <div style={LABEL}>Crew Notes</div>
-              <p style={{ fontSize: 13, lineHeight: 1.5, margin: 0,
-                          color: log.notes ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                {log.notes || 'Nothing written - media only.'}
-              </p>
-            </div>
-          )}
+          ) : null}
+
+          {/* Everything the crew captured, and the photos - read only when
+              the card is opened: a queue of forty logs would otherwise fire
+              forty requests for thumbnails nobody has looked at. */}
+          <div style={{ marginTop: aiEnabled ? 14 : 0 }}>
+            <LogDetails log={log} names={names} withNotes={!aiEnabled} aiEnabled={aiEnabled} />
+          </div>
 
           {safety.length > 0 && (
             <div style={{ marginTop: 14 }}>
@@ -159,40 +157,22 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
             </div>
           )}
 
-          {media === null ? (
-            <LoadingState compact label="Loading media…" />
-          ) : media.length > 0 && (
-            <div style={{ marginTop: 14, display: 'grid',
-                          gridTemplateColumns: 'repeat(auto-fill, minmax(84px, 1fr))', gap: 8 }}>
-              {media.map((m) => (
-                <a key={m.id} href={m.egnyteWebUrl || m.url} target="_blank" rel="noreferrer"
-                   title={m.caption || (aiEnabled ? m.aiCaption : '') || m.description || m.kind}
-                   style={{ display: 'block', aspectRatio: '1', borderRadius: 8, overflow: 'hidden',
-                            border: '1px solid var(--border-color)', backgroundColor: 'var(--bg-card)' }}>
-                  {m.kind === 'photo' && m.url
-                    ? <img src={m.thumbnailUrl || m.url} alt={m.caption || m.description || ''} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                    : <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                    height: '100%', fontSize: '0.75rem', color: 'var(--text-secondary)', textTransform: 'capitalize' }}>{m.kind}</div>}
-                </a>
-              ))}
-            </div>
-          )}
-
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, flexWrap: 'wrap' }}>
             <input className="form-input" value={note} onChange={(e) => setNote(e.target.value)}
               placeholder="Question for the crew (required to send back)" aria-label="Question for the crew"
               style={{ flex: '1 1 220px', fontSize: 13 }} />
             {/* Sending back without saying why just produces a second identical
                 log, so the button stays disabled until there is a question. */}
-            <button className="secondary-btn" disabled={busy || !note.trim()}
+            <LoadingButton className="secondary-btn" disabled={busy || !note.trim()} icon={<Undo2 size={15} />}
+              busyLabel="Sending…" doneLabel="Sent Back"
               title={note.trim() ? 'Send back to the crew member' : 'Write a question first'}
               onClick={() => onDecide(log, 'needs_info', note.trim())}>
-              <Undo2 size={15} />Send Back
-            </button>
-            <button className="primary-btn" disabled={busy}
+              Send Back
+            </LoadingButton>
+            <LoadingButton disabled={busy} icon={<Check size={15} />} busyLabel="Approving…" doneLabel="Approved"
               onClick={() => onDecide(log, 'approve', note.trim())}>
-              <Check size={15} />Approve
-            </button>
+              Approve
+            </LoadingButton>
           </div>
         </div>
       )}
@@ -200,7 +180,7 @@ function LogCard({ log, onDecide, busy, aiEnabled }) {
   );
 }
 
-export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty = false }) {
+export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty = false, project = null }) {
   const [logs, setLogs] = useState(null);
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -240,6 +220,7 @@ export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty 
       }
     } catch (e) {
       setError(e.message || 'Could not record that decision.');
+      throw e;          // the pressed button rolls back
     } finally {
       setBusyId('');
     }
@@ -257,20 +238,10 @@ export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty 
           : 'Logs waiting on a decision - the ones the crew tagged Safety first, then the oldest'}
       </p>
 
-      {error && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', marginBottom: 16,
-                      borderRadius: 8, backgroundColor: 'hsl(var(--color-red) / 0.08)',
-                      border: '1px solid hsl(var(--color-red) / 0.3)', fontSize: 13 }}>
-          <AlertTriangle size={16} style={{ color: 'hsl(var(--color-red))', flexShrink: 0 }} />
-          <span style={{ flex: 1 }}>{error}</span>
-          <button className="secondary-btn" style={{ padding: '4px 12px', fontSize: 13 }} onClick={load}>Retry</button>
-        </div>
-      )}
+      {error && <ErrorBanner message={error} onRetry={load} />}
 
       {logs === null ? (
-        <div style={{ padding: 32, textAlign: 'center', color: 'var(--text-secondary)', fontSize: 13 }}>
-          Loading review queue&hellip;
-        </div>
+        <SkeletonBlocks count={2} height={56} />
       ) : logs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '40px 24px', color: 'var(--text-secondary)' }}>
           <ClipboardCheck size={32} style={{ opacity: 0.4, marginBottom: 12 }} />
@@ -281,7 +252,7 @@ export default function ReviewQueue({ projectId = '', onDecided, quietWhenEmpty 
         </div>
       ) : (
         logs.map((l) => (
-          <LogCard key={l.id} log={l} onDecide={decide} busy={busyId === l.id} aiEnabled={aiEnabled} />
+          <LogCard key={l.id} log={l} onDecide={decide} busy={busyId === l.id} aiEnabled={aiEnabled} names={project?.names} />
         ))
       )}
     </div>

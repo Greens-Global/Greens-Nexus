@@ -57,8 +57,9 @@ import models
 from auth import get_current_user
 from database import get_db
 from idempotency import Idem, idempotency
-from routers.construction import (_emails, _may_log, _may_read, _may_review, _me, _project,
-                                  _visible_projects, job_facts, project_to_dict, stamp_task_project, _may_see_cost)
+from routers.construction import (_emails, _field_reader, _may_log, _may_read, _may_read_field, _may_review, _me,
+                                  _project, _visible_projects, job_facts, project_to_dict, stamp_task_project,
+                                  _may_see_cost)
 
 router = APIRouter(prefix="/construction", tags=["Construction"],
                    dependencies=[Depends(get_current_user)])
@@ -69,10 +70,21 @@ def _now() -> str:
 
 
 def _readable(db: Session, job_id: str, user: dict):
+    """The job, for someone who may read what the field wrote on it. An
+    executive who is an outside guest receives the published weekly reports
+    only (Neil, 12/29/2026) - a 403 in those words, routers.construction
+    ._field_reader."""
     p = _project(db, job_id, user)
-    if not _may_read(db, user, p):
-        raise HTTPException(403, "You do not have access to this job.")
+    _field_reader(db, user, p)
     return p
+
+
+def _on_job(db: Session, user: dict, p) -> bool:
+    """May this person work the job's punch list and equipment: whoever may
+    file on it, and whoever reviews it (12/29/2026 - a company manager who
+    was not on the job's lists could verify a punch item and edit the job,
+    but not add an item on a walk or send one back)."""
+    return _may_log(db, user, p) or _may_review(db, user, p)
 
 
 def _names(db: Session, emails) -> dict:
@@ -92,43 +104,61 @@ def _task_row(t, names: dict) -> dict:
     return d
 
 
-def _project_view(db: Session, p, user: dict) -> dict:
-    """Everything the Schedule and Punch tabs read from the task project."""
-    from routers.task_util import task_assignees, task_is_visible, visible_project_ids
+def _project_view(db: Session, p, user: dict, keep: dict = None) -> dict:
+    """Everything the Schedule and Punch tabs read from the task project.
+    `keep` (a dict) is handed the task rows themselves, for a caller that
+    passes them on instead of reading them again (the Overview)."""
+    from routers.task_util import task_assignees
     tp = construction_tasks.task_project(db, p)
     if tp is None:
         return {"taskProject": None, "tasks": [], "canStamp": _may_review(db, user, p)}
+    # Every task of the job's own project. Tasks' visibility rule is not asked
+    # (12/29/2026): a task in a project the reader is shown passes it by that
+    # alone, so the filter kept every row here and cost three statements.
     rows = construction_tasks.project_tasks(db, tp)
-    vis = visible_project_ids(db, user) | {tp.id}
-    rows = [t for t in rows if task_is_visible(t, user, vis)]
-    sec = construction_tasks.punch_section(db, tp, create=False)
-    ver = construction_tasks.verified_status(db, tp, create=False)
-    names = _names(db, {e for t in rows for e in task_assignees(t)})
+    if keep is not None:
+        keep["tasks"] = rows
+    # The sections once; the Punch section and the Verified status by the ids
+    # the job keeps (construction_tasks.punch_ids) - by name only for a job
+    # from before it kept them.
+    sections = db.query(models.TaskSection).filter(models.TaskSection.project_id == tp.id).all()
+    sec_id = p.punch_section_id or ""
+    if not any(s.id == sec_id for s in sections):
+        sec_id = next((s.id for s in sections
+                       if (s.name or "").strip().lower() == construction_tasks.PUNCH.lower()), "")
+        if sec_id:
+            p.punch_section_id = sec_id      # kept with whatever this request saves next
+    ver_id = p.verified_status_id or ""
+    if not ver_id:
+        ver = construction_tasks.verified_status(db, tp, create=False, job=p)
+        ver_id = ver.id if ver is not None else ""
     today = _jobsite_today(db, p)
     ahead = construction_tasks.look_ahead(rows, today)
     PM = models.ConstructionPunchMeta
-    punch_ids = [t.id for t in rows if sec is not None and t.section_id == sec.id]
-    meta = {m.task_id: m for m in db.query(PM).filter(PM.task_id.in_(punch_ids or [""])).all()}
+    punch_ids = [t.id for t in rows if sec_id and t.section_id == sec_id]
+    meta = {m.task_id: m for m in db.query(PM).filter(PM.task_id.in_(punch_ids)).all()} if punch_ids else {}
     # An item reopened from Tasks is no longer Verified: its old verifier is not
     # shown on it (12/27/2026).
-    checked = {t.id for t in rows if ver is not None and t.completed and t.status == ver.id}
-    mnames = _names(db, {x for m in meta.values() for x in (m.done_by, m.verified_by) if x})
+    checked = {t.id for t in rows if ver_id and t.completed and t.status == ver_id}
+    # Every name this view shows, in one read: who has each task, who did and who verified each punch item.
+    names = mnames = _names(db, {e for t in rows for e in task_assignees(t)}
+                            | {x for m in meta.values() for x in (m.done_by, m.verified_by) if x})
     return {
         "taskProject": {"id": tp.id, "name": tp.name, "portfolioId": tp.portfolio_id or "",
                         "startOn": tp.start_on or "", "dueOn": tp.due_on or ""},
         "tasks": [_task_row(t, names) for t in rows],
-        "punchSectionId": sec.id if sec else "",
+        "punchSectionId": sec_id,
         "sections": [{"id": s.id, "name": s.name or "", "position": s.position or 0}
-                     for s in sorted(db.query(models.TaskSection).filter(models.TaskSection.project_id == tp.id).all(),
-                                     key=lambda s: (s.position or 0, s.name or ""))],
-        "verifiedStatusId": ver.id if ver else "",
+                     for s in sorted(sections, key=lambda s: (s.position or 0, s.name or ""))],
+        "verifiedStatusId": ver_id,
         "lookAheadIds": [t.id for t in ahead],
         "milestoneIds": [t.id for t in sorted((t for t in rows if t.is_milestone),
                                               key=lambda t: (t.due_on or "9999"))],
-        "punch": construction_tasks.punch_counts(rows, sec.id if sec else "", ver.id if ver else ""),
+        "punch": construction_tasks.punch_counts(rows, sec_id, ver_id),
         "today": today.isoformat(),
         "canEdit": _may_review(db, user, p),
-        "canLog": _may_log(db, user, p),
+        # Who may work the punch list: whoever files on the job, and its reviewers.
+        "canLog": _on_job(db, user, p),
         # Punch in the field (11/03/2026): each item's spot, Done photo and verifier.
         "punchMeta": {tid: {"location": m.location_text or "", "donePhotoUrl": m.done_photo_url or "",
                             "doneMediaId": m.done_media_id or "", "doneBy": m.done_by or "",
@@ -215,10 +245,10 @@ def _punch_task(db: Session, task_id: str, user: dict, punch_only: bool = True):
     if job is None:
         raise HTTPException(404, "Punch item not found")
     job = _project(db, job.id, user)
-    if not _may_read(db, user, job):
+    if not _may_read_field(db, user, job):
         raise HTTPException(404, "Punch item not found")
     tp = construction_tasks.task_project(db, job)
-    sec = construction_tasks.punch_section(db, tp, create=False) if tp else None
+    sec = construction_tasks.punch_section(db, tp, create=False, job=job) if tp else None
     if tp is None or t.project_id != tp.id or (punch_only and (sec is None or t.section_id != sec.id)):
         raise HTTPException(404, "Punch item not found")
     return job, tp, t
@@ -235,7 +265,7 @@ def add_punch_item(job_id: str, body: PunchIn, background_tasks: BackgroundTasks
     if hit is not None:
         return hit
     p = _project(db, job_id, user)
-    if not _may_log(db, user, p):
+    if not _on_job(db, user, p):
         raise HTTPException(403, "You are not on this job.")
     title = (body.title or "").strip()[:300]
     if not title:
@@ -246,7 +276,7 @@ def add_punch_item(job_id: str, body: PunchIn, background_tasks: BackgroundTasks
     tp = construction_tasks.ensure_task_project(db, p, user, include_tasks=False)
     if tp is None:
         raise HTTPException(409, "Set up the job's schedule first.")
-    sec = construction_tasks.punch_section(db, tp)
+    sec = construction_tasks.punch_section(db, tp, job=p)
     db.commit()
     tid = (body.id or "").strip()[:64]
     if tid:
@@ -293,10 +323,16 @@ def punch_done(task_id: str, body: DoneIn, background_tasks: BackgroundTasks,
     if hit is not None:
         return hit
     job, tp, t = _punch_task(db, task_id, user, punch_only=False)
-    if not _may_log(db, user, job):
+    if not _on_job(db, user, job):
         raise HTTPException(403, "You are not on this job.")
-    sec = construction_tasks.punch_section(db, tp, create=False)
+    sec = construction_tasks.punch_section(db, tp, create=False, job=job)
     is_punch = sec is not None and t.section_id == sec.id
+    ver = construction_tasks.verified_status(db, tp, create=False, job=job)
+    # Verified is the reviewer's (12/29/2026): any crew member could take Done
+    # back on an item a manager had verified, and the Verified went with it.
+    if (is_punch and not body.done and t.completed and ver is not None and t.status == ver.id
+            and not _may_review(db, user, job)):
+        raise HTTPException(403, "A job manager verified this item - only a job manager can send it back.")
     # ONE transaction (review M7, 11/03/2026): the Done photo, the punch meta,
     # the task's update and the Idempotency-Key's answer all land in
     # update_task's one commit, or none of them does. Nothing commits before.
@@ -328,18 +364,26 @@ def punch_done(task_id: str, body: DoneIn, background_tasks: BackgroundTasks,
         meta.done_by, meta.done_at, meta.modified_at = _me(user), _now(), _now()
     elif is_punch and not body.done and t.completed:
         meta = db.get(models.ConstructionPunchMeta, t.id)
-        if meta is not None:   # the photo stays as evidence; Done and Verified are taken back
+        if meta is not None:
+            # Done and Verified are taken back, and so is the Done photo
+            # (12/29/2026): the next Done needs a photo of the work as it is
+            # THEN - the old one showed the work that was sent back. The photo
+            # itself stays on the job as evidence (its media row, tagged punch).
             meta.done_by = meta.done_at = meta.verified_by = meta.verified_at = ""
+            meta.done_media_id = meta.done_photo_url = ""
             meta.modified_at = _now()
     db.flush()
     if bool(t.completed) != bool(body.done):
         # The key's answer goes into update_task's commit too; its body is
         # filled in with the task as it stands right after.
         idem.remember(db, user, {"id": t.id, "completed": bool(body.done)}, 200)
-        ver = construction_tasks.verified_status(db, tp, create=False)
         # Taken back from Verified, its status goes too: Tasks leaves a custom
         # status alone, and an open item still read Verified (12/27/2026).
         undo = {"status": "not_started"} if not body.done and ver is not None and t.status == ver.id else {}
+        # An open item that still carries the Verified status (reopened in
+        # Tasks before 12/29/2026) lands as plain Done - never as Verified.
+        if body.done and ver is not None and t.status == ver.id:
+            undo = {"status": "completed"}
         tasks_router.update_task(t.id, tasks_router.TaskUpdate(completed=bool(body.done), **undo), background_tasks, user, db)
         db.refresh(t)
         out = _task_row(t, _names(db, t.assignee_emails or []))
@@ -367,7 +411,7 @@ def punch_spot(task_id: str, body: SpotIn, user: dict = Depends(get_current_user
     if hit is not None:
         return hit
     job, tp, t = _punch_task(db, task_id, user)
-    if not _may_log(db, user, job):
+    if not _on_job(db, user, job):
         raise HTTPException(403, "You are not on this job.")
     m = _meta(db, job, t.id)
     m.location_text, m.modified_at = (body.location_text or "").strip()[:200], _now()
@@ -396,7 +440,7 @@ def punch_verify(task_id: str, body: VerifyIn, background_tasks: BackgroundTasks
     job, tp, t = _punch_task(db, task_id, user)
     if not _may_review(db, user, job):
         raise HTTPException(403, "Only a job manager can verify punch items.")
-    ver = construction_tasks.verified_status(db, tp)
+    ver = construction_tasks.verified_status(db, tp, job=job)
     db.commit()
     # The task's own status says whether it is Verified now (12/27/2026): one
     # reopened from Tasks and done again kept its first verifier and day.
@@ -444,6 +488,9 @@ def _ticket_card(t) -> dict:
             "requesterEmail": (t.requester_email or "").lower(),
             "propertyId": t.property_asset_id or "", "propertyName": t.property_name or "",
             "createdAt": t.created_at or ""}
+
+
+TICKET_DONE = ("resolved", "closed")
 
 
 class _AlreadyStarted(Exception):
@@ -495,7 +542,11 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
     job = None if body.project_id else _live_job(db, t.id)
     if job is not None:
         return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
-                                       can_edit=_may_review(db, user, job)), "created": False}
+                                       can_edit=_may_review(db, user, job), me=_me(user)), "created": False}
+    # A ticket that is already Resolved or Closed starts no job (12/29/2026):
+    # the job's finish had nothing left to resolve. Reopen it first.
+    if (t.status or "") in TICKET_DONE:
+        raise HTTPException(409, "This ticket is already resolved. Reopen it to start a job from it.")
 
     def link(j, words: str) -> None:
         db.add(models.ConstructionJobLink(id=str(uuid.uuid4()), project_id=j.id, kind="ticket", ref_id=ticket_id,
@@ -557,7 +608,7 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
             db.rollback()
             job = _live_job(db, ticket_id)
             return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
-                                           can_edit=_may_review(db, user, job)), "created": False}
+                                           can_edit=_may_review(db, user, job), me=_me(user)), "created": False}
         job = db.get(models.ConstructionProject, job_dict["id"])
         created = True
     lock()
@@ -566,7 +617,7 @@ def start_job(ticket_id: str, body: StartJobIn, user: dict = Depends(get_current
     db.commit()
     db.refresh(job)
     return {"job": project_to_dict(job, with_cost=_may_see_cost(db, user, job), db=db,
-                                   can_edit=_may_review(db, user, job)), "created": created}
+                                   can_edit=_may_review(db, user, job), me=_me(user)), "created": created}
 
 
 @router.get("/tickets/{ticket_id}/jobs")
@@ -586,8 +637,39 @@ def ticket_jobs(ticket_id: str, user: dict = Depends(get_current_user), db: Sess
         if job is not None and _may_read(db, user, job):
             out.append({"id": job.id, "name": job.name, "status": job.status or "active",
                         "jobType": construction_tasks.job_type_of(job)})
-    # Offered only to someone Start Job would let through (12/27/2026).
-    return {"jobs": out, "canStart": int(user.get("level") or 0) >= 3 and _may_patch_ticket(db, t, user)}
+    # Offered only to someone Start Job would let through (12/27/2026), and
+    # never on a ticket that is already resolved or closed (12/29/2026).
+    return {"jobs": out, "canStart": (int(user.get("level") or 0) >= 3 and (t.status or "") not in TICKET_DONE
+                                      and _may_patch_ticket(db, t, user))}
+
+
+@router.post("/projects/{job_id}/tickets/{ticket_id}/unlink")
+def unlink_ticket(job_id: str, ticket_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Take a ticket off a job (12/29/2026: a ticket added to a job by
+    mistake stayed on it for good, and was resolved when that job finished).
+    A job manager's act. The link is ended, never deleted, with a line on the
+    job and in the ticket's history; the ticket itself is untouched. Asking
+    again for one already off answers the same."""
+    from routers.task_util import log_activity
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p):
+        raise HTTPException(403, "Only a job manager can take a ticket off the job.")
+    links = _ticket_links(db, job_id=p.id, ticket_id=ticket_id)
+    if links:
+        t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).first()
+        code = (t.code if t is not None else "") or "a ticket"
+        for lk in links:
+            lk.ended_at, lk.note = _now(), "taken off the job"
+        db.add(models.ConstructionActivity(
+            id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id, type="ticket_unlinked",
+            actor_email=_me(user), at=_now(), detail=f"took ticket {code} off the job"))
+        if t is not None:
+            log_activity(db, type="job_unlinked", actor_email=_me(user), entity_kind="ticket", entity_id=t.id,
+                         entity_code=t.code or "", entity_title=t.subject or "",
+                         detail=f"took this ticket off the job {p.name}")
+            t.modified_at = _now()
+        db.commit()
+    return {"ok": True}
 
 
 # ── Equipment (Items checkouts linked to the job) ───────────────────────────
@@ -610,7 +692,7 @@ def job_equipment(job_id: str, user: dict = Depends(get_current_user), db: Sessi
     by_id = {c.id: c for c in db.query(C).filter(C.id.in_([lk.ref_id for lk in links] or [""])).all()}
     people = sorted(_emails(p.worker_emails) | _emails(p.manager_emails))
     held = []
-    if _may_log(db, user, p):
+    if _on_job(db, user, p):
         linked = set(by_id)
         held = [c for c in db.query(C).filter(C.requested_by_email.in_(people or [""]),
                                               C.status.in_(("allocated", "pending_receipt"))).all()
@@ -630,7 +712,7 @@ def job_equipment(job_id: str, user: dict = Depends(get_current_user), db: Sessi
     fl = [fleet.card(db, lk, assets[lk.ref_id], tickets) for lk in flinks if lk.ref_id in assets]
     may_link = _may_review(db, user, p)
     return {"equipment": out, "candidates": [_checkout_card(c, names) for c in held],
-            "canEdit": _may_log(db, user, p), "fleet": fl, "canLinkFleet": may_link,
+            "canEdit": _on_job(db, user, p), "fleet": fl, "canLinkFleet": may_link,
             "fleetCandidates": fleet.candidates(db, user, p.id) if may_link else []}
 
 
@@ -649,7 +731,7 @@ def link_equipment(job_id: str, body: EquipmentIn, user: dict = Depends(get_curr
     if hit is not None:
         return hit
     p = _project(db, job_id, user)
-    if not _may_log(db, user, p):
+    if not _on_job(db, user, p):
         raise HTTPException(403, "You are not on this job.")
     L = models.ConstructionJobLink
     if body.id:
@@ -680,19 +762,24 @@ def link_equipment(job_id: str, body: EquipmentIn, user: dict = Depends(get_curr
 
 
 @router.post("/equipment-links/{link_id}/end")
-def end_equipment(link_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def end_equipment(link_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+                  idem: Idem = Depends(idempotency)):
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
     lk = db.get(models.ConstructionJobLink, link_id)
     if lk is None or lk.kind not in ("checkout", "fleet"):
         raise HTTPException(404, "Not found")
     p = _project(db, lk.project_id, user)
-    if not (_may_review(db, user, p) if lk.kind == "fleet" else _may_log(db, user, p)):
+    if not (_may_review(db, user, p) if lk.kind == "fleet" else _on_job(db, user, p)):
         raise HTTPException(403, "Only a job manager takes a machine off the job." if lk.kind == "fleet"
                             else "You are not on this job.")
     if not lk.ended_at:
         lk.ended_at = _now()
         lk.note = lk.note or "taken off the job"
-        db.commit()
-    return {"ok": True}
+    idem.remember(db, user, {"ok": True}, 200)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else {"ok": True}
 
 
 class FleetIn(BaseModel):
@@ -731,60 +818,114 @@ class ReadingIn(BaseModel):
 
 @router.post("/fleet-links/{link_id}/reading")
 def log_fleet_reading(link_id: str, body: ReadingIn, user: dict = Depends(get_current_user),
-                      db: Session = Depends(get_db)):
+                      db: Session = Depends(get_db), idem: Idem = Depends(idempotency)):
     """Log the machine's hours (or a vehicle's miles) from the job - anyone on
     the job, the machine on it now (Neil, 12/04/2026). It becomes the
-    asset's own reading in Asset Management, nothing else on the asset."""
+    asset's own reading in Asset Management, nothing else on the asset.
+    Never dated after the jobsite's today (12/29/2026: Asset Management reads
+    the newest reading by date, so a mistyped future day held the meter). A
+    resend with the same Idempotency-Key answers with the first answer - a
+    second press no longer added a second odometer row. `lower` says the
+    reading is under the last one (a replaced meter, or a slip to look at)."""
     import construction_fleet as fleet
     import construction_property
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
     lk = db.get(models.ConstructionJobLink, link_id)
     if lk is None or lk.kind != "fleet":
         raise HTTPException(404, "Not found")
     p = _project(db, lk.project_id, user)
-    if not _may_log(db, user, p):
+    if not _on_job(db, user, p):
         raise HTTPException(403, "You are not on this job.")
     if lk.ended_at:
         raise HTTPException(409, "That machine is no longer on this job.")
     if not (0 <= body.value < 10_000_000):
         raise HTTPException(422, "Give the reading on the meter.")
-    day = (body.date or "").strip() or _jobsite_today(db, p).isoformat()
+    today = _jobsite_today(db, p).isoformat()
+    day = (body.date or "").strip()[:10] or today
     try:
         date.fromisoformat(day)
     except ValueError:
         raise HTTPException(422, "The date must be a full date.")
+    if day > today:
+        raise HTTPException(422, "A reading cannot be dated after today.")
     out = fleet.log_reading(db, user, p, lk, float(body.value), day, construction_property._person(db, _me(user)))
     db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id,
                                        type="meter_reading", actor_email=_me(user), at=_now(),
                                        detail=f"logged {out['reading']:g} {out['unit']} on the machine"))
-    db.commit()
-    return out
+    idem.remember(db, user, out, 200)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else out
 
 
 # ── Field: crew, hours, forms, photos ────────────────────────────────────────
 
-@router.get("/projects/{job_id}/crew")
-def job_crew(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    p = _readable(db, job_id, user)
-    crew = construction_labor.crew_this_week(db, p, _jobsite_today(db, p))
-    names = _names(db, [c["email"] for c in crew["people"]])
-    for c in crew["people"]:
-        c["name"] = names.get(c["email"], "")
-    return crew
-
-
 @router.get("/projects/{job_id}/labor")
-def job_labor(job_id: str, date_from: str = "", date_to: str = "", user: dict = Depends(get_current_user),
-              db: Session = Depends(get_db)):
+def job_labor(job_id: str, date_from: str = "", date_to: str = "", unplaced: int = 0,
+              user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Hours worked on the job, by day and person, from Time Clock punches
     stamped with its jobsite. HOURS ONLY - no rate, no cost, ever, so the
     pay-hidden rule holds for every caller. A job reviewer sees everyone;
-    anyone else on the job sees their own hours."""
+    anyone else on the job sees their own hours. `unplaced=1` adds, for a
+    reviewer, the last two weeks' days the job's people worked with no job on
+    the punch (`unplaced`: [{email, date, hours}]) - what Put On This Job
+    (POST .../labor/place) can move here."""
     p = _readable(db, job_id, user)
     only = "" if _may_review(db, user, p) else _me(user)
     out = construction_labor.hours(db, p, date_from=date_from[:10], date_to=date_to[:10], only_email=only)
-    out["names"] = _names(db, list(out["byPerson"]))
+    if unplaced and not only:
+        since = (_jobsite_today(db, p) - timedelta(days=UNPLACED_DAYS)).isoformat()
+        out["unplaced"] = construction_labor.unplaced_days(db, p, since)
+    out["names"] = _names(db, list(out["byPerson"]) + [r["email"] for r in out.get("unplaced") or []])
     out["ownOnly"] = bool(only)
     return out
+
+
+UNPLACED_DAYS = 14
+
+
+class PlaceDayIn(BaseModel):
+    email: str
+    date: str
+
+
+@router.post("/projects/{job_id}/labor/place")
+def place_labor_day(job_id: str, body: PlaceDayIn, user: dict = Depends(get_current_user),
+                    db: Session = Depends(get_db), idem: Idem = Depends(idempotency)):
+    """Put On This Job (12/29/2026): a day one of the job's people worked
+    with no job on the punch counts here. A job manager's act, for someone on
+    the job's crew or managers, for a day up to the jobsite's today. It writes
+    ONLY the jobsite on that day's IN punches that carry none - never a time,
+    a category or a punch already on another job - so the time sheet and pay
+    are untouched (construction_labor.place_day)."""
+    from construction_field import _us
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
+    p = _project(db, job_id, user)
+    if not _may_review(db, user, p):
+        raise HTTPException(403, "Only a job manager can put hours on the job.")
+    em, day = (body.email or "").strip().lower(), (body.date or "").strip()[:10]
+    if em not in (_emails(p.worker_emails) | _emails(p.manager_emails)):
+        raise HTTPException(422, "That person is not on this job's crew or managers.")
+    try:
+        date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(422, "The date must be a full date.")
+    if day > _jobsite_today(db, p).isoformat():
+        raise HTTPException(422, "Hours cannot be put on a day after today.")
+    n = construction_labor.place_day(db, p, em, day)
+    if not n:
+        raise HTTPException(409, "There is no punch that day without a job on it.")
+    name = _names(db, [em]).get(em) or em
+    db.add(models.ConstructionActivity(id=str(uuid.uuid4()), project_id=p.id, entity_kind="project", entity_id=p.id,
+                                       type="labor_placed", actor_email=_me(user), at=_now(),
+                                       detail=f"put {name}'s hours of {_us(day)} on this job"))
+    out = {"punches": n, "email": em, "date": day}
+    idem.remember(db, user, out, 200)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else out
 
 
 @router.get("/projects/{job_id}/forms")
@@ -809,21 +950,15 @@ def job_forms(job_id: str, user: dict = Depends(get_current_user), db: Session =
 
 @router.get("/projects/{job_id}/photos")
 def job_photos(job_id: str, limit: int = 60, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """The job's newest photos across its daily logs - a submitted log's to
-    everyone on the job, a draft's only to its author (and reviewers), the
-    same privacy as the logs; removed photos never show."""
+    """The job's newest photos: the job's own (Add Photos, a punch item's
+    Done photo) and its daily logs' - a submitted log's to everyone on the
+    job, a draft's only to its author (and reviewers), the same privacy as
+    the logs; removed photos never show. The job's own photos are ALWAYS in
+    the list (12/29/2026: they showed only while the job had no daily log).
+    One list, construction_field.newest_photos."""
+    import construction_field
     p = _readable(db, job_id, user)
-    L, M = models.ConstructionDailyLog, models.ConstructionMedia
-    logs = {lg.id: lg for lg in db.query(L).filter(L.project_id == p.id, L.deleted_at == "").all()}
-    reviewer, me = _may_review(db, user, p), _me(user)
-    ok = {i for i, lg in logs.items() if lg.status != "draft" or reviewer or (lg.author_email or "").lower() == me}
-    rows = (db.query(M).filter(M.project_id == p.id, M.kind == "photo", M.deleted_at == "",
-                               M.daily_log_id.in_(sorted(ok) or [""]))
-            .order_by(M.uploaded_at.desc()).limit(max(1, min(int(limit or 60), 200))).all())
-    return {"photos": [{"id": m.id, "url": m.url or "", "thumbnailUrl": m.thumbnail_url or m.url or "",
-                        "takenAt": m.taken_at or m.uploaded_at or "", "logId": m.daily_log_id or "",
-                        "logDate": (logs.get(m.daily_log_id).log_date if logs.get(m.daily_log_id) else ""),
-                        "caption": m.caption or m.description or ""} for m in rows]}
+    return {"photos": construction_field.newest_photos(db, user, p, limit)}
 
 
 # ── The Overview's connected facts ───────────────────────────────────────────
@@ -863,32 +998,55 @@ def _site_tickets(db: Session, user: dict, p, prop, skip: set) -> dict:
 def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """What the Job page's Overview shows beside the health row: the next
     milestones, what needs the caller, punch counts, the last log, this
-    week's crew, the source tickets and the property."""
+    week's crew, the source tickets and the property.
+
+    Counted in statements (12/29/2026 - each is a round trip): the job's
+    daily logs are read ONCE, as columns, for the review count, the last log
+    and the open Safety tags; the RFI and submittal counts are one statement;
+    the job's links are one read for its tickets and its subs; the week's
+    punches are one read for the hours and for who has been on site; every
+    name is looked up together at the end. What this read already holds - the
+    tasks, the last log's day, the days with a log, the property, the subs,
+    the punches, the punch items waiting - is handed to the health and
+    attention rules (health_for, construction_attention.for_jobs), so the
+    answer is theirs and they read none of it again."""
     import property_links
+    from sqlalchemy import func
+    import construction_attention
+    import construction_closeout
+    import construction_safety
+    from routers.construction import health_for
     p = _readable(db, job_id, user)
     me = _me(user)
-    view = _project_view(db, p, user)
+    reviewer = _may_review(db, user, p)
+    held: dict = {}
+    view = _project_view(db, p, user, keep=held)
     tasks = {t["id"]: t for t in view.get("tasks") or []}
-    today = view.get("today") or _jobsite_today(db, p).isoformat()
+    day = _jobsite_today(db, p)
+    today = view.get("today") or day.isoformat()
     next_ms = [tasks[i] for i in view.get("milestoneIds") or [] if i in tasks
                and not tasks[i].get("completed") and (tasks[i].get("dueOn") or "") >= today][:3]
     L, R, S = models.ConstructionDailyLog, models.ConstructionRfi, models.ConstructionSubmittal
     needs = {"logsToReview": 0, "rfisToAnswer": 0, "submittalsToDecide": 0, "myPunch": 0}
-    if _may_review(db, user, p):
-        needs["logsToReview"] = (db.query(L).filter(L.project_id == p.id, L.deleted_at == "",
-                                                    L.status.in_(("submitted", "processed")),
-                                                    L.author_email != me).count())
-    needs["rfisToAnswer"] = (db.query(R).filter(R.project_id == p.id, R.deleted_at == "", R.status == "open",
-                                                R.responder_email == me).count())
-    needs["submittalsToDecide"] = (db.query(S).filter(S.project_id == p.id, S.deleted_at == "",
-                                                      S.status.in_(("pending", "submitted")),
-                                                      S.approver_email == me).count())
+    logs = (db.query(L.id, L.log_date, L.status, L.author_email, L.submitted_at, L.crew_size, L.hours_worked, L.tags)
+            .filter(L.project_id == p.id, L.deleted_at == "").all())
+    if reviewer:
+        needs["logsToReview"] = sum(1 for lg in logs if lg.status in ("submitted", "processed")
+                                    and (lg.author_email or "") != me)
+    needs["rfisToAnswer"], needs["submittalsToDecide"] = db.query(
+        db.query(func.count(R.id)).filter(R.project_id == p.id, R.deleted_at == "", R.status == "open",
+                                          R.responder_email == me).scalar_subquery(),
+        db.query(func.count(S.id)).filter(S.project_id == p.id, S.deleted_at == "",
+                                          S.status.in_(("pending", "submitted")),
+                                          S.approver_email == me).scalar_subquery()).one()
     psec = view.get("punchSectionId") or ""
     needs["myPunch"] = len([t for t in tasks.values() if psec and t.get("sectionId") == psec
                             and not t.get("completed") and me in (t.get("assigneeIds") or [])])
-    last = (db.query(L).filter(L.project_id == p.id, L.deleted_at == "", L.status != "draft")
-            .order_by(L.log_date.desc(), L.submitted_at.desc()).first())
-    refs = [lk.ref_id for lk in _ticket_links(db, job_id=p.id)]
+    last = max((lg for lg in logs if lg.status != "draft"),
+               key=lambda lg: (lg.log_date or "", lg.submitted_at or ""), default=None)
+    JL = models.ConstructionJobLink
+    links = db.query(JL).filter(JL.project_id == p.id, JL.ended_at == "").order_by(JL.created_at).all()
+    refs = [lk.ref_id for lk in links if lk.kind == "ticket"]
     by_ref = {t.id: t for t in db.query(models.TaskTicket).filter(models.TaskTicket.id.in_(refs)).all()} if refs else {}
     tickets = [_ticket_card(by_ref[i]) for i in refs if i in by_ref]
     prop = None
@@ -900,23 +1058,36 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
             prop = {"id": row.id, "name": property_links.display_name(row),
                     "address": pay.get("address") or "", "city": pay.get("city") or "",
                     "state": pay.get("state") or ""}
-    crew = construction_labor.crew_this_week(db, p, _jobsite_today(db, p))
-    import construction_closeout
+    crew = construction_labor.crew_this_week(db, p, day)
     inspections = construction_closeout.inspection_summary(db, p, today)
+    filed = [lg for lg in logs if lg.status != "draft"]
+    since = (day - timedelta(days=construction_attention.LOG_DAYS)).isoformat()
+    has_project = held.get("tasks") is not None
+    health = health_for(
+        db, [p], tasks=held.get("tasks") if has_project else None,
+        last_log={p.id: last.log_date} if last else {},
+        live_properties=[row.id] if row is not None and not (row.payload or {}).get("deleted") else [])
+    # The crew is shown no hours here (GET /labor gives each their own), so
+    # the week's punches are read for a reviewer only - and then serve both
+    # the hours (the last 7 days) and who has been on site.
+    punches = construction_labor.window_rows(db, p, since) if reviewer else None
+    here = construction_attention.for_jobs(
+        db, [p], lambda j: day, health, [p.id] if reviewer else None,
+        tasks=held.get("tasks") if has_project else None,
+        sub_links=[(lk.project_id, lk.ref_id) for lk in links if lk.kind == "sub"],
+        punches=None if punches is None else [(r.jobsite, r.employee_email, r.local_date) for r in punches
+                                             if (r.kind or "") == "in"
+                                             and (r.jobsite or "") == construction_labor.key_for(p.id)],
+        logged={p.id: {lg.log_date or "" for lg in filed if (lg.log_date or "") >= since}},
+        punch_waiting={p.id: (view.get("punch") or {}).get("done", 0)} if reviewer else None).get(p.id) or {}
+    on_site = here.get("onSite") or {"people": [], "last": ""}
+    hours = (construction_labor.hours(db, p, date_from=(day - timedelta(days=6)).isoformat(), rows=punches)
+             if reviewer else {"byPerson": {}, "total": 0})
     names = _names(db, [c["email"] for c in crew["people"]] + [t.get("requesterEmail") for t in tickets]
                    + [t["assigneeEmail"] for t in site["tickets"] if t["assigneeEmail"]]
-                   + ([last.author_email] if last else []))
+                   + ([last.author_email] if last else []) + list(on_site["people"]))
     for c in crew["people"]:
         c["name"] = names.get(c["email"], "")
-    import construction_attention
-    import construction_safety
-    from routers.construction import health_for
-    here = construction_attention.for_jobs(db, [p], lambda j: _jobsite_today(db, j), health_for(db, [p])).get(p.id) or {}
-    on_site = here.get("onSite") or {"people": [], "last": ""}
-    hours = construction_labor.hours(db, p, date_from=(_jobsite_today(db, p) - timedelta(days=6)).isoformat())
-    if not _may_review(db, user, p):     # the crew sees their own hours only (GET /labor holds the same line)
-        hours = {**hours, "byPerson": {}, "total": 0}
-    names.update(_names(db, on_site["people"]))
     ahead = [tasks[i] for i in view.get("lookAheadIds") or [] if i in tasks and not tasks[i].get("completed")]
     # Read as a list of days: what is due first comes first (the Schedule keeps its own order).
     ahead.sort(key=lambda t: (t.get("dueOn") or t.get("startOn") or "", t.get("title") or ""))
@@ -926,7 +1097,8 @@ def job_connected(job_id: str, user: dict = Depends(get_current_user), db: Sessi
                    "people": [{"email": e, "name": names.get(e, ""), "hours": hours["byPerson"].get(e, 0)} for e in on_site["people"]]},
         "ahead": ahead[:12], "aheadTotal": len(ahead),
         "meetings": _meetings(db, p, me),
-        "safety": construction_safety.facts(db, p, _jobsite_today(db, p)),
+        "safety": construction_safety.facts(db, p, day, open_log_tags=[
+            lg.tags for lg in logs if lg.status in construction_safety.OPEN_LOG]),
         "taskProjectId": (view.get("taskProject") or {}).get("id", ""),
         "nextMilestones": next_ms,
         "needsYou": needs,
@@ -955,31 +1127,77 @@ def _meeting_source(p) -> dict:
             "url": f"/construction/project:{p.id}:overview"}
 
 
-def _meetings(db: Session, p, me: str) -> list:
-    """The job's meeting notes the caller may read (the Notes rule: owner and
-    shares only), newest first."""
+def _meeting_notes(db: Session, p) -> list:
+    """Every live note whose source is this job, newest first."""
     import json
     from routers import notes
     N = models.NexusNote
     key = '"kind": "construction_job", "id": ' + json.dumps(p.id)
-    rows = [n for n in db.query(N).filter(N.trashed_at == "", N.source.like(f"%{key}%"))
+    return [n for n in db.query(N).filter(N.trashed_at == "", N.source.like(f"%{key}%"))
             .order_by(N.created_at.desc()).limit(200).all()
-            if (notes._source_out(n) or {}).get("id") == p.id and notes._access(n, me)][:MEETINGS_ON_CARD]
+            if (notes._source_out(n) or {}).get("id") == p.id]
+
+
+def _meetings(db: Session, p, me: str) -> list:
+    """The job's meeting notes the caller may read (the Notes rule: owner and
+    shares only), newest first."""
+    from routers import notes
+    rows = [n for n in _meeting_notes(db, p) if notes._access(n, me)][:MEETINGS_ON_CARD]
     return [{"id": n.id, "title": n.title or "Meeting", "day": n.day or "", "createdAt": n.created_at or ""}
             for n in rows]
 
 
+def meeting_shares_follow(db: Session, p, removed, added) -> int:
+    """The job's meeting notes follow its people (12/29/2026): whoever is
+    taken off the job is taken off every one of them, and whoever joins is
+    given them - a manager to edit, the crew to read. The shares were written
+    once, when the meeting was made, so a person taken off kept the minutes
+    and a person added never saw them. Someone the note's owner shared it
+    with by hand is left alone. Called inside the job's own save
+    (construction_tasks.carry_job_changes); does not commit."""
+    import json
+    from routers import notes
+    gone = {(e or "").strip().lower() for e in removed or []}
+    new = {(e or "").strip().lower() for e in added or []} - gone
+    if not gone and not new:
+        return 0
+    managers = _emails(p.manager_emails)
+    n = 0
+    for note in _meeting_notes(db, p):
+        owner = (note.owner_email or "").lower()
+        was = notes._shares(note)
+        now = [x for x in was if x["email"] not in gone]
+        have = {x["email"] for x in now}
+        for e in sorted(new - have - {owner, ""}):
+            now.append({"email": e, "can": "edit" if e in managers else "read"})
+        now = now[:notes.SHARES_MAX]
+        if now != was:
+            note.shared_with = json.dumps(now)
+            n += 1
+    return n
+
+
 @router.post("/projects/{job_id}/meetings", status_code=201)
-def new_meeting(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def new_meeting(job_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db),
+                idem: Idem = Depends(idempotency)):
     """New Meeting: a note titled "<Job> Meeting MM/DD/YYYY" with the Meeting
     Minutes headings, its source the job, shared with the job's managers (Can
     Edit) and crew (Can Read) who are in the caller's Nexus People - no bell,
-    the job's Meetings card lists it. Everything after is Notes as it is."""
+    the job's Meetings card lists it. Everything after is Notes as it is.
+    For the people who work the job - its crew, its managers and its
+    reviewers (12/29/2026): someone who only reads the job, an executive on
+    its list, could start a note that went to the whole crew. The shares then
+    follow the job's people (meeting_shares_follow)."""
     import json
     from html import escape
     from routers import notes
     from routers.myhr import people_directory
+    hit = idem.replay(db, user)
+    if hit is not None:
+        return hit
     p = _readable(db, job_id, user)
+    if not _on_job(db, user, p):
+        raise HTTPException(403, "Only the job's crew and managers can start a meeting note.")
     me = _me(user)
     today = _jobsite_today(db, p)
     n = notes._new_note(me, kind="note", title=f"{p.name or 'Job'} Meeting {today:%m/%d/%Y}"[:notes.TITLE_MAX],
@@ -996,8 +1214,11 @@ def new_meeting(job_id: str, user: dict = Depends(get_current_user), db: Session
                                 if e != me and e in people][:notes.SHARES_MAX])
     notes._content_changed(n, me)
     db.add(n)
-    db.commit()
-    return notes._full(n, me)
+    db.flush()
+    out = notes._full(n, me)
+    idem.remember(db, user, out, 201)
+    lost = idem.commit(db, user)
+    return lost if lost is not None else out
 
 
 # ── Lookups other modules call ───────────────────────────────────────────────
@@ -1227,9 +1448,10 @@ def property_jobs(property_id: str, user: dict = Depends(get_current_user), db: 
     health = health_for(db, open_)
     sched = _schedule_lines(db, open_, user)
     facts = job_facts(db, open_ + done)
-    return {"open": [{**project_to_dict(j, with_cost=False, facts=facts[j.id], health=health.get(j.id)),
+    me = _me(user)
+    return {"open": [{**project_to_dict(j, with_cost=False, facts=facts[j.id], health=health.get(j.id), me=me),
                       **sched.get(j.id, {})} for j in open_],
-            "recent": [project_to_dict(j, with_cost=False, facts=facts[j.id]) for j in done]}
+            "recent": [project_to_dict(j, with_cost=False, facts=facts[j.id], me=me) for j in done]}
 
 
 @router.get("/properties/{property_id}/subs")

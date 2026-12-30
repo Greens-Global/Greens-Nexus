@@ -149,7 +149,8 @@ describe('People review fixes', () => {
     answers.getGeofence = { geofence: { mode: 'remote', exemptions: ex({ own: false, via: '' }) }, lastPunchLocation: null, workSites: [] };
     answers.timeSchedule = { employees: [], usual: {}, shifts: [], groups: [] };
     answers.setGeofence = { mode: 'remote', exemptions: ex({ own: true, via: '' }) };
-    render(<TimeTab e={ANA} toastOk={vi.fn()} toastErr={vi.fn()} />);
+    // canEdit: the page's own answer now counts too (People review, 12/29/2026).
+    render(<TimeTab e={ANA} canEdit toastOk={vi.fn()} toastErr={vi.fn()} />);
     const mon = await screen.findByRole('switch', { name: 'Exempt From Screen-Share Monitoring' });
     expect(mon.checked).toBe(true);
     expect(mon.disabled).toBe(true);

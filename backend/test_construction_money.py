@@ -148,15 +148,20 @@ class MoneyTests(JobsBase):
     def test_crew_and_managers_without_accounting_see_no_figure(self):
         self.as_(CREW)
         body = self.money().json()
-        self.assertEqual(body, {"allowed": False, "reason": "Money is for managers and above."})
+        self.assertEqual(body, {"allowed": False, "reason": "You do not have access to this job's money."})
         self.db.query(models.NexusGroupMember).filter(models.NexusGroupMember.email == MGR_A).delete()
         self.db.commit()
         cache.module_grants.invalidate()
         self.as_(MGR_A)
+        # Neil, 12/29/2026: a job's manager sees what Nexus keeps without the
+        # Accounting grant; every figure from the books is null and says why.
         body = self.money().json()
-        self.assertFalse(body["allowed"])
-        self.assertEqual(body["reason"], "Money needs Accounting access.")
-        self.assertEqual(self.calls, [], "no figure is read for someone who may not see it")
+        self.assertTrue(body["allowed"])
+        self.assertEqual(body["books"], {"allowed": False, "reason": "Actual cost needs Accounting access."})
+        self.assertEqual((body["actual"], body["client"], body["forecast"], body["overBy"], body["commitments"]["billedKnown"]),
+                         (None, None, None, None, False))
+        self.assertEqual((body["canEdit"], body["canMap"]), (True, False))
+        self.assertEqual(self.calls, [], "no figure is read from the books for someone who may not read them")
 
     def test_another_companys_job_is_a_404(self):
         self.as_(MGR_B)
@@ -179,8 +184,11 @@ class MoneyTests(JobsBase):
         self.db.commit()
         self.as_(MGR_A2)
         body = self.money().json()
-        self.assertFalse(body["allowed"])
-        self.assertNotIn("actual", body)
+        # What Nexus keeps still shows (12/29/2026); nothing is read from an
+        # entity outside the caller's accounting access.
+        self.assertTrue(body["allowed"])
+        self.assertEqual(body["books"], {"allowed": False, "reason": "This job books to an entity outside your accounting access."})
+        self.assertIsNone(body["actual"])
         self.assertFalse(any(p.endswith("/buckets") for p, _ in self.calls))
 
     # ── The figures ──────────────────────────────────────────────────────
@@ -285,7 +293,8 @@ class MoneyTests(JobsBase):
         self.assertTrue(body["overBudget"])
         flags = self.client.get("/construction/money/flags").json()["flags"]
         # Round Two: the Program table reads the same figures the tab shows.
-        self.assertEqual(flags, {"pa": {"overBudget": True, "actual": 51300.0, "budget": 60000.0, "forecast": 60300.0}})
+        self.assertEqual(flags, {"pa": {"overBudget": True, "overBy": 300.0, "actual": 51300.0, "budget": 60000.0, "forecast": 60300.0}})
+        self.assertEqual(body["overBy"], 300.0)
         path, params = next(c for c in self.calls if c[1].get("by") == "project")
         self.assertEqual((params["project"], params["location"]), ("PJ-104", "15000"))
         # Another job manager who is neither the approver nor HR sees no names.
@@ -306,11 +315,12 @@ class MoneyTests(JobsBase):
         self.assertEqual(set(self.client.get("/construction/money/flags").json()["flags"]), {"pa", "pc"})
         self.as_(MGR_A2)
         self.assertEqual(set(self.client.get("/construction/money/flags").json()["flags"]), {"pa"})
-        self.assertFalse(self.client.get("/construction/projects/pc/money").json()["allowed"])
+        self.assertEqual(self.client.get("/construction/projects/pc/money").json()["books"]["allowed"], False)
         self.as_(ADMIN4)
         self.assertEqual(self.client.get("/construction/money/flags").json(), {"flags": {}})
         body = self.money().json()
-        self.assertFalse(body["allowed"])
+        # No entity assigned yet (fail closed): nothing from the books, what Nexus keeps still shows.
+        self.assertEqual((body["allowed"], body["books"]["allowed"], body["actual"]), (True, False, None))
 
     # ── Mapping ──────────────────────────────────────────────────────────
     def test_mapping_checks_permission_entity_and_code(self):
@@ -419,7 +429,10 @@ class MoneyTests(JobsBase):
         got = construction_money.job_changes(self.db, "pa")
         self.assertEqual([(c["number"], c["status"], c["state"], c["amount"]) for c in got],
                          [("CO-001", "signed", "approved", 5000.0), ("CO-002", "awaiting_approval", "pending", 700.0),
-                          ("CO-003", "sent", "pending", 500.0)])
+                          ("CO-003", "sent", "pending", 500.0), ("CO-004", "draft", "draft", 50.0)])
+        # A draft is said apart: never approved, never pending.
+        self.assertEqual({k: construction_money.change_figures(got)[k] for k in ("approved", "pending", "draft")},
+                         {"approved": 5000.0, "pending": 1200.0, "draft": 50.0})
         self.as_(MGR_A)
         body = self.money().json()
         self.assertEqual(body["budget"]["amount"], 65000.0)
@@ -427,7 +440,9 @@ class MoneyTests(JobsBase):
         self.assertEqual(len(body["changes"]["rows"]), 3)
         # max(65,000 + 1,200, 51,300 + 0)
         self.assertEqual(body["forecast"], 66200.0)
-        self.assertEqual(body["variance"], -1200.0)
+        # 12/29/2026: measured against the budget WITH its pending changes -
+        # a pending change alone never reads as a job running over.
+        self.assertEqual((body["variance"], body["overBy"], body["overBudget"]), (0.0, 0.0, False))
         # 11/28/2026: signing a change order adds it to the job's contract value
         # (construction_changes.apply). One that is applied is already in the
         # budget - it used to be added a second time.

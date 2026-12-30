@@ -53,8 +53,11 @@ export default function EditJobSheet({ project, money = null, onClose, onSaved }
   const books = useBooksDraft(project, money);
   // Round Three item 2 (11/11/2026): the client, an Intacct customer - its own call under the one Save.
   const client = useClientDraft(project, books.show);
-  // Round Three item 3: the labor cost codes, with the Books rows' gate.
-  const labor = useLaborCodesDraft(project, books.show);
+  // Round Three item 3: the labor cost codes. They are the job managers' to
+  // keep, with or without Accounting access (Neil, 12/29/2026 - `books.edit`);
+  // mapping the job to the books and picking its client still need that
+  // access (`books.show` - the customer list is Intacct's).
+  const labor = useLaborCodesDraft(project, books.edit);
   const dirty = jobDirty || books.dirty || client.dirty || labor.dirty;
   const reset = () => { resetJob(); books.reset(); client.reset(); labor.reset(); };
   const people = useNexusPeople();

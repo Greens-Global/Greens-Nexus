@@ -127,7 +127,7 @@ describe('MreTab', () => {
     render(<MreTab />);
     const vendor = await screen.findByText('San Diego Gas & Electric');
     fireEvent.mouseEnter(vendor);
-    expect(await screen.findByText('800-411-7343', {}, { timeout: 2000 })).toBeTruthy();
+    expect(await screen.findByText('+1 (800) 411-7343', {}, { timeout: 2000 })).toBeTruthy();   // Intacct's number, shown the one way (Neil, 12/29/2026)
     expect(screen.getByText('billing@sdge.example')).toBeTruthy();
     expect(screen.getByText(/8326 Century Park Ct/)).toBeTruthy();
     expect(api.getMreVendor).toHaveBeenCalledWith('V-SDGE');

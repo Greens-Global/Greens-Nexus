@@ -271,7 +271,7 @@ describe('PartnersTab - the 10/23 call', () => {
     expect(file.name).toMatch(/^Vendors - \d{2}-\d{2}-\d{4}\.csv$/);
     const t = partnersTable(vendors, { kind: 'vendor', fromLedger: false });
     expect(t.columns.map((c) => c.label)).toEqual(['Vendor Number', 'Name', 'Email', 'Phone', 'City', 'Terms', 'Status', 'Entity']);
-    expect(t.rows[0]).toEqual(['V00012', 'Acme Plumbing', 'ap@acme.com', '760-555-0100', 'Escondido', 'Net 30', 'active', '15000']);
+    expect(t.rows[0]).toEqual(['V00012', 'Acme Plumbing', 'ap@acme.com', '+1 (760) 555-0100', 'Escondido', 'Net 30', 'active', '15000']);
     expect(t.subtitle).toMatch(/^2 vendors · As of \d{2}\/\d{2}\/\d{4}$/);
   });
 

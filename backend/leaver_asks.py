@@ -21,6 +21,9 @@ a leaver's allocator (routers/items.force_return_person):
     the backup approves it when they may (they run the job and may see its
     money), else it goes back to Draft for its writer to name someone who can
     (construction_changes.hand_approvals, 12/27/2026);
+  - the construction jobs they managed or ran as superintendent: the backup
+    takes that part on each open job, the leaver comes off its lists, and the
+    job's own asks follow (construction_notify.hand_job_roles, 12/29/2026);
   - a Time Sheet waiting on them as its reviewer: the reviewer becomes the
     employee's reviewer now (manager_of - the new manager), else the backup;
   - an envelope they still had to sign for someone else: never re-signed by
@@ -37,6 +40,7 @@ never deleted. Never raises: an offboarding never fails on a notice."""
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -78,6 +82,20 @@ def _send_on(db, row, to: str, why: str) -> None:
              priority=int(row.priority or 0)))
 
 
+def _left_day(emp) -> str:
+    """The day they left, YYYY-MM-DD: the last day on their record (the newest
+    Left entry of the status log), else today where the company works. Never
+    the UTC date, which is a day ahead from 4 PM Pacific (People review,
+    12/29/2026)."""
+    import exit_statement
+    import hr_life_events
+    try:
+        day = str(exit_statement._left_entry(emp).get("effectiveDate") or "")[:10]
+    except Exception:   # noqa: BLE001 - a record with no log reads as today
+        day = ""
+    return day if re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) else hr_life_events._today()
+
+
 def hand_on(db, emp, to: str, actor: str = "") -> dict:
     """Send `emp`'s open asks to `to` and settle theirs. The caller commits.
     Returns counts for the exit's record."""
@@ -91,7 +109,7 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
         from hr_life_events import person_name
         from timesheet_review import us_date
         name = person_name(db, leaver) or leaver
-        why = f"Was waiting on {name}, who left on {us_date(_now()[:10])}."
+        why = f"Was waiting on {name}, who left on {us_date(_left_day(emp))}."
         N = models.NexusNotification
         mine = (db.query(N).filter(func.lower(N.recipient) == leaver,
                                    or_(N.actioned == False, N.actioned.is_(None)))   # noqa: E712
@@ -130,6 +148,13 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
                 if to in [c.lower() for c in current_approvers(ap)]:
                     done_refs.add(f"wf-approval:{ap.id}")
 
+        # The jobs they ran (12/29/2026): the backup manages them, or is their
+        # superintendent, from here - before the change orders, which go to
+        # the backup only when that person runs the job.
+        import construction_notify
+        roles = construction_notify.hand_job_roles(db, leaver, to, actor)
+        out["jobs"] = len(roles["jobs"])
+
         # Construction change orders they were to approve inside the company.
         import construction_changes
         handed = construction_changes.hand_approvals(db, leaver, to, why)
@@ -164,6 +189,12 @@ def hand_on(db, emp, to: str, actor: str = "") -> dict:
                 if r is not None and (r.manager_email or "") and r.manager_email != leaver:
                     _send_on(db, row, r.manager_email, why)
                     out["notices"] += 1
+            elif row.type in construction_notify.ROLE_ASKS and roles["jobs"]:
+                # A job's ask (a log to review, a permit running out): the
+                # backup holds the part now; a copy that is not theirs to
+                # answer is settled by the bell's own check.
+                _send_on(db, row, to, why)
+                out["notices"] += 1
             elif (row.title or "").startswith(bell_settle.SIGN_TITLE) and ref:
                 out["signers"] += _ask_sender(db, ref, leaver, name, to, emp)
             elif (row.requested_by == "nexus-sign" or row.type in COPY_TYPES

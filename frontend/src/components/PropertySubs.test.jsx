@@ -18,7 +18,7 @@ describe('PropertySubs', () => {
     window.addEventListener('nexus:navigate', go);
     render(<PropertySubs propertyId="austin" />);
     expect(await screen.findByText('Bright Electric')).toBeTruthy();
-    expect(screen.getByText('Papers Expired')).toBeTruthy();
+    expect(screen.getByText('Expired')).toBeTruthy();   // Construction's own words for the four states (12/29/2026)
     expect(screen.getByText('Insurance Certificate expired 01/01/2020.')).toBeTruthy();
     expect(screen.getByText('Papers Current')).toBeTruthy();
     expect(screen.getByText(/Was on/)).toBeTruthy();

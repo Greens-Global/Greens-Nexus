@@ -7,6 +7,7 @@ import uuid
 import httpx
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -14,13 +15,16 @@ from pydantic import BaseModel
 from typing import Optional
 from database import get_db
 import department_teams
+import people_guard
 import person_phones
+import person_secrets
 import workflows
 from notify_company import notification_company
 from auth import require_module_grant, require_owner, hr_scope, is_team_scope, get_current_user, hr_team_limited, admits_blank
 from routers.stepup import require_stepup
 from currency import is_currency
 from models import NexusEmployee, PayrollRate, HrRemovedIdentity, PayrollRateHistory
+from phone_format import standard as standard_phone
 from services import logo_video
 
 # HR data is the most sensitive in the app. Access is grant-driven (Jun 17): a
@@ -205,7 +209,39 @@ def _next_code(db: Session) -> str:
     return f"GG-{best + 1:03d}"
 
 
-def _serialize(e: NexusEmployee, db: Session = None, tiers: dict = None, countries: dict = None) -> dict:
+def _iso_later(a: str, b: str) -> bool:
+    """Is the ISO time `a` after `b` ('' = never)?"""
+    if not a or not b:
+        return bool(a)
+    try:
+        return datetime.fromisoformat(a) > datetime.fromisoformat(b)
+    except (TypeError, ValueError):
+        return a > b
+
+
+def _m365_sync_out(e: NexusEmployee, db: Session = None, last_pass: str = None) -> dict:
+    """When this person was last in step with Microsoft 365: the later of
+    their own time and the last completed pass over everyone (People review,
+    12/29/2026 - a pass that moves nothing for a person no longer writes a
+    time on them, so their own time alone read as days old). The pass covers
+    a linked person who has not left and is still in Nexus. `last_pass` comes
+    from a list, `db` reads it once per request; with neither, their own time
+    as before."""
+    out = {k: (e.m365_sync or {}).get(k, "") for k in ("at", "error")} if isinstance(e.m365_sync, dict) else {}
+    covered = (e.m365_id or "").strip() and (e.status or "") != "offboarded" and not (e.deleted_at or "")
+    if (last_pass is None and db is None) or not covered:
+        return out
+    if last_pass is None:
+        import m365_profile_sync
+        import request_memo
+        last_pass = request_memo.get(db, "m365.last_pass", lambda: m365_profile_sync.last_pass_at(db))
+    if last_pass and _iso_later(last_pass, out.get("at") or ""):
+        out = {"at": last_pass, "error": out.get("error", "")}
+    return out
+
+
+def _serialize(e: NexusEmployee, db: Session = None, tiers: dict = None, countries: dict = None,
+               last_pass: str = None) -> dict:
     # The tier mark beside the name (Neil, 11/02/2026): `tiers` is
     # auth.tiers_by_email(db) for a list (one query), `db` reads one person
     # through the role cache; neither given = '' (the field is always there).
@@ -249,12 +285,14 @@ def _serialize(e: NexusEmployee, db: Session = None, tiers: dict = None, countri
         "city":           e.city or "",
         "state":          e.state or "",
         "postalCode":     e.postal_code or "",
-        "m365Sync":       {k: (e.m365_sync or {}).get(k, "") for k in ("at", "error")} if isinstance(e.m365_sync, dict) else {},
+        "m365Sync":       _m365_sync_out(e, db, last_pass),
         "company":        e.company,
         "division":       e.division or "",
         "identityType":   e.identity_type or "internal",
         "contractor":     e.contractor or {},
-        "personal":       e.personal or {},
+        # Never the National ID itself, only its last four (Neil, 12/29/2026);
+        # the whole number goes out through /reveal, each time recorded.
+        "personal":       person_secrets.personal_out(e.personal),
         "compliance":     e.compliance or {},
         "statusLog":      e.status_log or [],
         "notes":          e.notes,
@@ -339,13 +377,17 @@ def list_employees(deleted: bool = False, user: dict = Depends(require_hr_read),
               .filter(NexusEmployee.deleted_at != "", NexusEmployee.deleted_at.isnot(None)))
     rows = q.order_by(NexusEmployee.first_name, NexusEmployee.last_name).all()
     tiers = __import__("auth").tiers_by_email(db)
+    # The last Microsoft 365 pass, read once for the whole list (_m365_sync_out).
+    import m365_profile_sync
+    import request_memo
+    last_pass = request_memo.get(db, "m365.last_pass", lambda: m365_profile_sync.last_pass_at(db))
     if is_team_scope(scope):
-        out = [_team_view(_serialize(e, tiers=tiers)) for e in rows]
+        out = [_team_view(_serialize(e, tiers=tiers, last_pass=last_pass)) for e in rows]
     else:
         sees_pay = _has_comp(user, db)
         from holiday_policies import company_countries
         countries = company_countries(db, [e.company for e in rows])
-        out = [_serialize(e, tiers=tiers, countries=countries) for e in rows]
+        out = [_serialize(e, tiers=tiers, countries=countries, last_pass=last_pass) for e in rows]
         if not sees_pay:
             for o in out:
                 o["contractor"] = {k: v for k, v in (o.get("contractor") or {}).items() if k not in _CONTRACTOR_PAY}
@@ -448,9 +490,28 @@ def _norm_gstin(v) -> str:
     return g
 
 
+def _phone_country(db: Session, own: Optional[str], company: Optional[str]) -> str:
+    """The country a number typed with no code belongs to (Neil, 12/29/2026,
+    phone_format.py): the person's own, else their company's."""
+    own, company = (own or "").strip().upper(), (company or "").strip()
+    if own or not company:
+        return own
+    from holiday_policies import company_countries
+    return company_countries(db, [company]).get(company, "")
+
+
+def _standard_emergency(personal: dict, country: str) -> dict:
+    """The emergency contact's phone in the one standard form."""
+    em = personal.get("emergency")
+    if not isinstance(em, dict) or not em.get("phone"):
+        return personal
+    return {**personal, "emergency": {**em, "phone": standard_phone(em["phone"], country)}}
+
+
 def _team_view(row: dict) -> dict:
-    """An employee as a manager sees them in People (Oct 6): Overview as is,
-    but no Compliance records and no contractor rate - never pay."""
+    """An employee as a manager sees them in People (Oct 6): the job and work
+    contact details of Overview, but no Compliance records and no contractor
+    rate - never pay - and of the personal record only the emergency contact."""
     row["compliance"] = {}
     row["otherPhones"] = person_phones.shared(row.get("otherPhones"))     # never an HR Only number
     row["contractor"] = {k: v for k, v in (row.get("contractor") or {}).items() if k not in _CONTRACTOR_PAY}
@@ -458,7 +519,16 @@ def _team_view(row: dict) -> dict:
     # the screen masked it, but the JSON carried it whole to every manager.
     # The person's own My HR drops the same key (myhr.py, "masked IDs stay
     # HR-side").
-    row["personal"] = {k: v for k, v in (row.get("personal") or {}).items() if k != "nationalId"}
+    # And only the emergency contact of the personal record (Neil, 12/29/2026,
+    # replacing part of the 10/06/2026 "Overview as is"): a manager needs who
+    # to call, not the date of birth, the home address, the personal email,
+    # HR's notes or why a status changed.
+    emergency = (row.get("personal") or {}).get("emergency")
+    row["personal"] = {"emergency": emergency} if emergency else {}
+    row["personalEmail"] = ""
+    row["notes"] = ""
+    row["statusLog"] = [{k: x[k] for k in ("from", "to", "effectiveDate", "by", "at") if k in x}
+                        for x in (row.get("statusLog") or []) if isinstance(x, dict)]
     return row
 
 
@@ -467,6 +537,11 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
     if not body.first_name.strip():
         raise HTTPException(400, "first_name is required")
     _validate(body.employment_type, body.status, body.identity_type)
+    # A new person starts as Onboarding or Active (People review, 12/29/2026):
+    # Left goes through Offboard, Inactive through Change Status, and a staged
+    # outside account is made in External Users - none of them here.
+    if (body.status or "active") not in ("onboarding", "active"):
+        raise HTTPException(400, "A new person starts as Onboarding or Active.")
     scope = hr_scope(user, db)
     if scope is not None and (body.company or "").strip() not in scope:
         raise HTTPException(403, "Pick one of your companies - your People access is limited to specific companies")
@@ -474,6 +549,9 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
     if new_email and (db.query(NexusEmployee.id)
                         .filter(func.lower(NexusEmployee.work_email) == new_email).first()):
         raise HTTPException(409, f"{new_email} is already the work email of another person in People")
+    # The same manager checks the profile save makes (People review, 12/29/2026).
+    _check_manager_fields(db, {"manager_email": body.manager_email,
+                               "backup_manager_email": body.backup_manager_email}, scope, own={new_email})
     # A contractor's rate is pay (Neil, 11/11/2026): the same rule as the
     # profile save - only Pay & Benefits sets it, on a new person too (People
     # pass, 11/16/2026: Add Person let anyone set it, then hid it from them).
@@ -481,6 +559,7 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
             and not _has_comp(user, db)):
         raise HTTPException(403, "Only Pay & Benefits sets a contractor's rate.")
     now = datetime.now(timezone.utc).isoformat()
+    lives_in = _phone_country(db, body.country, body.company)
     row = NexusEmployee(
         id=str(uuid.uuid4()),
         employee_code=_next_code(db),
@@ -488,7 +567,7 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         last_name=(body.last_name or "").strip(),
         work_email=(body.work_email or "").strip().lower(),
         personal_email=(body.personal_email or "").strip().lower(),
-        phone=(body.phone or "").strip(),
+        phone=standard_phone(body.phone or "", lives_in),
         job_title=(body.job_title or "").strip(),
         designation=(body.designation or "").strip(),
         department=(body.department or "").strip(),
@@ -499,7 +578,7 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         status=body.status or "active",
         location=(body.location or "").strip(),
         country=(body.country or "").strip().upper(),
-        office_phone=(body.office_phone or "").strip(),
+        office_phone=standard_phone(body.office_phone or "", lives_in),
         street_address=(body.street_address or "").strip(),
         city=(body.city or "").strip(),
         state=(body.state or "").strip(),
@@ -507,7 +586,7 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         company=(body.company or "").strip(),
         identity_type=body.identity_type or "internal",
         contractor=_norm_contractor(body.contractor),
-        personal=body.personal or {},
+        personal=_standard_emergency(person_secrets.personal_in({}, body.personal or {}), lives_in),
         compliance=_norm_compliance(body.compliance),
         notes=body.notes or "",
         on_schedule=0 if body.on_schedule is False else 1,
@@ -531,6 +610,12 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         db.query(HrRemovedIdentity).filter(HrRemovedIdentity.work_email == _wemail).delete()
     db.commit()
     db.refresh(row)
+    if _wemail:
+        # Someone removed and added again gets in at their next request, not
+        # up to a minute later (People review, 12/29/2026): the sign-in check
+        # keeps its answer about an address for 60 seconds.
+        import auth
+        auth.invalidate_external_cache(_wemail)
     out = _pay_view(_with_backup(db, _serialize(row, db=db)), user, db)
     # Were they a candidate? The screen offers to mark them hired (hiring_in_people).
     import hiring_in_people
@@ -568,16 +653,94 @@ def _check_identity_fields(db: Session, row: NexusEmployee, fields: dict, scope)
         if (db.query(NexusEmployee.id)
               .filter(func.lower(NexusEmployee.work_email) == email, NexusEmployee.id != row.id).first()):
             raise HTTPException(409, f"{email} is already the work email of another person in People")
-    if scope is None or is_team_scope(scope):
-        return
+    _check_manager_fields(db, fields, scope, row=row,
+                          own={(row.work_email or "").strip().lower(), (fields.get("work_email") or "").strip().lower()})
+
+
+def _check_manager_fields(db: Session, fields: dict, scope, *, row: Optional[NexusEmployee] = None,
+                          own=()) -> None:
+    """A Manager / Backup Manager being set to a new address (clearing it and
+    saving it unchanged are never checked):
+    - a person in People who is Active or Onboarding, and never the person
+      themselves - for every caller, as the Workflows action requires (People
+      review, 12/29/2026: a caller with no company limit could save a typo,
+      someone who left or the person's own address). Onboarding counts, so a
+      manager who has not started yet can be named.
+    - inside the caller's People access, for a caller limited to companies."""
     for key in ("manager_email", "backup_manager_email"):
         mgr_email = (fields.get(key) or "").strip().lower()
-        if not mgr_email or mgr_email == (getattr(row, key, "") or "").strip().lower():
+        if not mgr_email or (row is not None and mgr_email == (getattr(row, key, "") or "").strip().lower()):
             continue
-        mgr = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == mgr_email).first()
-        if mgr is not None and not _in_scope(mgr, scope):
-            label = "Manager" if key == "manager_email" else "Backup Manager"
+        label = "Manager" if key == "manager_email" else "Backup Manager"
+        if mgr_email in own:
+            raise HTTPException(400, f"A person cannot be their own {label.lower()}.")
+        # A rehire has two rows under one address: the one who works here counts.
+        mgr = next((m for m in db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == mgr_email).all()
+                    if (m.status or "active") in ("active", "onboarding")), None)
+        if mgr is None:
+            raise HTTPException(400, f"{label}: {mgr_email} is not an active person in People - pick someone "
+                                     "who works here.")
+        if scope is not None and not is_team_scope(scope) and not _in_scope(mgr, scope):
             raise HTTPException(403, f"{label}: that person is outside your People access")
+
+
+def move_access_to_email(db: Session, old: str, new: str, emp_id: str) -> bool:
+    """A work email changed: the tier, the Access Groups and the access limits
+    are keyed by email, and so is the Manager / Backup Manager on every person
+    who reports to them, so they follow the person to the new address in the
+    same save (People review, 12/29/2026: only pay moved, so the new address
+    had no tier or groups and their reports still named the old one). The
+    same three tables an outside user's corrected address carries
+    (external_users.update_external_user). A tier already under the new
+    address is kept when it is the higher one. True = something may have
+    moved: the caller commits, then clears the caches."""
+    from models import NexusRole, NexusGroupMember, NexusAccessScope
+    import auth
+    old, new = (old or "").strip().lower(), (new or "").strip().lower()
+    if not old or not new or old == new:
+        return False
+    # The old address is still someone else's who works here: it stays theirs.
+    if (db.query(NexusEmployee.id)
+          .filter(func.lower(NexusEmployee.work_email) == old, NexusEmployee.id != emp_id,
+                  NexusEmployee.status != "offboarded").first()):
+        return False
+    held = db.query(NexusRole.email, NexusRole.role, NexusRole.assigned_by, NexusRole.tier_pinned).filter(
+        func.lower(NexusRole.email) == old).first()
+    there = db.query(NexusRole.email, NexusRole.role).filter(func.lower(NexusRole.email) == new).first()
+    if held and not there:
+        db.query(NexusRole).filter(NexusRole.email == held.email).update({"email": new}, synchronize_session=False)
+    elif held and there:
+        if auth._LEVELS.get(held.role, 1) > auth._LEVELS.get(there.role, 1):
+            db.query(NexusRole).filter(NexusRole.email == there.email).update(
+                {"role": held.role, "assigned_by": held.assigned_by, "tier_pinned": held.tier_pinned},
+                synchronize_session=False)
+        db.query(NexusRole).filter(NexusRole.email == held.email).delete(synchronize_session=False)
+    # A group both addresses are in keeps the new address's row (group + email is the key).
+    both = [g for (g,) in db.query(NexusGroupMember.group_id).filter(func.lower(NexusGroupMember.email) == new).all()]
+    mine = db.query(NexusGroupMember).filter(func.lower(NexusGroupMember.email) == old)
+    if both:
+        mine.filter(NexusGroupMember.group_id.in_(both)).delete(synchronize_session=False)
+    mine.update({"email": new}, synchronize_session=False)
+    db.query(NexusAccessScope).filter(func.lower(NexusAccessScope.email) == old).update(
+        {"email": new}, synchronize_session=False)
+    # Row by row, so each report's change is in the change log like any other.
+    now = datetime.now(timezone.utc).isoformat()
+    for p in (db.query(NexusEmployee).execution_options(include_deleted=True)
+              .filter(NexusEmployee.id != emp_id,
+                      or_(func.lower(NexusEmployee.manager_email) == old,
+                          func.lower(NexusEmployee.backup_manager_email) == old)).all()):
+        if (p.manager_email or "").strip().lower() == old:
+            p.manager_email = new
+        if (p.backup_manager_email or "").strip().lower() == old:
+            p.backup_manager_email = new
+        p.updated_at = now
+    return True
+
+
+# The one door in and out of Staged, said the same by the profile save and by
+# Change Status (People review, 12/29/2026).
+STAGED_LEAVES = "This account is staged for testing - use Release & Send Invite (or Remove it)."
+STAGED_ENTERS = "Staged is only for an outside account made for testing in External Users."
 
 
 def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: dict, *, scope,
@@ -614,11 +777,35 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         if target and auth.level_for(target, db) >= auth._LEVELS["administrator"]:
             raise HTTPException(403, "Only a Super Administrator changes an Administrator's company.")
     _validate(fields.get("employment_type"), fields.get("status"), fields.get("identity_type"))
+    # Account Type (Neil, 12/29/2026): an Administrator's to change, a Super
+    # Administrator's when the person is an Administrator or a Super
+    # Administrator, and nobody changes their own. By the caller's LEVEL, as
+    # the screen reads it - a caller with none (a workflow run as Nexus) is
+    # refused like anyone below Administrator. Add Person may still add a
+    # Guest (Neil, 11/03/2026): that is create_employee, not this.
+    to_type = fields.get("identity_type")
+    if to_type is not None and to_type != (row.identity_type or "internal"):
+        if int((user or {}).get("level", 0) or 0) < auth._LEVELS["administrator"]:
+            raise HTTPException(403, "Only an Administrator changes Account Type.")
+        people_guard.refuse_above(db, user, row, "change the Account Type of")
+        addr = ((row.work_email if fields.get("work_email") is None else fields["work_email"]) or "").strip().lower()
+        if to_type == "internal" and addr and not _in_company_domain(addr, tuple(_entity_domain_map(db))):
+            raise HTTPException(400, "Internal is for a company address - this person's work email is outside "
+                                     "the company's domains.")
     # Offboarding goes through Offboard (POST /employees/{eid}/offboard), which
     # requires the termination date and runs the leaver steps (Neil, Teams
     # 11/02/2026) - the generic profile save must not slip past it.
     if fields.get("status") == "offboarded" and (row.status or "") != "offboarded":
         raise HTTPException(400, OFFBOARD_ONLY)
+    # A staged account leaves staging through one door, Release & Send Invite
+    # in External Users (or Remove), and enters it only when it is made there
+    # (People review, 12/29/2026): a save to Active here would release it
+    # without ever sending the invitation.
+    to_status = fields.get("status")
+    if to_status is not None and to_status != (row.status or "") and "staged" in (to_status, row.status or ""):
+        if (row.status or "") == "staged":
+            raise HTTPException(409, STAGED_LEAVES)
+        raise HTTPException(409, STAGED_ENTERS)
     first_name = fields.get("first_name")
     if first_name is not None and not first_name.strip():
         raise HTTPException(400, "first_name cannot be empty")
@@ -628,6 +815,15 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
     # opened cannot write back a next invoice number a finalized period moved
     # on, or an emergency contact the person changed in My HR. A key sent as
     # "" clears it (the normalizers drop an empty PAN / invoice number).
+    # The National ID is sealed on the way in, and the last four a screen was
+    # sent never comes back as a value (Neil, 12/29/2026, person_secrets.py).
+    lives_in = ""
+    if fields.get("phone") or fields.get("office_phone") or fields.get("other_phones") or fields.get("personal"):
+        lives_in = _phone_country(db, fields.get("country") if fields.get("country") is not None else row.country,
+                                  company if company is not None else row.company)
+    if isinstance(fields.get("personal"), dict):
+        fields = {**fields, "personal": _standard_emergency(
+            person_secrets.personal_in(row.personal, fields["personal"]), lives_in)}
     for key in ("contractor", "personal", "compliance"):
         if isinstance(fields.get(key), dict):
             fields = {**fields, key: {**(getattr(row, key, None) or {}), **fields[key]}}
@@ -654,8 +850,12 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
             continue
         if key == "external_company" and not is_external:
             continue   # an outside company only means something on a guest / external row
+        if key in ("personal_email", "notes") and is_team_scope(scope):
+            continue   # a manager's copy has these blank (_team_view): never theirs to write back
         if key in ("work_email", "personal_email", "manager_email", "backup_manager_email"):
             value = value.strip().lower()
+        elif key in ("phone", "office_phone"):
+            value = standard_phone(value, lives_in)
         elif isinstance(value, str) and key != "notes":
             value = value.strip()
         elif key == "contractor":
@@ -666,7 +866,7 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
             if is_team_scope(scope):      # a manager's screen never had the HR Only ones: they stay
                 value = [*value, *(p for p in person_phones.of(row) if p.get("hrOnly"))]
             try:
-                value = person_phones.clean(value)
+                value = person_phones.clean(value, lives_in)
             except ValueError as e:
                 raise HTTPException(400, str(e))
         before = getattr(row, key, None)
@@ -686,8 +886,10 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         workflows.emit(db, "employee.status_changed", subject=row, actor=user["email"].lower(),
                        changes={"status": (old_status or "", new_status)},
                        extra={"reason": source or "Profile Save", "effectiveDate": ""})
+    moved_access = False
     if "work_email" in changes:
         move_pay_to_email(db, changes["work_email"][0], row.work_email)
+        moved_access = move_access_to_email(db, changes["work_email"][0], row.work_email, row.id)
         adopt_pending_pay(db, row, user["email"])
     if "start_date" in changes:   # probation follows the start date (hr_probation.py)
         import hr_probation
@@ -700,6 +902,12 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         db.flush()
         reminders.settle_papers(db, row.id)
     db.commit()
+    if moved_access:   # the tier and grants are cached by address
+        import leaver_cleanup
+        both = [changes["work_email"][0], row.work_email]
+        leaver_cleanup.forget(both)
+        for em in both:
+            auth.invalidate_external_cache(em)
     db.refresh(row)
     # Employee <-> Contractor: their Egnyte folder moves between Employees and
     # Contractors (12/18/2026). Part time <-> full time stays where it is.
@@ -761,7 +969,17 @@ def mirror_profile_to_entra(db: Session, row: NexusEmployee, fields, changes: di
             out["entra"] = {"synced": False, "skipped": True, "error": _ENTRA_WRITES_OFF_MSG}
             return out
         try:
+            import m365_profile_sync
             token = _graph_token()
+            # A row still linked to a shared mailbox or a room (the directory
+            # sync only lists those now): a person's name is not written on it.
+            try:
+                mailbox = m365_profile_sync.not_a_person(m365_profile_sync.fetch_user(token, row.m365_id) or {})
+            except Exception:   # noqa: BLE001 - cannot tell: the save goes on as before
+                mailbox = False
+            if mailbox:
+                out["entra"] = {"synced": False, "skipped": True, "error": m365_profile_sync.NOT_A_PERSON}
+                return out
             left_out = []
             written = _graph_writeback(token, row, db, left_out)
             manager = _graph_set_manager(token, row) if "manager_email" in fields else None
@@ -769,10 +987,9 @@ def mirror_profile_to_entra(db: Session, row: NexusEmployee, fields, changes: di
             # clears a field HR emptied (the writeback above never blanks one)
             # and records the values as the new merge base, so the next pull
             # does not mistake them for a change made in Microsoft 365.
-            import m365_profile_sync
             contact = [k for k in changes if k in m365_profile_sync.CONTACT_COLUMNS]
             if contact:
-                m365_profile_sync.push(token, row, contact)
+                m365_profile_sync.push(token, row, contact, country=_phone_country(db, row.country, row.company))
                 db.commit()
             out = _with_backup(db, _serialize(row, db=db))
             out["entra"] = {"synced": True, "written": written, "manager": manager}
@@ -790,9 +1007,11 @@ def update_employee(eid: str, body: EmployeeUpdate, user: dict = Depends(require
     if not row:
         raise HTTPException(404, "Employee not found")
     fields = body.model_dump(exclude_unset=True)
-    changes = apply_profile_update(db, row, fields, user, scope=hr_scope(user, db))
+    scope = hr_scope(user, db)
+    changes = apply_profile_update(db, row, fields, user, scope=scope)
     out = _with_backup(db, _serialize(row, db=db))
-    return _pay_view(mirror_profile_to_entra(db, row, fields, changes, out), user, db)
+    out = _pay_view(mirror_profile_to_entra(db, row, fields, changes, out), user, db)
+    return _team_view(out) if is_team_scope(scope) else out   # a manager gets the copy the list gives them
 
 
 @router.post("/employees/{eid}/m365-sync")
@@ -812,7 +1031,10 @@ def sync_employee_m365(eid: str, user: dict = Depends(require_hr_write), db: Ses
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(502, f"Microsoft 365 did not answer: {str(e)[:160]}")
+        # 424, not 502, for a Microsoft failure (People review, 12/29/2026):
+        # the network in front swaps a 502's body for its own page and the
+        # toast read "API error 502" - see push_to_entra.
+        raise HTTPException(424, f"Microsoft 365 did not answer: {str(e)[:160]}")
     db.refresh(row)
     out = _pay_view(_serialize(row, db=db), user, db)
     out["m365Result"] = result
@@ -857,7 +1079,8 @@ def delete_employee(eid: str, user: dict = Depends(require_hr_delete), db: Sessi
     # row keeps what they held; Restore does not give it back by itself.
     import leaver_cleanup
     access = {}
-    if not leaver_cleanup.works_elsewhere(db, row):
+    elsewhere = leaver_cleanup.works_elsewhere(db, row)
+    if not elsewhere:
         access = leaver_cleanup.drop_access(db, row, user["email"], reason="Removed from Nexus", via="delete")
     row.deleted_at = now
     row.deleted_by = user["email"]
@@ -865,7 +1088,25 @@ def delete_employee(eid: str, user: dict = Depends(require_hr_delete), db: Sessi
     db.commit()
     if access:
         leaver_cleanup.forget([row.work_email])
-    return {"ok": True, "access": access}
+    # A removed person cannot keep working in Nexus (Neil, 12/29/2026): their
+    # open tabs and phones are logged out now, as for someone who becomes Left
+    # (apply_status_change), and the sign-in gate asks again at the next
+    # request, not a minute later. Not when the address is still someone's on
+    # another record. A failure here never undoes the removal - it is said.
+    sessions = "none - no work email" if not row.work_email else "kept - the address is on another record" if elsewhere else ""
+    if not sessions:
+        try:
+            import bff_session
+            bff_session.revoke_sessions(db, row.work_email)
+            sessions = "ended"
+        except Exception as e:
+            db.rollback()
+            print(f"[hr] Nexus session revoke failed for removed {row.id}: {e}")
+            sessions = f"not ended ({type(e).__name__})"
+    if row.work_email:
+        import auth
+        auth.invalidate_external_cache(row.work_email)
+    return {"ok": True, "access": access, "sessions": sessions}
 
 
 @router.post("/employees/{eid}/restore")
@@ -912,6 +1153,9 @@ def restore_employee(eid: str, user: dict = Depends(require_hr_delete), db: Sess
     row.updated_at = datetime.now(timezone.utc).isoformat()
     db.commit()
     db.refresh(row)
+    if row.work_email:   # let back in at once, not when the sign-in gate's minute runs out
+        import auth
+        auth.invalidate_external_cache(row.work_email)
     return {"ok": True, **_pay_view(_serialize(row, db=db), user, db)}
 
 
@@ -1542,7 +1786,8 @@ def create_candidate(body: CandidateIn, background: BackgroundTasks = None, user
     row = HrCandidate(
         id=str(uuid.uuid4()), role_id=role_id,
         first_name=body.first_name.strip(), last_name=(body.last_name or "").strip(),
-        email=_check_candidate_email(body.email), phone=(body.phone or "").strip(),
+        email=_check_candidate_email(body.email),
+        phone=standard_phone(body.phone or "", _phone_country(db, "", body.company)),
         role_title=role_title, department=department,
         expected_start=(body.expected_start or "").strip(), source=(body.source or "").strip(),
         expected_interview_on=_check_date(body.expected_interview_on, "Expected interview date"),
@@ -1867,6 +2112,9 @@ def update_candidate(cid: str, body: CandidateUpdate, background: BackgroundTask
         value = getattr(body, key)
         if value is not None:
             value = value.strip().lower() if key == "email" else (value if key == "notes" else value.strip())
+            if key == "phone":
+                value = standard_phone(value, _phone_country(db, "", body.company if body.company is not None
+                                                             else row.company))
             if key in _DETAIL_WORDS and value != (getattr(row, key) or ""):
                 changed.append((key, getattr(row, key) or "", value))
             setattr(row, key, value)
@@ -1987,7 +2235,7 @@ def upload_resume(cid: str, file: UploadFile = File(...),
     up = _es._storage_put(_DOC_BUCKET, path, data,
                           file.content_type or "application/octet-stream")
     if not up.is_success:
-        raise HTTPException(502, f"Storage upload failed: {up.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {up.text[:200]}")
     row.resume_url = path
     row.updated_at = datetime.now(timezone.utc).isoformat()
     # The screeners read it from their task (Oct 15).
@@ -2013,7 +2261,7 @@ def candidate_resume_url(cid: str, user: dict = Depends(require_hr_read), db: Se
         return {"url": row.resume_url, "expiresIn": 0}
     got = _es._storage_signed_url(_DOC_BUCKET, row.resume_url, 300)
     if not got.is_success:
-        raise HTTPException(502, "Could not open the resume - try uploading it again.")
+        raise HTTPException(424, "Could not open the resume - try uploading it again.")
     return got.json()
 
 
@@ -2191,10 +2439,11 @@ def upload_document(eid: str, file: UploadFile = File(...), kind: str = Form("ot
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
+    # The cleaned date, as update_certification stores it (People review, 12/29/2026).
     row = HrDocument(id=str(uuid.uuid4()), employee_id=eid, kind=kind,
                      file_name=file.filename or safe_name, storage_path=path,
-                     size_bytes=len(data), expires_on=expires_on.strip(), title=title,
+                     size_bytes=len(data), expires_on=hr_certifications.clean_date(expires_on), title=title,
                      uploaded_by=user["email"], created_at=datetime.now(timezone.utc).isoformat())
     db.add(row)
     import hr_checklists
@@ -2236,6 +2485,9 @@ def document_url(did: str, user: dict = Depends(require_hr_read), db: Session = 
         raise HTTPException(404, "Document not found")
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == row.employee_id).first()
     _assert_scope(emp, hr_scope(user, db))
+    prints_pay = row.kind == "contract" and _contract_prints_pay(db, row)
+    if row.kind in ("paystub", "settlement") or prints_pay:
+        people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     if hr_team_limited(user):
         # A manager opens only a direct report's paystub here (Oct 7) - their
         # other documents are not part of the team view.
@@ -2246,9 +2498,14 @@ def document_url(did: str, user: dict = Depends(require_hr_read), db: Session = 
         raise HTTPException(403, "Paystubs require the compensation grant")
     elif row.kind == "settlement" and not _has_comp(user, db):
         raise HTTPException(403, "This statement shows pay - Pay & Benefits access is needed")
-    elif row.kind == "contract" and _contract_prints_pay(db, row) and not _has_comp(user, db):
+    elif prints_pay and not _has_comp(user, db):
         # A signed offer / promotion letter filed from Nexus Sign (Oct 14).
         raise HTTPException(403, "This document shows pay - Pay & Benefits access is needed")
+    # Pay on paper asks for the fresh sign-in the Paystubs list asks for
+    # (People review, 12/29/2026): the list was behind it, the file was not.
+    # A manager opening a direct report's paystub goes through it too.
+    if row.kind in ("paystub", "settlement") or prints_pay:
+        require_stepup(user, db)
     if row.kind == "contract" and row.storage_path:
         # The filed copy of an envelope with a sensitive field (a federal
         # form's SSN or bank number) is audited each time it is opened
@@ -2264,7 +2521,7 @@ def document_url(did: str, user: dict = Depends(require_hr_read), db: Session = 
         headers=_storage_headers(), json={"expiresIn": 300}, timeout=15,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Could not sign URL: {resp.text[:200]}")
+        raise HTTPException(424, f"Could not sign URL: {resp.text[:200]}")
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
 
 
@@ -2308,8 +2565,15 @@ def delete_document(did: str, user: dict = Depends(require_hr_write), db: Sessio
     if not row:
         return {"ok": True}
     _assert_scope(db.query(NexusEmployee).filter(NexusEmployee.id == row.employee_id).first(), hr_scope(user, db))
+    prints_pay = row.kind == "contract" and _contract_prints_pay(db, row)
+    if row.kind in ("paystub", "settlement") or prints_pay:
+        people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     if row.kind in ("paystub", "settlement") and not _has_comp(user, db):
         raise HTTPException(403, "Paystubs require the compensation grant")
+    # The same pay rule as opening it (People review, 12/29/2026): a signed
+    # offer that prints pay could be deleted by someone who may not read it.
+    if prints_pay and not _has_comp(user, db):
+        raise HTTPException(403, "This document shows pay - Pay & Benefits access is needed")
     # The file goes first and the row only once it is gone (11/02/2026, the
     # legal pass): a failed storage delete used to drop the row anyway and
     # leave the document in the bucket with nothing pointing at it. A file
@@ -2504,6 +2768,7 @@ def send_federal_form(eid: str, body: FederalFormSendIn, request: Request,
 @router.get("/employees/{eid}/paystubs")
 def list_paystubs(eid: str, user: dict = Depends(require_comp_read_or_manager),
                   _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     _assert_scope(emp, hr_scope(user, db))
     if hr_team_limited(user):
@@ -2519,6 +2784,7 @@ def upload_paystub(eid: str, file: UploadFile = File(...), period: str = Form(""
                    user: dict = Depends(require_hr_comp_write), db: Session = Depends(get_db)):
     """One paystub PDF per pay period; `period` becomes the display name
     (e.g. "Jun 16 – Jun 30, 2026")."""
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not emp:
         raise HTTPException(404, "Employee not found")
@@ -2534,7 +2800,7 @@ def upload_paystub(eid: str, file: UploadFile = File(...), period: str = Form(""
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     display = f"Paystub - {period.strip()}" if period.strip() else (file.filename or "Paystub")
     row = HrDocument(id=str(uuid.uuid4()), employee_id=eid, kind="paystub",
                      file_name=display[:200], storage_path=path,
@@ -2572,9 +2838,17 @@ def _hr_reads_request(db: Session, user: dict, r: HrSelfRequest, memo: Optional[
     rule ticket_confidential.may_read applies to the ticket. A People viewer
     or editor grant alone no longer opens them."""
     import hr_access
-    emp = (db.query(NexusEmployee.company)
-           .filter(func.lower(NexusEmployee.work_email) == (r.employee_email or "").lower()).first())
-    company = (emp[0] or "") if emp else ""
+    # One read a requester, not one a row (People review, 12/29/2026): the
+    # list asked for the same person's company for every request of theirs.
+    who = ("company", (r.employee_email or "").lower())
+    if memo is not None and who in memo:
+        company = memo[who]
+    else:
+        emp = (db.query(NexusEmployee.company)
+               .filter(func.lower(NexusEmployee.work_email) == who[1]).first())
+        company = (emp[0] or "") if emp else ""
+        if memo is not None:
+            memo[who] = company
     if memo is not None and company in memo:
         return memo[company]
     ok = hr_access.is_hr_for_company(db, user, company)
@@ -2619,7 +2893,7 @@ def self_request_attachment_url(rid: str, user: dict = Depends(require_hr_read),
     resp = httpx.post(f"{_SUPABASE_URL}/storage/v1/object/sign/{_DOC_BUCKET}/{r.attachment_path}",
                       headers=_storage_headers(), json={"expiresIn": 300}, timeout=15)
     if not resp.is_success:
-        raise HTTPException(502, "Could not sign URL")
+        raise HTTPException(424, "Could not sign URL")
     return {"url": f"{_SUPABASE_URL}/storage/v1{resp.json()['signedURL']}", "expiresIn": 300}
 
 
@@ -2649,7 +2923,7 @@ def attach_request_to_employee(rid: str, body: AttachToEmployeeIn,
                       json={"bucketId": _DOC_BUCKET, "sourceKey": r.attachment_path,
                             "destinationKey": dest}, timeout=30)
     if not resp.is_success:
-        raise HTTPException(502, f"Storage copy failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage copy failed: {resp.text[:200]}")
     row = HrDocument(id=str(uuid.uuid4()), employee_id=emp.id, kind=kind,
                      file_name=fname, storage_path=dest, size_bytes=0, expires_on="",
                      uploaded_by=user["email"], created_at=datetime.now(timezone.utc).isoformat())
@@ -2738,7 +3012,9 @@ def _graph_token() -> str:
     if 400 <= resp.status_code < 500:
         # A wrong or expired secret is a setup problem, not a network blip to
         # retry (it surfaced as "Teams did not answer (HTTPStatusError)").
-        raise HTTPException(502, f"Microsoft sign-in for Nexus failed ({resp.status_code}) - check "
+        # 424, not 502 (People review, 12/29/2026): the network in front
+        # swaps a 502's body for its own page - see push_to_entra.
+        raise HTTPException(424, f"Microsoft sign-in for Nexus failed ({resp.status_code}) - check "
                                  "AZURE_CLIENT_SECRET on the API (it may have expired).")
     resp.raise_for_status()
     return resp.json()["access_token"]
@@ -2870,7 +3146,7 @@ def list_skus(user: dict = Depends(require_hr_write)):
     token = _graph_token()
     resp = httpx.get(f"{_GRAPH}/subscribedSkus", headers={"Authorization": f"Bearer {token}"}, timeout=20)
     if not resp.is_success:
-        raise HTTPException(502, f"Graph error: {resp.text[:200]}")
+        raise HTTPException(424, f"Graph error: {resp.text[:200]}")
     out = []
     for s in resp.json().get("value", []):
         total = s.get("prepaidUnits", {}).get("enabled", 0)
@@ -2897,6 +3173,9 @@ class ProvisionIn(BaseModel):
 
 @router.post("/employees/{eid}/provision")
 def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    # Never through Act As (Neil, 12/29/2026): pay, a person's own record and
+    # a Microsoft account are not opened while acting as someone.
+    people_guard.refuse_acting(user, "Provision")
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not emp:
         raise HTTPException(404, "Employee not found")
@@ -2914,12 +3193,17 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     if not m365_link.staff(emp):
         raise HTTPException(400, "Provision creates a company Microsoft 365 account - it is for current staff, "
                                  "not a guest, an outside record or someone who has left.")
+    # The profile save's rule (People review, 12/29/2026): never an address
+    # another live person holds - the new account would be shared by two records.
+    if (db.query(NexusEmployee.id)
+          .filter(func.lower(NexusEmployee.work_email) == upn, NexusEmployee.id != emp.id).first()):
+        raise HTTPException(409, f"{upn} is already the work email of another person in People")
     try:
         taken = m365_link.lookup(_graph_token(), upn)
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was created. ({str(e)[:120]})")
+        raise HTTPException(424, f"Microsoft 365 did not answer - nothing was created. ({str(e)[:120]})")
     if taken:
         raise HTTPException(409, f"{upn} already has a Microsoft 365 account. Link it instead - Provision only creates new accounts.")
     usage_location = (body.usage_location or "").strip().upper()
@@ -2966,11 +3250,42 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
         }, timeout=30)
         if resp.is_success:
             user_id = resp.json()["id"]
+            was_email = (emp.work_email or "").strip().lower()
             emp.m365_id = user_id
             emp.work_email = upn
-            adopt_pending_pay(db, emp, user["email"])
             steps["m365_user"].status = "ok"
             steps["m365_user"].detail = f"Account {upn} created"
+            # The record held another address (Neil, 12/29/2026): pay, the
+            # tier, the groups and their reports follow it to the new one in
+            # the same commit, as on a profile save. In a savepoint, so a
+            # problem there never loses the link to the account just made.
+            moved_access = False
+            if was_email and was_email != upn:
+                sp = db.begin_nested()
+                try:
+                    move_pay_to_email(db, was_email, upn)
+                    moved_access = move_access_to_email(db, was_email, upn, emp.id)
+                    sp.commit()
+                except Exception as e:
+                    sp.rollback()
+                    moved_access = False
+                    print(f"[provision] {eid}: access not moved to the new address: {type(e).__name__}")
+                    steps["m365_user"].detail += f" - their pay and access are still under {was_email}"
+            # Kept at once (People review, 12/29/2026): a later step that
+            # fails can never leave the account Microsoft just made unlinked.
+            db.commit()
+            if moved_access:   # the tier and grants are cached by address
+                import auth
+                import leaver_cleanup
+                leaver_cleanup.forget([was_email, upn])
+                for em in (was_email, upn):
+                    auth.invalidate_external_cache(em)
+            try:
+                adopt_pending_pay(db, emp, user["email"])
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                print(f"[provision] {eid}: pay waiting on the record was not adopted: {type(e).__name__}")   # never the figures
         else:
             raise RuntimeError(resp.text[:300])
     except Exception as e:
@@ -3022,9 +3337,16 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
 
     # Their department's Microsoft team: department_teams.py adds them on its
     # next pass (Neil, 12/24/2026) - a new account takes a moment to reach Teams.
-    team = department_teams.team_name_for(db, emp) if user_id else ""
-    steps["m365_team"].status = "waiting" if team else "skipped"
-    steps["m365_team"].detail = f"joins {team} within a few minutes" if team else ""
+    db.commit()   # the steps so far are kept before a read that may fail
+    try:
+        team = department_teams.team_name_for(db, emp) if user_id else ""
+        steps["m365_team"].status = "waiting" if team else "skipped"
+        steps["m365_team"].detail = f"joins {team} within a few minutes" if team else ""
+    except Exception as e:   # the run and the one-time password are still returned
+        db.rollback()
+        print(f"[provision] {eid}: department team not looked up: {type(e).__name__}: {str(e)[:200]}")
+        steps["m365_team"].status = "failed"
+        steps["m365_team"].detail = "Their department's team could not be looked up - they join on its next pass."
 
     # 4) Ignite - manual until tier/API access is confirmed
     steps["ignite"].status = "manual"
@@ -3056,9 +3378,14 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(require
     run.finished_at = datetime.now(timezone.utc).isoformat()
     if emp.status == "onboarding" and user_id:
         emp.status = "active"
-    import hr_checklists
-    hr_checklists.refresh_person(db, eid, user["email"].lower())   # "provisioned" ticks now
-    db.commit()
+    db.commit()   # the run stands whatever the checklist does next
+    try:
+        import hr_checklists
+        hr_checklists.refresh_person(db, eid, user["email"].lower())   # "provisioned" ticks now
+        db.commit()
+    except Exception as e:   # the nightly pass ticks it; the password must still reach whoever pressed
+        db.rollback()
+        print(f"[provision] {eid}: checklist not refreshed: {type(e).__name__}: {str(e)[:200]}")
 
     return {
         "runId": run.id, "status": run.status,
@@ -3088,7 +3415,7 @@ def m365_account(eid: str, work_email: str = "", user: dict = Depends(require_hr
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(502, f"Microsoft 365 did not answer. ({str(e)[:120]})")
+        raise HTTPException(424, f"Microsoft 365 did not answer. ({str(e)[:120]})")
 
 
 @router.post("/employees/{eid}/link-m365")
@@ -3096,6 +3423,7 @@ def link_m365(eid: str, body: LinkM365In = None, user: dict = Depends(require_hr
     """Join this record to the Microsoft 365 account at its work address. A
     person's own press, never automatic: the link starts the two-way contact
     sync, and the first pass runs here so the answer says what moved."""
+    people_guard.refuse_acting(user, "Linking a Microsoft account")   # never through Act As (Neil, 12/29/2026)
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not emp:
         raise HTTPException(404, "Employee not found")
@@ -3109,7 +3437,7 @@ def link_m365(eid: str, body: LinkM365In = None, user: dict = Depends(require_hr
         raise
     except Exception as e:
         db.rollback()
-        raise HTTPException(502, f"Microsoft 365 did not answer - nothing was linked. ({str(e)[:120]})")
+        raise HTTPException(424, f"Microsoft 365 did not answer - nothing was linked. ({str(e)[:120]})")
     import hr_checklists
     hr_checklists.refresh_person(db, eid, user["email"].lower())
     db.commit()
@@ -3134,6 +3462,10 @@ def provision_runs(eid: str, user: dict = Depends(require_hr_read), db: Session 
     return out
 
 
+NOT_A_PERSONS_ACCOUNT = ("The Microsoft 365 account this record is linked to is a shared mailbox, a room or the "
+                         "account of someone who left - not a person's account, so nothing was sent to it.")
+
+
 @router.post("/employees/{eid}/push-to-entra")
 def push_to_entra(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
     """Push this person's name / title / department / phone / office (and manager,
@@ -3151,6 +3483,26 @@ def push_to_entra(eid: str, user: dict = Depends(require_hr_write), db: Session 
     # a raw 500 bypasses CORSMiddleware and the browser only sees "Failed to fetch".
     try:
         token = _graph_token()
+        # Merge first, as the nightly push does (People review, 12/29/2026):
+        # this sends the whole profile with Nexus winning, so a phone or title
+        # changed in Microsoft 365 since the last pass comes into Nexus before
+        # it, not pushed over. A merge that fails never stops the push.
+        not_person = False
+        try:
+            import m365_profile_sync
+            g = m365_profile_sync.fetch_user(token, emp.m365_id)
+            # A shared mailbox or a room the directory sync named as not a
+            # person (People review, 12/29/2026): no profile is written onto
+            # it. Said only of an answer that carries the name fields.
+            not_person = "givenName" in g and "surname" in g and _is_non_person(g)
+            if not not_person:
+                m365_profile_sync.sync_one(db, token, emp, g, True)
+                db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[push-to-entra] contact merge skipped: {type(e).__name__}: {str(e)[:200]}")
+        if not_person:
+            raise HTTPException(409, NOT_A_PERSONS_ACCOUNT)
         left_out = []
         written = _graph_writeback(token, emp, db, left_out)
     except HTTPException:
@@ -3213,7 +3565,7 @@ def upload_photo(eid: str, file: UploadFile = File(...),
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     old = emp.photo_url or ""
     emp.photo_url = f"{_SUPABASE_URL}/storage/v1/object/public/{_AVATAR_BUCKET}/{path}"
     emp.updated_at = datetime.now(timezone.utc).isoformat()
@@ -3329,6 +3681,24 @@ def _is_non_person(g: dict) -> bool:
     return False
 
 
+def _non_person_why(g: dict) -> str:
+    """Which of _is_non_person's tests an account meets, in plain words for
+    the directory sync's list ('' = it is a person's). The missing name is
+    said first: that, not the "#Inactive" mark, is what tells a mailbox from
+    someone who left."""
+    name  = (g.get("displayName") or "").strip().lower()
+    first = (g.get("givenName") or "").strip()
+    last  = (g.get("surname") or "").strip()
+    if not first and not last:
+        return "no first or last name in Microsoft 365"
+    hint = next((h for h in _RESOURCE_HINTS if h in name), "")
+    if hint:
+        return f"its name says {hint.strip()}"
+    if "#inactive" in name:
+        return 'its name is marked "#Inactive" in Microsoft 365'
+    return ""
+
+
 def _emp_is_non_person(e: NexusEmployee) -> bool:
     """Same test against a stored row (we only keep the marker in the name)."""
     return "#inactive" in f"{e.first_name} {e.last_name}".strip().lower()
@@ -3344,7 +3714,7 @@ def _graph_directory(token: str) -> list:
     while url:
         resp = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
         if not resp.is_success:
-            raise HTTPException(502, f"Graph error: {resp.text[:200]}")
+            raise HTTPException(424, f"Graph error: {resp.text[:200]}")
         data = resp.json()
         users.extend(data.get("value", []))
         url = data.get("@odata.nextLink")
@@ -3363,10 +3733,17 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
     _COMPANY_DOMAINS plus every domain tagged on a company in Company setup -
     guests and other partner domains are skipped, and so are non-people: departed
     staff (#Inactive convention) and shared/site/room mailboxes. People not in HR
-    yet are created (tagged to the company owning their email domain); existing
-    profiles are linked by Entra id / work email and have empty fields backfilled
-    (never overwrites values already set in Nexus). Accounts deleted in Entra get
-    their M365 link dropped; non-people that were imported earlier are removed."""
+    yet are created (tagged to the company owning their email domain); profiles
+    already linked (matched by Entra id) have empty fields backfilled (never
+    overwrites values already set in Nexus). Accounts deleted in Entra get their
+    M365 link dropped.
+
+    It lists; it does not link or delete (Neil, 12/29/2026). A profile with no
+    link whose work email is a directory account is NOT linked here - a link is
+    always a person's press on that person's page (rules/people.md) - and a
+    linked row that is not a person is NOT removed. Both are named in the
+    answer (`canLink`, `notPeople`) for someone to settle one at a time;
+    `linked` and `removed` stay in it, always 0 and empty."""
     token = _graph_token()
     domain_map = _entity_domain_map(db)    # Company-setup domain tags
     extra_domains = tuple(domain_map)
@@ -3385,6 +3762,17 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
     existing = db.query(NexusEmployee).all()
     by_m365  = {e.m365_id.lower(): e for e in existing if e.m365_id}
     by_email = {e.work_email.lower(): e for e in existing if e.work_email}
+    # For the list of who can be linked: the rows at each address, and the
+    # accounts at each address (non-people too) - two of either is not one
+    # person's account to link (m365_link.account's own rules).
+    import m365_link
+    at_addr, accounts_at = {}, {}
+    for e in existing:
+        if e.work_email:
+            at_addr.setdefault(e.work_email.lower(), []).append(e)
+    for g in company:
+        accounts_at[_primary_addr(g)] = accounts_at.get(_primary_addr(g), 0) + 1
+    can_link = {}
     # Identities intentionally removed from Nexus - the sync must NOT resurrect them
     # from Entra even though their Microsoft account still exists.
     _tomb = db.query(HrRemovedIdentity).all()
@@ -3403,17 +3791,28 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
         if gid in tomb_ids or (addr and addr in tomb_emails):
             continue   # removed from Nexus on purpose - don't re-create or re-link
         emp = by_m365.get(gid) or by_email.get(addr)
+        if emp and not emp.m365_id:
+            # Found by its address only: never linked here, and nothing on the
+            # record is touched - the link starts the contact sync, so it is a
+            # person's press (Neil, 12/29/2026). Named when Link would take it:
+            # current staff, one record and one account at the address.
+            here = [e for e in at_addr.get(addr, ()) if (e.status or "") != "offboarded"]
+            if (gid and len(here) == 1 and not here[0].m365_id and m365_link.staff(here[0])
+                    and accounts_at.get(addr, 0) == 1):
+                can_link[here[0].id] = here[0]
+            continue
+        if emp and emp.status != "offboarded" and _emp_is_non_person(emp):
+            continue   # named below as not a person: nothing on it changes either
         if emp:
             changed = False
-            if not emp.m365_id and g.get("id"):
-                emp.m365_id = g["id"]; linked += 1; changed = True
             if not emp.work_email and addr:
                 emp.work_email = addr; changed = True
                 adopt_pending_pay(db, emp, actor_email)
             for local, remote in (("phone", "mobilePhone"), ("job_title", "jobTitle"),
                                   ("location", "officeLocation"), ("department", "department")):
                 if not getattr(emp, local) and (g.get(remote) or "").strip():
-                    setattr(emp, local, g[remote].strip()); changed = True
+                    setattr(emp, local, standard_phone(g[remote], emp.country or g.get("country") or "")
+                            if local == "phone" else g[remote].strip()); changed = True
             # Entra owns this one, so it tracks rather than backfills: it is the
             # name Teams/Outlook show, and a stale copy makes Nexus look like it
             # means a different person.
@@ -3434,7 +3833,7 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
                 work_email=addr,
                 job_title=(g.get("jobTitle") or "").strip(),
                 department=(g.get("department") or "").strip(),
-                phone=(g.get("mobilePhone") or "").strip(),
+                phone=standard_phone(g.get("mobilePhone") or "", g.get("country") or ""),
                 location=(g.get("officeLocation") or "").strip(),
                 company=domain_map.get(addr.split("@")[-1], ""),
                 status="active" if g.get("accountEnabled", True) else "inactive",
@@ -3448,38 +3847,73 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
                 by_email[addr] = emp
             next_num += 1; created += 1
 
-    # Clean up existing rows. Only ever touch M365-sourced rows (have an m365_id)
+    # Look over existing rows. Only ever M365-sourced rows (have an m365_id)
     # so manually-added people are never disturbed:
     #   • non-people that slipped in on an earlier sync (shared mailboxes, rooms,
-    #     rows imported as "#Inactive ...") are deleted outright - never someone
-    #     who left through Offboard, whatever Microsoft calls their account now;
+    #     rows imported as "#Inactive ...") are NAMED for someone to remove,
+    #     never deleted here (Neil, 12/29/2026) and nothing on them changes -
+    #     and never someone who left through Offboard, whatever Microsoft
+    #     calls their account now;
     #   • people whose Entra account is gone get their stale M365 link dropped so
     #     the profile stops claiming M365 ✓ and can be re-provisioned.
-    removed, unlinked = [], []
+    removed, unlinked, not_people = [], [], []
+    by_gid = {(g.get("id") or "").lower(): g for g in company if g.get("id")}
     for e in existing:
         if not e.m365_id:
             continue
         name = f"{e.first_name} {e.last_name}".strip()
-        if (e.status != "offboarded" and (e.m365_id.lower() in nonperson_ids - left_ids or _emp_is_non_person(e))):
-            db.delete(e); removed.append(name); continue
-        if e.m365_id.lower() not in seen_ids and _in_company_domain(e.work_email, extra_domains):
+        gid = e.m365_id.lower()
+        if (e.status != "offboarded" and (gid in nonperson_ids - left_ids or _emp_is_non_person(e))):
+            why = _non_person_why(by_gid.get(gid) or {}) if gid in nonperson_ids - left_ids else ""
+            not_people.append({"id": e.id, "name": name, "workEmail": e.work_email or "",
+                               "why": why or 'its name is marked "#Inactive"'})
+            continue
+        if gid not in seen_ids and _in_company_domain(e.work_email, extra_domains):
             e.m365_id = ""; e.updated_at = now
             unlinked.append(name)
 
     db.commit()
+    by_name = lambda x: (x["name"].lower(), x["id"])  # noqa: E731
     return {"created": created, "linked": linked, "updated": updated,
-            "removed": removed, "unlinked": unlinked, "checked": len(directory)}
+            "removed": removed, "unlinked": unlinked, "checked": len(directory),
+            "canLink": sorted(({"id": e.id, "name": f"{e.first_name} {e.last_name}".strip(),
+                                "workEmail": e.work_email or ""} for e in can_link.values()), key=by_name),
+            "notPeople": sorted(not_people, key=by_name)}
 
 
 # ── Two-way M365 sync (one button: pull directory, then push every profile) ──
 
+# No trailing period: the screen adds its own after "Failed: ...".
+SYNC_STOPPED = "The sync stopped before it finished - start it again"
+
+
+def _sync_run_stopped(r) -> bool:
+    """A run still marked pull / push long after it began: whatever carried
+    it is gone (a deploy restarts the worker) and nothing will finish it. The
+    row has no heartbeat, so it is the age the start route already treats as
+    a crashed run - 30 minutes from its start."""
+    if r.phase not in ("pull", "push"):
+        return False
+    try:
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(r.started_at)).total_seconds()
+    except Exception:
+        return False
+    return age >= 1800
+
+
 def _serialize_sync_run(r) -> dict:
-    return {"id": r.id, "phase": r.phase, "startedBy": r.started_by,
-            "startedAt": r.started_at, "finishedAt": r.finished_at,
-            "total": r.total, "done": r.done, "pushedOk": r.pushed_ok,
-            "pushFailed": r.push_failed,
-            "pull": json.loads(r.pull_summary) if r.pull_summary else None,
-            "errors": json.loads(r.errors) if r.errors else []}
+    out = {"id": r.id, "phase": r.phase, "startedBy": r.started_by,
+           "startedAt": r.started_at, "finishedAt": r.finished_at,
+           "total": r.total, "done": r.done, "pushedOk": r.pushed_ok,
+           "pushFailed": r.push_failed,
+           "pull": json.loads(r.pull_summary) if r.pull_summary else None,
+           "errors": json.loads(r.errors) if r.errors else []}
+    # Said as failed, never "Updating 40 of 180" forever (People review,
+    # 12/29/2026). Read only: the row is left for the next run to supersede.
+    if _sync_run_stopped(r):
+        out["phase"] = "failed"
+        out["errors"] = [{"email": "(sync)", "error": SYNC_STOPPED}, *out["errors"]]
+    return out
 
 
 def _two_way_sync_task(run_id: str, actor_email: str):
@@ -3499,6 +3933,10 @@ def _two_way_sync_task(run_id: str, actor_email: str):
         try:
             pull = _pull_from_m365(db, actor_email)
         except Exception as e:
+            # Back to a clean session first (People review, 12/29/2026): a pull
+            # that dies mid-flush leaves it unusable, the "failed" write below
+            # raises too, and the run reads as running for good.
+            db.rollback()
             run.phase = "failed"
             run.errors = json.dumps([{"email": "(pull phase)", "error": str(e)[:200]}])
             run.finished_at = now()
@@ -3513,8 +3951,24 @@ def _two_way_sync_task(run_id: str, actor_email: str):
             run.finished_at = now()
             db.commit()
             return
+        db.commit()
+        # Merge first, as the nightly push does (People review, 12/29/2026):
+        # the push below sends every profile with Nexus winning, so a change
+        # made in Microsoft 365 since the last 15-minute pass must come into
+        # Nexus before it, not be pushed over. A merge that fails never stops
+        # the push.
+        try:
+            import m365_profile_sync
+            m365_profile_sync.sync_all()
+        except Exception as e:
+            print(f"[m365-two-way] contact merge skipped: {type(e).__name__}: {e}")
+        # Nobody who left, as the nightly push (a leaver keeps "Z #Inactive ...").
+        # And nobody the pull just named as not a person (People review,
+        # 12/29/2026): the pull keeps those rows for someone to settle, so
+        # the push must not write a profile onto a shared mailbox or a room.
+        not_people = {p.get("id") for p in (pull.get("notPeople") or [])}
         emps = [e for e in db.query(NexusEmployee).filter(NexusEmployee.m365_id != "").all()
-                if not _emp_is_non_person(e)]
+                if not _emp_is_non_person(e) and (e.status or "") != "offboarded" and e.id not in not_people]
         run.phase, run.total = "push", len(emps)
         db.commit()
         token = _graph_token()
@@ -3522,7 +3976,11 @@ def _two_way_sync_task(run_id: str, actor_email: str):
         for i, emp in enumerate(emps):
             try:
                 _graph_writeback(token, emp, db)
-                _graph_set_manager(token, emp)
+                # False = they have a manager and Microsoft 365 did not take it
+                # (not found there, or the write was refused): not a clean push.
+                if _graph_set_manager(token, emp) is False:
+                    raise RuntimeError(f"The profile was sent, but their manager ({emp.manager_email}) "
+                                       "could not be set in Microsoft 365")
                 run.pushed_ok += 1
             except Exception as e:
                 run.push_failed += 1
@@ -3536,6 +3994,19 @@ def _two_way_sync_task(run_id: str, actor_email: str):
         run.errors = json.dumps(errors)
         run.phase, run.finished_at = "done", now()
         db.commit()
+    except Exception as e:
+        # Anything else that stops the run (the sign-in for the push, a lost
+        # connection) is said too, not left reading as running.
+        try:
+            db.rollback()
+            run = db.query(M365SyncRun).filter(M365SyncRun.id == run_id).first()
+            if run and run.phase in ("pull", "push"):
+                run.errors = json.dumps([{"email": f"({run.phase} phase)", "error": str(e)[:200]}])
+                run.phase, run.finished_at = "failed", datetime.now(timezone.utc).isoformat()
+                db.commit()
+        except Exception as e2:
+            print(f"[m365-two-way] run {run_id} could not be marked failed: {type(e2).__name__}: {e2}")
+        raise
     finally:
         db.close()
 
@@ -3543,8 +4014,8 @@ def _two_way_sync_task(run_id: str, actor_email: str):
 @router.post("/employees/sync-m365-two-way")
 def sync_m365_two_way(background_tasks: BackgroundTasks,
                       user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """Start a full two-way sync: pull the directory (link/backfill, exactly the
-    single-direction sync), then push EVERY linked profile back to Entra -
+    """Start a full two-way sync: pull the directory (add / backfill and list,
+    exactly the single-direction sync), then push EVERY linked profile back to Entra -
     titles level-stripped, Nexus values winning wherever Nexus has one. Returns
     immediately; poll .../status for progress. One run at a time."""
     from models import M365SyncRun
@@ -3576,25 +4047,38 @@ def sync_m365_two_way_status(user: dict = Depends(require_hr_write), db: Session
 
 @router.post("/employees/sync-photos")
 def sync_photos(user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
-    """Pull every linked person's Entra profile photo into the avatars bucket and
-    point their profile at it. Only touches M365-linked rows (need a Graph id);
-    accounts with no photo in Entra are left as-is. Graph returns the largest
-    available render at /users/{id}/photo/$value (404 = no photo set)."""
+    """Bring in every linked person's new or changed Entra profile photo and
+    point their profile at it. Only touches M365-linked rows (need a Graph id)
+    of people who have not left; accounts with no photo in Entra are left
+    as-is. Graph returns the largest available render at
+    /users/{id}/photo/$value (404 = no photo set)."""
     _require_unrestricted(user, db)   # whole-tenant by nature
     token = _graph_token()
-    emps = db.query(NexusEmployee).filter(NexusEmployee.m365_id != "").all()
-    updated, no_photo, failed = 0, 0, []
-    for emp in emps:
-        name = f"{emp.first_name} {emp.last_name}".strip()
-        result = pull_entra_photo(emp, token)
-        if result == "updated":
-            updated += 1
-        elif result == "no_photo":
-            no_photo += 1
-        else:
-            failed.append(name)
-    db.commit()
-    return {"updated": updated, "noPhoto": no_photo, "failed": failed, "checked": len(emps)}
+    # The 15-minute pass's own path (People review, 12/29/2026): only a new or
+    # changed Microsoft photo is copied, a photo uploaded in Nexus since stays,
+    # and the file a copy replaces leaves storage. This button used to copy
+    # every photo again - over a Nexus upload, each old file left in the
+    # bucket - and for people who had left.
+    import m365_profile_sync
+    pairs = [(e, e.m365_id) for e in db.query(NexusEmployee).filter(NexusEmployee.m365_id != "").all()
+             if (e.status or "") != "offboarded"]
+    try:
+        tags = m365_profile_sync._photo_tags(token, pairs)
+    except Exception as e:
+        raise HTTPException(424, f"Microsoft 365 did not answer: {str(e)[:160]}")
+    updated = 0
+    for _ in range(len(pairs) // m365_profile_sync.PHOTOS_PER_PASS + 1):   # it copies a few at a time
+        done = m365_profile_sync.sync_photos(db, token, pairs)
+        updated += done
+        if not done:
+            break
+
+    def _waiting(emp, gid) -> bool:      # has a Microsoft photo that Nexus still does not show
+        tag = tags.get(gid)
+        return bool(tag) and not ((emp.photo_url or "").strip() and m365_profile_sync._state(emp).get("photo") == tag)
+    failed = [f"{e.first_name} {e.last_name}".strip() for e, gid in pairs if _waiting(e, gid)]
+    return {"updated": updated, "noPhoto": sum(1 for _, gid in pairs if not tags.get(gid)),
+            "failed": failed, "checked": len(pairs)}
 
 
 def pull_entra_photo(emp, token: str, m365_id: str = "") -> str:
@@ -3651,7 +4135,7 @@ def resend_welcome(eid: str, user: dict = Depends(require_hr_write), db: Session
     if not ok and detail == hr_setup_send.NO_MANAGER:
         raise HTTPException(400, detail)
     if not ok:
-        raise HTTPException(502, f"Send failed: {detail}")
+        raise HTTPException(424, f"Send failed: {detail}")
     return {"ok": True, "sentTo": emp.personal_email}
 
 
@@ -3853,7 +4337,7 @@ def create_entity(body: EntityIn, user: dict = Depends(require_hr_write), db: Se
         physical_address=(body.physical_address or "").strip(), mailing_address=(body.mailing_address or "").strip(),
         signatory=(body.signatory or "").strip(),
         logo_url=(body.logo_url or "").strip(), website=(body.website or "").strip(),
-        main_phone=(body.main_phone or "").strip(),
+        main_phone=standard_phone(body.main_phone or "", body.country or ""),
         main_phone_type=(body.main_phone_type or "phone").strip() or "phone",
         facebook_url=(body.facebook_url or "").strip(), linkedin_url=(body.linkedin_url or "").strip(),
         twitter_url=(body.twitter_url or "").strip(), instagram_url=(body.instagram_url or "").strip(),
@@ -3928,6 +4412,8 @@ def update_entity(entity_id: str, body: EntityUpdate, user: dict = Depends(requi
         elif key == "manager_emails":
             mgr_email, value = _norm_manager_emails(None, value)
             row.manager_email = mgr_email
+        elif key == "main_phone":
+            value = standard_phone(value, fields.get("country") or row.country or "")
         setattr(row, {"legal_name": "legal_name", "tax_id": "tax_id", "registered_address": "registered_address"}.get(key, key),
                 value.strip() if isinstance(value, str) and key != "notes" else value)
     row.updated_at = datetime.now(timezone.utc).isoformat()
@@ -4096,7 +4582,9 @@ async def upload_entity_logo(entity_id: str, file: UploadFile = File(...),
             content=data, timeout=60,
         )
         if not resp.is_success:
-            raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+            # 424, not 502 (People review, 12/29/2026): the network in front
+            # swaps a 502's body for its own page - see push_to_entra.
+            raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
         row.logo_url = f"{_SUPABASE_URL}/storage/v1/object/public/{_AVATAR_BUCKET}/{path}"
         row.updated_at = datetime.now(timezone.utc).isoformat()
         db.commit(); db.refresh(row)
@@ -4276,7 +4764,8 @@ def upload_sender_override_logo(file: UploadFile = File(...),
         content=data, timeout=60,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Storage upload failed: {resp.text[:200]}")
+        # 424, not 502 (People review, 12/29/2026) - see push_to_entra.
+        raise HTTPException(424, f"Storage upload failed: {resp.text[:200]}")
     return {"logoUrl": f"{_SUPABASE_URL}/storage/v1/object/public/{_AVATAR_BUCKET}/{path}"}
 
 
@@ -5758,6 +6247,7 @@ class CompensationIn(BaseModel):
 @router.get("/employees/{eid}/compensation")
 def get_compensation(eid: str, user: dict = Depends(require_comp_read_or_manager),
                      _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     row = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not row:
         raise HTTPException(404, "Employee not found")
@@ -5771,7 +6261,7 @@ def get_compensation(eid: str, user: dict = Depends(require_comp_read_or_manager
                 "bank": [], "gstin": "", "pan": "", "readOnly": True,
                 "payroll": payroll_fields(db, row), "rateHistory": rate_history_out(db, row)}
     from own_pay import own_pay_locked
-    return {"compensation": row.compensation or {}, "bank": row.bank or [],
+    return {"compensation": row.compensation or {}, "bank": person_secrets.bank_out(row.bank),
             "gstin": (row.compensation or {}).get("gstin", ""), "pan": (row.compliance or {}).get("pan", ""),
             "payroll": payroll_fields(db, row), "rateHistory": rate_history_out(db, row),
             # Your own record: pay is read-only (another admin or HR sets it), bank stays yours.
@@ -6068,9 +6558,50 @@ def rate_history_out(db: Session, emp: NexusEmployee) -> list:
     return rate_history_list(rows, rate)
 
 
+class RevealIn(BaseModel):
+    what: str                    # nationalId | bank
+    id:   Optional[str] = ""     # which bank account
+
+
+@router.post("/employees/{eid}/reveal")
+def reveal_number(eid: str, body: RevealIn, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+    """The whole National ID or one bank account number, on a press of Show
+    (Neil, 12/29/2026). Each one is recorded before it is answered. The ID is
+    for whoever edits the record in HR's own view; an account number is pay:
+    the Pay & Benefits grant and the fresh sign-in."""
+    people_guard.refuse_acting(user, "Showing a number")
+    if body.what not in person_secrets.SHOWN:
+        raise HTTPException(400, "Nothing to show")
+    row = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
+    scope = hr_scope(user, db)
+    _assert_scope(row, scope)
+    if body.what == "bank":
+        if is_team_scope(scope) or not _has_comp(user, db):
+            raise HTTPException(403, "Pay & Benefits access is needed to show an account number")
+        require_stepup(user, db)
+        value = person_secrets.bank_number(row, body.id or "")
+    else:
+        import auth
+        if is_team_scope(scope) or not (int(user.get("level", 0) or 0) >= auth._LEVELS["administrator"]
+                                        or auth._module_level(user["email"], "hr", db) >= 2):
+            raise HTTPException(403, "Only HR shows a National ID")
+        value = person_secrets.national_id(row)
+    if not value:
+        raise HTTPException(404, "No number on file")
+    person_secrets.note_shown(db, user, row, body.what)
+    return JSONResponse({"value": value}, headers={"Cache-Control": "no-store"})   # never kept by a cache
+
+
+PAY_ON_FILE = ("Their pay changes through Change Pay on their profile - it sends the letter "
+               "they sign and keeps the history. Everything else here can still be saved.")
+# What locks with the amount once pay is on file (Neil, 12/29/2026; PayTab.jsx LOCKED_WITH_PAY).
+_LOCKED_WITH_PAY = ("payBasis", "frequency", "currency")
+
+
 @router.put("/employees/{eid}/compensation")
 def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(require_hr_comp_write),
                       _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     row = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not row:
         raise HTTPException(404, "Employee not found")
@@ -6105,9 +6636,22 @@ def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(requi
         # pay ... it puts you through the signature"): a letter they sign, with the history. The first
         # pay ever entered for someone is still typed here, and so is everything else on this tab.
         if old_base.strip() and _pay_amount(old_base) != _pay_amount(new_base):
-            raise HTTPException(409, "Their pay changes through Change Pay on their profile - it sends the letter "
-                                     "they sign and keeps the history. Everything else here can still be saved.")
-        history = list(incoming.get("history") or current.get("history") or [])
+            raise HTTPException(409, PAY_ON_FILE)
+        # Pay Basis, Pay Frequency and Currency lock with the amount (Neil,
+        # 12/29/2026): the same pay paid monthly instead of every two weeks,
+        # or in another currency, is a different pay. Against what is STORED:
+        # a key the save leaves out keeps its stored value, and one the record
+        # never had is not a change (the screen draws a default in its box).
+        if old_base.strip():
+            for key in _LOCKED_WITH_PAY:
+                had = str(current.get(key) or "").strip()
+                if key in incoming and had and str(incoming.get(key) or "").strip().lower() != had.lower():
+                    raise HTTPException(409, PAY_ON_FILE)
+                if key in current and (had or key not in incoming):
+                    incoming[key] = current[key]   # exactly as stored, whatever letters were sent
+        # Pay history is the server's (People review, 12/29/2026): whatever
+        # `history` a save carries is ignored, the stored one is built on.
+        history = list(current.get("history") or [])
         if old_base and old_base != new_base:
             history.insert(0, {
                 "base": current.get("base", ""), "currency": current.get("currency", ""),
@@ -6135,7 +6679,12 @@ def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(requi
         if compliance != (row.compliance or {}):
             row.compliance = compliance
     if body.bank is not None:
-        row.bank = body.bank
+        # An account on file keeps its number unless a new one was typed; every
+        # number is kept sealed (Neil, 12/29/2026, person_secrets.py).
+        try:
+            row.bank = person_secrets.bank_in(row.bank, body.bank)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     row.updated_at = datetime.now(timezone.utc).isoformat()
     if body.compensation is not None:
         # Pay priced per day: keep what was paid before this change (backfill),
@@ -6145,7 +6694,7 @@ def save_compensation(eid: str, body: CompensationIn, user: dict = Depends(requi
         db.flush()
         append_rate_history(db, row, effective, by=user["email"])
     db.commit()
-    return {"compensation": row.compensation or {}, "bank": row.bank or [],
+    return {"compensation": row.compensation or {}, "bank": person_secrets.bank_out(row.bank),
             "gstin": (row.compensation or {}).get("gstin", ""), "pan": (row.compliance or {}).get("pan", ""),
             "payroll": payroll_fields(db, row), "rateHistory": rate_history_out(db, row)}
 
@@ -6186,6 +6735,7 @@ def workers_comp_out(db: Session, employee_id: str) -> dict:
 @router.get("/employees/{eid}/workers-comp")
 def get_workers_comp(eid: str, user: dict = Depends(require_hr_comp_read),
                      _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     row = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not row:
         raise HTTPException(404, "Employee not found")
@@ -6196,6 +6746,7 @@ def get_workers_comp(eid: str, user: dict = Depends(require_hr_comp_read),
 @router.post("/employees/{eid}/workers-comp")
 def add_workers_comp(eid: str, body: WorkersCompIn, user: dict = Depends(require_hr_comp_write),
                      _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")   # never through Act As (Neil, 12/29/2026)
     from models import WorkersCompRate
     row = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not row:
@@ -6278,7 +6829,17 @@ def employee_bod_log(eid: str, start: str = "", end: str = "",
     email = (emp.work_email or "").strip().lower()
     if not email:
         return {"start": start, "end": end, "logs": []}
-    today = datetime.now(timezone.utc).date()
+    # Today on THEIR clock (People review, 12/29/2026): a post is filed under
+    # the person's own day, so by the UTC day someone in India did not see
+    # this morning's post until 5:30 AM their time. Their own zone, else the
+    # one their shift or company gives, else Pacific - the zone Closed That
+    # Day reads below. Asked only when the range was not given.
+    if start and end:
+        today = None
+    else:
+        import item_due
+        import person_zone
+        today = item_due.local_today(person_zone.of(emp) or item_due.zone_for(db, email))
     end_d = end or today.strftime("%Y-%m-%d")
     start_d = start or (today - timedelta(days=6)).strftime("%Y-%m-%d")
     rows = (db.query(TimeBod)
@@ -6442,6 +7003,9 @@ class GeofenceIn(BaseModel):
     time_tracking_exempt: Optional[bool] = None
 
 
+OWN_EXEMPTIONS = "You can't change your own Time Clock exemptions - ask another administrator."
+
+
 @router.put("/employees/{eid}/geofence")
 def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_write),
                  db: Session = Depends(get_db)):
@@ -6452,6 +7016,23 @@ def set_geofence(eid: str, body: GeofenceIn, user: dict = Depends(require_hr_wri
     if body.mode is not None and body.mode not in _WORK_MODES:
         raise HTTPException(400, "Work mode must be On-Site, Remote or Hybrid.")
     exempts = {col: getattr(body, col) for col in _EXEMPT_FIELDS.values() if getattr(body, col) is not None}
+    # What really changes: a switch sent as it already stands is not a change.
+    exempt_changes = {col: [bool(getattr(emp, col, 0)), bool(on)] for col, on in exempts.items()
+                      if bool(getattr(emp, col, 0)) != bool(on)}
+    if exempt_changes:
+        # Nobody takes themselves off monitoring, day messages or time tracking
+        # (Neil, 12/29/2026) - unless nobody else could set it, the dead end
+        # own_pay.py allows for pay. Under Act As "yourself" is either person.
+        import auth
+        from own_pay import own_pay_locked
+        if own_pay_locked(db, user, emp.work_email, min_level=auth._LEVELS["administrator"], module_id="hr",
+                          exclude_level=auth._LEVELS["manager"]):
+            raise HTTPException(403, OWN_EXEMPTIONS)
+        from models import AuditLog
+        db.add(AuditLog(timestamp=datetime.now(timezone.utc).isoformat(), user_email=user["email"],
+                        user_role=str(user.get("role") or ""), action="Changed Time Clock exemptions",
+                        resource_type="employee", resource_id=emp.id,
+                        details=json.dumps({"employee": emp.work_email or "", "changes": exempt_changes})))
     for col, on in exempts.items():
         setattr(emp, col, 1 if on else 0)
     placing = not (body.mode is None and body.remote is None and body.work_site_id is None and body.work_site_ids is None)
@@ -6694,6 +7275,17 @@ def change_status(eid: str, body: StatusChangeIn, user: dict = Depends(require_h
     _assert_scope(row, hr_scope(user, db))
     if body.status not in _STATUSES:
         raise HTTPException(400, f"status must be one of {_STATUSES}")
+    # Who a People editor may act on (Neil, 12/29/2026, people_guard): a
+    # status change blocks a Microsoft 365 sign-in and ends sessions, so never
+    # someone above your tier, an Administrator or yourself - on a change and
+    # on a re-run of the Microsoft steps alike.
+    people_guard.refuse_above(db, user, row, "change the status of")
+    # Staged has one door on this route too (People review, 12/29/2026), in
+    # the profile save's own words (apply_profile_update).
+    if body.status != (row.status or "") and "staged" in (body.status, row.status or ""):
+        if (row.status or "") == "staged":
+            raise HTTPException(409, STAGED_LEAVES)
+        raise HTTPException(409, STAGED_ENTERS)
     # One way to leave (Neil, 11/03/2026): becoming Left happens ONLY through
     # Offboard (hr_life_events.send_separation -> apply_separation_now, today
     # or on the last day), which records the termination date and runs every
@@ -6702,6 +7294,7 @@ def change_status(eid: str, body: StatusChangeIn, user: dict = Depends(require_h
     if body.status == "offboarded" and (row.status or "") != "offboarded":
         raise HTTPException(400, OFFBOARD_ONLY)
     if (body.offboarding or {}).get("exportRequested"):
+        people_guard.refuse_acting(user, "A mailbox export")   # never through Act As (Neil, 12/29/2026)
         _assert_may_export(db, user, row)
     return _pay_view(apply_status_change(db, row, body, user["email"]), user, db)
 
@@ -6786,7 +7379,23 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     teams_left = []
     cleared, access = {}, {}
     handover = None
-    if did_change and body.status == "offboarded" and row.work_email:
+    # What did not happen, in plain sentences (People review, 12/29/2026): a
+    # leaver step that failed used to be printed to the server log and nowhere
+    # else. Offboard flags each on the offboarding (apply_separation_now).
+    problems = []
+    # One guard for an address that still works here on another People record
+    # (12/22/2026, widened People review 12/29/2026): every step below that is
+    # keyed on the email - items, shifts, tasks, logins, phones, teams, access,
+    # Nexus sessions, the Microsoft account found by the address - would land
+    # on the person still using it. This record becomes Left; theirs is not
+    # touched, and the result says so.
+    import leaver_cleanup
+    leaving = did_change and body.status == "offboarded" and bool(row.work_email)
+    still_here = leaving and leaver_cleanup.works_elsewhere(db, row)
+    if still_here:
+        problems.append(f"{row.work_email} still works on another record in People, so their items, shifts, "
+                        "tasks, logins, access and Nexus sessions were left as they are")
+    if leaving and not still_here:
         from routers.items import force_return_person
         items_returned = force_return_person(db, row.work_email, actor)
         if entry is not None and (items_returned.get("checkouts") or items_returned.get("assignments")):
@@ -6796,15 +7405,19 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             entry["itemsReturnPending"] = int(items_returned["returnPending"])
         # Their shifts AFTER THE LAST DAY leave the schedule in the same
         # session (shift_offboard.py, Oct 15 2026) - never a reason to fail
-        # the offboarding.
+        # the offboarding. Its own savepoint, so a database error in it does
+        # not take the rest of the offboarding with it.
         try:
             import shift_offboard
-            shifts_removed = shift_offboard.remove_future_shifts(db, row.work_email, actor,
-                                                                 last_day=(body.effectiveDate or "").strip()[:10])
+            with db.begin_nested():
+                shifts_removed = shift_offboard.remove_future_shifts(db, row.work_email, actor,
+                                                                     last_day=(body.effectiveDate or "").strip()[:10])
             if entry is not None and (shifts_removed["pendingDelete"] or shifts_removed["deleted"]):
                 entry["shiftsRemoved"] = shifts_removed
         except Exception as e:   # noqa: BLE001 - the offboarding goes on
+            problems.append("Their future shifts were not removed from the schedule - take them off in Shifts")
             print(f"[hr] future shifts not removed for {row.id}: {e}")
+    if leaving:
         # Task work moves at the same moment equipment does, in this same
         # session, so a half-completed offboarding can't leave tasks assigned to
         # someone who no longer exists.
@@ -6814,10 +7427,6 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         # to their supervisor, or to the fallback address if they have none
         # (Sagar, Sept 2 2026). See task_projects.resolve_handover_target.
         from routers.task_projects import handover_person, resolve_handover_target
-        # Not when the address still works here on another People record
-        # (12/22/2026): their work, teams and projects stay with them.
-        import leaver_cleanup
-        still_here = leaver_cleanup.works_elsewhere(db, row)
         to_email = resolve_handover_target(db, row.work_email,
                                            (off_block or {}).get("handoverTo", ""))
         if to_email and not still_here:
@@ -6826,6 +7435,7 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                                        actor=actor)
             if entry is not None and (handover["reassigned"] or handover["projectsTransferred"]):
                 entry["taskHandover"] = handover
+    if leaving and not still_here:
         # Credential Vault (Oct 14 2026): the company credentials they own go to
         # the same person their tasks went to, they stop being a backup owner,
         # and the shared access they held ends now; every login they could open
@@ -6833,12 +7443,13 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         # touched - nobody else may read it. See credvault.handover_person.
         try:
             from routers.credvault import handover_person as vault_handover
-            vault = vault_handover(db, row.work_email, to_email, actor=actor)
+            with db.begin_nested():
+                vault = vault_handover(db, row.work_email, to_email, actor=actor)
             if entry is not None and any(vault[k] for k in ("credentials", "backups", "grants", "requests", "toChange", "outside")):
                 entry["vaultHandover"] = vault
         except Exception as e:   # noqa: BLE001 - the vault is the least of the three handovers
+            problems.append("The shared logins they held were not handed over - move them in Passwords")
             print(f"[hr] credential vault handover skipped for {row.work_email}: {e}")
-    if did_change and body.status == "offboarded" and row.work_email:
         # Their phones stop getting the bell (push.py): a leaver's devices
         # are no place for company notices any more.
         from models import NexusPushSubscription
@@ -6847,26 +7458,27 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
          .delete(synchronize_session=False))
         # Off every Task Team (Charmi, 12/14/2026); the names stay on this
         # status entry so a rehire can be put back by hand.
-        teams_left = [] if still_here else leave_task_teams(db, row.work_email)
+        teams_left = leave_task_teams(db, row.work_email)
         if entry is not None and teams_left:
             entry["teamsLeft"] = teams_left
         # Projects, shift teams, portfolios, followed tasks, Egnyte sign-in
         # (Pranshu, 12/22/2026). Its own savepoint: the offboarding goes on.
         try:
             with db.begin_nested():
-                cleared = {} if still_here else leaver_cleanup.clear(db, row.work_email, to_email)
+                cleared = leaver_cleanup.clear(db, row.work_email, to_email)
             if entry is not None and any(cleared.values()):
                 entry["cleared"] = cleared
         except Exception as e:   # noqa: BLE001
+            problems.append("They were not taken off their projects, shift teams and followed tasks - "
+                            "take them off by hand")
             print(f"[hr] leaver clean-up skipped for {row.id}: {e}")
         # Job role and Access Groups (Pranshu, 12/22/2026). A failure is said
         # on the exit (apply_separation_now), never passed over.
         try:
-            if not still_here:
-                with db.begin_nested():
-                    access = leaver_cleanup.drop_access(db, row, actor)
-                if entry is not None and access:
-                    entry["access"] = access
+            with db.begin_nested():
+                access = leaver_cleanup.drop_access(db, row, actor)
+            if entry is not None and access:
+                entry["access"] = access
         except Exception as e:   # noqa: BLE001
             access = {"error": True}
             print(f"[hr] access not removed for {row.id}: {e}")
@@ -6885,12 +7497,25 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     # the UI surfaces those as guided admin-center steps.
     m365 = None
     link_problem = ""
-    if not row.m365_id and row.work_email and off_block and body.status in ("inactive", "offboarded"):
+    wants_m365 = bool(off_block) and body.status in ("inactive", "offboarded")
+    # Dev and production share ONE Microsoft tenant (_entra_writes_enabled):
+    # blocking a sign-in, ending sessions, releasing a license or exporting a
+    # mailbox from the dev site did it to the real person (People review,
+    # 12/29/2026). Where this site may not write, Microsoft is not touched and
+    # the result says so.
+    entra = _entra_writes_enabled()
+    if wants_m365 and not entra:
+        m365 = {"skipped": M365_NOT_FROM_HERE}
+    elif wants_m365 and not row.m365_id and still_here:
+        # The account at the address is the other record's: never linked here.
+        m365 = {"skipped": f"{row.work_email} still works on another record in People - "
+                           "Microsoft 365 was not changed."}
+    elif wants_m365 and not row.m365_id and row.work_email:
         link_problem = _link_m365_for_exit(db, row)
     # Run the mailbox/license actions whenever an offboarding block is present
     # and the person is inactive/left - not only on the transition - so an admin
     # can re-open a Left employee and (re-)free their license.
-    if row.m365_id and off_block and body.status in ("inactive", "offboarded"):
+    if m365 is None and row.m365_id and wants_m365:
         m365 = {}
         try:
             token = _graph_token()
@@ -6905,11 +7530,14 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                     m365["sessions"] = "ended"
                 except Exception as e:
                     m365["sessions"] = f"not ended ({str(e)[:120]}) - press Revoke Sessions in Entra"
-            if off_block["mailboxAction"] == "remove" and body.status == "offboarded" and _entra_writes_enabled():
+                    problems.append("Their Microsoft 365 sessions were not ended - press Revoke Sessions in Entra")
+            if off_block["mailboxAction"] == "remove" and body.status == "offboarded":
                 try:      # the same name a kept mailbox gets once it is converted
                     _graph_rename(token, row.m365_id, left_name(row))
                 except Exception as e:   # noqa: BLE001 - said, never a reason to stop
                     m365["name"] = f"not renamed ({str(e)[:120]})"
+                    problems.append(f'Their Microsoft 365 account was not renamed "{left_name(row)}" - '
+                                    "rename it in Entra")
             # Mailbox order (Neil, 11/14/2026): with an export asked for, the
             # license stays until the export has finished - releasing it first
             # deletes the mailbox the export is still reading. The export
@@ -6918,6 +7546,9 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
             wait_for_export = bool(off_block.get("exportRequested") and off_block.get("freeUpLicense"))
             if off_block.get("freeUpLicense") and not wait_for_export:
                 m365["licenses"] = _graph_remove_all_licenses(token, row.m365_id)
+                if "assigned via a group" in m365["licenses"]:
+                    problems.append("Microsoft 365 licenses that come from a group could not be removed - "
+                                    "take them out of the licensing group in Microsoft 365")
             if off_block.get("exportRequested"):
                 job = HrMailboxExport(id=str(uuid.uuid4()), employee_id=row.id, requested_by=actor,
                                       status="pending", created_at=now, updated_at=now)
@@ -6933,14 +7564,14 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                     m365["licenses"] = "released once the mailbox export finishes"
         except Exception as e:
             m365["error"] = str(getattr(e, "detail", e))[:200]
-    elif not row.m365_id and off_block and body.status in ("inactive", "offboarded"):
+    elif m365 is None and not row.m365_id and wants_m365:
         # Not an error when Microsoft has no account for them (a contractor on
         # an outside email): there is nothing to block. A lookup that failed is.
         m365 = ({"error": link_problem} if link_problem else
                 {"none": f"No Microsoft 365 account uses {row.work_email or 'their email'} - nothing to block"})
     # A leaver's open Nexus tabs and phones are logged out now, not at the next
     # token refresh (up to an hour). Runs with or without an M365 link.
-    if did_change and body.status == "offboarded" and row.work_email:
+    if leaving and not still_here:
         try:
             import bff_session
             dropped = bff_session.revoke_sessions(db, row.work_email)
@@ -6948,26 +7579,39 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
                 m365 = {}
             m365["nexusSessions"] = dropped
         except Exception as e:
+            db.rollback()   # everything above is committed; the answer below reads on a clean session
+            problems.append("Their open Nexus sessions could not be ended now - they end at the next "
+                            "sign-in check, within the hour")
             print(f"[hr] Nexus session revoke failed for {row.id}: {e}")
     # Leaving shuts the door at the next request, coming back opens it - not
     # a minute later (auth._external_record keeps its answer for 60 seconds).
     if did_change and row.work_email and "offboarded" in (body.status, prev_status):
         import auth
-        import leaver_cleanup
         auth.invalidate_external_cache(row.work_email)
         leaver_cleanup.forget([row.work_email])
     if did_change and row.m365_id and body.status in ("active", "onboarding") \
             and prev_status in ("inactive", "offboarded"):
         # Coming back from inactive/left - restore sign-in (best-effort). Only
         # then: Staged / Onboarding -> Active must not undo a sign-in block IT
-        # set in Entra (People review, 11/11/2026).
-        try:
-            _graph_set_signin(_graph_token(), row.m365_id, True)
-            m365 = {"signIn": "re-enabled"}
-            if prev_status == "offboarded" and _entra_writes_enabled():
-                _graph_rename(_graph_token(), row.m365_id, f"{row.first_name} {row.last_name or ''}".strip())
-        except Exception:
-            pass
+        # set in Entra (People review, 11/11/2026). A failure is said (People
+        # review, 12/29/2026): it used to pass in silence, and the person came
+        # back to an account they could not sign in to.
+        if not entra:
+            m365 = {"skipped": M365_NOT_FROM_HERE}
+        else:
+            try:
+                _graph_set_signin(_graph_token(), row.m365_id, True)
+                m365 = {"signIn": "re-enabled"}
+            except Exception as e:
+                m365 = {"signIn": f"not re-enabled ({str(getattr(e, 'detail', e))[:120]})"}
+                problems.append("Their Microsoft 365 sign-in was not turned back on - enable it in Entra")
+            if prev_status == "offboarded" and "re-enabled" == m365.get("signIn"):
+                try:
+                    _graph_rename(_graph_token(), row.m365_id, f"{row.first_name} {row.last_name or ''}".strip())
+                except Exception as e:
+                    m365["name"] = f"not renamed ({str(getattr(e, 'detail', e))[:120]})"
+                    problems.append("Their Microsoft 365 account still carries its \"Z #Inactive\" name - "
+                                    "rename it in Entra")
     # Left: their Egnyte folder goes to its bucket's #Inactive; back from Left,
     # out again (Charmi / Neil call, 12/18/2026). Committed above; a thread.
     if did_change and "offboarded" in (body.status, prev_status):
@@ -6975,7 +7619,14 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
         egnyte_wiring.place_folder_later(row.id)
 
     return {**_serialize(row, db=db), "m365": m365, "items": items_returned, "handover": handover,
-            "teamsLeft": teams_left, "cleared": cleared, "access": access}
+            "teamsLeft": teams_left, "cleared": cleared, "access": access,
+            "problems": problems, "stillHere": bool(still_here)}
+
+
+# What a status change answers where this site may not write to Microsoft 365
+# (dev and localhost - _entra_writes_enabled): nothing was blocked, ended,
+# released or exported, and the screen and the offboarding can say so.
+M365_NOT_FROM_HERE = "Microsoft 365 is not changed from this site."
 
 
 # ---------------------------------------------------------------------------
@@ -7034,8 +7685,10 @@ def _export_filename(m: dict, used: set) -> str:
 def _after_export(job_id: str, m365_id: str, ok: bool, why: str = "") -> None:
     """The license waits for the export (Neil, 11/14/2026): once the export
     is done it is released; a failed export keeps it, and the exit says
-    "Mailbox export failed - license kept" for HR. Its own session, on the
-    export's own thread - never the event loop."""
+    "Mailbox export failed - license kept" for HR. So does one that finished
+    with messages missing (`ok` with a `why`; People review, 12/29/2026):
+    without its license the mailbox is deleted, and those messages with it.
+    Its own session, on the export's own thread - never the event loop."""
     db = SessionLocal()
     try:
         job = db.query(HrMailboxExport).filter(HrMailboxExport.id == job_id).first()
@@ -7043,7 +7696,14 @@ def _after_export(job_id: str, m365_id: str, ok: bool, why: str = "") -> None:
         if emp is None:
             return
         import exit_statement
-        if ok:
+        if ok and why:
+            exit_statement.flag_for_email(db, emp.work_email, "mailbox_export_failed", f"{why} - license kept")
+        elif ok and not _entra_writes_enabled():
+            # Only production releases a license (apply_status_change starts
+            # no export from another site; this is the backstop).
+            exit_statement.flag_for_email(db, emp.work_email, "m365_issue",
+                                          f"Mailbox exported, but the license was not released: {M365_NOT_FROM_HERE}")
+        elif ok:
             try:
                 got = _graph_remove_all_licenses(_graph_token(), m365_id)
                 exit_statement.record_for_email(db, emp.work_email, job.requested_by, "license_released",
@@ -7074,7 +7734,9 @@ def _run_mailbox_export(job_id: str, m365_id: str, release_license: bool = False
 
 
 def _export_mailbox(job_id: str, m365_id: str) -> tuple:
-    """(finished, why not)."""
+    """(finished, why not). Finished WITH a reason = the file is there but
+    messages are missing from it - it stopped at the cap, or Microsoft would
+    not hand some over - so the caller keeps the license (_after_export)."""
     db = SessionLocal()
     tmp_path = None
     try:
@@ -7126,6 +7788,7 @@ def _export_mailbox(job_id: str, m365_id: str) -> tuple:
             pass
         tf = tempfile.NamedTemporaryFile(suffix=".zip", delete=False); tf.close(); tmp_path = tf.name
         count = 0
+        beat = time.time()   # the last sign of life written to the job (fail_stale_mailbox_exports)
         skipped = []   # messages Graph would not hand over, even after retries - listed, never silent
         capped = False
         used = set()   # keep zip entry names unique + readable
@@ -7150,6 +7813,11 @@ def _export_mailbox(job_id: str, m365_id: str) -> tuple:
                     if count >= _EXPORT_MSG_CAP:
                         capped = True
                         break
+                    if time.time() - beat > 300:
+                        # Still alive while Microsoft throttles: progress alone is
+                        # written every 25 messages, which can be a long while.
+                        job.count = count; job.updated_at = datetime.now(timezone.utc).isoformat(); db.commit()
+                        beat = time.time()
                     try:
                         mime = graph_get(f"{_GRAPH}/users/{m365_id}/messages/{mid}/$value")
                     except httpx.HTTPError as e:
@@ -7201,7 +7869,12 @@ def _export_mailbox(job_id: str, m365_id: str) -> tuple:
             parts.append(f"stopped at the {_EXPORT_MSG_CAP:,}-message limit")
         job.message = "; ".join(parts)
         job.updated_at = datetime.now(timezone.utc).isoformat(); db.commit()
-        return True, ""
+        missing = []
+        if capped:
+            missing.append(f"Mailbox export stopped at the {_EXPORT_MSG_CAP:,}-message limit")
+        if skipped:
+            missing.append(f"{len(skipped)} message{'s' if len(skipped) != 1 else ''} could not be read")
+        return True, " and ".join(missing)
     except Exception as e:
         try:
             job = db.query(HrMailboxExport).filter(HrMailboxExport.id == job_id).first()
@@ -7228,8 +7901,52 @@ def _audit_mailbox(db: Session, user: dict, emp: NexusEmployee, action: str) -> 
                     details=json.dumps({"employee": emp.work_email or ""})))
 
 
+# A job still pending or running this long after its last sign of life has
+# lost whatever carried it: the export runs on a thread, and a deploy restarts
+# the worker under it. A running export writes its progress every 25 messages.
+_EXPORT_STALE_SEC = 1800
+EXPORT_INTERRUPTED = "The export was interrupted - start it again"
+
+
+def _export_live(job: HrMailboxExport) -> bool:
+    return (job.status or "") in ("pending", "running")
+
+
+def fail_stale_mailbox_exports(db: Session, jobs: Optional[list] = None) -> int:
+    """Mark the exports nothing will ever finish as failed (People review,
+    12/29/2026): one cut off by a restart read "pending" / "running" for good.
+    Its license is kept - nothing here releases one - and the offboarding says
+    so, as for any failed export. `jobs` = the ones a route already holds
+    (no extra read); none given = every live job, for a start-up pass.
+    Commits when it changed something. Returns how many it failed."""
+    if jobs is None:
+        jobs = db.query(HrMailboxExport).filter(HrMailboxExport.status.in_(("pending", "running"))).all()
+    now = datetime.now(timezone.utc)
+    failed = 0
+    for job in jobs:
+        if job is None or not _export_live(job):
+            continue
+        try:
+            age = (now - datetime.fromisoformat(job.updated_at or job.created_at or "")).total_seconds()
+        except (TypeError, ValueError):
+            continue
+        if age < _EXPORT_STALE_SEC:
+            continue
+        job.status, job.message, job.updated_at = "error", EXPORT_INTERRUPTED, now.isoformat()
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == job.employee_id).first()
+        if emp is not None:
+            import exit_statement
+            exit_statement.flag(db, emp, "mailbox_export_failed",
+                                f"Mailbox export failed - license kept ({EXPORT_INTERRUPTED})")
+        failed += 1
+    if failed:
+        db.commit()
+    return failed
+
+
 @router.post("/employees/{eid}/mailbox-export")
 def start_mailbox_export(eid: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "A mailbox export")   # never through Act As (Neil, 12/29/2026)
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == eid).first()
     if not emp:
         raise HTTPException(404, "Employee not found")
@@ -7243,6 +7960,21 @@ def start_mailbox_export(eid: str, user: dict = Depends(require_hr_write), db: S
         raise HTTPException(409, "A mailbox export is part of offboarding - offboard this person or set them "
                                  "to Inactive first.")
     _assert_may_export(db, user, emp)
+    # The mailbox is the real person's on every site (one Microsoft tenant):
+    # only production reads it out (People review, 12/29/2026).
+    if not _entra_writes_enabled():
+        raise HTTPException(409, "A mailbox is exported from the production site only - "
+                                 "this site does not read real mailboxes.")
+    # One export at a time per person (People review, 12/29/2026): a second
+    # press while one is on its way gets that one back. One that died is
+    # failed first, so it never blocks a new start.
+    live = (db.query(HrMailboxExport)
+            .filter(HrMailboxExport.employee_id == eid, HrMailboxExport.status.in_(("pending", "running")))
+            .order_by(HrMailboxExport.created_at.desc()).all())
+    fail_stale_mailbox_exports(db, live)
+    running = next((j for j in live if _export_live(j)), None)
+    if running is not None:
+        return _ser_export(running)
     now = datetime.now(timezone.utc).isoformat()
     job = HrMailboxExport(id=str(uuid.uuid4()), employee_id=eid, requested_by=user["email"],
                           status="pending", created_at=now, updated_at=now)
@@ -7258,6 +7990,7 @@ def latest_mailbox_export(eid: str, user: dict = Depends(require_hr_read), db: S
     _assert_scope(db.query(NexusEmployee).filter(NexusEmployee.id == eid).first(), hr_scope(user, db))
     job = (db.query(HrMailboxExport).filter(HrMailboxExport.employee_id == eid)
            .order_by(HrMailboxExport.created_at.desc()).first())
+    fail_stale_mailbox_exports(db, [job])   # one a restart cut off is said as failed on the next look
     return _ser_export(job) if job else None
 
 
@@ -7267,22 +8000,36 @@ def mailbox_export_status(job_id: str, user: dict = Depends(require_hr_read), db
     if not job:
         raise HTTPException(404, "Export not found")
     _assert_scope(db.query(NexusEmployee).filter(NexusEmployee.id == job.employee_id).first(), hr_scope(user, db))
+    fail_stale_mailbox_exports(db, [job])
     return _ser_export(job)
 
 
 @router.get("/mailbox-exports/{job_id}/url")
-def mailbox_export_url(job_id: str, user: dict = Depends(require_hr_read), db: Session = Depends(get_db)):
+def mailbox_export_url(job_id: str, user: dict = Depends(require_hr_write), db: Session = Depends(get_db)):
+    """The download hands over every message, so it is the export's own rule
+    (Neil, 12/29/2026): a People editor, never through Act As, never the
+    mailbox of someone above your tier or of an Administrator. Reading how an
+    export is going stays open to a viewer - it carries progress only."""
+    people_guard.refuse_acting(user, "A mailbox export")
     job = db.query(HrMailboxExport).filter(HrMailboxExport.id == job_id).first()
     if not job or not job.storage_path:
         raise HTTPException(404, "No export file yet")
     emp = db.query(NexusEmployee).filter(NexusEmployee.id == job.employee_id).first()
     _assert_scope(emp, hr_scope(user, db))
+    import auth
+    if emp is not None:
+        _assert_may_export(db, user, emp)
+    elif int(user.get("level", 0) or 0) < auth._LEVELS["owner"]:
+        # Removed from Nexus: their tier can no longer be read, so only a
+        # Super Administrator opens what is left of their mailbox.
+        raise HTTPException(404, "No export file yet")
     resp = httpx.post(
         f"{_SUPABASE_URL}/storage/v1/object/sign/{_EXPORT_BUCKET}/{job.storage_path}",
         headers=_storage_headers(), json={"expiresIn": 300}, timeout=15,
     )
     if not resp.is_success:
-        raise HTTPException(502, f"Could not sign URL: {resp.text[:200]}")
+        # 424, not 502 (People review, 12/29/2026) - see push_to_entra.
+        raise HTTPException(424, f"Could not sign URL: {resp.text[:200]}")
     if emp is not None:   # every open of someone's whole mailbox is on the record
         _audit_mailbox(db, user, emp, "Downloaded a mailbox export")
         db.commit()

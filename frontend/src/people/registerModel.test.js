@@ -26,6 +26,14 @@ describe('what a row says', () => {
   it('someone who left says when, and nothing else', () => {
     expect(stateWords({ ...PEOPLE[4], paperwork: 'x', scheduledExit: { lastDay: '2027-01-01' } })).toEqual([{ key: 'left', words: 'Left 08/05/2026' }]);
   });
+  it('someone who left twice says the latest time - the status log is newest first (People review, 12/29/2026)', () => {
+    const twice = { ...PEOPLE[4], statusLog: [
+      { to: 'offboarded', effectiveDate: '2026-11-20' },
+      { to: 'onboarding', effectiveDate: '' },
+      { to: 'offboarded', effectiveDate: '2025-03-14' },
+    ] };
+    expect(stateWords(twice)).toEqual([{ key: 'left', words: 'Left 11/20/2026' }]);
+  });
   it('a role change waiting opens the decision, and says whose move it is', () => {
     expect(stateWords(PEOPLE[1], { pendingRole: { toRoleName: 'Site Manager', canDecide: true } })[0])
       .toMatchObject({ open: 'role', tone: 'warn', words: 'Role change to Site Manager waits on you' });
@@ -76,6 +84,15 @@ describe('the sentence', () => {
     expect(sentenceCounts(PEOPLE, { departments: ['Accounting'] })).toMatchObject({ current: 1, employee: 1, probation: 1, inactive: 0 });
     expect(sentenceCounts(PEOPLE, { companies: ['co1'] })).toMatchObject({ current: 4, external: 0 });
     expect(sentenceCounts(PEOPLE, { search: ' eli ' })).toMatchObject({ current: 0, inactive: 1 });
+  });
+  it('counts only who the list shows when it carries another filter (People review, 12/29/2026)', () => {
+    // The More Details field filter: the list keeps Vista only, so the sentence does too.
+    const keep = (e) => e.location === 'Vista';
+    expect(sentenceCounts(PEOPLE, { keep })).toMatchObject({ current: 1, employee: 1, contractor: 0, external: 0, probation: 0, inactive: 0 });
+    // It narrows with the search and the pickers, never in place of them.
+    expect(sentenceCounts(PEOPLE, { keep, departments: ['Accounting'] })).toMatchObject({ current: 0 });
+    // Anything that is not a function changes nothing.
+    expect(sentenceCounts(PEOPLE, { keep: null })).toMatchObject({ current: 5, inactive: 1 });
   });
 });
 

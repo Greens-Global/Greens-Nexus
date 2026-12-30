@@ -18,6 +18,8 @@ import { Modal, useIsMobile, TimeField } from '../tasks/components';
 import { SettingCard, SettingRow, SwitchRow } from './settings/SettingsUI';
 import { useRailMotion, FOLLOW_COMPANY } from '../lib/railMotion';
 import SaveRow from './SaveRow';
+import PhoneField from './PhoneField';
+import { profileCountry } from '../lib/phone';
 import { useInstallPrompt, usePushSubscription } from '../lib/pwa';
 import { FS } from '../lib/typeScale';
 import { useTimeStatus } from '../lib/useTimeStatus';
@@ -433,7 +435,12 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
         <div onPaste={onSigPaste} style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'minmax(0, 1fr) minmax(0, 1fr)', gap: 22, alignItems: 'start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {field('name', 'Preferred Name', 'Shown alongside your full name')}
-            {field('phone', 'Phone', 'Defaults to your profile phone')}
+            {/* The one phone box (Neil, 12/29/2026); empty still means the profile's phone. */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <label htmlFor="sig-phone" style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-2, var(--muted))' }}>Phone</label>
+              <PhoneField id="sig-phone" value={sig.phone} onChange={(v) => setSig((x) => ({ ...x, phone: v }))}
+                defaultCountry={profileCountry(profile)} ariaLabel="Phone" placeholder="Defaults to your profile phone" />
+            </div>
             {field('linkedin', 'LinkedIn', 'https://linkedin.com/in/...')}
             {field('closing', 'Sign-Off', 'e.g. Sincerely, or write your own',
               signature.closingPresets?.some(c => c) && (

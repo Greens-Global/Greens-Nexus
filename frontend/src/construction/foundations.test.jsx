@@ -275,7 +275,7 @@ describe('Project URLs', () => {
     rerender(<ConstructionDashboard onOpenProject={onOpenProject} projectId="p1" />);
     api.startConstructionLog.mockResolvedValue({ id: 'l9', projectId: 'p1', logDate: '2026-11-03', status: 'draft', notes: '', tags: [] });
     fireEvent.click((await screen.findAllByRole('button', { name: /Start Today's Log/ }))[0]);
-    expect(await screen.findByRole('heading', { name: 'Daily Log' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Daily Log' })).toBeInTheDocument();   // the shared Modal (12/29/2026)
     expect(screen.getByRole('button', { name: /Edit Job/ })).toBeInTheDocument();
   });
 });

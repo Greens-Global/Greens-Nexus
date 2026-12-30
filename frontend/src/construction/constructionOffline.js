@@ -10,7 +10,9 @@
 //
 //   fieldWrite(kind, { payload, files, group, id, label })
 //     online   -> sent now (photos uploaded now); no answer -> queued with the
-//                 same id, so a write that did land is answered once
+//                 same id AND the same body (a photo already uploaded keeps
+//                 its upload - never a second copy), so a write that did
+//                 land is answered once
 //     offline  -> queued; the outbox sends it, in order, when there is signal
 //     a group with something still waiting (a log made offline) -> queued,
 //                 so the order holds
@@ -19,9 +21,17 @@
 // Reads go through the phone (store.readThrough): the job's schedule (punch
 // list), today's log prefill, the photo timeline, the Changes tab, the logs.
 // prefetchJob(job) saves them while there is signal.
+//
+// A daily log that only this phone holds (12/29/2026): its start, edits and
+// photos wait in the outbox, and the screens read them back from there
+// (localLogs, queuedLogWork) - a second Start for the same job and day opens
+// the one already here, never a second empty log whose blank notes would be
+// sent over the first one's words.
 import { api } from '../api';
-import { enqueue, registerKind, kindHandler, listEntries, newOutboxId } from '../lib/offline/outbox';
-import { readThrough, isOffline, OfflineError } from '../lib/offline/store';
+import { enqueue, registerKind, kindHandler, listEntries, getEntry, discardEntry, newOutboxId } from '../lib/offline/outbox';
+import { readThrough, getCached, isOffline, OfflineError } from '../lib/offline/store';
+import { currentIdentity } from '../lib/offline/identity';
+import { formatDate } from '../lib/datetime';
 import { uploadConstructionMedia } from './lib/upload';
 
 export const K = {
@@ -43,13 +53,13 @@ export const loadSchedule = (jobId, opts) => readThrough(`construction:schedule:
 export const loadPrefill = (jobId, day, opts) => readThrough(`construction:prefill:${jobId}:${day}`, () => api.getLogPrefill(jobId, day), opts);
 export const loadTimeline = (jobId, opts) => readThrough(`construction:timeline:${jobId}`, () => api.getJobTimeline(jobId), opts);
 export const loadChanges = (jobId, opts) => readThrough(`construction:changes:${jobId}`, () => api.getJobChanges(jobId), opts);
-export const loadLogs = (jobId, opts) => readThrough(`construction:logs:${jobId}`, () => api.getConstructionLogs(jobId), opts);
-export const loadProjects = (opts) => readThrough('construction:projects', () => api.getConstructionProjects(), opts);
+const logsName = (jobId) => `construction:logs:${jobId}`;
+export const loadLogs = (jobId, opts) => readThrough(logsName(jobId), () => api.getConstructionLogs(jobId), opts);
 
 /** Save what the field needs for this job while there is signal (quietly). */
 const prefetched = new Map();
 const PREFETCH_EVERY_MS = 5 * 60 * 1000;
-export async function prefetchJob(job) {
+export async function prefetchJob(job, { logs = true } = {}) {
   if (!job?.id || isOffline()) return;
   // Once a job every few minutes: the screens call this on every visit, and
   // the rate limiter counts every read.
@@ -58,8 +68,9 @@ export async function prefetchJob(job) {
   prefetched.set(job.id, Date.now());
   await new Promise((r) => setTimeout(r, 1500));   // after the screen's own reads
   const day = job.today || '';
+  // `logs: false`: the screen asking reads the logs itself - not a second time here.
   for (const load of [() => loadSchedule(job.id), () => loadPrefill(job.id, day), () => loadTimeline(job.id),
-    () => loadChanges(job.id), () => loadLogs(job.id)]) {
+    () => loadChanges(job.id), ...(logs ? [() => loadLogs(job.id)] : [])]) {
     try { await load(); } catch { /* the next visit tries again */ }
     if (isOffline()) break;
   }
@@ -80,23 +91,58 @@ async function uploadPayload(ctx, blobId, projectId) {
   try { return JSON.parse(raw); } catch { return { url: raw }; }
 }
 
+// One file's upload answer: the one a first try already got (kept on the
+// entry when that try's send got no answer, so the resend is the same body
+// under the same key), else uploaded once by the outbox.
+async function uploadAt(ctx, e, i, projectId) {
+  const kept = e.payload.uploaded?.[i];
+  if (kept) { try { return JSON.parse(kept); } catch { /* upload it again */ } }
+  return uploadPayload(ctx, e.blobs[i], projectId);
+}
+const hasFile = (e, i) => !!(e.blobs?.[i] || e.payload.uploaded?.[i]);
+
 const idOf = (ctx, entry) => (entry.payload.createId && ctx.result(entry.payload.createId)?.id) || entry.payload.logId;
+
+// A 409 on an edit is one of two answers: the log was submitted since (no
+// more edits - Not Sent, in the server's words), or somebody else saved it
+// since this edit was made (Keep Mine / Use Theirs). The second carries the
+// saved log: `detail = { message, modifiedAt, log }`. A person's own earlier
+// saves never conflict - the server compares who saved last.
+const STALE_LOG = /someone else changed/i;
+export const isStaleLog = (err) => err?.status === 409
+  && (!!(err?.body?.modifiedAt || err?.detail?.modifiedAt) || STALE_LOG.test(err?.message || ''));
+/** The `modifiedAt` the server holds now, from a stale-save answer. */
+export const staleStamp = (err) => err?.body?.modifiedAt || err?.detail?.modifiedAt || '';
 
 // ── The kinds (kinds.js loads this module for any of them) ───────────────────
 const handlers = {
   [K.LOG_CREATE]: {
     send: (e, ctx) => api.startConstructionLog(e.payload.projectId, e.payload.body, { headers: ctx.headers }),
-    describe: (e) => ({ title: 'Daily Log', detail: `Started ${e.payload.body?.log_date || ''}` }),
+    describe: (e) => ({ title: 'Daily Log', detail: `Started ${formatDate(e.payload.body?.log_date, '')}`.trim() }),
   },
   [K.LOG_PATCH]: {
-    send: (e, ctx) => api.updateConstructionLog(idOf(ctx, e), e.payload.patch, { headers: ctx.headers }),
+    // The edit says which save of the log it was made on top of
+    // (`expected_modified_at`): the one the screen held, or - for an edit
+    // queued behind this phone's own earlier write - that write's answer.
+    send: (e, ctx) => {
+      const prev = e.payload.prevId ? ctx.result(e.payload.prevId) : null;
+      const patch = prev?.modifiedAt ? { ...e.payload.patch, expected_modified_at: prev.modifiedAt } : e.payload.patch;
+      return api.updateConstructionLog(idOf(ctx, e), patch, { headers: ctx.headers });
+    },
     // A log submitted since (on another phone) takes no more edits: an answer.
-    classify: (err) => (err?.status === 409 ? 'failed' : null),
+    classify: (err) => (err?.status === 409 && !isStaleLog(err) ? 'failed' : null),
+    // Keep Mine: this edit goes again, on top of what the server holds now
+    // (its `modifiedAt`, from the refusal).
+    rebase: (payload, server) => {
+      const patch = { ...(payload.patch || {}) };
+      if (server?.modifiedAt) patch.expected_modified_at = server.modifiedAt; else delete patch.expected_modified_at;
+      return { ...payload, prevId: '', patch };
+    },
     describe: () => ({ title: 'Daily Log', detail: 'Notes and conditions' }),
   },
   [K.LOG_MEDIA]: {
     async send(e, ctx) {
-      const payload = await uploadPayload(ctx, e.blobs[0], e.payload.projectId);
+      const payload = await uploadAt(ctx, e, 0, e.payload.projectId);
       return api.createConstructionMedia(idOf(ctx, e), { ...payload, ...(e.payload.meta || {}) }, { headers: ctx.headers });
     },
     classify: (err) => (err?.status === 409 ? 'failed' : null),
@@ -117,7 +163,7 @@ const handlers = {
   },
   [K.JOB_PHOTO]: {
     async send(e, ctx) {
-      const payload = await uploadPayload(ctx, e.blobs[0], e.payload.projectId);
+      const payload = await uploadAt(ctx, e, 0, e.payload.projectId);
       return api.addJobMedia(e.payload.projectId, { ...payload, ...(e.payload.meta || {}), id: e.id }, { headers: ctx.headers });
     },
     describe: () => ({ title: 'Job Photo', detail: '' }),
@@ -128,7 +174,7 @@ const handlers = {
   },
   [K.PUNCH_DONE]: {
     async send(e, ctx) {
-      const photo = e.blobs?.length ? await uploadPayload(ctx, e.blobs[0], e.payload.jobId) : null;
+      const photo = hasFile(e, 0) ? await uploadAt(ctx, e, 0, e.payload.jobId) : null;
       return api.setPunchDoneWithPhoto(e.payload.taskId, e.payload.done, photo, { headers: ctx.headers });
     },
     describe: (e) => ({ title: 'Punch Item', detail: e.payload.done ? 'Marked Done' : 'Not Done' }),
@@ -141,9 +187,8 @@ const handlers = {
     async send(e, ctx) {
       const { jobId, body, photoCount = 0 } = e.payload;
       const urls = [];
-      for (let i = 0; i < photoCount; i += 1) urls.push((await uploadPayload(ctx, e.blobs[i], jobId)).url);
-      const sigBlob = e.blobs[photoCount];
-      const signature = sigBlob ? (await uploadPayload(ctx, sigBlob, jobId)).url : '';
+      for (let i = 0; i < photoCount; i += 1) urls.push((await uploadAt(ctx, e, i, jobId)).url);
+      const signature = hasFile(e, photoCount) ? (await uploadAt(ctx, e, photoCount, jobId)).url : '';
       return api.createFieldTicket(jobId, { ...body, id: e.id, photo_urls: [...(body.photo_urls || []), ...urls],
         ...(signature ? { signature_url: signature } : {}) }, { headers: ctx.headers });
     },
@@ -165,16 +210,36 @@ async function groupWaiting(group) {
 /** See the file's header. `files` are File/Blob objects (photos, a signature). */
 export async function fieldWrite(kind, { payload, files = [], group = '', id = '', label = '', after = [] }) {
   const entryId = id || newOutboxId();
-  const queue = () => enqueue({ id: entryId, kind, group: group || kind, payload, blobs: files, label, after })
-    .then((entry) => ({ queued: entry }));
+  // What this try already uploaded, by the file's place in `files`.
+  const uploaded = {};
+  const queue = () => {
+    const sentAll = files.length > 0 && files.every((_, i) => uploaded[i]);
+    return enqueue({
+      id: entryId, kind, group: group || kind, label, after,
+      payload: Object.keys(uploaded).length ? { ...payload, uploaded } : payload,
+      // A file whose bytes are already in storage is not kept on the phone again.
+      blobs: sentAll ? [] : files,
+    }).then((entry) => ({ queued: entry }));
+  };
   if (isOffline() || await groupWaiting(group)) return queue();
   const handler = kindHandler(kind);
   const direct = { id: entryId, kind, payload, blobs: files.map((_, i) => `direct:${i}`) };
+  // What the writes this one follows answered: a log started on this phone
+  // may have landed under ANOTHER id (the server already held the day's
+  // draft), and an edit says which save it follows.
+  const known = {};
+  for (const ref of [payload?.createId, payload?.prevId].filter(Boolean)) {
+    try { known[ref] = (await getEntry(ref))?.result ?? null; } catch { known[ref] = null; }
+  }
   const ctx = {
     idempotencyKey: entryId,
     headers: { 'Idempotency-Key': entryId },
-    uploadOnce: async (blobId, upload) => upload(files[Number(String(blobId).split(':')[1])]),
-    result: () => null,
+    uploadOnce: async (blobId, upload) => {
+      const i = Number(String(blobId).split(':')[1]);
+      if (!uploaded[i]) uploaded[i] = await upload(files[i]);
+      return uploaded[i];
+    },
+    result: (ref) => known[ref] ?? null,
     uploadedUrl: () => null,
   };
   try {
@@ -190,46 +255,139 @@ export async function fieldWrite(kind, { payload, files = [], group = '', id = '
 // ── The daily log ────────────────────────────────────────────────────────────
 const logGroup = (logId) => `construction:log:${logId}`;
 
-/** Start today's log. Online: the server drafts it (its prefill); offline: a
- *  log made here from the phone's saved prefill, sent when there is signal. */
+const WAITING = ['pending', 'sending', 'parked'];
+const myEmail = () => { try { return String(currentIdentity()?.email || '').toLowerCase(); } catch { return ''; } };
+
+// The edits still waiting for a log, laid over each other in the order they
+// were made (an edit carries only what changed).
+const foldEdits = (edits) => Object.assign({}, ...edits.map((x) => x.payload?.patch || {}));
+
+// What a log made on this phone shows: what it was drafted from, then the
+// edits still waiting to send.
+function localFrom(create, entries) {
+  const { projectId, body = {}, shown = null } = create.payload || {};
+  const from = shown || body;
+  const p = foldEdits(entries.filter((x) => x.kind === K.LOG_PATCH && x.payload?.logId === create.id && x.state !== 'sent'));
+  return {
+    id: create.id, projectId, logDate: body.log_date || '', status: 'draft', local: true, createEntryId: create.id,
+    authorEmail: myEmail(),
+    notes: p.notes_raw ?? '', weather: p.weather ?? from.weather ?? '',
+    temperatureF: p.temperature_f ?? from.temperature_f ?? 0, crewSize: p.crew_size ?? from.crew_size ?? 0,
+    hoursWorked: p.hours_worked ?? from.hours_worked ?? 0, tags: p.tags || [], delays: p.delays || from.delays || [],
+    subs: p.subs || [], weatherSource: from.weather_source || '', prefill: from.prefill || {},
+  };
+}
+
+/** The daily logs only this phone holds for a job (their start has not
+ *  reached the server yet), newest first - Daily Logs lists them. */
+export async function localLogs(projectId) {
+  let entries = [];
+  try { entries = await listEntries(); } catch { return []; }
+  return entries
+    .filter((x) => x.kind === K.LOG_CREATE && x.payload?.projectId === projectId && WAITING.includes(x.state))
+    .map((x) => localFrom(x, entries))
+    .sort((a, b) => String(b.logDate).localeCompare(String(a.logDate)));
+}
+
+/** What still waits on the phone for one log: its edits as one (`patch`;
+ *  `prevId` - the entry the next edit follows), its photos and a Submit. */
+export async function queuedLogWork(log) {
+  let entries = [];
+  try { entries = await listEntries(); } catch { /* none */ }
+  const mine = entries.filter((x) => x.group === logGroup(log.id) && x.state !== 'sent');
+  const edits = mine.filter((x) => x.kind === K.LOG_PATCH);
+  const last = edits.length ? edits[edits.length - 1] : null;
+  const submit = mine.find((x) => x.kind === K.LOG_SUBMIT && WAITING.includes(x.state));
+  return {
+    patch: edits.length ? foldEdits(edits) : null,
+    prevId: last?.id || (log.local ? log.createEntryId || '' : ''),
+    photos: mine.filter((x) => x.kind === K.LOG_MEDIA).map((x) => ({ entryId: x.id, blobId: x.blobs?.[0] || '' })),
+    submit: submit?.id || '',
+  };
+}
+
+// The person's own draft for the day in the list this phone saved.
+async function savedDraft(projectId, day) {
+  const me = myEmail();
+  if (!me) return null;
+  try {
+    const hit = await getCached(logsName(projectId));
+    return (hit?.data || []).find((l) => l.logDate === day && l.status === 'draft' && String(l.authorEmail || '').toLowerCase() === me) || null;
+  } catch { return null; }
+}
+
+/** Start the log for `day` (the jobsite's own date - today, or a day that is
+ *  owed). Online: the server drafts it (its prefill). With no answer: the
+ *  log this phone already holds for the job and day when there is one, else
+ *  a log made here from the phone's saved prefill, sent when there is signal.
+ *  `prefill` is that saved prefill, or a function that reads it - asked only
+ *  when the server did not answer, so a start never waits on a second read. */
 export async function startLog(project, day, prefill) {
+  let entries = [];
+  try { entries = await listEntries(); } catch { /* this browser keeps nothing */ }
+  const held = entries.find((x) => x.kind === K.LOG_CREATE && x.payload?.projectId === project.id
+    && x.payload?.body?.log_date === day && WAITING.includes(x.state));
+  if (held) return localFrom(held, entries);
   const logId = `log-${newOutboxId()}`;
   const body = { id: logId, log_date: day };
   let first = null;
   if (!isOffline()) {
     try { return await api.startConstructionLog(project.id, body, { headers: { 'Idempotency-Key': logId } }); } catch (e) { if (!unanswered(e)) throw e; first = e; }
   }
-  const crew = prefill?.crew || {};
-  const w = prefill?.weather || null;
-  const local = {
-    ...body, weather: w?.text || '', temperature_f: w?.temperatureF ?? null, crew_size: crew.count || null,
-    hours_worked: crew.hours || null, weather_source: w ? 'forecast' : '', delays: prefill?.suggestedDelays || [],
-    prefill: prefill ? { at: new Date().toISOString(), weather: w, crew: { count: crew.count || 0, hours: crew.hours || 0 },
-      photos: (prefill.photos || []).map((p) => p.id), punchDone: (prefill.punch?.done || []).map((p) => p.id),
-      punchVerified: (prefill.punch?.verified || []).map((p) => p.id), forms: (prefill.forms || []).map((f) => f.id) } : null,
+  const saved = await savedDraft(project.id, day);
+  if (saved) return saved;
+  const pre = await Promise.resolve().then(() => (typeof prefill === 'function' ? prefill() : prefill)).catch(() => null) || null;
+  const crew = pre?.crew || {};
+  const w = pre?.weather || null;
+  const shown = {
+    weather: w?.text || '', temperature_f: w?.temperatureF ?? null, crew_size: crew.count || null,
+    hours_worked: crew.hours || null, weather_source: w ? 'forecast' : '', delays: pre?.suggestedDelays || [],
+    prefill: pre ? { at: new Date().toISOString(), weather: w, crew: { count: crew.count || 0, hours: crew.hours || 0 },
+      photos: (pre.photos || []).map((p) => p.id), punchDone: (pre.punch?.done || []).map((p) => p.id),
+      punchVerified: (pre.punch?.verified || []).map((p) => p.id), forms: (pre.forms || []).map((f) => f.id) } : null,
   };
   let entry;
   try {
+    // A start that was sent and got no answer goes again as the SAME request
+    // (one key, one body - the server drafts it when it lands); a start made
+    // with no signal carries what the phone drafted it from.
     entry = await enqueue({ id: logId, kind: K.LOG_CREATE, group: logGroup(logId), label: 'Daily Log',
-      payload: { projectId: project.id, body: local } });
+      payload: { projectId: project.id, body: first ? body : { ...body, ...shown }, shown } });
   } catch (q) {
     if (first && q instanceof OfflineError) throw first;   // this browser cannot keep it: the send's own failure
     throw q;
   }
-  return {
-    id: logId, projectId: project.id, logDate: day, status: 'draft', local: true, createEntryId: entry.id,
-    notes: '', weather: local.weather, temperatureF: local.temperature_f || 0, crewSize: local.crew_size || 0,
-    hoursWorked: local.hours_worked || 0, tags: [], delays: local.delays, prefill: local.prefill || {},
-  };
+  return localFrom(entry, [entry]);
 }
 
 const logPayload = (log, extra) => ({ logId: log.id, createId: log.createEntryId || '', ...extra });
 
-export const saveLogPatch = (log, patch) => fieldWrite(K.LOG_PATCH, { payload: logPayload(log, { patch }), group: logGroup(log.id), label: 'Daily Log' });
+/** `prevId`: the queued write this edit follows (queuedLogWork), so its
+ *  `expected_modified_at` is that write's answer, not an older one. */
+export const saveLogPatch = (log, patch, { prevId = '' } = {}) => fieldWrite(K.LOG_PATCH, {
+  payload: logPayload(log, { patch, prevId }), group: logGroup(log.id), label: 'Daily Log',
+});
 export const addLogPhoto = (log, project, file, meta = {}) => fieldWrite(K.LOG_MEDIA, {
   payload: logPayload(log, { projectId: project.id, meta }), files: [file], group: logGroup(log.id), label: 'Daily Log Photo',
 });
 export const submitLog = (log, signedName) => fieldWrite(K.LOG_SUBMIT, { payload: logPayload(log, { signedName }), group: logGroup(log.id), label: 'Daily Log' });
+
+/** Throw a draft away: what waits on the phone for it goes, and a draft the
+ *  server holds is removed there (its author, never submitted). True when it
+ *  is gone; false when the server's copy has to wait for signal. */
+export async function discardLog(log) {
+  let entries = [];
+  try { entries = await listEntries(); } catch { /* none */ }
+  const made = log.createEntryId ? entries.find((x) => x.id === log.createEntryId) || await getEntry(log.createEntryId).catch(() => null) : null;
+  const waiting = entries.filter((x) => x.group === logGroup(log.id) && x.state !== 'sent');
+  // Last made first, so nothing is left waiting on an entry that went.
+  for (const x of waiting.slice().reverse()) await discardEntry(x.id);
+  const onServer = log.local ? (made?.state === 'sent' ? made.result?.id || log.id : '') : log.id;
+  if (!onServer) return true;
+  if (isOffline()) return false;
+  await api.discardConstructionLog(onServer);
+  return true;
+}
 
 // ── Job photos, punch, field tickets ─────────────────────────────────────────
 export const addJobPhoto = (project, file, meta = {}) => fieldWrite(K.JOB_PHOTO, {

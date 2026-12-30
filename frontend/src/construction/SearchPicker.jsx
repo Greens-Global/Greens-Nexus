@@ -70,7 +70,7 @@ export default function SearchPicker({
           <div style={{ position: 'relative', borderBottom: '1px solid var(--border-color)' }}>
             <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
             <input
-              ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder}
+              ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} aria-label={searchPlaceholder.replace(/…$/, '')}
               style={{
                 width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 30px', border: 'none',
                 fontSize: 13, fontFamily: 'inherit',
@@ -80,7 +80,7 @@ export default function SearchPicker({
           <div style={{ maxHeight: 260, overflowY: 'auto' }}>
             {shown.map((o) => (
               <button
-                key={o.id} type="button"
+                key={o.id} type="button" role="option" aria-selected={o.id === value}
                 onClick={() => { onChange(o.id); close(); }}
                 style={{
                   display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left',

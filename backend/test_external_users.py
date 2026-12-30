@@ -707,11 +707,27 @@ class TestOrgChartExternals(_ExternalBase):
     def test_patch_moves_an_external_and_renames_their_company(self):
         self._mk_guest()
         self._as_admin()
-        r = self.client.patch("/hr/employees/ext-test-guest",
-                              json={"manager_email": ADMIN.upper(), "external_company": " Acme Builders "})
-        self.assertEqual(r.status_code, 200, r.text)
-        self.assertEqual(r.json()["managerEmail"], ADMIN)
-        self.assertEqual(r.json()["externalCompany"], "Acme Builders")
+        # The manager is a person in People (People review, 12/29/2026: a
+        # manager being set must be someone who works here).
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusEmployee(
+                id="ext-test-manager", first_name="Ada", last_name="Admin", work_email=ADMIN,
+                identity_type="internal", status="active", created_at="2026-10-14T00:00:00Z"))
+            db.commit()
+        finally:
+            db.close()
+        try:
+            r = self.client.patch("/hr/employees/ext-test-guest",
+                                  json={"manager_email": ADMIN.upper(), "external_company": " Acme Builders "})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(r.json()["managerEmail"], ADMIN)
+            self.assertEqual(r.json()["externalCompany"], "Acme Builders")
+        finally:
+            db = database.SessionLocal()
+            db.query(models.NexusEmployee).filter(models.NexusEmployee.id == "ext-test-manager").delete()
+            db.commit()
+            db.close()
 
     def test_internal_rows_never_take_an_external_company(self):
         self._as_admin()

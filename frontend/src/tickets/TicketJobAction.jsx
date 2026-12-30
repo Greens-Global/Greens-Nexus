@@ -51,7 +51,7 @@ export default function TicketJobAction({ ticketId, onOpen, state: given, style 
   }
   if (!state.canStart) return null;
   const start = async () => {
-    if (!(await appDialog.confirm('Start a Work Order job from this ticket? It takes the ticket\'s title, description, property and photos, and the ticket is resolved when the job is complete.',
+    if (!(await appDialog.confirm('Start a Work Order job from this ticket? It takes the ticket\'s title, description, property and photos, and the ticket is resolved when the job is complete. If the person who completes the job does not work this desk, the ticket stays open and its assignee is told.',
       { title: 'Start Job', confirmText: 'Start Job' }))) return;
     setBusy(true);
     try {

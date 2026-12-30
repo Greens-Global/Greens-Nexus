@@ -6,18 +6,21 @@ import { usd } from './money';
 
 export const DRAW_STATUS = { draft: 'Draft', submitted: 'Submitted', funded: 'Funded', void: 'Void' };
 
-/** "$42,000.00 drawn of a $75,000.00 budget - $41,000.00 funded - $33,000.00 left to draw." */
+/** "$42,000.00 drawn of a $75,000.00 budget - $41,000.00 funded - $33,000.00 left to draw."
+ *  A draw funded short counts what was funded (the server's `drawn`); what was asked for
+ *  and has not been funded is said too (`unfunded`, 12/29/2026). */
 export function drawnWords(d) {
   if (!d?.budget) return '';
   const parts = [`${usd(d.drawn)} drawn of a ${usd(d.budget)} budget`];
   if (d.funded) parts.push(`${usd(d.funded)} funded`);
+  if (d.unfunded > 0) parts.push(`${usd(d.unfunded)} asked for and not funded`);
   parts.push(d.left < 0 ? `${usd(-d.left)} drawn past the budget` : `${usd(d.left)} left to draw`);
   return `${parts.join(' - ')}.`;
 }
 
 /** One draw in a sentence: "Submitted 11/02/2026" / "Funded $41,000.00 on 11/05/2026" / "Draft". */
 export function drawState(d) {
-  if (d.status === 'funded') return `Funded ${usd(d.fundedAmount ?? d.amount)}${d.fundedOn ? ` on ${formatDate(d.fundedOn, d.fundedOn)}` : ''}`;
+  if (d.status === 'funded') return `Funded ${usd(d.fundedAmount ?? d.amount)}${d.fundedOn ? ` on ${formatDate(d.fundedOn, d.fundedOn)}` : ''}${d.shortfall > 0 ? `, ${usd(d.shortfall)} short of what was asked` : ''}`;
   if (d.status === 'submitted') return `Submitted${d.submittedAt ? ` ${formatDate(d.submittedAt)}` : ''}`;
   return DRAW_STATUS[d.status] || 'Draft';
 }

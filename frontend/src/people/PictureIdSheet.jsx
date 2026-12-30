@@ -102,8 +102,9 @@ export default function PictureIdSheet({ person, onClose, onSeen, toastErr }) {
             </div>
           )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 12, color: 'var(--muted)', minWidth: 150 }}>Expires (read it off the ID)</span>
+        {/* The date box takes no label of its own, so the row is a named group. */}
+        <div role="group" aria-labelledby="pid-expires-label" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span id="pid-expires-label" style={{ fontSize: 12, color: 'var(--muted)', minWidth: 150 }}>Expires (read it off the ID)</span>
           <DateField value={expires} onChange={setExpires} placeholder="No expiry" />
         </div>
       </div>

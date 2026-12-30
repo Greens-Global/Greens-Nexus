@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import OrgChartLens from './OrgChartLens';
 
 // The directory reloads every minute and hands the chart new objects with the
@@ -36,6 +36,82 @@ describe('Org Chart lens', () => {
     expect(onChart()).not.toContain('kim@x');
     rerender(<OrgChartLens {...props} people={people()} />);
     expect(onChart()).not.toContain('kim@x');
+  });
+
+  // People review, 12/29/2026.
+  it('brings a search hit among Not Connected into view - it is under the canvas, not on it', async () => {
+    const real = Element.prototype.scrollIntoView;
+    const shown = [];
+    Element.prototype.scrollIntoView = function (opts) { shown.push([this.getAttribute('data-orgkey'), opts]); };
+    try {
+      const props = { query: 'solo', me: '', selected: '', onSelect: vi.fn(), mobile: false, canOpenPeople: false };
+      render(<OrgChartLens {...props} people={[...people(), P('solo@x', 'Sol Solo')]} />);
+      expect(screen.getByRole('region', { name: 'Organization chart' }).querySelector('[data-orgkey="solo@x"]')).toBeNull();
+      await waitFor(() => expect(shown).toEqual([['solo@x', { block: 'nearest' }]]));
+    } finally { Element.prototype.scrollIntoView = real; }
+  });
+
+  it('a hit on the chart is the canvas\'s to show: the page is not scrolled for it', async () => {
+    const real = Element.prototype.scrollIntoView;
+    const shown = vi.fn();
+    Element.prototype.scrollIntoView = shown;
+    try {
+      const props = { query: 'sam', me: '', selected: '', onSelect: vi.fn(), mobile: false, canOpenPeople: false };
+      render(<OrgChartLens {...props} people={[...people(), P('solo@x', 'Sol Solo')]} />);
+      await act(() => new Promise((r) => setTimeout(r, 150)));
+      expect(shown).not.toHaveBeenCalled();
+    } finally { Element.prototype.scrollIntoView = real; }
+  });
+
+  it('your own card has no Teams chat or call, like your own row in the list', () => {
+    const props = { query: '', me: 'lee@x', selected: '', onSelect: vi.fn(), mobile: false, canOpenPeople: false };
+    render(<OrgChartLens {...props} people={[...people(), P('solo@x', 'Sol Solo')]} />);
+    expect(screen.getByRole('link', { name: 'Chat with Bo Boss on Teams' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Call Sol Solo on Teams' })).toBeTruthy();        // a Not Connected card too
+    expect(screen.queryByRole('link', { name: 'Chat with Lee Leave on Teams' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Call Lee Leave on Teams' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Lee Leave/ }).textContent).toContain('(you)');
+  });
+
+  it('Enter on a card\'s Chat or Call link is the link\'s, not the card\'s', () => {
+    const onSelect = vi.fn();
+    const props = { query: '', me: '', selected: '', onSelect, mobile: false, canOpenPeople: false };
+    render(<OrgChartLens {...props} people={people()} />);
+    for (const name of ['Chat with Sam Staff on Teams', 'Call Sam Staff on Teams']) {
+      // Not prevented, so the browser follows the link; the contact card does not open.
+      expect(fireEvent.keyDown(screen.getByRole('link', { name }), { key: 'Enter' })).toBe(true);
+    }
+    expect(onSelect).not.toHaveBeenCalled();
+    // The card itself still answers Enter and Space.
+    const card = screen.getByRole('button', { name: /^Sam Staff/ });
+    expect(fireEvent.keyDown(card, { key: 'Enter' })).toBe(false);
+    fireEvent.keyDown(card, { key: ' ' });
+    expect(onSelect.mock.calls).toEqual([['sam@x'], ['sam@x']]);
+  });
+
+  it('a finger that lands on a card can still move the chart, and a tap still opens the card', () => {
+    const onSelect = vi.fn();
+    const props = { query: '', me: '', selected: '', onSelect, mobile: true, canOpenPeople: false };
+    render(<OrgChartLens {...props} people={people()} />);
+    const region = screen.getByRole('region', { name: 'Organization chart' });
+    const card = screen.getByRole('button', { name: /^Sam Staff/ });
+    // jsdom has no PointerEvent: a mouse event of the same name, with the pointer's id on it.
+    const pointer = (target, type, x, y) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: y });
+      Object.defineProperty(e, 'pointerId', { value: 1 });
+      act(() => { target.dispatchEvent(e); });
+    };
+    const before = region.firstElementChild.style.transform;
+    pointer(card, 'pointerdown', 100, 100);
+    pointer(window, 'pointermove', 100, 130);
+    pointer(window, 'pointermove', 100, 180);
+    pointer(window, 'pointerup', 100, 180);
+    expect(region.firstElementChild.style.transform).not.toBe(before);
+    expect(onSelect).not.toHaveBeenCalled();
+    pointer(card, 'pointerdown', 100, 180);
+    pointer(window, 'pointerup', 100, 180);
+    fireEvent.click(card);
+    expect(onSelect).toHaveBeenCalledWith('sam@x');
   });
 
   it('a card carries the tier mark after the name, never the tier word (Neil, 11/02/2026)', () => {

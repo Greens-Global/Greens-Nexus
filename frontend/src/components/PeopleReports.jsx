@@ -8,8 +8,9 @@ import FilterSelect from './filters/FilterSelect';
 import FilterCount from './filters/FilterCount';
 import { useMemo, useState } from 'react';
 import { Download, Search } from 'lucide-react';
-import { formatDate } from '../lib/datetime';
+import { formatDate, toDateInputValue } from '../lib/datetime';
 import { csvName, downloadCsv } from '../operations/csv';
+import { formatPhone } from '../lib/phone';
 
 const fullName = e => (e.displayName || [e.firstName, e.lastName].filter(Boolean).join(' ')).trim();
 const isExternal = e => ['guest', 'external'].includes(e?.identityType || 'internal');
@@ -30,7 +31,7 @@ const REPORTS = [
       { label: 'Department', value: e => e.department || '' },
       { label: 'Company', value: (e, ctx) => (isExternal(e) ? e.externalCompany : ctx.entityName(e.company)) || '' },
       { label: 'Work Email', value: e => e.workEmail || '' },
-      { label: 'Phone', value: e => e.phone || '' },
+      { label: 'Phone', value: e => formatPhone(e.phone, e.workCountry || e.country) },   // the one way a number is shown (Neil, 12/29/2026)
       { label: 'Location', value: e => e.location || '' },
       { label: 'Type', value: e => (isExternal(e) ? 'External' : TYPE_LABEL[e.employmentType] || e.employmentType || '') },
       { label: 'Status', value: e => STATUS_LABEL[e.status] || e.status || '' },
@@ -127,9 +128,10 @@ export default function PeopleReports({ employees, externals, entities }) {
   const reportFiltered = !!q.trim() || !!company || !!dept || status !== 'active';
   const clearReportFilters = () => { setQ(''); setCompany(''); setDept(''); setStatus('active'); };
 
+  // The file carries the viewer's own day: the UTC day is already tomorrow after 4 PM Pacific.
   const exportCsv = () => {
     downloadCsv(
-      csvName(def.file, ctx.entityName(company) || '', new Date().toISOString().slice(0, 10)),
+      csvName(def.file, ctx.entityName(company) || '', toDateInputValue(new Date())),
       def.columns.map(c => c.label),
       rows.map(e => def.columns.map(c => c.value(e, ctx))));
   };

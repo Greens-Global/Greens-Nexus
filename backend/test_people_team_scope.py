@@ -134,7 +134,10 @@ class TeamScopeTests(unittest.TestCase):
             self.assertEqual(x["compliance"], {})
             self.assertNotIn("rate", x["contractor"])
             self.assertEqual(x["contractor"]["contract_end"], "2027-01-01")
-            self.assertEqual(x["personal"]["dob"], "1990-01-01")   # Overview stays whole
+            # Of the personal record only the emergency contact (Neil, 12/29/2026,
+            # replacing the 10/06/2026 "Overview stays whole") - none on file here.
+            self.assertEqual(x["personal"], {})
+            self.assertEqual((x["personalEmail"], x["notes"]), ("", ""))
 
     def test_the_five_profile_tabs_open_for_the_team(self):
         eid = self.ids[LOW]

@@ -20,6 +20,7 @@ from pypdf import PdfReader
 import database
 import hr_packet_docs as hpd
 import models
+import person_secrets
 from services import sign_otp
 from test_hr_packet_review import CAND, CO, HR, HR2, PLAIN, ReviewCase, _doc, _p, _sig
 
@@ -180,7 +181,9 @@ class DetailsFormTests(FormCase):
         # Oct 16: date of birth and the ID fill Personal Details; the other answers (account type, PAN)
         # stay on the packet - no Hiring Details rows
         self.assertNotIn("packetDetails", emp.personal)
-        self.assertEqual((emp.personal["dob"], emp.personal["nationalId"]), ("1990-01-31", "XXXX 9012"))
+        # The ID is kept sealed (Neil, 12/29/2026, person_secrets.py).
+        self.assertTrue(emp.personal["nationalId"].startswith("enc:"))
+        self.assertEqual((emp.personal["dob"], person_secrets.national_id(emp)), ("1990-01-31", "XXXX 9012"))
         self.assertEqual(emp.bank or [], [])
 
     def test_the_editor_is_offered_the_variables_a_template_needs(self):
@@ -329,8 +332,12 @@ class ProfileFromAnswers(unittest.TestCase):
             "bank_account_number": "50100", "ifsc_code": "HDFC0001", "bank_name": "HDFC",
             "account_type": "Savings Account", "pan_number": "ABCDE1234F"}, personal, bank, "Jane Doe")
         self.assertEqual(personal, {"dob": "1990-01-31", "gender": "Prefer not to say"})    # Sensitive ID stays off
-        self.assertEqual(bank[1], {"holder": "Jane Doe", "bankName": "HDFC", "routingOrIfsc": "HDFC0001",
-                                   "number": "50100", "type": "savings"})
+        # The account number is kept sealed and the account has an id (Neil, 12/29/2026).
+        self.assertTrue(bank[1]["number"].startswith("enc:"))
+        self.assertEqual(len(bank[1]["id"]), 32)
+        self.assertEqual({**bank[1], "number": person_secrets.unseal(bank[1]["number"]), "id": ""},
+                         {"holder": "Jane Doe", "bankName": "HDFC", "routingOrIfsc": "HDFC0001",
+                          "number": "50100", "type": "savings", "id": ""})
         hle._profile_from_answers(self.FIELDS, {"bank_account_number": "50100"}, personal, bank, "Jane Doe")
         self.assertEqual(len(bank), 2)                                                      # same account never twice
 
@@ -343,8 +350,13 @@ class ProfileFromAnswers(unittest.TestCase):
                                    {"key": "q5", "label": "Nationality"}],
                                   {"q1": "1990-01-31", "q2": "XXXX 9012", "q3": "7729", "q4": "MANNY", "q5": "Indian"},
                                   personal, bank, "Jane Doe")
-        self.assertEqual(personal, {"dob": "1990-01-31", "nationalId": "XXXX 9012"})
-        self.assertEqual(bank, [{"holder": "MANNY", "bankName": "", "routingOrIfsc": "", "number": "7729", "type": "checking"}])
+        self.assertEqual({**personal, "nationalId": person_secrets.unseal(personal["nationalId"])},
+                         {"dob": "1990-01-31", "nationalId": "XXXX 9012"})
+        self.assertNotIn("9012", str(personal))                               # sealed where it is kept
+        self.assertEqual([{**b, "number": person_secrets.unseal(b["number"]), "id": ""} for b in bank],
+                         [{"holder": "MANNY", "bankName": "", "routingOrIfsc": "", "number": "7729", "type": "checking",
+                           "id": ""}])
+        self.assertNotIn("7729", str(bank))
 
     def test_a_date_that_is_not_a_date_stays_off(self):
         import hr_life_events as hle

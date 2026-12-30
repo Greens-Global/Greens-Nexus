@@ -75,9 +75,10 @@ class AssembleTests(unittest.TestCase):
             submittals=[_sub("131100-1-RIML", "Pool Equipment")]), {})
         lines = s["rfis_and_submittals"]["text"].split("\n")
         # An open RFI carries its status and age (11/03/2026, phase 3).
-        self.assertTrue(lines[0].startswith("RFI# 33-RIML- Grease Interceptor Change (Open, "), lines[0])
+        # 12/29/2026: "RFI 003 - Subject (state)" and "Submittal 004 - Title (state)".
+        self.assertTrue(lines[0].startswith("RFI 33-RIML - Grease Interceptor Change (Open, "), lines[0])
         self.assertIn("days open", lines[0])
-        self.assertEqual(lines[1], "Submittal-131100-1-RIML-Pool Equipment")
+        self.assertEqual(lines[1], "Submittal 131100-1-RIML - Pool Equipment (Pending)")
 
     def test_open_rfis_lead_oldest_first_with_overdue_said(self):
         today = "2026-11-10"
@@ -85,13 +86,18 @@ class AssembleTests(unittest.TestCase):
         old.submitted_on, old.due_on = "2026-10-01", "2026-10-15"
         new = _rfi("2", "New")
         new.submitted_on = "2026-11-08"
-        done = _rfi("3", "Done", status="answered")
-        d = _data(rfis=[done, new, old])
+        done = _rfi("RFI-003", "Done", status="answered")
+        done.answered_on = "2026-08-05"                 # inside the week of 08/03/2026
+        long_ago = _rfi("4", "Settled In June", status="answered")
+        long_ago.submitted_on, long_ago.answered_on = "2026-06-01", "2026-06-09"
+        d = _data(rfis=[done, long_ago, new, old])
         d["today"] = today
         lines = cr.assemble(None, types.SimpleNamespace(name="P"), d, {})["rfis_and_submittals"]["text"].split("\n")
-        self.assertEqual(lines[0], "RFI# 1- Old (Open, 40 days open, overdue since 10/15/2026)")
-        self.assertEqual(lines[1], "RFI# 2- New (Open, 2 days open)")
-        self.assertEqual(lines[2], "RFI# 3- Done (Answered)")
+        self.assertEqual(lines[0], "RFI 1 - Old (Open, 40 days open, overdue since 10/15/2026)")
+        self.assertEqual(lines[1], "RFI 2 - New (Open, 2 days open)")
+        self.assertEqual(lines[2], "RFI 003 - Done (Answered 08/05/2026)")
+        # 12/29/2026: one answered before the week is not this week's news.
+        self.assertEqual(len(lines), 3)
 
     def test_a_void_rfi_is_not_printed(self):
         s = cr.assemble(None, types.SimpleNamespace(name="P"), _data(
@@ -165,8 +171,16 @@ class OfflineDraftTests(unittest.TestCase):
 
     def test_an_empty_week_says_so_rather_than_producing_nothing(self):
         out = cr.draft_offline(types.SimpleNamespace(name="P"), _data())
+        # 12/29/2026: the week says what the Time Clock recorded instead.
         self.assertEqual(out["summary_of_progress"],
-                         ["No approved daily logs were filed for this week."])
+                         ["No daily log was filed this week. Nobody clocked in at the jobsite."])
+        out = cr.draft_offline(types.SimpleNamespace(name="P"), _data(
+            labor={"byPerson": {"a@x.com": 30.0, "b@x.com": 12.5}, "byDay": {"2026-08-03": 20, "2026-08-04": 22.5},
+                   "total": 42.5},
+            waiting=[{"date": "2026-08-04", "name": "Ana Diaz", "status": "submitted"}]))
+        self.assertEqual(out["summary_of_progress"],
+                         ["No daily log was approved this week. 2 people clocked in on 2 days, 42h 30m.",
+                          "The daily log for 08/04/2026 by Ana Diaz is waiting for review."])
 
 
 if __name__ == "__main__":

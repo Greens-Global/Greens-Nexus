@@ -17,6 +17,10 @@ paths:
   - "backend/routers/hr_handover.py"
   - "backend/routers/myhr.py"
   - "backend/routers/directory.py"
+  - "backend/people_guard.py"
+  - "backend/phone_*.py"
+  - "frontend/src/lib/phone.js"
+  - "frontend/src/components/PhoneField.jsx"
   - "frontend/src/lib/appearancePrefs.js"
   - "frontend/src/asset/lib/managerPeople.js"
   - "frontend/src/components/MyProfileModal.jsx"
@@ -254,3 +258,48 @@ paths:
   drag); "Show everyone on the chart" there is the old all-at-once view. Their
   number never re-sorts the chart. The Contact Directory's chart stays staff
   only.
+- **What a People grant does not reach (Neil, 12/29/2026, `people_guard.py`, the
+  People review).** Two shared refusals, never a second copy in a route.
+  `refuse_above`: status, Account Type, Offboard and a mailbox export are never
+  done to someone ABOVE your own tier, never to an Administrator or a Super
+  Administrator unless you are a Super Administrator, and never to yourself
+  (Neil: "Keep the mailbox rule" - someone at your own tier is allowed).
+  Account Type also needs an Administrator. `refuse_acting`: pay, a person's own
+  documents and Ask HR, changes to their own record, Provision and linking a
+  Microsoft account are refused under Act As, as Passwords is. The screens show
+  a viewer no control the server would refuse.
+- **ID and bank numbers (Neil, 12/29/2026, `person_secrets.py`).** The National
+  ID and each bank account number are encrypted where they are kept. A screen
+  gets the last four only (`nationalIdLast4`, `numberLast4`); the whole number is
+  sent on a press of Show, one at a time, and every Show is recorded. Never send,
+  log, bell or email the whole number, never a second reader of the raw column.
+- **The directory sync lists; it never links or deletes (Neil, 12/29/2026).** It
+  answers `canLink` and `notPeople`, and a person settles each on that person's
+  page. A row linked to a shared mailbox or a room is skipped by every push.
+  Every Microsoft 365 write (sign-in, sessions, licenses, names) is behind
+  `_entra_writes_enabled`: dev shares production's tenant.
+- **Pay on file locks as one (Neil, 12/29/2026).** The amount, Pay Basis, Pay
+  Frequency and Currency change only through Change Pay, on the screen and on the
+  route. A salary is said by its period ("$3,000 every two weeks").
+- **A manager's copy of a person (Neil, 12/29/2026, `_team_view`)** keeps the
+  emergency contact and drops the date of birth, home address, personal email, HR
+  notes and the reasons in the status history. The page never calls a withheld
+  field "not on file".
+- **Remove From Nexus ends access (Neil, 12/29/2026):** it ends their sessions and
+  the next sign-in is refused, as for someone who left. Restoring lets them in.
+- **An offboarding finishes on its retry (12/29/2026).** A step that failed after
+  they became Left runs again on the next pass, and each step that did not happen
+  is said on the record - never only printed. The handover goes to someone on the
+  People list who works here.
+- **One phone number (Neil, 12/29/2026: "Standardize telephone numbers everywhere
+  where they kind of auto format nicely as you're typing them").** Typed in
+  `components/PhoneField.jsx` (its one-box form in a table cell), shown by
+  `lib/phone.js formatPhone`, stored by `phone_format.standard`: "+1 (555)
+  123-4567", "+91 98765 43210". No code means US unless the record says India;
+  what is not plainly a number stays as typed. `phone_tidy.py` rewrote the stored
+  ones once and leaves a number whose country is in doubt. Compare with
+  `same_number`, never the strings. As typed on purpose: a Google listing, a login
+  in Passwords. Copies of another system (Cubby, Intacct) are only shown this way.
+  A number starting with "+" keeps its apostrophe in a CSV (Neil).
+- **The chart stays put (12/29/2026):** a move saved on the Organizational Chart
+  never opens that person's page, and people who report to each other are drawn.

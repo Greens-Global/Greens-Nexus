@@ -145,6 +145,13 @@ class ConstructionProject(Base):
     # Intacct items the crew picks from at punch-in on this job -
     # [{code, name}]. [] = the punch screen offers no cost code here.
     labor_codes          = Column(JSON, default=list)
+    # The punch list by ID (12/29/2026, construction_tasks.py): the "Punch"
+    # section and the "Verified" status of the job's task project, kept when
+    # the project is stamped (an older job: the first time either is asked
+    # for) and read by id from then on - a name somebody changes in Tasks no
+    # longer loses the list. '' = not known yet.
+    punch_section_id     = Column(String, default="")
+    verified_status_id   = Column(String, default="")
 
 
 class ConstructionDailyLog(Base):
@@ -225,6 +232,9 @@ class ConstructionDailyLog(Base):
     created_at     = Column(String, default="")
     modified_at    = Column(String, default="")
     deleted_at     = Column(String, default="")
+    # Who saved it last (12/29/2026): a save that finds the log changed since
+    # its sheet opened is a conflict only when SOMEBODY ELSE made that change.
+    modified_by    = Column(String, default="")
 
 
 class ConstructionMedia(Base):
@@ -694,6 +704,15 @@ class ConstructionChangeOrder(Base):
     contract_after   = Column(Float, default=0.0)
     finish_before    = Column(String, default="")
     finish_after     = Column(String, default="")
+    # A change order WITH A SUB (Neil, 12/29/2026): the commitment it changes
+    # ('' = one with the client). It needs no client signature - approved
+    # inside (status `approved`), it raises that commitment's amount once
+    # (`applied_at`) and counts as an approved change in the budget; Void takes
+    # it back. `vendor_name` is the commitment's, copied. `cost_code` is the
+    # budget line either kind is carried on ('' = the "Approved Changes" line).
+    commitment_id    = Column(String, default="", index=True)
+    vendor_name      = Column(String, default="")
+    cost_code        = Column(String, default="")
     created_by       = Column(String, default="")
     created_at       = Column(String, default="")
     modified_at      = Column(String, default="")

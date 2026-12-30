@@ -508,6 +508,11 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
   const reports = (ctx?.reports || []).filter(r => r.kind === 'manager');
   const covered = (ctx?.reports || []).filter(r => r.kind === 'backup');
   const needsManager = reports.length > 0 && !reportsTo;
+  // A report picked to take the team cannot report to themselves: the server
+  // puts them under the leaver's own manager (People review, 12/29/2026).
+  const pickedReport = !!reportsTo && reports.some(r => r.email === reportsTo);
+  const leaverEmail = (e.workEmail || '').toLowerCase();
+  const leaverManager = (e.managerEmail || '').toLowerCase();
   const body = () => ({
     inputs: { ...f, send_package: sending, merge: extra, offboarding: { mailboxAction: mailbox, delegateTo: mailbox === 'share' ? trustees : [],
       handoverTo, handoverIncludeCompleted: includeCompleted, reportsTo } },
@@ -617,8 +622,13 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>{nameOf(reportsTo)}
                 <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => { setReportsTo(''); setPreview(null); }}>Change</button></div>
             ) : (
-              <PersonSearchSelect placeholder="Who they report to from now on" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== (e.workEmail || '').toLowerCase()) }]}
+              <PersonSearchSelect placeholder="Who they report to from now on" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== leaverEmail) }]}
                 onPick={em => { setReportsTo(em || ''); setPreview(null); }} />
+            )}
+            {pickedReport && (
+              <div style={hint}>
+                {nameOf(reportsTo)} is one of their reports - {nameOf(reportsTo)} will {leaverManager ? `report to ${nameOf(leaverManager)}.` : 'have no manager until one is set.'}
+              </div>
             )}
             <div style={hint}>Their Reports To changes when {e.firstName || 'they'} becomes Left.</div>
           </>)}
@@ -634,22 +644,23 @@ export function OffboardModal({ employee: e, companyName, initial = null, onClos
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6 }}>
                 {trustees.map(t => (
                   <span key={t} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 6px 3px 10px', borderRadius: 999, background: 'var(--mist)', border: '1px solid var(--line)', fontSize: 12 }}>
-                    {nameOf(t)}<button type="button" onClick={() => setTrustees(x => x.filter(y => y !== t))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={12} /></button>
+                    {nameOf(t)}<button type="button" aria-label={`Remove ${nameOf(t)}`} onClick={() => { setTrustees(x => x.filter(y => y !== t)); setPreview(null); }} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 2 }}><X size={12} /></button>
                   </span>
                 ))}
               </div>
-              <PersonSearchSelect placeholder="+ who gets their mail" groups={[{ label: 'Nexus People', people: people.filter(p => !trustees.includes(p.email)) }]}
-                onPick={em => em && setTrustees(x => [...x, em])} />
+              {/* Never the leaver: their own mailbox is the one being handed on. */}
+              <PersonSearchSelect placeholder="+ who gets their mail" groups={[{ label: 'Nexus People', people: people.filter(p => !trustees.includes(p.email) && p.email !== leaverEmail) }]}
+                onPick={em => { if (em) { setTrustees(x => [...x, em]); setPreview(null); } }} />
             </div>
           )}
           {radio('remove', 'Block sign-in and release the license', 'Mail stops and the mailbox is deleted; the license goes back to the pool.')}
           <label style={lbl}>Their Tasks Go To</label>
           {handoverTo ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>{nameOf(handoverTo)}
-              <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => setHandoverTo('')}>Change</button></div>
+              <button type="button" className="secondary-btn" style={{ fontSize: 12, padding: '3px 10px' }} onClick={() => { setHandoverTo(''); setPreview(null); }}>Change</button></div>
           ) : (
-            <PersonSearchSelect placeholder="Blank = their supervisor" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== (e.workEmail || '').toLowerCase()) }]}
-              onPick={em => setHandoverTo(em || '')} />
+            <PersonSearchSelect placeholder="Blank = their supervisor" groups={[{ label: 'Nexus People', people: people.filter(p => p.email !== leaverEmail) }]}
+              onPick={em => { setHandoverTo(em || ''); setPreview(null); }} />
           )}
           <div style={hint}>Their open tasks move to this person, in one project of their previously assigned tasks. Equipment they hold stays Return Pending until someone marks it Received or Lost on their exit, and their future shifts come off the schedule.</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>

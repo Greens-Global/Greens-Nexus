@@ -69,6 +69,25 @@ export const LOG_TAGS = [
 export const TAG_COLOR = { delay: TONE.yellow, safety: TONE.red, issue: TONE.yellow, weather: TONE.blue };
 export const tagLabel = (k) => (LOG_TAGS.find((t) => t.key === k) || { label: k }).label;
 
+// What held the work up, as a delay line on a daily log says it
+// (construction_field.DELAY_CAUSES) - the capture sheet's choices and the
+// words the log is read back in.
+export const DELAY_CAUSES = [
+  ['weather', 'Weather'], ['inspection', 'Inspection'], ['material', 'Material'], ['labor', 'Labor'],
+  ['owner', 'Owner or Client'], ['design', 'Design or RFI'], ['equipment', 'Equipment'], ['other', 'Other'],
+];
+export const delayLabel = (k) => (DELAY_CAUSES.find(([key]) => key === k) || [k, k || 'Other'])[1];
+
+// A sub's papers in words (backend/vendor_compliance.state - the one rule):
+// the job's Subs tab, the vendor's Compliance tab in Accounting and the
+// property's Vendors all say the same four states the same way.
+export const PAPERS = {
+  ok: ['Papers Current', TONE.green],
+  expiring: ['Expiring Soon', TONE.yellow],
+  expired: ['Expired', TONE.red],
+  missing: ['No Insurance On File', TONE.red],
+};
+
 // A person's name for an email - the server's names map first, never a raw
 // address on screen when a name can be shown.
 export function personName(email, names) {

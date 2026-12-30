@@ -17,6 +17,7 @@ from unittest import mock
 import hr_life_events as hle
 import hr_packet_docs as hpd
 import models
+import person_secrets
 from test_hr_offer import OfferCase, _tpl
 from test_hr_packet_review import CAND, CO, HR, _doc, _p, _sig
 
@@ -51,10 +52,30 @@ class ProfileFromAnswersTests(unittest.TestCase):
         self.assertNotIn("dob", self.run_it({"date_of_birth": "sometime in April"})[0])
         self.assertNotIn("dob", self.run_it({"date_of_birth": "13/40/1990"})[0])
 
+    def test_the_national_id_and_the_account_are_sealed_once(self):
+        # Neil, 12/29/2026 (person_secrets.py): both are kept sealed; the same answers read again
+        # (a packet applied a second time) leave what is on file exactly as it is.
+        answers = {"aadhaar_number": "2345 6789 0123", "bank_account_number": "000123456789", "bank_name": "Chase"}
+        fields = [{"key": k, "label": k} for k in answers]
+        personal, bank = {}, []
+        hle._profile_from_answers(fields, answers, personal, bank, "Maya Torres", {})
+        first_id, first_acc = personal["nationalId"], dict(bank[0])
+        self.assertTrue(first_id.startswith("enc:") and first_acc["number"].startswith("enc:"))
+        for never in ("2345 6789 0123", "000123456789"):
+            self.assertNotIn(never, str(personal) + str(bank))
+        hle._profile_from_answers(fields, answers, personal, bank, "Maya Torres", {})
+        self.assertEqual((personal["nationalId"], bank), (first_id, [first_acc]))
+        # One on file from before it was sealed is matched too, never added twice.
+        legacy = [{"holder": "Maya Torres", "number": "000123456789"}]
+        hle._profile_from_answers(fields, answers, {}, legacy, "Maya Torres", {})
+        self.assertEqual(len(legacy), 1)
+
     def test_routing_and_ifsc_are_one_field(self):
         for key in ("ifsc_code", "routing_number", "bank_routing_number"):
             _, bank = self.run_it({"bank_name": "Chase", "bank_account_number": "000123456789", key: "021000021"})
-            self.assertEqual((bank[0]["routingOrIfsc"], bank[0]["number"], bank[0]["bankName"]),
+            # The account number is kept sealed (Neil, 12/29/2026, person_secrets.py).
+            self.assertTrue(bank[0]["number"].startswith("enc:"), key)
+            self.assertEqual((bank[0]["routingOrIfsc"], person_secrets.unseal(bank[0]["number"]), bank[0]["bankName"]),
                              ("021000021", "000123456789", "Chase"), key)
 
 
@@ -115,8 +136,11 @@ class TypedWhileSigningTests(OfferCase):
         self.assertEqual(emp.personal["dob"], "1990-04-12")
         self.assertEqual(emp.personal["currentAddress"], "12 Pine St, Irvine, CA 92618")
         self.assertEqual((emp.city or "", emp.postal_code or ""), ("", ""))     # the work address is untouched
-        self.assertEqual([(b["bankName"], b["number"], b["routingOrIfsc"], b["type"]) for b in emp.bank],
+        self.assertEqual([(b["bankName"], person_secrets.unseal(b["number"]), b["routingOrIfsc"], b["type"])
+                          for b in emp.bank],
                          [("Wells Fargo", "555000111222", "121000248", "savings")])
+        self.assertNotIn("555000111222", str(emp.bank))                       # sealed where it is kept
+        self.assertEqual(len(emp.bank[0]["id"]), 32)                          # and the account has its id
         self.assertNotIn("555000111222", str(emp.personal))                   # never on Personal Details
 
     def test_an_envelope_sent_before_boxes_knew_their_variable_is_read_by_label(self):

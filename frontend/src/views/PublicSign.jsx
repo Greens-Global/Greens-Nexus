@@ -10,6 +10,7 @@ import { useIsMobile } from '../lib/useIsMobile';
 import { Spinner } from '../components/AsyncState';
 import { prefersReducedMotion } from '../lib/motion';
 import PublicIntake from './PublicIntake';
+import { formatPhone } from '../lib/phone';
 
 // ── Nexus Sign - public signing page, /sign/{token} ───────────────────────────
 // Renders OUTSIDE the MSAL gate (external signers have no login); the URL token
@@ -282,7 +283,7 @@ export default function PublicSign({ token }) {
         )}
         {s.phone && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--muted, #6b7280)' }}>
-            <Phone size={13} /> {s.phone}
+            <Phone size={13} /> {formatPhone(s.phone)}
           </span>
         )}
       </div>
@@ -391,7 +392,7 @@ export default function PublicSign({ token }) {
       {(snd.email || snd.phone) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
           {snd.email && <a href={`mailto:${snd.email}`} style={{ color: '#15803d', textDecoration: 'none', fontWeight: 600, overflowWrap: 'anywhere' }}>{snd.email}</a>}
-          {snd.phone && <span style={{ color: 'var(--muted, #6b7280)' }}>{snd.phone}</span>}
+          {snd.phone && <span style={{ color: 'var(--muted, #6b7280)' }}>{formatPhone(snd.phone)}</span>}
         </div>
       )}
     </div>

@@ -69,6 +69,33 @@ describe('InviteExternalModal', () => {
   });
 });
 
+// The one phone box (Neil, 12/29/2026).
+describe('External user mobile phone', () => {
+  it('an edit that leaves the number alone sends it exactly as stored, and typing sends the standard form', async () => {
+    updateExternalUser.mockClear();
+    const view = render(<InviteExternalModal initial={{ ...ext, phone: '+15555551234' }} onClose={() => {}} onSaved={() => {}} />);
+    expect(screen.getByLabelText('Mobile Phone Country Code').value).toBe('+1');
+    expect(screen.getByLabelText('Mobile Phone').value).toBe('(555) 555-1234');
+    fireEvent.change(screen.getByText('Company').parentElement.querySelector('input'), { target: { value: 'Acme Builders' } });
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(updateExternalUser).toHaveBeenCalledTimes(1));
+    expect(updateExternalUser.mock.calls[0][1]).toMatchObject({ company: 'Acme Builders', phone: '+15555551234' });
+    view.unmount();
+
+    updateExternalUser.mockClear();
+    render(<InviteExternalModal initial={{ ...ext, phone: '+15555551234' }} onClose={() => {}} onSaved={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Mobile Phone'), { target: { value: '5555559876' } });
+    fireEvent.click(screen.getByText('Save Changes'));
+    await waitFor(() => expect(updateExternalUser).toHaveBeenCalledTimes(1));
+    expect(updateExternalUser.mock.calls[0][1].phone).toBe('+1 (555) 555-9876');
+  });
+
+  it('a number on file reads the standard way', () => {
+    render(<ExternalPersonSection ext={{ ...ext, phone: '+15555551234', phoneVerifiedAt: '2026-08-25T00:00:00Z' }} />);
+    expect(screen.getByText(/\+1 \(555\) 555-1234 \(verified\)/)).toBeTruthy();
+  });
+});
+
 describe('Staged lifecycle', () => {
   it('a staged person shows Release + Test Sign-In Code instead of Resend/Deactivate', () => {
     render(<ExternalPersonSection ext={{ ...ext, status: 'staged' }} />);

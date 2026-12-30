@@ -93,7 +93,7 @@ describe('LeasingTab', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Outstanding/ }));
     const row = screen.getByText('Overstie Management').closest('tr');
     expect(within(row).getByText('2 - Feb, Apr')).toBeTruthy();
-    expect(within(row).getByText('Sahil Desai · 949-400-2788')).toBeTruthy();
+    expect(within(row).getByText('Sahil Desai · +1 (949) 400-2788')).toBeTruthy();   // a number reads the one way (Neil, 12/29/2026)
     const href = decodeURIComponent(within(row).getByRole('link', { name: /Write to Tenant/ }).getAttribute('href'));
     expect(href.startsWith('mailto:tenant@example.com?subject=Rent outstanding - 910 SECR')).toBe(true);
     expect(href).toContain('Feb 2026: 400.00 of 3,200.00');
@@ -331,7 +331,7 @@ describe('LeasingTab - the 10/04 feedback', () => {
     const row = (await screen.findByText('910 SECR - Ste 100, San Clemente')).closest('tr');
     fireEvent.click(within(row).getByRole('button', { name: 'Overstie Management, customer details' }));
     const card = await screen.findByRole('dialog', { name: 'Overstie Management details' });
-    expect(await within(card).findByText('(949) 400-2788')).toBeTruthy();
+    expect(await within(card).findByText('+1 (949) 400-2788')).toBeTruthy();   // Intacct's number, shown the one way
     expect(within(card).getByText('Telephone Number')).toBeTruthy();
     expect(within(card).getByText('100 Main St, San Clemente, CA 92672')).toBeTruthy();
     expect(within(card).getByText('ap@overstie.example')).toBeTruthy();
@@ -815,14 +815,15 @@ describe('LeasingTab shared controls', () => {
     const dialog = screen.getByRole('dialog', { name: 'Change lease' });
     fireEvent.change(within(dialog).getByLabelText('Tenant Name'), { target: { value: 'azadeh' } });
     fireEvent.click(await within(dialog).findByRole('option', { name: /Dr. Azadeh Sham/ }));
-    // Typed already: kept.
-    expect(within(dialog).getByLabelText('Phone').value).toBe('949-400-2788');
+    // Typed already: kept - the phone box shows it grouped, and it is still sent as stored (below).
+    expect(within(dialog).getByLabelText('Phone').value).toBe('(949) 400-2788');
+    expect(within(dialog).getByLabelText('Phone Country Code').value).toBe('+1');
     expect(within(dialog).getByLabelText('Email').value).toBe('tenant@example.com');
     // Empty: filled from Intacct, with the hint under it.
     const address = within(dialog).getByLabelText('Mailing Address');
     expect(address.value).toBe('12 Palm Ave, Escondido, CA 92025');
     expect(within(address.parentElement).getByText('Filled from Intacct')).toBeTruthy();
-    expect(within(within(dialog).getByLabelText('Phone').parentElement).queryByText('Filled from Intacct')).toBeNull();
+    expect(within(within(dialog).getByLabelText('Phone').parentElement.parentElement).queryByText('Filled from Intacct')).toBeNull();
     expect(within(dialog).getByLabelText('Intacct Customer Code').value).toBe('C00272');
     // Edited: the hint goes.
     fireEvent.change(address, { target: { value: 'PO Box 9, Escondido' } });
@@ -846,7 +847,7 @@ describe('LeasingTab shared controls', () => {
     // Overstie has no email or address in Intacct: what the last pick filled is cleared, nothing typed is touched.
     expect(within(dialog).getByLabelText('Email').value).toBe('');
     expect(within(dialog).getByLabelText('Mailing Address').value).toBe('');
-    expect(within(dialog).getByLabelText('Phone').value).toBe('949-400-2788');
+    expect(within(dialog).getByLabelText('Phone').value).toBe('(949) 400-2788');
     expect(within(dialog).getByLabelText('Intacct Customer Code').value).toBe('C00498');
   });
 });
