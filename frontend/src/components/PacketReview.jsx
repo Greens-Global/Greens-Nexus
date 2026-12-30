@@ -260,7 +260,7 @@ export default function PacketReview({ eventId, onClose, onChanged, toastOk, toa
   );
   const dateBox = (label, key) => (
     <div><label style={lbl}>{label}</label>
-      <DateField value={form[key] || ''} onChange={x => set(key, x || '')} placeholder="MM/DD/YYYY" title={label} style={{ width: '100%' }} /></div>
+      <DateField value={form[key] || ''} onChange={x => set(key, x || '')} placeholder="Pick a date" title={label} birth={key === 'dob'} style={{ width: '100%' }} /></div>
   );
   const todo = ev.status === 'intake' ? `Waiting for ${first} to fill in their details - the documents are generated the moment they do.`
     : inReview && data.isVerifier ? 'Read each document, check what is printed in it, then confirm and send.'

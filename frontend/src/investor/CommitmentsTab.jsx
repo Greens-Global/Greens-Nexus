@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, FG, LoadingState, Modal, StatusText, useIrLoad 
 import { Spinner } from '../components/AsyncState';
 import HoldButton from '../ui/HoldButton';
 import NewButton from '../components/NewButton';
+import { DateInput } from '../ui/DateInput';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -217,7 +218,7 @@ export default function CommitmentsTab() {
                   placeholder="From the operating agreement" onChange={e => setF({ membershipPct: e.target.value })} />
               </FG>
               <FG label="Subscription Date">
-                <input className="form-input" type="date" value={modal.form.subscriptionDate} onChange={e => setF({ subscriptionDate: e.target.value })} />
+                <DateInput ariaLabel="Subscription Date" value={modal.form.subscriptionDate} onChange={v => setF({ subscriptionDate: v })} />
               </FG>
               <FG label="Status">
                 <select className="form-select" value={modal.form.status} onChange={e => setF({ status: e.target.value })}>

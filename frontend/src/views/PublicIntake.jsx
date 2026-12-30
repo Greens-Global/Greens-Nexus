@@ -7,7 +7,8 @@ import DetailsFormFields from '../components/DetailsFormFields';
 import PhoneField from '../components/PhoneField';
 import { countryOfZone } from '../lib/phone';
 import { LOCAL_TZ } from '../lib/worldClockZones';
-import { applyMask } from '../lib/fieldFormats';
+import { UsDateInput } from '../ui/DateInput';
+import { localTodayISO } from '../tasks/components';
 import { GENDERS } from '../lib/genders';
 import HireUploads from './HireUploads';
 
@@ -98,7 +99,7 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
         setPage(p);
         const known = p.prefill || {};
         setV({ first_name: p.firstName || '', last_name: p.lastName || '', phone: p.phone || '', ...known,
-          dob: known.dob ? formatDate(known.dob) : '', answers: p.answers || {} });
+          dob: known.dob ? formatDate(known.dob, '', undefined, 'MM/DD/YYYY') : '', answers: p.answers || {} });
         setSameAddress(!known.permanent_address || known.permanent_address === known.address);
         setChanged(false);
       })
@@ -212,8 +213,8 @@ export default function PublicIntake({ token, preview, edit, inPacket = false, o
     return (<>
       <label style={lbl} htmlFor={id}>{label(key)}{need ? '' : ' (optional)'}</label>
       {key === 'dob' ? (
-        <input id={id} style={input} value={v.dob || ''} required={need} inputMode="numeric" placeholder="MM/DD/YYYY" pattern="\d{2}/\d{2}/\d{4}"
-          title="MM/DD/YYYY" autoComplete="off" onChange={e => set({ dob: applyMask('date_mmddyyyy', e.target.value) })} />
+        <UsDateInput id={id} birth className="" style={{ ...input, display: 'flex' }} ariaLabel={label(key)} value={v.dob || ''} required={need} max={localTodayISO()}
+          onChange={dob => set({ dob })} />
       ) : key === 'gender' ? (
         <select id={id} style={input} value={v.gender || ''} required={need} autoComplete="sex" onChange={e => set({ gender: e.target.value })}>
           <option value="">Choose...</option>

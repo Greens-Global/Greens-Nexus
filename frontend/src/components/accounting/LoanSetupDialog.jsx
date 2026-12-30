@@ -35,7 +35,7 @@ import { EdgeTable } from './columnEdges';
 //   - loans removed under Loans (trash) are not offered again unless Show
 //     Removed is on; ticking one sets it up again;
 //   - the Documents / Statements folders can be wired per row now, or later
-//     under Change Loan;
+//     under Edit Loan;
 //   - the button keeps the live count and is disabled at 0.
 
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
@@ -106,7 +106,7 @@ function FoldersDialog({ row, value, onSave, onClose }) {
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Loan Folders</h3>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{row.title} - {row.entityName}. Optional: they can be wired later under Change Loan.</div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{row.title} - {row.entityName}. Optional: they can be wired later under Edit Loan.</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
@@ -225,7 +225,7 @@ export default function LoanSetupDialog({ asof, entities = [], entityLabel = '',
             <div style={{ fontSize: 14, color: 'var(--text-secondary)', display: 'grid', gap: 6 }}>
               <strong style={{ color: 'var(--text-primary)' }}>No loan-like liability accounts found.</strong>
               <span>Looked at {data.liabilityAccounts ?? 0} liability {data.liabilityAccounts === 1 ? 'account' : 'accounts'} across {data.entitiesScanned ?? 0} {data.entitiesScanned === 1 ? 'entity' : 'entities'} for a title that says {(data.lookedFor || []).join(', ')}.</span>
-              <span>If a loan sits on an account named differently, add it with + New &gt; Manual and wire its principal account under Change Loan.</span>
+              <span>If a loan sits on an account named differently, add it with + New &gt; Manual and wire its principal account under Edit Loan.</span>
             </div>
           ) : (
             <>

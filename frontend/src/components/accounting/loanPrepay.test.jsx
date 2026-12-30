@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 // Accounting > Loans: the prepayment penalty and a line of credit (Neil,
-// 12/28/2026) - the words, the dollars, what Change Loan sends, both screens.
+// 12/28/2026) - the words, the dollars, what Edit Loan sends, both screens.
 
 vi.mock('../../api', () => ({
   api: {
@@ -71,7 +71,7 @@ describe('the prepayment words and dollars', () => {
     expect([prepayError(STEP), prepayError({ kind: '' }), prepayError({ kind: 'none' })]).toEqual([null, null, null]);
   });
 
-  it('Change Loan sends the penalty only when it changed; Not Recorded sends null', () => {
+  it('Edit Loan sends the penalty only when it changed; Not Recorded sends null', () => {
     const l = { ...LOAN, prepayment: STEP };
     const start = editStart(l);
     expect(editBody(l, start, start)).toEqual({});
@@ -81,7 +81,7 @@ describe('the prepayment words and dollars', () => {
 });
 
 describe('the screens', () => {
-  it('types a step-down by year under Change Loan', async () => {
+  it('types a step-down by year under Edit Loan', async () => {
     const onSaved = vi.fn();
     render(<EditLoanDialog loan={LOAN} to="2026-11-30" onClose={() => {}} onSaved={onSaved} />);
     fireEvent.change(screen.getByLabelText('Penalty'), { target: { value: 'step_down' } });
@@ -146,12 +146,12 @@ describe('the screens', () => {
     expect(screen.getByRole('link', { name: 'dana@bank.example' }).getAttribute('href')).toContain('dana%40bank.example');
     unmount();
     sheet(LOAN);
-    expect(screen.getByRole('group', { name: 'Loan Officer' }).textContent).toContain('not recorded - add it under Change Loan');
+    expect(screen.getByRole('group', { name: 'Loan Officer' }).textContent).toContain('not recorded - add it under Edit Loan');
   });
 
   it('the sheet says not recorded, and leaves a swap to the lender', () => {
     const { unmount } = sheet(LOAN);
-    expect(terms()).toContain('Not recorded - add it under Change Loan');
+    expect(terms()).toContain('Not recorded - add it under Edit Loan');
     unmount();
     sheet({ ...LOAN, prepayment: { ...FLAT, kind: 'swap', percent: null, ends: '' } });
     expect(terms()).toContain('Swap Breakage');

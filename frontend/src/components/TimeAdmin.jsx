@@ -39,6 +39,7 @@ import LongShiftWarning from './LongShiftWarning';
 import { checkLongShift } from '../lib/longShift';
 import ContractorInvoices from './ContractorInvoices';
 import ViewSizeButtons from './ViewSizeButtons';
+import { DateTimeInput } from '../ui/DateInput';
 // Extra Time (Oct 27 2026) loads with its tab - its own chunk. The Time Off
 // panels live in TimeOffDesk.jsx now.
 const ExtraTimeQueue = lazy(() => import('./ExtraTimeQueue'));
@@ -1224,8 +1225,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--dk-amber-ink, #b45309)' }}>Original time on record: {localTime(edit.originalAt, edit.timeZone)} (adjusted by {edit.adjustedBy})</p>
               )}
               <div><label style={FL}>Time{zoneTag(edit.timeZone) ? ` (${zoneTag(edit.timeZone)}, the employee's clock)` : ''}</label>
-                <input className="form-input" type="datetime-local" value={edit.atInput}
-                  onChange={e => { setLongWarn(null); setEdit(x => ({ ...x, atInput: e.target.value })); }} style={{ width: '100%' }} /></div>
+                <DateTimeInput ariaLabel="Punch time" value={edit.atInput}
+                  onChange={v => { setLongWarn(null); setEdit(x => ({ ...x, atInput: v })); }} /></div>
               <div><label style={FL}>Punch note</label>
                 <input className="form-input" value={edit.note || ''} onChange={e => setEdit(x => ({ ...x, note: e.target.value }))} style={{ width: '100%' }} /></div>
               <div className="nx-fill"><label style={FL}>Reason for adjustment</label>
@@ -1275,7 +1276,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                   {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                 </select></div>
               <div><label style={FL}>{(() => { const t = zoneTag((rows || []).find(x => x.email === addFor)?.timeZone); return t ? `Time (${t}, the employee's clock)` : 'Time'; })()}</label>
-                <input className="form-input" type="datetime-local" value={addP.at} onChange={e => { setLongWarn(null); setAddP(p => ({ ...p, at: e.target.value })); }} style={{ width: '100%' }} /></div>
+                <DateTimeInput ariaLabel="Punch time" value={addP.at} onChange={v => { setLongWarn(null); setAddP(p => ({ ...p, at: v })); }} /></div>
               <div className="nx-fill"><label style={FL}>Note</label>
                 <textarea className="form-input" rows={3} placeholder="e.g. forgot to punch out" value={addP.note}
                   onChange={e => setAddP(p => ({ ...p, note: e.target.value }))} style={{ width: '100%', fontFamily: 'inherit' }} /></div>

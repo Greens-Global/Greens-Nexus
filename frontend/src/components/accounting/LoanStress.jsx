@@ -238,7 +238,7 @@ export default function LoanStress({ loan, canEdit = false }) {
 //   - Addback per entity (typed, with a note - depreciation, one-off costs,
 //     owner comp): Adjusted NOI = NOI + Addback drives the DSCR. Kept and
 //     audited on the server (accounting_loan_plans.py), shown in exports.
-//   - Per loan: the pencil opens Change Loan; the trash takes the loan out of
+//   - Per loan: the pencil opens Edit Loan; the trash takes the loan out of
 //     the stress run (restorable under Show Excluded) - it does NOT delete
 //     the loan (that is the trash on the Loans tab).
 export const NOI_BASES = [['t12', 'T12'], ['ytd', 'Annualized YTD'], ['manual', 'Manual']];
@@ -462,7 +462,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
                               style={{ ...control, height: 22, fontSize: 11, padding: '0 4px' }}>
                               <option value="floating">Variable</option><option value="fixed">Fixed</option>
                             </select>
-                            {onEditLoan && <button type="button" aria-label={`Edit ${y.lender || y.loanNo}`} title="Change Loan" onClick={() => onEditLoan(loans.find((r) => String(r.id) === String(y.id)) || y)} style={iconBtn}><Pencil size={12} /></button>}
+                            {onEditLoan && <button type="button" aria-label={`Edit ${y.lender || y.loanNo}`} title="Edit Loan" onClick={() => onEditLoan(loans.find((r) => String(r.id) === String(y.id)) || y)} style={iconBtn}><Pencil size={12} /></button>}
                             {canEdit && <button type="button" aria-label={`Leave ${y.lender || y.loanNo} out of the stress test`} title="Leave out of the stress test (restorable under Show Excluded)" onClick={() => setLoanExcluded(y, true)} style={iconBtn}><Trash2 size={12} /></button>}
                           </div>
                         ))}

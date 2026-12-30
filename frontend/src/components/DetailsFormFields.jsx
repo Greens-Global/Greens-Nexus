@@ -5,6 +5,7 @@
 // screen. The server checks every answer (hr_packet_docs.clean_answers).
 
 import { PhoneBox } from './PhoneField';
+import { DateInput } from '../ui/DateInput';
 
 // Said while they are on the field; the server checks the same.
 const SHAPE = { number: { pattern: '[0-9][0-9 ,.\\-]*', title: 'Numbers only' }, letters: { pattern: '[^0-9]*', title: 'Letters only, no numbers' } };
@@ -49,9 +50,12 @@ export default function DetailsFormFields({ form, values, onChange, inputStyle, 
               // the form's own style, lock and hint stay as they were.
               <PhoneBox {...common(f)} style={undefined} fieldStyle={common(f).style} autoComplete="off" defaultCountry={phoneCountry}
                 onChange={val => set(f.key, val)} />
+            ) : f.type === 'date' ? (
+              <DateInput id={common(f).id} birth={/\bbirth\b/i.test(f.label || '')} ariaLabel={f.label} className={className || ''} style={{ ...common(f).style, display: 'flex' }} value={v[f.key] || ''} disabled={!!f.locked}
+                required={common(f).required} placeholder={common(f).placeholder?.replace('type to change it', 'pick to change it') || 'Pick a date'} onChange={val => set(f.key, val)} />
             ) : (
               <input {...common(f)}
-                type={{ date: 'date', email: 'email' }[f.type] || 'text'}
+                type={f.type === 'email' ? 'email' : 'text'}
                 inputMode={f.type === 'number' ? 'decimal' : undefined}
                 {...(SHAPE[f.type] || {})} />
             )}

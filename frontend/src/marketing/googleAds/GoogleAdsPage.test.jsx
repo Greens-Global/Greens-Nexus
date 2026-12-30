@@ -9,6 +9,10 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 // Google is never called - the API is mocked.
 
 const flags = vi.hoisted(() => ({ samples: true }))
+// The Nexus date box as a plain one, so a test can set a day (the real one: ui/DateInput.test.jsx).
+vi.mock('../../ui/DateInput', () => ({
+  DateInput: ({ value, onChange, ariaLabel }) => <input aria-label={ariaLabel} value={value || ''} onChange={(e) => onChange(e.target.value)} />,
+}))
 vi.mock('../shared/samples', async (importOriginal) => {
   const real = await importOriginal()
   return { ...real, get SHOW_SAMPLES() { return flags.samples } }
@@ -253,9 +257,8 @@ describe('Google Ads on the real calendar', () => {
     render(<GoogleAdsPage {...baseProps} onLiveRangeChange={onLiveRangeChange} />)
     await screen.findByText('Valley Center - Brand')
     fireEvent.click(screen.getByRole('button', { name: /Filter/ }))
-    const [from, to] = screen.getAllByPlaceholderText('MM/DD/YYYY')
-    fireEvent.change(from, { target: { value: '10/01/2025' } })
-    fireEvent.change(to, { target: { value: '10/31/2025' } })
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2025-10-01' } })
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2025-10-31' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     expect(onLiveRangeChange).toHaveBeenCalledWith({ start: '2025-10-01', end: '2025-10-31' })
   })

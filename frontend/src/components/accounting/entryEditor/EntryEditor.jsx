@@ -352,7 +352,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         ) : <div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div>}
         <div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || (isNew ? 'Intacct gives it' : '-')}</b></div>
         <div><span>{HEAD_LABEL.date}</span>{editable && !opened.dateHeld
-          ? <div className="ee-date"><DateField value={draft.header.date} typeable title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
+          ? <div className="ee-date"><DateField value={draft.header.date} title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
           : <b title={opened.dateHeld || undefined}>{formatDate(draft.header.date)}</b>}</div>
         {['reference', 'description'].map((k) => (
           <label key={k}><span>{HEAD_LABEL[k]}</span>

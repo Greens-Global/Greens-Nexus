@@ -159,7 +159,7 @@ describe('SendHiringPacketModal', () => {
     render(<SendHiringPacketModal candidate={cand} canSeePay onClose={noop} onSent={onSent} toastErr={noop} />);
     fireEvent.click(screen.getByText('Review Packet'));
     await waitFor(() => expect(screen.getByText('Hiring Packet - Jane Doe')).toBeTruthy());
-    expect(screen.getByText(/11\/02\/2026/)).toBeTruthy();                       // US date, no timezone shift
+    expect(screen.getAllByText(/11\/02\/2026/).length).toBeGreaterThan(0);                       // US date, no timezone shift
     expect(screen.getByText(/Human Resources > Employees > Jane Doe > Hiring Documents/)).toBeTruthy();
     const send = screen.getByText('Send Packet').closest('button');
     expect(send).toBeDisabled();                                                  // missing field + no confirmation

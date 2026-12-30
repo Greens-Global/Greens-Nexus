@@ -61,4 +61,16 @@ describe('SignTextField', () => {
     expect(box.getAttribute('placeholder')).toBe('Text');
     expect(box.getAttribute('inputmode')).toBeNull();
   });
+
+  // Neil, 12/30/2026: a date on a paper is picked, never typed - a Date of Birth too.
+  it('a date is picked from the calendar and kept as MM/DD/YYYY', () => {
+    const onChange = vi.fn();
+    const ref = vi.fn();
+    const { container } = render(<SignTextField field={{ id: 'd', label: 'Date Of Birth', format: 'date_mmddyyyy' }} value="09/19/1990" onChange={onChange} innerRef={ref} style={{}} />);
+    expect(container.querySelector('input')).toBeNull();
+    expect(ref.mock.calls[0][0].tagName).toBe('BUTTON');            // what the page moves to next
+    fireEvent.click(screen.getByText('09/19/1990'));
+    fireEvent.click(document.querySelector('[data-day="1990-09-05"]'));
+    expect(onChange).toHaveBeenCalledWith('09/05/1990');
+  });
 });

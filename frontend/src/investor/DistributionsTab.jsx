@@ -5,6 +5,7 @@ import { formatCurrency, formatDate, statusLabel } from './lib/format';
 import { EmptyState, ErrorState, FG, LoadingState, Modal, StatusText, ThinBar, useIrLoad } from './lib/ui';
 import { Spinner } from '../components/AsyncState';
 import { dialog } from '../ui/dialog';
+import { DateInput } from '../ui/DateInput';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -218,8 +219,8 @@ export default function DistributionsTab() {
                                   )}
                                   {payEdit?.allocId === a.id && (
                                     <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                                      <input className="form-input" type="date" value={payEdit.paidDate}
-                                        onChange={e => setPayEdit(p => ({ ...p, paidDate: e.target.value }))}
+                                      <DateInput ariaLabel="Paid On" value={payEdit.paidDate}
+                                        onChange={v => setPayEdit(p => ({ ...p, paidDate: v }))}
                                         style={{ width: 140, padding: '4px 8px', fontSize: 12 }} />
                                       <button className="primary-btn" disabled={actionBusy}
                                         onClick={() => markAllocPaid(a, payEdit.paidDate)}
@@ -269,8 +270,8 @@ export default function DistributionsTab() {
                   onChange={e => setModal(m => ({ ...m, totalAmount: e.target.value }))} />
               </FG>
               <FG label="Distribution Date">
-                <input className="form-input" type="date" required value={modal.distributionDate}
-                  onChange={e => setModal(m => ({ ...m, distributionDate: e.target.value }))} />
+                <DateInput ariaLabel="Distribution Date" required value={modal.distributionDate}
+                  onChange={v => setModal(m => ({ ...m, distributionDate: v }))} />
               </FG>
               {formErr && <div className="form-group-full" style={{ color: 'hsl(var(--color-red))', fontSize: 13 }}>{formErr}</div>}
             </div>
