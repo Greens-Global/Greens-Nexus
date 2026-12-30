@@ -1077,14 +1077,45 @@ def find_master(kind: str, name: str, post: Optional[Poster] = None) -> list:
 
 
 def contact_users(contact: str, post: Optional[Poster] = None) -> list:
-    """Every vendor and customer whose display contact is this one: [(kind, id, name)]."""
+    """Every vendor and customer whose display contact is this one: [(kind, id, name)].
+
+    Asked with Intacct's newer `query`: readByQuery takes no field of a linked
+    record in its filter ("Joins are not supported"; refused 12/29/2026)."""
     conn = _open(post, "read")
-    out = []
-    for kind in WITH_CONTACT:
-        obj, id_field, name_field = MASTER[kind]
-        rows = _query_all(conn, obj, f"DISPLAYCONTACT.CONTACTNAME = '{_said(contact)}'", f"RECORDNO,{id_field},{name_field}")
-        out += [(kind, r.get(id_field, ""), r.get(name_field, "")) for r in rows if r.get(id_field)]
-    return out
+
+    def look(equal: tuple) -> list:
+        out = []
+        for kind in WITH_CONTACT:
+            obj, id_field, name_field = MASTER[kind]
+            out += [(kind, r[id_field], r.get(name_field, "")) for r in _query_linked(conn, obj, [id_field, name_field, _CONTACT_NAME], equal)
+                    if r.get(id_field) and r.get(_CONTACT_NAME, "").casefold() == contact.strip().casefold()]
+        return out
+    try:
+        found = look((_CONTACT_NAME, contact))
+    except IntacctUnsure:
+        raise
+    except IntacctError:
+        found = []
+    return found or look(())        # refused, or not even the record that asked: read every contact name and look here
+
+
+_CONTACT_NAME = "DISPLAYCONTACT.CONTACTNAME"
+_LINKED_PAGE = 2000     # the most `query` gives at once
+
+
+def _query_linked(conn, obj: str, fields: list, equal: tuple = ()) -> list:
+    """`query` (offset pages), whose select and filter take a linked record's fields."""
+    post, url, creds, sess = conn
+    where = f"<filter><equalto>{_tag('field', equal[0])}{_tag('value', equal[1])}</equalto></filter>" if equal else ""
+    rows = []
+    while True:
+        more, _, left = _rows(_call(post, url, creds, sess, f"<query><object>{obj}</object><select>{''.join(_tag('field', f) for f in fields)}</select>{where}"
+                                                             f"<orderby><order>{_tag('field', fields[0])}<ascending/></order></orderby><pagesize>{_LINKED_PAGE}</pagesize><offset>{len(rows)}</offset></query>"))
+        if left > 0 and not more:
+            raise IntacctError(f"Intacct stopped before the end of its {obj} list.")
+        rows += more
+        if left <= 0 and len(more) < _LINKED_PAGE:      # both: a sharer on a page never read would be missed in silence
+            return rows
 
 
 def _tag(tag: str, value) -> str:
