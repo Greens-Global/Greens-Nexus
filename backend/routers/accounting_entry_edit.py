@@ -9,6 +9,10 @@ The rules are entry_edit.py's (pure). This file reads, keeps and sends:
   - GET  /accounting/entry-editor/status          reconciled? closed? for an entry being read
   - POST /accounting/entry-editor/new             a new entry, or one of the caller's not posted yet
   - GET  /accounting/entry-editor/drafts          those
+  - GET  /accounting/entry-editor/home            the Journal Entries page: drafts, templates, posted from here
+  - POST /accounting/entry-editor/balances        what each account holds on the posting date
+  - GET  /accounting/entry-editor/due-accounts    the due-to / due-from accounts Intacct uses for a company
+  - POST /accounting/entry-editor/{id}/template   keep the draft as a template (PUT, DELETE /templates/{id})
   - POST /accounting/entry-editor/open            read the entry from Intacct, take it, answer its draft
   - PUT  /accounting/entry-editor/{id}            save as it is typed (rev guarded)
   - POST /accounting/entry-editor/{id}/ping       still open (keeps the entry theirs)
@@ -60,6 +64,7 @@ import acct_store
 import ama_push_help
 import ama_review
 import entry_edit
+import entry_templates
 import intacct_client
 import models
 from bell_checks import accounting as bell_accounting
@@ -615,7 +620,7 @@ async def _plan(d: SimpleNamespace, who: dict) -> dict:
     if stale:
         problems = [{"code": "stale", "text": "This entry was changed in Intacct after you opened it. Start over from what Intacct has now.", "lines": []}]
     source = entry_edit.source_entity(d.base, d.draft, facts["parents"])[0]          # said on the review whatever else is still missing (a reason not typed yet)
-    update = entry_edit.build_update(d.base, d.draft, ref=d.ref, by=d.name, reason=d.reason, source=source) if not problems else {}
+    update = entry_edit.build_update(d.base, d.draft, ref=d.ref, by=d.name, reason=d.reason, source=source, files=d.files) if not problems else {}
     return {"batch": batch, "problems": problems, "unusual": unusual, "update": update, "source": source, "parents": facts["parents"],
             "key": entry_edit.update_key(batch, update, d.reason) if update else ""}
 
@@ -623,7 +628,7 @@ async def _plan(d: SimpleNamespace, who: dict) -> dict:
 def _copy(db: Session, d: models.AccountingEntryDraft, me: str) -> SimpleNamespace:
     return SimpleNamespace(id=d.id, entry_key=d.entry_key, entry_id=d.entry_id, entry_no=d.entry_no, entities=d.entities, ref=d.ref, kind=d.kind, base=d.base,
                            base_print=d.base_print, draft=d.draft, reason=d.reason or "", files=list(d.files or []), restores=d.restores or "", rev=d.rev,
-                           plan=dict(d.plan or {}), name=_names(db, [me]).get(me) or me)
+                           plan=dict(d.plan or {}), origin=dict(d.origin or {}), name=_names(db, [me]).get(me) or me)
 
 
 class RevBody(BaseModel):
@@ -720,7 +725,7 @@ async def post_state(draft_id: str, who: dict = Depends(caller)):
             _settle_stale_post(d)
             last = (d.plan or {}).get("result") or {}
             out = {"outcome": POSTING if d.state == POSTING else "posted" if d.state == POSTED else "check" if d.state == CHECK else last.get("outcome") or "failed",
-                   "error": d.problem or "", "help": last.get("help"), "version": last.get("version") or "", "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
+                   "error": d.problem or "", "help": last.get("help"), "version": last.get("version") or "", "note": last.get("note") or "", "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
             db.commit()
             return out
         finally:
@@ -733,12 +738,12 @@ def _ring(db: Session, d: models.AccountingEntryDraft, to: str, outcome: str, wh
     from auth import company_of
     from routers.accounting_ask import NOTIFY_TYPE
     name = d.entry_no or ((d.draft or {}).get("header") or {}).get("description") or "New Entry"
-    where = f"draft:{d.id}" if d.kind == "new" and (d.open_key or "").startswith("new:") else f"entry:{d.entry_id}~{d.entry_no}"
+    page, where = ("write-entries", f"draft:{d.id}") if d.kind == "new" and (d.open_key or "").startswith("new:") else ("manual-je", f"entry:{d.entry_id}~{d.entry_no}")
     db.add(models.NexusNotification(
         id=str(uuid.uuid4()), type=NOTIFY_TYPE, recipient=to, ref_id=d.id, item_name="",
         title=f"{bell_accounting.ENTRY_POST} {name}{' - Check It In Intacct' if outcome == 'check' else ' Was Not Posted'}",
         body=(why or "It did not go through.")[:500], requested_by=to,
-        action=json.dumps({"view": "accounting", "sub": f"manual-je:{where}", "label": "Open the Entry"}),
+        action=json.dumps({"view": "accounting", "sub": f"{page}:{where}", "label": "Open the Entry"}),
         actioned=False, read_by="", company=company_of(to, db), created_at=_now()))
 
 
@@ -760,7 +765,7 @@ def settle_stopped_posts() -> int:
 
 
 async def _run(c: SimpleNamespace, key: str, who: dict, me: str) -> dict:
-    res = {"outcome": "", "error": "", "sent": {}, "xml": "", "response": "", "after": {}, "links": {}}
+    res = {"outcome": "", "error": "", "sent": {}, "xml": "", "response": "", "after": {}, "links": {}, "note": ""}
     try:
         plan = await _plan(c, who)
         if plan["problems"] or plan["key"] != key:
@@ -768,6 +773,12 @@ async def _run(c: SimpleNamespace, key: str, who: dict, me: str) -> dict:
         else:
             card = c.kind == "card"
             live = assumptions.AMA_PUSH_TO_INTACCT and not c.entry_key.startswith("ledger:")
+            if live and plan["update"].get("files"):
+                supdoc, why = await _attach(c, plan["update"])       # before the entry: it never goes in without them
+                if why:
+                    res["outcome"], res["error"] = "failed", why
+                    return await asyncio.to_thread(_finish, c, res, me, [], set())
+                plan["update"]["header"]["SUPDOCID"] = supdoc
             seen = await _there(c) if live and c.kind == "new" else []          # before anything is sent
             res["sent"], res["parents"] = plan["update"], plan["parents"]
             res["xml"] = (intacct_client.card_edit_xml if card else intacct_client.glbatch_create_xml if c.kind == "new" else intacct_client.glbatch_update_xml)(plan["update"])
@@ -905,6 +916,8 @@ async def _make(c: SimpleNamespace, plan: dict, res: dict, seen: list) -> None:
             res["after"] = after
             off, res["links"] = entry_edit.verify(c.base, c.draft, after, plan["parents"], plan["source"])
             res["outcome"], res["error"] = ("check", " ".join(off)) if off else ("posted", "")
+            if not off:
+                await _look_beside(c, after, res)
             return
         after, odd = await _look_for(c, seen, plan["parents"], plan["source"])
     except HTTPException as e:
@@ -913,6 +926,7 @@ async def _make(c: SimpleNamespace, plan: dict, res: dict, seen: list) -> None:
     if after:
         _born(c, after)
         res["after"], res["outcome"] = after, "posted"
+        await _look_beside(c, after, res)
     else:
         res["outcome"], res["error"] = "check", " ".join(odd) or "Intacct did not answer, and it does not show the entry yet. Wait a minute, then check again."
 
@@ -934,15 +948,173 @@ async def _check_new(c: SimpleNamespace, res: dict) -> None:
         res["after"] = after
     if odd or after:
         res["outcome"], res["error"] = ("check", " ".join(odd)) if odd else ("posted", "")
+        if after and not odd:
+            await _look_beside(c, after, res)
     elif _minutes_since(c.plan.get("at") or "") * 60 < assumptions.ENTRY_CHECK_WAIT_SECONDS:
         _no(409, "Intacct may still be working on it: it does not show the entry yet. Check again in a minute.")
     else:
         res["outcome"], res["error"] = "failed", "Intacct did not make the entry. You can post it again."
 
 
+async def _attach(c: SimpleNamespace, update: dict) -> tuple[str, str]:
+    """(the id the entry names its files by, why they could not go). The same
+    files are never sent twice: a post tried again uses what is there."""
+    urls = [f["url"] for f in update["files"]]
+    held = c.origin.get("supdoc") or {}
+    if held.get("id") and held.get("urls") == urls:
+        return held["id"], ""
+    from nexus_mcp_files import _bytes
+    tries = int(held.get("tries") or 0) + 1
+    name = f"NX-{c.id[:8]}" + (f"-{tries}" if tries > 1 else "")      # a try that got no answer may be there: never the same name again
+    await asyncio.to_thread(_note_origin, c, {"supdoc": {"tries": tries}})
+    how = "To post it with the files in Nexus only, open Attachments and turn off Attach In Intacct Too."
+    try:
+        files, total = [], 0
+        for f in update["files"]:
+            data = await asyncio.to_thread(_bytes, f["url"])
+            total += len(data)
+            files.append((f["name"], data))
+        if total > ATTACH_MAX:
+            return "", f"The files are {total // 1048576} MB together, and Nexus sends Intacct {ATTACH_MAX // 1048576} MB at most. The entry was not sent. {how}"
+        supdoc = await asyncio.to_thread(intacct_client.create_attachments, name, update["header"]["BATCH_TITLE"], files)
+    except HTTPException as e:
+        return "", f"A support file could not be read: {e.detail}. The entry was not sent. {how}"
+    except intacct_client.IntacctError as e:          # unsure too: the entry has not gone, so nothing is on the books
+        return "", f"Intacct did not take the support files, so the entry was not sent. {e} {how}"
+    await asyncio.to_thread(_note_origin, c, {"supdoc": {"id": supdoc, "urls": urls, "tries": tries}})
+    return supdoc, ""
+
+
+def _note_origin(c: SimpleNamespace, more: dict) -> None:
+    db = SessionLocal()
+    try:
+        d = db.query(models.AccountingEntryDraft).filter(models.AccountingEntryDraft.id == c.id).with_for_update().first()
+        c.origin = d.origin = {**(d.origin or {}), **more}
+        db.commit()
+    finally:
+        db.close()
+
+
+async def _look_beside(c: SimpleNamespace, after: dict, res: dict) -> None:
+    """What Intacct wrote beside the entry, read once it is in: the reversing
+    entry, its files and the due-to / due-from accounts. The entry itself is
+    right, so what is off here is SAID with it and never holds it."""
+    notes, h = [], c.draft["header"]
+    carry = after.get("carry") or {}
+    want = (res["sent"].get("header") or {}).get("SUPDOCID") or ""
+    if want and str(carry.get("SUPDOCID") or "") != want:
+        notes.append("Intacct does not show the support files on the entry. They are in Nexus; attach them in Intacct.")
+    if h.get("reverse"):
+        try:
+            title = f"Reversed - {h['description']}"
+            rows = [x for x in await _in_thread(intacct_client.find_reversals, h["journal"], h["reverse"]) if x["date"] == h["reverse"] and _same(x["title"], title)]
+            found = [b for b in [await _in_thread(intacct_client.reread_gl_batch, x["recordNo"]) for x in rows[:20]] if entry_edit.opposite(after, b)]
+            if found:
+                after["reversal"] = {"recordNo": found[-1]["recordNo"], "number": found[-1].get("batchNo") or "", "date": h["reverse"]}
+            else:
+                notes.append(f"Intacct does not show the reversing entry for {entry_edit.us_day(h['reverse'])}. Check in Intacct that this one reverses.")
+        except HTTPException:
+            notes.append(f"The entry is in, and Intacct did not answer about its reversing entry for {entry_edit.us_day(h['reverse'])}. Check it in Intacct.")
+    if after.get("interEntity"):
+        ents = {m.group(2) for m in (entry_edit._IE.match(str(x.get("memo") or "").strip()) for x in after["interEntity"]) if m}
+        try:
+            notes += entry_edit.due_accounts_moved(after, await _due_accounts(ents))
+        except Exception:   # noqa: BLE001 - what the ledger remembers is a comparison, never a reason to stop
+            log.info("due accounts not read after %s", c.ref)
+    res["note"] = " ".join(notes)
+    if res["note"]:
+        after["note"] = res["note"]
+
+
+# ── The due-to / due-from accounts ───────────────────────────────────────────
+# Intacct posts each side on the OTHER company's own account: due to 12000 is
+# 21503, Greens Global (AP). Measured 12/30/2026 on all 10,804 of its lines in
+# our ledger: 99.7%, and every one since 09/09/2024. So the last line it wrote
+# for a company says which account comes next.
+_DUE: dict = {}
+DUE_KEEP = 6 * 3600
+ATTACH_MAX = 25 * 1024 * 1024
+
+
+async def _due_accounts(entities: set) -> dict:
+    """{entity: {"to": {account, title}, "from": {...}}}, from the newest line of each kind."""
+    async def last(ent: str, way: str):
+        hit = _DUE.get((ent, way))
+        if hit and time.monotonic() - hit[0] < DUE_KEEP:
+            return hit[1]
+        memo = f"Inter-entity due {way}: {ent}"
+        d = await accounting._acct_get("/api/internal/search", {"q": memo, "location": None, "locations": None, "book": None, "offset": 0, "limit": 25})
+        rows = [r for r in d.get("rows") or [] if memo in (str(r.get("memo") or "").strip(), str(r.get("description") or "").strip()) and r.get("gl_code")]
+        rows.sort(key=lambda r: str(r.get("entry_date") or ""), reverse=True)
+        got = {"account": str(rows[0]["gl_code"]), "title": str(rows[0].get("account_name") or "")} if rows else None
+        _DUE[(ent, way)] = (time.monotonic(), got)
+        return got
+    want = [(e, w) for e in sorted(entities) for w in ("to", "from")]
+    out: dict = {}
+    for (e, w), got in zip(want, await asyncio.gather(*(last(e, w) for e, w in want))):
+        if got:
+            out.setdefault(e, {})[w] = got
+    return out
+
+
+@router.get("/due-accounts")
+async def due_accounts(entities: str = Query("", max_length=400), who: dict = Depends(caller)):
+    """Said before the post, so nobody finds out after it. {} for a company
+    Intacct has not posted between yet."""
+    await asyncio.to_thread(_must_push, who["email"])
+    reach = await _reach(who)
+    asked = {e for e in accounting._csv(entities) if _NUM.match(e) and (reach is None or e in reach)}
+    return {"accounts": await _due_accounts(set(sorted(asked)[:20]))}
+
+
+class BalancesBody(BaseModel):
+    date: str
+    pairs: str                    # "61601|12001,21503|56001"
+
+
+BALANCE_LOCATIONS = 24
+
+
+@router.post("/balances")
+async def balances(body: BalancesBody, who: dict = Depends(caller)):
+    """What each account of the entry holds at its location on the posting
+    date, in the accrual book (whole cents, debits positive): a profit and loss
+    account for the year so far. A bank or card account is one balance, not
+    one per location: it is not split here."""
+    if not entry_edit.is_day(body.date):
+        _no(400, "Pick the posting date.")
+    pairs = {tuple(p.split("|", 1)) for p in accounting._csv(body.pairs) if "|" in p}
+    places = sorted({loc for _, loc in pairs})
+    if len(places) > BALANCE_LOCATIONS:
+        return {"balances": {}, "bank": [], "tooMany": True}
+    for loc in places:
+        await _limit(who, loc, None)          # 403 outside their entities
+    kinds = await _kinds(who)
+    bank = sorted({a for a, _ in pairs if kinds.get(a) in ("bank", "card")})
+
+    async def at(loc: str) -> dict:
+        d = await accounting._acct_get("/api/internal/reports/trial-balance", {"from": f"{body.date[:4]}-01-01", "to": body.date, "location": loc})
+        return {str(r.get("account_no") or ""): r for r in d.get("rows") or []}
+    held = dict(zip(places, await asyncio.gather(*(at(loc) for loc in places))))
+    out = {}
+    for a, loc in pairs:
+        if a in bank:
+            continue
+        r = held[loc].get(a)
+        # A sheet account carries its opening; an income or expense one starts the year at nothing.
+        sheet = kinds.get(a) == "sheet" or str((r or {}).get("section") or "").lower() in ("asset", "liability", "equity")
+        value = 0 if r is None else (r.get("closing") if sheet else float(r.get("debit") or 0) - float(r.get("credit") or 0))
+        out[f"{a}|{loc}"] = entry_edit.cents(round(float(value or 0), 2)) or 0
+    return {"balances": out, "bank": bank}
+
+
 class NewBody(BaseModel):
     draftId: Optional[str] = ""
     journal: Optional[str] = ""               # the one it was started from
+    copyOf: Optional[str] = ""                # the same lines again: a ledger entry's id ...
+    reverseOf: Optional[str] = ""             # the opposite entry
+    entryNo: Optional[str] = ""               # ... and its number, for one the ledger does not have yet
+    templateId: Optional[str] = ""
 
 
 @router.post("/new")
@@ -956,6 +1128,11 @@ async def new_entry(body: NewBody, who: dict = Depends(caller)):
     ama, _ = await _accounts(who, settings["accounts"])
     known = [j["symbol"] for j in journals]
     first = body.journal if body.journal in known else known[0] if known else ""
+    start, origin, said = None, {}, ""
+    if not body.draftId and (body.copyOf or body.reverseOf):
+        start, origin, said = await _start_from(body, who, reach, known, first)
+        if origin.get("draftId"):
+            body.draftId = origin["draftId"]
 
     def work():
         db = SessionLocal()
@@ -967,6 +1144,15 @@ async def new_entry(body: NewBody, who: dict = Depends(caller)):
                     _no(404, "This draft is not there any more.")
                 _settle_stale_post(d)
                 d.lock_by, d.lock_at, d.lock_id = me, now, hold
+            elif start is not None or body.templateId:
+                made, kept = (start, origin) if start is not None else _from_template(db, body.templateId, reach, known, _pacific_day(now))
+                try:
+                    d = entry_templates.new_row(me, made["header"]["journal"] or first, made["header"]["date"], made, kept)
+                except entry_edit.DraftError as e:
+                    _no(409, str(e))
+                _draft_in_reach(d.draft, reach)
+                d.lock_by, d.lock_at, d.lock_id = me, now, hold
+                db.add(d)
             else:
                 did = str(uuid.uuid4())
                 batch = entry_edit.new_batch(first, _pacific_day(now))
@@ -975,7 +1161,7 @@ async def new_entry(body: NewBody, who: dict = Depends(caller)):
                 _start(d, batch, entry_edit.fingerprint(batch))
                 db.add(d)
             db.commit()
-            return _shown(d, me, _names(db, [me]), facts, {"changedInIntacct": False, "waiting": 0, "amaAccounts": [a["code"] for a in ama], "names": {}, "ledger": {}, "journals": journals})
+            return _shown(d, me, _names(db, [me]), facts, {"changedInIntacct": False, "waiting": 0, "amaAccounts": [a["code"] for a in ama], "names": {}, "ledger": {}, "journals": journals, "origin": _origin_shown(d), "said": said})
         finally:
             db.close()
     return await asyncio.to_thread(work)
@@ -994,6 +1180,205 @@ async def drafts(who: dict = Depends(caller)):
             return {"may": ama_review.may_push(db, me), "journals": list(assumptions.ENTRY_JOURNALS), "drafts": [
                 {"id": d.id, "description": d.draft["header"]["description"], "date": d.draft["header"]["date"], "state": d.state, "savedAt": d.updated_at or d.created_at,
                  "cents": sum(ln["cents"] for ln in entry_edit.live(d.draft) if ln["side"] > 0)} for d in rows]}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+# ── Starting from another entry, and templates (12/30/2026) ──────────────────
+def _origin_shown(d: models.AccountingEntryDraft) -> dict:
+    o = d.origin or {}
+    return {k: o[k] for k in ("kind", "entryNo", "number", "name") if o.get(k)}
+
+
+async def _start_from(body: NewBody, who: dict, reach: Optional[set], known: list, first: str) -> tuple[dict, dict, str]:
+    """(the draft it starts as, where it came from, a word for the screen).
+    The entry is read from Intacct as it is now. One that was reversed is not
+    reversed again: Nexus's own reversals are remembered, and the ones made in
+    Intacct are looked for."""
+    what = "Reverse" if body.reverseOf else "Copy"
+    key, batch, _, charges = await _find(OpenBody(entryId=body.reverseOf or body.copyOf, entryNo=body.entryNo), who)
+    if charges or key.startswith("card:"):
+        _no(409, f"This is a card charge. {what} works on a journal entry; change a charge where it is.")
+    _must_reach(batch, reach)
+    why = entry_edit.start_refusal(batch, what)
+    if why:
+        _no(409, why)
+    journal = batch["journal"] if batch.get("journal") in known else first
+    number = str(batch.get("batchNo") or "")
+    origin = {"kind": what.lower(), "entryKey": key, "entryNo": f"IA-{batch['recordNo']}" if key.startswith("gl:") else body.entryNo or "", "number": number}
+    if what == "Copy":
+        day = _pacific_day(_now())
+        return entry_edit.copy_draft(batch, journal, day), origin, "" if journal == batch.get("journal") else f"Entry {number} is on {batch.get('journal')}, which takes no entry by hand. This one is on {journal}."
+    if journal != batch.get("journal"):
+        _no(409, f"Entry {number} is on {batch.get('journal')}, which takes no entry by hand. Reverse it in Intacct.")
+    draft = entry_edit.reverse_draft(batch, journal)
+    kept = await asyncio.to_thread(_reversal_here, key, who["email"])
+    if kept:
+        return draft, {**origin, **kept}, ""
+    if key.startswith("gl:"):
+        title = f"Reversed - {batch.get('title') or ''}"
+        for x in [x for x in await _in_thread(intacct_client.find_reversals, batch["journal"], batch["date"]) if _same(x["title"], title)][:20]:
+            if entry_edit.opposite(batch, await _in_thread(intacct_client.reread_gl_batch, x["recordNo"])):
+                _no(409, f"Entry {number} is already reversed in Intacct, on {entry_edit.us_day(x['date'])} (IA-{x['recordNo']}).")
+    return draft, origin, ""
+
+
+def _reversal_here(key: str, me: str) -> dict:
+    """{draftId} of the caller's own reversal of this entry still being written, {} when nobody has one. 409 when it was posted, or is somebody else's."""
+    db = SessionLocal()
+    try:
+        D = models.AccountingEntryDraft
+        for d in db.query(D.id, D.origin, D.state, D.created_by, D.open_key, D.entry_no).filter(D.kind == "new", D.state != CANCELLED).order_by(D.created_at.desc()).all():
+            if (d.origin or {}).get("kind") != "reverse" or d.origin.get("entryKey") != key:
+                continue
+            if d.state == POSTED:
+                _no(409, f"This entry was already reversed from Nexus: {d.entry_no}.")
+            if d.created_by != me:
+                _no(409, f"{_names(db, [d.created_by]).get(d.created_by) or d.created_by} is already reversing this entry.")
+            if d.open_key:
+                return {"draftId": d.id}
+        return {}
+    finally:
+        db.close()
+
+
+def _template(db: Session, tid: str, reach: Optional[set], lock: bool = False) -> models.AccountingEntryTemplate:
+    T = models.AccountingEntryTemplate
+    q = db.query(T).filter(T.id == tid, T.deleted_at == "")
+    t = (q.with_for_update() if lock else q).first()
+    if t is None or (reach is not None and any(e not in reach for e in (t.entities or "").split(",") if e)):
+        _no(404, "This template is not there any more.")
+    return t
+
+
+def _from_template(db: Session, tid: str, reach: Optional[set], known: list, day: str) -> tuple[dict, dict]:
+    t = _template(db, tid, reach, lock=True)
+    draft = entry_templates.make_draft(t, day)
+    if draft["header"]["journal"] not in known:
+        draft["header"]["journal"] = ""
+    t.last_used = day
+    return draft, {"kind": "template", "templateId": t.id, "name": t.name}
+
+
+class TemplateBody(BaseModel):
+    name: str
+    amounts: bool = True
+    repeats: str = ""
+
+
+def _template_words(body: TemplateBody) -> str:
+    name = entry_edit._s(body.name, 100)
+    if not name:
+        _no(400, "Give the template a name.")
+    if body.repeats not in entry_templates.STEPS:
+        _no(400, "Pick how often it repeats.")
+    return name
+
+
+@router.post("/{draft_id}/template")
+async def save_template(draft_id: str, body: TemplateBody, who: dict = Depends(caller)):
+    """Keep a new entry's draft as a template. The draft itself goes on as it is."""
+    reach, me = await _reach(who), who["email"]
+    await asyncio.to_thread(_must_push, me)
+    name = _template_words(body)
+
+    def work():
+        db = SessionLocal()
+        try:
+            d = _row(db, draft_id, reach)
+            if d.kind != "new" or d.created_by != me or not d.draft["lines"]:
+                _no(409, "Only a new entry with lines is kept as a template.")
+            h, anchor = d.draft["header"], d.draft["header"]["date"]
+            t = models.AccountingEntryTemplate(
+                id=str(uuid.uuid4()), name=name, owner=me, header={k: h.get(k) or "" for k in ("journal", "description", "reverse", "source")}, lines=d.draft["lines"], amounts=body.amounts,
+                entities=d.entities or "", anchor=anchor, repeats=body.repeats, next_on=entry_templates.next_due(anchor, body.repeats, max(anchor, entry_templates.today())),
+                last_used="", created_at=_now(), updated_at=_now(), deleted_at="")
+            db.add(t)
+            db.commit()
+            return entry_templates.shown(t, _names(db, [me]))
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+@router.put("/templates/{tid}")
+async def change_template(tid: str, body: TemplateBody, who: dict = Depends(caller)):
+    """Its name, whether the amounts come along, and how often it repeats. Its owner's only."""
+    reach, me = await _reach(who), who["email"]
+    await asyncio.to_thread(_must_push, me)
+    name = _template_words(body)
+
+    def work():
+        db = SessionLocal()
+        try:
+            t = _template(db, tid, reach, lock=True)
+            if t.owner != me:
+                _no(403, "Only the person who saved a template changes it.")
+            if body.repeats != (t.repeats or ""):
+                t.repeats, t.next_on = body.repeats, entry_templates.next_due(t.anchor, body.repeats, max(t.anchor, entry_templates.today()))
+            t.name, t.amounts, t.updated_at = name, body.amounts, _now()
+            db.commit()
+            return entry_templates.shown(t, _names(db, [me]))
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+@router.delete("/templates/{tid}")
+async def delete_template(tid: str, who: dict = Depends(caller)):
+    """It stops and leaves the list. Drafts and entries made from it stay."""
+    reach, me = await _reach(who), who["email"]
+    await asyncio.to_thread(_must_push, me)
+
+    def work():
+        db = SessionLocal()
+        try:
+            t = _template(db, tid, reach, lock=True)
+            if t.owner != me:
+                _no(403, "Only the person who saved a template removes it.")
+            t.deleted_at, t.next_on = _now(), ""
+            db.commit()
+            return {"ok": True}
+        finally:
+            db.close()
+    return await asyncio.to_thread(work)
+
+
+HOME_POSTED = 200
+
+
+@router.get("/home")
+async def home(who: dict = Depends(caller)):
+    """Accounting > Tools > Journal Entries: the caller's drafts, the templates
+    and what was posted from Nexus, each inside the caller's entities."""
+    reach, me = await _reach(who), who["email"]
+    await asyncio.to_thread(_must_push, me)
+
+    def inside(x) -> bool:
+        return reach is None or all(e in reach for e in (x.entities or "").split(",") if e)
+
+    def work():
+        db = SessionLocal()
+        try:
+            D, T = models.AccountingEntryDraft, models.AccountingEntryTemplate
+            mine = db.query(D).filter(D.created_by == me, D.kind == "new", D.state.in_((EDITING, POSTING, CHECK)), D.open_key.isnot(None)).order_by(D.updated_at.desc()).limit(100).all()
+            posted = [d for d in db.query(D).filter(D.kind == "new", D.state == POSTED).order_by(D.updated_at.desc()).limit(HOME_POSTED).all() if inside(d)]
+            temps = [t for t in db.query(T).filter(T.deleted_at == "").order_by(T.name).all() if inside(t)]
+            back = {(d.origin or {}).get("entryKey"): d for d in posted if (d.origin or {}).get("kind") == "reverse"}
+            names = _names(db, [d.created_by for d in posted] + [t.owner for t in temps])
+
+            def total(d):
+                return sum(ln["cents"] for ln in entry_edit.live(d.draft) if ln["side"] > 0)
+            out = []
+            for d in posted:
+                a, h, rev = (d.origin or {}).get("posted") or {}, d.draft["header"], back.get(d.entry_key)
+                out.append({"id": d.id, "entryId": d.entry_id, "entryNo": d.entry_no, "number": a.get("number") or d.entry_no, "description": h["description"], "journal": h["journal"],
+                            "date": h["date"], "cents": total(d), "byName": names.get(d.created_by) or d.created_by, "at": d.updated_at, "reverseOn": h.get("reverse") or "",
+                            "reversedBy": rev.entry_no if rev else "", "crosses": bool(a.get("crosses")), "note": a.get("note") or ""})
+            return {"drafts": [{"id": d.id, "description": d.draft["header"]["description"], "journal": d.draft["header"]["journal"], "date": d.draft["header"]["date"], "state": d.state,
+                                "savedAt": d.updated_at or d.created_at, "cents": total(d), "owed": entry_edit.off_by(d.draft), "origin": _origin_shown(d)} for d in mine],
+                    "templates": [{**entry_templates.shown(t, names), "mine": t.owner == me} for t in temps], "posted": out}
         finally:
             db.close()
     return await asyncio.to_thread(work)
@@ -1041,18 +1426,23 @@ def _finish(c: SimpleNamespace, res: dict, me: str, ledger: list, ama: set, was:
             acct_store.want_sync()      # the reports read it now, not at the half hour
         if out == "posted":
             d.state, d.open_key, d.lock_by, d.lock_at, d.lock_id = POSTED, None, "", "", ""
+            if c.kind == "new":          # what the Journal Entries page says of it, so the page never reads whole versions
+                a = res["after"] or {}
+                d.origin = {**(d.origin or {}), "posted": {"number": str(a.get("batchNo") or ""), "crosses": bool(a.get("interEntity")), "note": res.get("note") or "",
+                                                           "reversal": a.get("reversal") or None}}
             _settle_ama(db, c, me, ledger, ama)
         elif out == "check":
             d.state = CHECK
         else:
             d.state, d.plan = EDITING, {}
         said = _help(res, c.base)
-        d.plan = {**(d.plan or {}), "result": {"outcome": out, "help": said, "version": vid}}
+        note = res.get("note") or ""
+        d.plan = {**(d.plan or {}), "result": {"outcome": out, "help": said, "version": vid, "note": note}}
         bell_accounting.settle_entry_post(db, d.id)
         if was == POSTING and c.plan.get("background") and out not in ("posted", "dry_run"):
             _ring(db, d, me, out, (said or {}).get("what") or res["error"])
         db.commit()
-        return {"outcome": out, "error": res["error"], "help": said, "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no}
+        return {"outcome": out, "error": res["error"], "help": said, "version": vid, "state": d.state, "rev": d.rev, "entryNo": d.entry_no, "note": note}
     finally:
         db.close()
 
@@ -1113,7 +1503,7 @@ async def check(draft_id: str, who: dict = Depends(caller)):
         finally:
             db.close()
     c = await asyncio.to_thread(take)
-    res = {"outcome": "", "error": "", "sent": c.plan.get("update") or {}, "xml": "", "response": "Read again in Intacct.", "after": {}, "links": {}}
+    res = {"outcome": "", "error": "", "sent": c.plan.get("update") or {}, "xml": "", "response": "Read again in Intacct.", "after": {}, "links": {}, "note": ""}
     if c.kind != "new":
         after = res["after"] = await _read(c.entry_key)
     if c.kind == "new":
@@ -1161,7 +1551,7 @@ def _push_versions(db: Session, d: models.AccountingEntryDraft) -> list[dict]:
 def _timeline(db: Session, d: models.AccountingEntryDraft) -> list[dict]:
     V = models.AccountingEntryVersion
     rows = [{"id": v.id, "at": v.at, "by": v.by, "outcome": v.outcome, "reason": v.reason or "", "ref": v.ref, "files": v.files or [], "changes": v.changes or {},
-             "before": v.before or {}, "links": v.links or {}, "entities": v.entities or "", "restores": v.restores or "", "error": v.error or "", "draft": v.draft_id}
+             "before": v.before or {}, "links": v.links or {}, "entities": v.entities or "", "restores": v.restores or "", "error": v.error or "", "note": (v.after or {}).get("note") or "", "draft": v.draft_id}
             for v in db.query(V).filter(V.entry_key == d.entry_key).all()]
     return sorted([*rows, *_push_versions(db, d)], key=lambda r: r["at"])
 
@@ -1195,7 +1585,7 @@ async def history(draft_id: str, who: dict = Depends(caller)):
                           "replyBy": (names.get((said[t.id].author_email or "").lower()) or said[t.id].author_email or "") if t.id in said else ""} for t in asked]
             # A failed or dry post changed nothing, so there is nothing to put back.
             return {"questions": questions, "rows": [{**{k: r[k] for k in ("id", "at", "by", "outcome", "reason", "ref", "files", "changes", "restores", "error")},
-                              "byName": names.get(r["by"]) or r["by"], "made": entry_edit.is_new(r["before"]), "canPutBack": r["outcome"] == "posted" and not entry_edit.is_new(r["before"])} for r in reversed(rows)]}
+                              "byName": names.get(r["by"]) or r["by"], "note": r.get("note") or "", "made": entry_edit.is_new(r["before"]), "canPutBack": r["outcome"] == "posted" and not entry_edit.is_new(r["before"])} for r in reversed(rows)]}
         finally:
             db.close()
     return await asyncio.to_thread(work)
