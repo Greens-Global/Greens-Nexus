@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, Copy, Lock, MessageCircleQuestion, Plus, Split, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Lock, MessageCircleQuestion, Paperclip, Plus, Split, X } from 'lucide-react';
 import { api } from '../../../api';
 import { formatDate, formatTime } from '../../../lib/datetime';
 import { DateField } from '../../../tasks/components';
@@ -14,10 +14,11 @@ import { FieldPick, MemoBox } from '../FieldPick';
 import { ColumnResizer } from '../reportControls';
 import { useColumnWidths } from '../tableHooks';
 import { CodeCell, MoneyCell, TextCell } from './EntryCells';
-import { ReviewCard, SplitCard, SupportHistory } from './EntryPanels';
+import EntryBalances from './EntryBalances';
+import { ReviewCard, SplitCard, SupportHistory, TemplateCard } from './EntryPanels';
 import {
-  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pairsOf, pasteColumns, readTable, removeLines,
-  setLines, sides, signed, sourceOf, splitLine, summary, withAmount,
+  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, firstOfNextMonth, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pairsOf, pasteColumns, readTable, removeLines,
+  setLines, sides, signed, sourceOf, splitLine, summary, withAmount, withDescription,
 } from './entryModel';
 import { useEntryEditor } from './useEntryEditor';
 import '../accountingEntry.css';
@@ -61,7 +62,7 @@ function useLists() {
 }
 const partnerRows = (kind, q) => api.getAccountingPartners(kind, q).then((d) => (d?.partners || []).map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })));
 
-export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null }) {
+export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null, onNext = null }) {
   const ed = useEntryEditor({ entryId, entryNo, chargeLine, seed, fresh, onLeft });
   const { opened, doc, names, learn, editable } = ed;
   const lists = useLists();
@@ -71,6 +72,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const [side, setSide] = useState(false);
   const [review, setReview] = useState(null);
   const [splitting, setSplitting] = useState('');
+  const [template, setTemplate] = useState(false);          // Save As Template is open
   const [asking, setAsking] = useState(null);
   const [note, setNote] = useState('');                    // what the last paste, post or put back said
   const [missed, setMissed] = useState([]);
@@ -350,17 +352,27 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </select>
           </label>
         ) : <div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div>}
-        <div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || (isNew ? 'Intacct gives it' : '-')}</b></div>
+        {!isNew && <div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || '-'}</b></div>}
         <div><span>{HEAD_LABEL.date}</span>{editable && !opened.dateHeld
           ? <div className="ee-date"><DateField value={draft.header.date} title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
           : <b title={opened.dateHeld || undefined}>{formatDate(draft.header.date)}</b>}</div>
+        {isNew && (
+          <div><span>{HEAD_LABEL.reverse}</span>
+            {editable ? <div className="ee-date"><DateField value={draft.header.reverse || ''} typeable min={draft.header.date} placeholder="Does not reverse" title="The day Intacct posts the opposite entry by itself" onChange={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: v || '' } }))} /></div> : <b>{draft.header.reverse ? formatDate(draft.header.reverse) : '-'}</b>}
+          </div>
+        )}
         {['reference', 'description'].map((k) => (
           <label key={k}><span>{HEAD_LABEL[k]}</span>
             {editable && !(card && k === 'reference')
-              ? <HeadBox value={draft.header[k]} was={isNew ? draft.header[k] : base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, [k]: v } }))} />
+              ? <HeadBox value={draft.header[k]} was={isNew ? draft.header[k] : base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => (isNew && k === 'description' ? withDescription(d, v) : { ...d, header: { ...d.header, [k]: v } }))} />
               : <b>{draft.header[k] || '-'}</b>}
           </label>
         ))}
+        {isNew && (
+          <div><span>Attachments</span>
+            <button type="button" className="ee-quiet is-set ee-attach" onClick={() => setSide(true)}><Paperclip size={14} aria-hidden="true" /> {doc.files.length ? `${doc.files.length} ${doc.files.length === 1 ? 'file' : 'files'}` : 'Attach'}</button>
+          </div>
+        )}
       </div>
 
       {on.length > 0 ? (
@@ -394,6 +406,9 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </label>
           )}
           <i />
+          {isNew && editable && draft.header.date && !draft.header.reverse && !opened.reverses && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
+          {isNew && draft.header.reverse && <span className="ee-reverses">Intacct posts the opposite entry on {formatDate(draft.header.reverse)}.</span>}
+          {isNew && editable && draft.lines.length > 1 && <button type="button" className="ee-quiet" onClick={() => setTemplate(true)}>Save As Template</button>}
           {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
           {editable && amountsStay && <span>{amountsStay}</span>}
         </div>
@@ -468,6 +483,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
           <div className="ee-look"><span>{card ? 'The lines have to add up to the bank\u2019s charge.' : `${owed > 0 ? 'Credits' : 'Debits'} are ${money(owed)} more than ${owed > 0 ? 'debits' : 'credits'}.`} {isNew ? '' : ' Posting waits until this is right.'}</span>
             <button type="button" className="secondary-btn ee-btn" onClick={() => { focusOn.current = addAfter('', {}, outOf(base, draft)); }}>Put {money(owed)} On A New Line</button></div>
         )}
+        {isNew && <EntryBalances draft={draft} words={words} />}
         {live(draft).filter((l) => ed.unusual[l.id] && !l.ok).map((l) => {
           const u = ed.unusual[l.id]; const n = draft.lines.indexOf(l) + 1;
           const mineToo = !l.record || changedKeys(l, was.get(l.record)).size > 0;
@@ -480,12 +496,13 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         })}
       </div>
 
+      {template && <TemplateCard draft={draft} onClose={() => setTemplate(false)} onSave={(t) => ed.flush().then(() => api.saveEntryTemplate(opened.id, t)).then(() => { setTemplate(false); setNote(`Saved as the template "${t.name}".`); })} />}
       {side && <SupportHistory opened={opened} doc={doc} ed={ed} editable={editable} words={words} changed={sum.any} onClose={() => setSide(false)} onPutBack={(r) => { ed.replace(r); setSide(false); setNote('The entry as it was, ready to review. Nothing is posted yet.'); }} />}
       {splitting && draft.lines.some((l) => l.id === splitting) && (
         <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
           onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
       )}
-      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} />}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} onNext={onNext} />}
       {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
     </div>
   );
@@ -514,6 +531,8 @@ function askLine(l, opened, words) {
 
 /** The editor as a sheet of its own, for an entry opened from any Accounting screen. */
 export function EntryEditorSheet({ onClose, ...props }) {
+  // Post & Start Another: the post goes on by itself on the server, and this sheet opens an empty entry on the same journal.
+  const [round, setRound] = useState(0);
   const close = useRef(onClose);
   const sheet = useRef(null);
   useEffect(() => { close.current = onClose; });
@@ -529,7 +548,7 @@ export function EntryEditorSheet({ onClose, ...props }) {
   return createPortal(
     <div className="modal-overlay" role="presentation" onClick={(e) => e.stopPropagation()}>
       <aside ref={sheet} className="modal-content nx-popup ama-sheet ee-sheet" role="dialog" aria-modal="true" aria-label={props.fresh ? 'New Journal Entry' : 'Edit Entry'} tabIndex={-1} style={{ width: 'min(1600px, 100vw)', maxWidth: '100vw' }}>
-        <EntryEditor {...props} onClose={onClose} />
+        <EntryEditor key={round} {...props} fresh={round ? { journal: props.fresh?.journal || '' } : props.fresh} onClose={onClose} onNext={props.fresh ? () => { props.onPosted?.(); setRound((n) => n + 1); } : null} />
       </aside>
     </div>, document.body);
 }

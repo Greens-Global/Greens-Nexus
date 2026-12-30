@@ -55,6 +55,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
   // Edit Entry (Neil, 12/23/2026): the whole entry, for the people who may push. Not on a phone.
   const [editing, setEditing] = useState(false);
   const [reads, setReads] = useState(0);
+  const [fresh, setFresh] = useState(null);                 // Copy / Reverse: a new entry that starts from this one
 
   useEffect(() => {
     let alive = true;
@@ -101,8 +102,10 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
 
   const mayEdit = !isPhone && !!data?.mayEdit;
   const shut = status.st?.canChange === false;             // a closed period: there is only its history to open
-  const editButton = mayEdit && <button type="button" className="secondary-btn" onClick={() => setEditing(true)} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>{shut ? 'See History' : 'Edit Entry'}</button>;
+  const act = (label, onClick) => <button type="button" className="secondary-btn" onClick={onClick} style={{ height: 32, padding: '0 12px', fontSize: 13, whiteSpace: 'nowrap' }}>{label}</button>;
+  const editButton = mayEdit && <span style={{ display: 'inline-flex', gap: 8 }}>{act('Copy', () => setFresh({ copyOf: entryId }))}{act('Reverse', () => setFresh({ reverseOf: entryId }))}{act(shut ? 'See History' : 'Edit Entry', () => setEditing(true))}</span>;
   const editor = editing && <EntryEditorSheet entryId={entryId} entryNo={entryNo || entry?.entry_no || ''} onClose={() => setEditing(false)} onPosted={() => setReads((n) => n + 1)} />;
+  const started = fresh && <EntryEditorSheet fresh={fresh} backTo="The Entry" onClose={() => setFresh(null)} />;
 
   const body = (
     <div className={isPhone || panel ? undefined : 'acct-entry-body'} style={panel ? { minWidth: 0 } : { padding: isPhone ? '10px 12px 16px' : '12px 18px 16px', overflow: isPhone ? 'auto' : undefined }}>
@@ -173,6 +176,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
           {body}
         </SidePanel>
         {editor}
+        {started}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
       </>
     );
@@ -210,6 +214,7 @@ export default function EntryDetail({ entryId, entryNo, onClose, panel = false }
         {body}
         {asking && <AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={(t) => { setAsking(null); setAsked(t); }} />}
         {editor}
+        {started}
       </div>
     </div>
   );

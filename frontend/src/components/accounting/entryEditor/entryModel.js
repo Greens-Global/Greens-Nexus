@@ -5,20 +5,20 @@
 
 export const COLUMNS = [
   { key: 'account', label: 'Account', source: 'gl', width: '16%' },
-  { key: 'debit', label: 'Debit', num: true, width: '7%' },
-  { key: 'credit', label: 'Credit', num: true, width: '7%' },
+  { key: 'debit', label: 'Debit', num: true, width: '8%' },
+  { key: 'credit', label: 'Credit', num: true, width: '8%' },
   { key: 'department', label: 'Department', source: 'department', width: '9%' },
   { key: 'location', label: 'Location', source: 'location', width: '11%' },
-  { key: 'memo', label: 'Memo', width: '12%' },
+  { key: 'memo', label: 'Memo', width: '11%' },
   { key: 'project', label: 'Project-Job', source: 'project', width: '7%' },
   { key: 'customer', label: 'Customer', source: 'customer', width: '7.5%' },
-  { key: 'vendor', label: 'Vendor', source: 'vendor', width: '11%' },
+  { key: 'vendor', label: 'Vendor', source: 'vendor', width: '10%' },
   { key: 'employee', label: 'Employee', source: 'employee', width: '7%' },
   { key: 'item', label: 'Item', source: 'item', width: '5.5%' },
 ];
 export const CODE_KEYS = COLUMNS.filter((c) => c.source).map((c) => c.key);
 export const LABEL = { ...Object.fromEntries(COLUMNS.map((c) => [c.key, c.label])), amount: 'Amount' };
-export const HEAD_LABEL = { date: 'Posting Date', reference: 'Reference No.', description: 'Description' };
+export const HEAD_LABEL = { date: 'Posting Date', reference: 'Reference No.', description: 'Description', reverse: 'Reverse On' };
 /** What a new line takes from the line above it. */
 const FROM_ABOVE = ['department', 'location', 'memo', 'vendor'];
 
@@ -102,6 +102,8 @@ export const isEmptyLine = (l) => !l.record && !l.account && !l.cents;
 export function newLine(above, draft, card, more = {}) {
   const owed = draft ? needed(draft, card) : 0;
   const from = Object.fromEntries(FROM_ABOVE.map((k) => [k, above?.[k] || '']));
+  // A new entry's first line starts from the description, as Intacct fills its Memo.
+  if (!above && draft?.header?.journal !== undefined) from.memo = draft.header.description || '';
   return { id: newId(), record: '', account: '', side: owed < 0 ? -1 : 1, cents: Math.abs(owed), memo: '', department: '', location: '', project: '', customer: '', vendor: '', employee: '', item: '', removed: false, ok: false, ...from, ...more };
 }
 /** The one line whose amount was changed, when the entry is out because of it: the rest of
@@ -110,6 +112,13 @@ export function outOf(base, draft) {
   const was = new Map(base.lines.map((l) => [l.record, signed(l)]));
   const hits = live(draft).filter((l) => l.record && signed(l) !== was.get(l.record));
   return hits.length === 1 ? hits[0] : null;
+}
+/** The entry's description, and the memo of every line that has none or still had the old one (as Intacct does). */
+export const withDescription = (draft, words) => ({ ...draft, header: { ...draft.header, description: words }, lines: draft.lines.map((l) => (!l.memo || l.memo === draft.header.description ? { ...l, memo: words } : l)) });
+/** The first day of the month after a posting date: when an accrual is usually reversed. */
+export function firstOfNextMonth(iso) {
+  const [y, m] = String(iso || '').split('-').map(Number);
+  return y && m ? `${m === 12 ? y + 1 : y}-${String((m % 12) + 1).padStart(2, '0')}-01` : '';
 }
 export const setLines = (draft, ids, change) => ({ ...draft, lines: draft.lines.map((l) => (ids.has(l.id) ? { ...l, ...(typeof change === 'function' ? change(l) : change) } : l)) });
 /** A new line comes off at once; one that is in Intacct stays in sight, crossed out, until it is posted. */
@@ -229,6 +238,7 @@ export function liveChecks({ base, draft, card, parents, locks, closedThrough, o
   const fresh = base.header.journal !== undefined;
   if (fresh) {
     const gaps = [!draft.header.journal && 'a journal', !draft.header.date && 'a posting date', !draft.header.description.trim() && 'a description', rows.length < 2 && 'at least two lines'].filter(Boolean);
+    if (!rows.length && !draft.header.description.trim()) return out;      // nobody has typed anything yet: nothing is wrong
     if (gaps.length) out.push({ key: 'head', ok: false, text: `Needs ${gaps.length > 1 ? `${gaps.slice(0, -1).join(', ')} and ${gaps[gaps.length - 1]}` : gaps[0]}` });
     if (!rows.length) return out;
   }

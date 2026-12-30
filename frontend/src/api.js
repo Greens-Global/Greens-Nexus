@@ -4627,6 +4627,10 @@ const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${enco
 api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
 api.newEntryEdit = (body) => req('/accounting/entry-editor/new', { method: 'POST', body: JSON.stringify(body || {}), timeoutMs: 120_000 });
 api.entryDrafts = () => req('/accounting/entry-editor/drafts');
+// Accounting > Tools > Journal Entries (Neil, 12/30/2026): drafts, templates and what was posted from here.
+api.journalEntryHome = () => req('/accounting/entry-editor/home');
+api.entryBalances = ({ date, pairs }) => req('/accounting/entry-editor/balances', { method: 'POST', body: JSON.stringify({ date, pairs }) });
+api.saveEntryTemplate = (id, body) => entryEdit(id, '/template', body);
 api.entryStatus = ({ entryId, entryNo = '', chargeLine = '' }) => req(`/accounting/entry-editor/status?${new URLSearchParams({ entryId, entryNo, chargeLine })}`, { timeoutMs: 60_000 });
 api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
 api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });
