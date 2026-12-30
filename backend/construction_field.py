@@ -85,8 +85,8 @@ def _zone(db: Session, p) -> ZoneInfo:
 def local_day_of(iso: str, tz: ZoneInfo) -> str:
     """'' or the jobsite-local YYYY-MM-DD of an ISO timestamp."""
     s = str(iso or "").strip()
-    if not s:
-        return ""
+    if "T" not in s:
+        return s[:10]      # a plain day is that day on any clock (12/30/2026: midnight UTC read as the day before)
     try:
         d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except ValueError:
@@ -94,6 +94,24 @@ def local_day_of(iso: str, tz: ZoneInfo) -> str:
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
     return d.astimezone(tz).date().isoformat()
+
+
+def taken_at(raw: str, day: str, tz: ZoneInfo) -> str:
+    """When a photo was taken, as it is kept (12/30/2026): a UTC moment, or a
+    plain day when only the day is known. `raw` is what the file says - its
+    clock time with no zone is the jobsite's (`tz`), whatever computer it was
+    uploaded from. `day` is the Photo Date a person gave: it wins, and the
+    file's own time is kept when it is of that day."""
+    s = str(raw or "").strip()
+    if "T" in s:
+        try:
+            d = datetime.fromisoformat(s.replace("Z", "+00:00"))
+            s = (d if d.tzinfo else d.replace(tzinfo=tz)).astimezone(timezone.utc).isoformat()
+        except (ValueError, OverflowError):
+            s = ""
+    elif not is_day(s):
+        s = ""
+    return day if day and local_day_of(s, tz) != day else s
 
 
 def is_day(v) -> bool:

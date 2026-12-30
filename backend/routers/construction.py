@@ -1621,6 +1621,7 @@ def register_media(log_id: str, body: MediaBody, user: dict = Depends(get_curren
     now = now_iso()
     mid = gen_id()
     lat, lon = _on_the_map(body.gps_latitude, body.gps_longitude)
+    import construction_field
     # An inline (data:) row has no Supabase object, so it gets no storage_path -
     # synthesizing one would describe an object that does not exist and send the
     # rebuild sweep looking for it.
@@ -1630,7 +1631,8 @@ def register_media(log_id: str, body: MediaBody, user: dict = Depends(get_curren
         storage_path="" if inline else (storage.object_path(body.url or "") or body.storage_path or ""),
         url=body.url or "", thumbnail_url=body.thumbnail_url or "",
         mime_type=body.mime_type or "", size_bytes=body.size_bytes or 0,
-        taken_at=body.taken_at or "", uploaded_at=now, uploaded_by=user["email"],
+        taken_at=construction_field.taken_at(body.taken_at, "", construction_field._zone(db, p)),
+        uploaded_at=now, uploaded_by=user["email"],
         description=(body.description or "")[:500],
         duration_s=body.duration_s or 0.0,
         gps_latitude=lat, gps_longitude=lon,

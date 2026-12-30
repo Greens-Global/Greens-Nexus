@@ -168,6 +168,7 @@ class JobMediaBody(BaseModel):
     mime_type: Optional[str] = ""
     size_bytes: Optional[int] = 0
     taken_at: Optional[str] = ""
+    taken_on: Optional[str] = ""         # the Photo Date a person gave (YYYY-MM-DD) - construction_field.taken_at
     description: Optional[str] = ""
     original_name: Optional[str] = ""
     duration_s: Optional[float] = None
@@ -176,6 +177,14 @@ class JobMediaBody(BaseModel):
     tags: Optional[list] = None
     location_text: Optional[str] = ""
     log_id: Optional[str] = ""           # put it on my own draft log instead of the job
+
+
+def _photo_day(db: Session, p, v) -> str:
+    """The Photo Date a person gave, checked: '' or a day up to the jobsite's today."""
+    day = str(v or "").strip()
+    if day and (not construction_field.is_day(day) or day > construction_company.local_today(db, p).isoformat()):
+        raise HTTPException(422, "The photo date must be a real day, today or earlier.")
+    return day
 
 
 def make_media(db: Session, user: dict, p, body: JobMediaBody, *, log=None, task_id: str = "",
@@ -198,7 +207,8 @@ def make_media(db: Session, user: dict, p, body: JobMediaBody, *, log=None, task
         id=mid, project_id=p.id, daily_log_id=log.id if log is not None else "", kind=kind,
         storage_path="" if inline else (storage.object_path(body.url or "") or body.storage_path or ""),
         url=body.url or "", thumbnail_url=body.thumbnail_url or "", mime_type=body.mime_type or "",
-        size_bytes=body.size_bytes or 0, taken_at=body.taken_at or "", uploaded_at=_now(),
+        size_bytes=body.size_bytes or 0, uploaded_at=_now(),
+        taken_at=construction_field.taken_at(body.taken_at, _photo_day(db, p, body.taken_on), construction_field._zone(db, p)),
         uploaded_by=_me(user), description=(body.description or "")[:500], duration_s=body.duration_s or 0.0,
         gps_latitude=body.gps_latitude or 0.0, gps_longitude=body.gps_longitude or 0.0,
         egnyte_status="skipped" if inline else "pending", tags=tags,
@@ -254,13 +264,15 @@ class MetaBody(BaseModel):
     tags: Optional[list] = None
     location_text: Optional[str] = None
     caption: Optional[str] = None
+    taken_on: Optional[str] = None       # YYYY-MM-DD; blank leaves the date as it is
 
 
 @router.patch("/media/{media_id}/meta")
 def update_media_meta(media_id: str, body: MetaBody, user: dict = Depends(get_current_user),
                       db: Session = Depends(get_db), idem: Idem = Depends(idempotency)):
-    """A photo's tags, its spot in words and its caption - by whoever took it
-    or a job reviewer. The file itself never changes (it is evidence)."""
+    """A photo's tags, its spot in words, its caption and the day it was taken -
+    by whoever took it or a job reviewer. The file itself never changes (it is
+    evidence), and a changed date is kept on the job's record."""
     hit = idem.replay(db, user)
     if hit is not None:
         return hit
@@ -280,6 +292,13 @@ def update_media_meta(media_id: str, body: MetaBody, user: dict = Depends(get_cu
         m.location_text = data["location_text"].strip()[:200]
     if data.get("caption") is not None:
         m.caption = data["caption"].strip()[:500]
+    day = _photo_day(db, p, data.get("taken_on"))
+    was = construction_field.local_day_of(construction_field._taken(m), construction_field._zone(db, p))
+    if day and day != was:
+        from construction_report import _us
+        m.taken_at = day
+        _log_activity(db, project_id=p.id, entity_kind="media", entity_id=m.id, type="photo_date", actor_email=_me(user),
+                      detail=f"changed a photo's date from {_us(was)} to {_us(day)}")
     db.flush()
     out = media_to_dict(m)
     idem.remember(db, user, out, 200)
