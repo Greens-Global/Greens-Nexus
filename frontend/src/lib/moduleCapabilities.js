@@ -19,8 +19,8 @@ export const MODULE_CAPABILITIES = {
   'intacct-post': {
     viewer: 'Nothing by itself. The access starts at Editor.',
     editor: 'Post to Intacct: journal entries, reclasses, and vendor and customer changes, inside the entities they can read. Needs Accounting too.',
-    full:   'Also a bookkeeper: changes other people propose wait on them, with a bell.',
-    tiers:  { super: 'the only tier that can give this access. No tier has it without the grant, and Accounting at Full does not include it' },
+    full:   'Post to Intacct as a bookkeeper: changes other people propose also wait on them, with a bell.',
+    tiers:  { super: 'the only one who can give this access. No tier has it by itself, and Accounting at Full does not include it' },
   },
   'accounting-app': {
     viewer: 'Sign in to the accounting app as a member.',
