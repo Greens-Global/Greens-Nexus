@@ -35,6 +35,10 @@ Each kind answers from the record it names - never from age:
                       (routers/accounting_entry_edit.py), whoever pressed
                       Post. Owed while the draft still carries what went wrong
                       or waits to be checked in Intacct.
+  Journal Entry: <the template> Is Ready To Post
+                      acct_ama, ref_id = the AccountingEntryDraft id
+                      (entry_templates.py), the template's owner. Owed until
+                      the draft is posted or thrown away.
   AMA Lines To Answer
                       acct_ama_answer, ref_id = "ama-answer:<assigner email>"
                       (routers/accounting_ask_review.py, Who Should Answer -
@@ -171,6 +175,7 @@ def _ama_push(db, row, memo):
 # ── The journal entry editor: a post that did not go through ─────────────────
 
 ENTRY_POST = "Journal Entry:"
+READY = "Is Ready To Post"          # entry_templates.READY
 
 
 def settle_entry_post(db, draft_id: str) -> int:
@@ -183,6 +188,8 @@ def _entry_post(db, row, memo):
     d = db.get(models.AccountingEntryDraft, row.ref_id) if row.ref_id else None
     if d is None or d.state == "posting":
         return None
+    if str(getattr(row, "title", "") or "").endswith(READY):                 # a repeating template's draft: owed until it is posted or thrown away
+        return d.state in ("editing", "check") and bool(d.open_key)
     return d.state == "check" or (d.state == "editing" and bool(d.problem))
 
 

@@ -113,7 +113,7 @@ def new_batch(journal: str, day: str) -> dict:
 def base_draft(batch: dict) -> dict:
     """The draft that changes nothing."""
     if is_new(batch):
-        return {"header": {"date": batch["date"], "reference": "", "description": "", "journal": batch["journal"]}, "lines": []}
+        return {"header": {"date": batch["date"], "reference": "", "description": "", "journal": batch["journal"], "reverse": "", "attach": True}, "lines": []}
     if is_card(batch):
         t = batch["charge"]
         lines = []
@@ -343,7 +343,19 @@ def clean(batch: dict, draft: dict) -> dict:
         head["journal"] = _s(h.get("journal"), 20).upper()
         if head["journal"] and not _JOURNAL.match(head["journal"]):
             raise DraftError("Pick the journal.")
+        head["reverse"] = _s(h.get("reverse"), 10)      # the day Intacct posts the opposite entry by itself ('' = it does not)
+        if head["reverse"] and not is_day(head["reverse"]):
+            raise DraftError("Pick the reversal date.")
+        head["attach"] = h.get("attach") is not False   # its support files go to Intacct with it
     return {"header": head, "lines": out}
+
+
+def is_day(v: str) -> bool:
+    try:
+        from datetime import date as _date
+        return bool(_DAY.match(v or "")) and bool(_date.fromisoformat(v))
+    except ValueError:
+        return False
 
 
 def live(draft: dict) -> list[dict]:
@@ -351,7 +363,7 @@ def live(draft: dict) -> list[dict]:
 
 
 def _labels(batch: dict) -> dict:
-    return {**HEADER_LABELS, "journal": "Journal"} if is_new(batch) else HEADER_LABELS
+    return {**HEADER_LABELS, "journal": "Journal", "reverse": "Reverse On"} if is_new(batch) else HEADER_LABELS
 
 
 # ── What changed ─────────────────────────────────────────────────────────────
@@ -479,6 +491,8 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
         gaps = [w for w, bad in (("a journal", not h["journal"]), ("a posting date", not h["date"]), ("a description", not h["description"])) if bad]
         if gaps:
             no("head", f"The entry needs {_and(gaps)}.")
+        for p in reverse_problems(draft, parents, opens, closed_through):
+            no("reverse", p)
     rows = live(draft)
     if len(rows) < (1 if is_card(batch) else 2):
         no("lines", "An entry needs at least two lines.")
@@ -530,6 +544,35 @@ def checks(batch: dict, draft: dict, *, closed_through: str, kinds: dict, parent
     return out
 
 
+REVERSE_CROSSES = "This entry crosses entities, and Nexus does not reverse one of those by itself yet: how Intacct reverses its due-to and due-from lines has not been proven. Take the reversal date off, or set it in Intacct after you post."
+
+
+def crosses(draft: dict, parents: dict) -> bool:
+    """Would Intacct add due-to / due-from lines (or can Nexus not tell)?"""
+    nets, unknown = entity_nets(live(draft), parents)
+    return bool(unknown) or any(nets.values())
+
+
+def reverse_problems(draft: dict, parents: dict, opens: Optional[dict], closed_through: str) -> list[str]:
+    """Why the entry may not carry its reversal date. Intacct makes the
+    opposite entry the moment this one is posted (12/30/2026: every one of the
+    124 in our ledger stands right beside its original, by number), so the day
+    has to be open now, not only when it comes."""
+    day, h = draft["header"].get("reverse") or "", draft["header"]
+    if not day:
+        return []
+    if day <= (h["date"] or ""):
+        return ["The reversal date has to be after the posting date."]
+    if closed_through and day <= closed_through:
+        return [f"The books are closed through {us_day(closed_through)}, so the entry cannot reverse on {us_day(day)}."]
+    shut = closed_entities(day, [ln["location"] for ln in live(draft)], parents, opens)
+    if shut:
+        return [f"The books for entity {shut[0][0]} are closed before {us_day(shut[0][1])}, so the entry cannot reverse on {us_day(day)}."]
+    if live(draft) and crosses(draft, parents):
+        return [REVERSE_CROSSES]
+    return []
+
+
 def _and(words: list[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
@@ -575,7 +618,7 @@ def _carry_line(ln: dict, old: Optional[dict], like: dict) -> tuple[dict, list]:
     return carry, empty
 
 
-def build_update(batch: dict, draft: dict, *, ref: str, by: str, reason: str, source: str = "") -> dict:
+def build_update(batch: dict, draft: dict, *, ref: str, by: str, reason: str, source: str = "", files: Optional[list] = None) -> dict:
     """The ONE update for the change. A journal entry goes back whole: every
     line that stays with its own RECORDNO, a new line without one, a removed
     line left out. A card charge sends only its changed and new lines."""
@@ -608,10 +651,12 @@ def build_update(batch: dict, draft: dict, *, ref: str, by: str, reason: str, so
                 "description": draft["header"]["description"] if ch["header"] else None, "items": items}
     if is_new(batch):
         h = draft["header"]
-        head = {"JOURNAL": h["journal"], "BATCH_DATE": us_day(h["date"]), "BATCH_TITLE": h["description"], **({"REFERENCENO": h["reference"]} if h["reference"] else {})}
+        head = {"JOURNAL": h["journal"], "BATCH_DATE": us_day(h["date"]), "BATCH_TITLE": h["description"], **({"REFERENCENO": h["reference"]} if h["reference"] else {}),
+                **({"REVERSEDATE": us_day(h["reverse"])} if h.get("reverse") else {})}
         why = _s(reason, 700).rstrip(".")
         return {"kind": "entry-new", "header": head, "state": "Posted", "lines": [_carry_line(ln, None, {"CURRENCY": "USD"})[0] for ln in live(draft)],
-                "historyComment": f"Nexus {ref}: entry made in Nexus by {by}.{f' {why}.' if why else ''}"[:1000], **({"sourceEntity": source} if source else {})}
+                "historyComment": f"Nexus {ref}: entry made in Nexus by {by}.{f' {why}.' if why else ''}"[:1000], **({"sourceEntity": source} if source else {}),
+                **({"files": [{"name": f["name"], "url": f["url"]} for f in files]} if files and h.get("attach", True) else {})}
     base = {ln["record"]: ln for ln in base_draft(batch)["lines"]}
     old = {str(ln["recordNo"]): {"line": ln, "draft": base[str(ln["recordNo"])]} for ln in batch["lines"]}
     like = (batch["lines"][0].get("carry") or {}) if batch.get("lines") else {}
@@ -714,6 +759,76 @@ def verify(before: dict, draft: dict, after: dict, parents: dict, source: str = 
         if a != b:
             out.append(f"The charge is {money(b)} in Intacct now; it was {money(a)}.")
     return out, links
+
+
+# ── An entry that starts from another (12/30/2026) ───────────────────────────
+def beginning(batch: dict) -> list[dict]:
+    """The entry's lines as new ones: everything but Intacct's own numbers."""
+    return [{**ln, "id": f"c{i}", "record": "", "removed": False, "ok": False} for i, ln in enumerate(base_draft(batch)["lines"], start=1)]
+
+
+def start_refusal(batch: dict, what: str) -> str:
+    """Why this entry cannot be copied / reversed from Nexus ('' = it can)."""
+    if is_card(batch):
+        return f"This is a card charge. {what} a journal entry; change a charge where it is."
+    if what == "Reverse":
+        module = str(batch.get("module") or "")
+        if module and module not in GL_MODULES:
+            return "Intacct made this entry in another module. Void it there, where it came from."
+        if (batch.get("state") or "Posted") != "Posted":
+            return f"This entry is {batch['state']} in Intacct. Only a Posted one is reversed."
+        if str((batch.get("carry") or {}).get("REVERSEDATE") or "").strip():
+            return "This entry already has a reversal date, so Intacct has reversed it."
+        if batch.get("interEntity"):
+            return "This entry crosses entities. An opposite entry would leave both companies' due-to and due-from accounts open, so reverse it in Intacct."
+    held = amounts_held({**batch, "carry": {k: v for k, v in (batch.get("carry") or {}).items() if k != "REVERSEDATE"}})
+    if held:
+        return f"{held.rsplit('. ', 1)[0]}. {what} it in Intacct."
+    if any(str(ln["memo"]).startswith("Inter-entity due ") for ln in base_draft(batch)["lines"]):
+        return f"Intacct did not answer, so its own lines cannot be told from yours. {what} it again in a minute."
+    return ""
+
+
+def next_day(iso: str) -> str:
+    from datetime import date as _date, timedelta
+    return (_date.fromisoformat(iso) + timedelta(days=1)).isoformat()
+
+
+def copy_draft(batch: dict, journal: str, day: str) -> dict:
+    """The same entry again, dated today. Its reference stays behind: that is the old one's."""
+    h = base_draft(batch)["header"]
+    return {"header": {"date": day, "reference": "", "description": h["description"], "journal": journal, "reverse": "", "attach": True, "source": batch.get("sourceEntity") or ""},
+            "lines": beginning(batch)}
+
+
+def reverse_draft(batch: dict, journal: str) -> dict:
+    """The opposite entry, as Intacct's own Reverse writes it: the day after,
+    "Reversed - " and the reference "Reversed-<its number>"."""
+    h = base_draft(batch)["header"]
+    return {"header": {"date": next_day(h["date"]), "reference": f"Reversed-{batch.get('batchNo') or batch['recordNo']}", "description": f"Reversed - {h['description']}",
+                       "journal": journal, "reverse": "", "attach": True}, "lines": [{**ln, "side": -ln["side"]} for ln in beginning(batch)]}
+
+
+def opposite(a: dict, b: dict) -> bool:
+    """Is entry `b` exactly `a` the other way round (memos aside)?"""
+    def rows(batch, turn):
+        return sorted((ln["account"], turn * signed(ln), *(ln[k] for k in DIMS)) for ln in base_draft(batch)["lines"])
+    return bool(rows(a, 1)) and rows(a, 1) == rows(b, -1)
+
+
+_IE = re.compile(r"^Inter-entity due (to|from): *(\S+)$")
+
+
+def due_accounts_moved(after: dict, known: dict) -> list[str]:
+    """The due-to / due-from lines Intacct put on another account than it always
+    has for that company. Intacct decides; this only says so."""
+    out = []
+    for ln in after.get("interEntity") or []:
+        m = _IE.match(str(ln.get("memo") or "").strip())
+        want = ((known.get(m.group(2)) or {}).get(m.group(1)) or {}).get("account") if m else ""
+        if want and str(ln.get("accountNo") or "") != want:
+            out.append(f"Intacct put the due {m.group(1)} {m.group(2)} line on account {ln.get('accountNo')}, not {want} as before.")
+    return sorted(set(out))
 
 
 # ── Put Back ─────────────────────────────────────────────────────────────────

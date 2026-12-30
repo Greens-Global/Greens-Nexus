@@ -11891,6 +11891,7 @@ class AccountingEntryDraft(Base):
     created_by  = Column(String, default="")
     created_at  = Column(String, default="")
     updated_at  = Column(String, default="")
+    origin      = Column(JSON, default=dict)                   # a new entry: {kind: copy | reverse | template, entryNo, number, templateId, supdoc}
 
 
 class AccountingEntryVersion(Base):
@@ -12044,3 +12045,26 @@ class VacationNotice(Base):
     email_tries    = Column(Integer, default=0)
     cleared_at     = Column(String, default="")
     created_at     = Column(String, default="")
+
+
+class AccountingEntryTemplate(Base):
+    """A journal entry kept to start from again (Neil, 12/30/2026,
+    entry_templates.py): its journal, words and lines, with or without the
+    amounts. `repeats` leaves a DRAFT for its owner on `next_on` - nothing
+    posts by itself. `anchor` is the posting date it was saved from, which the
+    days and the month in the words follow. New table - RLS on dev and prod."""
+    __tablename__ = "accounting_entry_templates"
+    id          = Column(String, primary_key=True)             # uuid
+    name        = Column(String, default="")
+    owner       = Column(String, default="", index=True)       # who saved it, and who gets its drafts
+    header      = Column(JSON, default=dict)                   # journal, description, reverse, source
+    lines       = Column(JSON, default=list)
+    amounts     = Column(Boolean, default=True)                # False = the amounts are typed each time
+    entities    = Column(String, default="")                   # comma list of its locations, for the reach check
+    anchor      = Column(String, default="")                   # YYYY-MM-DD
+    repeats     = Column(String, default="")                   # '' | month | quarter | year
+    next_on     = Column(String, default="", index=True)       # the day of its next draft
+    last_used   = Column(String, default="")
+    created_at  = Column(String, default="")
+    updated_at  = Column(String, default="")
+    deleted_at  = Column(String, default="", index=True)
