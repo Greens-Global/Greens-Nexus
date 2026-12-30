@@ -26,6 +26,13 @@ const PATTERNS = {
   // type={f.type === 'date' ? 'date' : 'text'} - the literal pattern above
   // never saw these (a Tasks custom field slipped through that way).
   'type={...date...}': /type=\{[^}]*['"]date['"]/g,
+  // <input type={term.type}>: whatever the data says, a date box included. The
+  // Loans maturity changed in place slipped through this way and showed
+  // 30-06-2027 on computers set to India (Neil, 12/30/2026).
+  '<input type={x.type}': /<input\b[^>]*?\btype=\{[^}'"]*\btype\}/g,
+  // A date typed into a text box: 06/05 is two different days (Neil, 12/30/2026:
+  // dates are picked). DateInput / DateField instead.
+  '<input placeholder="MM/DD/YYYY">': /<input\b[^>]*?mm\/dd\/yyyy/gi,
   'toLocaleDateString(': /\.toLocaleDateString\(/g,
   'toLocaleTimeString(': /\.toLocaleTimeString\(/g,
   'Intl.DateTimeFormat(': /Intl\.DateTimeFormat\(/g,

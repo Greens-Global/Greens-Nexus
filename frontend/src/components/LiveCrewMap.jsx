@@ -7,6 +7,7 @@ import EnrolPhone from './EnrolPhone';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { formatDistance } from '../lib/distance';
 import { formatDate, formatTime } from '../lib/datetime';
+import { DateInput } from '../ui/DateInput';
 
 // Location Trail map (Oct 20 2026, backend/routers/location_trail.py), on
 // Workforce Analytics > Location Trail - managers only (Neil, Oct 21: no
@@ -155,8 +156,8 @@ export default function LiveCrewMap({ toastErr, employees = [], people = [], can
             {choices.map(c => <option key={c.email} value={c.email}>{c.name}</option>)}
         </select>
         {sel && (
-          <input className="form-input" type="date" aria-label="Day" value={day} max={localDay()}
-            onChange={e => setDay(e.target.value)} style={{ fontSize: 12, width: 150 }} />
+          <DateInput ariaLabel="Day" value={day} max={localDay()} keep
+            onChange={setDay} style={{ fontSize: 12, width: 150 }} />
         )}
         {sel && (
           <button className="secondary-btn" onClick={() => setSel('')} style={{ fontSize: 12 }}>Back to Everyone</button>

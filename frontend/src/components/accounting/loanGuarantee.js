@@ -2,7 +2,7 @@ import { formatAmount } from './Amount';
 
 // Accounting > Loans: the guarantee record on a loan (Neil, 11/21/2026) - who
 // stands behind it. Recourse and a short list of guarantors, typed under
-// Change Loan and read on the loan's sheet. The server's one shape is
+// Edit Loan and read on the loan's sheet. The server's one shape is
 // backend/loan_guarantees.py; this file is the same lists and the words.
 //
 // A guarantor is a NAME as the guaranty states it (a person, a trust, an
@@ -17,7 +17,7 @@ export const recourseLabel = (v) => (RECOURSE.find(([k]) => k === v) || [null, '
 
 export const blankGuarantor = () => ({ name: '', kind: 'full', amount: null, burnOff: '' });
 
-/** The loan's guarantors as Change Loan's rows (copies - the loan is never edited in place). */
+/** The loan's guarantors as Edit Loan's rows (copies - the loan is never edited in place). */
 export function guarantorsStart(loan) {
   return (loan?.guarantors || []).map((g) => ({ name: g.name || '', kind: g.kind || 'full', amount: g.amount ?? null, burnOff: g.burnOff || '' }));
 }

@@ -4,6 +4,7 @@ import { api } from '../api';
 import { formatHHMM, formatDate, formatWeekday } from '../lib/datetime';
 import { ErrorBanner, SkeletonBlocks } from './AsyncState';
 import { todayIso } from './shifts/shiftLib';
+import { DateInput } from '../ui/DateInput';
 
 // Shifts > My Shifts > My Availability (Sep 29 2026, Teams parity): when I
 // can work, per day of the week - any time, not at all, or only between two
@@ -170,7 +171,7 @@ export default function MyAvailability() {
           )}
           {edit.dates.map((d, i) => (
             <div key={d.id || `new-${i}`} data-date-row style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13 }}>
-              <input type="date" className="form-input" aria-label={`Date ${i + 1}`} value={d.date} min={today} onChange={(e) => setDate(i, { date: e.target.value })} style={INPUT} />
+              <DateInput ariaLabel={`Date ${i + 1}`} value={d.date} min={today} onChange={(v) => setDate(i, { date: v })} style={{ ...INPUT, minWidth: 130 }} />
               <select className="form-input" aria-label={`Date ${i + 1} availability`} value={d.kind} onChange={(e) => setDate(i, { kind: e.target.value })}
                 style={{ width: 'auto', fontSize: 13, padding: '4px 30px 4px 8px' }}>
                 <option value="unavailable">Unavailable</option>

@@ -4,6 +4,7 @@ import { api } from '../api';
 import ImageLightbox from './ImageLightbox';
 import { useWorkforceView } from './workforce/viewContext';
 import { LoadingState } from './AsyncState';
+import { DateInput } from '../ui/DateInput';
 
 // ── Admin → Screenshots - work-session capture gallery ───────────────────────
 // Pick a day → people with captures → their frames (signed URLs, 1h expiry).
@@ -74,7 +75,7 @@ export default function ScreenshotsAdmin({ onClose, onBack, embedded = false, in
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700, flex: 1 }}>
             Screenshots{who ? ` - ${who.name}` : ''}
           </h3>
-          <input className="form-input" type="date" value={date} onChange={e => setDate(e.target.value)} style={{ fontSize: 12, width: 150 }} />
+          <DateInput ariaLabel="Day" value={date} onChange={setDate} style={{ fontSize: 12, width: 150 }} />
           {!embedded && <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>}
         </div>
 

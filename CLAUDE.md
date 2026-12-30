@@ -699,7 +699,10 @@ public-URL helper is `app_url.public_base`.
   instead of ad-hoc toLocale*/Intl.DateTimeFormat calls so it stays consistent
   app-wide. Date BOXES are `DateField` (`tasks/components.jsx`), never a native
   `<input type="date">` - that one follows the computer's region and shows
-  20-10-2026 on an Indian laptop (Neil, Oct 19). `npm run lint` (CI) fails on
+  20-10-2026 on an Indian laptop (Neil, Oct 19). In a form use `ui/DateInput.jsx`
+  (`DateInput`, `DateTimeInput`): people PICK a date, never type it (Neil,
+  12/30/2026: "so they can't mess up the date"), a Date of Birth included
+  (`birth` opens it on the years). `npm run lint` (CI) fails on
   any NEW native date box or toLocaleDateString / toLocaleTimeString /
   Intl.DateTimeFormat call (`frontend/scripts/check-dates.mjs`; older code is
   in its baseline and may only go down).

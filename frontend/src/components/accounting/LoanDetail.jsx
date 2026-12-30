@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronRight, FileText, FolderOpen } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, FileText, FolderOpen, FolderPlus } from 'lucide-react';
 import { api } from '../../api';
 import Amount from './Amount';
 import { SkeletonBlocks } from '../AsyncState';
@@ -145,7 +145,7 @@ function useHistory(loan, from, to, enabled) {
  * The loan's two Egnyte folders, in plain sight at the top of its sheet (Neil,
  * 12/11/2026: "I like the folder to be easily seen"). A folder not picked yet
  * offers Browse to an editor (Charmi, 10/07) - the same Files picker and the
- * same save as Change Loan.
+ * same save as Edit Loan.
  */
 export function LoanFolders({ loan, canEdit = false, onSaved = null }) {
   const [picking, setPicking] = useState(null);       // 'docs' | 'statements'
@@ -161,20 +161,21 @@ export function LoanFolders({ loan, canEdit = false, onSaved = null }) {
       .catch((e) => setFolderError(e?.message || 'Could not save the folder.'))
       .finally(() => setFolderBusy(false));
   };
-  const browse = (which, label) => (canEdit ? (
-    <button type="button" className="secondary-btn" disabled={folderBusy} onClick={() => setPicking(which)} aria-haspopup="dialog"
-      aria-label={`${label} - Browse Egnyte`} title="Pick the folder in Egnyte"
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, height: 24, padding: '0 8px' }}>
-      <FolderOpen size={12} /> Browse
-    </button>
-  ) : null);
+  // Each folder is one button (Neil, 12/30/2026: "make that a nice looking button
+  // and icon"): its icon and its name, the folder's own name in the tooltip. One
+  // not picked yet is a quiet dashed button that picks it.
+  const button = { display: 'inline-flex', alignItems: 'center', gap: 8, height: 34, padding: '0 14px', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' };
   const one = (which, label, Icon, path, url) => (url
-    ? <a href={url} target="_blank" rel="noreferrer" title={path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}><Icon size={14} /> {label}: {folderName(path) || 'Folder'}</a>
-    : path ? <span title={path} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon size={14} /> {label}: {folderName(path)}</span>
-      : <span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon size={14} /> No {label.toLowerCase()} folder {browse(which, `${label} Folder`)}</span>);
+    ? <a className="secondary-btn" href={url} target="_blank" rel="noreferrer" title={`Open ${folderName(path) || 'the folder'} in Egnyte`} style={button}><Icon size={16} color="var(--wk-brand, #2b45e1)" aria-hidden="true" /> {label} <ExternalLink size={12} color="var(--text-muted)" aria-hidden="true" /></a>
+    : path ? <span title={`${path} - the link to Egnyte could not be made`} style={{ ...button, padding: 0, fontWeight: 400, color: 'var(--text-secondary)' }}><Icon size={16} aria-hidden="true" /> {label}: {folderName(path)}</span>
+      : canEdit ? (
+        <button type="button" className="secondary-btn" disabled={folderBusy} onClick={() => setPicking(which)} aria-haspopup="dialog"
+          title={`No ${label.toLowerCase()} folder yet - pick it in Egnyte`}
+          style={{ ...button, fontWeight: 500, color: 'var(--text-secondary)', borderStyle: 'dashed', boxShadow: 'none' }}><FolderPlus size={16} aria-hidden="true" /> Add {label} Folder</button>
+      ) : <span style={{ ...button, ...muted, padding: 0, fontWeight: 400 }}><Icon size={16} aria-hidden="true" /> No {label.toLowerCase()} folder</span>);
   return (
     <div aria-label="Egnyte Folders" role="group" style={{ display: 'grid', gap: 4 }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 20px', fontSize: 13 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 10px', fontSize: 13 }}>
         {one('docs', 'Documents', FolderOpen, loan.docsPath, loan.docsUrl)}
         {one('statements', 'Statements', FileText, loan.statementsPath, loan.statementsUrl)}
       </div>
@@ -233,13 +234,13 @@ export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null
   const wiring = (
     <div aria-label="How It Is Read" style={{ fontSize: 12, color: look ? 'var(--warn-fg)' : 'var(--text-muted)', lineHeight: 1.5 }}>
       {look && <WarnMark size={11} />}Read from the ledger: {principalPart}; {interestPart}{vendorPart ? `; ${vendorPart}` : ''}.
-      {look && ' Fix it under Change Loan.'}
+      {look && ' Fix it under Edit Loan.'}
     </div>
   );
   return (
     <div style={plain ? { display: 'grid', gap: 18 } : { display: 'grid', gap: 12, padding: '12px 14px 14px', background: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }} aria-label={`Details of ${loan.lender || loan.loanNo}`}>
       {!ledger ? (
-        <div style={{ fontSize: 13, ...muted }}>This loan is kept by hand (not in Intacct), so there are no ledger lines to show. Wire its principal and interest accounts under Change Loan to read them.</div>
+        <div style={{ fontSize: 13, ...muted }}>This loan is kept by hand (not in Intacct), so there are no ledger lines to show. Wire its principal and interest accounts under Edit Loan to read them.</div>
       ) : (
         <>
           <section style={{ display: 'grid', gap: 6 }}>

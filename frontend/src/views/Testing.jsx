@@ -18,12 +18,13 @@ import { popupRedirectUri } from '../authConfig';
 import { toViewUrl } from '../lib/storageView';
 import AnchoredMenu from '../components/AnchoredMenu';
 import { Spinner, LoadingState } from '../components/AsyncState';
-import { PersonSelect } from '../tasks/components';
+import { PersonSelect, localTodayISO } from '../tasks/components';
 import { formatDate, formatPacificDateTime } from '../lib/datetime';
 import PageTrail from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
 import { HOLD_MAJOR_MS } from '../ui/HoldButton';
 import { isBypassing, confirmDiscard, hasDirtyDialog } from '../lib/dialogGuard';
+import { DateInput } from '../ui/DateInput';
 
 // ── Testing module - interactive QA runs over the audit test cases, bug
 // reports with recorded steps + AI conversion, assignments with due dates.
@@ -423,7 +424,7 @@ function AssignModal({ runId, cases, resultsByCase, onClose, onDone, toastOk, to
           </div>
           <div>
             <label style={FL}>Due date</label>
-            <input type="date" value={due} onChange={e => setDue(e.target.value)} min={new Date().toISOString().slice(0, 10)} style={inputStyle} />
+            <DateInput ariaLabel="Due date" className="" value={due} onChange={setDue} min={localTodayISO()} style={inputStyle} />
           </div>
         </div>
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>

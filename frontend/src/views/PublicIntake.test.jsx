@@ -131,7 +131,7 @@ describe('PublicIntake', () => {
       prefill: { phone: '555-0100', street: '12 Pine St', dob: '1990-04-12' } };
     submit.mockImplementationOnce(() => { page = { ...page, detailsSaved: true }; return Promise.resolve({ ok: true, signUrl: '' }); });
     render(<PublicIntake token="tok" />);
-    expect((await screen.findByLabelText('Date of Birth')).value).toBe('04/12/1990');
+    expect((await screen.findByRole('group', { name: 'Date of Birth' })).textContent).toBe('04/12/1990');   // picked, never typed (12/30/2026)
     expect(screen.getByLabelText('Preferred Name (optional)')).toBeTruthy();
     fireEvent.click(screen.getByText('Submit And Continue'));
     const go = await screen.findByRole('button', { name: 'Continue To Sign' });

@@ -32,7 +32,8 @@ vi.mock('../../api', () => ({
 }));
 vi.mock('../../investor/lib/upload', () => ({ uploadToSupabase: vi.fn(async () => ({ url: '', error: null })), safeFileName: (s) => s }));
 
-import LoanAmortization from './LoanAmortization';
+import LoanAmortization, { defaultParams, staleWords } from './LoanAmortization';
+import { dialog } from '../../ui/dialog';
 import LoanStress, { LoanStressPortfolio } from './LoanStress';
 import { api } from '../../api';
 
@@ -47,6 +48,89 @@ describe('LoanAmortization', () => {
     expect(screen.getByText('Matches')).toBeInTheDocument();
     expect(screen.getByText('10/01/2026')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /bank.xlsx/ })).toBeInTheDocument();
+  });
+
+  // Neil, 12/30/2026: Actual/360, and every other way loan documents name.
+  it('Actual/360: says what is left at maturity, Pays Off Exactly clears it, and the method is kept in words', async () => {
+    render(<LoanAmortization loan={{ ...loan, balance: 1000000 }} canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Term (Months)'), { target: { value: '360' } });
+    // It opens on the payment on file; the standard one is what leaves a balance.
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: 'standard' } });
+    fireEvent.change(screen.getByLabelText('Calculation Method'), { target: { value: 'actual/360' } });
+    expect(screen.getByText(/interest over the term than 30\/360/)).toBeInTheDocument();
+    expect(screen.getByText(/is still owed at maturity/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: 'exact' } });
+    expect(screen.queryByText(/is still owed at maturity/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }));
+    await waitFor(() => expect(api.saveLoanSchedule).toHaveBeenCalled());
+    expect(api.saveLoanSchedule.mock.calls[0][1].params).toMatchObject({ dayCount: 'actual/360', paymentType: 'level', paymentSizing: 'exact' });
+    expect(await screen.findByText(/Actual\/360, Level Payment, Pays Off Exactly/)).toBeInTheDocument();
+  });
+
+  it('Interest Only asks for no amortization; the payment on the note is typed', async () => {
+    render(<LoanAmortization loan={loan} canEdit />);
+    fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
+    fireEvent.change(screen.getByLabelText('Payment Amount'), { target: { value: 'typed' } });
+    expect(screen.getByLabelText('Payment on the Note')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Payment Type'), { target: { value: 'interest' } });
+    expect(screen.queryByLabelText('Amortization (Months)')).toBeNull();
+    expect(screen.queryByLabelText('Payment Amount')).toBeNull();
+    expect(screen.getByText('Interest-Only Payment')).toBeInTheDocument();
+  });
+
+  // The review of 12/30/2026 (Neil): what was wrong with the section, pinned.
+  it('a schedule that could not be read is never shown as none kept', async () => {
+    api.getLoanSchedule.mockRejectedValueOnce(new Error('Timed out'));
+    render(<LoanAmortization loan={loan} canEdit />);
+    expect(await screen.findByText('The schedule could not be read: Timed out.')).toBeInTheDocument();
+    expect(screen.queryByText(/No amortization schedule kept/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Build Schedule/ })).toBeNull();     // nothing to save over it with
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
+    expect(await screen.findByText(/No amortization schedule kept/)).toBeInTheDocument();
+  });
+
+  it("asks before a built schedule replaces the bank's", async () => {
+    api.getLoanSchedule.mockResolvedValueOnce({ schedule });
+    const ask = vi.spyOn(dialog, 'confirm').mockResolvedValueOnce(false);
+    render(<LoanAmortization loan={{ ...loan, balance: 1000000 }} canEdit asOf="2026-10-31" />);
+    fireEvent.click(await screen.findByRole('button', { name: /Build Schedule/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save Schedule' }));
+    await waitFor(() => expect(ask).toHaveBeenCalled());
+    expect(api.saveLoanSchedule).not.toHaveBeenCalled();
+    ask.mockRestore();
+  });
+
+  it('reads by payment or by year', async () => {
+    api.getLoanSchedule.mockResolvedValueOnce({ schedule });
+    render(<LoanAmortization loan={loan} canEdit asOf="2026-10-31" />);
+    expect(await screen.findByText(/Schedule vs Ledger - 10\/31\/2026/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'By Year' }));
+    expect(screen.getByRole('columnheader', { name: 'Year-End Balance' })).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: '2026' })).toBeInTheDocument();
+  });
+
+  it('a ledger balance that was not read is not compared', async () => {
+    api.getLoanSchedule.mockResolvedValueOnce({ schedule });
+    render(<LoanAmortization loan={{ ...loan, balance: 0, wiring: 'unread' }} canEdit />);
+    expect(await screen.findByText(/ledger balance was not read/)).toBeInTheDocument();
+    expect(screen.queryByText('Check')).toBeNull();
+  });
+
+  it('opens filled in from the loan', () => {
+    const at = (over) => defaultParams({ balance: 1000000, ratePct: 6, maturity: '2031-09-13', monthlyPi: null, ...over }, '2026-11-30');
+    // The month after the balance, on the maturity's day.
+    expect(at()).toMatchObject({ firstPaymentDate: '2026-12-13', termMonths: 58, paymentType: 'level', paymentSizing: 'standard', amortMonths: 360 });
+    expect(at({ monthlyPi: 7164.31 })).toMatchObject({ paymentSizing: 'typed', paymentAmount: 7164.31, amortMonths: 240 });
+    expect(at({ monthlyPi: 5095.89 })).toMatchObject({ paymentType: 'interest' });      // a 31-day month of interest
+    expect(defaultParams({ balance: 1, ratePct: 6, maturity: '2031-01-31' }, '2027-01-31').firstPaymentDate).toBe('2027-02-28');
+  });
+
+  it('says when a built schedule no longer matches the loan', () => {
+    const sched = { source: 'build', params: { ratePct: 6, termMonths: 60, firstPaymentDate: '2027-01-01' } };
+    expect(staleWords(sched, { ratePct: 6, maturity: '2031-12-01' })).toEqual([]);
+    expect(staleWords(sched, { ratePct: 6.5, maturity: '2032-06-01' })).toEqual(["The loan's rate is now 6.5%; this schedule was built at 6%.", 'The loan matures 06/01/2032; this schedule runs to 12/01/2031.']);
+    expect(staleWords({ ...sched, source: 'upload' }, { ratePct: 9 })).toEqual([]);
   });
 
   it('builds a schedule and saves it', async () => {

@@ -370,7 +370,7 @@ export default function OverviewTab({
             {editing('personal') ? (
               <div className="pr-facts is-edit">
                 <Fact label="Date of Birth">
-                  <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="MM/DD/YYYY" max={localTodayISO()} typeable style={DATE_IN} />
+                  <DateField value={d.personal.dob} onChange={v => setP('dob', v || '')} title="Date of Birth" placeholder="Pick a date" max={localTodayISO()} birth style={DATE_IN} />
                 </Fact>
                 <Fact label="Gender" htmlFor="ov-p-gender">
                   <select id="ov-p-gender" className="form-input" style={BOX} value={d.personal.gender} onChange={ev => setP('gender', ev.target.value)}>

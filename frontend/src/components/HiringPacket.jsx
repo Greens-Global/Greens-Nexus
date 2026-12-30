@@ -38,6 +38,7 @@ import { DocumentsPacketEditor, packetCopy } from './DocumentsPacketEditor';
 import { readinessSummary } from '../lib/packetFlow';
 import PacketReview, { savePrintCopy } from './PacketReview';
 import FolderPickModal from '../egnyte/EgnyteFolderPick';
+import { DateInput } from '../ui/DateInput';
 
 const ENABLED_EVENTS = ['offer', 'hire', 'promotion', 'separation'];
 const OTHER_ROLE = '__other__';
@@ -525,9 +526,9 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
   }
 
   const name = [c.firstName, c.lastName].filter(Boolean).join(' ');
-  const input = (label, key, props = {}) => (
-    <div><label style={lbl}>{label}</label>
-      <input className="form-input" style={{ width: '100%' }} value={f[key]} onChange={e => set(key, e.target.value)} {...props} /></div>
+  const input = (label, key, { type, ...props } = {}) => (
+    <div title={type === 'date' ? props.title : undefined}><label style={lbl}>{label}</label>
+      {type === 'date' ? <DateInput ariaLabel={label.replace(' *', '')} value={f[key]} onChange={v => set(key, v)} max={props.max} style={{ width: '100%' }} /> : <input type={type === 'number' ? 'number' : 'text'} className="form-input" style={{ width: '100%' }} value={f[key]} onChange={e => set(key, e.target.value)} {...props} />}</div>
   );
   return (
     <Overlay onClose={onClose} wide>
@@ -678,7 +679,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
                   <PhoneField id="hp-phone" value={details.phone} onChange={x => setD('phone', x)} defaultCountry={opts.country} ariaLabel="Phone" compact /></div>
                 <div><label style={lbl}>Date of Birth (optional)</label>
                   <div className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
-                    <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="MM/DD/YYYY" title="Date of birth" style={{ width: '100%' }} />
+                    <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="Pick a date" title="Date of birth" birth style={{ width: '100%' }} />
                   </div></div>
                 <div><label style={lbl} htmlFor="hp-gender">Gender (optional)</label>
                   <select id="hp-gender" className="form-input" style={{ width: '100%' }} value={details.gender} onChange={e => setD('gender', e.target.value)}>

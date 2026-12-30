@@ -15,6 +15,7 @@ import { SECTION_RULE, SECTION_TITLE } from '../lib/sectionLook';
 import AsyncSection, { SkeletonBlocks } from '../components/AsyncState';
 import { formatDate, formatMonthDay } from '../lib/datetime';
 import { presetRange, fmtHours, weeklyHint, reportWords } from './ticketReportRange';
+import { DateInput } from '../ui/DateInput';
 
 const PRESETS = [
   ['this_week', 'This Week'], ['last_week', 'Last Week'], ['last_30', 'Last 30 Days'],
@@ -357,9 +358,9 @@ export default function TicketReports({ listFilters = {}, filterLabels = [], com
       </div>
       {preset === 'custom' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <input type="date" aria-label="Start date" value={custom[0]} onChange={(e) => setCustom([e.target.value, custom[1]])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
+          <DateInput ariaLabel="Start date" className="" value={custom[0]} max={custom[1]} onChange={(v) => setCustom([v, custom[1]])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
           <span style={{ color: NX.faint, fontSize: 12 }}>to</span>
-          <input type="date" aria-label="End date" value={custom[1]} onChange={(e) => setCustom([custom[0], e.target.value])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
+          <DateInput ariaLabel="End date" className="" value={custom[1]} min={custom[0]} onChange={(v) => setCustom([custom[0], v])} style={{ ...inputStyle, width: 150, padding: '6px 8px', fontSize: 13 }} />
         </div>
       )}
       {companies.length > 1 && (

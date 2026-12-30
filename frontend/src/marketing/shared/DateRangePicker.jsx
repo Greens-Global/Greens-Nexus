@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Calendar, ChevronDown } from 'lucide-react'
 import { ANCHOR_DATE, DATA_END, DATA_START, formatRangeLabel, lastMonth, lastNDays, thisMonth } from './utils'
 import { C, FONT } from '../theme'
+import { DateInput } from '../../ui/DateInput'
 
 const presets = [
   { label: 'Last 7 Days', get: (today) => lastNDays(7, today) },
@@ -10,43 +11,28 @@ const presets = [
   { label: 'Last Month', get: (today) => lastMonth(today) },
 ]
 
-// The filter always displays and accepts dates as MM/DD/YYYY (YYYY/MM/DD
-// until Oct 29 2026) - a native date box renders in whatever format the
-// browser/OS locale dictates, which can't be forced to a specific format, so
-// custom range entry uses a plain text field instead. Single-digit months
-// and days are accepted (6/1/2025).
+// Dates read MM/DD/YYYY and are picked from the calendar, never typed (Neil, 12/30/2026).
 function toDisplay(iso) {
   const [y, mo, d] = iso.split('-')
   return `${mo}/${d}/${y}`
-}
-
-function toISO(display) {
-  const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(display.trim())
-  if (!m) return null
-  const [, rawMo, rawD, y] = m
-  const mo = rawMo.padStart(2, '0')
-  const d = rawD.padStart(2, '0')
-  const iso = `${y}-${mo}-${d}`
-  const date = new Date(`${iso}T00:00:00Z`)
-  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return null
-  return iso
 }
 
 // `today`, `min` and `max` default to the sample data's frozen window; a
 // screen on real figures passes the real ones.
 export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, min = DATA_START, max = DATA_END, align = 'left' }) {
   const [open, setOpen] = useState(false)
-  const [startText, setStartText] = useState(toDisplay(range.start))
-  const [endText, setEndText] = useState(toDisplay(range.end))
+  const [start, setStart] = useState(range.start)
+  const [end, setEnd] = useState(range.end)
   const [error, setError] = useState('')
   const ref = useRef(null)
 
   useEffect(() => {
     function onClick(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
+      // The calendar of a date box is drawn outside this panel: it is not a click away.
+      if (ref.current && !ref.current.contains(e.target) && !e.target.closest?.('[data-nx-calendar]')) setOpen(false)
     }
     function onKey(e) {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape' && !document.querySelector('[data-nx-calendar]')) setOpen(false)
     }
     document.addEventListener('mousedown', onClick)
     document.addEventListener('keydown', onKey)
@@ -57,16 +43,14 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
   }, [])
 
   useEffect(() => {
-    setStartText(toDisplay(range.start))
-    setEndText(toDisplay(range.end))
+    setStart(range.start)
+    setEnd(range.end)
     setError('')
   }, [range])
 
   function applyCustomRange() {
-    const start = toISO(startText)
-    const end = toISO(endText)
     if (!start || !end) {
-      setError('Enter dates as MM/DD/YYYY.')
+      setError('Pick both dates.')
       return
     }
     if (start > end) {
@@ -163,46 +147,14 @@ export default function DateRangePicker({ range, onChange, today = ANCHOR_DATE, 
                 marginBottom: 8,
               }}
             >
-              Custom Range (MM/DD/YYYY)
+              Custom Range
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="MM/DD/YYYY"
-                maxLength={10}
-                value={startText}
-                onChange={(e) => setStartText(e.target.value)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  border: '1px solid ' + C.gray200,
-                  fontSize: 12,
-                  color: C.gray700,
-                  fontFamily: FONT,
-                }}
-              />
+              <DateInput ariaLabel="From" className="" value={start} max={end || max} min={min} onChange={setStart}
+                style={{ flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.gray200, fontSize: 12, color: C.gray700, fontFamily: FONT }} />
               <span style={{ color: C.gray300, fontSize: 12 }}>-</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                placeholder="MM/DD/YYYY"
-                maxLength={10}
-                value={endText}
-                onChange={(e) => setEndText(e.target.value)}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  padding: '6px 8px',
-                  borderRadius: 6,
-                  border: '1px solid ' + C.gray200,
-                  fontSize: 12,
-                  color: C.gray700,
-                  fontFamily: FONT,
-                }}
-              />
+              <DateInput ariaLabel="To" className="" value={end} min={start || min} max={max} onChange={setEnd}
+                style={{ flex: 1, minWidth: 0, padding: '6px 8px', borderRadius: 6, border: '1px solid ' + C.gray200, fontSize: 12, color: C.gray700, fontFamily: FONT }} />
             </div>
             {error && <div style={{ fontSize: 11, color: C.red500, marginBottom: 8 }}>{error}</div>}
             <button
