@@ -32,6 +32,7 @@ import { uploadTicketEvidence } from '../tickets/evidenceUpload';
 import { filesFromPaste } from '../tasks/lib';
 import { setPendingOpen } from '../lib/pendingOpen';
 import FormsTile from '../forms/FormsTile';
+import { useRole } from '../contexts/RoleContext';
 import { offlineRead } from '../lib/offline/read';
 import MyWorkTile, { useMyMaintenanceWork } from '../maintenance/MyWorkTile';
 
@@ -136,6 +137,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
     const t = setTimeout(() => document.getElementById('myhr-schedule')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 400);
     return () => clearTimeout(t);
   }, [focusConfirm]);
+  // Pay, documents and Ask HR are not opened through Act As (Neil, 12/29/2026):
+  // say so, instead of "none yet".
+  const acting = !!useRole()?.actingAs;
   const [profile, setProfile] = useState(null);
   const [profErr, setProfErr] = useState('');
   const [kudos, setKudos] = useState(null);   // { thisYear, latestFrom } - the one Kudos row (Neil, 11/08/2026)
@@ -708,7 +712,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed ? (
                 <div className="dash-card wd-oneline myhr-span2">
                   <span className="dash-card-title">My Documents</span>
-                  <span className="wd-oneline-text">No documents yet.</span>
+                  <span className="wd-oneline-text">{acting ? 'Pay stubs and documents are not shown while acting as someone.' : 'No documents yet.'}</span>
                   <FileText size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />
                 </div>
               ) : (
@@ -810,9 +814,9 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
             <div style={{ padding: '16px 18px 12px', display: 'flex', alignItems: 'center', gap: 10, borderBottom: '1px solid var(--line)' }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink)' }}>Ask HR</div>
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{letters.types.length ? 'A letter, a document update, a profile change or anything else' : 'A document update, a profile change or anything else'}</div>
+                <div style={{ fontSize: 12, color: 'var(--muted)' }}>{acting ? 'Not available while acting as someone' : letters.types.length ? 'A letter, a document update, a profile change or anything else' : 'A document update, a profile change or anything else'}</div>
               </div>
-              {!askOpen && (
+              {!askOpen && !acting && (
                 <button className="primary-btn" aria-label="New Request" onClick={() => setAskOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '6px 12px' }}>
                   <MessageSquarePlus size={13} /> New
                 </button>

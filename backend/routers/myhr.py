@@ -927,7 +927,7 @@ def remove_my_signature_logo(user: dict = Depends(get_current_user), db: Session
 
 @router.get("/documents")
 def my_documents(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    refuse_acting(user, "Their documents")   # Neil, 12/29/2026: a person's own papers, as Passwords
+    refuse_acting(user, "My Documents")   # Neil, 12/29/2026: a person's own papers, as Passwords
     email = user["email"].lower()
     parties = db.query(HrSignParty).filter(HrSignParty.email == email).all()
     # Their envelopes in one read, 300 at a time, and only what the list
@@ -1269,7 +1269,7 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
     """Party-scoped download: you get the sealed PDF only for envelopes you were
     part of - no hr grant needed (it's your own document) - or for an HR
     letter issued to you (hr_letters.py), which only the company signs."""
-    refuse_acting(user, "Their documents")
+    refuse_acting(user, "My Documents")
     email = user["email"].lower()
     party = (db.query(HrSignParty)
              .filter(HrSignParty.request_id == rid, HrSignParty.email == email).first())
@@ -1304,7 +1304,7 @@ def download_my_document(rid: str, user: dict = Depends(get_current_user), db: S
 
 @router.get("/egnyte-documents")
 def my_egnyte_documents(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    refuse_acting(user, "Their documents")
+    refuse_acting(user, "My Documents")
     import cache
     import egnyte_wiring as wiring
     from services import egnyte as svc
@@ -1411,7 +1411,7 @@ def my_egnyte_document_file(path: str, inline: bool = False, user: dict = Depend
     if not employee_handbook.may_read(db, emp, want):
         # Their own folder is not opened through Act As (Neil, 12/29/2026);
         # the handbook above is the company's and stays readable.
-        refuse_acting(user, "Their documents")
+        refuse_acting(user, "My Documents")
         res = wiring.resolve_person_folder("people.person-folder", emp, db)
         folder = res["folder"]
         if not folder or not want.startswith(svc.norm(folder) + "/") or wiring.is_excluded_path(folder, want):
