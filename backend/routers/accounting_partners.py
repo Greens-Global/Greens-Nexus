@@ -234,9 +234,11 @@ def _with_pushed(rows: list, kind: str, q: str, since: str) -> list:
     P = models.AccountingPartnerChange
     db = SessionLocal()
     try:
-        ask = db.query(P.partner_id, P.op, P.push_log).filter(P.kind == kind, P.status == "in_intacct", P.push_at > since)
-        if q:
-            ask = ask.filter((P.op == "create") | P.partner_id.in_([str(r.get("id") or "") for r in rows if isinstance(r, dict)]))
+        done = (P.kind == kind, P.status == "in_intacct", P.push_at > since)
+        ask = db.query(P.partner_id, P.op, P.push_log).filter(*done)
+        if q:       # a new record with every later edit of it, not only the row that made it
+            made_here = db.query(P.partner_id).filter(*done, P.op == "create")
+            ask = ask.filter(P.partner_id.in_(made_here) | P.partner_id.in_([str(r.get("id") or "") for r in rows if isinstance(r, dict)]))
         pushed = ask.order_by(P.push_at).all()
     finally:
         db.close()
