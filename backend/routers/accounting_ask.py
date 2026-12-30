@@ -621,6 +621,7 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
             lines = await _ama_lines(who, entity, from_, to, codes)
             # Charmi, 12/23/2026: every charge of a combined line is a row of its own.
             lines = await ama_card_memos.split(lines)
+            lines = await ama_review.show_pushed_memos(lines)
             read_ok = True
         except HTTPException as e:
             ledger_error = str(e.detail)

@@ -91,6 +91,18 @@ describe('ReclassifyTab', () => {
     expect(await screen.findByTestId('entry-detail')).toBeTruthy();
   });
 
+  it("shows a line's own memo, not the entry's title", async () => {
+    // Urmi, 12/29/2026: IA-1311867 read "Amortization entry for period 4 ..." after its memo was pushed.
+    api.getReclassifyLines.mockResolvedValue({ total: 2, lines: [
+      line('L1', { description: 'Amortization entry for period 4', memo: '10/2026' }), line('L2', { description: 'Only a title' })] });
+    render(<ReclassifyTab />);
+    fireEvent.click(await screen.findByRole('button', { name: /63203\s*Fuel/ }));
+    const cell = await screen.findByText('10/2026');
+    expect(cell.getAttribute('title')).toBe('10/2026\nEntry: Amortization entry for period 4');
+    expect(screen.queryByText('Amortization entry for period 4')).toBeNull();
+    expect(screen.getByText('Only a title')).toBeTruthy();
+  });
+
   it('ONE press stages the change with the memo and pushes every line, ten a call', async () => {
     api.stageReclassify.mockResolvedValue({ batch: { id: 'b1', ref: 'B-1' }, reviewIds: ['r1', 'r2', 'r3'] });
     pushEnds((ids) => ({ results: ids.map((id) => ({ key: id, entryNo: id, outcome: 'edited', error: '' })), reviews: [] }));
