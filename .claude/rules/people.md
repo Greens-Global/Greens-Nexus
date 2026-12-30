@@ -9,6 +9,11 @@ paths:
   - "frontend/src/components/Offboard*.jsx"
   - "frontend/src/components/PeopleReports.jsx"
   - "frontend/src/views/HR.jsx"
+  - "backend/routers/hr_microsoft.py"
+  - "backend/routers/hr_companies.py"
+  - "backend/routers/hr_pay.py"
+  - "backend/routers/hr_hiring.py"
+  - "backend/routers/hr_mailbox_export.py"
   - "frontend/src/components/settings/CompanySetup.jsx"
   - "frontend/src/components/settings/WorkSites.jsx"
   - "frontend/src/views/Directory.jsx"
@@ -30,6 +35,16 @@ paths:
 
 # People, the org chart and One Person
 
+- **Where People's code is (12/30/2026: `views/HR.jsx` and `routers/hr.py` were
+  4,800 and 8,000 lines).** The screen: `views/HR.jsx` is the module's tabs and
+  the list; a person's record is `people/PersonRecord.jsx`, the chart
+  `people/OrgChartTab.jsx`, Hiring `components/hiring/HiringTab.jsx`, a company
+  and the work sites `components/settings/CompanySetup.jsx` / `WorkSites.jsx`,
+  what they share `people/recordBits.js` / `recordUi.jsx`. The server:
+  `routers/hr.py` keeps the access rules, the person, documents and Offboard;
+  `hr_microsoft`, `hr_companies`, `hr_holidays`, `hr_pay`, `hr_hiring` and
+  `hr_mailbox_export` add their routes to its router. Import from `routers.hr`,
+  never from one of those. A new route goes in its section's file.
 - **Contact Directory** (`routers/directory.py`, Oct 2026): contact fields
   only, never `hr._serialize`; availability (off / leave / holiday / punch /
   shift) is computed per call in `_availability`, the roster is cached per
