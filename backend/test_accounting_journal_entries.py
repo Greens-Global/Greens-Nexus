@@ -372,6 +372,12 @@ class Page(base.Editor):
         self.assertEqual(self.home()["templates"], [])
         self.call("new", 404, templateId=t["id"])
 
+    def test_an_entry_opened_and_never_typed_in_is_not_listed(self):
+        self.call("new")
+        self.assertEqual(self.home()["drafts"], [])
+        d, _ = self.fresh()
+        self.assertEqual([x["id"] for x in self.home()["drafts"]], [d["id"]])
+
     # ── What it does to each account ──
     def test_the_balances_are_the_ledgers_on_the_posting_date(self):
         asked = []

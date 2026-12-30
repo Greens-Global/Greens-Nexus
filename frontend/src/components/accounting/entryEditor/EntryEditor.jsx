@@ -72,6 +72,8 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const [side, setSide] = useState(false);
   const [review, setReview] = useState(null);
   const [splitting, setSplitting] = useState('');
+  const [due, setDue] = useState({});                       // {entity: {to, from}}: the accounts Intacct uses for each company
+  const dueAsked = useRef(new Set());
   const [template, setTemplate] = useState(false);          // Save As Template is open
   const [asking, setAsking] = useState(null);
   const [note, setNote] = useState('');                    // what the last paste, post or put back said
@@ -122,7 +124,18 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
     </div>
   );
 
-  const posted = async () => { setReview(null); setPicked(new Set()); await ed.open(); setNote(isNew ? 'Posted. This is the entry as Intacct made it, matched line by line. Reports here show it after the next Intacct sync.' : 'Posted and matched to Intacct. The version before this one is in History. Reports here show it after the next Intacct sync.'); onPosted?.(); };
+  // The due-to / due-from accounts are the ledger's own, asked once for each company the entry touches.
+  const crossing = isNew && draft ? sourceOf({ base, draft, card, parents: opened.parents, ownSource: opened.ownSource }).choices.join(',') : '';
+  useEffect(() => {
+    const ask = crossing.split(',').filter((e) => e && !dueAsked.current.has(e));
+    if (!ask.length) return;
+    ask.forEach((e) => dueAsked.current.add(e));
+    api.entryDueAccounts?.(ask)?.then((d) => setDue((was2) => ({ ...was2, ...(d?.accounts || {}) }))).catch(() => ask.forEach((e) => dueAsked.current.delete(e)));
+  }, [crossing]);
+  const saidOf = opened?.said || '';
+  useEffect(() => { if (saidOf) setNote(saidOf); }, [saidOf]);
+
+  const posted = async (more = '') => { setReview(null); setPicked(new Set()); await ed.open(); setNote(isNew ? `Posted. This is the entry as Intacct made it, matched line by line. ${typeof more === 'string' && more ? `${more} ` : ''}Reports here show it after the next Intacct sync.` : 'Posted and matched to Intacct. The version before this one is in History. Reports here show it after the next Intacct sync.'); onPosted?.(); };
   // The post goes on by itself on the server (12/29/2026): nobody waits with a
   // card open. While this entry is on screen, what came of it is read here; a
   // person who has left gets a bell when it did not go through.
@@ -130,7 +143,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   useEffect(() => {
     landed.current = async (got) => {
       ed.settle(got);
-      if (got.outcome === 'posted') { await posted(); return; }
+      if (got.outcome === 'posted') { await posted(got.note); return; }
       await ed.open();
       if (got.outcome === 'dry_run') setNote('Written down. Nothing was sent to Intacct, and your draft is kept.');
       else if (got.outcome !== 'check') setRefused(got);
@@ -257,7 +270,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const checkNow = async () => {
     const got = await api.checkEntryEdit(opened.id);
     ed.settle(got);
-    if (got.outcome === 'posted') { await posted(); return true; }
+    if (got.outcome === 'posted') { await posted(got.note); return true; }
     if (got.outcome === 'failed') { await ed.open(); setNote(got.error); return true; }
     setTrouble(got.error);
     return false;
@@ -337,7 +350,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   // entity is the person's to pick, and the lines Intacct adds for it are on screen before anything is posted.
   const from = sourceOf({ base, draft, card, parents: opened.parents, ownSource: opened.ownSource });
   const has = opened.interEntity || [];                    // Intacct's own due-to / due-from lines: read, never sent
-  const own = sum.any ? pairsOf(draft, from.source, opened.parents, opened.dueAccounts) : has.map((l) => ({ ...l, key: l.record }));
+  const own = sum.any ? pairsOf(draft, from.source, opened.parents, due) : has.map((l) => ({ ...l, key: l.record }));
 
   return (
     <div className={`ee${side ? ' has-side' : ''}`} data-nx-noguard="">
@@ -406,7 +419,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             </label>
           )}
           <i />
-          {isNew && editable && draft.header.date && !draft.header.reverse && !opened.reverses && !own.length && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
+          {isNew && editable && draft.header.date && !draft.header.reverse && opened.origin?.kind !== 'reverse' && !own.length && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
           {isNew && draft.header.reverse && <span className="ee-reverses">Intacct posts the opposite entry on {formatDate(draft.header.reverse)}.</span>}
           {isNew && editable && draft.lines.length > 1 && <button type="button" className="ee-quiet" onClick={() => setTemplate(true)}>Save As Template</button>}
           {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
@@ -496,13 +509,13 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         })}
       </div>
 
-      {template && <TemplateCard draft={draft} onClose={() => setTemplate(false)} onSave={(t) => ed.flush().then(() => api.saveEntryTemplate(opened.id, t)).then(() => { setTemplate(false); setNote(`Saved as the template "${t.name}".`); })} />}
+      {template && <TemplateCard draft={draft} onClose={() => setTemplate(false)} onSave={(t) => ed.flush().then(() => api.saveEntryTemplate(opened.id, t)).then(() => { setTemplate(false); setTrouble(''); setNote(`Saved as the template "${t.name}".`); })} />}
       {side && <SupportHistory opened={opened} doc={doc} ed={ed} editable={editable} words={words} changed={sum.any} onClose={() => setSide(false)} onPutBack={(r) => { ed.replace(r); setSide(false); setNote('The entry as it was, ready to review. Nothing is posted yet.'); }} />}
       {splitting && draft.lines.some((l) => l.id === splitting) && (
         <SplitCard line={draft.lines.find((l) => l.id === splitting)} words={words} nameOf={nameOf} onClose={() => setSplitting('')}
           onSplit={(parts) => { parts.forEach((p) => learn('location', p.location, p.name)); ed.edit((d) => splitLine(d, splitting, parts)); setSplitting(''); setPicked(new Set()); }} />
       )}
-      {review && <ReviewCard review={review} opened={opened} draft={draft} pairs={pairsOf(draft, review.sourceEntity, opened.parents, opened.dueAccounts)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} onNext={onNext} />}
+      {review && <ReviewCard review={review} opened={opened} draft={draft} doc={doc} pairs={pairsOf(draft, review.sourceEntity, opened.parents, due)} words={words} reason={doc.reason} onClose={() => setReview(null)} onPost={post} onPosting={() => { setReview(null); setPicked(new Set()); }} onPosted={posted} onStopped={() => { setReview(null); ed.open(); }} onNext={onNext} />}
       {asking && createPortal(<div role="presentation" onClick={(e) => e.stopPropagation()}><AskAccountantDialog line={asking} onClose={() => setAsking(null)} onAsked={() => { setAsking(null); setNote('Question sent. It is under Questions in Support & History.'); }} /></div>, document.body)}
     </div>
   );

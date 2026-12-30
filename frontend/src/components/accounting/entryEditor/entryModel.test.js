@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pairsOf, sourceOf,
-  applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount,
-} from './entryModel';
+import { pairsOf, sourceOf, applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount, firstOfNextMonth, nextDue, withDescription } from './entryModel';
 
 // The journal entry editor's arithmetic (Neil, 12/23/2026: "absolute accuracy 100%").
 const line = (o = {}) => ({ id: `r${o.record || '1'}`, record: '1', account: '62410', side: 1, cents: 10000, memo: '', department: '4100', location: '15000', project: '', customer: '', vendor: 'V1', employee: '', item: '', removed: false, ok: false, ...o });
@@ -126,8 +124,10 @@ describe('a new entry', () => {
   const blank = { header: { date: '2026-12-24', reference: '', description: '', journal: 'GJCA' }, lines: [] };
   const go = (draft) => Object.fromEntries(liveChecks({ base: blank, draft, parents: PARENTS, locks: {}, opens: { 15000: '2026-12-01', 30000: '2026-12-01' } }).map((c) => [c.key, c]));
   it('says what it still needs, and nothing about balance until there is a line', () => {
-    expect(Object.keys(go(blank))).toEqual(['head']);
-    expect(go(blank).head.text).toBe('Needs a description and at least two lines');
+    expect(Object.keys(go(blank))).toEqual([]);                          // nobody has typed anything: nothing is wrong yet
+    const begun = { ...blank, header: { ...blank.header, description: 'x' } };
+    expect(Object.keys(go(begun))).toEqual(['head']);
+    expect(go(begun).head.text).toBe('Needs at least two lines');
   });
   it('is ready when it is whole, and says when money moves between entities', () => {
     const d = { header: { ...blank.header, description: 'Rent' }, lines: [line({ id: 'n1', record: '' }), line({ id: 'n2', record: '', side: -1, location: '30001' })] };
@@ -135,6 +135,35 @@ describe('a new entry', () => {
     expect(go(d).entity.text).toContain('Moves money between entities');
     expect(summary(blank, d)).toEqual({ any: true, words: '2 lines' });
     expect(summary(blank, blank).any).toBe(false);
+  });
+});
+
+describe('a new entry like Intacct makes one (12/30/2026)', () => {
+  const blank = { header: { date: '2026-12-31', reference: '', description: '', journal: 'GJCA' }, lines: [] };
+  const two = (more = {}, loc = '15000') => ({ header: { ...blank.header, description: 'Rent', ...more }, lines: [line({ id: 'n1', record: '' }), line({ id: 'n2', record: '', side: -1, location: loc })] });
+  const go = (draft) => Object.fromEntries(liveChecks({ base: blank, draft, parents: PARENTS, locks: {}, opens: {} }).map((c) => [c.key, c]));
+  it('the description fills every memo that is empty or still had the old one', () => {
+    const d = { ...two(), lines: [line({ id: 'a', memo: '' }), line({ id: 'b', memo: 'Rent' }), line({ id: 'c', memo: 'Mine' })] };
+    expect(withDescription(d, 'December rent').lines.map((l) => l.memo)).toEqual(['December rent', 'December rent', 'Mine']);
+    expect(newLine(null, two({ description: 'Rent' }), null).memo).toBe('Rent');
+  });
+  it('reverses on the first of the next month, after the entry, and never across entities', () => {
+    expect([firstOfNextMonth('2026-12-31'), firstOfNextMonth('2026-01-05')]).toEqual(['2027-01-01', '2026-02-01']);
+    expect(go(two()).reverse).toBeUndefined();
+    expect(go(two({ reverse: '2027-01-01' })).reverse.ok).toBe(true);
+    expect(go(two({ reverse: '2026-12-31' })).reverse.ok).toBe(false);
+    expect(go(two({ reverse: '2027-01-01' }, '30001')).reverse).toMatchObject({ ok: false, text: expect.stringContaining('crosses entities') });
+  });
+  it('a template comes back on the same day, the last staying the last (as entry_templates.py)', () => {
+    expect(nextDue('2026-12-31', 'month')).toBe('2027-01-31');
+    expect(nextDue('2026-12-31', 'month', '2027-02-10')).toBe('2027-02-28');
+    expect([nextDue('2026-01-30', 'month'), nextDue('2026-12-15', 'quarter'), nextDue('2024-02-29', 'year'), nextDue('2026-12-31', '')]).toEqual(['2026-02-28', '2027-03-15', '2025-02-28', '']);
+  });
+  it('names the account Intacct uses for each company on the lines it will add', () => {
+    const due = { 15000: { to: { account: '21506', title: 'Escondido (AP)' } }, 30000: { from: { account: '13511', title: 'Kadakia (AR)' } } };
+    expect(pairsOf(two({}, '30001'), '15000', PARENTS, due).map((p) => [p.account, p.side])).toEqual([[undefined, 1], [undefined, -1]]);
+    const flipped = { ...two({}, '30001') }; flipped.lines = flipped.lines.map((l) => ({ ...l, side: -l.side }));
+    expect(pairsOf(flipped, '15000', PARENTS, due).map((p) => [p.account, p.side])).toEqual([['21506', -1], ['13511', 1]]);
   });
 });
 

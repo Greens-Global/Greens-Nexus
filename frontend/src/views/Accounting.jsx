@@ -307,7 +307,10 @@ const AMA_PUSH = 'ama-push';
 // `manual-je:<which>`: a bell about a journal entry that did not post, opened on that entry.
 const MANUAL_JE = 'manual-je:';
 const manualJeOf = (key) => (String(key || '').startsWith(MANUAL_JE) ? key.slice(MANUAL_JE.length) : null);
-const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : manualJeOf(key) ? 'manual-je' : key);
+// `write-entries:draft:<id>`: a bell about a new entry of mine, opened on it.
+const WRITE = 'write-entries:';
+const writeOf = (key) => (String(key || '').startsWith(WRITE) ? key.slice(WRITE.length) : null);
+const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : manualJeOf(key) ? 'manual-je' : writeOf(key) ? 'write-entries' : key);
 
 /** The statement a `rpt-` key opens: its own, or its quick view's. Unknown -> null. */
 const reportOf = (key) => {
@@ -330,7 +333,7 @@ const SCREEN_OF = {
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
   'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, 'write-entries': JournalEntries, recurring: RecurringOverview,
 };
-const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : manualJeOf(key) ? ManualJournalEntries : SCREEN_OF[key]);
+const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : manualJeOf(key) ? ManualJournalEntries : writeOf(key) ? JournalEntries : SCREEN_OF[key]);
 
 export default function Accounting({ activeSub, onSubChange }) {
   // The accounting app is its own grant ("Nexus Accounting App" in Roles &
@@ -412,7 +415,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   };
   const wanted = group ? firstOf(group) : (ALIAS[activeSub] || activeSub);
   // Any statement or quick view lands, in the menu or not (an old rpt-pnl link).
-  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (!!manualJeOf(k) && leaves.includes('manual-je')) || (k === AMA_PUSH && leaves.includes('ama'));
+  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (!!manualJeOf(k) && leaves.includes('manual-je')) || (!!writeOf(k) && leaves.includes('write-entries')) || (k === AMA_PUSH && leaves.includes('ama'));
   const sub = reachable(wanted) ? wanted : (tabs[0] ? firstOf(tabs[0]) : leaves[0]);
   useEffect(() => { if (access && sub !== activeSub) onSubChange?.(sub); }, [access, sub, activeSub, onSubChange]);
   // The next tab starts loading when it is pointed at, a beat after the
@@ -494,7 +497,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       {entityOf(sub) && <EntityPage key={sub} code={entityOf(sub)} onSubChange={onSubChange} />}
       {isTax(sub) && <TaxReturns sub={sub} onSubChange={onSubChange} canEdit={canEdit} limited={limited} />}
       {journalOf(sub) && <JournalTab key={sub} symbol={journalOf(sub)} />}
-      {sub === 'write-entries' && <JournalEntries />}
+      {(sub === 'write-entries' || writeOf(sub)) && <JournalEntries key={sub} open={writeOf(sub) || ''} />}
       {(sub === 'manual-je' || manualJeOf(sub)) && <ManualJournalEntries key={sub} open={manualJeOf(sub) || ''} />}
     </>
   );

@@ -182,7 +182,7 @@ describe('the journal entry editor', () => {
     api.openEntryEdit = vi.fn(async () => ({ ...opened(), entryNo: 'IA-77' }));
     api.postEntryEdit = vi.fn(async () => ({ outcome: 'posted', state: 'posted', rev: 9, entryNo: 'IA-77' }));
     render(<EntryEditor fresh={{ journal: '' }} onClose={vi.fn()} />);
-    await screen.findByText('Needs a description and at least two lines');
+    await screen.findByText(/Nothing is in Intacct until you post it/);
     const name = screen.getByLabelText('Description');
     fireEvent.change(name, { target: { value: 'Test entry' } }); fireEvent.blur(name);
     fireEvent.change(screen.getByLabelText('Journal'), { target: { value: 'GJ' } });
@@ -204,6 +204,70 @@ describe('the journal entry editor', () => {
     expect(api.postEntryEdit).toHaveBeenCalledTimes(1);
     const sent = api.saveEntryEdit.mock.calls.at(-1)[1].draft;
     expect([sent.header.journal, sent.header.description, sent.lines.map((l) => [l.account, l.side * l.cents, l.location])]).toEqual(['GJ', 'Test entry', [['62420', 100, '15000'], ['63501', -100, '15000']]]);
+  });
+
+  const typed = (more = {}) => { const d = NEW(); d.draft = { header: { ...d.draft.header, description: 'Rent', ...more }, lines: [L('', '62420', 1, 10000, { id: 'n1' }), L('', '13100', -1, 10000, { id: 'n2', location: more.far || '15000' })] }; return { ...d, parents: { 30000: '' } }; };
+  const start = async (d, fresh = { journal: '' }, props = {}) => {
+    api.newEntryEdit = vi.fn(async () => d);
+    api.entryBalances = vi.fn(async () => ({ balances: { '62420|15000': 5000, '13100|15000': -2500, '21506|30000': 0 }, bank: [] }));
+    api.entryDueAccounts = vi.fn(async () => ({ accounts: { 15000: { from: { account: '13506', title: 'Escondido (AR)' } }, 30000: { to: { account: '21511', title: 'Kadakia (AP)' } } } }));
+    render(<EntryEditor fresh={fresh} onClose={vi.fn()} {...props} />);
+    await screen.findByLabelText('Account, line 1');
+  };
+  it('sets the reversal date in one click and keeps it with the draft', async () => {
+    await start(typed());
+    fireEvent.click(screen.getByRole('button', { name: 'Reverse It On 01/01/2027' }));
+    expect(screen.getByText('Intacct posts the opposite entry on 01/01/2027.')).toBeTruthy();
+    await waitFor(() => expect(api.saveEntryEdit).toHaveBeenCalled(), { timeout: 3000 });
+    expect(api.saveEntryEdit.mock.calls.at(-1)[1].draft.header.reverse).toBe('2027-01-01');
+  });
+  it('shows what each account holds before and after, while typing', async () => {
+    await start(typed());
+    const box = await screen.findByRole('region', { name: 'What this does to each account' });
+    await waitFor(() => expect(box.textContent).toContain('150.00 Dr'), { timeout: 3000 });      // 50.00 there, 100.00 more
+    expect(box.textContent).toContain('125.00 Cr');
+    expect(api.entryBalances).toHaveBeenCalledWith({ date: '2026-12-24', pairs: '13100|15000,62420|15000' });
+  });
+  it('names the due-to and due-from accounts before the post, and offers no reversal across entities', async () => {
+    await start(typed({ far: '30000' }));
+    expect((await screen.findAllByText('13506 Escondido (AR)')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('21511 Kadakia (AP)').length).toBeGreaterThan(0);
+    expect(api.entryDueAccounts).toHaveBeenCalledWith(['15000', '30000']);
+    expect(screen.queryByRole('button', { name: /Reverse It On/ })).toBeNull();
+  });
+  it('a reversal is asked for once, never offers to reverse itself, and says a word from the server', async () => {
+    await start({ ...typed(), origin: { kind: 'reverse' }, said: 'Entry 97478 is on IA.' }, { reverseOf: 'e9', entryNo: 'IA-9' });
+    expect(api.newEntryEdit).toHaveBeenCalledWith({ draftId: '', journal: '', reverseOf: 'e9', entryNo: 'IA-9' });
+    expect(screen.queryByRole('button', { name: /Reverse It On/ })).toBeNull();
+    expect(screen.getByText('Entry 97478 is on IA.')).toBeTruthy();
+  });
+  it('posts and starts another, without waiting for Intacct', async () => {
+    const onNext = vi.fn();
+    await start(typed(), { journal: '' }, { onNext });
+    api.postEntryEdit = vi.fn(async () => ({ outcome: 'posting', state: 'posting', rev: 2 }));
+    fireEvent.change(screen.getByLabelText('Reference No.'), { target: { value: 'R' } }); fireEvent.blur(screen.getByLabelText('Reference No.'));
+    fireEvent.click(screen.getByRole('button', { name: /Review & Post/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Post & Start Another' }));
+    await waitFor(() => expect(onNext).toHaveBeenCalledTimes(1));
+    expect(api.postEntryEdit).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the entry as a template under its name without the month', async () => {
+    await start(typed({ description: 'Accrued Electricity - December 2026' }));
+    api.saveEntryTemplate = vi.fn(async () => ({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Save As Template' }));
+    expect(screen.getByLabelText('Name').value).toBe('Accrued Electricity');
+    fireEvent.click(screen.getByLabelText(/Every month/));
+    expect(screen.getByText(/Nothing posts by itself/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Template' }));
+    await waitFor(() => expect(api.saveEntryTemplate).toHaveBeenCalledWith('n9', { name: 'Accrued Electricity', amounts: true, repeats: 'month' }));
+  });
+  it('sends the files to Intacct unless told to keep them here', async () => {
+    await start(typed());
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }));
+    const box = await screen.findByLabelText(/Attach In Intacct Too/);
+    expect(box.checked).toBe(true);
+    fireEvent.click(box);
+    await waitFor(() => expect(api.saveEntryEdit.mock.calls.at(-1)?.[1].draft.header.attach).toBe(false), { timeout: 3000 });
   });
 
   it('offers + New to a bookkeeper alone, with what they have not posted', async () => {
