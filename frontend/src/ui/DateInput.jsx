@@ -14,8 +14,9 @@ const HOURS = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 const MINUTES = Array.from({ length: 60 }, (_, i) => two(i));
 
 /** `required`: the form will not send without a date, said by the browser in place.
+ *  `birth`: a Date of Birth - an empty one opens on the years.
  *  `keep`: the date can be changed but never cleared (a day a screen always needs). */
-export function DateInput({ id, value, onChange, min = '', max = '', disabled = false, required = false, keep = false, autoFocus = false,
+export function DateInput({ id, value, onChange, min = '', max = '', disabled = false, required = false, keep = false, autoFocus = false, birth = false,
   ariaLabel, placeholder = 'Pick a date', className = 'form-input', style }) {
   const box = useRef(null);
   useEffect(() => { if (autoFocus) box.current?.querySelector('button')?.focus(); }, [autoFocus]);
@@ -23,13 +24,22 @@ export function DateInput({ id, value, onChange, min = '', max = '', disabled = 
     <span ref={box} id={id} role="group" aria-label={ariaLabel} className={className}
       style={{ display: 'inline-flex', alignItems: 'center', boxSizing: 'border-box', position: 'relative', ...style }}>
       <DateField value={value ? String(value).slice(0, 10) : ''} onChange={(v) => { if (v || !keep) onChange(v || ''); }} min={min || ''} max={max || ''}
-        disabled={disabled} title={ariaLabel} placeholder={placeholder} style={{ width: '100%' }} />
+        disabled={disabled} birth={birth} title={ariaLabel} placeholder={placeholder} style={{ width: '100%' }} />
       {required && !disabled && (
         <input tabIndex={-1} aria-hidden="true" required value={value || ''} onChange={() => {}}
           style={{ position: 'absolute', left: 0, bottom: 0, width: '100%', height: 1, padding: 0, border: 0, opacity: 0, pointerEvents: 'none' }} />
       )}
     </span>
   );
+}
+
+const usToIso = (v) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(v || '').trim()); return m ? `${m[3]}-${two(m[1])}-${two(m[2])}` : ''; };
+const isoToUs = (v) => (v ? `${v.slice(5, 7)}/${v.slice(8, 10)}/${v.slice(0, 4)}` : '');
+/** The same box where the value is KEPT as MM/DD/YYYY (a paper's field, a candidate's
+ *  details). An old value that is not a date is shown as it stands, until one is picked. */
+export function UsDateInput({ value, onChange, placeholder, ...rest }) {
+  const iso = usToIso(value);
+  return <DateInput {...rest} value={iso} placeholder={(!iso && value) || placeholder} onChange={(v) => onChange(isoToUs(v))} />;
 }
 
 /** A day and a time to the minute. '' until both are picked. `keep` (the default):

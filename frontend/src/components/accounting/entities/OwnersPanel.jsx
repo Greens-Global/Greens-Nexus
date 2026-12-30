@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { api } from '../../../api';
-import { DateField } from '../../../tasks/components';
+import { DateField, Modal, localTodayISO } from '../../../tasks/components';
+import { DateInput } from '../../../ui/DateInput';
 import { formatDate } from '../../../lib/datetime';
 import { FS } from '../../../lib/typeScale';
 import { dialog } from '../../../ui/dialog';
@@ -26,6 +27,7 @@ export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDe
   const [f, setF] = useState(blank);
   const [investors, setInvestors] = useState(null);
   const [error, setError] = useState('');
+  const [ending, setEnding] = useState(null);   // { owner, day } - the day an owner left, picked
   const set = (p) => setF((x) => ({ ...x, ...p }));
 
   useEffect(() => {
@@ -64,23 +66,26 @@ export default function OwnersPanel({ entity, entities = [], onChanged, onOpenDe
     }
     return () => { setF(blank); setAdding(false); onChanged?.(); };
   };
-  const end = async (o) => {
-    const now = new Date();
-    const today = `${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}/${now.getFullYear()}`;
-    const typed = await dialog.prompt(`When did ${o.label} stop being an owner? They stay in the history.`, { defaultValue: today, placeholder: 'MM/DD/YYYY', confirmText: 'Record' });
-    if (!typed) return;
-    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(typed).trim());
-    if (!m) { dialog.alert('Type the date as MM/DD/YYYY.'); return; }
+  const end = (o) => setEnding({ owner: o, day: localTodayISO() });
+  const recordEnd = async () => {
     try {
-      await api.endLegalEntityOwner(entity.code, o.ownerId, `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`);
-      onChanged?.();
+      await api.endLegalEntityOwner(entity.code, ending.owner.ownerId, ending.day);
     } catch (e) {
       dialog.alert(e?.message || 'Could not record that.');
+      throw e;
     }
+    return () => { setEnding(null); onChanged?.(); };
   };
 
   return (
     <div className="ent-owners">
+      {ending && (
+        <Modal title="Owner Left" placement="center" width={420} onClose={() => setEnding(null)}
+          footer={<><button type="button" className="secondary-btn" onClick={() => setEnding(null)}>Cancel</button><LoadingButton onClick={recordEnd} doneLabel="Recorded">Record</LoadingButton></>}>
+          <p style={{ margin: '0 0 10px', fontSize: FS.body }}>When did {ending.owner.label} stop being an owner? They stay in the history.</p>
+          <DateInput ariaLabel="Last Day as an Owner" keep value={ending.day} onChange={(day) => setEnding((x) => ({ ...x, day }))} />
+        </Modal>
+      )}
       {current.length ? (
         <div className="ent-lines">
           {current.map((o) => (

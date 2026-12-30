@@ -1,7 +1,4 @@
 {
-  "asset/components/shared/FieldInput.jsx": {
-    "type=\"date\"": 1
-  },
   "components/BodModal.jsx": {
     "toLocaleDateString(": 2
   },
@@ -43,6 +40,9 @@
   },
   "m365.js": {
     "Intl.DateTimeFormat(": 1
+  },
+  "sheets/panels.jsx": {
+    "<input placeholder=\"MM/DD/YYYY\">": 3
   },
   "tasks/components.jsx": {
     "type=\"date\"": 2

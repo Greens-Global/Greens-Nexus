@@ -679,7 +679,7 @@ export function SendHiringPacketModal({ candidate: c, canSeePay, onClose, onSent
                   <PhoneField id="hp-phone" value={details.phone} onChange={x => setD('phone', x)} defaultCountry={opts.country} ariaLabel="Phone" compact /></div>
                 <div><label style={lbl}>Date of Birth (optional)</label>
                   <div className="form-input" style={{ width: '100%', display: 'flex', alignItems: 'center' }}>
-                    <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="MM/DD/YYYY" title="Date of birth" style={{ width: '100%' }} />
+                    <DateField value={details.dob} onChange={x => setD('dob', x || '')} placeholder="Pick a date" title="Date of birth" birth style={{ width: '100%' }} />
                   </div></div>
                 <div><label style={lbl} htmlFor="hp-gender">Gender (optional)</label>
                   <select id="hp-gender" className="form-input" style={{ width: '100%' }} value={details.gender} onChange={e => setD('gender', e.target.value)}>
