@@ -82,6 +82,9 @@ describe('editing the handbook', () => {
     fireEvent.click(ack);
     await waitFor(() => expect(named.kbUpdateRevision).toHaveBeenCalledTimes(2));
     expect(named.kbSubmitRevision).not.toHaveBeenCalled();
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
     ask.confirm.mockResolvedValue(false);
     fireEvent.click(screen.getByText('close'));
     await waitFor(() => expect(ask.confirm).toHaveBeenCalled());
@@ -90,6 +93,17 @@ describe('editing the handbook', () => {
     fireEvent.click(ack);
     await waitFor(() => expect(named.kbSubmitRevision).toHaveBeenCalledTimes(1));
     expect(named.kbUpdateRevision).toHaveBeenLastCalledWith('rev_1', expect.objectContaining({ blocks: { type: 'doc', content: [para('Kept'), para('End')] } }));
+  });
+  it('saves the line under the title each time it changes, back to the first words too', async () => {
+    await show();
+    const box = screen.getByLabelText('Line Under the Title');
+    for (const value of ['March', '']) {
+      fireEvent.change(box, { target: { value } });
+      fireEvent.blur(box);
+      await waitFor(() => expect(named.kbUpdateRevision).toHaveBeenLastCalledWith('rev_1', expect.objectContaining({ summary: value })));
+    }
+    fireEvent.blur(box);
+    expect(named.kbUpdateRevision).toHaveBeenCalledTimes(2);
   });
   it('waits while a change is with the approver', async () => {
     named.kbOpenRevision.mockResolvedValue({ ...rev, status: 'in_review' });

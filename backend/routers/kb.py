@@ -2246,5 +2246,5 @@ def print_page(doc_id: str, user: dict = Depends(get_current_user), db: Session 
         meta = _html.escape(" · ".join(x for x in (d.summary or "", f"Version {d.version}") if x))
         logo = f'<img src="{_html.escape(app_url())}/brand/greens-global.png" alt="Greens Global" width="200">'
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
-<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}</style></head>
+<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}img{{max-width:100%}}</style></head>
 <body>{logo}<h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""

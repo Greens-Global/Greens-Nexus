@@ -29,6 +29,8 @@ const oneDocument = (content) => ({
 function draftApi(rev, toast, setPreview) {
   let stamp = rev.updated_at;
   let unsaved = null;               // kept until the server has it: a save that failed goes again with the next one
+  let sending = false;
+  let savedLine = rev.summary || '';
   let last = Promise.resolve();
   // One save at a time: each carries the stamp the one before it came back with.
   const send = () => {
@@ -36,8 +38,10 @@ function draftApi(rev, toast, setPreview) {
       if (!unsaved) return;
       const body = unsaved;
       unsaved = null;
+      sending = true;
       try { stamp = (await api.kbUpdateRevision(rev.id, { ...body, rev: stamp })).updated_at; }
       catch (e) { unsaved = { ...body, ...unsaved }; toast(errText(e, 'Could not save'), 'err'); throw e; }
+      finally { sending = false; }
     });
     return last;
   };
@@ -63,6 +67,8 @@ function draftApi(rev, toast, setPreview) {
   return {
     nameKey: 'name', hides: HIDES, update, onPreview: (content) => setPreview(oneDocument(content)),
     get: async () => ({ id: HANDBOOK_ID, name: rev.title, status: 'active', content: { pages: [{ id: 'handbook', json: rev.blocks }] } }),
+    saveLine: (summary) => { if (summary !== savedLine) { savedLine = summary; update('', { summary }).catch(() => {}); } },
+    waiting: () => sending || !!unsaved,
     getVersions: async () => [],
     getVersion: async () => { throw new Error('Earlier versions are on the handbook page.'); },
     putPicture: async (file) => {
@@ -99,6 +105,11 @@ export default function HandbookEditor() {
     return () => { gone = true; };
   }, [tries, toast]);
   const { rev, kindApi } = open || {};
+  useEffect(() => {
+    const warn = (e) => { if (kindApi?.waiting()) e.preventDefault(); };   // words the server does not have yet
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [kindApi]);
 
   const discard = async () => {
     if (!(await dialog.confirm('Discard this revision? The live page is untouched.', { title: 'Discard Revision', confirmText: 'Discard', danger: true }))) return;
@@ -126,7 +137,7 @@ export default function HandbookEditor() {
           <div style={{ display: preview ? 'none' : undefined }}>
             <div className="hb-edit-top">
               <label>Line Under the Title<input value={line} maxLength={300} placeholder="Such as Revised January 2027" onChange={(e) => setLine(e.target.value)}
-                onBlur={() => { if (line !== rev.summary) kindApi.update('', { summary: line }).catch(() => {}); }} /></label>
+                onBlur={() => kindApi.saveLine(line)} /></label>
               <span>Heading 1 is a section, Heading 2 a policy, Heading 3 a small heading.</span>
               {rev.page?.status === 'approved' && <span>Employees still read v{rev.page.version}.</span>}
               {rev.status === 'changes_requested' && rev.review_note && <b>Reviewer asked: "{rev.review_note}"</b>}

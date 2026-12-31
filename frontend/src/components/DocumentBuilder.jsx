@@ -2797,12 +2797,14 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           out.marks = out.marks.flatMap((m) => (m.type !== 'comment' ? [m] : commentIds[m.attrs?.id] ? [{ ...m, attrs: { ...m.attrs, id: commentIds[m.attrs.id] } }] : []));
           if (!out.marks.length) delete out.marks;
         }
+        // Where a crop cannot be kept, the editor shows the whole picture, as readers will see it.
+        if (out.type === 'image' && hides.has('Crop')) out.attrs = { ...out.attrs, crop: null, wrapMode: 'inline', rotation: 0, flipH: false, flipV: false };
         if (Array.isArray(out.content)) out.content = out.content.map(pointComments);
         return out;
       };
       const directJson = rawJson ? pointComments(rawJson) : rawJson;
-      const importedHeader = rawHeader ? pointComments(rawHeader) : rawHeader;
-      const importedFooter = rawFooter ? pointComments(rawFooter) : rawFooter;
+      const importedHeader = rawHeader && !hides.has('Header & Footer') ? pointComments(rawHeader) : null;
+      const importedFooter = rawFooter && !hides.has('Header & Footer') ? pointComments(rawFooter) : null;
       const json = directJson || generateJSON(html || '<p></p>', BODY_EXTENSIONS);
       // The imported doc still carries pageBreak markers (docxToTiptap.js
       // preserves Word's own page breaks) - split it into real pages the same
@@ -4408,9 +4410,11 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           { label: 'Paste', icon: ClipboardPaste, hint: 'Ctrl+V', onClick: () => clipboardAction('paste') },
           '-',
           { label: 'Change Picture…', icon: Replace, onClick: changePicture },
-          { label: 'Crop', icon: Crop, onClick: () => { setRibbonTab('picture'); setCropping(true); } },
-          { label: 'Wrap Text', heading: true },
-          ...PICTURE_WRAPS.map(([value, label]) => ({ label, sub: true, active: (imgAttrs.wrapMode || 'inline') === value, onClick: () => setImg({ wrapMode: value, x: 0, y: 0 }) })),
+          ...(hides.has('Crop') ? [] : [
+            { label: 'Crop', icon: Crop, onClick: () => { setRibbonTab('picture'); setCropping(true); } },
+            { label: 'Wrap Text', heading: true },
+            ...PICTURE_WRAPS.map(([value, label]) => ({ label, sub: true, active: (imgAttrs.wrapMode || 'inline') === value, onClick: () => setImg({ wrapMode: value, x: 0, y: 0 }) })),
+          ]),
           '-',
           { label: 'Format Picture', icon: ImageIcon, onClick: () => setRibbonTab('picture') },
           { label: 'Reset Picture', icon: RotateCcw, onClick: resetImg },

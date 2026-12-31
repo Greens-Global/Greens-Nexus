@@ -39,7 +39,7 @@ MARK_TYPES = {"bold", "italic", "underline", "strike", "code", "link", "highligh
 # exactly this shape, so nothing here can carry a script or an address.
 _COLOR = r"(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/]{1,40}\)|[a-zA-Z]{3,20})"
 _NUM = r"-?\d{1,4}(?:\.\d+)?"
-_TEXT_STYLES = {"color": _COLOR, "backgroundColor": _COLOR, "fontFamily": r"[\w ,'\"-]{1,80}", "fontSize": r"\d{1,3}(?:\.\d+)?(?:pt|px)"}
+_TEXT_STYLES = {"color": _COLOR, "backgroundColor": _COLOR, "fontFamily": r"[\w ,'\"-]{1,80}", "fontSize": r"(?:[6-9]|[1-9]\d{1,2})(?:\.\d+)?(?:pt|px)"}   # nothing too small to read
 _PARA_STYLES = {"textAlign": "left|center|right|justify", "lineHeight": _NUM, "indent": _NUM, "indentLeft": _NUM, "indentRight": _NUM, "indentFirst": _NUM,
                 "spacingBefore": _NUM, "spacingAfter": _NUM, "backgroundColor": _COLOR, "border": r"\d(?:\.\d+)?px (?:solid|dashed|dotted|double) " + _COLOR}
 STYLES = {
@@ -50,7 +50,7 @@ STYLES = {
 }
 # Blocks only the Knowledge Base editor has; the Document Builder would open a page holding one empty.
 _KB_ONLY = {"checklist", "checkItem", "steps", "step", "callout", "video", "embedPage", "file", "figure"}
-_BLACK = {"#000", "#000000", "black", "rgb(0, 0, 0)", "windowtext"}   # Word's automatic color: left out, so dark mode stays readable
+_BLACK = {"#000", "#000000", "black", "rgb(0, 0, 0)", "windowtext", "transparent"}   # Word's automatic color: left out, so dark mode stays readable
 _CSS = {"color": "color", "backgroundColor": "background-color", "fontFamily": "font-family", "fontSize": "font-size", "textAlign": "text-align",
         "lineHeight": "line-height", "border": "border", "listStyle": "list-style-type"}
 _CSS_SIZE = {"indentLeft": ("margin-left", "pt"), "indentRight": ("margin-right", "pt"), "indentFirst": ("text-indent", "pt"),
@@ -586,6 +586,10 @@ def sanitize(d: Any, image_ok=None, styled: bool = False) -> dict:
         elif t in ("paragraph", "heading", "codeBlock"):
             children = [c for c in children if c["type"] in (("text", "hardBreak", "image") if styled else ("text", "hardBreak"))]
         n["content"] = children
+        pictures = [c for c in children if c["type"] == "image"] if t == "heading" else []
+        if pictures:   # the reader's headings are words: a picture set in one goes on the line below
+            words = [c for c in children if c["type"] != "image"]
+            return ([{**n, "content": words}] if words else []) + [{"type": "paragraph", "content": pictures}]
         return [n]
 
     content: list[dict] = []

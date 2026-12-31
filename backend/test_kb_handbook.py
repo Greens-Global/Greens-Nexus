@@ -362,6 +362,16 @@ class Handbook(unittest.TestCase):
         self.assertNotIn("attrs", plain)
         self.assertNotIn("textStyle", str(plain))
 
+    def test_words_stay_readable_and_a_picture_in_a_heading_is_shown(self):
+        faint = {"type": "textStyle", "attrs": {"color": "transparent", "fontSize": "1pt"}}
+        pic = {"type": "image", "attrs": {"src": "https://files.example/p.png", "alt": ""}}
+        out = kb_blocks.sanitize({"type": "doc", "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "Fine print", "marks": [faint]}]},
+            {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "Badges"}, pic]},
+            {"type": "heading", "attrs": {"level": 1}, "content": [pic]}]}, styled=True)["content"]
+        below = {"type": "paragraph", "content": [pic]}
+        self.assertEqual(out, [kb_blocks.paragraph("Fine print"), kb_blocks.heading("Badges", 2), below, below])
+
     def test_opening_the_editor_is_not_writing(self):
         self.load()
         rev = self.call(HR, "POST", f"{P}/revisions", 201)
