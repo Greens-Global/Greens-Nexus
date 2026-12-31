@@ -126,6 +126,24 @@ class OnBehalfTests(unittest.TestCase):
         out = self._create(AGENT, requester=GUEST)
         self.assertEqual(out["requesterId"], GUEST)
 
+    def test_a_manager_off_the_desk_may_name_a_guest(self):
+        out = self._create({"email": ME["email"], "level": 3}, requester=GUEST)
+        self.assertEqual(out["requesterId"], GUEST)
+
+    def test_the_directory_offers_guests_to_the_desk_and_not_to_everyone(self):
+        import cache
+        from routers.myhr import people_directory
+        for user, offered in ((AGENT, True), (ME, False)):
+            cache.people_directory.invalidate()
+            rows = people_directory(include_external=True, user=user, db=self.db)
+            self.assertEqual(GUEST in [r["email"] for r in rows], offered, user["email"])
+
+    def test_a_guest_with_no_company_files_under_the_filers(self):
+        self.db.query(models.NexusEmployee).filter_by(work_email=AGENT["email"]).update({"company": "co-1"})
+        self.db.commit()
+        out = self._create(AGENT, requester=GUEST)
+        self.assertEqual(self.db.get(models.TaskTicket, out["id"]).company_id, "co-1")
+
     # ── "mine" on Support ────────────────────────────────────────────────────
     def test_the_filer_and_the_requester_both_see_it_as_theirs(self):
         out = self._create(ME, requester=COLLEAGUE)

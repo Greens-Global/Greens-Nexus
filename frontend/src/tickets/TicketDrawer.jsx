@@ -11,7 +11,7 @@
 // This file holds every permission and every save for both.
 import { crisisCheck, textOf } from '../lib/crisisSupport';
 import { useMemo, useEffect, useRef, useState } from 'react';
-import { Pencil, CheckCircle2, ArrowUp, MousePointer2, Lock, X, ChevronLeft, ChevronRight, MoreHorizontal, Link2, Check, PanelRight } from 'lucide-react';
+import { Pencil, CheckCircle2, ArrowUp, MousePointer2, Lock, X, ChevronLeft, ChevronRight, MoreHorizontal, Link2, Check, PanelRight, UserPlus, LifeBuoy } from 'lucide-react';
 import { api } from '../api';
 import { useTasks } from '../tasks/TasksContext';
 import { useRole } from '../contexts/RoleContext';
@@ -21,8 +21,10 @@ import RichDescription from '../tasks/RichDescription';
 import { setOpenTicketId, clearOpenTicketId } from './recordingDraft';
 import { useTicketReplyDraft, draftOwner, noteHeld, clearHeld, leaveQuestion, toLane, afterSent, hasParked } from './ticketDrafts';
 import { NX, FONT, chip, btn, input as inputStyle, PRIORITY_META } from '../tasks/theme';
-import TaskDetailDrawer from '../tasks/TaskDetailDrawer';
-import { Avatar, Modal, DateField, usePeople, useIsMobile, RECORD_SHEET_WIDTH } from '../tasks/components';
+import TaskDetailDrawer, { MenuSelect } from '../tasks/TaskDetailDrawer';
+import { Prop, PeopleCell } from '../tasks/taskSheet/TaskFields';
+import { PriorityMark } from '../components/StatusLabel';
+import { Avatar, Modal, PersonMultiSelect, DateField, usePeople, useIsMobile, RECORD_SHEET_WIDTH } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
 import AwayHint from '../components/AwayHint';
 import DiscussInTeams from '../components/DiscussInTeams';
@@ -44,7 +46,7 @@ import {
 // The help topic's optional "Which one?" level (Neil, Oct 1 2026).
 import { HELP_SUBTOPIC_KEY, helpWithLabel } from './ticketMeta';
 import {
-  TypeFieldInput, SlaBadge, FirstResponseIndicator, TicketSelect, TicketPeopleMultiSelect,
+  TypeFieldInput, SlaBadge, FirstResponseIndicator, TicketSelect,
 } from './TicketAtoms';
 import TicketOpening, { TicketNotFound } from './TicketOpening';
 import { PropertySelect } from './PropertySelect';
@@ -59,7 +61,7 @@ import {
   useTicketSites, offeredAtIntake, withHelpSubtopic, listedTopic,
   statusOptions, priorityOptions, typeIntakeOptions,
   serviceAreaOptions,
-  attachFailed, hasRichText, useCollaboratorExtras, collaboratorOptions,
+  attachFailed, hasRichText, useCollaboratorExtras, collaboratorPeople,
   needsResolution, readOnlyFieldValue, textToHtml,
 } from './ticketViewShared';
 import { HelpTopicField } from './HelpTopicField';
@@ -80,7 +82,7 @@ import { TicketThread } from './TicketThread';
 import { TicketComposer } from './TicketComposer';
 import { TicketSentence, useMinuteClock } from './TicketHeaderLine';
 import {
-  DetailField, DueBlock, RequesterBlock, SolvedBefore, MoreToggle, useTicketContext,
+  ReadCell, DueBlock, RequesterBlock, SolvedBefore, MoreToggle, useTicketContext,
   followUpDay, followUpIso, followUpWords,
 } from './TicketDetails';
 import './ticketScreen.css';
@@ -175,8 +177,11 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   // ticket list rather than patching one field locally - the tickets only,
   // not the whole task workspace.
   const onDecided = () => reloadTickets?.();
-  const people = usePeople();
-  const personById = useMemo(() => new Map((people || []).map((p) => [(p.email || '').toLowerCase(), p])), [people]);
+  // Everyone names the requester, who may be external; `people` is the staff
+  // every picker here offers.
+  const everyone = usePeople(true);
+  const people = useMemo(() => everyone.filter((p) => !p.external), [everyone]);
+  const personById = useMemo(() => new Map(everyone.map((p) => [(p.email || '').toLowerCase(), p])), [everyone]);
   const collabExtras = useCollaboratorExtras();
   const sites = useTicketSites();
   const isMobile = useIsMobile();
@@ -953,8 +958,9 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         <div style={{ ...field, gridColumn: '1 / -1' }}>
           <label style={label}>Collaborators</label>
           {canEditCollaborators ? (
-            <TicketPeopleMultiSelect value={v.watcherIds || []} onChange={(list) => edit({ watcherIds: list })} {...collabExtras}
-              options={collaboratorOptions(people, [t.requesterId, ...(v.watcherIds || [])], t.requesterId)} />
+            <PersonMultiSelect value={v.watcherIds || []} onChange={(list) => edit({ watcherIds: list })} {...collabExtras}
+              people={collaboratorPeople(people, v.watcherIds, t.requesterId, nameOf)}
+              placeholder="No collaborators" addTitle="Add collaborator" ariaLabel="Collaborators" />
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minHeight: 34 }}>
               {(v.watcherIds || []).length ? (v.watcherIds || []).map((em) => (
@@ -1360,7 +1366,8 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
   const requestClose = () => (openTaskId ? closeTask() : closeDrawer());
   const typeLabel = TICKET_TYPE_META[v.type]?.label || v.type || 'Request';
   const statusMeta = TICKET_STATUS_META[v.status] || { label: v.status, color: NX.dim };
-  const quietSelect = { height: 34, padding: '0 8px', fontSize: 13, fontWeight: 500 };
+  const priorityMark = (k) => <PriorityMark priority={k} color={PRIORITY_META[k]?.color} />;
+  const typeMark = (k) => { const m = TICKET_TYPE_META[k] || TICKET_TYPE_META.request; return <m.icon size={15} strokeWidth={1.8} />; };
   const assigneeExternal = !!personById.get(lower(t.assigneeId))?.external;
   const canRate = !t.requesterId || lower(t.requesterId) === lower(myEmail);
   const watcherNames = (v.watcherIds || []).filter((em) => lower(em) !== lower(myEmail) && lower(em) !== lower(t.requesterId)).map((em) => nameOf(em) || em);
@@ -1536,56 +1543,38 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
 
   const details = (
     <aside className="tks-det nx-scroll" ref={detRef} aria-label="Details" data-testid="ticket-details">
-      <DetailField label="Status">
-        {canEditStatus ? (
-          <TicketSelect value={v.status} onChange={pickStatus} options={statusOptions()} style={quietSelect} menuMinWidth={200} />
-        ) : (
-          <div className="tks-plain"><span className="tks-dot" style={{ background: statusMeta.color }} aria-hidden="true" />{statusMeta.label}</div>
-        )}
-      </DetailField>
-      <DetailField label="Priority">
-        {canWorking ? (
-          <TicketSelect value={v.priority} options={priorityOptions()} style={quietSelect} menuMinWidth={180}
-            onChange={(val) => saveField({ priority: val }, { undo: `Priority set to ${PRIORITY_META[val]?.label || val}.` })} />
-        ) : (
-          <div className="tks-plain">{PRIORITY_META[v.priority]?.label || v.priority || '-'}</div>
-        )}
-      </DetailField>
       {canSeeAssignSla && (
-        <DetailField label="Assignee" wrap>
+        <Prop label="Assignee">
           {/* Locked until the request is approved - the backend refuses it
-              anyway. Message / Call on Teams sit right of the picker, which
-              already shows the name (11/02/2026). */}
-          {/* The list's Assign picker, here too: who is carrying what, who is
-              away, and one optional note for the person taking it. */}
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <button ref={assignBtn} type="button" className="tks-assignee" aria-haspopup="dialog" aria-expanded={assigning}
+              anyway. The list's Assign picker, here too: who is carrying what,
+              who is away, and one optional note for the person taking it.
+              Message / Call on Teams sit right of the name (11/02/2026). */}
+          <div className="nx-cell-line">
+            <button ref={assignBtn} type="button" className="nx-cell" aria-haspopup="dialog" aria-expanded={assigning}
               aria-label={v.assigneeId ? `Assignee: ${nameOf(v.assigneeId) || v.assigneeId}. Change` : 'Assign this ticket'}
               disabled={!canWorking || t.approvalStatus === 'pending'} onClick={() => setAssigning((o) => !o)}>
-              {v.assigneeId ? (<>
-                <Avatar email={v.assigneeId} name={nameOf(v.assigneeId) || v.assigneeId} size={22} />
-                <span>{nameOf(v.assigneeId) || v.assigneeId}</span>
-              </>) : <span className="is-none">{t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'}</span>}
+              <span className="nx-cell-ic">{v.assigneeId ? <Avatar email={v.assigneeId} name={nameOf(v.assigneeId) || v.assigneeId} size={20} card={false} /> : <UserPlus size={15} strokeWidth={1.8} />}</span>
+              <span className={`nx-cell-tx${v.assigneeId ? '' : ' is-empty'}`}>{v.assigneeId ? (nameOf(v.assigneeId) || v.assigneeId) : t.approvalStatus === 'pending' ? 'Awaiting approval' : 'Unassigned'}</span>
             </button>
             <AssignPicker anchorRef={assignBtn} open={assigning} onClose={() => setAssigning(false)} people={people} me={myEmail}
               ticketId={t.id} current={v.assigneeId || ''}
               onPick={(email, note) => saveField({ assigneeId: email, ...(note ? { handoffNote: note } : {}) }, { undo: `Assigned to ${nameOf(email) || email}.` })}
               onUnassign={() => saveField({ assigneeId: '' }, { undo: 'Unassigned.' })} />
+            {v.assigneeId && (
+              <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has(lower(v.assigneeId))}
+                external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
+            )}
           </div>
-          {v.assigneeId && (
-            <PersonActions email={v.assigneeId} name={nameOf(v.assigneeId)} known={personById.has(lower(v.assigneeId))}
-              external={!!personById.get(lower(v.assigneeId))?.external} myEmail={myEmail} size="sm" />
-          )}
-        </DetailField>
+        </Prop>
       )}
       {/* "Priya is away through 12/12" - approved time off, the dates only, never a block (12/05/2026). */}
       {canSeeAssignSla && canWorking && v.assigneeId && !['resolved', 'closed'].includes(v.status) && (
-        <div style={{ paddingLeft: 96 }}><AwayHint emails={v.assigneeId} me={myEmail} nameOf={nameOf} /></div>
+        <div className="tks-hint-line"><AwayHint emails={v.assigneeId} me={myEmail} nameOf={nameOf} /></div>
       )}
       {/* The note left when the ticket was handed over - desk-side only (the
           server sends it to nobody else), until the next hand-off replaces it. */}
       {canSeeAssignSla && t.handoffNote && (
-        <div className="tks-dl" data-testid="ticket-handoff-note" style={{ paddingLeft: 96 }}>
+        <div className="tks-dl tks-hint-line" data-testid="ticket-handoff-note">
           <b>Hand-off note{t.handoffById ? ` from ${firstNameOf(nameOf(t.handoffById) || '') || nameOf(t.handoffById) || t.handoffById}` : ''}{t.handoffAt ? `, ${formatDate(t.handoffAt)}` : ''}:</b>{' '}
           {t.handoffNote}
         </div>
@@ -1594,8 +1583,32 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
       {/* "Needs a comment": nobody has said anything in longer than this
           priority's check-in cadence - words, in the Due block's own column. */}
       {commentStale(t) && !closedNow && (
-        <div className="tks-due-cap" style={{ paddingLeft: 96 }} title={`No comment in over ${COMMENT_STALE_HOURS[t.priority] ?? 24}h`}>{COMMENT_STALE_META.label}</div>
+        <div className="tks-due-cap tks-hint-line" title={`No comment in over ${COMMENT_STALE_HOURS[t.priority] ?? 24}h`}>{COMMENT_STALE_META.label}</div>
       )}
+      <Prop label="Priority">
+        {canWorking ? (
+          <MenuSelect cell ariaLabel="Priority" label={PRIORITY_META[v.priority]?.label || v.priority || '-'} current={v.priority}
+            options={priorityOptions().map(([key, text]) => ({ key, label: text }))} mark={priorityMark}
+            onPick={(val) => saveField({ priority: val }, { undo: `Priority set to ${PRIORITY_META[val]?.label || val}.` })} />
+        ) : <ReadCell mark={priorityMark(v.priority)}>{PRIORITY_META[v.priority]?.label || v.priority || '-'}</ReadCell>}
+      </Prop>
+      <Prop label="Status">
+        {canEditStatus ? (
+          <MenuSelect cell ariaLabel="Status" label={statusMeta.label} color={statusMeta.color} current={v.status} onPick={pickStatus}
+            options={statusOptions().map(([key, text]) => ({ key, label: text, color: TICKET_STATUS_META[key]?.color }))} />
+        ) : <ReadCell mark={<span style={{ width: 9, height: 9, borderRadius: '50%', background: statusMeta.color }} />}>{statusMeta.label}</ReadCell>}
+      </Prop>
+      {/* Collaborators, the task sheet's own cell and menu (Neil, 12/31/2026):
+          the people pulled in to help. They can open the ticket, reply and hear
+          about every change. */}
+      <Prop label="Collaborators" tall={(v.watcherIds || []).length > 1}>
+        {canEditCollaborators ? (
+          <PeopleCell list={v.watcherIds || []} nameOf={nameOf} label="Collaborators" empty="Add People" canRemove
+            people={collaboratorPeople(people, v.watcherIds, t.requesterId, nameOf)} onChange={(list) => saveField({ watcherIds: list })} />
+        ) : (v.watcherIds || []).length ? (v.watcherIds || []).map((em) => (
+          <ReadCell key={em} mark={<Avatar email={em} name={nameOf(em)} size={20} />}>{nameOf(em)}</ReadCell>
+        )) : <ReadCell icon={UserPlus}>-</ReadCell>}
+      </Prop>
 
       <div className="tks-sep" role="separator" />
       <RequesterBlock t={t} nameOf={nameOf} personById={personById} myEmail={myEmail} context={context} onOpenTicket={openOther} history={requesterYear}
@@ -1608,26 +1621,16 @@ export function TicketDrawer({ ticketId, onClose, startEditing = false, initialT
         ) : null} />
 
       <div className="tks-sep" role="separator" />
-      <DetailField label="Help With" top><div>{helpWith}</div></DetailField>
-      <DetailField label="Type">
-        <TicketSelect value={v.type || 'request'} onChange={(val) => saveField({ type: val })} style={quietSelect}
-          options={TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type, label: TICKET_TYPE_META[v.type]?.label || v.type }]}
-          disabled={!canWorking || confidential} />
-      </DetailField>
-      {/* Collaborators, as on a task (Sagar, Oct 14 2026): the people pulled in
-          to help. They can open the ticket, reply and hear about every change. */}
-      <DetailField label="Collaborators" top>
-        {canEditCollaborators ? (
-          <TicketPeopleMultiSelect value={v.watcherIds || []} onChange={(list) => saveField({ watcherIds: list })} {...collabExtras}
-            options={collaboratorOptions(people, [t.requesterId, ...(v.watcherIds || [])], t.requesterId)} />
-        ) : (
-          <div className="tks-plain" style={{ flexWrap: 'wrap', rowGap: 4 }}>
-            {(v.watcherIds || []).length ? (v.watcherIds || []).map((em) => (
-              <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Avatar email={em} name={nameOf(em)} size={20} />{nameOf(em)}</span>
-            )) : <span style={{ color: NX.faint }}>-</span>}
-          </div>
-        )}
-      </DetailField>
+      <Prop label="Help With">
+        <div className="tks-help"><span className="nx-cell-ic" aria-hidden="true"><LifeBuoy size={15} strokeWidth={1.8} /></span>{helpWith}</div>
+      </Prop>
+      <Prop label="Type">
+        {canWorking && !confidential ? (
+          <MenuSelect cell ariaLabel="Type" label={typeLabel} current={v.type || 'request'} mark={typeMark}
+            options={(TICKET_TYPE_ORDER.includes(v.type) ? typeIntakeOptions() : [...typeIntakeOptions(), { id: v.type || 'request', label: typeLabel }]).map((o) => ({ key: o.id, label: o.label, desc: o.desc }))}
+            width={300} onPick={(val) => saveField({ type: val })} />
+        ) : <ReadCell mark={typeMark(v.type)}>{typeLabel}</ReadCell>}
+      </Prop>
       <MoreToggle open={moreOpen} onToggle={() => setMoreOpen((o) => !o)} controls={`tks-more-${t.id}`} />
       {moreOpen && (
         <div className="tks-morebody" id={`tks-more-${t.id}`} data-testid="ticket-more">

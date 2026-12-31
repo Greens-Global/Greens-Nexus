@@ -186,11 +186,12 @@ export function useEscapeLayer(onEscape, active = true, capture = false) {
 // `asks`: onClose asks about unsaved work itself, in its own words (the ticket
 // sheet keeps a reply as a draft), so nothing here asks first.
 // The standard width of a RECORD sheet - a task, a ticket (Neil, 12/11/2026:
-// "standardize it so it feels professional and familiar"): 72% of the window,
-// never under 960px or over 1320px, never wider than the window less 40px.
+// "standardize it so it feels professional and familiar"): 72% of the window at
+// a minimum, however wide the screen (Neil, 12/31/2026 - the 1320px cap made it
+// a third of his), never under 960px, never wider than the window less 40px.
 // TaskDetailDrawer.jsx works the same out in pixels for its resizable edge.
-export const RECORD_SHEET_WIDTH = 'min(calc(100vw - 40px), max(960px, min(1320px, 72vw)))';
-export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, Math.min(1320, Math.round(windowW * 0.72))));
+export const RECORD_SHEET_WIDTH = 'min(calc(100vw - 40px), max(960px, 72vw))';
+export const recordSheetPx = (windowW) => Math.min(windowW - 40, Math.max(960, Math.round(windowW * 0.72)));
 
 export { LayerLift };
 
@@ -875,15 +876,10 @@ export function UnassignedAvatar({ size = 24, title = 'Unassigned' }) {
   );
 }
 
-// The badge on a guest/external identity wherever one can be picked. Small and
-// quiet - it labels the row, it isn't a warning.
+// Says a guest/external identity is one, wherever one can be picked: a quiet
+// word at the end of the row, no badge (the 11/17 rule).
 export function ExternalTag() {
-  return (
-    <span style={{
-      flexShrink: 0, fontSize: 11, fontWeight: 700, letterSpacing: '.03em', textTransform: 'uppercase',
-      color: NX.amber, background: 'rgba(217,119,6,0.14)', borderRadius: 5, padding: '1px 5px',
-    }}>External</span>
-  );
+  return <span style={{ flexShrink: 0, fontSize: 12, color: NX.dim }}>External</span>;
 }
 
 // A compact dropdown that picks a person (email) from the directory.
@@ -1475,6 +1471,7 @@ export function PersonSelect({ value, onChange: onChangeRaw, people, placeholder
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, ...menuRowTall(isMobile) }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
+                {p.external && <ExternalTag />}
                 {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
@@ -1484,6 +1481,7 @@ export function PersonSelect({ value, onChange: onChangeRaw, people, placeholder
                 style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink, ...menuRowTall(isMobile) }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
+                {p.external && <ExternalTag />}
                 {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
@@ -1505,7 +1503,7 @@ export function PersonSelect({ value, onChange: onChangeRaw, people, placeholder
 // whole roster at once - see teamPicks.jsx; `onSaveTeam` lets the current
 // selection be kept as a team. Both are for the Collaborators field; an
 // assignee list leaves them off.
-export function PersonMultiSelect({ value, onChange: onChangeRaw, people, placeholder = 'Select people', addTitle = 'Add people', frequent = null, teams = null, onSaveTeam = null }) {
+export function PersonMultiSelect({ value, onChange: onChangeRaw, people, placeholder = 'Select people', addTitle = 'Add people', frequent = null, teams = null, onSaveTeam = null, ariaLabel }) {
   const onChange = (v) => { noteEdit(ref.current, value, v); onChangeRaw(v); };   // the popup it sits in is told
   const [open, setOpen] = useState(false);
   // Phones: the menu is a panel over the form, so it hides the very field it
@@ -1584,7 +1582,7 @@ export function PersonMultiSelect({ value, onChange: onChangeRaw, people, placeh
   };
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button ref={triggerRef} type="button" onClick={() => (open ? setOpen(false) : openMenu())}
+      <button ref={triggerRef} type="button" aria-label={ariaLabel} onClick={() => (open ? setOpen(false) : openMenu())}
         onKeyDown={(e) => {
           if (open || touch) return;
           // Backspace on the closed field takes the last person off - the
@@ -1600,9 +1598,10 @@ export function PersonMultiSelect({ value, onChange: onChangeRaw, people, placeh
           {emails.map((em) => {
             const p = personFor(em);
             return (
-              <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px 2px 2px', fontSize: 12, color: NX.ink }}>
+              <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px 2px 2px', fontSize: 12, color: NX.ink, maxWidth: '100%', boxSizing: 'border-box' }}>
                 <Avatar email={p.email} name={p.name} size={18} card={false} />
-                {p.name}
+                {/* A long name wraps inside its chip, never past the field's edge. */}
+                <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}>{p.name}</span>
                 {/* A span, not a button - this sits inside the dropdown trigger button.
                     Out of the Tab order (tabIndex -1): each chip used to be a
                     stop of its own, so tabbing past a field with three people

@@ -64,7 +64,12 @@ beforeEach(() => { __setTablePrefsCache({ 'tickets-v3': { layout: 'pane' } }); }
 afterEach(() => { cleanup(); updateTicket.mockClear(); confirmSwitch.mockClear(); confirmSwitch.mockImplementation(() => Promise.resolve(true)); __setTablePrefsCache(null); });
 
 // A held field edit (Priority, saved on Done) is what makes the drawer dirty.
-const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
+// The task sheet's own menu (MenuSelect): open the field, pick the word.
+const pick = async (field, word) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: field })); });
+  const rows = screen.getAllByRole('button', { name: word }).filter((b) => b.classList.contains('nx-menu-row'));
+  await act(async () => { fireEvent.click(rows[rows.length - 1]); });
+};
 // A field saves the moment it changes (12/05/2026), so the one edit the pane
 // can be holding is a title or description still open in its editor.
 const holdAnEdit = () => {
@@ -148,7 +153,7 @@ describe('Tickets desk - side pane', () => {
     await screen.findByTestId('ticket-drawer');
     updateTicket.mockClear();
     confirmSwitch.mockClear();
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(updateTicket).toHaveBeenCalledWith('t1', { priority: 'high' });
     await act(async () => { key('ArrowDown'); });
     await waitFor(() => expect(within(screen.getByTestId('ticket-drawer')).getByText('Ticket #2')).toBeTruthy());

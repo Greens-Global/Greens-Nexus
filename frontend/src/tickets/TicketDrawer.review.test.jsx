@@ -69,6 +69,13 @@ afterEach(() => {
   store.tickets = [BASE]; store.ticketsLoaded = true;
 });
 
+// The task sheet's own menu (MenuSelect): open the field, pick the word.
+const pick = async (field, word) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: field })); });
+  const rows = screen.getAllByRole('button', { name: word }).filter((b) => b.classList.contains('nx-menu-row'));
+  await act(async () => { fireEvent.click(rows[rows.length - 1]); });
+};
+
 describe('TicketDrawer - pasted screenshots', () => {
   it('stores a screenshot pasted into the description before Save sends it', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} startEditing />);
@@ -166,8 +173,7 @@ describe('TicketDrawer - someone else changed it', () => {
     const { rerender } = render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
     store.tickets = [{ ...BASE, subject: 'Printer jam (2nd floor)', modifiedAt: '2026-10-01T09:03:00' }];
     rerender(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    const prio = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
-    await act(async () => { fireEvent.change(prio(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(ask).not.toHaveBeenCalled();
     expect(updateTicket).toHaveBeenCalledWith('t1', { priority: 'high' });
   });

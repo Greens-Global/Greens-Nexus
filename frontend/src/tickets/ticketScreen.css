@@ -125,50 +125,40 @@
 .tks-menu-sep { height: 1px; margin: 4px 6px; background: var(--nx-border2); }
 
 /* ── The details column: no boxes, hairlines between its parts ───────────── */
-.tks-det { flex: none; width: 320px; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 20px 24px 28px 22px; font-size: var(--fs-body); }
-.tks-f { display: flex; align-items: center; gap: 8px; min-height: 36px; }
-.tks-f.is-top { align-items: flex-start; }
-.tks-f.is-top > .tks-fl { padding-top: 9px; }
-.tks-fl { flex: none; width: 84px; font-size: var(--fs-label); color: var(--nx-dim); }
-.tks-fv { flex: 1; min-width: 0; font-weight: 500; color: var(--nx-ink); }
-.tks-fv.is-wrap { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-/* A field reads as its value - words, not a row of boxes. The picker's frame
-   comes up when the pointer or the keyboard reaches it. (The pickers style
-   themselves inline, hence the !important.) */
-.tks-det > .tks-f > .tks-fv > div > button,
-.tks-det > .tks-f > .tks-fv > div > div > button { width: 100%; border-color: transparent !important; background: transparent !important; box-shadow: none !important; transition: border-color .12s var(--ease-out, ease), background-color .12s var(--ease-out, ease); }
-.tks-det > .tks-f > .tks-fv > div > button:hover,
-.tks-det > .tks-f > .tks-fv > div > div > button:hover,
-.tks-det > .tks-f > .tks-fv > div > button:focus-visible,
-.tks-det > .tks-f > .tks-fv > div > div > button:focus-visible,
-.tks-det > .tks-f > .tks-fv > div > button[aria-expanded="true"],
-.tks-det > .tks-f > .tks-fv > div > div > button[aria-expanded="true"] { border-color: var(--nx-border) !important; background: var(--nx-surface) !important; }
+/* The column, its rows (.tsk-prop) and cells (.nx-cell) are the task sheet's own
+   (tasks/taskSheet/taskSheet.css) - never a second look here. */
+.tks-hint-line { padding-left: 146px; }
+/* 2px between rows, as .tsk-props gives a task's. */
+.tks-det > .tsk-prop { margin-bottom: 2px; }
+/* A help topic typed in words takes the column's whole width, under its label. */
+.tks-det > .tsk-prop:has(.tks-help input) { grid-template-columns: minmax(0, 1fr); padding-top: 8px; }
+.tks-det > .tsk-prop:has(.tks-help input) .tks-help { padding-left: 0; }
+.tks-det > .tsk-prop:has(.tks-help input) .tks-help > .nx-cell-ic { display: none; }
+.tks-help input { font-size: var(--fs-body); }
+/* Help With is a picker with a look of its own: here it reads as a cell. */
+.tks-help { position: relative; padding-left: 30px; }
+.tks-help > .nx-cell-ic { position: absolute; left: 8px; top: 7px; }
+.tks-help > div:first-of-type button { border-color: transparent !important; background: transparent !important; box-shadow: none !important; font-size: var(--fs-body) !important; font-weight: 500 !important; min-height: 34px; padding: 0 8px !important; }
+.tks-help > div:first-of-type button:hover, .tks-help > div:first-of-type button:focus-visible { background: var(--nx-hover) !important; }
+.tks-help > div:first-of-type button > span > span { white-space: normal !important; overflow-wrap: anywhere; text-align: left; }
 .tks-plain { display: flex; align-items: center; gap: 7px; min-height: 34px; overflow-wrap: anywhere; }
-.tks-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.tks-due { padding: 2px 0 6px 96px; }
+.tks-due { padding: 2px 0 6px 146px; }
 .tks-due-cap { margin-top: 5px; font-size: var(--fs-label); color: var(--nx-dim); }
 .tks-sep { height: 1px; background: var(--nx-border2); margin: 14px 0; }
 .tks-who2 { display: flex; align-items: center; gap: 12px; }
 .tks-who2-words { flex: 1; min-width: 0; }
-.tks-who2-name { font-size: var(--fs-title); font-weight: 600; color: var(--nx-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tks-who2-role { font-size: var(--fs-label); color: var(--nx-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-who2-name { font-size: var(--fs-title); font-weight: 600; color: var(--nx-ink); overflow-wrap: anywhere; }
+.tks-who2-role { font-size: var(--fs-label); color: var(--nx-dim); overflow-wrap: anywhere; }
 .tks-dl { margin-top: 8px; font-size: var(--fs-label); line-height: 1.55; color: var(--nx-dim); }
 .tks-dl b { font-weight: 600; color: var(--nx-ink); }
 .tks-dl button { border: 0; background: transparent; padding: 0; font: inherit; color: var(--nx-dim); cursor: pointer; text-align: left; text-decoration: underline; text-decoration-color: var(--nx-border); text-underline-offset: 3px; }
 .tks-dl button:hover { color: var(--nx-ink); }
-.tks-dl .tks-dl-row { display: block; max-width: 100%; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-dl .tks-dl-row { display: block; max-width: 100%; margin-top: 2px; overflow-wrap: anywhere; }
 /* One of the requester's tickets: its subject, then its state and day under it. */
 .tks-dl .tks-dl-pair { margin-top: 5px; }
-.tks-dl .tks-dl-pair button { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tks-dl .tks-dl-pair button { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .tks-dl .tks-dl-pair span { display: block; color: var(--nx-faint); font-variant-numeric: tabular-nums; }
-/* The Assignee field: the person, and a click away the Assign picker. */
-.tks-det .tks-assignee { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-left: -8px; border: 1px solid transparent; border-radius: 8px; font: inherit; font-weight: 500; color: var(--nx-ink); cursor: pointer; text-align: left; }
-.tks-det .tks-assignee > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tks-det .tks-assignee .is-none { color: var(--nx-faint); }
-.tks-det .tks-assignee:disabled { cursor: default; }
-.tks-det .tks-fv button > span { min-width: 0; }
-.tks-det .tks-fv button > span > span { white-space: nowrap; text-align: left; }
-.tks-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 500; color: var(--nx-dim); cursor: pointer; }
+.tks-more { display: inline-flex; align-items: center; gap: 4px; margin-top: 14px; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 600; color: var(--nx-dim); cursor: pointer; }
 .tks-more:hover { color: var(--nx-ink); }
 .tks-more svg { transition: transform .13s; }
 .tks-more[aria-expanded="true"] svg { transform: rotate(90deg); }
@@ -185,12 +175,12 @@
 .tks.is-pane .tks-state { font-size: var(--fs-body); margin-top: 6px; }
 .tks.is-pane .tks-msgs { padding: 18px 20px 8px; }
 .tks.is-pane .tks-compw { padding: 8px 20px 16px; }
-.tks.is-pane .tks-det { width: 288px; padding: 16px 18px 24px 18px; }
+.tks.is-pane .tks-det { width: 320px; padding: 16px 18px 24px 18px; }
 .tks.is-pane .tks-to, .tks.is-pane .tks-hint, .tks.is-pane .tks-tool-word { display: none; }
 .tks-details-toggle { display: none; }
 .tks.is-narrow .tks-details-toggle { display: inline-flex; }
 .tks.is-narrow .tks-body { flex-direction: column; }
-.tks.is-narrow .tks-det { display: none; width: auto; border-left: 0; flex: 1; padding: 16px 20px 24px; }
+.tks.is-narrow .tks-det { display: none; width: auto; max-width: none; border-left: 0; flex: 1; padding: 16px 20px 24px; }
 .tks.is-narrow.show-details .tks-det { display: block; }
 .tks.is-narrow.show-details .tks-thread { display: none; }
 

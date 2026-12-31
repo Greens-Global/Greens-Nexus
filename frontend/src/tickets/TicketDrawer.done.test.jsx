@@ -43,13 +43,19 @@ const { dialog } = await import('../ui/dialog');
 
 afterEach(() => { cleanup(); updateTicket.mockClear(); vi.restoreAllMocks(); });
 
-const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
+// The task sheet's own menu (MenuSelect): open the field, pick the word.
+const pick = async (field, word) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: field })); });
+  const rows = screen.getAllByRole('button', { name: word }).filter((b) => b.classList.contains('nx-menu-row'));
+  await act(async () => { fireEvent.click(rows[rows.length - 1]); });
+};
+const shows = (field) => screen.getByRole('button', { name: field }).textContent;
 
 describe('TicketDrawer saves each field as it changes', () => {
   it('saves a field change at once, in one call - no Done, no Unsaved Changes', async () => {
     const onClose = vi.fn();
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(updateTicket).toHaveBeenCalledTimes(1);
     expect(updateTicket).toHaveBeenCalledWith('t1', { priority: 'high' });
     expect(screen.queryByText('Unsaved Changes')).toBeNull();
@@ -60,7 +66,7 @@ describe('TicketDrawer saves each field as it changes', () => {
   it('offers Undo after a Priority change, and Undo saves the old value back', async () => {
     const undo = vi.spyOn(dialog, 'undo').mockImplementation(() => {});
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(undo).toHaveBeenCalledTimes(1);
     expect(undo.mock.calls[0][0]).toBe('Priority set to High.');
     await act(async () => { undo.mock.calls[0][1](); });
@@ -69,7 +75,7 @@ describe('TicketDrawer saves each field as it changes', () => {
 
   it('saves nothing when the value picked is the one it already has', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'medium' } }); });
+    await pick('Priority', 'Medium');
     expect(updateTicket).not.toHaveBeenCalled();
   });
 
@@ -78,18 +84,18 @@ describe('TicketDrawer saves each field as it changes', () => {
     const alert = vi.spyOn(dialog, 'alert').mockResolvedValue(true);
     const undo = vi.spyOn(dialog, 'undo').mockImplementation(() => {});
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(alert).toHaveBeenCalledTimes(1);
     expect(alert.mock.calls[0][0]).toMatch(/not saved.*This ticket is locked/);
     expect(undo).not.toHaveBeenCalled();
-    expect(prioritySelect().value).toBe('medium');
+    expect(shows('Priority')).toBe('Medium');
   });
 
   it('closes without asking about fields - they are already saved', async () => {
     const onClose = vi.fn();
     const ask = vi.spyOn(dialog, 'confirm').mockResolvedValue(false);
     render(<TicketDrawer ticketId="t1" onClose={onClose} />);
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     await act(async () => { fireEvent.keyDown(window, { key: 'Escape' }); });
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(ask).not.toHaveBeenCalled();

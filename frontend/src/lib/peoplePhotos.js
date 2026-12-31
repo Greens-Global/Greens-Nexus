@@ -4,7 +4,8 @@ import { api } from '../api';
 // People profile photos for the whole app, keyed by lowercased work email.
 // The source is the curated Nexus People directory (nexus_employees.photo_url) -
 // the same list every people picker reads, never an M365/GAL-derived one (see
-// CLAUDE.md) - fetched once per session and shared, so a header avatar and fifty
+// CLAUDE.md), externals included for whoever may see them - fetched once per
+// session and shared, so a header avatar and fifty
 // task avatars cost one request between them. Module-scope cache + subscriber
 // set so avatars that mounted before the directory arrived re-render when it does.
 let _photoMap = null;
@@ -16,7 +17,7 @@ function _load() {
   // A throw (an api without the call, as in a test's partial mock) lands in
   // the catch below instead of the render.
   let req;
-  try { req = api.getPeopleDirectory(); } catch (e) { req = Promise.reject(e); }
+  try { req = api.getPeopleDirectory(true); } catch (e) { req = Promise.reject(e); }
   _photoPromise = Promise.resolve(req).then((rows) => {
     _photoMap = {};
     _photoFailed = false;

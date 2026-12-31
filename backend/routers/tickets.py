@@ -853,13 +853,14 @@ def _intake_company(db: Session, user: dict, requested: str | None, requester_em
     requester's own choice is only honoured when an admin has actually
     turned the company field on AND picked that exact company to offer -
     otherwise (the setting is off, or off a stray/manipulated value) it
-    silently falls back to their own People-record company."""
+    silently falls back to their own People-record company. A requester with
+    no company (most externals) files under the filer's, never under none."""
     company_id = (requested or "").strip()
     if company_id and not _has_desk_grant(user, db):
         cfg = ticket_taxonomy.company_field(db)
         if not (cfg.get("enabled") and company_id in (cfg.get("companyIds") or [])):
             company_id = ""
-    return company_id or company_for(db, requester_email)
+    return company_id or company_for(db, requester_email) or company_for(db, user.get("email") or "")
 
 
 def _tell_asset_manager(db: Session, t: models.TaskTicket, manager: str, actor: str) -> None:
@@ -1438,8 +1439,9 @@ def _valid_requester(db: Session, user: dict, requested: str | None) -> str:
     Someone else must be a real person on the Nexus People list - the same
     rule /myhr/directory (the picker the form offers) applies: a work mailbox,
     not offboarded, and inside the caller's companies once the company walls
-    are armed. Guest/external identities are offered to nobody by that picker,
-    so only the desk may still name one (an agent logging a partner's call).
+    are armed. A guest or external (Neil, 12/31/2026) may be named by the desk
+    and by whoever the directory shows them to (myhr.may_see_externals) - the
+    same people the form's picker offers them to.
     A typo or a made-up address is refused rather than silently swapped for
     the caller: the person filing meant somebody, and quietly filing it as
     their own would send every update to the wrong inbox."""
@@ -1452,12 +1454,13 @@ def _valid_requester(db: Session, user: dict, requested: str | None) -> str:
     ok = (emp is not None and (emp.status or "") != "offboarded"
           and not (getattr(emp, "deleted_at", "") or ""))
     if ok and (emp.identity_type or "") in ("guest", "external") and not _has_desk_grant(user, db):
-        ok = False
+        from routers.myhr import may_see_externals
+        ok = may_see_externals(user, db)
     if ok:
         import auth
         scope = auth.company_scope(user, db)
         if scope is not None and (emp.company or "") not in scope:
-            ok = False
+            ok = not emp.company and auth.admits_blank(scope)   # as the directory
     if not ok:
         raise HTTPException(400, "The requester must be someone on the Nexus People list.")
     return email
