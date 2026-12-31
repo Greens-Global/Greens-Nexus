@@ -9395,6 +9395,20 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
    with a line back. It scrolls when the screen is short. On a phone it is a
    full-width sheet under the header with finger-sized rows. */
 .qc-wrap { position: relative; }
+/* + Journal Entry (Neil, 12/30/2026; accounting/NewEntryShortcut.jsx): the same plain
+   tile as its neighbors, with its words; a book with a + where the bar is short. */
+.top-header .je-short { width: auto; padding: 0 13px 0 10px; gap: 6px; font: inherit; font-size: var(--fs-body); font-weight: 600; white-space: nowrap; }
+.je-short .je-book { display: none; }
+@media (max-width: 1240px) { .top-header .je-short { width: 40px; padding: 0; } .je-short :is(span, .je-plus) { display: none; } .je-short .je-book { display: block; } }
+@media (max-width: 1480px) { .top-header .je-short.is-tight { width: 40px; padding: 0; } .je-short.is-tight :is(span, .je-plus) { display: none; } .je-short.is-tight .je-book { display: block; } }
+.je-mine { list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow-y: auto; }
+.je-mine li + li { border-top: 1px solid var(--border-color); }
+.je-mine button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 11px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.je-mine button:hover { background: var(--bg-secondary); }
+.je-mine button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.je-mine svg { flex: none; margin-top: 2px; color: var(--text-secondary); }
+.je-mine b { display: block; font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.je-mine small { display: block; margin-top: 1px; font-size: var(--fs-label); color: var(--text-secondary); }
 /* The bolt (Neil, 11/13/2026: "it feels a bit out of place compared to the
    other icons"): the SAME plain tile as the bell and Help - .icon-btn's own
    background, corners and press, no edge, no shadow. Only the bolt

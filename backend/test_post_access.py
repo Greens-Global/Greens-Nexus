@@ -72,6 +72,30 @@ def test_editor_posts_full_is_also_a_bookkeeper_and_viewer_opens_nothing(db):
     assert ama_review.is_bookkeeper(db, mail("Neil"))
 
 
+def test_acting_as_a_bookkeeper_does_not_lend_their_access(db):
+    """Neil, 12/30/2026: "make sure no one except those that have authorization
+    to write to intacct can use it"."""
+    import audit_capture
+    from routers import roles
+    hold(db, "b", "intacct-post:full", mail("Urmi"))
+    hold(db, "n", "intacct-post:editor", mail("Neil"))
+    cache.module_grants.invalidate()
+
+    def seen(real, acting=""):
+        _, token = audit_capture.begin_request("/x", "POST")
+        try:
+            audit_capture.note_identity(real, acting)
+            me = acting or real
+            return ama_review.may_push(db, me), ama_review.is_bookkeeper(db, me), roles._can_post_entries(db, me)
+        finally:
+            audit_capture.end_request(token)
+    assert seen(mail("Urmi")) == (True, True, True)
+    assert seen(mail("Pranshu")) == (False, False, False)                              # the highest tier, no access
+    assert seen(mail("Pranshu"), mail("Urmi")) == (False, False, False)                # nor by acting as Urmi
+    assert seen(mail("Neil"), mail("Urmi")) == (True, False, True)                     # Neil posts himself; he is no bookkeeper
+    assert seen(mail("Urmi"), mail("Natasha")) == (False, False, False)                # acting as somebody without it
+
+
 def test_somebody_who_left_no_longer_posts_and_nothing_waits_on_them(db):
     hold(db, "b", "intacct-post:full", mail("Urmi"), mail("Vinod"))
     db.get(m.NexusEmployee, "Vinod").status = "offboarded"

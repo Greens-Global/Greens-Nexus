@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shortcutGroups, allShortcuts, keysText, NEW_TASK_KEYS } from './shortcutList';
+import { shortcutGroups, allShortcuts, keysText, NEW_ENTRY_KEYS, NEW_TASK_KEYS } from './shortcutList';
 import { ACTIONS } from './quickCreate';
 import { quickNoteKeys, isQuickNoteKey } from '../notes/notesModel';
 import { isSearchShortcut, isFindShortcut } from './keys';
@@ -46,6 +46,10 @@ describe('each listed shortcut is the real one', () => {
 
   it('New Task: the keys on Quick Actions\' own task row', () => {
     expect(ACTIONS.find((a) => a.key === 'task')?.keys).toBe(NEW_TASK_KEYS);
+    expect(ACTIONS.find((a) => a.key === 'journal-entry')?.keys).toBe(NEW_ENTRY_KEYS);
+    // Told only to the people who may write to Intacct.
+    const said = (o) => allShortcuts(o).some((r) => r.label === 'New Journal Entry');
+    expect([said(), said({ canPostEntries: true })]).toEqual([false, true]);
     expect(row('New Task').keys).toEqual(['C then T']);
   });
 

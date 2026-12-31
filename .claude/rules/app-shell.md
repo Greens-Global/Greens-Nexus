@@ -119,6 +119,9 @@ paths:
   menu are `components/QuickCreate.jsx`. A new action = one `ACTIONS` row
   whose `go` / `compose` / `run` opens the module's own form - never a form
   in the header, never a third step, never a second quick menu.
+  For the people who may write to Intacct the first icon is Journal Entry
+  (Neil, 12/30/2026) and New Board is under New; + Journal Entry stands beside
+  the bolt in Accounting alone, the ONE button of a module in the top header.
   Scan a Tag (Neil, 12/11/2026: "a great addition to the quick actions",
   never a tile in the phone's top bar) is the one row with no group, first
   under the four icons, where a camera is (every phone; a computer with

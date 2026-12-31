@@ -5,6 +5,7 @@
 import { ChevronLeft } from 'lucide-react';
 import { FS } from '../lib/typeScale';
 import { shortcutGroups } from '../lib/shortcutList';
+import { useRole } from '../contexts/RoleContext';
 
 const ROW = {
   display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12,
@@ -25,7 +26,8 @@ function Keys({ keys }) {
 }
 
 export default function ShortcutsPage({ onBack, mac }) {
-  const groups = shortcutGroups(mac === undefined ? undefined : { mac });
+  const canPostEntries = !!useRole()?.canPostEntries;
+  const groups = shortcutGroups({ ...(mac === undefined ? {} : { mac }), canPostEntries });
   return (
     <div className="hw-scroll hw-pad" data-help-shortcuts="">
       <button type="button" className="hw-back" onClick={onBack}><ChevronLeft size={16} /> Back</button>

@@ -51,12 +51,29 @@ describe('ACTIONS', () => {
   });
 
   it('the top row is New Task, New Ticket, New Note, New Board (Neil, 11/12/2026)', () => {
-    const { tiles, rows } = layoutActions(ACTIONS.filter((it) => it.key !== 'scan'));
+    const { tiles, rows } = layoutActions(ACTIONS.filter((it) => !['scan', 'journal-entry'].includes(it.key)));
     expect(tiles.map((t) => t.label)).toEqual(['New Task', 'New Ticket', 'New Note', 'New Board']);
     expect(rows.map((r) => r.label)).toEqual(['New', 'Request', 'Send']);
     expect(rows[1].hint).toBe('Time Off, Reimbursement, Purchase Request, Item, Fill a Form, Time Sheet Fix, Report a Problem');
     expect(rows[0].hint).toBe('Task, Ticket, Note, Board, Document, Sheet, Daily Log, Deal');
     expect(rows[2].hint).toBe('Email, Event, Kudos, Announcement');
+  });
+
+  it('Journal Entry is first for the people who may write to Intacct, and in nobody else\'s list (Neil, 12/30/2026)', () => {
+    // The highest tier with Accounting at Full, but without the access: not offered.
+    const top = { can: () => true, myGrantedModules: new Map([['accounting', 'full'], ['intacct-post', 'viewer']]), canAccessModule: () => true };
+    const has = (r) => visibleActions(r).some((it) => it.key === 'journal-entry');
+    expect([has(top), has({ ...top, canPostEntries: 'yes' }), has({ ...top, canPostEntries: true })]).toEqual([false, false, true]);
+    // Without Accounting there is nowhere for it.
+    expect(has({ can: (t) => t === 'employee', myGrantedModules: new Map(), canAccessModule: () => false, canPostEntries: true })).toBe(false);
+    const { tiles, rows } = layoutActions(visibleActions({ ...top, canPostEntries: true }));
+    expect(tiles.map((t) => t.label)).toEqual(['Journal Entry', 'New Task', 'New Ticket', 'New Note']);
+    expect(rows[0].hint).toMatch(/^Journal Entry, Task, Ticket, Note, Board/);
+    expect(findActions(visibleActions(top), 'journal')).toEqual([]);
+    // An entry is written on a computer.
+    const mm = window.matchMedia;
+    window.matchMedia = (q) => ({ matches: q.includes('640'), addEventListener() {}, removeEventListener() {} });
+    try { expect(has({ ...top, canPostEntries: true })).toBe(false); } finally { window.matchMedia = mm; }
   });
 
   it('offers Scan a Tag only where there is a camera, never to a guest, as its own row first under the tiles (Neil, 12/11/2026)', () => {

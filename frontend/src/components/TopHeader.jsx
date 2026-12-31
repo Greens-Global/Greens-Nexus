@@ -6,6 +6,7 @@ import QuickNoteButton from "../notes/QuickNoteButton";
 import { useHeaderTabs, ModuleBar } from "./ModuleTabs";
 import { exitFullWidth } from './FullScreenButton';
 import MyProfileModal from "./MyProfileModal";
+import NewEntryShortcut from "./accounting/NewEntryShortcut";
 import QuickCreate from "./QuickCreate";   // the Quick Actions bolt (11/12/2026; the "+" Create menu before it)
 import { readStopEmail, setPendingEmailStop } from "../lib/emailStop";
 
@@ -60,7 +61,7 @@ import { useAccountAppearance } from '../lib/appearancePrefs';
 
 export default function TopHeader({ title, activeView, theme, onThemeToggle, sidebarPinned, onSidebarPinnedChange, onMobileToggle, canGoBack, onBack, onNavigate, prevLabel, pageNameRef, prevView }) {
   const { instance, accounts } = useMsal();
-  const { isExternal, myTier, myTitle } = useRole();
+  const { isExternal, myTier, myTitle, canPostEntries } = useRole();
   // Module tab strip published by the active module (<ModuleTabs>) - drawn
   // in the module bar under this header (11/05/2026); read here only for the
   // screen-reader page name. The search bar sits in the right cluster on
@@ -385,6 +386,9 @@ export default function TopHeader({ title, activeView, theme, onThemeToggle, sid
 
       <div className="header-right">
         {searchBar}
+        {/* + Journal Entry (Neil, 12/30/2026): in Accounting, for the people who may write to
+            Intacct and nobody else. Everywhere else the bolt starts one. */}
+        {canPostEntries && <NewEntryShortcut inBar={activeView === 'accounting'} tight={sidebarPinned} />}
         {/* Quick Actions (Neil, 11/12/2026): the green bolt beside the search bar
             starts a task, a ticket, a note, a request... from any screen, in one
             tap or two - components/QuickCreate.jsx. */}
