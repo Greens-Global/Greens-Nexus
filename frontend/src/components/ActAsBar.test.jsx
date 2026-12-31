@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
 // The Act As bar (Neil, 12/02/2026): across the very top of the window while
 // acting as someone - the name, the end time, Switch Person and Exit Act As,
@@ -27,13 +27,13 @@ const { titleFor } = await import('../lib/actAsTitle');
 
 const ACTING = {
   sessionId: 's1', targetEmail: 'priya.shah@greensglobal.com',
-  targetName: 'Priya Shah', expiresAt: '2026-12-03T02:17:00Z',
+  targetName: 'Priya Shah', expiresAt: new Date(Date.now() + 40 * 60_000).toISOString(),
 };
 
 function role(actingAs) {
   return {
     actingAs, stopActAs: vi.fn(() => Promise.resolve()),
-    startActAs: vi.fn(() => Promise.resolve()), switchActAs: vi.fn(() => Promise.resolve()),
+    startActAs: vi.fn(() => Promise.resolve()), switchActAs: vi.fn(() => Promise.resolve()), keepActingAs: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -117,5 +117,60 @@ describe('the Act As bar', () => {
     expect(screen.getByRole('dialog', { name: 'Switch Person' })).toBeTruthy();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Switch Person' })).toBeNull();
+  });
+});
+
+// Neil, 12/30/2026: "the time expires [and] it doesn't remove the top bar so it still looks like you are acting as".
+describe('the end of it', () => {
+  const START = new Date('2026-12-30T20:00:00Z');
+  const ending = (minutes, more = {}) => ({ ...role({ ...ACTING, expiresAt: new Date(START.getTime() + minutes * 60_000).toISOString() }), ...more });
+  afterEach(() => vi.useRealTimers());
+  const go = (value) => { vi.useFakeTimers(); vi.setSystemTime(START); roleState.value = value; render(<ActAsBar />); };
+  const bar = () => screen.queryByRole('region', { name: 'Acting As' });
+
+  it('counts down the last five minutes, and offers to carry on', async () => {
+    go(ending(6));
+    expect(bar().textContent).toMatch(/Ends \d{1,2}:\d{2} (AM|PM)/);
+    expect(screen.queryByRole('button', { name: 'Keep Acting' })).toBeNull();
+    act(() => { vi.advanceTimersByTime(60_100); });
+    expect(screen.getByText('Ends in 5 minutes')).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(60_100); });
+    expect(screen.getByText('Ends in 4 minutes')).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep Acting' })); });
+    expect(roleState.value.keepActingAs).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the bar and the tab title away the moment the time is up, and asks', () => {
+    document.title = 'Tasks';
+    go(ending(1));
+    expect(document.title).toBe('Acting As Priya Shah - Tasks');
+    act(() => { vi.advanceTimersByTime(60_100); });
+    expect(bar()).toBeNull();
+    expect(document.title).toBe('Tasks');
+    expect(document.documentElement.style.getPropertyValue('--nx-actas-h')).toBe('');
+    const card = screen.getByRole('alertdialog', { name: 'Act As Has Ended' });
+    expect(card.textContent).toMatch(/Your time as Priya Shah ended at \d{1,2}:\d{2} (AM|PM)\./);
+    fireEvent.click(screen.getByRole('button', { name: 'Back To My Account' }));
+    expect(roleState.value.stopActAs).toHaveBeenCalledTimes(1);
+  });
+
+  it('sees it when a laptop that slept past the end wakes up', () => {
+    go(ending(30));
+    vi.setSystemTime(new Date(START.getTime() + 45 * 60_000));      // asleep: no timer ran
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(bar()).toBeNull();
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+  });
+
+  it('believes the server before its own clock, and gives no time it does not know', () => {
+    go(ending(30, { actAsRefused: true }));
+    expect(bar()).toBeNull();
+    expect(screen.getByRole('alertdialog').textContent).toContain('Your time as Priya Shah ended. Nothing');
+  });
+
+  it('says so when it cannot be started again', async () => {
+    go(ending(-1, { keepActingAs: vi.fn(() => Promise.reject(new Error('Not found'))) }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Keep Acting As Priya' })); });
+    expect(screen.getByRole('alert').textContent).toBe('Not found');
   });
 });
