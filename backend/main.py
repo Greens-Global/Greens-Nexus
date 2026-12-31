@@ -1626,6 +1626,8 @@ def _run_migrations():
             "ALTER TABLE workers_comp_rates ADD COLUMN description VARCHAR DEFAULT ''",
             # Workflow texts (11/05/2026) - see the Postgres list.
             "ALTER TABLE nexus_person_prefs ADD COLUMN workflow_sms INTEGER DEFAULT 1",
+            # Birthday posts opt-out (12/30/2026) - see the Postgres list.
+            "ALTER TABLE nexus_person_prefs ADD COLUMN celebrations INTEGER DEFAULT 1",
             # Sheets and live editing (11/05/2026) - see the Postgres list.
             "ALTER TABLE documents ADD COLUMN kind VARCHAR DEFAULT ''",
             "ALTER TABLE documents ADD COLUMN shared_with TEXT DEFAULT '[]'",
@@ -4114,6 +4116,10 @@ def _run_migrations():
         # workflow's Send A Text Message skips this person; set in Profile >
         # Phone Notifications. models.NexusPersonPref.workflow_sms.
         "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS workflow_sms INTEGER DEFAULT 1",
+        # Birthday and work anniversary posts in Teams (12/30/2026,
+        # teams_celebrations.py): 0 = this person turned them off.
+        # models.NexusPersonPref.celebrations.
+        "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS celebrations INTEGER DEFAULT 1",
         # Workflow texts and emails held for quiet hours or grouped into one
         # summary (11/05/2026, workflows/outbox.py) - a new table: explicit RLS.
         # models.WorkflowMessage.
@@ -5853,6 +5859,13 @@ async def lifespan(app: FastAPI):
             _tasks.append(_a.create_task(department_teams_loop()))
         except Exception as e:
             print(f"[startup] department teams loop skipped: {e}")
+        try:
+            # Birthdays and work anniversaries in Teams (Neil, 12/30/2026):
+            # every ten minutes, Graph in a thread. See teams_celebrations.py.
+            from teams_celebrations import teams_celebrations_loop
+            _tasks.append(_a.create_task(teams_celebrations_loop()))
+        except Exception as e:
+            print(f"[startup] teams celebrations loop skipped: {e}")
         try:
             # ...and the follow-up on a weather call: a second text to anyone
             # silent after 30 minutes, the decider told after 60. weather_call.py.

@@ -7147,6 +7147,10 @@ class NexusPersonPref(Base):
     # workflow's Send A Text Message skips this person. On by default; set in
     # Profile > Phone Notifications. ALTER lines in main.py.
     workflow_sms = Column(Integer, default=1)
+    # Birthday and work anniversary posts in Teams (12/30/2026,
+    # teams_celebrations.py): 0 = none about this person. Set in Profile >
+    # Date & Time. ALTER lines in main.py.
+    celebrations = Column(Integer, default=1)
 
 
 class TaskAutomationRun(Base):

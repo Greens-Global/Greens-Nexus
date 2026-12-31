@@ -283,6 +283,25 @@ def save_my_text_prefs(body: TextPrefIn, user: dict = Depends(get_current_user),
     return _text_pref_out(db, email)
 
 
+# Birthday and work anniversary posts in Teams (12/30/2026,
+# teams_celebrations.py): on by default. Only ever your own.
+class CelebrationsIn(BaseModel):
+    on: bool
+
+
+@router.get("/me/celebrations")
+def my_celebrations(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import teams_celebrations
+    return {"on": teams_celebrations.wants(db, user["email"])}
+
+
+@router.put("/me/celebrations")
+def save_my_celebrations(body: CelebrationsIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import teams_celebrations
+    teams_celebrations.set_wants(db, user["email"], body.on)
+    return {"on": body.on}
+
+
 @router.get("")
 def get_all_roles(
     user: dict = Depends(require_administrator),

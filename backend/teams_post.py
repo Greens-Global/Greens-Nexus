@@ -318,6 +318,10 @@ def deliver_ticket_row(db, row) -> bool:
         # A merged pull request for the team chat (merge_chat.py).
         import merge_chat
         return merge_chat.deliver(db, row)
+    if (getattr(row, "kind", "") or "") == "celebration":
+        # A birthday or work anniversary in the person's channel (teams_celebrations.py).
+        import teams_celebrations
+        return teams_celebrations.deliver(db, row)
     try:
         tok = bff_session.graph_token_for_email(db, row.agent_email)
         if not tok:
