@@ -26,10 +26,9 @@ export function CoverageCell({ loan }) {
   );
 }
 
-/** `minimum` draws the typed minimum the way the table does - a button that changes it in place. */
-export default function LoanCoverage({ loan, minimum, canEdit }) {
+/** The minimum is read here and changed under Edit Loan (Neil, 12/31/2026). */
+export default function LoanCoverage({ loan, canEdit }) {
   const c = coverage(loan);
-  const edit = minimum(c?.typed && loan.covenantTyped ? x(loan.covenantMin) : null);
   if (!c) return <div style={{ fontSize: 13, ...muted }}>{loan.wiring === 'unread' ? 'Not worked out: the ledger was not read this time.' : 'Not worked out: nothing was paid on the debt in the last 12 months.'}</div>;
   const top = Math.max(2, c.min * 1.5, Math.min(c.now, c.min * 3) * 1.1);
   const at = (v) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
@@ -52,7 +51,7 @@ export default function LoanCoverage({ loan, minimum, canEdit }) {
         {c.room != null && <span style={{ display: 'block' }}>{c.room >= 0 ? <>NOI can fall by <Amount value={c.room} /> a year before it is below the minimum.</> : <>NOI has to rise by <Amount value={-c.room} /> a year to reach the minimum.</>}</span>}
       </div>
       <div style={{ ...small, ...muted }}>
-        {loan.covenantTyped ? <>Minimum from the loan documents: {edit}</> : <>No minimum typed for this loan, so Nexus assumes {x(c.min)}. {canEdit && edit}</>}
+        {loan.covenantTyped ? <>Minimum from the loan documents: {x(loan.covenantMin)}</> : <>No minimum typed for this loan, so Nexus assumes {x(c.min)}{canEdit && ' - add it under Edit Loan'}.</>}
       </div>
     </div>
   );

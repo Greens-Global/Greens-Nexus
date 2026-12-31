@@ -24,8 +24,8 @@ import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay
 // And then the assets that are collateralized and then the lender and the loan
 // number." So the title is the BORROWER, under it what secures the loan, then
 // the lender and the loan number. Then, top to bottom, the way a person asks:
-//   what is owed     one sentence (Neil, 12/11/2026), each typed term changed
-//                    in place, and the Egnyte folders right under it
+//   what is owed     one sentence (Neil, 12/11/2026), read only - a term is
+//                    changed under Edit (12/31/2026) - and the Egnyte folders right under it
 //   the terms        beside the DEBT COVERAGE - where it lands against the
 //                    minimum, on one ruler (LoanCoverage.jsx), with Stress Test
 //   what was paid    the last 12 payments, and the history closed under them
@@ -193,12 +193,11 @@ function LineOfCredit({ loan }) {
 }
 
 /**
- * `term(field, shown)` draws a typed term (Rate, Maturity, Monthly Payment, Covenant Minimum)
- * the way the table does - a button that changes it in place for an editor. `figure(key)` is the
- * list's own drawing of a posted figure. `onPlan(kind, { start, file })` opens the amortization
+ * The typed terms (Rate, Maturity, Monthly Payment, Covenant Minimum) are read here and changed
+ * under Edit, never in place (Neil, 12/31/2026). `figure(key)` is the list's own drawing of a posted figure. `onPlan(kind, { start, file })` opens the amortization
  * window or the stress test; `scheduleTurn` moves when a schedule was saved there.
  */
-export default function LoanSheet({ loan, to, canEdit, term, figure = null, today = localDay(), rateText, onEdit, onPlan, onClose, blocked = false, scheduleTurn = 0, onOpenEntry, onDrill, onLines = null, onSaved }) {
+export default function LoanSheet({ loan, to, canEdit, figure = null, today = localDay(), rateText, onEdit, onPlan, onClose, blocked = false, scheduleTurn = 0, onOpenEntry, onDrill, onLines = null, onSaved }) {
   const given = loan.kind === 'given';
   const name = plainEntity(loan.entityName) || loan.lender || loan.loanNo || 'Loan';
   // A press on the dimmed page closes the sheet - not from under what is open over it.
@@ -213,14 +212,13 @@ export default function LoanSheet({ loan, to, canEdit, term, figure = null, toda
   const drop = useFileDrop((file) => onPlan('amortization', { start: 'upload', file }), canEdit);
   const lenderRows = kept.lender?.rows?.length ? kept.lender.rows : null;
   const when = loan.maturity && !loan.closed ? maturityWords(loan.maturity, to) : null;
-  // The lead sentence: each clause a typed term (Add for an editor when it is
-  // missing, plain words for a reader), joined with commas.
-  const clause = (field, has, shown, add, none) => (has ? shown : canEdit ? term(field, null, add) : <span style={muted}>{none}</span>);
+  // The lead sentence: each clause a typed term, or that it is not typed yet, joined with commas.
+  const clause = (has, shown, none) => (has ? shown : <span style={muted}>{none}</span>);
   const clauses = [
-    clause('ratePct', loan.ratePct != null, <>at {term('ratePct', rateText(loan))}</>, 'Add Rate', 'no rate typed'),
+    clause(loan.ratePct != null, <>at {rateText(loan)}</>, 'no rate typed'),
     // A line of credit has no set payment: said only when one is typed.
-    ...(loan.lineOfCredit && loan.monthlyPayment == null ? [] : [clause('monthlyPayment', loan.monthlyPayment != null, <>{term('monthlyPayment', <Amount value={loan.monthlyPayment} />)} a month</>, 'Add Monthly Payment', 'no monthly payment typed')]),
-    clause('maturity', !!loan.maturity, <>matures {term('maturity', formatDate(loan.maturity))}{when && <span className={`acct-loan-when ${when.tone}`}>{` - ${when.text}`}</span>}</>, 'Add Maturity', 'no maturity typed'),
+    ...(loan.lineOfCredit && loan.monthlyPayment == null ? [] : [clause(loan.monthlyPayment != null, <><Amount value={loan.monthlyPayment} /> a month</>, 'no monthly payment typed')]),
+    clause(!!loan.maturity, <>matures {formatDate(loan.maturity)}{when && <span className={`acct-loan-when ${when.tone}`}>{` - ${when.text}`}</span>}</>, 'no maturity typed'),
   ];
   const balance = figure ? figure('balance') : loan.wiring === 'missing' || loan.wiring === 'unread' ? dash : money(loan.balance);
   const tool = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 };
@@ -269,7 +267,7 @@ export default function LoanSheet({ loan, to, canEdit, term, figure = null, toda
             {!given && (
               <section aria-label="Debt Coverage" style={{ display: 'grid', gap: 8 }}>
                 {heading('Debt Coverage (DSCR)', <button type="button" className="secondary-btn" onClick={() => onPlan('stress')} style={tool}><Gauge size={13} /> Stress Test</button>)}
-                <LoanCoverage loan={loan} canEdit={canEdit} minimum={(shown) => term('covenantMin', shown, 'Add Minimum')} />
+                <LoanCoverage loan={loan} canEdit={canEdit} />
               </section>
             )}
           </div>

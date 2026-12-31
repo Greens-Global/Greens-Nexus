@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Save, Trash2, X } from 'lucide-react';
+import { Eye, Save, Trash2, X } from 'lucide-react';
 import { useBackdropClose } from './LoanDialogs';
 import { api } from '../../api';
 import Amount, { AmountInput, Figure } from './Amount';
@@ -294,7 +294,7 @@ const STRESS_COLUMNS = [
   ['dsToday', 'Debt Service Today', true], ['dsStressed', 'Debt Service Stressed', true], ['dscr', 'DSCR', true], ['result', 'Result'], ['cushion', 'NOI Cushion', true], ['breakEven', 'Break-Even Shock', true],
 ];
 
-export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEditLoan = null }) {
+export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onOpenLoan = null }) {
   const customize = useCustomizePrefs(['density', 'pageSize']);
   const py = DENSITIES.find((d) => d.key === customize.density)?.py || '5px';
   const cw = useColumnWidths('loanStress');
@@ -462,7 +462,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
                               style={{ ...control, height: 22, fontSize: 11, padding: '0 4px' }}>
                               <option value="floating">Variable</option><option value="fixed">Fixed</option>
                             </select>
-                            {onEditLoan && <button type="button" aria-label={`Edit ${y.lender || y.loanNo}`} title="Edit Loan" onClick={() => onEditLoan(loans.find((r) => String(r.id) === String(y.id)) || y)} style={iconBtn}><Pencil size={12} /></button>}
+                            {onOpenLoan && <button type="button" aria-label={`Open ${y.lender || y.loanNo}`} title="Open Loan" onClick={() => onOpenLoan(loans.find((r) => String(r.id) === String(y.id)) || y)} style={iconBtn}><Eye size={12} /></button>}
                             {canEdit && <button type="button" aria-label={`Leave ${y.lender || y.loanNo} out of the stress test`} title="Leave out of the stress test (restorable under Show Excluded)" onClick={() => setLoanExcluded(y, true)} style={iconBtn}><Trash2 size={12} /></button>}
                           </div>
                         ))}

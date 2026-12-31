@@ -104,7 +104,7 @@ describe('Edit Loan > Guarantee', () => {
 
 describe('the loan sheet > Guarantee', () => {
   const sheet = (loan, canEdit = true) => render(
-    <LoanSheet loan={loan} to="2026-10-06" canEdit={canEdit} term={(_f, shown) => shown} rateText={() => '6.1% Fixed'}
+    <LoanSheet loan={loan} to="2026-10-06" canEdit={canEdit} rateText={() => '6.1% Fixed'}
       onEdit={() => {}} onPlan={() => {}} onClose={() => {}} />);
 
   it('says recourse and each guarantor, with the burn-off under it', () => {
@@ -128,24 +128,23 @@ describe('the loan sheet > Guarantee', () => {
 describe('the loan sheet > Covenant Minimum', () => {
   const sheet = (loan, canEdit = true) => render(
     <LoanSheet loan={loan} to="2026-10-06" canEdit={canEdit} rateText={() => '6.1% Fixed'}
-      term={(field, shown) => (canEdit ? <button type="button" data-term={field}>{shown}</button> : shown)}
       onEdit={() => {}} onPlan={() => {}} onClose={() => {}} />);
   const line = () => screen.getByRole('region', { name: 'Debt Coverage' });
 
-  it('says the default applies when none is typed, and lets an editor add one', () => {
+  it('says the default applies when none is typed, and tells an editor where to add one', () => {
     const { unmount } = sheet(LOAN);
-    expect(line().textContent).toContain('No minimum typed for this loan, so Nexus assumes 1.35x.');
+    expect(line().textContent).toContain('No minimum typed for this loan, so Nexus assumes 1.35x - add it under Edit Loan.');
     expect(line().textContent).toContain('above the assumed minimum of 1.35x');
-    expect(line().querySelector('[data-term="covenantMin"]')).toBeTruthy();
     unmount();
     sheet(LOAN, false);
-    expect(line().querySelector('[data-term]')).toBeNull();
-    expect(line().textContent).toContain('assumes 1.35x');
+    expect(line().textContent).toContain('assumes 1.35x.');
+    expect(line().textContent).not.toContain('Edit Loan');
   });
 
-  it('shows the typed minimum as a term an editor can change', () => {
+  it('shows the typed minimum, read only', () => {
     sheet({ ...LOAN, covenantMin: 1.25, covenantTyped: true });
     expect(line().textContent).toContain('above the minimum of 1.25x');
-    expect(line().querySelector('[data-term="covenantMin"]').textContent).toBe('1.25x');
+    expect(line().textContent).toContain('Minimum from the loan documents: 1.25x');
+    expect(within(line()).getAllByRole('button').map((b) => b.textContent.trim())).toEqual(['Stress Test']);
   });
 });

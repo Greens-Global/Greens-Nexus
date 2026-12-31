@@ -129,8 +129,13 @@ paths:
 - **A loan is edited one way, and nothing opens behind it (Neil, 12/30/2026:
   "We have accountants in India and we can't have this lack of clarity").** The
   loan's sheet has the green Edit button at the top right, beside the X
-  (`LoanSheet.jsx`); the form it opens and the row's "..." say Edit Loan, never
-  Change Loan. A date is PICKED from the Nexus calendar, never typed ("so they can't
+  (`LoanSheet.jsx`); the form it opens says Edit Loan, never Change Loan.
+  THAT FORM IS THE ONLY PLACE A TERM CHANGES (Neil, 12/31/2026: "we should not be
+  able to edit directly from the loan screen without going in and clicking edit
+  after selecting the loan"): the rate, maturity, monthly payment and covenant
+  minimum are plain words in the list and on the sheet - never a box in a cell
+  or an "Add" link - the row's "..." has no Edit Loan, and the Stress Test tab
+  opens the loan, never the form. A date is PICKED from the Nexus calendar, never typed ("so they can't
   mess up the date": 06/05 typed in India is May 6), and shown as MM/DD/YYYY on
   every computer - the journal entry editor's too. The sheet's
   layer (`SHEET_Z`, 440) stays UNDER `.acct-side-panel` (450), so a journal
