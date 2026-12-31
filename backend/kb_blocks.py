@@ -33,6 +33,48 @@ BLOCK_TYPES = {
     "figure",   # a diagram drawn from data (Neil, 11/07/2026): steps, timeline, compare, sizes, bars, stats, layout, cycle
 }
 MARK_TYPES = {"bold", "italic", "underline", "strike", "code", "link", "highlight"}
+# The Employee Handbook is written in the Document Builder (Pranshu, 12/31/2026:
+# "the same editor which we have for document/templates"). `sanitize(styled=True)`
+# keeps the formatting that editor's ribbon makes: each value only when it has
+# exactly this shape, so nothing here can carry a script or an address.
+_COLOR = r"(?:#[0-9a-fA-F]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/]{1,40}\)|[a-zA-Z]{3,20})"
+_NUM = r"-?\d{1,4}(?:\.\d+)?"
+_TEXT_STYLES = {"color": _COLOR, "backgroundColor": _COLOR, "fontFamily": r"[\w ,'\"-]{1,80}", "fontSize": r"\d{1,3}(?:\.\d+)?(?:pt|px)"}
+_PARA_STYLES = {"textAlign": "left|center|right|justify", "lineHeight": _NUM, "indent": _NUM, "indentLeft": _NUM, "indentRight": _NUM, "indentFirst": _NUM,
+                "spacingBefore": _NUM, "spacingAfter": _NUM, "backgroundColor": _COLOR, "border": r"\d(?:\.\d+)?px (?:solid|dashed|dotted|double) " + _COLOR}
+STYLES = {
+    "paragraph": _PARA_STYLES, "heading": _PARA_STYLES,
+    "bulletList": {"listStyle": "disc|circle|square"}, "orderedList": {"type": "[1aAiI]", "start": r"\d{1,4}"},
+    "tableCell": {"backgroundColor": _COLOR}, "tableHeader": {"backgroundColor": _COLOR},
+    "image": {"width": _NUM, "height": _NUM, "borderColor": _COLOR, "frame": "simple|shadow|rounded"},
+}
+# Blocks only the Knowledge Base editor has; the Document Builder would open a page holding one empty.
+_KB_ONLY = {"checklist", "checkItem", "steps", "step", "callout", "video", "embedPage", "file", "figure"}
+_BLACK = {"#000", "#000000", "black", "rgb(0, 0, 0)", "windowtext"}   # Word's automatic color: left out, so dark mode stays readable
+_CSS = {"color": "color", "backgroundColor": "background-color", "fontFamily": "font-family", "fontSize": "font-size", "textAlign": "text-align",
+        "lineHeight": "line-height", "border": "border", "listStyle": "list-style-type"}
+_CSS_SIZE = {"indentLeft": ("margin-left", "pt"), "indentRight": ("margin-right", "pt"), "indentFirst": ("text-indent", "pt"),
+             "spacingBefore": ("margin-top", "pt"), "spacingAfter": ("margin-bottom", "pt"), "width": ("width", "px")}
+
+
+def _styles(rules: dict, attrs: dict) -> dict:
+    out = {}
+    for k, shape in rules.items():
+        v = attrs.get(k)
+        if v is None or isinstance(v, bool) or not re.fullmatch(shape, str(v)):
+            continue
+        if (v == 0 and k != "spacingAfter") or (k, v) == ("start", 1) or (k == "color" and str(v).lower() in _BLACK):
+            continue
+        out[k] = v
+    return out
+
+
+def _css(attrs: dict) -> str:
+    out = [f"{_CSS[k]}:{v}" for k, v in attrs.items() if k in _CSS]
+    out += [f"{_CSS_SIZE[k][0]}:{v}{_CSS_SIZE[k][1]}" for k, v in attrs.items() if k in _CSS_SIZE and v is not None]
+    if attrs.get("indent") and not attrs.get("indentLeft"):
+        out.append(f"margin-left:{float(attrs['indent']) * 24:g}px")
+    return f' style="{escape(";".join(out))}"' if out else ""
 CALLOUT_KINDS = ("warning", "tip", "note", "safety")
 # Figures (Neil, 11/07/2026: "graphics and visual elements in the courses").
 # A figure is DATA the app draws - never an image file - so it is crisp at any
@@ -221,29 +263,36 @@ def checklist(items: Iterable[str]) -> dict:
 
 _HTML_TAGS = {"paragraph": "p", "bulletList": "ul", "orderedList": "ol", "listItem": "li", "tableRow": "tr", "tableCell": "td",
               "tableHeader": "th", "blockquote": "blockquote", "table": "table"}
-_HTML_MARKS = {"bold": "strong", "italic": "em", "underline": "u"}
+_HTML_MARKS = {"bold": "strong", "italic": "em", "underline": "u", "strike": "s", "subscript": "sub", "superscript": "sup", "highlight": "mark", "textStyle": "span"}
 
 
-def to_html(node: dict) -> str:
-    """Words, headings, lists and tables as plain HTML, for printing. Anything
-    else prints its text."""
+def to_html(node: dict, src=lambda u: u) -> str:
+    """Words, headings, lists, tables and pictures as plain HTML, for printing.
+    Anything else prints its text. `src` turns a picture's address into one
+    the printed page can open."""
     t = node.get("type")
     if t == "text":
         out = escape(node.get("text") or "")
         for m in node.get("marks") or []:
             tag = _HTML_MARKS.get(m.get("type"))
-            out = f"<{tag}>{out}</{tag}>" if tag else out
+            a = m.get("attrs") or {}
+            out = f"<{tag}{_css({'backgroundColor': a['color']} if tag == 'mark' and a.get('color') else a)}>{out}</{tag}>" if tag else out
         return out
     if t == "hardBreak":
         return "<br>"
-    inner = "".join(to_html(c) for c in node.get("content") or [] if isinstance(c, dict))
+    attrs = node.get("attrs") or {}
+    if t == "image":
+        return f'<img src="{escape(src(attrs.get("src") or ""))}" alt="{escape(attrs.get("alt") or "")}"{_css(attrs)}>'
+    inner = "".join(to_html(c, src) for c in node.get("content") or [] if isinstance(c, dict))
     if t == "doc":
         return inner
     if t == "heading":
         level = min(6, int((node.get("attrs") or {}).get("level") or 2) + 1)   # the page's title is the h1
-        return f"<h{level}>{inner}</h{level}>"
+        return f"<h{level}{_css(attrs)}>{inner}</h{level}>"
     tag = _HTML_TAGS.get(t)
-    return f"<{tag}>{inner}</{tag}>" if tag else (inner or f"<p>{escape(node_text(node))}</p>")
+    more = "".join(f' {k}="{int(attrs[k])}"' for k in ("colspan", "rowspan", "start") if attrs.get(k) and attrs[k] != 1)
+    more += f' type="{attrs["type"]}"' if t == "orderedList" and attrs.get("type") else ""
+    return f"<{tag}{more}{_css(attrs)}>{inner}</{tag}>" if tag else (inner or f"<p>{escape(node_text(node))}</p>")
 
 
 # ----------------------------------------------------------------- parsing
@@ -381,12 +430,13 @@ def section_names(d: dict) -> set[str]:
 _SAFE_HREF = re.compile(r"^(https?://|mailto:|/|#)", re.IGNORECASE)
 
 
-def sanitize(d: Any, image_ok=None) -> dict:
+def sanitize(d: Any, image_ok=None, styled: bool = False) -> dict:
     """Keep only known nodes / marks / attrs. Unknown nodes keep their text as
     a paragraph. `image_ok(url) -> bool` decides which image sources survive
     (the router passes the storage-URL rule); a rejected image is dropped,
     its alt text kept, so a page never carries a data: blob or an outside
-    image into the database."""
+    image into the database. `styled` keeps the Document Builder's formatting
+    (STYLES above) and turns what a handbook has no place for into its words."""
     d = loads(d)
 
     def ok_img(u: Any) -> bool:
@@ -395,6 +445,11 @@ def sanitize(d: Any, image_ok=None) -> dict:
     def fix_marks(marks: Any) -> list:
         out = []
         for m in marks or []:
+            if styled and isinstance(m, dict) and m.get("type") in ("textStyle", "highlight", "subscript", "superscript"):
+                a = _styles(_TEXT_STYLES if m["type"] in ("textStyle", "highlight") else {}, m.get("attrs") or {})
+                if a or m["type"] != "textStyle":
+                    out.append({"type": m["type"], "attrs": a} if a else {"type": m["type"]})
+                continue
             if not isinstance(m, dict) or m.get("type") not in MARK_TYPES:
                 continue
             if m.get("type") == "link":
@@ -414,12 +469,18 @@ def sanitize(d: Any, image_ok=None) -> dict:
             s = node.get("text")
             if not isinstance(s, str) or not s:
                 return []
+            if styled and any(isinstance(m, dict) and m.get("type") == "deletion" for m in node.get("marks") or []):
+                return []   # struck out by Track Changes in an imported Word file
             n = {"type": "text", "text": s[:20000]}
             marks = fix_marks(node.get("marks"))
             if marks:
                 n["marks"] = marks
             return [n]
-        if t not in BLOCK_TYPES or t == "doc":
+        if styled and t in ("tab", "mergeField", "footnote"):
+            a = node.get("attrs") or {}
+            s = "\t" if t == "tab" else f"{{{{{a.get('token') or ''}}}}}" if t == "mergeField" else f" ({a.get('text')})" if a.get("text") else ""
+            return [text(s)] if s else []
+        if t not in BLOCK_TYPES or t == "doc" or (styled and t in _KB_ONLY):
             txt = node_text(node).strip()
             return [paragraph(txt)] if txt else []
         attrs_in = node.get("attrs") or {}
@@ -478,9 +539,13 @@ def sanitize(d: Any, image_ok=None) -> dict:
             if kind not in FIGURE_KINDS:
                 return []
             attrs = {"kind": kind, "data": _clean_figure(kind, attrs_in.get("data") or {})}
+        if styled and t in STYLES:
+            attrs.update(_styles(STYLES[t], attrs_in))
         children: list[dict] = []
         for c in node.get("content") or []:
             children.extend(fix(c, depth + 1))
+        if styled and t in ("paragraph", "heading"):   # a text box or shape set in a line leaves its words
+            children = [x for c in children for x in (c["content"] if c["type"] == "paragraph" else [c])]
         n = {"type": t}
         if attrs:
             n["attrs"] = attrs
@@ -519,7 +584,7 @@ def sanitize(d: Any, image_ok=None) -> dict:
             if not children:
                 children = [paragraph("")]
         elif t in ("paragraph", "heading", "codeBlock"):
-            children = [c for c in children if c["type"] in ("text", "hardBreak")]
+            children = [c for c in children if c["type"] in (("text", "hardBreak", "image") if styled else ("text", "hardBreak"))]
         n["content"] = children
         return [n]
 

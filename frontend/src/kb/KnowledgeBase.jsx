@@ -32,6 +32,7 @@ const Editor = lazy(() => import('./editor/Editor'));
 const ReviewView = lazy(() => import('./editor/ReviewView'));
 const CourseBuilder = lazy(() => import('./training/CourseBuilder'));
 const HandbookView = lazy(() => import('./handbook/HandbookView'));
+const HandbookEditor = lazy(() => import('./handbook/HandbookEditor'));
 
 const TABS = [
   { key: 'library', label: 'Library', Icon: BookOpen },
@@ -74,7 +75,7 @@ export default function KnowledgeBase({ activeSub, onSubChange }) {
     case 'collection': screen = <CollectionView id={route.id} me={me} />; break;
     case 'signatures': screen = <SignaturesView id={route.id} />; break;
     case 'tasks': screen = <PageTasksView id={route.id} />; break;
-    case 'editor': screen = <Editor key={route.id || 'new'} id={route.id || 'new'} me={me} />; break;   // keyed: a new draft's id remounts it
+    case 'editor': screen = route.id === HANDBOOK_ID ? <HandbookEditor /> : <Editor key={route.id || 'new'} id={route.id || 'new'} me={me} />; break;   // keyed: a new draft's id remounts it
     case 'revision': screen = <ReviewView kind="revision" id={route.id} me={me} />; break;
     case 'review': screen = <ReviewView kind="page" id={route.id} me={me} />; break;
     case 'training': screen = <MyTraining me={me} />; break;

@@ -327,6 +327,50 @@ class Handbook(unittest.TestCase):
         self.assertIn("<h3>Policy 1</h3>", page)
         self.assertIn("The very last line &lt;b&gt;.", page)
 
+    def test_the_document_editors_formatting_is_kept_and_nothing_else(self):
+        def txt(s, *marks):
+            return {"type": "text", "text": s, "marks": list(marks)}
+        red = {"type": "textStyle", "attrs": {"color": "#c00000", "fontSize": "14pt", "fontFamily": "Georgia"}}
+        bad = {"type": "textStyle", "attrs": {"color": "red;background:url(//x)", "fontSize": "9em", "fontFamily": "a}b", "onclick": "x"}}
+        struck = {"type": "deletion", "attrs": {"author": HR}}
+        pic = "https://files.example/p.png"
+        doc = {"type": "doc", "content": [
+            {"type": "heading", "attrs": {"level": 1, "textAlign": "center", "indent": 0}, "content": [txt("Hours")]},
+            {"type": "paragraph", "attrs": {"textAlign": None, "indent": 2, "lineHeight": "1.8", "border": "1px solid red;x:y"}, "content": [
+                txt("Red", red), txt(" plain", bad), txt(" gone", struck), txt("2", {"type": "superscript"}), {"type": "tab"},
+                {"type": "mergeField", "attrs": {"token": "first_name"}}, {"type": "image", "attrs": {"src": pic, "width": 200, "x": 9}},
+                {"type": "docTextbox", "content": [{"type": "paragraph", "content": [txt("Boxed")]}]}]},
+            {"type": "pageBreak"}, {"type": "callout", "content": [kb_blocks.paragraph("Note this")]},
+            {"type": "table", "content": [{"type": "tableRow", "content": [
+                {"type": "tableCell", "attrs": {"colspan": 1, "rowspan": 1, "backgroundColor": "#eef"}, "content": [kb_blocks.paragraph("Cell")]}]}]}]}
+        self.load()
+        rev = self.call(HR, "POST", f"{P}/revisions", 201)
+        out = self.call(HR, "PATCH", f"/kb/revisions/{rev['id']}", blocks=doc, rev=rev["updated_at"])["blocks"]["content"]
+        self.assertEqual(out[0]["attrs"], {"level": 1, "textAlign": "center"})
+        self.assertEqual(out[1]["attrs"], {"lineHeight": "1.8", "indent": 2})
+        self.assertEqual([n.get("text") for n in out[1]["content"]], ["Red", " plain", "2", "\t", "{{first_name}}", None, "Boxed"])
+        self.assertEqual(out[1]["content"][0]["marks"], [red])
+        self.assertNotIn("marks", out[1]["content"][1])
+        self.assertEqual(out[1]["content"][5]["attrs"], {"src": pic, "alt": "", "width": 200})
+        self.assertEqual(out[2], kb_blocks.paragraph("Note this"))   # the Document Builder has no callout
+        self.assertEqual(out[3]["content"][0]["content"][0]["attrs"]["backgroundColor"], "#eef")
+        html = kb_blocks.to_html({"type": "doc", "content": out})
+        self.assertIn('<span style="color:#c00000;font-family:Georgia;font-size:14pt">Red</span>', html)
+        self.assertIn('<p style="line-height:1.8;margin-left:48px">', html)
+        # an ordinary page keeps to its own look
+        plain = kb_blocks.sanitize(doc)["content"][1]
+        self.assertNotIn("attrs", plain)
+        self.assertNotIn("textStyle", str(plain))
+
+    def test_opening_the_editor_is_not_writing(self):
+        self.load()
+        rev = self.call(HR, "POST", f"{P}/revisions", 201)
+        same = self.call(SUPER, "PATCH", f"/kb/revisions/{rev['id']}", blocks=rev["blocks"], rev=rev["updated_at"])
+        self.assertNotIn(SUPER, hb._writers(self.db))
+        self.call(SUPER, "PATCH", f"/kb/revisions/{rev['id']}", blocks=words("Rest breaks are fifteen minutes."), rev=same["updated_at"])
+        self.db.expire_all()
+        self.assertIn(SUPER, hb._writers(self.db))
+
     def test_it_loads_again_only_until_it_is_published(self):
         self.load()
         self.load()

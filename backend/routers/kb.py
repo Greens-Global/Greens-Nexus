@@ -205,8 +205,8 @@ class NudgeIn(BaseModel):
 
 # ----------------------------------------------------------------- helpers
 
-def _clean_blocks(blocks) -> dict:
-    return kb_blocks.sanitize(blocks, image_ok=kb_media.is_storage_url)
+def _clean_blocks(blocks, styled: bool = False) -> dict:
+    return kb_blocks.sanitize(blocks, image_ok=kb_media.is_storage_url, styled=styled)
 
 
 def _name(db: Session, email: str) -> str:
@@ -838,7 +838,7 @@ def update_page(doc_id: str, body: PageUpdate, user: dict = Depends(get_current_
     if body.summary is not None:
         d.summary = body.summary.strip()[:300]
     if body.blocks is not None:
-        kb_core.set_content(d, _clean_blocks(body.blocks))
+        kb_core.set_content(d, _clean_blocks(body.blocks, kb_handbook.is_handbook(d)))
     if body.page_type in PAGE_TYPES and d.status != "approved":
         d.page_type = body.page_type
     if body.collection_id is not None:
@@ -1197,12 +1197,13 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     if r.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "This revision is in review")
     _check_rev(r, body.rev)
+    was = (r.title, r.summary, kb_blocks.loads(r.blocks))
     if body.title is not None and body.title.strip():
         r.title = body.title.strip()[:300]
     if body.summary is not None:
         r.summary = body.summary.strip()[:300]
     if body.blocks is not None:
-        r.blocks = kb_blocks.dumps(_clean_blocks(body.blocks))
+        r.blocks = kb_blocks.dumps(_clean_blocks(body.blocks, kb_handbook.is_handbook(d)))
     if body.change_kind in ("minor", "major"):
         r.change_kind = body.change_kind
     if body.change_note is not None:
@@ -1210,7 +1211,7 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     if body.reviewer_email is not None:
         r.reviewer_email = body.reviewer_email.lower()
     r.updated_at = kb_core.now()
-    if kb_handbook.is_handbook(d):
+    if kb_handbook.is_handbook(d) and was != (r.title, r.summary, kb_blocks.loads(r.blocks)):   # opening the editor is not writing
         kb_handbook.note_writer(db, r, me_)
     db.commit()
     return _rev_out(db, r, d, user)
@@ -1470,7 +1471,7 @@ def load_handbook(body: HandbookLoad, user: dict = Depends(get_current_user), db
     """HR's file becomes the first draft. Everything after that is edited here."""
     if not kb_handbook.is_editor(user, db):
         raise HTTPException(403, "Only HR for every company can load the Employee Handbook")
-    blocks = _clean_blocks(body.blocks)
+    blocks = _clean_blocks(body.blocks, True)
     if kb_blocks.is_blank(blocks):
         raise HTTPException(422, "That file has no handbook in it")
     if _open_revision(db, kb_handbook.PAGE_ID):
@@ -2238,7 +2239,10 @@ def print_page(doc_id: str, user: dict = Depends(get_current_user), db: Session 
     meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {day} · Greens Global Knowledge Base")
     logo = ""
     if kb_handbook.is_handbook(d):   # its headings, lists and tables, not flattened lines
-        paras = kb_blocks.to_html(blocks)
+        from urllib.parse import quote
+
+        from routers.files import parse_public_url
+        paras = kb_blocks.to_html(blocks, lambda u: f"../../files/view?u={quote(u, safe='')}" if parse_public_url(u) else u)
         meta = _html.escape(" · ".join(x for x in (d.summary or "", f"Version {d.version}") if x))
         logo = f'<img src="{_html.escape(app_url())}/brand/greens-global.png" alt="Greens Global" width="200">'
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>

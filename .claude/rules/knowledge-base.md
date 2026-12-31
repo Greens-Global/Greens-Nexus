@@ -22,9 +22,15 @@ paths:
   gets one email, one bell and the yellow bar, which stays up until they
   sign - the one exception to "Open closes the notice", `PriorityBar.jsx`).
   One place to sign, at the end; the signature keeps the signer's time zone
-  and version, and every date shown is THEIR local date. It stores words
-  only (headings, lists, tables) and the reader draws the look, so an edit
-  can never lose it. No links to other modules inside it: the hiring packet
+  and version, and every date shown is THEIR local date. It is written in
+  the Document Builder, the editor of Documents and Templates (Pranshu:
+  "the same editor") - `HandbookEditor.jsx` gives it a `kindApi` with kind
+  `handbook` and the labels to leave out (`hides`); never a second handbook
+  editor, and a new builder command with no place in a handbook joins
+  `HIDES`. The ribbon's formatting is kept by `kb_blocks.sanitize(styled=
+  True)`, for this page only; the reader (`Blocks.jsx`) and the print page
+  (`to_html`) draw it, and the layout around the words is the reader's, so
+  an edit can never lose it. No links to other modules inside it: the hiring packet
   may show it later. THE REPO IS PUBLIC and the handbook is confidential:
   its text is loaded from a private file in Settings - never commit it, not
   in a seed, a test or a screenshot. The Egnyte folder stays beside it.
