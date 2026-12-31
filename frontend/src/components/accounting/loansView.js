@@ -33,6 +33,17 @@ export function coverage(r) {
   return { now, min, typed: r.covenantTyped !== false, ok: !(now < min) && !r.belowCovenant, gap: r2(Math.abs(now - min)), noi: r.noiT12 == null ? null : Number(r.noiT12), service, room: r.noiT12 == null ? null : r2(Number(r.noiT12) - min * service) };
 }
 
+const WHY = {
+  line: (a) => `${a} repaid on the credit line is left out: it is drawn again.`,
+  payoff: (a) => `${a} beyond the regular payments (a payoff or extra principal) is left out.`,
+  typed: (a) => `no payment is on the ledger, so its typed monthly payment is counted, ${a} a year.`,
+  unknown: () => 'not counted: no payment is on the ledger and none is typed.',
+};
+/** What is unusual in the payments behind a DSCR, one sentence a loan (Neil,
+ *  12/31/2026: interest plus the regular principal; the server's
+ *  coverage_service is the rule). [] = nothing to say. */
+export const coverageNotes = (r) => (r?.dscrNotes || []).filter((n) => WHY[n.why]).map((n) => `${n.lender || 'A loan'}: ${WHY[n.why](formatAmount(n.amount))}`);
+
 // Status: open loans by default (closed = nothing owed as of the date, or
 // marked inactive). It replaced Customize > Show Closed Loans.
 export const STATUSES = [['open', 'Open Loans'], ['closed', 'Closed Loans'], ['all', 'Open and Closed']];

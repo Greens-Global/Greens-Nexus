@@ -1,5 +1,5 @@
 import Amount from './Amount';
-import { coverage } from './loansView';
+import { coverage, coverageNotes } from './loansView';
 
 // Debt coverage (DSCR) on a loan (Neil, 12/31/2026: "DSCR is not really clear
 // here ... more clear what the index is vs where it lands"). One ruler: the
@@ -29,7 +29,8 @@ export function CoverageCell({ loan }) {
 /** The minimum is read here and changed under Edit Loan (Neil, 12/31/2026). */
 export default function LoanCoverage({ loan, canEdit }) {
   const c = coverage(loan);
-  if (!c) return <div style={{ fontSize: 13, ...muted }}>{loan.wiring === 'unread' ? 'Not worked out: the ledger was not read this time.' : 'Not worked out: nothing was paid on the debt in the last 12 months.'}</div>;
+  const notes = coverageNotes(loan).map((t) => <span key={t} style={{ display: 'block' }}>{t}</span>);
+  if (!c) return <div style={{ fontSize: 13, ...muted }}>{loan.wiring === 'unread' ? 'Not worked out: the ledger was not read this time.' : 'Not worked out: nothing was paid on the debt in the last 12 months.'}{notes}</div>;
   const top = Math.max(2, c.min * 1.5, Math.min(c.now, c.min * 3) * 1.1);
   const at = (v) => `${Math.max(0, Math.min(100, (v / top) * 100))}%`;
   const tone = c.ok ? 'var(--ok-fg, #15803d)' : 'var(--bad-fg, #dc2626)';
@@ -47,8 +48,9 @@ export default function LoanCoverage({ loan, canEdit }) {
         <span style={{ ...label, ...hold(c.min), top: 34, color: 'var(--text-secondary)' }}>Minimum {x(c.min)}</span>
       </div>
       <div style={{ ...small, color: 'var(--text-secondary)' }}>
-        {c.noi != null && <>Income after operating costs (NOI) <Amount value={c.noi} /> &divide; payments on the entity&apos;s loans <Amount value={c.service} />, last 12 months.</>}
+        {c.noi != null && <>Income after operating costs (NOI) <Amount value={c.noi} /> &divide; interest and regular principal on the entity&apos;s loans <Amount value={c.service} />, last 12 months.</>}
         {c.room != null && <span style={{ display: 'block' }}>{c.room >= 0 ? <>NOI can fall by <Amount value={c.room} /> a year before it is below the minimum.</> : <>NOI has to rise by <Amount value={-c.room} /> a year to reach the minimum.</>}</span>}
+        {notes}
       </div>
       <div style={{ ...small, ...muted }}>
         {loan.covenantTyped ? <>Minimum from the loan documents: {x(loan.covenantMin)}</> : <>No minimum typed for this loan, so Nexus assumes {x(c.min)}{canEdit && ' - add it under Edit Loan'}.</>}

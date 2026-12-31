@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expectedPaid, groupLoans, maturityWords, monthsTo, needsOk, owedTotal, paidTotal, periodMonths, periodWords, ratePctText, statusOk, summaryParts } from './loansView';
+import { coverageNotes, expectedPaid, groupLoans, maturityWords, monthsTo, needsOk, owedTotal, paidTotal, periodMonths, periodWords, ratePctText, statusOk, summaryParts } from './loansView';
 
 // The rules behind the Loans redesign (Neil, 12/02/2026, plan
 // https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ).
@@ -113,6 +113,12 @@ describe('loansView', () => {
     expect(expectedPaid({ ...r, debtService: 4000, closed: true }, 1)).toBeNull();
     expect(expectedPaid({ monthlyPayment: null, debtService: 4000 }, 1)).toBeNull();
   });
+  it('says what a DSCR left out or put in', () => {
+    expect(coverageNotes({ dscrNotes: [{ lender: 'City National Bank', why: 'line', amount: 492002.47 }, { lender: 'PNC', why: 'unknown', amount: 0 }] }))
+      .toEqual(['City National Bank: 492,002.47 repaid on the credit line is left out: it is drawn again.', 'PNC: not counted: no payment is on the ledger and none is typed.']);
+    expect(coverageNotes({})).toEqual([]);
+  });
+
   it('a rate keeps the digits it was typed with', () => {
     expect([6.125, 6.1, 4, 0, null].map(ratePctText)).toEqual(['6.125%', '6.10%', '4.00%', '0.00%', '']);
   });

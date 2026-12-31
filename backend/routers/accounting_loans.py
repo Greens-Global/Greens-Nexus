@@ -1245,7 +1245,8 @@ def typed_view(l: dict, s: dict) -> dict:
 
 
 # What a save can change that only the ledger can answer: the screen reads it again after these.
-_LEDGER_FIELDS = {"glAccount", "interestAccount", "vendorId", "loanType", "isActive", "balance", "originalPrincipal", "creditLimit", "internal"}
+_LEDGER_FIELDS = {"glAccount", "interestAccount", "vendorId", "loanType", "isActive", "balance", "originalPrincipal", "creditLimit", "internal",
+                  "monthlyPayment", "monthlyPi"}      # the DSCR counts the regular payment
 
 
 def _vendor_figures(f: dict, vp: dict, vy: dict) -> None:
@@ -1271,6 +1272,44 @@ def _vendor_figures(f: dict, vp: dict, vy: dict) -> None:
     f["interest"], f["interest12"], f["shared"], f["share"] = net(vp), net(vy), 0, 1.0
 
 
+def _by_balance(members: list[dict]) -> list[float]:
+    """The part of a shared figure each loan carries: by what is owed on it, evenly when nothing is."""
+    total = sum(max(0.0, m["owed"]) for m in members)
+    return [max(0.0, m["owed"]) / total if total > 0 else 1.0 / len(members) for m in members]
+
+
+def coverage_service(f: dict, paid_off: bool = False) -> tuple[float, str, float]:
+    """What one loan counts for in the entity's DSCR over the twelve months:
+    (amount, what is unusual about it, the amount that concerns) - Neil,
+    12/31/2026 ("do all together"): interest plus the REGULAR principal.
+
+    `payoff`   principal beyond the regular payments - a loan paid off, an extra
+               payment - is left out: a refinance read as a covenant breach.
+    `line`     a line of credit's principal is left out: it is paid down and drawn
+               again (Greens Family LP: 492,002 repaid read as debt service).
+    `typed`    the ledger shows no payment, so twelve of the typed monthly payment
+               count. Not for a loan taken out in these months that replaced one
+               paid off in them: the old one's payments are the year's.
+    `unknown`  nothing paid and nothing typed: not in the DSCR, and said so."""
+    interest, paid = f["interest12"] or 0.0, f["paid12"] or 0.0
+    monthly = _num(f["loan"].get("monthly_pi"))
+    line = f["ltype"] == "line_of_credit"
+    if interest + paid <= 0.005:
+        if f["closed"] or line or f["wiring"] == "unread" or (f.get("funded12") and paid_off):
+            return 0.0, "", 0.0
+        return (_r2(monthly * 12), "typed", _r2(monthly * 12)) if monthly > 0 else (0.0, "unknown", 0.0)
+    if line:
+        return _r2(interest), "line" if paid > 0.005 else "", _r2(paid)
+    regular = paid
+    if monthly > 0:
+        due = max(0.0, monthly * 12 - interest)
+        if paid - due > monthly:         # more than a payment over: not the odd cent, or a thirteenth payment in the window
+            regular = due
+    elif f["closed"]:
+        regular = 0.0                    # paid off, and its payment is not known: the payoff cannot be told from it
+    return _r2(interest + regular), "payoff" if paid - regular > 0.005 else "", _r2(paid - regular)
+
+
 def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, originals: Optional[dict] = None, vtbs: Optional[dict] = None) -> list[dict]:
     """The review figures per loan. `tbs` is {(entity, 'period'|'t12'): {gl:
     trial balance row}} for the window shown and the twelve months ending on
@@ -1283,13 +1322,13 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
     own figure). Interest paid = the net debits to the loan's interest
     account (wired / matched; see match_interest); an account several loans
     share is split by balance. DSCR is the entity's NOI over the entity's
-    whole debt service - the figure a lender looks at.
+    whole debt service - the figure a lender looks at - counted by
+    `coverage_service`: interest plus the regular principal.
 
     `vtbs` is {(entity, vendor id, 'period'|'t12'): trial balance of that
     vendor's lines, or None when it could not be read}: a loan wired to a
-    vendor takes its principal and interest from there (_vendor_figures);
-    every other loan is figured exactly as before, its share of an account
-    still counted against every loan on it."""
+    vendor takes its principal and interest from there (_vendor_figures); the
+    loans with no vendor share what those lines leave on the account."""
     originals = originals or {}
     vtbs = vtbs or {}
     by_entity: dict[str, list[dict]] = defaultdict(list)
@@ -1338,7 +1377,7 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             # there to draw on whether or not anyone has.
             closed = (not active) or (at_zero and not (ltype == "line_of_credit" and (moved12 or _num(s.get("credit_limit")) > 0)))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
-                         "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
+                         "paid": paid, "drawn": drawn, "paid12": paid12, "funded12": wiring == "ok" and bool(ay) and abs(ay.get("opening", 0.0)) < 0.005 and ay.get("credit", 0.0) > 0.005, "ltype": ltype, "guessed": guessed})
         # Interest: wired, then matched, then the entity's leftover interest accounts shared.
         claimed: set[str] = set()
         for f in figs:
@@ -1360,30 +1399,56 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             if "accounts" not in f:
                 share = leftover and not f["given"] and f["wiring"] == "ok" and not f["closed"]
                 f["accounts"], f["interestSource"] = (leftover, "shared") if share else ((), "none")
-        groups: dict[tuple, list[dict]] = defaultdict(list)
+        # The loans wired to a vendor read that vendor's lines (Oct 22). Then what is
+        # left on an account is shared by the loans with none: a dollar of interest
+        # is counted ONCE (Neil, 12/31/2026) - the vendor's loan took its lines and
+        # the others still split the whole account.
+        by_vendor: dict[str, list[dict]] = defaultdict(list)
         for f in figs:
-            if f["accounts"]:
-                groups[f["accounts"]].append(f)
-        for accts, members in groups.items():
-            def net(tb, accts=accts, members=members):
-                sign = -1 if members[0]["given"] else 1
-                return _r2(sum(sign * ((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0)) for c in accts))
-            month_i, t12_i = net(tp), net(ty)
-            total = sum(max(0.0, m["owed"]) for m in members)
-            for m in members:
-                share = (max(0.0, m["owed"]) / total) if total > 0 else 1.0 / len(members)
-                m["interest"], m["interest12"], m["shared"] = _r2(month_i * share), _r2(t12_i * share), len(members) - 1
-                m["share"] = round(share, 6)
-        for f in figs:
-            vendor = str(f["s"].get("vendor_id") or "").strip()
-            f["vendor"], f["vendorUnread"] = vendor, False
-            if not vendor:
+            f["vendor"], f["vendorUnread"] = str(f["s"].get("vendor_id") or "").strip(), False
+            if not f["vendor"]:
                 continue
-            vp, vy = vtbs.get((entity, vendor, "period")), vtbs.get((entity, vendor, "t12"))
+            vp, vy = vtbs.get((entity, f["vendor"], "period")), vtbs.get((entity, f["vendor"], "t12"))
             if vp is None or vy is None:
                 f["vendorUnread"] = True      # the read failed: today's figures, and a note
                 continue
             _vendor_figures(f, vp, vy)
+            by_vendor[f["vendor"]].append(f)
+        for members in by_vendor.values():
+            same: dict[tuple, list[dict]] = defaultdict(list)
+            for f in members:
+                same[(f["accounts"], f["given"])].append(f)
+            for sharers in same.values():     # two loans of one lender on one account: its lines, by balance
+                for f, part in zip(sharers, _by_balance(sharers)):
+                    f["interest"], f["interest12"], f["shared"], f["share"] = _r2(f["interest"] * part), _r2(f["interest12"] * part), len(sharers) - 1, round(part, 6)
+
+        def of_vendors(which: str, accts: tuple) -> tuple[float, list[str]]:
+            """What the vendors of this entity's loans already account for on `accts` (debits less credits), and who they are."""
+            total, who = 0.0, []
+            for vendor, members in by_vendor.items():
+                on = {c for f in members for c in f["accounts"]} & set(accts)
+                if on:
+                    tb = vtbs[(entity, vendor, which)]
+                    total += sum((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0) for c in on)
+                    who.append(vendor)
+            return total, who
+
+        groups: dict[tuple, list[dict]] = defaultdict(list)
+        for f in figs:
+            if f["accounts"] and f.get("interestSource") != "vendor":
+                groups[(f["accounts"], f["given"])].append(f)     # money owed TO the entity never shares the interest it pays
+        for (accts, given), members in groups.items():
+            def net(tb, which, accts=accts, given=given):
+                left = sum((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0) for c in accts)
+                taken, who = of_vendors(which, accts)
+                # A reclass with no vendor on it can take the rest below zero: that is the vendor's loan's, not a refund to these.
+                left = max(0.0, left - taken) if who else left
+                return _r2(-left if given else left)
+            month_i, t12_i = net(tp, "period"), net(ty, "t12")
+            others = of_vendors("t12", accts)[1]
+            for m, share in zip(members, _by_balance(members)):
+                m["interest"], m["interest12"], m["shared"] = _r2(month_i * share), _r2(t12_i * share), len(members) - 1
+                m["share"], m["notVendors"] = round(share, 6), others
         entity_ds = 0.0
         for f in figs:
             f.setdefault("interest", None)
@@ -1392,8 +1457,16 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             f.setdefault("share", 1.0)
             f["ds"] = _r2((f["paid"] or 0) + (f["interest"] or 0))
             f["ds12"] = _r2((f["paid12"] or 0) + (f["interest12"] or 0))
-            if not f["given"]:
-                entity_ds += f["ds12"]   # a loan given out is money coming IN, never the entity's debt service
+        paid_off = any(f["closed"] and not f["given"] and (f["paid12"] or 0) > 0.005 for f in figs)
+        counted = []
+        for f in figs:
+            f["cover"], f["coverWhy"], f["coverOut"] = _r2(0), "", 0.0
+            if f["given"]:
+                continue                 # a loan given out is money coming IN, never the entity's debt service
+            f["cover"], f["coverWhy"], f["coverOut"] = coverage_service(f, paid_off)
+            entity_ds += f["cover"]
+            if f["coverWhy"]:
+                counted.append({"id": f["loan"].get("id"), "lender": f["loan"].get("lender") or "", "why": f["coverWhy"], "amount": f["coverOut"]})
         # No DSCR from a ledger that was not read: its NOI would be nothing.
         cov = None if unread else dscr(n["noi"], entity_ds)
         exact = n["noi"] / entity_ds if cov is not None else None      # judged before it is rounded: 1.346x is below 1.35x
@@ -1421,9 +1494,9 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
                 # The part of the interest account(s) this loan carries (1 unless
                 # shared by balance): the payments table scales by it, so its
                 # Interest Paid is the row's (Oct 7, 38,891.83 vs 61,554.19).
-                "interestShare": f["share"],
+                "interestShare": f["share"], "interestNotVendors": f.get("notVendors") or [],
                 "loanType": ltype, "lineOfCredit": ltype == "line_of_credit", "loanTypeGuessed": guessed, "stressExcluded": bool(s.get("stress_excluded")),
-                "entityDebtServiceT12": _r2(entity_ds), "noiT12": n["noi"], "incomeT12": n["income"], "operatingExpensesT12": n["operatingExpenses"],
+                "entityDebtServiceT12": _r2(entity_ds), "coverServiceT12": f["cover"], "dscrNotes": counted, "noiT12": n["noi"], "incomeT12": n["income"], "operatingExpensesT12": n["operatingExpenses"],
                 "dscr": cov, "belowCovenant": exact is not None and exact < minimum - 1e-9 and not f["closed"] and not f["given"],
                 **typed_view(l, s),
             })
@@ -1440,6 +1513,7 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
             g["balance"] = _r2(g["balance"] + r["balance"])
         if r.get("kind") != "given":
             g["debtServiceT12"] = _r2(g["debtServiceT12"] + (r["debtServiceT12"] or 0))
+            g["_cover"] = _r2(g.get("_cover", 0.0) + (r.get("coverServiceT12") or 0))
         g["interestT12"] = _r2(g["interestT12"] + (r["interestPaidT12"] or 0))
         if r["entityCode"] not in g["_entities"]:
             g["_entities"].add(r["entityCode"])
@@ -1447,7 +1521,7 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
     out = []
     for g in groups.values():
         g.pop("_entities")
-        g["dscr"] = dscr(g["noiT12"], g["debtServiceT12"])
+        g["dscr"] = dscr(g["noiT12"], g.pop("_cover", 0.0))
         out.append(g)
     return sorted(out, key=lambda g: -g["balance"])
 

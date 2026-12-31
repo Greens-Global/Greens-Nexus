@@ -152,6 +152,14 @@ paths:
   - No NOI is said as No NOI and not judged: never 0.00x, never Below Covenant.
     A loan given out and a debit balance are nobody's debt service (`owesDebt`).
     An interest-only loan is sized on its interest (`paysInterestOnly`).
+  - DSCR COUNTS INTEREST PLUS THE REGULAR PRINCIPAL (Neil, 12/31/2026: "do all
+    together"), by ONE rule, `coverage_service`: a payoff and a credit line's
+    principal are left out, a loan with nothing on the ledger counts twelve of
+    its typed payment, and one with neither is said not to be counted
+    (`dscrNotes`, under the DSCR on the sheet). Interest on an account several
+    loans share is counted once: a vendor's loan takes that vendor's lines, the
+    rest share what is left. What was PAID (Paid in Period, the payments) is
+    unchanged: it is the ledger's.
   - A failed read keeps the figures on screen, with the reason over them. A
     phone reads the loans as rows (`LoanPhoneList.jsx`).
 - **An amortization schedule is counted the way the note says (Neil,

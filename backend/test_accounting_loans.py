@@ -1320,7 +1320,8 @@ class EndpointTests(unittest.TestCase):
         out = self.client.put("/accounting/loans/FL1", json=body).json()
         row = self._rows_by_id()["FL1"]
         self.assertEqual(out["loan"], {k: row[k] for k in out["loan"]})
-        self.assertEqual((out["loan"]["ratePct"], out["loan"]["maturity"], out["loan"]["covenantTyped"], out["ledger"]), (0.0, "2031-01-31", True, False))
+        self.assertEqual((out["loan"]["ratePct"], out["loan"]["maturity"], out["loan"]["covenantTyped"], out["ledger"]), (0.0, "2031-01-31", True, True))       # the payment moves the DSCR
+        self.assertFalse(self.client.put("/accounting/loans/FL1", json={"ratePct": 6.5, "maturity": "2032-01-31"}).json()["ledger"])
         self.assertTrue(self.client.put("/accounting/loans/FL1", json={"interestAccount": "71100"}).json()["ledger"])
         # The wired account is said even when a vendor is what the interest is read from.
         self.client.put("/accounting/loans/FL1", json={"vendorId": "V-FM"})
@@ -1392,6 +1393,35 @@ class EndpointTests(unittest.TestCase):
         row = accounting_loans.review_rows(loans, {}, {("1", "period"): tb, ("1", "t12"): tb}, {})[0]
         self.assertEqual((row["dscr"], row["belowCovenant"]), (1.35, True))
 
+    def test_dscr_counts_interest_and_regular_principal(self):
+        """Neil, 12/31/2026: a payoff, a credit line paid down and a loan with nothing on the ledger."""
+        def acct(gl, owed, debit, credit=0.0, title="Loan"):
+            return {gl: {"title": title, "section": "liability", "opening": -(owed + debit - credit), "debit": debit, "credit": credit, "closing": -owed}}
+
+        def run(noi_, loans, *accts, interest=0.0, settings=None):
+            tb = {"400": {"title": "Rent", "section": "revenue", "opening": 0, "debit": 0, "credit": noi_, "closing": -noi_}}
+            if interest:
+                tb["626"] = {"title": "Interest Expense", "section": "expense", "opening": 0, "debit": interest, "credit": 0, "closing": interest}
+            for a in accts:
+                tb.update(a)
+            rows = accounting_loans.review_rows([{"id": gl, "lender": gl, "entity_code": "1", "gl_account": gl, "balance_source": "ledger", "kind": "external", "monthly_pi": pay, "is_active": True}
+                                                 for gl, pay in loans], settings or {}, {("1", "period"): tb, ("1", "t12"): tb}, {})
+            r = next(x for x in rows if not x["closed"])
+            return r["dscr"], r["entityDebtServiceT12"], [(n["lender"], n["why"], n["amount"]) for n in r["dscrNotes"]]
+
+        # An ordinary loan is what was paid, to the cent - an odd cent or a thirteenth payment in the window is no payoff.
+        self.assertEqual(run(200000, [("271", 8333.33)], acct("271", 900000, 40000), interest=60000), (2.0, 100000.0, []))
+        # Refinanced: the old loan's payoff is not a payment.
+        self.assertEqual(run(1000000, [("271", 10000), ("272", 10000)], acct("271", 0, 5020000), acct("272", 5000000, 20000, 5020000), interest=60000)[2], [("271", "payoff", 4900000.0)])
+        # ... and with no payment typed on it, none of its principal can be told from the payoff.
+        self.assertEqual(run(1000000, [("271", 0), ("272", 10000)], acct("271", 0, 5020000), acct("272", 5000000, 20000, 5020000), interest=60000), (12.5, 80000.0, [("271", "payoff", 5020000.0)]))
+        # A line paid down and drawn again (Greens Family LP: 0.15x became 2.52x).
+        line = {"270": {"loan_type": "line_of_credit"}}
+        self.assertEqual(run(300000, [("270", 0)], acct("270", 230000, 492002.47, 715000), interest=30000, settings=line), (10.0, 30000.0, [("270", "line", 492002.47)]))
+        # Nothing on the ledger: the typed payment, else it is said not to be counted.
+        self.assertEqual(run(480000, [("271", 20000)], acct("271", 900000, 0)), (2.0, 240000.0, [("271", "typed", 240000.0)]))
+        self.assertEqual(run(480000, [("271", 0)], acct("271", 900000, 0)), (None, 0.0, [("271", "unknown", 0.0)]))
+
     def test_none_found_in_an_old_period_does_not_hide_the_original_principal(self):
         _as(EDITOR)
         real = accounting._acct_get
@@ -1440,7 +1470,16 @@ class EndpointTests(unittest.TestCase):
         a = rows["A"]
         self.assertEqual((a["interestSource"], a["interestPaid"], a["principalPaid"], a["debtService"], a["interestShare"]), ("vendor", 15000.0, 6000.0, 21000.0, 1.0))
         self.assertEqual((a["vendorId"], a["vendorName"], a["balance"]), ("V-PPB", "Pacific Premier Bank", 3000000.0))    # the balance is the whole account's
-        self.assertEqual(rows["B"]["interestPaid"], before["B"]["interestPaid"])                                            # a loan with no vendor: as before
+        # The loan with no vendor gets what A's lines leave on the account, never below zero (Neil, 12/31/2026: a dollar of
+        # interest once). The rest is -20,000 here - A's own year-end reclass - so nothing is B's.
+        self.assertEqual((rows["B"]["interestPaid"], rows["B"]["interestNotVendors"]), (0.0, ["V-PPB"]))
+        whole["62601"] = {**whole["62601"], "credit": 0, "closing": 20000}
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, settings, tbs, NAMES, vtbs=vtbs)}
+        self.assertEqual((rows["A"]["interestPaid"], rows["B"]["interestPaid"], rows["B"]["entityDebtServiceT12"]), (15000.0, 5000.0, 26000.0))
+        # Two loans of ONE vendor on the account split its lines; they each took them whole.
+        both = {**settings, "B": {"vendor_id": "V-PPB"}}
+        rows = {r["id"]: r for r in accounting_loans.review_rows(loans, both, tbs, NAMES, vtbs=vtbs)}
+        self.assertEqual((rows["A"]["interestPaid"], rows["B"]["interestPaid"], rows["A"]["interestShare"]), (11250.0, 3750.0, 0.75))
         # The vendor read failed: today's figures, flagged.
         rows = {r["id"]: r for r in accounting_loans.review_rows(loans, settings, tbs, NAMES, vtbs={("15000", "V-PPB", "period"): None, ("15000", "V-PPB", "t12"): None})}
         self.assertEqual((rows["A"]["interestSource"], rows["A"]["vendorUnread"]), ("shared", True))

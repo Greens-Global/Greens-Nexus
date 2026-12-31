@@ -45,8 +45,9 @@ export const INTEREST_SOURCE = {
 
 /** The lines of the principal and interest accounts as one row per entry, newest first.
  *  `owedAtEnd` (optional): the balance owed at the window's end, for the balance after each entry.
- *  `vendorId` (optional): only the lines of that vendor count as paid (the balance still walks every line). */
-export function paymentRows(history, { given = false, owedAtEnd = null, interestShare = 1, vendorId = '' } = {}) {
+ *  `vendorId` (optional): only the lines of that vendor count as paid (the balance still walks every line).
+ *  `notVendors`: the interest lines of these vendors are another loan's (a shared account; each dollar once). */
+export function paymentRows(history, { given = false, owedAtEnd = null, interestShare = 1, vendorId = '', notVendors = [] } = {}) {
   const by = new Map();
   const key = (l) => l.entryId || l.entryNo || `${l.date}|${l.description}`;
   const take = (l) => {
@@ -66,7 +67,7 @@ export function paymentRows(history, { given = false, owedAtEnd = null, interest
     else r.other = (r.other || 0) + (given ? l.credit - l.debit : l.debit - l.credit);
     r.draw += theirs(l) ? (given ? l.debit : l.credit) : 0;
   });
-  (history?.interest || []).forEach((acct) => (acct.lines || []).filter(theirs).forEach((l) => {
+  (history?.interest || []).forEach((acct) => (acct.lines || []).filter((l) => theirs(l) && !notVendors.includes(l.vendorId)).forEach((l) => {
     const r = take(l);
     r.mine = true;
     r.interest += (given ? l.credit - l.debit : l.debit - l.credit) * interestShare;
@@ -220,6 +221,7 @@ export const wiringNeedsLook = (loan) => loan.wiring === 'missing' || loan.wirin
 // quarterly ones' last eight, and is quick to read. The rest is read when the
 // history is opened.
 const WINDOW_MONTHS = 24;
+const NONE = [];
 
 /** The payments. `to`: the day the list is on. `schedule`: the lender's payments, when their file was read. */
 export default function LoanPayments({ loan, to, turn = 0, schedule = null, onOpenEntry, onLines = null }) {
@@ -233,12 +235,13 @@ export default function LoanPayments({ loan, to, turn = 0, schedule = null, onOp
   const others = loan.interestSharedWith || 0;
   const shareNote = share < 1 ? `GL ${(loan.interestAccounts || []).map((a) => a.code).join(', ')} is shared with ${others || 'other'} other ${others === 1 ? 'loan' : 'loans'} by balance: this loan's share is ${(share * 100).toFixed(1)}%.` : '';
   const vendorId = loan.interestSource === 'vendor' ? loan.vendorId || '' : '';
+  const notVendors = loan.interestNotVendors || NONE;
   const owedAtEnd = loan.wiring === 'ok' ? loan.owed : null;
-  const last = useMemo(() => splitPayments(paymentRows(recent.data, { given, interestShare: share, vendorId, owedAtEnd })).last, [recent.data, given, share, vendorId, owedAtEnd]);
+  const last = useMemo(() => splitPayments(paymentRows(recent.data, { given, interestShare: share, vendorId, notVendors, owedAtEnd })).last, [recent.data, given, share, vendorId, notVendors, owedAtEnd]);
   const older = useMemo(() => {
     const shown = new Set(last.map((r) => r.key));
-    return paymentRows(all.data, { given, interestShare: share, vendorId, owedAtEnd }).filter((r) => !shown.has(r.key));
-  }, [all.data, last, given, share, vendorId, owedAtEnd]);
+    return paymentRows(all.data, { given, interestShare: share, vendorId, notVendors, owedAtEnd }).filter((r) => !shown.has(r.key));
+  }, [all.data, last, given, share, vendorId, notVendors, owedAtEnd]);
   const loc = !!loan.lineOfCredit;
   const added = (rows) => (loc ? 'Draws' : rows.some((r) => Math.abs(r.draw) > 0.005) ? 'Added' : '');
   const lines = onLines ? (key, rows) => onLines(key, rows[rows.length - 1].date) : null;
