@@ -40,7 +40,9 @@
 // button asks for when a row sets `level` (canAccessModule). `timeTracked`
 // rows are not for a time-tracking-exempt person; `internal` rows are not
 // for an external guest; a `tier` row only for that tier and up (useRole's
-// can - the same check the module's own button makes); a `jobsite` row only
+// can - the same check the module's own button makes); a `poster` row only for
+// the people who may write to Intacct (useRole's canPostEntries, the server's own
+// answer), on a computer, where the entry editor is; a `jobsite` row only
 // for someone on an open Construction job (useOnJobsite) - Construction is on
 // everyone's left menu (its walls are per job), but a Daily Log is not.
 //
@@ -54,7 +56,7 @@
 // Workflows - those start from their own modules.
 import {
   CheckSquare, NotebookPen, FilePlus2, Package, Mail, CalendarPlus, ClipboardList,
-  CalendarClock, Receipt, ShoppingCart, Timer, Award, Plus, Hand, Send,
+  CalendarClock, Receipt, BookPlus, ShoppingCart, Timer, Award, Plus, Hand, Send,
   Sheet as SheetIcon, HardHat, Wrench, Megaphone, ChartNoAxesCombined, ScanLine,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -75,6 +77,12 @@ export const goTo = (view, sub) => window.dispatchEvent(new CustomEvent('nexus:n
 // The scanner is Item Management's, so the row follows that module's
 // visibility; never a guest (`internal`).
 
+// Heard by components/accounting/NewEntryShortcut.jsx, in the top bar.
+export const NEW_ENTRY_EVENT = 'nexus:new-journal-entry';
+// The entry editor is a computer's: a phone reads an entry (NewEntryButton's own line).
+export const ENTRY_PHONE = '(max-width: 640px)';
+const onPhone = () => typeof window !== 'undefined' && !!window.matchMedia?.(ENTRY_PHONE)?.matches;
+
 // The second step's lists, in display order.
 export const GROUPS = [
   { key: 'new', label: 'New', Icon: Plus },
@@ -88,6 +96,10 @@ export const GROUPS = [
 // the grant level that module's own New button needs. `keys` = a shortcut
 // that already exists, shown beside the row.
 export const ACTIONS = [
+  // New Journal Entry (Neil, 12/30/2026): first of all for the few who may post, and not in
+  // anyone else's list. It opens over the screen they are on (accounting/NewEntryShortcut.jsx).
+  { key: 'journal-entry', group: 'new', label: 'Journal Entry', short: 'Journal Entry', Icon: BookPlus, module: 'accounting', poster: true, keys: 'C J',
+    run: () => window.dispatchEvent(new CustomEvent(NEW_ENTRY_EVENT)) },
   { key: 'task', group: 'new', label: 'New Task', short: 'Task', Icon: CheckSquare, module: 'tasks', compose: 'task', keys: 'C T' },
   { key: 'ticket', group: 'new', label: 'New Ticket', short: 'Ticket', Icon: TicketToken, module: 'support', compose: 'ticket' },
   { key: 'note', group: 'new', label: 'New Note', short: 'Note', Icon: NotebookPen, module: 'dashboard',
@@ -131,7 +143,8 @@ export const ACTIONS = [
 
 // The top row (Neil, 11/12/2026). A person who cannot use one of the four
 // gets the next thing they can, so the row stays full: TOP_FILL, in order.
-export const TOP = ['task', 'ticket', 'note', 'board'];
+// Someone who may post has Journal Entry first (Neil, 12/30/2026) and finds New Board under New.
+export const TOP = ['journal-entry', 'task', 'ticket', 'note', 'board'];
 export const TOP_FILL = ['form', 'item', 'email', 'event', 'document'];
 const TOP_SIZE = 4;
 
@@ -145,6 +158,7 @@ export function visibleActions(role) {
     if (it.internal && role?.isExternal) return false;
     if (it.tier && !role?.can?.(it.tier)) return false;
     if (it.jobsite && !role?.onJobsite) return false;
+    if (it.poster && (role?.canPostEntries !== true || onPhone())) return false;
     if (it.camera && !role?.canScan) return false;
     return true;
   });
