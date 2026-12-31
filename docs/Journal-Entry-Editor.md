@@ -84,6 +84,25 @@ whether its **period is closed**.
 - Once made it is an entry like any other, and it is on Manual Journal
   Entries under the person who wrote it (Intacct names the Web Services user).
 
+## Accounting > Tools > Journal Entries
+
+Neil, 12/30/2026. The place to write one, for the people who may post.
+
+| What | How it works |
+| --- | --- |
+| Reverse On | Sent as Intacct's own reversal date (`REVERSEDATE`). Intacct makes the reversing entry at the post, right after the original; Nexus finds it by journal, day and "Reversed - ..." and checks it is the opposite. Not on an entry that crosses entities. |
+| Attachments | One attachments record in the Intacct folder "Nexus", id `NX-<draft>`, made just before the entry and named on it (`SUPDOCID`). Refused = no entry is sent, and the message says how to post without. 25 MB together. |
+| Copy | The same lines, dated today, no reference. An entry across entities keeps its Source Entity; Intacct writes its own lines again. |
+| Reverse | The opposite lines, dated the day after, "Reversed - ..." and "Reversed-<number>", as Intacct writes them. Refused when it was already reversed, here or in Intacct, and across entities. Intacct does not link the two: its own Reverse button stays on the original. |
+| Templates | `accounting_entry_templates`. A repeat follows the posting date it was saved from (the last day stays the last day) and moves the month in the words. `entry_templates.py` looks every 15 minutes and leaves a draft with a bell; the switch is Workflows > Automations > Repeating Journal Entries. |
+| Balances | The accrual trial balance at each location on the posting date. A bank or card balance is not split by location. |
+| Due to, due from | The account of the newest line Intacct wrote for that company. After the post a different one is said, not held. |
+
+**Not proven in Intacct yet** (Neil said no to test entries, 12/30/2026): the
+attachments call and the reversal date have only run against the tests' stand-in.
+The first real one of each is checked like any post, and says so when anything is
+missing. Reversing across entities stays off.
+
 ## Switches (Azure app settings, the API)
 
 | Setting | Default | What it does |
@@ -144,6 +163,7 @@ rule is wrong, set `NEXUS_ENTRY_EDIT_BOOKS=false` until it is fixed.
 ## Not here
 
 - Removing a line from a card charge: Intacct does not offer it.
-- Support files stay in Nexus; Intacct is not sent them.
+- Support files on a CHANGE to an entry stay in Nexus; a new entry's go to Intacct.
+- Statistical entries, Intacct allocations and foreign currency.
 - Several charges of one combined card entry are changed one at a time here;
   Reclassify Transactions codes many at once.

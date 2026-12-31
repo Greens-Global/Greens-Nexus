@@ -71,6 +71,8 @@ const EntitiesTab = screen(() => import('../components/accounting/entities/Entit
 const EntityPage = screen(() => import('../components/accounting/entities/EntityPage'));
 const GlAccountsTab = screen(() => import('../components/accounting/RecordsLists').then((m) => ({ default: m.GlAccountsTab })));
 const JournalTab = screen(() => import('../components/accounting/JournalTab'));
+// 12/30/2026 (Neil): the place to write a journal entry - drafts, templates, what was posted from here.
+const JournalEntries = screen(() => import('../components/accounting/JournalEntries'));
 const ManualJournalEntries = screen(() => import('../components/accounting/ManualJournalEntries'));
 const PayrollSummary = screen(() => import('../components/accounting/PayrollSummary'));
 const SCREEN_LOADING = <div style={{ marginTop: 8 }}><SkeletonBlocks count={3} /></div>;
@@ -248,6 +250,9 @@ const BASE_TABS = [
     // 12/22/2026 (Neil, 12/18; Urmi): QuickBooks' Reclassify Transactions - any
     // account's lines, many at once, through AMA's own preview and push.
     // Accounting at Full only. 12/24/2026 (Neil): moved here from Trackers, first.
+    // 12/30/2026 (Neil): a new journal entry, first in Tools - only for the people who may post.
+    // (`write-entries`, never `journal-...`: that is a journal's own page.)
+    { key: 'write-entries', label: 'Journal Entries', Icon: BookOpen },
     { key: 'reclassify', label: 'Reclassify Transactions', Icon: Shuffle },
     { key: 'data', label: 'Reference Data', Icon: Database },
     { key: 'access', label: 'Access', Icon: ShieldCheck },
@@ -302,7 +307,10 @@ const AMA_PUSH = 'ama-push';
 // `manual-je:<which>`: a bell about a journal entry that did not post, opened on that entry.
 const MANUAL_JE = 'manual-je:';
 const manualJeOf = (key) => (String(key || '').startsWith(MANUAL_JE) ? key.slice(MANUAL_JE.length) : null);
-const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : manualJeOf(key) ? 'manual-je' : key);
+// `write-entries:draft:<id>`: a bell about a new entry of mine, opened on it.
+const WRITE = 'write-entries:';
+const writeOf = (key) => (String(key || '').startsWith(WRITE) ? key.slice(WRITE.length) : null);
+const menuKey = (key) => (String(key || '').startsWith('rpt-') ? key.split(':')[0] : entityOf(key) ? 'entities' : isTax(key) ? 'tax-returns' : key === AMA_PUSH ? 'ama' : manualJeOf(key) ? 'manual-je' : writeOf(key) ? 'write-entries' : key);
 
 /** The statement a `rpt-` key opens: its own, or its quick view's. Unknown -> null. */
 const reportOf = (key) => {
@@ -323,9 +331,9 @@ const SCREEN_OF = {
   intercompany: DataTab, investments: DataTab, access: AccessTab, budget: BudgetTab, partners: PartnersTab,
   customers: PartnersTab, allocations: AllocationsTab, mre: MreTab, imports: ImportHub, ama: AskAccountantTab, reclassify: ReclassifyTab, [AMA_PUSH]: AmaPushPage,
   'mgmt-fees': ManagementFeesTab, profitability: ProfitabilityReport, compensation: CompensationReport,
-  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, recurring: RecurringOverview,
+  'payroll-summary': PayrollSummary, 'gl-accounts': GlAccountsTab, entities: EntitiesTab, 'manual-je': ManualJournalEntries, 'write-entries': JournalEntries, recurring: RecurringOverview,
 };
-const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : manualJeOf(key) ? ManualJournalEntries : SCREEN_OF[key]);
+const screenOf = (key) => (isReports(key) ? ReportsTab : journalOf(key) ? JournalTab : entityOf(key) ? EntityPage : isTax(key) ? TaxReturns : manualJeOf(key) ? ManualJournalEntries : writeOf(key) ? JournalEntries : SCREEN_OF[key]);
 
 export default function Accounting({ activeSub, onSubChange }) {
   // The accounting app is its own grant ("Nexus Accounting App" in Roles &
@@ -365,7 +373,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   useEffect(() => {
     let alive = true;
     api.getMyAccountingAccess()
-      .then((d) => { if (alive) setAccess({ limited: !!d?.limited }); })
+      .then((d) => { if (alive) setAccess({ limited: !!d?.limited, mayPost: !!d?.mayPost }); })
       .catch(() => { if (alive) setAccess({ limited: false }); });
     return () => { alive = false; };
   }, []);
@@ -385,7 +393,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   const [prefs] = useAccountingPrefs();
   const dashDensity = dashDensityOf(prefs);
   // Data, Intercompany and Investments are the editable reference grids (editors and up).
-  const allowed = (key) => (key === 'pfs' ? canPfs : journalOf(key) || entityOf(key) ? true : limited ? LIMITED_TABS.includes(key) || !!reportOf(key)
+  const allowed = (key) => (key === 'write-entries' ? !!access?.mayPost : key === 'pfs' ? canPfs : journalOf(key) || entityOf(key) ? true : limited ? LIMITED_TABS.includes(key) || !!reportOf(key)
     : (!['data', 'intercompany', 'investments'].includes(key) || canEdit) && (key !== 'access' || canManage) && (key !== 'compensation' || canManage) && (key !== 'reclassify' || canManage) && (key !== 'payroll-summary' || canPayrollSummary));
   // Groups (and the flyouts inside them) keep only the items this person may
   // open; an empty one goes, and a top-level group left with one item is a
@@ -407,7 +415,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   };
   const wanted = group ? firstOf(group) : (ALIAS[activeSub] || activeSub);
   // Any statement or quick view lands, in the menu or not (an old rpt-pnl link).
-  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (!!manualJeOf(k) && leaves.includes('manual-je')) || (k === AMA_PUSH && leaves.includes('ama'));
+  const reachable = (k) => leaves.includes(k) || (!!reportOf(k) && allowed(k)) || (!!entityOf(k) && leaves.includes('entities')) || (isTax(k) && leaves.includes('tax-returns')) || (!!manualJeOf(k) && leaves.includes('manual-je')) || (!!writeOf(k) && leaves.includes('write-entries')) || (k === AMA_PUSH && leaves.includes('ama'));
   const sub = reachable(wanted) ? wanted : (tabs[0] ? firstOf(tabs[0]) : leaves[0]);
   useEffect(() => { if (access && sub !== activeSub) onSubChange?.(sub); }, [access, sub, activeSub, onSubChange]);
   // The next tab starts loading when it is pointed at, a beat after the
@@ -489,6 +497,7 @@ export default function Accounting({ activeSub, onSubChange }) {
       {entityOf(sub) && <EntityPage key={sub} code={entityOf(sub)} onSubChange={onSubChange} />}
       {isTax(sub) && <TaxReturns sub={sub} onSubChange={onSubChange} canEdit={canEdit} limited={limited} />}
       {journalOf(sub) && <JournalTab key={sub} symbol={journalOf(sub)} />}
+      {(sub === 'write-entries' || writeOf(sub)) && <JournalEntries key={sub} open={writeOf(sub) || ''} />}
       {(sub === 'manual-je' || manualJeOf(sub)) && <ManualJournalEntries key={sub} open={manualJeOf(sub) || ''} />}
     </>
   );

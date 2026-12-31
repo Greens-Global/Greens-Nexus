@@ -947,7 +947,7 @@ class Editor(base._Base):
         self.assertIn("not allowed", got["error"])
         (to, title, done, action), = self.bells()
         self.assertEqual((to, title, done), (BOOK, "Journal Entry: Nexus test entry Was Not Posted", False))
-        self.assertIn(f"manual-je:draft:{d['id']}", action)
+        self.assertIn(f"write-entries:draft:{d['id']}", action)
         self.assertTrue(self.owed(d["id"]))
         self.fake.fail_update = ""
         self.later(d, self.call("new", draftId=d["id"])["rev"])           # posted again: the bell is settled
