@@ -338,6 +338,8 @@ describe('PartnersTab - the 10/23 call', () => {
       render(<PartnersTab />);
       await screen.findByText('Acme Plumbing');
       fireEvent.click(screen.getByRole('button', { name: /Requests/ }));
+      // The names are on the Records list too: only this box says Requests is open.
+      await screen.findByRole('textbox', { name: 'Filter Record' });
       expect(await screen.findByText('Bay Electric', { selector: 'strong' })).toBeTruthy();
       for (const l of ['Record', 'Changes', 'Requested', 'Status', 'Note']) expect(screen.getByRole('textbox', { name: `Filter ${l}` })).toBeTruthy();
       fireEvent.change(screen.getByRole('textbox', { name: 'Filter Requested' }), { target: { value: 'amy' } });
