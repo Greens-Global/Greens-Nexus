@@ -224,13 +224,13 @@ def words(emp, ev: dict, hrs: dict | None = None, today: date | None = None) -> 
         steps.append(f"It applies to hours worked from {on}. Nexus {'has changed' if past else 'changes'} over by itself.")
         if ev["first"]:
             return {"title": f"Start Vacation in QuickBooks - {name}", "steps": steps,
-                    "line": f"{name} {'started' if past else 'starts'} earning vacation on {on}, after {yrs} (started {started})."}
+                    "line": f"{name} {'started' if past else 'starts'} earning vacation on {on}, after {yrs} (hired {started})."}
         return {"title": f"Raise Vacation in QuickBooks - {name}", "steps": steps,
                 "line": f"{name} {'reached' if past else 'reaches'} {yrs} on {on} and earns {_num(ev['annual'])} hours a year from then. "
                         "QuickBooks does not raise the rate by itself."}
     if ev["kind"] == "health":
         return {"title": f"Offer Health Insurance - {name}",
-                "line": f"{name} can be covered from {on}, the first of the month after 60 days (started {started}).",
+                "line": f"{name} can be covered from {on}, the first of the month after 60 days (hired {started}).",
                 "steps": [*([f"They are part time: offer it only if they work {HEALTH_HOURS} or more hours a week."] if part else []),
                           "Give them the plan choices and the enrollment form.",
                           (f"Send the form to the insurance company now - {on} has passed - or keep their signed waiver." if past
@@ -247,7 +247,7 @@ def words(emp, ev: dict, hrs: dict | None = None, today: date | None = None) -> 
              if hrs and hrs["hours"] is not None else
              f"They keep no Time Sheet, so check that they work {_num(K401_HOURS)} hours a year.")
     return {"title": f"Offer 401(k) - {name}",
-            "line": f"{name} can join the 401(k) on {on}, the first plan quarter after a year of service (started {started}).",
+            "line": f"{name} can join the 401(k) on {on}, the first plan quarter after a year of service (hired {started}).",
             "steps": [known, *([] if ev["born"] else [f"No date of birth is on file: check that they are {K401_AGE} or older."]),
                       "Give them the enrollment package and the Summary Plan Description.",
                       f"Add their contribution and the company match in QuickBooks, from the first paycheck on or after {on}."]}
