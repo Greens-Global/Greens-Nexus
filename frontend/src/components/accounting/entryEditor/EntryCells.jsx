@@ -50,9 +50,9 @@ function Box({ text, was, label, disabled, title, invalid, onPaste, children = n
 }
 
 /** The list under a box, drawn over the page so no table cuts it off. */
-function Choices({ anchor, source, label, q, hi, setHi, listRef, onPick, before }) {
+function Choices({ anchor, source, given, label, q, hi, setHi, listRef, onPick, before }) {
   const [at, setAt] = useState(null);
-  const { list, error, loading } = useChoices(source, q, NONE);
+  const { list, error, loading } = useChoices(source, q, NONE, given);
   const evidence = !q.trim() && before?.length ? before : [];
   const all = [...evidence.map((e) => ({ id: e.account, name: e.title, said: `${e.count} ${e.count === 1 ? 'time' : 'times'}, last ${formatDate(e.last)}` })), ...list];
   useLayoutEffect(() => { listRef.current = all; });
@@ -90,7 +90,7 @@ function Choices({ anchor, source, label, q, hi, setHi, listRef, onPick, before 
 }
 
 /** An account, location, vendor ... : typed by code or name, picked from a list that drops from it. */
-export function CodeCell({ value, name, words, was, source, label, disabled, title, before, onPick, onPaste, under, placeholder, look = null }) {
+export function CodeCell({ value, name, words, was, source, label, disabled, title, before, onPick, onPaste, under, placeholder, look = null, given, onOpen = null, clears = true }) {
   const [q, setQ, now] = useTyped();
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -98,6 +98,7 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
   const [finding, setFinding] = useState('');
   const [box, setBox] = useState(null);
   const list = useRef([]);
+  const show = () => { onOpen?.(); setOpen(true); };
   const full = value ? `${value}${name ? ` ${name}` : ''}` : '';
   const done = () => { setQ(null); setOpen(false); setHi(0); };
   const pick = (o) => { setBad(''); onPick(o); done(); };
@@ -105,7 +106,7 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
   const settle = (byKey) => {
     if (now.current === null) { done(); return true; }
     const typed = now.current.trim();
-    if (!typed) { if (value) pick({ id: '', name: '' }); else done(); return true; }
+    if (!typed) { if (value && clears) pick({ id: '', name: '' }); else done(); return true; }
     if (typed === full) { done(); return true; }
     const hits = list.current;
     const hit = (hi === 0 && matchChoice(hits, typed)) || (byKey && open ? hits[hi] : hits.length === 1 ? hits[0] : null);
@@ -122,7 +123,7 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
     const n = list.current.length;
     if (e.key === 'Escape') { if (open || q !== null) { e.stopPropagation(); done(); } return; }
     if (e.key === 'Tab') { if (q !== null) settle(true); else done(); return; }
-    if (e.key === 'ArrowDown') { e.preventDefault(); if (open) setHi((h) => Math.min(h + 1, n - 1)); else if (e.altKey) setOpen(true); else step(e.target, 1); return; }
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (open) setHi((h) => Math.min(h + 1, n - 1)); else if (e.altKey) show(); else step(e.target, 1); return; }
     if (e.key === 'ArrowUp') { e.preventDefault(); if (open) setHi((h) => Math.max(h - 1, 0)); else step(e.target, -1); return; }
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -136,10 +137,10 @@ export function CodeCell({ value, name, words, was, source, label, disabled, tit
   return (
     <Box inputRef={setBox} text={finding || words} was={was} label={label} disabled={disabled || !!finding} title={bad || title} invalid={!!bad} under={under} placeholder={placeholder}
       role="combobox" aria-expanded={open} aria-autocomplete="list" value={q ?? full} onPaste={onPaste && ((e) => { onPaste(e); if (e.defaultPrevented) done(); })}
-      onFocus={(e) => e.target.select()} onClick={() => setOpen(true)} onChange={(e) => { setQ(e.target.value); setOpen(true); setHi(0); setBad(''); }} onKeyDown={keys} onBlur={() => settle(false)}>
+      onFocus={(e) => e.target.select()} onClick={show} onChange={(e) => { setQ(e.target.value); show(); setHi(0); setBad(''); }} onKeyDown={keys} onBlur={() => settle(false)}>
       {bad && <span className="ee-bad" role="alert">{bad}</span>}
       {finding && <span className="ee-finding" role="status">Looking for it</span>}
-      {open && box && <Choices anchor={box} source={source} label={label} q={q === null || q === full ? '' : q} hi={hi} setHi={setHi} listRef={list} onPick={pick} before={before} />}
+      {open && box && <Choices anchor={box} source={source} given={given} label={label} q={q === null || q === full ? '' : q} hi={hi} setHi={setHi} listRef={list} onPick={pick} before={before} />}
     </Box>
   );
 }

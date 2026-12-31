@@ -1187,6 +1187,80 @@ class EndpointTests(unittest.TestCase):
                 db.close()
             cache.module_grants.invalidate()
 
+    def test_what_secures_a_loan(self):
+        """Neil, 12/31/2026: the borrower, then "the assets that are collateralized"."""
+        ids = ["cl-main", "cl-parcel", "cl-private", "cl-other"]
+        db = database.SessionLocal()
+        try:
+            db.add(models.NexusGroup(id="grp-loans-test-assets", name="grp-loans-test-assets", allowed_modules="property-asset:viewer"))
+            db.add(models.NexusGroupMember(group_id="grp-loans-test-assets", email=EDITOR))
+            for i, name, more in (("cl-main", "Oak Street Storage", {"entityCode": "15000"}), ("cl-parcel", "344331002", {"entityCode": "15000"}),
+                                  ("cl-private", "Quiet House", {"entityCode": "15000", "private": True}), ("cl-other", "Depot", {"entity": "Somebody Else LLC"})):
+                db.add(models.PropertyAsset(id=i, name=name, payload={"name": name, "kind": "property", **more}))
+            db.commit()
+        finally:
+            db.close()
+        cache.module_grants.invalidate()
+
+        def row(email=EDITOR):
+            _as(email)
+            return next(r for r in self.client.get("/accounting/loans/review?from=2026-09-01&to=2026-09-30").json()["loans"] if r["id"] == "FL1")
+
+        def put(value, email=EDITOR):
+            _as(email)
+            return self.client.put("/accounting/loans/FL1", json={"collateral": value}).status_code
+        try:
+            # Nobody has said: what the borrower owns is offered - never a parcel number, never a private asset.
+            r = row()
+            self.assertEqual((r["collateral"], r["collateralRecorded"], [p["name"] for p in r["collateralSuggested"]]), ([], False, ["Oak Street Storage"]))
+            self.assertEqual(row(VIEWER)["collateralSuggested"], [])               # no Asset Management: nothing offered
+            self.assertEqual(put(["cl-main", "cl-other"]), 200)
+            r = row()
+            self.assertEqual(([p["name"] for p in r["collateral"]], r["collateral"][0]["open"], r["collateralRecorded"], r["collateralSuggested"]), (["Oak Street Storage", "Depot"], True, True, []))
+            self.assertEqual(row(VIEWER)["collateral"][0], {"id": "cl-main", "name": "Oak Street Storage", "open": False})   # its name is the loan's; no link
+            self.assertEqual(put(["cl-private"]), 400)      # could not have picked it
+            self.assertEqual(put(["nope"]), 400)
+            self.assertEqual(put(["cl-main"], VIEWER), 403)
+            # A private asset is counted, never named, and a save by someone who cannot see it keeps it.
+            db = database.SessionLocal()
+            db.get(models.AccountingLoanSetting, "FL1").collateral = ["cl-main", "cl-private"]
+            db.commit()
+            db.close()
+            r = row()
+            self.assertEqual(([p["name"] for p in r["collateral"]], r["collateralHidden"]), (["Oak Street Storage"], 1))
+            self.assertNotIn("Quiet House", str(r))
+            self.assertEqual(put(["cl-other"]), 200)
+            self.assertEqual(([p["name"] for p in row()["collateral"]], row()["collateralHidden"]), (["Depot"], 1))
+            self.assertEqual(put(None), 200)
+            self.assertFalse(row()["collateralRecorded"])
+        finally:
+            db = database.SessionLocal()
+            try:
+                db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).delete(synchronize_session=False)
+                db.query(models.NexusGroupMember).filter(models.NexusGroupMember.group_id == "grp-loans-test-assets").delete()
+                db.query(models.NexusGroup).filter(models.NexusGroup.id == "grp-loans-test-assets").delete()
+                db.commit()
+            finally:
+                db.close()
+            cache.module_grants.invalidate()
+
+    def test_which_properties_a_borrower_is_offered(self):
+        import loan_collateral as lc
+        props = [{"id": "s", "name": "Storage, Valley (South)", "owner": "Greens Valley Center, LL", "entityCode": "", "loanNumber": ""},
+                 {"id": "n", "name": "Storage, Valley (North)", "owner": "Greens Valley Center, LLC.", "entityCode": "", "loanNumber": ""},
+                 {"id": "e", "name": "Storage, Valley (East)", "owner": "Valley Center Inv1, LLC.", "entityCode": "", "loanNumber": ""},
+                 {"id": "m", "name": "Medi-Center", "owner": "Gurudev Family Limited Partnership", "entityCode": "", "loanNumber": "901023871-7"},
+                 {"id": "k", "name": "Mammoth", "owner": "Gurudev Family LP", "entityCode": "", "loanNumber": ""}]
+
+        def got(**loan):
+            return [p["id"] for p in lc.suggest({"kind": "external", "loanNo": "", **loan}, props)]
+        self.assertEqual(got(entityName="(G) Greens Valley Center, LLC."), ["s", "n"])
+        self.assertEqual(got(entityName="(G) Gurudev Family Limited Partnership"), ["m", "k"])
+        self.assertEqual(got(entityName="(G) Gurudev Family Limited Partnership", loanNo="90-102-3871-7"), ["m"])      # the loan number settles it
+        self.assertEqual(got(entityName="(G) Greens Valley Center, LLC.", kind="given"), [])
+        self.assertEqual(got(entityName="(G) Greens Valley Center, LLC.", lineOfCredit=True), [])
+        self.assertEqual(got(entityName=""), [])
+
     def test_noi_per_entity_annualized(self):
         _as(EDITOR)
         d = self.client.get("/accounting/loans/noi?entities=15000&from=2026-01-01&to=2026-06-30").json()

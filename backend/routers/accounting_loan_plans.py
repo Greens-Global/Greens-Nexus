@@ -124,9 +124,29 @@ def check_file_url(url: Optional[str]) -> str:
     return u
 
 
-def _ser(s: models.AccountingLoanSchedule) -> dict:
-    return {"id": s.id, "loanId": s.loan_id, "entityCode": s.entity_code or "", "source": s.source or "build", "params": s.params or {}, "rows": s.rows or [],
-            "columnMap": s.column_map or {}, "fileUrl": s.file_url or "", "fileName": s.file_name or "", "by": s.saved_by or "", "at": s.saved_at or ""}
+def _lender_doc(s) -> Optional[dict]:
+    """The lender's own schedule. One saved before it had a place of its own is
+    the row itself (`source` 'upload')."""
+    if s.lender_doc:
+        return s.lender_doc
+    if s.source == "upload":
+        return {"fileUrl": s.file_url or "", "fileName": s.file_name or "", "rows": s.rows or [], "terms": {}, "columnMap": s.column_map or {}, "by": s.saved_by or "", "at": s.saved_at or ""}
+    return None
+
+
+def _ser(s) -> dict:
+    """{"schedule": the one built in Nexus, "lender": the lender's own}, null for one not kept."""
+    built = None
+    if s is not None and s.source != "upload" and s.rows:
+        built = {"id": s.id, "loanId": s.loan_id, "entityCode": s.entity_code or "", "source": "build", "params": s.params or {}, "rows": s.rows, "by": s.saved_by or "", "at": s.saved_at or ""}
+    return {"schedule": built, "lender": _lender_doc(s) if s is not None else None}
+
+
+def _their_own_place(s) -> None:
+    """Move a lender's schedule saved as the row itself into `lender_doc`."""
+    if s.source == "upload":
+        s.lender_doc = _lender_doc(s)
+        s.source, s.params, s.rows, s.column_map, s.file_url, s.file_name = "build", {}, [], {}, "", ""
 
 
 def _ser_scenario(s: models.AccountingLoanStressScenario) -> dict:
@@ -170,7 +190,11 @@ async def expected(month: Optional[str] = None, scope: dict = Depends(entity_sco
                 if not reach:
                     return []
                 q = q.filter(models.AccountingLoanSchedule.entity_code.in_(tuple(reach)))
-            return [(s.loan_id, s.source, s.rows or []) for s in q.all()]
+            out = []
+            for s in q.all():
+                theirs = (_lender_doc(s) or {}).get("rows")      # what the lender says is owed comes first
+                out.append((s.loan_id, "upload", theirs) if theirs else (s.loan_id, "build", s.rows or []))
+            return out
         finally:
             db.close()
     out = {}
@@ -631,17 +655,16 @@ async def index_rate(index: str):
 
 @router.get("/{loan_id}/schedule")
 async def get_schedule(loan_id: str, scope: dict = Depends(entity_scope)):
-    """The loan's schedule, or null when none is kept yet."""
+    """The schedule built in Nexus and the lender's own, null for one not kept yet."""
     await _loan(scope, loan_id)
 
     def _load():
         db = SessionLocal()
         try:
-            s = db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == loan_id).first()
-            return _ser(s) if s else None
+            return _ser(db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == loan_id).first())
         finally:
             db.close()
-    return {"schedule": await asyncio.to_thread(_load)}
+    return await asyncio.to_thread(_load)
 
 
 class ScheduleBody(BaseModel):
@@ -649,21 +672,24 @@ class ScheduleBody(BaseModel):
     params: dict = {}
     rows: list = []
     columnMap: dict = {}
+    terms: dict = {}                # what the lender's schedule says: rate, dates, how interest is counted
     fileUrl: Optional[str] = ""
     fileName: Optional[str] = ""
 
 
 @router.put("/{loan_id}/schedule")
 async def put_schedule(loan_id: str, body: ScheduleBody, user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
-    """Keep (or replace) the loan's schedule."""
+    """Keep (or replace) the schedule built in Nexus, or the lender's own
+    ('upload'). Each has its own place, so saving one never touches the other
+    (Neil, 12/31/2026: "used to compare or build off of"). The lender's
+    document may be kept with no payments read from it: a scan, a letter."""
     if body.source not in ("build", "upload"):
         raise HTTPException(status_code=400, detail="A schedule is built or uploaded.")
     loan = await _loan(scope, loan_id)
-    rows = clean_rows(body.rows)
-    file_url = check_file_url(body.fileUrl) if body.source == "upload" else ""
-    file_name = (body.fileName or "").strip()[:200] if body.source == "upload" else ""
-    params = body.params if body.source == "build" else {}
-    if len(str(params)) > 4000 or len(str(body.columnMap)) > 2000:
+    theirs = body.source == "upload"
+    file_url = check_file_url(body.fileUrl) if theirs else ""
+    rows = [] if file_url and body.rows == [] else clean_rows(body.rows)
+    if len(str(body.params)) > 4000 or len(str(body.columnMap)) > 2000 or len(str(body.terms)) > 2000:
         raise HTTPException(status_code=400, detail="The schedule's settings are too long.")
     me = user["email"].lower()
     entity = str(loan.get("entity_code") or "")
@@ -673,34 +699,49 @@ async def put_schedule(loan_id: str, body: ScheduleBody, user: dict = Depends(_e
         try:
             s = db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == loan_id).first()
             if not s:
-                s = models.AccountingLoanSchedule(id=str(uuid.uuid4()), loan_id=loan_id)
+                s = models.AccountingLoanSchedule(id=str(uuid.uuid4()), loan_id=loan_id, source="build", params={}, rows=[])
                 db.add(s)
-            s.entity_code, s.source, s.params, s.rows = entity, body.source, params, rows
-            s.column_map = body.columnMap if body.source == "upload" else {}
-            s.file_url, s.file_name, s.saved_by, s.saved_at = file_url, file_name, me, _now()
+            _their_own_place(s)
+            s.entity_code = entity
+            if theirs:
+                s.lender_doc = {"fileUrl": file_url, "fileName": (body.fileName or "").strip()[:200], "rows": rows, "terms": body.terms, "columnMap": body.columnMap, "by": me, "at": _now()}
+            else:
+                s.params, s.rows, s.saved_by, s.saved_at = body.params, rows, me, _now()
             db.commit()
             return _ser(s)
         finally:
             db.close()
-    return {"schedule": await asyncio.to_thread(_save)}
+    return await asyncio.to_thread(_save)
 
 
 @router.delete("/{loan_id}/schedule")
-async def delete_schedule(loan_id: str, user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
+async def delete_schedule(loan_id: str, which: str = "build", user: dict = Depends(_edit), scope: dict = Depends(entity_scope)):
+    """Remove the one built in Nexus, or the lender's own (`which=lender`). The other stays."""
+    if which not in ("build", "lender"):
+        raise HTTPException(status_code=400, detail="Remove the schedule built in Nexus or the lender's.")
     await _loan(scope, loan_id)
 
     def _del():
         db = SessionLocal()
         try:
-            n = db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == loan_id).delete(synchronize_session=False)
+            s = db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == loan_id).first()
+            if s is None:
+                return {"deleted": 0, **_ser(None)}
+            _their_own_place(s)
+            if which == "lender":
+                s.lender_doc = None
+            else:
+                s.params, s.rows = {}, []
+            left = _ser(s)
+            if not left["schedule"] and not left["lender"]:
+                db.delete(s)
             db.commit()
-            return n
+            return {"deleted": 1, **left}
         finally:
             db.close()
-    return {"deleted": await asyncio.to_thread(_del)}
+    return await asyncio.to_thread(_del)
 
 
-# ── Stress scenarios ────────────────────────────────────────────────────────
 @router.get("/{loan_id}/scenarios")
 async def list_scenarios(loan_id: str, scope: dict = Depends(entity_scope)):
     await _loan(scope, loan_id)

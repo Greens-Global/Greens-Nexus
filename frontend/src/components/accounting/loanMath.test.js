@@ -111,8 +111,9 @@ describe('buildSchedule', () => {
 describe('how interest is counted', () => {
   const loan = { principal: 1000000, ratePct: 6, termMonths: 120, amortMonths: 360, firstPaymentDate: '2027-02-01' };
 
+  // "365/360 U.S. Rule" on a bank's note is Actual/360 by another name: one line, both names (Neil, 12/31/2026).
   it('offers the five methods loan documents name', () => {
-    expect(DAY_COUNTS.map((d) => d.label)).toEqual(['30/360', 'Actual/360', 'Actual/365', 'Actual/Actual', '30E/360 (European)']);
+    expect(DAY_COUNTS.map((d) => d.label)).toEqual(['30/360', 'Actual/360 (365/360 U.S. Rule)', 'Actual/365', 'Actual/Actual', '30E/360 (European)']);
   });
 
   it('counts January (31 days), and a leap year', () => {
@@ -181,6 +182,20 @@ describe('how interest is counted', () => {
     expect(s.rows[0].balance).toBe(1000100);
   });
 
+  it('the U.S. Rule: interest a payment does not cover is carried with no interest on it, and paid before principal', () => {
+    const at = (over) => buildSchedule({ ...loan, dayCount: 'actual/360', paymentSizing: 'typed', paymentAmount: 5100, ...over });
+    const s = at();
+    // January: 5,166.67 due, 5,100 paid - 66.67 waits. February (28 days): 4,666.67 + 66.67 due, 366.66 to principal.
+    expect(s.notes).toEqual([{ key: 'carried', n: 1, amount: 66.67 }]);
+    expect(s.rows[0]).toMatchObject({ interest: 5100, principal: 0, balance: 1000000 });
+    expect(s.rows[1]).toMatchObject({ interest: 4733.34, principal: 366.66, balance: 999633.34 });
+    // Every payment is still its interest and its principal, and what is owed at the end is all there.
+    s.rows.forEach((r) => expect(round2(r.interest + r.principal)).toBe(r.payment));
+    expect(round2(scheduleTotals(s.rows).principal + s.balloon)).toBe(1000000);
+    // Any other method adds it to the balance, as the note with it says.
+    expect(at({ dayCount: 'actual/365', paymentAmount: 5000 }).notes[0].key).toBe('negative');
+  });
+
   it('fixed principal plus interest', () => {
     const s = buildSchedule({ principal: 120000, ratePct: 6, termMonths: 12, paymentType: 'principal', firstPaymentDate: '2027-02-01' });
     expect(s.principalPayment).toBe(10000);
@@ -207,7 +222,7 @@ describe('how interest is counted', () => {
 
   it('says the method in words', () => {
     expect(methodWords({})).toBe('30/360, Level Payment');
-    expect(methodWords({ dayCount: 'actual/360', paymentSizing: 'exact', frequency: 'quarterly' })).toBe('Actual/360, Level Payment, Pays Off Exactly, Quarterly');
+    expect(methodWords({ dayCount: 'actual/360', paymentSizing: 'exact', frequency: 'quarterly' })).toBe('Actual/360 (365/360 U.S. Rule), Level Payment, Pays Off Exactly, Quarterly');
   });
 });
 

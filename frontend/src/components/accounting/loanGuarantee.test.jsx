@@ -7,6 +7,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 
 vi.mock('../../api', () => ({
   api: {
+    getLoanSchedule: vi.fn(async () => ({ schedule: null, lender: null })),
     getLoanAccounts: vi.fn(async () => ({ principal: [], interest: [] })),
     getLoanVendors: vi.fn(async () => ({ vendors: [] })),
     getLoanHistory: vi.fn(async () => ({ principal: { lines: [], total: 0 }, interest: [], notes: [] })),
@@ -103,7 +104,7 @@ describe('Edit Loan > Guarantee', () => {
 
 describe('the loan sheet > Guarantee', () => {
   const sheet = (loan, canEdit = true) => render(
-    <LoanSheet loan={loan} from="2026-10-01" to="2026-10-06" canEdit={canEdit} term={(_f, shown) => shown} dscrText={() => '2.20x'} rateText={() => '6.1% Fixed'}
+    <LoanSheet loan={loan} to="2026-10-06" canEdit={canEdit} term={(_f, shown) => shown} rateText={() => '6.1% Fixed'}
       onEdit={() => {}} onPlan={() => {}} onClose={() => {}} />);
 
   it('says recourse and each guarantor, with the burn-off under it', () => {
@@ -126,23 +127,25 @@ describe('the loan sheet > Guarantee', () => {
 // 11/21/2026: the minimum the DSCR is judged against, on the sheet.
 describe('the loan sheet > Covenant Minimum', () => {
   const sheet = (loan, canEdit = true) => render(
-    <LoanSheet loan={loan} from="2026-10-01" to="2026-10-06" canEdit={canEdit} dscrText={() => '2.20x'} rateText={() => '6.1% Fixed'}
+    <LoanSheet loan={loan} to="2026-10-06" canEdit={canEdit} rateText={() => '6.1% Fixed'}
       term={(field, shown) => (canEdit ? <button type="button" data-term={field}>{shown}</button> : shown)}
       onEdit={() => {}} onPlan={() => {}} onClose={() => {}} />);
-  const line = () => screen.getByText('Covenant Minimum').parentElement;
+  const line = () => screen.getByRole('region', { name: 'Debt Coverage' });
 
   it('says the default applies when none is typed, and lets an editor add one', () => {
     const { unmount } = sheet(LOAN);
-    expect(line().textContent).toBe('Covenant Minimum-None typed - the default 1.35x applies');
+    expect(line().textContent).toContain('No minimum typed for this loan, so Nexus assumes 1.35x.');
+    expect(line().textContent).toContain('above the assumed minimum of 1.35x');
     expect(line().querySelector('[data-term="covenantMin"]')).toBeTruthy();
     unmount();
     sheet(LOAN, false);
-    expect(line().textContent).toBe('Covenant MinimumNone typed - the default 1.35x applies');
+    expect(line().querySelector('[data-term]')).toBeNull();
+    expect(line().textContent).toContain('assumes 1.35x');
   });
 
   it('shows the typed minimum as a term an editor can change', () => {
     sheet({ ...LOAN, covenantMin: 1.25, covenantTyped: true });
-    expect(line().textContent).toBe('Covenant Minimum1.25x');
+    expect(line().textContent).toContain('above the minimum of 1.25x');
     expect(line().querySelector('[data-term="covenantMin"]').textContent).toBe('1.25x');
   });
 });

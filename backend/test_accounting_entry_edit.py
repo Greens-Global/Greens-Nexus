@@ -481,6 +481,44 @@ class Editor(base._Base):
         self.assertEqual((v.outcome, v.by, v.reason, v.links), ("posted", BOOK, "Split by building", {"9001": "9001", "9002": "9002"}))
         self.assertEqual(self.open()["rev"], 1)                              # the next change starts from what Intacct holds now
 
+    def test_an_allocation_is_split_here_and_never_sent_to_intacct(self):
+        # Neil, 12/31/2026: every share is a line on screen, and posts as the plain line it is.
+        d = self.open()
+        dr = self.split(d)
+        for ln in dr["lines"][:2]:
+            ln["allocation"] = "BLDG"
+        s = self.save(d, dr)
+        self.assertEqual([ln["allocation"] for ln in self.open()["draft"]["lines"]], ["BLDG", "BLDG", ""])
+        self.send(d, s["rev"])
+        self.assertNotIn("ALLOCATION", self.fake.updates()[0])
+        self.assertEqual([ln["TRX_AMOUNT"] for ln in self.fake.batches["5001"]["lines"]], ["1800.00", "1200.00", "3000.00"])
+
+    def test_the_allocations_offered_stay_inside_the_callers_entities(self):
+        def part(loc):
+            return {"by": "percent", "value": "100", "location": loc}
+        held, read = dict(ed._ALLOCATIONS), intacct_client.read_allocations
+        both = [{"id": "A", "name": "", "kind": "percent", "why": "", "parts": [part("15000")]}, {"id": "B", "name": "", "kind": "percent", "why": "", "parts": [part("30000")]}]
+        reach = ed._reach
+        try:
+            ed._ALLOCATIONS.update({"at": 0.0, "value": None})
+            intacct_client.read_allocations = lambda: both
+            self.assertEqual([a["id"] for a in self.call("allocations", method="get")["allocations"]], ["A", "B"])
+
+            async def only(_who):
+                return {"15000"}
+            ed._reach = only
+            self.assertEqual([a["id"] for a in self.call("allocations", method="get")["allocations"]], ["A"])
+
+            def down():
+                raise intacct_client.IntacctError("no answer")
+            ed._ALLOCATIONS.update({"at": 0.0, "value": None})
+            intacct_client.read_allocations = down
+            got = self.call("allocations", method="get")
+            self.assertEqual((got["allocations"], "did not give its allocations" in got["error"]), ([], True))
+        finally:
+            ed._reach, intacct_client.read_allocations = reach, read
+            ed._ALLOCATIONS.update(held)
+
     def test_amounts_are_not_posted_while_switched_off_but_accounts_are(self):
         assumptions.ENTRY_EDIT_BOOKS = False
         d = self.open()

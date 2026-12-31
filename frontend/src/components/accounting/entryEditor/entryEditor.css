@@ -24,8 +24,11 @@
 .ee-close { flex: none; width: 34px; height: 34px; }
 .ee-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
-.ee-head { flex: none; display: grid; grid-template-columns: 110px 120px 150px 170px minmax(200px, 1fr); gap: 8px 14px; align-items: end; padding: 10px 24px 12px; border-bottom: 1px solid var(--border-color); }
+.ee-head { flex: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px 14px; align-items: end; padding: 12px 24px 14px; border-bottom: 1px solid var(--border-color); }
 .ee-head > * { min-width: 0; }
+.ee-w2 { grid-column: span 2; }
+.ee-w3 { grid-column: span 3; }
+.ee-head input::placeholder { color: var(--text-muted); }
 .ee-head > * > span:first-child { display: block; margin-bottom: 3px; font-size: var(--fs-label); font-weight: 500; color: var(--text-secondary); }
 .ee-head b { display: flex; align-items: center; min-height: 32px; font-weight: 600; overflow-wrap: anywhere; }
 .ee-head input[type="text"] { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
@@ -39,10 +42,12 @@
 .ee-set { width: 220px; }
 
 .ee-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 20px; }
-.ee-wrap { overflow-x: auto; }
-.ee-grid { width: 100%; min-width: 1230px; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-label); }
-.ee-grid th, .ee-grid td { border: 1px solid var(--border-color); }
-.ee-grid thead th { position: relative; padding: 7px; text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); background: var(--bg-card); white-space: nowrap; }
+.ee-wrap { overflow: auto; max-height: 58vh; border: 1px solid var(--border-color); border-radius: 8px; }
+/* Neil, 12/31/2026: "make sure to highlight the line and the cell", "add better banding it's too hard to see", + and x always there. */
+.ee-grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--fs-label); }
+.ee-grid th, .ee-grid td { border-bottom: 1px solid var(--border-color); border-right: 1px solid color-mix(in srgb, var(--border-color) 60%, transparent); }
+.ee-grid thead th { position: sticky; top: 0; z-index: 6; padding: 7px 6px; text-align: left; font-size: var(--fs-label); font-weight: 600; color: var(--text-secondary); background: var(--bg-card); white-space: nowrap; border-bottom-color: color-mix(in srgb, var(--text-primary) 22%, var(--border-color)); }
+.ee-grab { display: block; overflow: hidden; text-overflow: ellipsis; cursor: grab; user-select: none; }
 .ee-grid thead th.acct-num, .ee-grid td.acct-num { text-align: right; }
 .ee-grid td { position: relative; height: 34px; padding: 0; vertical-align: middle; }
 .ee-grid .ee-c { text-align: center; color: var(--text-muted); font-size: var(--fs-label); }
@@ -50,7 +55,7 @@
 .ee-grid .ee-c b.is-bad { color: var(--bad-fg); }
 .ee-grid input[type="checkbox"] { width: 16px; height: 16px; margin: 0; vertical-align: middle; accent-color: var(--wk-brand); cursor: pointer; }
 /* The words give the row its height; the box lies over them and takes their place while it is typed in. */
-.ee-words { display: block; padding: 5px 7px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
+.ee-words { display: block; padding: 4px 7px; line-height: 1.35; overflow-wrap: anywhere; white-space: pre-wrap; }
 .acct-num .ee-words { white-space: nowrap; overflow-wrap: normal; }
 .ee-words s { display: block; font-size: var(--fs-meta); font-weight: 400; color: var(--text-muted); }
 .ee-under-gap { display: block; height: 15px; }
@@ -58,7 +63,7 @@
 .acct-num .ee-box { text-align: right; }
 .ee-box:disabled { cursor: default; }
 .ee-box:focus { opacity: 1; outline: 2px solid var(--wk-brand); outline-offset: -2px; z-index: 1; }
-.ee-grid td:hover > .ee-box:not(:disabled):not(:focus) { opacity: 1; background: none; color: transparent; box-shadow: inset 0 0 0 1px var(--wk-brand); }
+.ee-grid td:hover > .ee-box:not(:disabled):not(:focus) { opacity: 1; background: none; color: transparent; box-shadow: inset 0 0 0 2px var(--wk-brand); }
 .ee-grid td:hover > .ee-box::placeholder { color: transparent; }
 .ee-under { position: absolute; left: 7px; bottom: 4px; z-index: 2; border: 0; background: none; padding: 0; font: inherit; font-size: var(--fs-meta); font-weight: 600; color: var(--wk-brand-ink, var(--wk-brand)); text-align: left; white-space: nowrap; max-width: calc(100% - 10px); overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 span.ee-under { cursor: default; pointer-events: none; }
@@ -70,16 +75,30 @@ span.ee-under { cursor: default; pointer-events: none; }
 
 .ee-grid td.is-changed .ee-words { font-weight: 600; color: var(--ok-fg); }
 .ee-grid td.is-changed .ee-words s { font-weight: 400; color: var(--text-muted); }
-.ee-grid td.is-changed, .ee-grid tr.is-new td { background: color-mix(in srgb, var(--ok-fg) 8%, var(--bg-card)); }
-.ee-grid tr.is-picked td { background: color-mix(in srgb, var(--wk-brand) 7%, var(--bg-card)); }
+/* Every other line is banded, the shared band of every Accounting table. What was changed or added keeps its tint over it. */
+.ee-grid tbody tr { --row: var(--bg-card); }
+.ee-grid tbody tr:nth-child(even) { --row: var(--acct-band); }
+.ee-grid tbody td { background: var(--row); }
+.ee-grid tbody tr.is-new td, .ee-grid tbody td.is-changed { background: color-mix(in srgb, var(--ok-fg) 12%, var(--row)); }
+/* The line the pointer or the cursor is on is lit from end to end; the one cell in it is the bright one with the ring. */
+.ee-grid tbody tr:hover td { background: color-mix(in srgb, var(--wk-brand) 13%, var(--bg-card)); }
+.ee-grid tbody tr:focus-within td { background: color-mix(in srgb, var(--wk-brand) 18%, var(--bg-card)); }
+.ee-grid tbody :is(tr:hover, tr:focus-within) .ee-c { color: var(--wk-brand-ink, var(--wk-brand)); font-weight: 700; }
+.ee-grid tbody tr td:hover:has(> .ee-box:not(:disabled)) { background: var(--bg-card); }
+.ee-grid tbody tr.is-picked td { background: color-mix(in srgb, var(--wk-brand) 24%, var(--bg-card)); }
 .ee-grid tr.is-locked td { color: var(--text-muted); }
 .ee-grid tr.is-gone .ee-words { text-decoration: line-through; color: var(--text-muted); }
-.ee-grid tr.is-blank .ee-words { color: var(--text-muted); }
-.ee-grid .ee-do { text-align: center; white-space: nowrap; }
-@media (hover: hover) { .ee-grid .ee-do .ee-icon { opacity: 0; } .ee-grid tr:hover .ee-do .ee-icon, .ee-grid .ee-do .ee-icon:focus-visible { opacity: 1; } }
-.ee-grid tfoot th, .ee-grid tfoot td { padding: 0 7px; height: 34px; text-align: left; font-size: var(--fs-body); font-weight: 700; color: var(--text-primary); }
+.ee-grid tr.is-blank .ee-words { color: var(--text-muted); white-space: nowrap; overflow-wrap: normal; }
+/* Add and remove, on every line, always; they stay in view when the columns scroll. */
+.ee-grid .ee-do { position: sticky; right: 0; z-index: 4; text-align: center; white-space: nowrap; border-right: 0; box-shadow: -1px 0 0 var(--border-color); }
+.ee-grid thead .ee-do { z-index: 7; }
+.ee-grid .ee-do .ee-icon { width: 24px; }
+.ee-grid .ee-do .ee-icon:hover:enabled { background: var(--bg-card); color: var(--wk-brand-ink, var(--wk-brand)); }
+.ee-grid .ee-do .ee-icon[data-x]:hover:enabled { color: var(--bad-fg); }
+.ee-grid tfoot td { position: sticky; bottom: 0; z-index: 5; padding: 0 7px; height: 36px; text-align: left; font-size: var(--fs-body); font-weight: 700; color: var(--text-primary); background: var(--bg-secondary); border-top: 1px solid color-mix(in srgb, var(--text-primary) 22%, var(--border-color)); border-bottom: 0; }
+.ee-grid tfoot td.ee-do { z-index: 6; }
+.ee-even { color: var(--ok-fg); }
 .ee-grid tfoot td.acct-num { text-align: right; }
-.ee-grid tfoot tr.ee-own td { height: auto; padding: 5px 7px; font-weight: 400; color: var(--text-secondary); vertical-align: top; }
 
 .ee-checks { display: flex; flex-wrap: wrap; gap: 6px 22px; list-style: none; margin: 14px 0 0; padding: 0; font-weight: 600; }
 .ee-checks li { display: inline-flex; align-items: center; gap: 6px; }
@@ -128,12 +147,11 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-split-rows b { text-align: right; font-weight: 600; }
 .ee-pct { display: flex; align-items: center; gap: 4px; }
 .ee-pct input { width: 100%; min-width: 0; box-sizing: border-box; height: 32px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; text-align: right; }
-@media (max-width: 900px) { .ee-top { flex-wrap: wrap; } .ee-head { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 900px) { .ee-top { flex-wrap: wrap; } .ee-head { grid-template-columns: 1fr 1fr; } .ee-w3 { grid-column: span 2; } }
 /* The sheet itself takes the keyboard when it opens; the ring belongs to its controls. */
 .ee-sheet:focus { outline: none; }
 .ee-stands { flex: none; padding: 10px 24px; border-bottom: 1px solid var(--border-color); }
 
-.ee-head.is-new { grid-template-columns: 306px 140px 160px 150px minmax(200px, 1fr) 100px; }
 .ee-attach { height: 32px; margin-left: -8px; }
 .ee-reverses { color: var(--text-primary); margin-left: 8px; }
 .ee-bal { margin-top: 18px; }
@@ -149,5 +167,18 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-pick small { display: block; font-size: var(--fs-label); color: var(--text-secondary); }
 .ee-head select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
 .ee-grid td > .acct-line-mark { position: absolute; left: 7px; bottom: 4px; z-index: 2; margin: 0; white-space: nowrap; pointer-events: none; }
-.ee-from { display: inline-flex; align-items: center; gap: 8px; margin-left: 14px; font-weight: 600; color: var(--text-primary); }
-.ee-from select { height: 34px; padding: 0 8px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); color: var(--text-primary); font: inherit; font-weight: 400; }
+.ee-tip { color: var(--text-muted); font-size: var(--fs-label); }
+/* The due-to / due-from lines Intacct writes itself: one line until it is opened. */
+.ee-added { margin-top: 12px; color: var(--text-secondary); }
+.ee-added summary { cursor: pointer; font-weight: 600; }
+.ee-added table { width: 100%; margin-top: 6px; border-collapse: collapse; font-size: var(--fs-label); }
+.ee-added td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--border-color); }
+.ee-added :is(td:nth-child(2), td:nth-child(3)) { text-align: right; width: 100px; }
+.ee-added td:nth-child(4) { padding-left: 16px; }
+/* The Columns list (drawn over the page). */
+.ee-cols { min-width: 250px; padding: 10px 14px; background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, .12)); font-size: var(--fs-body); }
+.ee-cols p { margin: 0 0 6px; font-size: var(--fs-label); color: var(--text-secondary); }
+.ee-cols label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+.ee-cols label span { font-size: var(--fs-label); color: var(--text-secondary); }
+.ee-cols input { accent-color: var(--wk-brand); }
+.ee-cols .ee-quiet { margin: 4px 0 0 -8px; }

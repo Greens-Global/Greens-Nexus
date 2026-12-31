@@ -112,6 +112,28 @@ class WeatherTests(unittest.TestCase):
             r = self.client.get("/weather/place-name?lat=33.12&lon=-117.09")
         self.assertEqual((r.status_code, r.json()), (200, {"name": ""}))
 
+    def test_the_greeting_weather_uses_the_device_then_the_work_site_then_the_time_zone(self):
+        import database
+        import models
+        with mock.patch.object(weather, "_get", side_effect=lambda url, params, headers=None: {"address": {"city": "Escondido", "state": "California", "country_code": "us", "ISO3166-2-lvl4": "US-CA"}} if "nominatim" in url else FORECAST):
+            got = self.client.get("/weather/here?lat=33.12&lon=-117.08&zone=America/Chicago").json()
+            self.assertEqual((got["from"], got["place"], got["forecast"]["current"]["code"]), ("device", "Escondido, CA", 0))
+            with mock.patch.object(weather, "_own_site", return_value=("Temecula", 33.49, -117.15)):
+                got = self.client.get("/weather/here?zone=America/Chicago").json()
+            self.assertEqual((got["from"], got["place"]), ("site", "Temecula"))
+            with mock.patch.object(weather, "_own_site", return_value=None):
+                self.assertEqual([self.client.get(f"/weather/here?zone={z}").json()[k] for z in ("Asia/Kolkata", "Antarctica/Troll") for k in ("from", "place")], ["zone", "Ahmedabad, India", "", ""])
+        db = database.SessionLocal()
+        try:
+            db.add_all([models.HrWorkSite(id="wx-none", name="No Point"), models.HrWorkSite(id="wx-site", name="Temecula", latitude="33.49", longitude="-117.15"),
+                        models.NexusEmployee(id="wx-emp", first_name="Sample", last_name="Person", work_email="Wx.Person@example.com", work_site_ids='["wx-none", "wx-site"]')])
+            db.flush()
+            self.assertEqual(weather._own_site(db, "wx.person@example.com"), ("Temecula", 33.49, -117.15))
+            self.assertIsNone(weather._own_site(db, "nobody@example.com"))
+        finally:
+            db.rollback()
+            db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

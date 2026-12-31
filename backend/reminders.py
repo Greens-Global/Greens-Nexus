@@ -879,6 +879,13 @@ async def reminders_loop():
             await asyncio.to_thread(hr_probation.run_daily)
         except Exception as e:
             print(f"[reminders] probation loop error: {e}")
+        # Vacation, 401(k) and health eligibility (Neil, 12/30/2026): a task, a
+        # bell and an email to HR ahead of each date (benefit_eligibility.py).
+        try:
+            import benefit_eligibility
+            await asyncio.to_thread(benefit_eligibility.run_daily)
+        except Exception as e:
+            print(f"[reminders] benefit eligibility error: {e}")
         # Idempotency keys (field offline, Neil 11/03/2026): stored answers
         # older than 7 days go (idempotency.py) - a phone's outbox resends
         # within minutes or days of the write, never a week later.

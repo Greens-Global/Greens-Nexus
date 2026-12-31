@@ -669,6 +669,14 @@ def _clock(at_utc: str, zone: str = "", offset_min: int | None = None) -> str:
     return local.strftime("%I:%M %p").lstrip("0")
 
 
+def _time_sheet_link(db: Session, ctx: dict, email: str, day: str) -> dict:
+    """Open on a punch fix: that person's Time Sheet, on the period it is in."""
+    if ctx.get("counts_only"):
+        return {}
+    from routers.timeclock import _timecard_action
+    return _timecard_action(db, email, day)
+
+
 @source("punch_fix", "Punch Fixes", "timesheets")
 def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
     """Punch-fix requests - one row per person + kind + minute, the copies of
@@ -677,7 +685,7 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
     uses."""
     from routers.timeclock import list_pending_punch_edits, list_punch_requests
     u = _approver(db, user, ctx)
-    out, seen = [], set()
+    out, seen = [], {}
     # Oldest first, so the row kept for a set of copies is the first asked.
     for r in reversed(list_punch_requests(status="pending", user=u, db=db)):
         key = (f"{r['employeeEmail'].lower()}|{r['punchKind']}|{(r['at'] or '')[:16]}"
@@ -685,30 +693,42 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
         if r.get("fixId"):
             key = r["fixId"]        # one break change, one decision (routers/shift_breaks.py)
         if key in seen:
+            if isinstance(seen[key], dict):
+                seen[key]["ids"].append(r["id"])     # a copy's bell opens this row too
             continue
-        seen.add(key)
         day = _us_day(r.get("localDate") or "")
         if r["action"] == "add":
             title = f"Punch Fix - {day} {_KIND_WORD.get(r['punchKind'], r['punchKind'])} {_clock(r['at'], r.get('timeZone') or '')}".rstrip()
+            if r.get("category"):
+                title += f" as {r['category']}"
         else:
             title = f"Punch Fix - Remove A Punch On {day}"
         if r.get("fixText"):
             title = f"Break Change - {day} {r['fixText']}"
-        out.append(row("punch_fix", r["id"], person_email=r["employeeEmail"], person_name=r.get("employeeName") or "",
-                       title=title, detail=_short(r.get("reason") or ""), created_at=r.get("createdAt"),
-                       actions=(A_APPROVE, A_REJECT),
-                       link={"view": "hr", "sub": "hr-time-requests", "punchRequestId": r["id"]},
-                       for_name=r.get("forName") or "",
-                       facts=(("Day", day),
+        note = r.get("scheduleNote") or ""
+        # The Action Log's list lives here now (Neil, 12/30/2026): the fix read
+        # against the shift that day, and the Type the approver may change.
+        kept = row("punch_fix", r["id"], person_email=r["employeeEmail"], person_name=r.get("employeeName") or "",
+                   title=title, detail=" - ".join(x for x in (_short(r.get("reason") or ""), note) if x),
+                   created_at=r.get("createdAt"), actions=(A_APPROVE, A_REJECT),
+                   link=_time_sheet_link(db, ctx, r["employeeEmail"], r.get("localDate") or ""),
+                   for_name=r.get("forName") or "",
+                   facts=(("Day", day),
                               ("Punch", (f"{_KIND_WORD.get(r['punchKind'], r['punchKind'])} at {_clock(r['at'], r.get('timeZone') or '')}"
                                          if r["action"] == "add" else "Remove a punch")
                                if not r.get("fixText") else f"Breaks from {r['fixText']}"),
-                              ("Reason", r.get("reason") or ""))))
+                              ("Schedule", note), ("Reason", r.get("reason") or "")))
+        kept["ids"] = [r["id"]]
+        kept["punchAt"] = r.get("at") or r.get("localDate") or ""     # several at once go in the order of the day
+        if r["action"] == "add" and r["punchKind"] == "in" and not r.get("fixText"):
+            kept["punchType"] = r.get("category") or "Regular"
+        seen[key] = kept
+        out.append(kept)
     for p in list_pending_punch_edits(user=u, db=db):
         if p.get("fixId"):
             if p["fixId"] in seen:
                 continue
-            seen.add(p["fixId"])
+            seen[p["fixId"]] = True
         off = int(p.get("tzOffsetMin") or 0)
         title = (f"Punch Edit - {_us_day(p.get('localDate') or '')} {_KIND_WORD.get(p['kind'], p['kind'])} "
                  f"{_clock(p['at'], offset_min=off)} to {_clock(p['pendingAt'], offset_min=off)}")
@@ -716,7 +736,7 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
             title = f"Break Change - {_us_day(p.get('localDate') or '')} {p['fixText']}"
         out.append(row("punch_edit", p["id"], person_email=p["email"], person_name=p.get("employeeName") or "",
                        title=title, detail=_short(p.get("editReason") or ""), created_at=p.get("editedAt"),
-                       actions=(A_APPROVE, A_REJECT), link={"view": "hr", "sub": "hr-time"},
+                       actions=(A_APPROVE, A_REJECT), link=_time_sheet_link(db, ctx, p["email"], p.get("localDate") or ""),
                        for_name=p.get("forName") or "",
                        facts=(("Day", _us_day(p.get("localDate") or "")),
                               ("Punch", _KIND_WORD.get(p["kind"], p["kind"])),

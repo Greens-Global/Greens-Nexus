@@ -11,11 +11,11 @@ import { formatPhoneRest, phoneParts, dialOfCountry, formatPhone, maskPhone, isP
 // still exported from here for the forms that import it.
 export { formatPhoneRest };
 
-// The compact code box, and the least room "(555) 123-4567" needs beside it
+// The country box, and the least room "(555) 123-4567" needs beside it
 // (measured in the app's font: the digits and the box's own padding).
-const COMPACT_CODE_W = 80;
+const CODE_W = 72;
 const COMPACT_NUMBER_W = 124;
-const COMPACT_CODE = { paddingRight: 28, whiteSpace: 'nowrap' };
+const CODE_STYLE = { width: CODE_W, flexShrink: 0, paddingRight: 28, whiteSpace: 'nowrap' };
 // The number's room was measured at the app's 13px; a form with larger type
 // (the public pages' 16px) needs that much more before it shares the line.
 const compactNumberW = (fieldStyle) => Math.round(COMPACT_NUMBER_W * Math.max(1, (Number(fieldStyle?.fontSize) || 13) / 13));
@@ -27,10 +27,12 @@ const compactNumberW = (fieldStyle) => Math.round(COMPACT_NUMBER_W * Math.max(1,
 // code picked; opening it changes nothing - only typing or picking a code does.
 // `ariaLabel` names the number box where no visible label reaches it by `id`,
 // and tells its code box apart from another phone's on the same form.
-// `compact`: for a cell too narrow for the full code box beside a whole number
-// (a person's page is three columns): the closed code box shows the code alone
-// ("+1"; the list still names every country), and in a cell too narrow even
-// for that the number drops under it rather than being cut off.
+// The country box says "US" or "IN", never the whole name (Neil, 12/31/2026);
+// India is always second on the list. Any other country is named in full in
+// the list, so it can be found, and closes to its two letters too.
+// `compact`: for a narrow cell (a person's page is three columns): where the
+// two boxes do not fit on a line the number drops under the country rather
+// than being cut off.
 // `placeholder`: a form whose empty box says something ("Defaults to your
 // profile phone") keeps its words; without it the box shows the grouping.
 // `inputProps`: what a form's own number box carried - `required`, `name`,
@@ -47,15 +49,15 @@ export default function PhoneField({ id, value, onChange, autoFocus, fieldStyle 
   }
   const rest = phoneParts(value, defaultCountry).rest;
   // The option the closed box shows: the first with this code, as the browser picks it.
-  const pickedIso = COUNTRY_CODES.find(c => c.dial === dial)?.iso;
+  const picked = COUNTRY_CODES.find(c => c.dial === dial);
   const put = (nextDial, raw) => onChange(joinPhone(nextDial, formatPhoneRest(nextDial, raw)));
   return (
     <div style={{ display: 'flex', gap: 8, ...(compact ? { flexWrap: 'wrap' } : null) }}>
       <select className="form-input" value={dial}
-        style={{ ...fieldStyle, width: compact ? COMPACT_CODE_W : fieldStyle ? 150 : 132, flexShrink: 0, ...(compact ? COMPACT_CODE : null) }}
+        style={{ ...fieldStyle, ...CODE_STYLE }} title={picked ? `${picked.name} (${picked.dial})` : undefined}
         aria-label={ariaLabel ? `${ariaLabel} Country Code` : 'Country Code'} disabled={inputProps?.disabled}
         onChange={e => { setDial(e.target.value); put(e.target.value, rest); }}>
-        {COUNTRY_CODES.map(c => <option key={c.iso} value={c.dial}>{compact && c.iso === pickedIso ? c.dial : `${c.name} (${c.dial})`}</option>)}
+        {COUNTRY_CODES.map(c => <option key={c.iso} value={c.dial}>{c.iso === picked?.iso || c.iso === 'US' || c.iso === 'IN' ? c.iso : `${c.name} (${c.dial})`}</option>)}
       </select>
       <input id={id} className="form-input" style={{ ...fieldStyle, flex: compact ? `1 1 ${compactNumberW(fieldStyle)}px` : 1, minWidth: 0 }} type="tel" inputMode="tel" autoComplete="tel-national"
         {...inputProps} aria-label={ariaLabel || undefined}

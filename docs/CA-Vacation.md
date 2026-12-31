@@ -12,7 +12,8 @@ Neil's written approval.
 
 California employees regularly scheduled 40 hours a week, with a hire date, a balance start date and a
 vacation policy earned per hour. California is the handbook's rule
-(`employee_handbook.applies`): the State on the People record first. Sick time,
+(`employee_handbook.works_in_ca`), however they sign in - guests on payroll
+included, never a contractor (Neil, 12/31/2026): the State on the People record first. Sick time,
 India and other states stay on `leave_balances.py`.
 
 Nexus keeps no weekly hours, so Full Time on the People record means a 40-hour

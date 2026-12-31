@@ -122,11 +122,15 @@ export function actualActualYears(a, b) {
 
 // How interest is counted between two payments (Neil, 12/30/2026: "we need an
 // actual/360 option ... make sure all possible methods are added"): the five
-// conventions loan documents name, the same five Excel's YEARFRAC knows.
+// conventions loan documents name, the same five Excel's YEARFRAC knows. "365/360 U.S.
+// Rule" on a bank's note IS Actual/360 (the days over 360), so it is that
+// line's second name and never a line of its own (Neil, 12/31/2026: "sort that
+// out without confusing the dropdown list"). What the U.S. Rule adds is in
+// buildSchedule: interest left unpaid is never added to the balance.
 // `hint` is what the form says under the picker.
 export const DAY_COUNTS = [
   { key: '30/360', label: '30/360', hint: 'Every month is 30 days: the same interest whatever the month. Most home loans' },
-  { key: 'actual/360', label: 'Actual/360', hint: 'The days in the period over 360: about 5 more days of interest a year. Most bank commercial loans' },
+  { key: 'actual/360', label: 'Actual/360 (365/360 U.S. Rule)', hint: 'The days in the period over 360: about 5 more days of interest a year. Most bank commercial loans. Interest a payment does not cover is carried, with no interest on it' },
   { key: 'actual/365', label: 'Actual/365', hint: 'The days in the period over 365, leap years too' },
   { key: 'actual/actual', label: 'Actual/Actual', hint: 'The days in the period over the days in the year: 366 in a leap year' },
   { key: '30e/360', label: '30E/360 (European)', hint: 'As 30/360, with a 31st always read as the 30th. Differs only in a first period that is not a whole month' },
@@ -187,7 +191,10 @@ export function periodYears(dayCount, from, to, whole = false, months = 1) {
  *   paymentType       one of PAYMENT_TYPES (level when not said)
  *   paymentSizing     one of PAYMENT_SIZING (level payments only); 'typed'
  *                     takes paymentAmount
- * Interest is the balance x the rate x the period's years, to the cent. What a
+ * Interest is the balance x the rate x the period's years, to the cent. A
+ * payment that does not cover it adds the rest to the balance (note
+ * 'negative') - except under Actual/360, the U.S. Rule, where the rest is carried,
+ * bears no interest and is paid before any principal (note 'carried'). What a
  * level payment leaves at the end of the amortization is shown as a balloon -
  * never hidden in the last payment - unless it is only the rounding to cents.
  * Returns { rows: [{ n, date, payment, interest, principal, balloon,
@@ -245,8 +252,11 @@ export function buildSchedule(params = {}) {
   const notes = [];
   let bal = principal;
   let ioPayment = 0;
+  const usRule = dayCount === 'actual/360';
+  let unpaid = 0;                 // U.S. Rule: interest carried from the payments before
   for (let k = 1; k <= term && bal > 0.004; k += 1) {
-    const interest = round2(bal * rate * yearsOf(k));
+    let interest = round2(bal * rate * yearsOf(k) + unpaid);
+    unpaid = 0;
     let principalPart; let payment;
     if (k <= io) {
       principalPart = 0;
@@ -262,6 +272,12 @@ export function buildSchedule(params = {}) {
         principalPart = round2(bal);
         payment = round2(interest + principalPart);
       }
+    }
+    if (usRule && principalPart < 0) {
+      if (!notes.length) notes.push({ key: 'carried', n: k, amount: -principalPart });
+      if (k === term) payment = interest;            // nothing to carry it to: due with the loan
+      else { unpaid = -principalPart; interest = payment; }
+      principalPart = 0;
     }
     if (principalPart < 0 && !notes.length) notes.push({ key: 'negative', n: k, amount: -principalPart });
     bal = round2(bal - principalPart);

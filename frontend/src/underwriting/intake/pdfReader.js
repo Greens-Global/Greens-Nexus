@@ -93,8 +93,13 @@ export function readPages(fileName, pages) {
 }
 
 /** A page's text items as lines, top to bottom: items that share a baseline are one line. */
-function linesOf(items) {
+function linesOf(all) {
   const rows = new Map();
+  // A page printed sideways (a wide Excel sheet): its text runs up or down the page, so its lines are read along it.
+  const words = all.filter((it) => it.str && it.str.trim());
+  const up = words.filter((it) => Math.abs(it.transform[1]) > Math.abs(it.transform[0]));
+  const way = up.length > words.length / 2 ? Math.sign(up[0].transform[1]) : 0;
+  const items = way ? up.map((it) => ({ str: it.str, transform: [0, 0, 0, 0, way * it.transform[5], -way * it.transform[4]] })) : all;
   for (const it of items) {
     if (!it.str || !it.str.trim()) continue;
     const y = Math.round(it.transform[5] / 3);

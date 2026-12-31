@@ -47,6 +47,13 @@ DEFAULTS = {
     # many days with no contact (each nudge restarts the count), at most this
     # many automatic nudges per signer.
     "esignChase":     {"enabled": True, "firstNudgeAfterDays": 3, "maxNudges": 3},
+    # Benefit eligibility (Neil, 12/30/2026, benefit_eligibility.py): a task and
+    # an email to HR this many days before the date, and the email again on it.
+    "vacationEligible": {"enabled": True, "leadDays": 14},
+    "k401Eligible":     {"enabled": True, "leadDays": 30},
+    "healthEligible":   {"enabled": True, "leadDays": 30},
+    # The congratulation to the person on every work anniversary, same file.
+    "anniversaryNote":  {"enabled": True},
     # Records Audit (hr_record_audit.py): missing details and expired documents,
     # one bell per company to HR every morning that something is open.
     "recordAudit":    {"enabled": True},
@@ -79,6 +86,10 @@ _LABELS = {
     "documentExpiry": "HR document expiry",
     "esignExpiring": "Signature request expiring",
     "esignChase": "Signature chase",
+    "vacationEligible": "Vacation eligibility",
+    "k401Eligible": "401(k) eligibility",
+    "healthEligible": "Health insurance eligibility",
+    "anniversaryNote": "Work anniversary note",
     "recordAudit": "Records audit",
     "hiringStalled": "Hiring steps waiting",
     "hiringPacket": "Hiring paperwork reminders",
@@ -168,6 +179,8 @@ def validate(payload, base: dict = None) -> dict:
             if not isinstance(val["text"], bool):
                 raise ReminderConfigError(f"{label}: text messages must be on or off.")
             out[key]["text"] = val["text"]
+        if "leadDays" in DEFAULTS[key] and "leadDays" in val:
+            out[key]["leadDays"] = _clean_int(val["leadDays"], label, 0, 90, "days before")
         if key == "hiringStalled" and "afterDays" in val:
             out[key]["afterDays"] = _clean_int(val["afterDays"], label, 1, 30, "days")
     return out

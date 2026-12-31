@@ -11,28 +11,22 @@ import { WarnMark } from './warnMark';
 import { ColumnResizer } from './reportControls';
 import { useColumnWidths } from './tableHooks';
 import { headStyle } from './columnStyles';
+import { expectedBalanceAt, addMonths } from './loanMath';
 
-// Accounting -> Loans & Financing, one loan opened under its row (Charmi and
-// Neil, 10/03-10/04):
-//   - "click a loan to see the details of payments": the ledger lines on the
-//     loan's principal account and its interest account in the period shown,
-//     one row per entry (principal, interest, draw), every entry number opens
-//     the whole entry (EntryDetail, the Reports drill-down's window);
-//   - "the entire payment history of the loan" in a section that opens and
-//     closes, read from the first line on the account to the period's end,
-//     with the balance after each entry;
-//   - how the loan is wired: the principal account, the interest account
-//     (wired by hand, matched by title, or shared), the original principal,
-//     the trailing-12 NOI and debt service behind the DSCR, and the Egnyte
-//     folders.
-// Amortization schedules and stress tests plug in at the bottom (`extras`).
+// Accounting -> Loans & Financing: what was paid on one loan, inside its
+// window (Charmi and Neil, 10/03-10/04; round of 12/31/2026).
+//   - LAST 12 PAYMENTS, newest first, whatever period the list is on (Neil,
+//     12/31/2026: "it should show the last 12 payments by default not just 1"),
+//     each entry number opening the whole entry, with the balance after it and,
+//     when the lender's schedule was read, what the schedule says is owed then.
+//   - PAYMENT HISTORY, closed until asked for: everything before those twelve,
+//     back to the first line on the account, and the entries that are not a
+//     payment (the funding, a correction).
+//   - How the loan is read from the ledger, one line at the foot - a warning
+//     only when it needs a look - and its two Egnyte folders (LoanFolders).
 //
-// Oct 7 (Charmi): Draws (the fact and the column) show only for a Line of
-// Credit; when the loan's interest account is shared with other loans (by
-// balance), the Interest Paid of each entry is this loan's share, so the
-// table's total is the row's Interest Paid (the table read the whole shared
-// account: 61,554.19 against the row's 38,891.83); an empty period says
-// "No payments posted <range>"; the Egnyte folders show by name.
+// Oct 7 (Charmi): when the loan's interest account is shared with other loans
+// (by balance), the Interest of each entry is this loan's share.
 
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const muted = { color: 'var(--text-muted)' };
@@ -86,40 +80,66 @@ export function paymentRows(history, { given = false, owedAtEnd = null, interest
   return vendorId ? rows.filter((r) => r.mine) : rows;
 }
 
-function PaymentsTable({ rows, showBalance, showDraws = true, shareNote = '', onOpenEntry, empty }) {
+/** A payment: principal or interest went to the lender. The funding, a draw or a correction is not one. */
+export const isPayment = (r) => Math.abs(r.principal) > 0.005 || Math.abs(r.interest) > 0.005;
+export const LAST_PAYMENTS = 12;
+/** The newest twelve payments, and everything else (older ones, and what is not a payment). */
+export function splitPayments(rows, n = LAST_PAYMENTS) {
+  const last = rows.filter(isPayment).slice(0, n);
+  const keys = new Set(last.map((r) => r.key));
+  return { last, rest: rows.filter((r) => !keys.has(r.key)) };
+}
+
+// Every figure in full; what is left of the row is the description's. A width set by hand wins.
+const WIDTH = { Date: 100, Entry: 92, Principal: 112, Interest: 112, 'Interest (Share)': 130, 'Total Payment': 118, Draws: 112, Added: 118, 'Balance After': 126, 'Lender\'s Schedule': 136 };
+
+/** `added`: the heading for money added to the balance - "Draws" on a line of credit - or '' for no such column.
+ *  `schedule`: the lender's payments, for what they say is owed after each. `onTotal(key, rows)` opens the lines behind a total. */
+function PaymentsTable({ rows, label, showBalance, added = '', schedule = null, shareNote = '', onOpenEntry, onTotal = null }) {
   const cw = useColumnWidths('loan-payments', {}, { min: 50 });
-  if (!rows.length) return <div style={{ fontSize: 13, ...muted, padding: '6px 0' }}>{empty}</div>;
   const total = rows.reduce((t, r) => ({ principal: t.principal + r.principal, interest: t.interest + r.interest, draw: t.draw + r.draw }), { principal: 0, interest: 0, draw: 0 });
+  const heads = ['Date', 'Entry', 'Description', 'Principal', shareNote ? 'Interest (Share)' : 'Interest', 'Total Payment', ...(added ? [added] : []), ...(showBalance ? ['Balance After'] : []), ...(schedule ? ['Lender\'s Schedule'] : [])];
+  const sum = (key, value) => (onTotal && Math.abs(value) > 0.005
+    ? <button type="button" className="acct-drill" aria-label={`Ledger lines behind the total ${key}`} onClick={() => onTotal(key, rows)}><Amount value={value} zero="dash" /></button> : <Amount value={value} zero="dash" />);
   return (
-    <div style={{ overflowX: 'auto', border: '1px solid var(--border-color)', borderRadius: 8 }}>
-      <table className="acct-lines" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13, '--acct-row-py': '5px' }}>
+    <div style={{ overflowX: 'auto' }}>
+      <table aria-label={label} className="acct-lines" style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 13, '--acct-row-py': '5px' }}>
         <thead>
-          <tr style={{ background: 'var(--bg-secondary)' }}>
-            {['Date', 'Entry', 'Description', 'Principal Paid', shareNote ? 'Interest Paid (Share)' : 'Interest Paid', 'Total Payment', ...(showDraws ? ['Draws'] : []), ...(showBalance ? ['Balance After'] : [])].map((h, i) => (
-              <th key={h} aria-label={h} title={h.startsWith('Interest') && shareNote ? shareNote : undefined} style={headStyle(cw.width(h), { padding: '6px 10px', textAlign: i >= 3 ? 'right' : 'left', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', whiteSpace: 'nowrap' })}>{h}<ColumnResizer {...cw.resizer(h, h)} /></th>
+          <tr>
+            {heads.map((h, i) => (
+              <th key={h} aria-label={h} title={h.startsWith('Interest') && shareNote ? shareNote : h === 'Lender\'s Schedule' ? 'What the lender\'s schedule says is owed after that month\'s payment' : undefined} style={headStyle(cw.width(h), { padding: '6px 10px', textAlign: i >= 3 ? 'right' : 'left', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', ...(cw.width(h) ? null : { width: WIDTH[h] }) })}>{h}<ColumnResizer {...cw.resizer(h, h)} /></th>
             ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.key}>
-              <td>{formatDate(r.date)}</td>
-              <td>{r.entryId ? <button type="button" className="acct-drill" onClick={() => onOpenEntry(r)} title="Open the whole entry">{r.entryNo || 'Entry'}</button> : (r.entryNo || '-')}</td>
-              <td style={{ whiteSpace: 'normal' }} title={r.description}>{r.description || <span style={muted}>-</span>}</td>
-              <td style={num}><Amount value={r.principal} zero="dash" /></td>
-              <td style={num}><Amount value={r.interest} zero="dash" /></td>
-              <td style={num}><Amount value={r.principal + r.interest} zero="dash" /></td>
-              {showDraws && <td style={num}><Amount value={r.draw} zero="dash" /></td>}
-              {showBalance && <td style={num}><Amount value={Math.abs(r.balanceAfter ?? 0)} /></td>}
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const said = schedule && isPayment(r) ? expectedBalanceAt(schedule, r.date.slice(0, 7)) : null;
+            const off = said && r.balanceAfter != null ? Math.round((r.balanceAfter - said.balance) * 100) / 100 : 0;
+            return (
+              <tr key={r.key}>
+                <td>{formatDate(r.date)}</td>
+                <td>{r.entryId ? <button type="button" className="acct-drill" onClick={() => onOpenEntry(r)} title="Open the whole entry">{r.entryNo || 'Entry'}</button> : (r.entryNo || '-')}</td>
+                <td style={{ whiteSpace: 'normal' }} title={r.description}>{r.description || <span style={muted}>-</span>}</td>
+                <td style={num}><Amount value={r.principal} zero="dash" /></td>
+                <td style={num}><Amount value={r.interest} zero="dash" /></td>
+                <td style={num}><Amount value={r.principal + r.interest} zero="dash" /></td>
+                {added && <td style={num}><Amount value={r.draw} zero="dash" /></td>}
+                {showBalance && <td style={num}><Amount value={r.balanceAfter ?? 0} /></td>}
+                {schedule && <td style={num}>{!said ? <span style={muted}>-</span> : <>
+                  <Amount value={said.balance} />
+                  {showBalance && Math.abs(off) >= 1 && <span style={{ display: 'block', fontSize: 12, color: 'var(--warn-fg)' }}>ledger <Amount value={Math.abs(off)} /> {off > 0 ? 'higher' : 'lower'}</span>}
+                </>}</td>}
+              </tr>
+            );
+          })}
           <tr className="acct-grand">
             <td colSpan={3}>Total ({rows.length} {rows.length === 1 ? 'entry' : 'entries'})</td>
-            <td style={num}><Amount value={total.principal} zero="dash" /></td>
-            <td style={num}><Amount value={total.interest} zero="dash" /></td>
-            <td style={num}><Amount value={total.principal + total.interest} zero="dash" /></td>
-            {showDraws && <td style={num}><Amount value={total.draw} zero="dash" /></td>}
+            <td style={num}>{sum('principal', total.principal)}</td>
+            <td style={num}>{sum('interest', total.interest)}</td>
+            <td style={num}>{sum('ds', total.principal + total.interest)}</td>
+            {added && <td style={num}><Amount value={total.draw} zero="dash" /></td>}
             {showBalance && <td />}
+            {schedule && <td />}
           </tr>
         </tbody>
       </table>
@@ -196,26 +216,65 @@ export function LoanFolders({ loan, canEdit = false, onSaved = null }) {
 export const wiringNeedsLook = (loan) => loan.wiring === 'missing' || loan.wiring === 'unread' || !!loan.vendorUnread
   || (loan.wiring === 'ok' && !loan.closed && (loan.interestSource === 'none' || loan.interestSource === 'shared'));
 
-// The loan's payments in the period and its whole history, then ONE line at the
-// foot that says how it is read from the ledger (Neil, 12/11/2026: the Wiring
-// and Folders grid is gone - the folders lead the sheet, the original
-// principal and the trailing-12 figures sit with the terms and the DSCR). The
-// line is quiet, and a warning only when the wiring needs a look.
-// `plain` (11/19/2026): inside the loan's sheet - no grey panel of its own.
-export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null, extras = null, plain = false }) {
+// Twelve monthly payments sit in a year; two years of lines also hold twelve
+// quarterly ones' last eight, and is quick to read. The rest is read when the
+// history is opened.
+const WINDOW_MONTHS = 24;
+
+/** The payments. `to`: the day the list is on. `schedule`: the lender's payments, when their file was read. */
+export default function LoanPayments({ loan, to, schedule = null, onOpenEntry, onLines = null }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const from = addMonths(`${String(to).slice(0, 7)}-01`, 1 - WINDOW_MONTHS);
   const ledger = loan.wiring === 'ok' || !!loan.interestAccount;
   const given = loan.kind === 'given';
-  const period = useHistory(loan, from, to, ledger);
+  const recent = useHistory(loan, from, to, ledger);
   const all = useHistory(loan, '', to, ledger && historyOpen);
   const share = loan.interestShare > 0 && loan.interestShare < 1 ? loan.interestShare : 1;
   const others = loan.interestSharedWith || 0;
   const shareNote = share < 1 ? `GL ${(loan.interestAccounts || []).map((a) => a.code).join(', ')} is shared with ${others || 'other'} other ${others === 1 ? 'loan' : 'loans'} by balance: this loan's share is ${(share * 100).toFixed(1)}%.` : '';
-  const loc = !!loan.lineOfCredit;
   const vendorId = loan.interestSource === 'vendor' ? loan.vendorId || '' : '';
-  const periodRows = useMemo(() => paymentRows(period.data, { given, interestShare: share, vendorId }), [period.data, given, share, vendorId]);
-  const allRows = useMemo(() => paymentRows(all.data, { given, interestShare: share, vendorId, owedAtEnd: loan.wiring === 'ok' ? loan.owed : null }), [all.data, given, share, vendorId, loan.wiring, loan.owed]);
+  const owedAtEnd = loan.wiring === 'ok' ? loan.owed : null;
+  const last = useMemo(() => splitPayments(paymentRows(recent.data, { given, interestShare: share, vendorId, owedAtEnd })).last, [recent.data, given, share, vendorId, owedAtEnd]);
+  const older = useMemo(() => {
+    const shown = new Set(last.map((r) => r.key));
+    return paymentRows(all.data, { given, interestShare: share, vendorId, owedAtEnd }).filter((r) => !shown.has(r.key));
+  }, [all.data, last, given, share, vendorId, owedAtEnd]);
+  const loc = !!loan.lineOfCredit;
+  const added = (rows) => (loc ? 'Draws' : rows.some((r) => Math.abs(r.draw) > 0.005) ? 'Added' : '');
+  const lines = onLines ? (key, rows) => onLines(key, rows[rows.length - 1].date) : null;
+  const failed = (text) => <div role="alert" style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{text}</div>;
+  if (!ledger) return <div style={{ fontSize: 13, ...muted }}>This loan is kept by hand (not in Intacct), so there are no payments to show. Wire its principal and interest accounts under Edit Loan to read them.</div>;
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <section aria-label="Last 12 Payments" style={{ display: 'grid', gap: 6 }}>
+        <h4 style={{ ...head, margin: 0 }}>Last 12 Payments</h4>
+        {recent.error ? failed(recent.error)
+          : !recent.data ? <SkeletonBlocks count={3} height={28} borderRadius={6} />
+            : last.length ? <PaymentsTable label="Last 12 Payments" rows={last} added={loc ? 'Draws' : ''} schedule={schedule} showBalance={owedAtEnd != null && !recent.data.principal?.truncated} shareNote={shareNote} onOpenEntry={onOpenEntry} onTotal={lines} />
+              : <div style={{ fontSize: 13, ...muted, padding: '6px 0' }}>No payments posted in the last two years.</div>}
+        {(recent.data?.notes || []).length > 0 && <div style={{ fontSize: 12, color: 'var(--warn-fg)' }}><WarnMark />{recent.data.notes.join(' · ')}</div>}
+      </section>
+      <section aria-label="Payment History" style={{ display: 'grid', gap: 6 }}>
+        <button type="button" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}
+          style={{ ...head, border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, justifySelf: 'start' }}>
+          {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Payment History
+          <span style={{ fontSize: 12, fontWeight: 400, ...muted, marginLeft: 4 }}>everything before these</span>
+        </button>
+        {historyOpen && (all.error ? failed(all.error)
+          : !all.data ? <SkeletonBlocks count={3} height={28} borderRadius={6} />
+            : !older.length ? <div style={{ fontSize: 13, ...muted }}>Nothing older on this loan.</div>
+              : <>
+                <PaymentsTable label="Payment History" rows={older} added={added(older)} schedule={schedule} showBalance={owedAtEnd != null && !all.data.principal?.truncated} shareNote={shareNote} onOpenEntry={onOpenEntry} />
+                {all.data.principal?.truncated && <div style={{ fontSize: 12, ...muted }}>The newest {all.data.principal.lines.length} of {all.data.principal.total} lines are shown.</div>}
+              </>)}
+      </section>
+    </div>
+  );
+}
 
+/** One line: which accounts the loan is read from. Quiet, and a warning only when the wiring needs a look (Neil, 12/11/2026). */
+export function LoanWiring({ loan, onDrill = null }) {
+  if (loan.wiring !== 'ok' && !loan.interestAccount && !loan.glAccount) return null;
   // An account named here opens its ledger lines in Reports (item 33), up to
   // the period's end - `onDrill({ account, accountName })`.
   const accountLink = (code, title, text) => (onDrill && code
@@ -231,44 +290,10 @@ export default function LoanDetail({ loan, from, to, onOpenEntry, onDrill = null
   const vendorPart = loan.vendorId
     ? `${loan.vendorUnread ? 'the vendor lines of' : 'only the lines of'} ${loan.vendorName || loan.vendorId}${loan.vendorName ? ` (${loan.vendorId})` : ''}${loan.vendorUnread ? ' could not be read, so every line counts' : ''}`
     : '';
-  const wiring = (
+  return (
     <div aria-label="How It Is Read" style={{ fontSize: 12, color: look ? 'var(--warn-fg)' : 'var(--text-muted)', lineHeight: 1.5 }}>
       {look && <WarnMark size={11} />}Read from the ledger: {principalPart}; {interestPart}{vendorPart ? `; ${vendorPart}` : ''}.
       {look && ' Fix it under Edit Loan.'}
-    </div>
-  );
-  return (
-    <div style={plain ? { display: 'grid', gap: 18 } : { display: 'grid', gap: 12, padding: '12px 14px 14px', background: 'var(--bg-secondary)', borderTop: '1px solid var(--border-color)' }} aria-label={`Details of ${loan.lender || loan.loanNo}`}>
-      {!ledger ? (
-        <div style={{ fontSize: 13, ...muted }}>This loan is kept by hand (not in Intacct), so there are no ledger lines to show. Wire its principal and interest accounts under Edit Loan to read them.</div>
-      ) : (
-        <>
-          <section style={{ display: 'grid', gap: 6 }}>
-            <div style={head}>Payments {from ? `${formatDate(from)} - ${formatDate(to)}` : `to ${formatDate(to)}`}</div>
-            {period.error ? <div style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{period.error}</div>
-              : !period.data ? <SkeletonBlocks count={1} height={60} borderRadius={8} />
-                : <PaymentsTable rows={periodRows} showDraws={loc} shareNote={shareNote} onOpenEntry={onOpenEntry} empty={`No payments posted ${from ? `${formatDate(from)} - ${formatDate(to)}` : `to ${formatDate(to)}`}.`} />}
-            {(period.data?.notes || []).length > 0 && <div style={{ fontSize: 12, color: 'var(--warn-fg)' }}><WarnMark />{period.data.notes.join(' · ')}</div>}
-          </section>
-          <section style={{ display: 'grid', gap: 6 }}>
-            <button type="button" onClick={() => setHistoryOpen((v) => !v)} aria-expanded={historyOpen}
-              style={{ ...head, border: 'none', background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4, justifySelf: 'start' }}>
-              {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />} Payment History
-            </button>
-            {historyOpen && (all.error ? <div style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>{all.error}</div>
-              : !all.data ? <SkeletonBlocks count={1} height={80} borderRadius={8} />
-                : (
-                  <>
-                    <PaymentsTable rows={allRows} showDraws={loc} shareNote={shareNote} showBalance={loan.wiring === 'ok' && !all.data.principal?.truncated} onOpenEntry={onOpenEntry} empty="No lines on the principal or interest account yet." />
-                    {all.data.principal?.truncated && <div style={{ fontSize: 12, ...muted }}>The newest {all.data.principal.lines.length} of {all.data.principal.total} lines are shown.</div>}
-                  </>
-                ))}
-          </section>
-        </>
-      )}
-      {ledger && wiring}
-      {/* Plug-in area: amortization schedule and stress test (LoanAmortization.jsx, LoanStress.jsx). */}
-      {extras}
     </div>
   );
 }

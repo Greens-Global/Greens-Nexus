@@ -81,9 +81,20 @@ paths:
     the real date. A solemn day (Memorial Day, Veterans Day, Good Friday) keeps
     the ordinary greeting. Confetti once a day, never while `quiet`.
   - The picture (`GreetingMark.jsx`) is one hand-drawn family - brand green,
-    one gold, midnight - and plays once, never loops. With no occasion it is
-    the real sky: the sun where it is, and after dark tonight's own moon
-    (`lib/realSky.js`; by time zone, no location asked for).
+    one gold, midnight - and plays once, never loops; only a day or a moment
+    with a picture of its own has one.
+  - EVERY OTHER TIME THE WEATHER STANDS THERE (Neil, 12/31/2026: "it should
+    instead dynamically show the weather of the day at that moment based on
+    that users location"; `WeatherMark.jsx`, `GET /weather/here`): the icon is
+    the sky there now, pointing at it says the temperature and the place, a
+    click opens the forecast. Where: the device's position if already allowed,
+    else their work site, else a city in their time zone, always named. Home
+    never makes the browser ask - the popup's Use My Location does. No answer,
+    no icon.
   - A new line goes in `homeMoment` with a test, 15 characters or fewer where
-    it can (it shares a 360px phone's row with the clock; a longer one is
-    measured and set smaller, never cut). No AI writes them.
+    it can (on a phone it shares one row with the name and the clock).
+    ON A PHONE THE HEADLINE IS ONE LINE AND HAS NO PICTURE (Neil, 12/31/2026:
+    "This icon is messy on mobile ... make the greeting fit on that line
+    correctly always"): measured and set smaller to fit, never cut
+    (`headlineFit`); under 16px the name takes its own line. The picture
+    and the weather stay on a computer. No AI writes them.

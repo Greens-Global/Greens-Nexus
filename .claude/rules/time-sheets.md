@@ -168,17 +168,14 @@ paths:
   Finalize Without Employee Signature stays the one way out. A card HR
   corrected is not on the list (it is accepted by itself after the wait).
 - **People > Time reads like the rest of People (round 4, Neil 12/28/2026,
-  "I'm good with that").** The pages that are ROWS - Action Log, Time Off,
+  "I'm good with that").** The pages that are ROWS - Missing Punches, Time Off,
   Invoices, Extra Time - stand on one white sheet (`.nx-sheet.ta-sheet`,
   on a phone Time Off keeps its cards on the page), none repeats its tab's
-  name as a title, and nothing on the sheet is a box of its own. ACTION
-  LOG: the sentence leads (no "Action Log" title under the tab); a person is
-  a name over their requests with a hairline to the next (`.ta-person`) - no
-  card, no "1 Request" / "Request" / "Missing" pills (a count is words, and
-  only when more than one; Missing and Check are colored words); Teams and
-  Open Time Sheet are quiet links; Reject is quiet red words and Approve an
-  outlined button on every row - Approve Selected is the ONE solid green
-  button (Neil's pick over fifteen solid ones). TIME OFF: its pages
+  name as a title, and nothing on the sheet is a box of its own. MISSING
+  PUNCHES: the sentence leads (no title under the tab); a person is a name over
+  their rows with a hairline to the next (`.ta-person`) - no card and no pills
+  (a count is words, and only when more than one; Missing and Check are
+  colored words); Teams and Open Time Sheet are quiet links. TIME OFF: its pages
   (Requests, Calendar, Balances, Delegations, History) are one switch on the
   first line, no icons, never a side menu with a colored bar; Decide is a
   title over a hairline; the status counts are a sentence that narrows the
@@ -190,7 +187,7 @@ paths:
   with the menu pinned (the cells give up a few pixels a side through a
   container query; Wage no longer sits under Edit / Add). Its boxed figures
   and cards are a later round's, with pictures first.
-  `TimeAdmin.actionLog.test.jsx`, `TimeAdmin.timeOffFilter.test.jsx` and
+  `TimeAdmin.missingPunches.test.jsx`, `TimeAdmin.timeOffFilter.test.jsx` and
   `people/roundFour.test.js` pin it.
 - **Time Sheets are an outcome (Neil, 12/13/2026, `timesheet_outcome.py`,
   plan https://claude.ai/artifact/TnXMmzx2552d1NW9dHyQvy):** the result is a
@@ -228,7 +225,8 @@ paths:
   or paystubs and Nexus drift apart again. QuickBooks does not raise a rate on
   a work anniversary - HR does that there.
 - **California vacation is its own engine from 2027 (Neil, 12/29/2026:
-  "californian employees only"; `backend/ca_vacation.py`,
+  "californian employees only", and 12/31/2026, of employees who sign in as
+  guests: "it doesn't matter that they are external"; `backend/ca_vacation.py`,
   `docs/CA-Vacation.md`).** Off until a dated policy is saved
   (`leave.caVacation`), which in production needs Neil's written approval.
   `leave_balances.period_entries` skips the days it decides; sick time and
@@ -239,3 +237,17 @@ paths:
   HR alone starts and ends a waiver, a notice goes once a crossing, final pay
   carries its due date. Its screens are `components/CaliforniaVacation.jsx`;
   HR's answers about a person (exempt, 40 hours) are dated, never overwritten.
+- **A punch fix is decided in ONE list, Approvals, or on the Time Sheet itself
+  (Neil, 12/30/2026: "I am confused why the action log exists if we have
+  approvals ... aren't we creating approvals in two places?").** People > Time's
+  Action Log is now MISSING PUNCHES: only what nobody has asked to fix, from the
+  last closed pay period through today (This Week hid what payroll waited for).
+  It never approves anything: the fixes asked for are one line that opens
+  Approvals, and a day somebody already asked about says so. Decided Fixes keeps
+  the record. Approvals carries what the Action Log had: the fix read against
+  the shift, the Type the approver may change (`punchType`), several sent one at
+  a time in the order of the day, and any copy's bell opening its row (`ids`,
+  `approvals/focus.js`). Links to `hr-time-requests` land there (`App.jsx`), and
+  a punch fix counts on Approvals' badge only. Never a second list of them.
+  WAITING ON A SIGNATURE is one line, closed by default (Neil, same day); closed,
+  it still says in red how many are past the wait.

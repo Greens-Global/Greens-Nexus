@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileUp, Hammer, Paperclip, Trash2, X } from 'lucide-react';
+import { filesFromPaste } from '../../tasks/lib';
+import { DOCUMENT_TYPES, buildFrom, canKeep, readLenderFile, scheduleGap, termsFromRows } from './loanDocument';
+import { useFileDrop } from './useFileDrop';
+import { plainEntity } from './loansView';
 import { api } from '../../api';
 import Amount, { AmountInput } from './Amount';
 import { SkeletonBlocks } from '../AsyncState';
@@ -32,14 +36,21 @@ import { useBackdropClose } from './LoanDialogs';
 //            is sized on and how often it is paid (Neil, 12/30/2026). The
 //            schedule is computed on screen (loanMath.js, audited to the cent)
 //            and shown before it is saved.
-//   Upload   the bank's Excel or CSV (or cells pasted from it): the header
-//            row is found, each column guessed from its title and can be
-//            changed, the parsed rows are previewed before saving. The file
-//            itself is kept in the PRIVATE task-files bucket and opens
-//            through the signed viewer like any other evidence.
-//   Compare  what the schedule says is owed on the day the Loans screen reads
-//            against the ledger balance on it.
-// One schedule per loan; saving again replaces it. Export is the shared
+//   Upload   the LENDER'S own schedule, as they sent it: a PDF, a Word
+//            document, Excel or CSV, a picture (Neil, 12/31/2026: "as a pdf or
+//            a document that can be used to compare or build off of"). Its
+//            payments are read by rules (loanDocument.js); a scan is kept
+//            with nothing read. A spreadsheet's columns can still be changed
+//            by hand, and it goes straight on to the build form, filled in.
+//            A file is dropped anywhere on the window or chosen (Neil, same
+//            day: "drag and drop the pdf and excel in as well. Not just click
+//            upload"). The file is kept in the PRIVATE task-files bucket and
+//            opens through the signed viewer like any other evidence.
+//   Compare  what each schedule says is owed on the day the Loans screen
+//            reads, against the ledger balance on it - and the one built here
+//            against the lender's, month by month.
+// The lender's and the one built in Nexus stand side by side; saving one never
+// touches the other, and building starts from the lender's. Export is the shared
 // Export menu (PDF / Excel / CSV) with banded rows, like the ledger lines.
 //
 // 12/30/2026 (Neil: "Review the entire amortization schedule section"): it
@@ -47,7 +58,7 @@ import { useBackdropClose } from './LoanDialogs';
 // on file, the maturity's day, the month after the balance); a schedule reads
 // by payment or by year and says when it no longer matches the loan; a bank's
 // file is checked to add up; a schedule that could not be read is never shown
-// as one that does not exist; replacing the bank's file asks first.
+// as one that does not exist.
 //
 // Props: { loan, canEdit, asOf } - `loan` is the Loans review row (or any
 // object with id, lender, balance, rate/ratePct, maturity, monthlyPi); `asOf`
@@ -61,23 +72,12 @@ const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, 
 const warn = { fontSize: 13, color: 'var(--warn-fg)', background: 'var(--warn-bg)', border: '1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent)', borderRadius: 8, padding: '6px 10px' };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 };
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 };
 const btn = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px' };
 const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (m) => `${MONTHS[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
 const notAvailable = (e) => e?.status === 503 || /not configured|not available/i.test(e?.message || '');
-const FILE_TYPES = '.xlsx,.xls,.csv';
-
-function Chip({ tone = 'muted', children, title }) {
-  const tones = {
-    ok: { fg: 'var(--ok-fg, #15803d)', bg: 'rgba(21,128,61,0.10)' }, bad: { fg: 'var(--bad-fg, #dc2626)', bg: 'rgba(220,38,38,0.10)' },
-    wait: { fg: 'var(--warn-fg)', bg: 'var(--warn-bg)' }, brand: { fg: 'var(--wk-brand, #2b45e1)', bg: 'var(--wk-brand-tint, #e8ecfd)' },
-    muted: { fg: 'var(--text-secondary)', bg: 'var(--bg-secondary)' },
-  }[tone];
-  // 11/19/2026 Loans clean-up (no pills - CLAUDE.md): a state is plain colored text in its row.
-  return <span title={title} style={{ fontSize: 12, fontWeight: 600, color: tones.fg, whiteSpace: 'nowrap' }}>{children}</span>;
-}
 
 /** Months from the first payment to the maturity, inclusive (the term a
  *  loan's maturity implies). */
@@ -125,7 +125,7 @@ function scheduleExportTable(rows, l, sched) {
   ];
   const body = rows.map((r) => [String(r.n), formatDate(r.date), r.payment, r.interest, r.principal, ...(hasBalloon ? [r.balloon] : []), r.balance]);
   const totals = ['Total', '', t.payment, t.interest, t.principal, ...(hasBalloon ? [t.balloon] : []), ''];
-  const source = sched?.source === 'upload' ? `From the bank's file${sched.fileName ? ` ${sched.fileName}` : ''}` : `Built in Nexus, ${methodWords(sched?.params)}`;
+  const source = sched?.source === 'build' ? `Built in Nexus, ${methodWords(sched.params)}` : `The lender's schedule${sched?.fileName ? `, ${sched.fileName}` : ''}`;
   return {
     title: `Amortization Schedule - ${l.lender || 'Loan'}${l.loanNo ? ` #${l.loanNo}` : ''}`,
     subtitle: `${l.entityName || l.entityCode || ''}${l.entityName ? ' · ' : ''}${source} · ${rows.length} payments${rows.length ? ` · ${formatDate(rows[0].date)} - ${formatDate(rows[rows.length - 1].date)}` : ''}`,
@@ -133,14 +133,77 @@ function scheduleExportTable(rows, l, sched) {
   };
 }
 
-export default function LoanAmortization({ loan, canEdit = false, asOf: day = '', month = '' }) {
+const LENDER = 'Lender\'s Schedule';
+const BUILT = 'Built in Nexus';
+
+/**
+ * What is owed on one day, by the ledger and by each schedule kept - the
+ * loan's window and this one draw the same table. `rows` of a schedule may be
+ * empty (a scan): it has nothing to compare and is left out.
+ */
+export function ScheduleCompare({ loan, lender = null, built = null, asOf }) {
+  const read = loan.wiring !== 'missing' && loan.wiring !== 'unread';   // was the ledger balance read at all?
+  const list = [[LENDER, lender], [BUILT, built]].map(([name, x]) => ({ name, at: expectedBalanceAt(x?.rows || [], asOf) })).filter((x) => x.at);
+  if (!list.length) return null;
+  const balance = (loan.debitBalance ? -1 : 1) * (Number(loan.balance) || 0);      // a debit balance is not money owed
+  const day = asOf.length > 7 ? formatDate(asOf) : monthLabel(asOf);
+  const cell = { padding: '6px 0 6px 24px' };
+  const head = { ...cell, fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' };
+  return (
+    <table aria-label="Schedule Compared With the Ledger" style={{ borderCollapse: 'collapse', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
+      <thead><tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+        <th style={{ ...head, paddingLeft: 0, textAlign: 'left' }}>Owed on {day}</th><th style={{ ...head, textAlign: 'right' }}>Balance</th><th style={{ ...head, textAlign: 'left' }}>Against the Ledger</th>
+      </tr></thead>
+      <tbody>
+        <tr style={{ borderBottom: '1px solid var(--border-color)' }}>
+          <td style={{ ...cell, paddingLeft: 0 }}>Ledger</td><td style={{ ...cell, ...num }}>{read ? <strong><Amount value={balance} /></strong> : '-'}</td>
+          <td style={cell}>{!read && <span style={{ color: 'var(--warn-fg)' }}><WarnMark />The ledger balance was not read, so there is nothing to compare</span>}</td>
+        </tr>
+        {list.map(({ name, at }) => {
+          const off = round2(balance - at.balance);
+          return (
+            <tr key={name} style={{ borderBottom: '1px solid var(--border-color)' }}>
+              <td style={{ ...cell, paddingLeft: 0 }}>{name}</td>
+              <td style={{ ...cell, ...num }}><Amount value={at.balance} /></td>
+              <td style={cell}>
+                {!read ? null : Math.abs(off) < 1 ? <span style={{ color: 'var(--ok-fg, #15803d)', fontWeight: 600 }}>Matches</span>
+                  : <span style={{ color: 'var(--warn-fg)' }}><WarnMark />The ledger is <Amount value={Math.abs(off)} /> {off > 0 ? 'higher' : 'lower'}</span>}
+                <span style={{ color: 'var(--text-muted)' }}>{at.asOf ? ` - after payment ${at.n}, ${formatDate(at.asOf)}` : ' - before the first payment'}</span>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** The lender's file as a link, who saved it and when - or what is kept when it is only cells. */
+export function LenderFile({ lender }) {
+  if (!lender) return null;
+  const name = lender.fileName || 'The Lender\'s Schedule';
+  return (
+    <span>
+      {lender.fileUrl ? <a href={lender.fileUrl} target="_blank" rel="noreferrer"><Paperclip size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {name}</a> : name}
+      {lender.at && <span style={{ color: 'var(--text-muted)' }}> - saved {formatDate(lender.at)}{lender.by ? ` by ${lender.by}` : ''}</span>}
+    </span>
+  );
+}
+
+const spanWords = (rows) => `${rows.length} payments, ${formatDate(rows[0].date)} - ${formatDate(rows[rows.length - 1].date)}`;
+
+/** `start`: 'view', or 'upload' / 'build' to open on that form; `file`: one dropped on the loan's window, read
+ *  at once. `onChanged(kept)` after a save or a removal. */
+export default function LoanAmortization({ loan, canEdit = false, asOf: day = '', month = '', start = 'view', file: given = null, onChanged = null }) {
   const l = useMemo(() => normalizeLoan(loan), [loan]);
   const asOf = day || month || thisMonth();
-  const [sched, setSched] = useState(undefined);   // undefined = loading, null = none kept
+  const [kept, setKept] = useState(undefined);     // { schedule, lender }; undefined = loading
   const [failed, setFailed] = useState(null);      // the read's error: NOT the same as "none kept"
   const [tries, setTries] = useState(0);
   const [error, setError] = useState(null);
-  const [mode, setMode] = useState('view');        // view | build | upload
+  const [mode, setMode] = useState(given ? 'upload' : start);         // view | build | upload
+  const [dropped, setDropped] = useState(given);   // the file dropped, for the upload form to read
+  const [pick, setPick] = useState('');            // which one is on screen: 'lender' | 'build'
   const [busy, setBusy] = useState('');
   const [exporting, setExporting] = useState('');
 
@@ -148,39 +211,44 @@ export default function LoanAmortization({ loan, canEdit = false, asOf: day = ''
     // One dialog = one loan: a different loan mounts a fresh component.
     let live = true;
     api.getLoanSchedule(l.id)
-      .then((d) => { if (live) { setSched(d?.schedule || null); setFailed(null); } })
+      .then((d) => { if (live) { setKept({ schedule: d?.schedule || null, lender: d?.lender || null }); setFailed(null); } })
       .catch((e) => { if (live) setFailed(e); });
     return () => { live = false; };
   }, [l.id, tries]);
 
-  const rows = useMemo(() => sched?.rows || [], [sched]);
+  const built = kept?.schedule || null;
+  const lender = kept?.lender || null;
+  const theirs = useMemo(() => lender?.rows || [], [lender]);
+  const which = pick === 'build' && built ? 'build' : pick === 'lender' && theirs.length ? 'lender' : theirs.length ? 'lender' : 'build';
+  const rows = useMemo(() => (which === 'lender' ? theirs : built?.rows || []), [which, theirs, built]);
+  const shown = which === 'lender' ? lender : built;
   const expected = useMemo(() => expectedBalanceAt(rows, asOf), [rows, asOf]);
   const totals = useMemo(() => scheduleTotals(rows), [rows]);
-  const read = loan.wiring !== 'missing' && loan.wiring !== 'unread';   // was the ledger balance read at all?
-  const variance = expected && read ? round2(l.balance - expected.balance) : null;
-  const stale = staleWords(sched, l);
+  const stale = staleWords(built, l);
+  const gap = built && theirs.length ? scheduleGap(built.rows, theirs) : null;
 
+  const take = (d) => { const next = { schedule: d?.schedule || null, lender: d?.lender || null }; setKept(next); onChanged?.(next); };
   // Resolves the button's next step (back to the schedule once its check is seen); a refusal throws.
-  const save = async (body) => {
-    if (sched?.source === 'upload' && body.source === 'build'
-      && !await dialog.confirm('The schedule kept now was read from the bank\'s file. Replace it with the one built here?', { title: 'Replace the Bank\'s Schedule?', confirmText: 'Replace' })) return false;
+  // `then`: 'build' goes on to the build form, filled in from what was just saved.
+  const save = async (body, then = 'view') => {
     setError(null);
     try {
       const d = await api.saveLoanSchedule(l.id, body);
-      return () => { setSched(d.schedule); setMode('view'); };
+      return () => { take(d); setPick(body.source === 'upload' ? 'lender' : 'build'); setDropped(null); setMode(then); };
     } catch (e) { setError(e); throw e; }
   };
   // The house dialog, press and hold (11/11/2026 Accounting pass, picture 10).
-  const remove = async () => {
-    if (!await dialog.confirm('Remove this amortization schedule? The bank file stays in storage; the rows are removed.', { title: 'Remove Schedule', confirmText: 'Remove Schedule', doneText: 'Removed', hold: true, holdMs: HOLD_RECORD_MS })) return;
+  const remove = async (what) => {
+    const name = what === 'lender' ? 'the lender\'s schedule' : 'the schedule built in Nexus';
+    if (!await dialog.confirm(`Remove ${name} from this loan?`, { title: 'Remove Schedule', confirmText: 'Remove Schedule', doneText: 'Removed', hold: true, holdMs: HOLD_RECORD_MS })) return;
     setBusy('delete');
-    api.deleteLoanSchedule(l.id).then(() => setSched(null)).catch((e) => setError(e)).finally(() => setBusy(''));
+    api.deleteLoanSchedule(l.id, what).then(take).catch((e) => setError(e)).finally(() => setBusy(''));
   };
   const doExport = async (format) => {
     setExporting(format);
     try {
       const { linesFile } = await import('./linesExport');
-      const table = scheduleExportTable(rows, l, sched);
+      const table = scheduleExportTable(rows, l, shown);
       const file = await linesFile(table, format);
       downloadBlob(file.name, file);
     } catch (e) {
@@ -189,6 +257,8 @@ export default function LoanAmortization({ loan, canEdit = false, asOf: day = ''
       setExporting('');
     }
   };
+
+  const drop = useFileDrop((f) => { setError(null); setDropped(f); setMode('upload'); }, canEdit && kept !== undefined && !failed);
 
   if (notAvailable(failed || error)) {
     return <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)' }}><strong style={{ color: 'var(--text-primary)' }}>Amortization is not available here.</strong> The accounting service is not connected on this environment, so the loan cannot be read.</div>;
@@ -201,27 +271,24 @@ export default function LoanAmortization({ loan, canEdit = false, asOf: day = ''
       </div>
     );
   }
-  if (sched === undefined) return <SkeletonBlocks count={3} />;
+  if (kept === undefined) return <SkeletonBlocks count={3} />;
 
+  const open = (m) => { setError(null); setDropped(null); setMode(m); };
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: '1 0 auto' }}>
+    <div {...drop.props} style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: '1 0 auto', ...drop.style }}>
       {error && mode === 'view' && <div role="alert" style={bad}>{error.message || 'Something went wrong.'}</div>}
       {mode === 'view' && (
         <>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 16px' }}>
-            {sched ? (
-              <div style={{ flex: '1 1 320px', minWidth: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
-                <div><Chip tone={sched.source === 'upload' ? 'brand' : 'muted'}>{sched.source === 'upload' ? 'Bank File' : 'Built in Nexus'}</Chip>{sched.source !== 'upload' && <> · {methodWords(sched.params)}</>}
-                  {sched.fileUrl && <> · <a href={sched.fileUrl} target="_blank" rel="noreferrer"><Paperclip size={13} aria-hidden="true" style={{ verticalAlign: '-2px' }} /> {sched.fileName || 'Bank File'}</a></>}
-                  {sched.at && <span style={{ color: 'var(--text-muted)' }}> · saved {formatDate(sched.at)}{sched.by ? ` by ${sched.by}` : ''}</span>}
-                </div>
-                {rows.length > 0 && <div>{rows.length} payments, {formatDate(rows[0].date)} - {formatDate(rows[rows.length - 1].date)} · total interest <Amount value={totals.interest} />{totals.balloon ? <> · balloon <Amount value={totals.balloon} /></> : ''}</div>}
-              </div>
-            ) : <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>No amortization schedule kept for this loan yet.</span>}
+            <div style={{ flex: '1 1 320px', minWidth: 0, fontSize: 13, lineHeight: 1.6, color: 'var(--text-secondary)' }}>
+              {!lender && !built && (canEdit ? 'No amortization schedule kept for this loan yet. Drop the lender\'s PDF or Excel file anywhere here, or build it in Nexus.' : 'No amortization schedule kept for this loan yet.')}
+              {lender && <div>{LENDER}: <LenderFile lender={lender} />{!theirs.length && <span style={{ color: 'var(--text-muted)' }}> - kept as a document, no payments read from it</span>}</div>}
+              {built && <div>{BUILT}: {methodWords(built.params)}{built.at && <span style={{ color: 'var(--text-muted)' }}> - saved {formatDate(built.at)}{built.by ? ` by ${built.by}` : ''}</span>}</div>}
+            </div>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {canEdit && <button type="button" className="secondary-btn" style={btn} onClick={() => { setError(null); setMode('build'); }}><Hammer size={14} /> {sched?.source === 'build' ? 'Rebuild' : 'Build Schedule'}</button>}
-              {canEdit && <button type="button" className="secondary-btn" style={btn} onClick={() => { setError(null); setMode('upload'); }}><FileUp size={14} /> Upload Bank File</button>}
-              {canEdit && sched && <button type="button" className="secondary-btn" style={btn} onClick={remove} disabled={busy === 'delete'}><Trash2 size={14} /> Remove</button>}
+              {canEdit && <button type="button" className="secondary-btn" style={btn} onClick={() => open('upload')}><FileUp size={14} /> {lender ? 'Replace Lender\'s Schedule' : 'Upload Lender\'s Schedule'}</button>}
+              {canEdit && <button type="button" className="secondary-btn" style={btn} onClick={() => open('build')}><Hammer size={14} /> {built ? 'Rebuild in Nexus' : theirs.length ? 'Build From the Lender\'s' : 'Build in Nexus'}</button>}
+              {canEdit && (lender || built) && <button type="button" className="secondary-btn" style={btn} onClick={() => remove(lender && (which === 'lender' || !built) ? 'lender' : 'build')} disabled={busy === 'delete'}><Trash2 size={14} /> Remove</button>}
               <ExportMenu disabled={!rows.length} items={[
                 { key: 'pdf', label: 'PDF', hint: 'Banded, landscape', onPick: () => doExport('pdf'), busy: exporting === 'pdf' },
                 { key: 'excel', label: 'Excel', hint: 'Amounts as numbers', onPick: () => doExport('excel'), busy: exporting === 'excel' },
@@ -229,24 +296,31 @@ export default function LoanAmortization({ loan, canEdit = false, asOf: day = ''
               ]} />
             </div>
           </div>
-          {stale.length > 0 && <div style={warn}><WarnMark />{stale.join(' ')}{canEdit && ' Rebuild it to match.'}</div>}
-          {sched && expected && (
-            <div style={{ ...card, padding: '10px 0 2px', display: 'flex', flexWrap: 'wrap', gap: '4px 18px', fontSize: 13, fontVariantNumeric: 'tabular-nums', alignItems: 'center' }}>
-              <strong>Schedule vs Ledger - {asOf.length > 7 ? formatDate(asOf) : monthLabel(asOf)}</strong>
-              {!read ? null : Math.abs(variance) < 1 ? <Chip tone="ok">Matches</Chip> : <Chip tone="wait" title="The ledger balance differs from what the schedule says is owed: a missed or extra payment, a fee, or the schedule needs updating">Check</Chip>}
-              <span>Expected per Schedule <strong><Amount value={expected.balance} /></strong>{expected.asOf ? <span style={{ color: 'var(--text-muted)' }}> (after payment {expected.n}, {formatDate(expected.asOf)})</span> : <span style={{ color: 'var(--text-muted)' }}> (before the first payment)</span>}</span>
-              {read ? <span>Ledger Balance <strong><Amount value={l.balance} /></strong></span> : <span style={{ color: 'var(--warn-fg)' }}><WarnMark />The ledger balance was not read, so there is nothing to compare</span>}
-              {read && <span>Difference <strong style={{ color: Math.abs(variance) >= 1 ? 'var(--bad-fg, #dc2626)' : undefined }}><Amount value={variance} /></strong></span>}
+          {stale.length > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{stale.join(' ')}{canEdit && ' Rebuild it to match.'}</div>}
+          <div style={{ overflowX: 'auto' }}><ScheduleCompare loan={{ ...loan, balance: l.balance }} lender={lender} built={built} asOf={asOf} /></div>
+          {gap && <GapLine gap={gap} />}
+          {theirs.length > 0 && built && (
+            <div role="group" aria-label="Schedule shown" style={{ display: 'flex', gap: 4 }}>
+              {[['lender', LENDER], ['build', BUILT]].map(([k, text]) => <button key={k} type="button" className="secondary-btn" aria-pressed={which === k} onClick={() => setPick(k)} style={toggle(which === k)}>{text}</button>)}
             </div>
           )}
+          {rows.length > 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{spanWords(rows)} - total interest <Amount value={totals.interest} />{totals.balloon ? <> - balloon <Amount value={totals.balloon} /></> : ''}</div>}
           {rows.length > 0 && <ScheduleTable rows={rows} highlight={expected?.n} />}
           <div style={{ height: 10, flexShrink: 0 }} />
         </>
       )}
-      {mode === 'build' && <BuildForm loan={l} initial={sched?.source === 'build' ? sched.params : null} asOf={asOf} error={error} onCancel={() => { setError(null); setMode('view'); }} onSave={save} />}
-      {mode === 'upload' && <UploadForm loan={l} error={error} onCancel={() => { setError(null); setMode('view'); }} onSave={save} />}
+      {mode === 'build' && <BuildForm loan={l} initial={built ? built.params : null} lender={theirs.length ? lender : null} asOf={asOf} error={error} onCancel={() => open('view')} onSave={save} />}
+      {mode === 'upload' && <UploadForm key={dropped ? `${dropped.name}|${dropped.size}|${dropped.lastModified}` : 'choose'} loan={l} dropped={dropped} error={error} onCancel={() => open('view')} onSave={save} />}
     </div>
   );
+}
+
+const toggle = (on) => ({ fontSize: 12, height: 26, padding: '0 10px', ...(on ? { color: 'var(--wk-brand, #2b45e1)', borderColor: 'var(--wk-brand, #2b45e1)' } : null) });
+
+/** The one built in Nexus against the lender's, in one line. */
+function GapLine({ gap }) {
+  if (Math.abs(gap.worst.by) < 0.01) return <div style={{ fontSize: 13, color: 'var(--ok-fg, #15803d)' }}>The schedule built in Nexus is the lender&apos;s to the cent, all {gap.months} payments.</div>;
+  return <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Built in Nexus against the lender&apos;s: at most <Amount value={Math.abs(gap.worst.by)} /> apart, on {formatDate(gap.worst.date)}.</div>;
 }
 
 /** A schedule, by payment or by year. It takes the height its sheet has left (never
@@ -271,7 +345,7 @@ export function ScheduleTable({ rows, highlight }) {
       <div role="group" aria-label="Schedule by" style={{ display: 'flex', gap: 4 }}>
         {[[false, 'By Payment'], [true, 'By Year']].map(([k, text]) => (
           <button key={text} type="button" className="secondary-btn" aria-pressed={byYear === k} onClick={() => setByYear(k)}
-            style={{ fontSize: 12, height: 26, padding: '0 10px', ...(byYear === k ? { color: 'var(--wk-brand, #2b45e1)', borderColor: 'var(--wk-brand, #2b45e1)' } : null) }}>{text}</button>
+            style={toggle(byYear === k)}>{text}</button>
         ))}
       </div>
       <div ref={ref} style={{ overflow: 'auto', flex: '1 1 0', minHeight: 0, position: 'relative', border: '1px solid var(--border-color)', borderRadius: 8 }}>
@@ -327,11 +401,13 @@ function Field({ id, title, children, hint }) {
   );
 }
 
-function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
-  const [p, setP] = useState(() => ({ ...defaultParams(loan, asOf), ...(initial || {}) }));
+function BuildForm({ loan, initial, lender = null, asOf, error, onCancel, onSave }) {
+  // A first build starts from what the lender's schedule says, when there is one.
+  const [p, setP] = useState(() => (initial || !lender ? { ...defaultParams(loan, asOf), ...(initial || {}) } : buildFrom(lender.terms, defaultParams(loan, asOf))));
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
   const result = useMemo(() => buildSchedule(p), [p]);
   const ok = !result.errors.length;
+  const gap = useMemo(() => (ok && lender ? scheduleGap(result.rows, lender.rows) : null), [ok, lender, result]);
   const input = { ...control, width: '100%' };
   const f = frequencyOf(p.frequency);
   const type = PAYMENT_TYPES.find((t) => t.key === p.paymentType) || PAYMENT_TYPES[0];
@@ -345,11 +421,13 @@ function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
   // Sized to pay off by maturity, and still something owed then.
   const short = ok && level && sizing.key !== 'typed' && result.balloon > 0 && Number(p.amortMonths) + Number(p.ioMonths || 0) <= Number(p.termMonths);
   const negative = ok && result.notes.find((n) => n.key === 'negative');
+  const carried = ok && result.notes.find((n) => n.key === 'carried');
   const select = (id, value, options, field) => <select id={id} value={value} onChange={(e) => set({ [field]: e.target.value })} style={input}>{options.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}</select>;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: '1 0 auto' }}>
       <div style={{ display: 'grid', gap: 12 }}>
-        <strong style={{ fontSize: 15 }}>Build Schedule</strong>
+        <strong style={{ fontSize: 15 }}>Build in Nexus</strong>
+        {lender && !initial && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Filled in from the lender&apos;s schedule. Change anything that is different; the line under the figures says how close the two are.</div>}
         <div style={grid}>
           <Field id="am-principal" title="Principal"><AmountInput id="am-principal" value={p.principal} onChange={(v) => set({ principal: v })} style={input} /></Field>
           <Field id="am-rate" title="Annual Rate %"><input id="am-rate" type="number" step="0.001" min="0" value={p.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={input} /></Field>
@@ -383,7 +461,9 @@ function BuildForm({ loan, initial, asOf, error, onCancel, onSave }) {
             {level && f.months === 1 && sizing.key !== 'typed' && loan.monthlyPi != null && Math.abs(loan.monthlyPi - result.payment) >= 1 && <span style={{ color: 'var(--warn-fg)' }}><WarnMark />Monthly payment on file: <Amount value={loan.monthlyPi} /></span>}
           </div>
           {Math.abs(more) >= 0.01 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}><Amount value={Math.abs(more)} /> {more > 0 ? 'more' : 'less'} interest over the term than 30/360.</div>}
+          {gap && <GapLine gap={gap} />}
           {short && <div style={warn}><WarnMark /><Amount value={result.balloon} /> is still owed at maturity: this payment does not cover all the interest at {method.label}.{sizing.key !== 'exact' && ' Choose Pays Off Exactly under Payment Amount to size it so nothing is left.'}</div>}
+          {carried && <div style={warn}><WarnMark />Payment {carried.n} does not cover its interest, so <Amount value={carried.amount} /> is carried to the next one with no interest on it. Check the funding date and the payment.</div>}
           {negative && <div style={warn}><WarnMark />Payment {negative.n} does not cover its interest, so <Amount value={negative.amount} /> is added to the balance. Check the funding date and the payment.</div>}
         </>)}
       </div>
@@ -400,9 +480,11 @@ function matrixFromPaste(text) {
   return String(text || '').replace(/\r/g, '').split('\n').filter((line) => line.trim()).map((line) => line.split('\t').map((c) => c.trim()));
 }
 
-function UploadForm({ loan, error, onCancel, onSave }) {
+function UploadForm({ loan, dropped = null, error, onCancel, onSave }) {
   const [file, setFile] = useState(null);
-  const [book, setBook] = useState(null);         // { sheets: { name: matrix }, names }
+  const [reading, setReading] = useState(false);
+  const [doc, setDoc] = useState(null);           // { rows, why } - a PDF, a Word document, a picture
+  const [book, setBook] = useState(null);         // { sheets: { name: matrix }, names } - a spreadsheet or pasted cells
   const [sheet, setSheet] = useState('');
   const [headerRow, setHeaderRow] = useState(0);
   const [map, setMap] = useState({});
@@ -418,25 +500,28 @@ function UploadForm({ loan, error, onCancel, onSave }) {
     setMap(guessColumns(sheets[first][h] || []));
   };
   const read = async (f) => {
-    setErr('');
+    setErr(''); setBook(null); setDoc(null);
+    if (!canKeep(f.name)) { setFile(null); setErr(`"${f.name}" is not a PDF, Word, Excel or CSV file, or a picture.`); return; }
     setFile(f);
+    setReading(true);
     try {
-      const XLSX = await import('xlsx');
-      const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
-      const sheets = {};
-      for (const n of wb.SheetNames) sheets[n] = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '' });
-      if (!wb.SheetNames.length) throw new Error('The file has no sheets.');
-      loadMatrix(sheets, wb.SheetNames);
+      const got = await readLenderFile(f);
+      if (got.kind === 'sheet') loadMatrix(got.sheets, got.names); else setDoc(got);
     } catch (e) {
-      setBook(null);
-      setErr(`Could not read "${f.name}": ${e?.message || 'not an Excel or CSV file'}.`);
-    }
+      // A file that cannot be opened here (a locked PDF) can still be kept as the document.
+      setDoc({ rows: [], why: `The payments could not be read from this file${e?.message ? ` (${e.message})` : ''}.` });
+    } finally { setReading(false); }
   };
+  // One dropped on the window is read as it lands.
+  const started = useRef(false);
+  useEffect(() => { if (dropped && !started.current) { started.current = true; read(dropped); } });
   const onPaste = (e) => {
+    const [picture] = filesFromPaste(e);
+    if (picture) { e.preventDefault(); read(picture); return; }
     const text = e.clipboardData?.getData('text/plain');
     if (!text || !text.includes('\t')) return;
     e.preventDefault();
-    setFile(null);
+    setFile(null); setDoc(null);
     setErr('');
     loadMatrix({ Pasted: matrixFromPaste(text) }, ['Pasted']);
   };
@@ -448,12 +533,13 @@ function UploadForm({ loan, error, onCancel, onSave }) {
   };
   const matrix = useMemo(() => (book ? book.sheets[sheet] || [] : []), [book, sheet]);
   const headers = matrix[headerRow] || [];
-  const parsed = useMemo(() => (book ? rowsFromMatrix(matrix, headerRow, map) : { rows: [], skipped: 0 }), [book, matrix, headerRow, map]);
-  const missing = SCHEDULE_FIELDS.filter((f) => f.required && !(map[f.key] >= 0)).map((f) => f.label);
+  const parsed = useMemo(() => (book ? rowsFromMatrix(matrix, headerRow, map) : { rows: doc?.rows || [], skipped: 0 }), [book, doc, matrix, headerRow, map]);
+  const missing = !book ? [] : SCHEDULE_FIELDS.filter((f) => f.required && !(map[f.key] >= 0)).map((f) => f.label);
   const gaps = useMemo(() => footingGaps(parsed.rows), [parsed]);
-  const canSave = book && !missing.length && parsed.rows.length > 0;
+  // A document with nothing to read is still worth keeping with the loan.
+  const canSave = !reading && ((book && !missing.length && parsed.rows.length > 0) || (doc && file));
 
-  const save = async () => {
+  const save = async (then) => {
     let fileUrl = '';
     let note = '';
     if (file) {
@@ -464,21 +550,29 @@ function UploadForm({ loan, error, onCancel, onSave }) {
       if (up.error) note = up.error;
       fileUrl = up.url || '';
     }
-    if (note && !await dialog.confirm(`The bank's file could not be stored (${note}). Save the rows without it?`, { title: 'Save Without The File?', confirmText: 'Save Without It' })) return false;
+    if (note && !parsed.rows.length) { setErr(`The file could not be stored: ${note}.`); throw new Error(note); }
+    if (note && !await dialog.confirm(`The lender's file could not be stored (${note}). Save the payments without it?`, { title: 'Save Without The File?', confirmText: 'Save Without It' })) return false;
     const columnMap = Object.fromEntries(Object.entries(map).map(([k, i]) => [k, i >= 0 ? String(headers[i] ?? `Column ${i + 1}`) : '']));
-    return onSave({ source: 'upload', rows: parsed.rows, columnMap, fileUrl, fileName: file ? file.name : 'Pasted from Excel' });
+    return onSave({ source: 'upload', rows: parsed.rows, terms: termsFromRows(parsed.rows), columnMap: book ? columnMap : {}, fileUrl, fileName: file ? file.name : 'Pasted from Excel' }, then);
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: '1 0 auto' }} onPaste={onPaste}>
       <div style={{ display: 'grid', gap: 12 }}>
-        <strong style={{ fontSize: 15 }}>Upload Bank File</strong>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <input ref={inputRef} type="file" accept={FILE_TYPES} style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ''; }} />
-          <button type="button" className="secondary-btn" style={btn} onClick={() => inputRef.current?.click()}><FileUp size={14} /> Choose File</button>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{file ? file.name : book ? 'Pasted cells' : 'Excel (.xlsx, .xls) or CSV - or press Ctrl+V to paste the rows copied from Excel'}</span>
+        <div>
+          <strong style={{ fontSize: 15 }}>Upload Lender&apos;s Schedule</strong>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>The amortization schedule as the lender sent it. Nexus reads its payments, compares them with the ledger, and can build its own from it.</div>
         </div>
-        {err && <div style={bad}>{err}</div>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <input ref={inputRef} type="file" accept={DOCUMENT_TYPES} aria-label="Lender's schedule" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ''; }} />
+          <button type="button" className="secondary-btn" style={btn} onClick={() => inputRef.current?.click()}><FileUp size={14} /> Choose File</button>
+          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>{file ? file.name : book ? 'Pasted cells' : 'or drop it here: a PDF, Excel, CSV, a Word document or a picture. Ctrl+V pastes a picture, or rows copied from Excel.'}</span>
+        </div>
+        {err && <div role="alert" style={bad}>{err}</div>}
+        {reading && <SkeletonBlocks count={2} />}
+        {doc && !parsed.rows.length && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}><WarnMark />{doc.why} It can still be kept with the loan, and opened beside the schedule you build in Nexus.</div>}
+        {doc && parsed.rows.length > 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{spanWords(parsed.rows)} read. Each balance was checked against the one before it.</div>}
+        {parsed.rows.length > 0 && gaps.length > 0 && <div style={warn}><WarnMark />{gaps.length} {gaps.length === 1 ? 'balance does' : 'balances do'} not follow from the one before, first at payment {gaps[0].n} ({formatDate(gaps[0].date)}), out by <Amount value={gaps[0].by} />. Check {book ? 'the columns picked, or ' : ''}the lender&apos;s file.</div>}
         {book && (
           <>
             <div style={grid}>
@@ -500,20 +594,26 @@ function UploadForm({ loan, error, onCancel, onSave }) {
             </div>
             {missing.length > 0 ? <div style={warn}><WarnMark />Pick the {missing.join(' and ')} column{missing.length > 1 ? 's' : ''}.</div>
               : <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{parsed.rows.length} payments read{parsed.skipped ? `; ${parsed.skipped} rows without a date or balance left out (titles, totals)` : ''}. A missing principal is the payment less the interest.</div>}
-            {canSave && gaps.length > 0 && <div style={warn}><WarnMark />{gaps.length} {gaps.length === 1 ? 'balance does' : 'balances do'} not follow from the one before, first at payment {gaps[0].n} ({formatDate(gaps[0].date)}), out by <Amount value={gaps[0].by} />. Check the columns picked, or the bank's file.</div>}
           </>
         )}
       </div>
-      {canSave && <ScheduleTable rows={parsed.rows} />}
+      {canSave && parsed.rows.length > 0 && <ScheduleTable rows={parsed.rows} />}
       <FormFoot error={error} onCancel={onCancel}>
-        <LoadingButton disabled={!canSave} onClick={save}>{parsed.rows.length ? `Save ${parsed.rows.length} Payments` : 'Save Payments'}</LoadingButton>
+        {/* A spreadsheet is there to build from; a PDF is there to keep and compare with. Both can do either. */}
+        {!parsed.rows.length ? <LoadingButton disabled={!canSave} onClick={() => save('view')}>{doc ? 'Keep the Document' : 'Save Schedule'}</LoadingButton> : book ? <>
+          <LoadingButton className="secondary-btn" disabled={!canSave} onClick={() => save('view')}>Save Schedule</LoadingButton>
+          <LoadingButton disabled={!canSave} onClick={() => save('build')}>Save and Build in Nexus</LoadingButton>
+        </> : <>
+          <LoadingButton className="secondary-btn" disabled={!canSave} onClick={() => save('build')}>Save and Build in Nexus</LoadingButton>
+          <LoadingButton disabled={!canSave} onClick={() => save('view')}>Save Schedule</LoadingButton>
+        </>}
       </FormFoot>
     </div>
   );
 }
 
 /** The schedule in a dialog - what the Loans table opens from a row. */
-export function LoanAmortizationDialog({ loan, canEdit = false, asOf, onClose }) {
+export function LoanAmortizationDialog({ loan, canEdit = false, asOf, start = 'view', file = null, onClose, onChanged = null }) {
   const l = normalizeLoan(loan);
   const backdrop = useBackdropClose(onClose);
   useEffect(() => {
@@ -527,12 +627,12 @@ export function LoanAmortizationDialog({ loan, canEdit = false, asOf, onClose })
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Amortization Schedule</h3>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{l.lender || 'Loan'}{l.loanNo ? ` #${l.loanNo}` : ''}{l.entityName ? ` · ${l.entityName}` : ''} · ledger balance <Amount value={l.balance} /></div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{[plainEntity(l.entityName), l.lender, l.loanNo && `Loan # ${l.loanNo}`].filter(Boolean).join(' · ') || 'Loan'} · ledger balance <Amount value={l.balance} /></div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ padding: '14px 24px 0', flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
-          <LoanAmortization loan={loan} canEdit={canEdit} asOf={asOf} />
+          <LoanAmortization loan={loan} canEdit={canEdit} asOf={asOf} start={start} file={file} onChanged={onChanged} />
         </div>
       </div>
     </div>

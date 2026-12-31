@@ -138,7 +138,10 @@ paths:
 - **An amortization schedule is counted the way the note says (Neil,
   12/30/2026: "we need an actual/360 option ... make sure all possible methods
   are added and audit the accuracy"; `loanMath.js` `buildSchedule`).** Five
-  calculation methods (30/360, Actual/360, Actual/365, Actual/Actual, 30E/360),
+  calculation methods (30/360, Actual/360, Actual/365, Actual/Actual, 30E/360;
+  a bank's "365/360 U.S. Rule" IS Actual/360, one line with both names, never a
+  second one - Neil, 12/31/2026; there, interest left unpaid is carried and
+  bears none),
   three payment types (level, fixed principal, interest only), three ways to
   size a level payment (standard 30/360, Pays Off Exactly, From the Note) and
   four frequencies - a new one is a row in those lists plus its line in
@@ -146,6 +149,23 @@ paths:
   balloon in plain sight, never folded into the last payment. Any change to the
   math is checked to the cent against a calculator written apart from it, and
   against what a lender posted (the fixtures in `loanMath.test.js`).
+- **A loan reads borrower first (Neil, 12/31/2026: "it should say the borrower
+  first ... then the assets that are collateralized and then the lender and the
+  loan number"; `LoanSheet.jsx`, `backend/loan_collateral.py`).** The list too:
+  Entity with its assets under it, then Lender with the loan number.
+  - COLLATERAL is properties picked from Asset Management. Until someone says,
+    the ones the borrower owns are shown as OWNED, with Confirm as Collateral -
+    never called collateral by a rule. A private asset is counted, never named.
+  - DSCR always stands beside the minimum it is judged against, a typed one or
+    "assumed" (`loansView.coverage`, `LoanCoverage.jsx`) - never a figure alone.
+  - LAST 12 PAYMENTS whatever period the list is on; the rest, and entries that
+    are not a payment, under Payment History, closed.
+  - THE LENDER'S SCHEDULE (PDF, Excel, Word, a picture) is dropped anywhere on
+    the window or chosen, opens from there, and stands BESIDE the one built in
+    Nexus - saving one never replaces the other. It is read by rules
+    (`loanDocument.js`: the columns prove themselves, each balance from the one
+    before); a file that does not foot is kept unread, never guessed at.
+  - A search box under every heading, no search box on the bar; + New ends it.
 - **Accounting reads are ready before they are asked for (Visesh, 12/28/2026,
   `backend/acct_store.py`, `components/accounting/reportKeep.js`).** The
   ledger's VERSION is when the accounting app's last Intacct sync finished. A
