@@ -125,7 +125,7 @@ describe('a comment started in the drawer', () => {
     fireEvent.click(screen.getByTitle('Close'));
     fireEvent.click(screen.getByRole('button', { name: 'Post Comment' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(state.addComment).toHaveBeenCalledWith('t', '<p>Half a thought</p>', {});
+    expect(state.addComment).toHaveBeenCalledWith('t', '<p>Half a thought</p>');
     expect(draftsFor(['t'])).toEqual([]);
   });
 
