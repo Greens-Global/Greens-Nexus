@@ -141,7 +141,7 @@ function Collateral({ loan, canEdit, onChoose, onSaved }) {
   const confirm = () => {
     setBusy(true); setError('');
     (api.updateLoanSlow || ((id, b) => api.updateLoan(id, '', b)))(loan.id, { collateral: offered.map((p) => p.id) })
-      .then(() => onSaved?.()).catch((e) => setError(e?.message || 'Could not save the collateral.')).finally(() => setBusy(false));
+      .then((d) => onSaved?.(d)).catch((e) => setError(e?.message || 'Could not save the collateral.')).finally(() => setBusy(false));
   };
   if (loan.collateralRecorded) {
     if (!list.length && !hidden) return <div>Unsecured</div>;
