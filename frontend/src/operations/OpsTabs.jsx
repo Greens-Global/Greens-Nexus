@@ -459,8 +459,9 @@ export function Units({ data, many, focus, go }) {
 
 // ── Worklist ("Facility Tasks", Oct 21) ──────────────────────────────────────────────────────────────
 
-export function Worklist({ data, many, focus, go }) {
+export function Worklist({ data, many, focus, go, lists = [] }) {
   useScrollTo(focus);
+  const on = (name) => !lists.length || lists.includes(name);
   const lockCols = [
     { head: 'Unit', cell: (r) => strong(r.unit) },
     { head: 'Tenant', cell: (r) => <Tenant row={r} /> },
@@ -490,17 +491,17 @@ export function Worklist({ data, many, focus, go }) {
           `${count(data.moves.movingIn.length)} move-ins booked`,
         ]} />
 
-      <TableCard id="locks-place" focus={focus} tableKey="tabs:locks-place" title="Overlocks to Place" sub="Cubby flags these units as needing a lock" limit={6} label="units" empty="No units need an overlock." rows={data.locks.toPlace} columns={lockCols} />
-      <TableCard id="locks-remove" focus={focus} tableKey="tabs:locks-remove" title="Locks to Remove" sub="Paid up, lock still on" limit={6} label="units" empty="No locks waiting to come off." rows={data.locks.toRemove} columns={lockCols} />
+      {on('Overlocks to Place') && <TableCard id="locks-place" focus={focus} tableKey="tabs:locks-place" title="Overlocks to Place" sub="Cubby flags these units as needing a lock" limit={6} label="units" empty="No units need an overlock." rows={data.locks.toPlace} columns={lockCols} />}
+      {on('Locks to Remove') && <TableCard id="locks-remove" focus={focus} tableKey="tabs:locks-remove" title="Locks to Remove" sub="Paid up, lock still on" limit={6} label="units" empty="No locks waiting to come off." rows={data.locks.toRemove} columns={lockCols} />}
 
-      <TableCard id="tasks" focus={focus} tableKey="tabs:tasks" title="Open Tasks" sub="From Cubby, earliest due date first" limit={6} label="tasks" empty="No open tasks." rows={data.tasks.rows} columns={[
+      {on('Open Tasks') && <TableCard id="tasks" focus={focus} tableKey="tabs:tasks" title="Open Tasks" sub="From Cubby, earliest due date first" limit={6} label="tasks" empty="No open tasks." rows={data.tasks.rows} columns={[
           { head: 'Task', cell: (r) => strong(r.title) },
           { head: 'Unit', cell: (r) => r.unit || '-' },
           facilityCol(many),
           { head: 'Due', cell: (r) => formatDate(r.dueDate, '-') },
           { head: 'Status', cell: (r) => (r.overdue ? badge('bad', 'Overdue') : badge('', 'Open')) },
-        ]} />
-      <TableCard id="leads" focus={focus} tableKey="tabs:leads" title="Open Leads" sub="Longest wait first" limit={6} label="leads" empty="No open leads." rows={data.leads.rows} columns={[
+        ]} />}
+      {on('Open Leads') && <TableCard id="leads" focus={focus} tableKey="tabs:leads" title="Open Leads" sub="Longest wait first" limit={6} label="leads" empty="No open leads." rows={data.leads.rows} columns={[
           { head: 'Status', cell: (r) => badge(r.status === 'NEW' ? 'warn' : r.status === 'RESERVATION' ? 'good' : '', LEAD_STATUS[r.status] || 'Open') },
           { head: 'Name', cell: (r) => <Tenant row={r} /> },
           { head: 'Source', cell: (r) => tidy(r.source) || '-' },
@@ -508,10 +509,10 @@ export function Worklist({ data, many, focus, go }) {
           { head: 'Waiting', num: true, cell: (r) => (r.ageDays === 1 ? '1 day' : `${count(r.ageDays)} days`) },
           { head: 'Wants to Move In', cell: (r) => formatDate(r.targetMoveIn, '-') },
           { head: '', num: true, cell: (r) => <CubbyLink url={r.url} /> },
-        ]} />
+        ]} />}
 
-      <TableCard id="move-outs" focus={focus} tableKey="tabs:move-outs" title="Scheduled Move-Outs" sub="Units about to come back on the market" limit={6} label="move-outs" empty="No move-outs scheduled." rows={data.moves.movingOut} columns={moveCols('Moving Out')} />
-      <TableCard id="move-ins" focus={focus} tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />
+      {on('Scheduled Move-Outs') && <TableCard id="move-outs" focus={focus} tableKey="tabs:move-outs" title="Scheduled Move-Outs" sub="Units about to come back on the market" limit={6} label="move-outs" empty="No move-outs scheduled." rows={data.moves.movingOut} columns={moveCols('Moving Out')} />}
+      {on('Upcoming Move-Ins') && <TableCard id="move-ins" focus={focus} tableKey="tabs:move-ins" title="Upcoming Move-Ins" sub="Leases signed with a future start date" limit={6} label="move-ins" empty="No move-ins booked ahead." rows={data.moves.movingIn} columns={moveCols('Moving In')} />}
     </>
   );
 }

@@ -18,6 +18,7 @@ import { createHeat, drawCompetitors, drawDots, drawFacilities, drawHexes } from
 import {
   COLOR_BY, STATE_NAMES, bandLabel, bucketLabel, decodePoints, legendFor, tradeBounds,
 } from './tradeArea';
+import { PageFilters } from './OpsFilterBar';
 import './customerMap.css';
 
 const RING_MILES = [1, 2, 3, 5, 10, 50];
@@ -410,10 +411,13 @@ function CustomerMapBody({ facilityId, state }) {
         {prefs.view === 'dots' && (
           <Pick label="Color By" value={prefs.colorBy} options={COLOR_BY.map((c) => [c.key, c.label])} onChange={(colorBy) => setPrefs({ colorBy })} />
         )}
-        <Pick label="Unit Kind" value={kind} options={KIND_OPTIONS} onChange={(v) => setPrefs({ kind: v })} />
-        <Pick label="Customers" value={since} options={SINCE_OPTIONS} onChange={(v) => setPrefs({ since: v })} />
-        {bandOptions.length > 1 && <Pick label="Rent Band" value={band} options={bandOptions} onChange={(v) => setPrefs({ band: v })} />}
-        {filtered && <button type="button" className="cm-link" onClick={() => setPrefs({ kind: 'all', since: 'all', band: 'all' })}>Clear Filters</button>}
+        <PageFilters value={Object.fromEntries(Object.entries({ kind, since, band }).map(([k, v]) => [k, v === 'all' ? [] : [String(v)]]))}
+          onChange={(f) => setPrefs({ kind: f.kind?.[0] || 'all', since: f.since?.[0] || 'all', band: f.band?.[0] || 'all' })}
+          defs={[
+            { key: 'kind', label: 'Unit Kind', one: true, options: () => KIND_OPTIONS.slice(1) },
+            { key: 'since', label: 'Customers', one: true, options: () => SINCE_OPTIONS.slice(1) },
+            ...(bandOptions.length > 1 ? [{ key: 'band', label: 'Rent Band', one: true, options: () => bandOptions.slice(1) }] : []),
+          ]} />
         {res.refreshing && <span className="cm-updating" role="status">Updating...</span>}
       </div>
       <div className="cm-toolbar">

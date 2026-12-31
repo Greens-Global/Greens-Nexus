@@ -9,6 +9,7 @@
 // promotion (POST /facility-ops/cma/specials) leaves the rate as it is.
 // Compact on purpose (B18): one line per unit type, the header row and the
 // unit type column stay put while the rest scrolls (B6).
+import { PageFilters } from '../OpsFilterBar';
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
 import { api } from '../../api';
@@ -64,7 +65,7 @@ function EditCell({ label, value, display, disabled, title, onSave, numeric }) {
 
 export default function CmaMatrix({ view: v, onReload }) {
   const role = useRole();
-  const [group, setGroup] = useState('all');
+  const [group, setGroup] = useState([]);
   const [q, setQ] = useState('');
   const [method, setMethod] = useState('phone');
   const [by, setBy] = useState(() => (role?.myEmail || '').split('@')[0].replace(/\./g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()));
@@ -76,7 +77,7 @@ export default function CmaMatrix({ view: v, onReload }) {
   const [shape, setShape] = useOpsColumns(`cma-matrix:${v.facilityId}`);
   const shownComps = useMemo(() => arrange(compCols, shape).map((c) => comps.find((x) => x.id === c.key)).filter(Boolean), [compCols, shape, comps]);
   const needle = q.trim().toLowerCase();
-  const rows = useMemo(() => v.rows.filter((r) => (group === 'all' || r.category === group)
+  const rows = useMemo(() => v.rows.filter((r) => (!group.length || group.includes(r.category))
     && (!needle || `${r.name} ${sizeOf(r)}`.toLowerCase().includes(needle))), [v.rows, group, needle]);
   const ours = (r) => r.algorithmWebRate ?? r.sell;
   const compOf = (r, cid) => (r.comps || []).find((c) => c.competitorId === cid);
@@ -143,10 +144,7 @@ export default function CmaMatrix({ view: v, onReload }) {
             <Search size={13} aria-hidden="true" />
             <input type="search" value={q} placeholder="Find a unit type" aria-label="Find a unit type" onChange={(e) => setQ(e.target.value)} />
           </label>
-          <select className="form-input cma-matrix-select" aria-label="Group" value={group} onChange={(e) => setGroup(e.target.value)}>
-            <option value="all">All Groups</option>
-            {CATS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <PageFilters value={{ group }} onChange={(f) => setGroup(f.group || [])} defs={[{ key: 'group', label: 'Group', options: () => CATS.map((c) => [c, c]) }]} />
           {v.canEdit && (
             <>
               <select className="form-input cma-matrix-select" aria-label="How the rates were surveyed" value={method} onChange={(e) => setMethod(e.target.value)}>
@@ -191,7 +189,7 @@ export default function CmaMatrix({ view: v, onReload }) {
             </tr>
           </thead>
           <tbody>
-            {CATS.filter((g) => group === 'all' || g === group).map((g) => {
+            {CATS.filter((g) => !group.length || group.includes(g)).map((g) => {
               const list = rows.filter((r) => r.category === g);
               if (!list.length) return null;
               return (

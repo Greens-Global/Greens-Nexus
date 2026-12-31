@@ -12,6 +12,7 @@
 // then ONE section at a time picked from a dropdown: Overview, Competitive
 // Pricing, Trends, Standard Rates, ECRI, Revenue at Risk, Discounts. The
 // facility is the page's one Facility dropdown.
+import { PageFilters } from './OpsFilterBar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
@@ -84,29 +85,24 @@ function Empty({ children }) {
 // ── Insight cards ────────────────────────────────────────────────────────────
 
 function InsightList({ items, kinds, many, onOpen }) {
-  const [kind, setKind] = useState('all');
-  const [severity, setSeverity] = useState('all');
+  const [picked, setPicked] = useState({});
   const [showAll, setShowAll] = useState(false);
   const present = useMemo(() => {
     const n = {};
     items.forEach((i) => { n[i.kind] = (n[i.kind] || 0) + 1; });
     return n;
   }, [items]);
-  const shown = items.filter((i) => (kind === 'all' || i.kind === kind) && (severity === 'all' || i.severity === severity));
+  const shown = items.filter((i) => (!picked.kind?.length || picked.kind.includes(i.kind)) && (!picked.severity?.length || picked.severity.includes(i.severity)));
   const list = showAll ? shown : shown.slice(0, 8);
   const high = items.filter((i) => i.severity === 'high').length;
   return (
     <Card
       title="What Needs a Look"
       sub={items.length ? `${items.length} ${items.length === 1 ? 'insight' : 'insights'}, ${high} high. Ranked by severity, then by the money at stake.` : 'Nothing needs attention right now.'}
-      right={(
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <Select id="pi-kind" label="Kind" value={kind} onChange={(v) => { setKind(v); setShowAll(false); }}
-            options={[['all', 'All Kinds'], ...kinds.filter((k) => present[k.key]).map((k) => [k.key, `${k.label} (${present[k.key]})`])]} />
-          <Select id="pi-severity" label="Severity" value={severity} onChange={(v) => { setSeverity(v); setShowAll(false); }}
-            options={[['all', 'All'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']]} />
-        </div>
-      )}>
+      right={<PageFilters value={picked} onChange={(f) => { setPicked(f); setShowAll(false); }} defs={[
+        { key: 'kind', label: 'Kind', options: () => kinds.filter((k) => present[k.key]).map((k) => [k.key, `${k.label} (${present[k.key]})`]) },
+        { key: 'severity', label: 'Severity', options: () => [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] },
+      ]} />}>
       {!shown.length && <Empty>{items.length ? 'No insights match these filters.' : 'No insights yet. They appear after the next Cubby sync.'}</Empty>}
       <ul className="ops-reports" data-testid="insight-list">
         {list.map((i) => (
@@ -264,8 +260,8 @@ function StandardRates({ b, filter, setFilter, focusGroup }) {
   b.standardRates.forEach((r) => r.flags.forEach((f) => { counts[f] = (counts[f] || 0) + 1; }));
   return (
     <Card title="Standard Rates" sub="Cubby's pricing groups. Suggested = the market rule (10% step); Market Target is where the market points with no step limit."
-      right={<Select id="pi-rate-filter" label="Show" value={filter} onChange={setFilter}
-        options={RATE_FILTERS.map(([k, l]) => [k, k === 'all' ? l : `${l} (${counts[k] || 0})`])} />}>
+      right={<PageFilters value={{ show: filter === 'all' ? [] : [filter] }} onChange={(f) => setFilter(f.show?.[0] || 'all')}
+        defs={[{ key: 'show', label: 'Show', one: true, options: () => RATE_FILTERS.filter(([k]) => k !== 'all').map(([k, l]) => [k, `${l} (${counts[k] || 0})`]) }]} />}>
       {!b.standardRates.length ? <Empty>Cubby&apos;s pricing groups for this facility have not been synced yet. They arrive with the next Cubby sync.</Empty> : (
         <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
           <table className="req-table" data-testid="pi-standard" style={{ minWidth: 'max-content' }}>

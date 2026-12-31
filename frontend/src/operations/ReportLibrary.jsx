@@ -11,6 +11,7 @@
 //                       schedule or pin
 // Sections are titled lists with hairline rows - no cards per section, no
 // pills (Neil, 11/17/2026).
+import { PageFilters } from './OpsFilterBar';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, Download, Pencil, Pin, Search, Star } from 'lucide-react';
 import HoldButton, { HOLD_RECORD_MS } from '../ui/HoldButton';
@@ -62,7 +63,7 @@ function MoveButtons({ label, onMove, first, last }) {
 
 export default function ReportLibrary({ reports, categories, favorites, recent, onFavorite, onOpen, onDownload, onSchedule, canSchedule, center, onOpenMemorized }) {
   const [q, setQ] = useState('');
-  const [cat, setCat] = useState('');
+  const [cat, setCat] = useState([]);
   const [desc, setDesc] = useState(false);
   const search = useRef(null);
   const pinned = center?.pinned || [];
@@ -85,7 +86,7 @@ export default function ReportLibrary({ reports, categories, favorites, recent, 
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const hit = reports.filter((r) => (!cat || r.category === cat)
+    const hit = reports.filter((r) => (!cat.length || cat.includes(r.category))
       && (!needle || `${r.title} ${r.about} ${r.category}`.toLowerCase().includes(needle)));
     const fav = new Set(favorites);
     return hit.sort((a, b) => (fav.has(b.key) - fav.has(a.key)) || (desc ? -1 : 1) * a.title.localeCompare(b.title, 'en-US'));
@@ -187,14 +188,11 @@ export default function ReportLibrary({ reports, categories, favorites, recent, 
             <input ref={search} type="search" value={q} placeholder="Search reports" aria-label="Search Reports" onChange={(e) => setQ(e.target.value)} />
             {!q && <kbd className="ops-kbd" aria-hidden="true">Ctrl+F</kbd>}
           </label>
-          <select className="form-input ops-rd-select" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
-            <option value="">All Categories</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
+          <PageFilters defs={[{ key: 'cat', label: 'Category', options: () => categories.map((c) => [c, c]) }]} value={{ cat }} onChange={(f) => setCat(f.cat || [])} />
           <span className="ops-lib-count">{shown.length} {shown.length === 1 ? 'report' : 'reports'}</span>
         </div>
 
-        {recentReports.length > 0 && !q && !cat && (
+        {recentReports.length > 0 && !q && !cat.length && (
           <div className="ops-lib-recent">
             <span className="ops-lib-recent-h">Recent</span>
             {recentReports.map((r) => (

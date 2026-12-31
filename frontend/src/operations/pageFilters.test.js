@@ -1,0 +1,39 @@
+import { describe, it, expect } from 'vitest';
+import { narrow } from './pageFilters';
+
+// The totals, the chart's bars and the rows must always agree after a filter.
+const row = (o) => ({ amount: 100, oldest: 'd30_60', buckets: { d30_60: 100 }, autoPay: false, overlocked: false, movedOut: false, ...o });
+const DATA = {
+  pastDue: { total: 450, tenants: 3, buckets: {}, rows: [
+    row({ unit: 'A1' }), row({ unit: 'A2', autoPay: true, amount: 200, buckets: { d30_60: 150, d0_30: 50 } }),
+    row({ unit: 'A3', movedOut: true, oldest: 'd120_plus', amount: 150, buckets: { d120_plus: 150 } })] },
+  unitTypes: [{ name: '5x10', kind: 'storage', total: 10, rented: 8, vacant: 2, unavailable: 0, movingIn: 0, vacantPotential: 200 },
+    { name: '10x10', kind: 'storage', total: 5, rented: 5, vacant: 0, unavailable: 0, movingIn: 0, vacantPotential: 0 }],
+  belowStreet: [{ type: '5x10', rent: 80, street: 100 }, { type: '10x10', rent: 90, street: 100 }],
+  offMarket: [{ type: '5x10', reason: 'REPAIRS_REQUIRED' }], units: {}, area: { total: 9, rented: 9 }, rent: { rentRoll: 1 },
+  tasks: { open: 2, overdue: 1, rows: [{ title: 'x', overdue: true }, { title: 'y', overdue: false }] },
+};
+
+describe('Operations page filters', () => {
+  it('leaves the figures alone when nothing is picked', () => {
+    expect(narrow('collections', DATA, {})).toBe(DATA);
+    expect(narrow('collections', DATA, { age: [] })).toBe(DATA);
+  });
+  it('Collections: rows, total, tenants and buckets are counted from the same tenants', () => {
+    const { pastDue } = narrow('collections', DATA, { age: ['d30_60'] });
+    expect([pastDue.rows.length, pastDue.tenants, pastDue.total]).toEqual([2, 2, 300]);
+    expect([pastDue.buckets.d30_60, pastDue.buckets.d0_30, pastDue.buckets.d120_plus]).toEqual([250, 50, 0]);
+    expect(Object.values(pastDue.buckets).reduce((a, b) => a + b, 0)).toBe(pastDue.total);
+  });
+  it('Collections: a former tenant is neither on autopay nor off it', () => {
+    expect(narrow('collections', DATA, { autopay: ['off'] }).pastDue.rows.map((r) => r.unit)).toEqual(['A1']);
+    expect(narrow('collections', DATA, { who: ['former'] }).pastDue.rows.map((r) => r.unit)).toEqual(['A3']);
+  });
+  it('Units: a unit type narrows the units, the tenants under street and their gap', () => {
+    const d = narrow('units', DATA, { type: ['5x10'] });
+    expect([d.units.total, d.units.vacant, d.belowStreet.length, d.rent.belowStreetCount, d.rent.belowStreetGap, d.rent.vacantPotential]).toEqual([10, 2, 1, 1, 20, 200]);
+  });
+  it('Facility Tasks: the open and overdue counts follow Task Due', () => {
+    expect(narrow('worklist', DATA, { due: ['open'] }).tasks).toMatchObject({ open: 1, overdue: 0 });
+  });
+});

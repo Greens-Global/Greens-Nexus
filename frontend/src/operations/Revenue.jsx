@@ -18,6 +18,7 @@
 // holds (Confirmed, Held, Not Sure It Landed...), read back by the server. Cubby's
 // "Tenant rates" import file works with the switch off, on the production API only.
 // Street rates for new renters are Market Rates' job, not this tab's.
+import { PageFilters } from './OpsFilterBar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, FileText, Download, Send, Check, X, RotateCcw, MinusCircle } from 'lucide-react';
 import { api } from '../api';
@@ -75,6 +76,13 @@ export function defaultEffective(asOf, noticeDays) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+// The page's own filters, in the bar (OpsFilterBar.jsx).
+const TENANT_FILTERS = [
+  { key: 'unitType', label: 'Unit Type', one: true, options: (d) => d.unitTypes.map((u) => [u, u]) },
+  { key: 'underPct', label: 'Under Standard by', number: true, before: 'More than', after: '%', unit: '%', aria: 'Under standard rate by more than percent' },
+  { key: 'stayed', label: 'Stayed Over', number: true, before: 'More than', after: 'months', unit: ' Months', aria: 'Stayed more than months' },
+  { key: 'noIncrease', label: 'No Increase In', number: true, before: 'At least', after: 'months', unit: ' Months', aria: 'No increase in months' },
+];
 export function filterTenants(rows, f) {
   const q = (f.q || '').trim().toLowerCase();
   return rows.filter((t) => {
@@ -802,16 +810,8 @@ export default function Revenue({ facility, section: sectionProp, onSection }) {
           </div>
           <div className="ops-first-line">
             <input className="form-input" placeholder="Search tenant or unit" value={filters.q} onChange={setF('q')} aria-label="Search tenants" style={{ maxWidth: 220 }} />
-            <select className="form-input" value={filters.unitType} onChange={setF('unitType')} aria-label="Filter by unit type" style={{ maxWidth: 200 }}>
-              <option value="">All Unit Types</option>
-              {data.unitTypes.map((u) => <option key={u} value={u}>{u}</option>)}
-            </select>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Under Standard by
-              <input className="form-input" type="number" min="0" value={filters.underPct} onChange={setF('underPct')} aria-label="Under standard rate by more than percent" style={{ width: 70 }} />%</label>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>Stayed Over
-              <input className="form-input" type="number" min="0" value={filters.stayed} onChange={setF('stayed')} aria-label="Stayed more than months" style={{ width: 70 }} />Months</label>
-            <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: 13 }}>No Increase In
-              <input className="form-input" type="number" min="0" value={filters.noIncrease} onChange={setF('noIncrease')} aria-label="No increase in months" style={{ width: 70 }} />Months</label>
+            <PageFilters value={Object.fromEntries(TENANT_FILTERS.map(({ key }) => [key, filters[key] ? [filters[key]] : []]))}
+              onChange={(v) => setFilters((f) => ({ ...f, ...Object.fromEntries(TENANT_FILTERS.map(({ key }) => [key, v[key]?.[0] || ''])) }))} data={data} defs={TENANT_FILTERS} />
           </div>
           {/* The same column controls as every Operations table (Oct 28 2026, B5); a name opens the rate history (B16). */}
           <OpsGrid tableKey="revenue:tenants" title={`ECRI Tenants - ${data.facility || ''}`.trim()} where={data.facility} asOf={data.asOf}

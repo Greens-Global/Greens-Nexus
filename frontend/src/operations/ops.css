@@ -781,3 +781,18 @@ th.num .ops-hf-pop { left: auto; right: 0; }
 .ops-batch .req-table-wrapper { max-height: none; overflow: visible; }
 .ops-root.ops-batch .req-table:not(.ob-keys):not(.pf-table) > thead > tr > th { position: static; background: none; }
 .ops-batch .req-table td:first-child, .ops-batch .req-table td:first-child button { text-align: left; }
+
+/* The one filter bar (OpsFilterBar.jsx): Accounting's ControlBar; its two place pickers take the bar's 30px boxes. */
+.ops-fbar .ops-facility-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ops-fbar .ops-facility-btn, .ops-fbar .ops-section-btn { height: 30px; min-width: 0; font-weight: 400; }
+.ops-fbar .pf-picker-panel .ops-facility-label { position: static; width: auto; height: auto; clip: auto; }
+.ops-fbar .ops-lookup-box { width: 190px; height: 30px; border-radius: 8px; }
+.ops-fbar .ops-synced { font-size: var(--fs-label); white-space: nowrap; }
+/* Held to the room the row has, so ticking a filter never pushes the row onto a second line under the open panel. */
+.ops-fbar .acct-bar-summary { max-width: clamp(90px, calc(100vw - 1290px), 480px); }
+.ops-fbar-slot { display: contents; }
+@media (max-width: 640px) {
+  .ops-fbar .acct-bar-end { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; margin-left: 0; }
+  .ops-fbar .acct-bar-end > .ops-lookup { flex: 1; min-width: 0; margin: 0; }
+  .ops-fbar .ops-lookup-box { width: 100%; }
+}

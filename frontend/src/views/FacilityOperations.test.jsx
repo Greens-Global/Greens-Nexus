@@ -273,10 +273,8 @@ describe('Operations module', () => {
     render(<FacilityOperations activeSub="overview" onSubChange={() => {}} />);
     await screen.findByText('Facility Scorecard');
     fireEvent.change(screen.getByLabelText('Period'), { target: { value: 'custom' } });
-    expect(screen.getByText(/Pick both days of the custom range/)).toBeTruthy();
-    expect(screen.getByText('From')).toBeTruthy();
     await waitFor(() => expect(saveTaskTablePrefs).toHaveBeenCalledWith('ops-dash', expect.objectContaining({
-      data: expect.objectContaining({ period: 'custom' }) })));
+      data: expect.objectContaining({ period: 'custom', from: expect.stringMatching(/^\d{4}-/), to: expect.stringMatching(/^\d{4}-/) }) })));
   });
 
   // B2: the person adds, removes and rearranges the Dashboard's cards.

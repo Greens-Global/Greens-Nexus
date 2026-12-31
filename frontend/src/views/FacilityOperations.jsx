@@ -12,7 +12,6 @@ import { LayoutDashboard, HandCoins, Warehouse, ListChecks, Scale, FileSpreadshe
 import ModuleTabs from '../components/ModuleTabs';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { api } from '../api';
-import { formatDate } from '../lib/datetime';
 import { combine, PERIODS, periodRange } from '../operations/model';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { Overview, Collections, Units, Worklist } from '../operations/OpsTabs';
@@ -25,8 +24,9 @@ import Portfolio from '../operations/Portfolio';
 import Tenants from '../operations/Tenants';
 import ThirdPartyPanel from '../operations/ThirdPartyPanel';
 import { isThirdParty } from '../operations/thirdParty';
-import FacilityPicker from '../operations/FacilityPicker';
-import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFilterBar';
+import { CUSTOM, CustomizeDashboard } from '../operations/DashFilterBar';
+import OpsFilterBar, { OpsBarSlot } from '../operations/OpsFilterBar';
+import { narrow, PAGE_DEFAULTS } from '../operations/pageFilters';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
 import { useOpsDashboard } from '../operations/opsPrefs';
 import { readFacility, rememberFacility, takeHandoff } from '../operations/facilityChoice';
@@ -366,7 +366,12 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const dashCards = Array.isArray(dash.cards) ? dash.cards : DEFAULT_CARDS;
   const shownScope = useMemo(() => (oneTab ? everyFacility.filter((f) => f.id === shown) : dashScope), [oneTab, everyFacility, shown, dashScope]);
   const single = shownScope.length === 1 ? shownScope[0] : null;
-  const data = useMemo(() => combine(shownScope), [shownScope]);
+  const whole = useMemo(() => combine(shownScope), [shownScope]);
+  // Each page's own filters, kept while you move between the tabs and cleared when Operations closes.
+  const [barSlot, setBarSlot] = useState(null);
+  const [pageFilters, setPageFilters] = useState(PAGE_DEFAULTS);
+  const filters = pageFilters[screen] || {};
+  const data = useMemo(() => narrow(screen, whole, pageFilters[screen]), [screen, whole, pageFilters]);
   const many = shownScope.length > 1;
   // The same places in the rest of Nexus (One Place, merge 3): one read for the
   // facilities on screen - the line under the filters and Needs Attention's extra rows.
@@ -412,7 +417,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
       {notice && <p className="ops-note" role="status" style={{ margin: '0 0 12px' }}>{notice}</p>}
 
       {screen === 'budget' && (
-        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget cubbyFacilityId={shown} onFacility={pickShown} barEnd={barEnd()} /></Suspense>
+        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget cubbyFacilityId={shown} onFacility={pickShown} barEnd={<><Lookup />{barEnd()}</>} /></Suspense>
       )}
 
       {screen !== 'budget' && state.status === 'loading' && <LoadingState size="view" label="Reading the facilities from Cubby" minHeight={320} onRetry={() => load()} />}
@@ -437,25 +442,20 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
         </p>
       )}
 
-      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio ids={dashIds} onIds={(ids) => patchDash({ ids })} barEnd={barEnd()} />}
+      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio ids={dashIds} onIds={(ids) => patchDash({ ids })} barEnd={<><Lookup />{barEnd()}</>} />}
 
       {state.status === 'ready' && everyFacility.length > 0 && screen !== 'portfolio' && screen !== 'budget' && (
         <div className="ops-root">
           {/* One line: what the page covers on the left; finding, Customize, when it was read and the view on the right. */}
-          <div className="ops-bar-top">
-            <div className="ops-bar-left">
-              {oneTab
-                ? <FacilityPicker facilities={everyFacility} value={shown} onChange={pickShown} allowAll={false} />
-                : <DashFilterBar facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} showPeriod={!NO_PERIOD.has(screen)}
-                    period={dashPeriod} onPeriod={(p) => patchDash({ period: p })} from={dash.from} to={dash.to}
-                    onRange={(from, to) => patchDash({ from, to })} />}
-              {!NO_PERIOD.has(screen) && dashPeriod !== CUSTOM && <span className="ops-range-words">{formatDate(range.from)} - {formatDate(range.to)}</span>}
-            </div>
-            <div className="ops-bar-right">
+          <OpsFilterBar page={screen} data={whole} filters={filters} onFilters={(f) => setPageFilters((s) => ({ ...s, [screen]: f }))}
+            facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} one={oneTab ? shown : null} onOne={pickShown}
+            showPeriod={!NO_PERIOD.has(screen)} range={range} period={dashPeriod} from={dash.from} to={dash.to} onPeriod={patchDash}
+            slotRef={setBarSlot}
+            trailing={<>
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
               {barEnd(isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />)}
-            </div>
-          </div>
+            </>} />
+          <OpsBarSlot.Provider value={barSlot}>
           {!NO_PERIOD.has(screen) && dashPeriod === CUSTOM && !customOk && (
             <p className="ops-note" role="status">Pick both days of the custom range; until then the figures cover this month.</p>
           )}
@@ -469,8 +469,8 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
           {screen === 'units' && <Units data={data} many={many} focus={focus} go={go}
             />}
-          {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} />}
-          {screen === 'tenants' && seesTenants && <Tenants facility={single} many={many}
+          {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} lists={filters.list} />}
+          {screen === 'tenants' && seesTenants && <Tenants facility={single} many={many} which={filters.which?.length === 1 ? filters.which[0] : 'all'}
             within={dashIds.length > 1 ? dashScope.filter((f) => !isThirdParty(f)).map((f) => f.id) : null} />}
           {screen === 'tenants' && tenantAccess === 'no' && <p className="ops-note" style={{ margin: 0 }}>You do not have access to tenant details.</p>}
           {screen === 'tenants' && tenantAccess === 'loading' && <LoadingState size="section" label="Checking your access" minHeight={160} />}
@@ -503,6 +503,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
               <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={onSubChange} section={view} onSection={onView('pricing')} />
             </Suspense>
           )}
+          </OpsBarSlot.Provider>
         </div>
       )}
     </div>
