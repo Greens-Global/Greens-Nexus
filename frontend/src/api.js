@@ -3288,7 +3288,10 @@ export const api = {
   kbSubmitRevision: (rid, data = {}) => req(`/kb/revisions/${rid}/submit`, { method: "POST", body: JSON.stringify(data) }),
   kbReviewRevision: (rid, data) => req(`/kb/revisions/${rid}/review`, { method: "POST", body: JSON.stringify(data) }),
   kbDiscardRevision: (rid) => req(`/kb/revisions/${rid}/discard`, { method: "POST" }),
-  kbSign: (id, typed_name) => req(`/kb/pages/${id}/sign`, { method: "POST", body: JSON.stringify({ typed_name }) }),
+  // extra: { time_zone, version } - the signer's own zone (their local date is kept) and the version on their screen.
+  kbSign: (id, typed_name, extra = {}) => req(`/kb/pages/${id}/sign`, { method: "POST", body: JSON.stringify({ typed_name, ...extra }) }),
+  kbHandbook: () => req("/kb/handbook"),
+  kbLoadHandbook: (data) => req("/kb/handbook", { method: "POST", body: JSON.stringify(data), timeoutMs: 90_000 }),
   kbSignatures: (id) => req(`/kb/pages/${id}/signatures`),
   kbNudge: (id, emails = null) => req(`/kb/pages/${id}/nudge`, { method: "POST", body: JSON.stringify({ emails }) }),
   kbStartTask: (id, data) => req(`/kb/pages/${id}/start-task`, { method: "POST", body: JSON.stringify(data) }),

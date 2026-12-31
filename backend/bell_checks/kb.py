@@ -107,6 +107,9 @@ def review_owed(db, row, memo=None):
         d = db.get(models.KbDocument, r.doc_id)
         if d is None:
             return False
+        import kb_handbook
+        if kb_handbook.is_handbook(d):
+            return me in kb_handbook.approvers(db, r.author_email)
         return _sent_to(db, r.reviewer_email, d.collection_id, me)
     if title.startswith(PAGE_REVIEW):
         d = db.get(models.KbDocument, row.ref_id) if row.ref_id else None

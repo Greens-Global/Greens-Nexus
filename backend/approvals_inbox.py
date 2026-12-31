@@ -1818,6 +1818,7 @@ def _kb_reviews(db: Session, user: dict, ctx: dict) -> list:
     for every manager here would bury their own approvals. Reviewing means
     reading the page, so Review opens it."""
     import kb_access
+    import kb_handbook
     from routers.kb import _review_queue
     me = _me(user)
     if not me:
@@ -1836,7 +1837,7 @@ def _kb_reviews(db: Session, user: dict, ctx: dict) -> list:
             return reviewer == me
         return bool(cid) and (cid in owned or kb_access.collection_owner(db, cid) == me)
     mine = ({("page", p.id) for p in pages if sent_to_me(p.reviewer_email, p.collection_id)}
-            | {("revision", r.id) for r in revs if sent_to_me(r.reviewer_email, doc_cols.get(r.doc_id, ""))})
+            | {("revision", r.id) for r in revs if r.doc_id == kb_handbook.PAGE_ID or sent_to_me(r.reviewer_email, doc_cols.get(r.doc_id, ""))})   # the handbook: every Super Administrator, narrowed by _review_queue
     if not mine:
         return []
     out = []

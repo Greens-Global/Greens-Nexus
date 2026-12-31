@@ -90,7 +90,8 @@ export const MODULE_CAPABILITIES = {
     viewer: 'Read the pages they are allowed to see and take assigned training.',
     editor: 'Also write and edit pages, SOPs and courses.',
     full:   'Also create and manage collections, delete content and courses, and the KB reminder settings.',
-    tiers:  { manager: 'treated as Full inside the Knowledge Base' },
+    // The Employee Handbook is no level's here (backend/kb_handbook.py): HR writes it.
+    tiers:  { manager: 'treated as Full inside the Knowledge Base, except the Employee Handbook - People Editor or Full writes it', super: 'approves changes to the Employee Handbook' },
   },
   it: {
     viewer: 'See the network dashboard and export it (the module is read-only).',

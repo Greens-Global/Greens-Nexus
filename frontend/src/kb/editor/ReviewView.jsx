@@ -10,6 +10,8 @@ import { TypeChip, Chip, Banner, Av } from '../components/Chips';
 import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDateTime, PAGE_TYPES } from '../lib';
+import { HANDBOOK_ID } from '../handbook/handbookModel';
+import { HandbookPreview } from '../handbook/HandbookView';
 
 function ChangesOnly({ diff }) {
   if (!diff) return null;
@@ -40,6 +42,9 @@ export default function ReviewView({ kind, id, me }) {
 
   const isRev = kind === 'revision';
   const page = isRev ? data?.page : data;
+  const handbook = page?.id === HANDBOOK_ID;
+  const firstHandbook = handbook && page.status !== 'approved';   // nothing to compare it with yet
+  useEffect(() => { if (firstHandbook) setMode('whole'); }, [firstHandbook]);
   // The page trail: KNOWLEDGE BASE / MANAGE / <page> over the review (11/04/2026).
   useTrailCrumbs(page ? [{ label: 'Manage', onClick: () => goKb('health') }, { label: page.title, onClick: () => goKb('page', page.id) }] : []);
   const canReview = isRev ? data?.can_review : data?.can_review;
@@ -52,7 +57,10 @@ export default function ReviewView({ kind, id, me }) {
       goKb('page', page.id);
     } catch (e) { toast(errText(e), 'err'); } finally { setBusy(false); }
   };
-  const CHECKS = [
+  const CHECKS = handbook ? [
+    'The wording is right and nothing is missing',
+    data?.resign ? 'Employees should sign for this version' : 'Nobody needs to sign again for this change',
+  ] : [
     'The steps are in the right order and nothing is missing',
     'Safety warnings are where they are needed',
     'Photos show what the words say',
@@ -70,19 +78,21 @@ export default function ReviewView({ kind, id, me }) {
             <span className="kb-meta">from {isRev ? data.author_name : page.owner_name}{(isRev ? data.submitted_at : page.updated_at) ? ` · ${fmtDateTime(isRev ? data.submitted_at : page.updated_at)}` : ''}</span>
           </div>
           {isRev && data.change_note && <Banner kind="blue">Author's note: {data.change_note}</Banner>}
-          {isRev && data.resign && <Banner kind="amber" icon={AlertTriangle}>A major version of a signed policy: approving it asks everyone in the audience to sign again.</Banner>}
+          {isRev && handbook && <Banner kind="amber" icon={AlertTriangle}>{data.resign ? 'Approving this sends the handbook to every California employee to sign: an email, a bell and the yellow bar each.' : 'Approving this changes the wording employees read. Nobody is asked to sign.'}</Banner>}
+          {isRev && !handbook && data.resign && <Banner kind="amber" icon={AlertTriangle}>A major version of a signed policy: approving it asks everyone in the audience to sign again.</Banner>}
           {!canReview && (isRev ? data.status === 'in_review' : page.status === 'in_review') && <Banner kind="amber" icon={AlertTriangle}>{data.why_not || 'You are not the reviewer for this page.'} You can read it and leave a comment.</Banner>}
           {(isRev ? data.status !== 'in_review' : page.status !== 'in_review') && <Banner kind="blue">This {isRev ? 'revision' : 'page'} is not in review ({(isRev ? data.status : page.status).replace('_', ' ')}).</Banner>}
 
           <div className="kb-cols">
             <div className="kb-card kb-article" style={{ padding: '20px 28px 28px' }}>
-              {isRev && (
+              {isRev && !firstHandbook && (
                 <div className="kb-seg" style={{ marginBottom: 14 }}>
                   {[['changes', 'Changes Only'], ['whole', 'Whole Page'], ['side', 'Side by Side']].map(([k, l]) => <button key={k} type="button" className={mode === k ? 'on' : ''} onClick={() => setMode(k)}>{l}</button>)}
                 </div>
               )}
               {mode === 'changes' && <ChangesOnly diff={data.diff} />}
-              {mode === 'whole' && <Blocks doc={isRev ? data.blocks : page.blocks} embeds={page.embeds} />}
+              {mode === 'whole' && handbook && <HandbookPreview doc={isRev ? data.blocks : page.blocks} />}
+              {mode === 'whole' && !handbook && <Blocks doc={isRev ? data.blocks : page.blocks} embeds={page.embeds} />}
               {mode === 'side' && (
                 <div className="kb-diff-row">
                   <div><div className="kb-label" style={{ marginBottom: 8 }}>Live v{page.version}</div><div style={{ fontSize: 14 }}><Blocks doc={data.live_blocks} embeds={page.embeds} /></div></div>
@@ -108,7 +118,7 @@ export default function ReviewView({ kind, id, me }) {
                   <button type="button" className="kb-btn pri" disabled={!canReview || busy} onClick={() => decide('approve')}><Check />Approve and Publish v{isRev ? data.next_version : '1.0'}</button>
                   <button type="button" className="kb-btn" disabled={!canReview || busy} onClick={() => decide('request_changes')}><X />Request Changes</button>
                 </div>
-                <div className="kb-meta" style={{ marginTop: 10 }}>Who sees it after approval: everyone in the company wall{page.require_ack ? ', and the audience is asked to sign' : ''}.</div>
+                <div className="kb-meta" style={{ marginTop: 10 }}>Who sees it after approval: {handbook ? `California employees, HR and Super Administrators${data.resign ? ', and every California employee is asked to sign' : ''}` : `everyone in the company wall${page.require_ack ? ', and the audience is asked to sign' : ''}`}.</div>
               </section>
               <section className="kb-card">
                 <h3 className="kb-h3" style={{ marginBottom: 8 }}>About This {PAGE_TYPES[page.page_type]?.label || 'Page'}</h3>

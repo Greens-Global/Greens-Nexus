@@ -508,7 +508,7 @@ export const IMPL_PHASES = [
         'The first review: People > Performance > New Review Cycle - a name, the company and a due date. Everyone at that company who is past probation is in it.',
       ]},
       { title: 'Handbook, Handover and Federal Forms', where: 'Settings > Hiring & Onboarding', view: 'admin-console', sub: 'hiring', items: [
-        'Employee Handbook: the Egnyte folder that holds the handbook. Only California employees see it, in Workday > My Documents.',
+        'Employee Handbook: the Egnyte folder that holds the handbook, and the handbook in Nexus (Load From a File, then Edit > Save and Get Acknowledged to ask for signatures). Only California employees see either, in Workday > My Documents.',
         'Offboarding Handover: who gets a leaver\'s open work when the Offboard form names nobody and they have no supervisor. Pick a person - never type an address into a rule.',
         'Federal Forms: whether the W-4, I-9 and Direct Deposit Authorization go in US hiring packets. Nexus refuses to send a lapsed edition and warns HR 60 days ahead.',
       ]},

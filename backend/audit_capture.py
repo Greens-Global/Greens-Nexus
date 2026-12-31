@@ -443,6 +443,20 @@ def _field(table: str, col: str, before, after, *, has_before: bool, has_after: 
     return out
 
 
+# The Employee Handbook is for California employees, HR and Super
+# Administrators (kb_handbook.py): its wording never goes into the log every
+# Administrator reads. Its versions keep the words.
+_HANDBOOK_ID = "kb_employee_handbook"
+_HANDBOOK_WORDS = {"blocks", "content_text", "body", "original_content"}
+
+
+def _hide_handbook(table: str, values: dict, changes: dict) -> None:
+    if not table.startswith("kb_") or _HANDBOOK_ID not in (values.get("id"), values.get("doc_id")):
+        return
+    for col in _HANDBOOK_WORDS & changes.keys():
+        changes[col] = {"r": "sensitive"}
+
+
 def _collect_object(obj, op: str, system: bool) -> Optional[dict]:
     from sqlalchemy import inspect as sa_inspect
     state = sa_inspect(obj)
@@ -499,6 +513,7 @@ def _collect_object(obj, op: str, system: bool) -> Optional[dict]:
         for key, col in cols:
             if col in _LABEL_COLS + ("first_name", "last_name") and isinstance(d.get(key), str):
                 values_for_label[col] = d.get(key)
+    _hide_handbook(table, d, changes)
     return {"table_name": table, "record_id": _pk(state, mapper), "op": op, "changes": changes,
             "summary": _label_from(table, values_for_label)}
 

@@ -52,18 +52,19 @@ _ZONE_TTL_S = 600
 _zones: dict[str, tuple[float, str]] = {}
 
 
-def _day_in(tz: str) -> str:
+def day_in(tz: str, at: datetime | None = None) -> str:
+    """The calendar day in one zone, now or at `at`."""
     from zoneinfo import ZoneInfo
     try:
         zone = ZoneInfo(tz or ORG_TZ)
     except Exception:  # noqa: BLE001 - an unknown zone name reads as the organization's
         zone = ZoneInfo(ORG_TZ)
-    return datetime.now(timezone.utc).astimezone(zone).date().isoformat()
+    return (at or datetime.now(timezone.utc)).astimezone(zone).date().isoformat()
 
 
 def today() -> str:
     """The organization's calendar day (Pacific)."""
-    return _day_in(ORG_TZ)
+    return day_in(ORG_TZ)
 
 
 def utc_day() -> str:
@@ -105,7 +106,7 @@ def zone_for(db: Session, email: str) -> str:
 
 def today_for(db: Session, email: str) -> str:
     """This person's own calendar day."""
-    return _day_in(zone_for(db, email)) if email else today()
+    return day_in(zone_for(db, email)) if email else today()
 
 
 def new_id(prefix: str) -> str:
@@ -361,7 +362,10 @@ def publish(db: Session, d: models.KbDocument, *, blocks: dict, title: str, summ
 
 def policy_audience_emails(db: Session, d: models.KbDocument) -> set[str]:
     """Who must sign: the page's audience, plus everyone on a training plan
-    that lists it."""
+    that lists it. The Employee Handbook: the employees it is for."""
+    import kb_handbook
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.signers(db)
     emails = kb_audience.member_emails(db, kb_audience.loads(d.audience))
     for plan in db.query(models.KbTrainingPlan).filter(models.KbTrainingPlan.active.is_(True)).all():
         try:
@@ -402,6 +406,20 @@ def signature_for(db: Session, d: models.KbDocument, email: str):
     return None
 
 
+def signed_day(db: Session, sig, email: str) -> str:
+    """The signer's own calendar day when they signed: kept on the signature
+    since 12/31/2026, worked out in their zone for the older ones."""
+    if getattr(sig, "signed_on", ""):
+        return sig.signed_on
+    try:
+        at = datetime.fromisoformat((sig.signed_at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return day_in(zone_for(db, email), at)
+
+
 def signature_due(db: Session, d: models.KbDocument, emp: models.NexusEmployee | None) -> str:
     """Due = (published date, or the person's start date if later) + the
     audience's due window (default 14 days)."""
@@ -412,7 +430,10 @@ def signature_due(db: Session, d: models.KbDocument, emp: models.NexusEmployee |
         due_days = int(raw.get("due_days") or 14)
     except (ValueError, TypeError):
         pass
+    import kb_handbook
     base = (d.published_at or d.effective_date or today())[:10]
+    if kb_handbook.is_handbook(d):
+        base = kb_handbook.asked_on(db, d) or base
     if emp and emp.start_date and emp.start_date[:10] > base:
         base = emp.start_date[:10]
     _ = a
@@ -428,8 +449,12 @@ def signoff_state(db: Session, d: models.KbDocument, email: str) -> dict:
     """{required, signed, signed_at, due, overdue_days, version_signed}"""
     email = (email or "").lower()
     if d.status != "approved" or not d.require_ack or not is_live(d):
-        return {"required": False, "signed": False, "signed_at": "", "due": "", "overdue_days": 0, "version_signed": ""}
-    required = (kb_audience.is_everyone(kb_audience.loads(d.audience)) and bool(email)) or email in policy_audience_emails(db, d)
+        return {"required": False, "signed": False, "signed_at": "", "signed_on": "", "due": "", "overdue_days": 0, "version_signed": ""}
+    import kb_handbook
+    if kb_handbook.is_handbook(d):
+        required = kb_handbook.must_sign(db, email)
+    else:
+        required = (kb_audience.is_everyone(kb_audience.loads(d.audience)) and bool(email)) or email in policy_audience_emails(db, d)
     sig = signature_for(db, d, email) if email else None
     older = None
     if not sig and email:
@@ -437,7 +462,7 @@ def signoff_state(db: Session, d: models.KbDocument, email: str) -> dict:
     emp = _person_signs(db, email)["emp"] if email else None
     due = signature_due(db, d, emp) if required else ""
     return {
-        "required": required, "signed": bool(sig), "signed_at": sig.signed_at if sig else "",
+        "required": required, "signed": bool(sig), "signed_at": sig.signed_at if sig else "", "signed_on": signed_day(db, sig, email) if sig else "",
         "due": due, "overdue_days": max(0, days_between(due, today_for(db, email))) if required and not sig and due else 0,
         "version_signed": (sig.version if sig else (older.version if older else "")),
         "nexus_sign": _envelope_state(db, d, email) if required and not sig else None,

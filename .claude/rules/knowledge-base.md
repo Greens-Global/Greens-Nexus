@@ -10,6 +10,24 @@ paths:
 
 # Knowledge Base and Training
 
+- **Employee Handbook (Pranshu, 12/31/2026, `backend/kb_handbook.py`,
+  `frontend/src/kb/handbook/`):** ONE Knowledge Base page with a fixed id
+  (`kb_employee_handbook`), stricter than every other page: California
+  employees (`employee_handbook.sees`), HR and Super Administrators only -
+  its own rule in `kb_access`, never the company wall, and never in search,
+  graphs, exports or Ask Nexus for anyone else. HR writes it; a Super
+  Administrator who is not the author approves every change; employees read
+  the old text until then. The editor has two saves: Save (`minor`, nobody
+  signs) and Save and Get Acknowledged (`major`: each California employee
+  gets one email, one bell and the yellow bar, which stays up until they
+  sign - the one exception to "Open closes the notice", `PriorityBar.jsx`).
+  One place to sign, at the end; the signature keeps the signer's time zone
+  and version, and every date shown is THEIR local date. It stores words
+  only (headings, lists, tables) and the reader draws the look, so an edit
+  can never lose it. No links to other modules inside it: the hiring packet
+  may show it later. THE REPO IS PUBLIC and the handbook is confidential:
+  its text is loaded from a private file in Settings - never commit it, not
+  in a seed, a test or a screenshot. The Egnyte folder stays beside it.
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's

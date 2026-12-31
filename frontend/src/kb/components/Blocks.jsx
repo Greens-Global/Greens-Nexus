@@ -40,7 +40,8 @@ export function Lightbox({ src, onClose }) {
   );
 }
 
-export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = false, startNumber = 1, onVideoEnded }) {
+// `nested`: the caller draws the page around these blocks (the Employee Handbook) - no wrapper, no anchors, headings one level lower.
+export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = false, startNumber = 1, onVideoEnded, nested = false }) {
   const [zoom, setZoom] = useState('');
   const [ticks, setTicks] = useState({});
   const content = Array.isArray(doc?.content) ? doc.content : [];
@@ -53,10 +54,10 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
       case 'paragraph': return kids.length ? <p key={key}><Inline nodes={kids} /></p> : <p key={key}><br /></p>;
       case 'heading': {
         const L = Math.min(3, Math.max(1, Number(n.attrs?.level || 2)));
-        const Tag = `h${L}`;
+        const Tag = `h${nested ? L + 1 : L}`;
         // data-h names the section (key-points, common-mistakes) so a lesson can dress its closing lists
         const name = kids.map((k) => k.text || '').join('').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        return <Tag key={key} id={path === '' ? `h-${key}` : undefined} data-h={name || undefined}><Inline nodes={kids} /></Tag>;
+        return <Tag key={key} id={path === '' && !nested ? `h-${key}` : undefined} data-h={name || undefined}><Inline nodes={kids} /></Tag>;
       }
       case 'bulletList': return <ul key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ul>;
       case 'orderedList': return <ol key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ol>;
@@ -162,6 +163,7 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
     }
   };
 
+  if (nested) return <>{content.map((n, i) => render(n, i, ''))}<Lightbox src={zoom} onClose={() => setZoom('')} /></>;
   return (
     <div className="kb-doc">
       {content.map((n, i) => render(n, i, ''))}

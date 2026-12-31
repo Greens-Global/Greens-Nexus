@@ -8653,6 +8653,8 @@ class KbSignature(Base):
     content_hash = Column(String, default="")         # sha256 of content_text
     method       = Column(String, default="in_page")  # in_page | nexus_sign | legacy
     legacy_ack_id = Column(String, default="")        # KbAcknowledgement.id it was converted from
+    signed_on    = Column(String, default="")         # the signer's own calendar day, YYYY-MM-DD (12/31/2026)
+    time_zone    = Column(String, default="")         # the zone that day was read in, e.g. America/Los_Angeles
 
 
 class KbFlag(Base):

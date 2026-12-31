@@ -8,7 +8,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import Image from '@tiptap/extension-image';
 import { Table, TableRow, TableHeader, TableCell } from '@tiptap/extension-table';
-import { ArrowLeft, Bold, Italic, Underline as UnderlineIcon, Link2, Heading2, Heading3, List, ListOrdered, ListChecks, AlertTriangle, Lightbulb, Table as TableIcon, Image as ImageIcon, Paperclip, Play, BookOpen, Plus, Eye, Sparkles, Send, Check, Trash2, X, Loader2, Undo2, Redo2, Save, Upload } from 'lucide-react';
+import { ArrowLeft, Bold, Italic, Underline as UnderlineIcon, Link2, Heading2, Heading3, List, ListOrdered, ListChecks, AlertTriangle, Lightbulb, Table as TableIcon, Image as ImageIcon, Paperclip, PenLine, Play, BookOpen, Plus, Eye, Sparkles, Send, Check, Trash2, X, Loader2, Undo2, Redo2, Save, Upload } from 'lucide-react';
 import { api } from '../../api';
 import AsyncSection from '../../components/AsyncState';
 import AnchoredMenu from '../../components/AnchoredMenu';
@@ -24,6 +24,8 @@ import ImportModal from './ImportModal';
 import { KB_NODES } from './extensions.jsx';
 import { PAGE_TYPES, EXPECTED_SECTIONS, goKb, blankDoc, sectionNames, isDocBlank, readAsDataUrl, fmtDateTime } from '../lib';
 import { dialog } from '../../ui/dialog';
+import { HANDBOOK_ID } from '../handbook/handbookModel';
+import { HandbookPreview } from '../handbook/HandbookView';
 
 const AUTOSAVE_MS = 1500;
 
@@ -99,6 +101,7 @@ export default function Editor({ id, me }) {
   const toast = useToast();
   const isNew = id === 'new' || id.startsWith('new:');
   const isImport = id === 'import';
+  const handbook = id === HANDBOOK_ID;   // words only: its look, audience and approval are set (kb_handbook.py)
   const [page, setPage] = useState(null);
   const [revision, setRevision] = useState(null);
   const [err, setErr] = useState('');
@@ -124,13 +127,20 @@ export default function Editor({ id, me }) {
   // Applies To (Neil, 11/02/2026): the department names People uses, for the picker
   const [deptOptions, setDeptOptions] = useState([]);
   const [deptInput, setDeptInput] = useState('');
-  useEffect(() => { api.kbAudienceOptions().then((o) => setDeptOptions(o?.departments || [])).catch(() => {}); }, []);
+  useEffect(() => { if (!handbook) api.kbAudienceOptions().then((o) => setDeptOptions(o?.departments || [])).catch(() => {}); }, []);
   const [newCreate, setNewCreate] = useState(isNew ? { collection_id: id.startsWith('new:') ? id.slice(4) : '', title: '', page_type: 'how_to', template: 'how_to', departments: [] } : null);
   const [newDeptInput, setNewDeptInput] = useState('');
   const [loadedDoc, setLoadedDoc] = useState(null);   // what the editor shows once both it and the page exist
   const plusRef = useRef(null);
   const saveTimer = useRef(null);
   const latestDoc = useRef(null);
+  // What was typed, what the server has, and the save on its way: words typed
+  // during a save stay unsaved, and two saves never race each other's rev.
+  const edits = useRef(0);
+  const savedEdits = useRef(0);
+  const inFlight = useRef(null);
+  const stamp = useRef('');
+  const touch = () => { edits.current += 1; setDirty(true); };
 
   const target = revision || page;   // what the editor writes to
   const uploadImage = useCallback(async (file) => {
@@ -141,7 +151,7 @@ export default function Editor({ id, me }) {
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] }, link: { openOnClick: false, autolink: true }, codeBlock: {} }),
-      Placeholder.configure({ placeholder: 'Write here. Press + for steps, callouts, tables and more.' }),
+      Placeholder.configure({ placeholder: handbook ? 'Write the handbook here.' : 'Write here. Press + for steps, callouts, tables and more.' }),
       Image.configure({ inline: false, allowBase64: false }),
       Table.configure({ resizable: false }), TableRow, TableHeader, TableCell,
       ...KB_NODES,
@@ -164,7 +174,7 @@ export default function Editor({ id, me }) {
         return true;
       },
     },
-    onUpdate: ({ editor: ed }) => { latestDoc.current = ed.getJSON(); setDirty(true); },
+    onUpdate: ({ editor: ed }) => { latestDoc.current = ed.getJSON(); touch(); },
   });
 
   // ── load ──
@@ -177,8 +187,9 @@ export default function Editor({ id, me }) {
       setSettings({ title: p.title, summary: p.summary, page_type: p.page_type, collection_id: p.collection_id, tags: p.tags, departments: p.departments || [], reviewer_email: p.reviewer_email, owner_email: p.owner_email,
                     review_every_months: p.review_every_months, require_ack: p.require_ack, audience: p.audience, signing: p.signing });
       let doc = p.blocks;
-      if (p.status === 'approved') {
+      if (p.status === 'approved' || handbook) {
         const r = await api.kbOpenRevision(p.id);
+        if (handbook && r.status === 'in_review') { setErr('This change is waiting for a Super Administrator to approve it. They can send it back to you to edit it again.'); return; }
         setRevision(r);
         doc = r.blocks;
         setSettings((s) => ({ ...s, title: r.title, summary: r.summary }));
@@ -190,7 +201,7 @@ export default function Editor({ id, me }) {
       setLoadedDoc({ doc: latestDoc.current });
       setDirty(false);
     } catch (e) { setErr(errText(e)); }
-  }, [id, isNew, isImport]);
+  }, [id, isNew, isImport, handbook]);
   useEffect(() => { load(); }, [load]);
   // The editor instance can arrive after the page (and React's dev double
   // mount replaces it once), so the content is set whenever both are ready.
@@ -201,26 +212,33 @@ export default function Editor({ id, me }) {
   useEffect(() => { api.kbCollections().then(setCollections).catch(() => {}); api.kbTags().then(setTags).catch(() => {}); }, []);
 
   // ── save ──
+  useEffect(() => { stamp.current = (revision || page)?.updated_at || ''; }, [revision, page]);
   const save = useCallback(async (silent = true) => {
+    while (inFlight.current) await inFlight.current;
     if (!target || !editor || editor.isDestroyed) return null;
     const doc = latestDoc.current || editor.getJSON();
+    const upTo = edits.current;
+    let landed;
+    inFlight.current = new Promise((resolve) => { landed = resolve; });
     setSaving(true);
     try {
       let out;
       if (revision) {
-        out = await api.kbUpdateRevision(revision.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: revision.updated_at });
+        out = await api.kbUpdateRevision(revision.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: stamp.current });
         setRevision(out);
       } else {
-        out = await api.kbUpdatePage(page.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: page.updated_at });
+        out = await api.kbUpdatePage(page.id, { blocks: doc, title: settings.title, summary: settings.summary, rev: stamp.current });
         setPage(out);
       }
-      setDirty(false); setSavedAt(new Date().toISOString());
+      stamp.current = out.updated_at;
+      savedEdits.current = upTo;
+      setDirty(edits.current !== upTo); setSavedAt(new Date().toISOString());
       if (!silent) toast('Saved');
       return out;
     } catch (e) {
       if (e.status === 409) toast(errText(e), 'err'); else if (!silent) toast(errText(e, 'Could not save'), 'err');
       return null;
-    } finally { setSaving(false); }
+    } finally { inFlight.current = null; landed(); setSaving(false); }
   }, [target, editor, revision, page, settings.title, settings.summary, toast]);
   useEffect(() => {
     if (!dirty || !target) return undefined;
@@ -233,6 +251,26 @@ export default function Editor({ id, me }) {
     window.addEventListener('beforeunload', onUnload);
     return () => window.removeEventListener('beforeunload', onUnload);
   }, [dirty]);
+
+  // The handbook's two saves (Pranshu, 12/31/2026): Save changes the words;
+  // Save and Get Acknowledged also asks every employee it covers to sign.
+  const saveHandbook = async (kind) => {
+    const major = kind === 'major';
+    const note = await dialog.prompt(major
+      ? 'A Super Administrator approves it first. Then every California employee gets an email, a bell and the yellow bar asking them to read the new handbook and sign it.'
+      : 'A Super Administrator approves it first. Then employees read the new wording. Nobody is asked to sign.',
+    { title: major ? 'Save and Get Acknowledged' : 'Save', confirmText: 'Send for Approval', placeholder: 'What changed (optional)' });
+    if (note === null) return;
+    clearTimeout(saveTimer.current);
+    while (inFlight.current) await inFlight.current;
+    if (edits.current !== savedEdits.current && !(await save(false))) return;
+    try {
+      await api.kbSubmitRevision(revision.id, { change_kind: kind, change_note: note });
+      setDirty(false);
+      toast('Saved. A Super Administrator has been asked to approve it.');
+      goKb('page', page.id);
+    } catch (e) { toast(errText(e), 'err'); }
+  };
 
   // settings save on change (not content)
   const patchSettings = async (patch) => {
@@ -261,7 +299,7 @@ export default function Editor({ id, me }) {
   // ── missing sections ──
   const doc = latestDoc.current || editor?.getJSON();
   const have = useMemo(() => sectionNames(doc || {}), [doc]); // eslint-disable-line react-hooks/exhaustive-deps
-  const missing = (EXPECTED_SECTIONS[settings.page_type] || []).filter((s) => !have.has(s.toLowerCase()) && !dismissed.includes(s) && !(s === 'Steps' && JSON.stringify(doc || '').includes('"steps"')));
+  const missing = (handbook ? [] : EXPECTED_SECTIONS[settings.page_type] || []).filter((s) => !have.has(s.toLowerCase()) && !dismissed.includes(s) && !(s === 'Steps' && JSON.stringify(doc || '').includes('"steps"')));
   const addSection = (name) => {
     if (!editor || editor.isDestroyed) return;
     const chain = editor.chain().focus('end').insertContent({ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: name }] });
@@ -285,7 +323,7 @@ export default function Editor({ id, me }) {
       else if (s.action === 'delete') content.splice(s.index, 1);
       editor.commands.setContent({ type: 'doc', content });
       latestDoc.current = editor.getJSON();
-      setDirty(true);
+      touch();
       // later indexes shift by one after an insert/delete
       setSuggestions((list) => list.filter((x) => x !== s).map((x) => (s.action === 'insert_after' && x.index > s.index ? { ...x, index: x.index + 1 } : s.action === 'delete' && x.index > s.index ? { ...x, index: x.index - 1 } : x)));
       return;
@@ -402,32 +440,34 @@ export default function Editor({ id, me }) {
     );
   }
 
-  const status = revision ? `Revision of v${page?.version}` : page ? page.status.replace('_', ' ') : '';
+  const status = handbook && page?.status !== 'approved' ? 'Not published yet' : revision ? `Revision of v${page?.version}` : page ? page.status.replace('_', ' ') : '';
   return (
-    <AsyncSection loading={!page && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
+    <AsyncSection loading={(!page || (handbook && !loadedDoc)) && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
       {page && (
         <div className="kb-page">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <button type="button" className="kb-ibtn" style={{ width: 30, height: 30 }} aria-label="Back" onClick={leave}><ArrowLeft /></button>
-            <span className="kb-meta">Knowledge Base / {page.collection?.map((c) => c.name).join(' / ') || 'No collection'} /</span>
-            <TypeChip type={settings.page_type} />
+            <span className="kb-meta">{handbook ? 'Edit the Handbook' : `Knowledge Base / ${page.collection?.map((c) => c.name).join(' / ') || 'No collection'} /`}</span>
+            {!handbook && <TypeChip type={settings.page_type} />}
             <Chip color={revision ? '#b45309' : '#64748b'}>{status}</Chip>
             <span className="kb-meta" style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               {saving ? <><Loader2 size={13} className="kb-spin" />Saving</> : dirty ? 'Unsaved changes' : savedAt ? `Saved ${fmtDateTime(savedAt)}` : ''}
             </span>
-            <button type="button" className="kb-btn sm" onClick={() => save(false)} disabled={saving || !dirty}><Save />Save</button>
+            {!handbook && <button type="button" className="kb-btn sm" onClick={() => save(false)} disabled={saving || !dirty}><Save />Save</button>}
             <button type="button" className={`kb-btn sm${preview ? ' on' : ''}`} onClick={() => setPreview(!preview)}><Eye />{preview ? 'Back to Editing' : 'Preview'}</button>
-            <button type="button" className="kb-btn sm pri" onClick={async () => { await save(true); setSubmitOpen(true); }} disabled={isDocBlank(doc || {})}><Send />{revision ? 'Submit Revision' : (settings.page_type === 'how_to' || settings.page_type === 'reference' || me?.can_manage) ? 'Publish' : 'Submit for Review'}</button>
+            {handbook && <button type="button" className="kb-btn sm" onClick={() => saveHandbook('minor')} disabled={saving || isDocBlank(doc || {})}><Save />Save</button>}
+            {handbook && <button type="button" className="kb-btn sm pri" onClick={() => saveHandbook('major')} disabled={saving || isDocBlank(doc || {})}><PenLine />Save and Get Acknowledged</button>}
+            {!handbook && <button type="button" className="kb-btn sm pri" onClick={async () => { await save(true); setSubmitOpen(true); }} disabled={isDocBlank(doc || {})}><Send />{revision ? 'Submit Revision' : (settings.page_type === 'how_to' || settings.page_type === 'reference' || me?.can_manage) ? 'Publish' : 'Submit for Review'}</button>}
           </div>
 
-          {revision && <Banner kind="amber" icon={AlertTriangle}><b>Readers still see v{page.version}.</b> This revision goes live after it is approved. {revision.status === 'changes_requested' && revision.review_note ? `Reviewer asked: "${revision.review_note}"` : ''}
+          {revision && <Banner kind="amber" icon={AlertTriangle}>{page.status === 'approved' && <b>Readers still see v{page.version}. </b>}{handbook ? 'Your typing is kept as you go. Nothing changes for employees until you save and it is approved.' : 'This revision goes live after it is approved.'} {revision.status === 'changes_requested' && revision.review_note ? `Reviewer asked: "${revision.review_note}"` : ''}
             <button type="button" className="kb-btn sm ghost" style={{ marginLeft: 8 }} onClick={async () => { if (await dialog.confirm('Discard this revision? The live page is untouched.', { title: 'Discard Revision', confirmText: 'Discard', danger: true })) api.kbDiscardRevision(revision.id).then(() => goKb('page', page.id)).catch((e) => toast(errText(e), 'err')); }}><Trash2 />Discard Revision</button></Banner>}
           {page.status === 'changes_requested' && page.review_note && !revision && <Banner kind="amber" icon={AlertTriangle}><b>Changes requested:</b> {page.review_note}</Banner>}
 
           <div className="kb-cols" style={{ gap: 24 }}>
-            <div className="kb-card kb-article" style={{ padding: '24px 32px 32px' }}>
-              <input className="kb-bare kb-h1" style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, margin: '0 0 6px' }} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); setDirty(true); }} placeholder="Page title" aria-label="Title" />
-              <input className="kb-input" style={{ border: 0, padding: 0, fontSize: 15, color: 'var(--kb-dim)', background: 'transparent', marginBottom: 12 }} value={settings.summary} onChange={(e) => { setSettings({ ...settings, summary: e.target.value }); setDirty(true); }} placeholder="One line on what this page is for (shown in search results)" aria-label="Summary" />
+            <div className="kb-card kb-article" style={{ padding: '24px 32px 32px', maxWidth: handbook ? 'none' : undefined }}>
+              <input className="kb-bare kb-h1" style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, margin: '0 0 6px' }} value={settings.title} onChange={(e) => { setSettings({ ...settings, title: e.target.value }); touch(); }} placeholder="Page title" aria-label="Title" />
+              <input className="kb-input" style={{ border: 0, padding: 0, fontSize: 15, color: 'var(--kb-dim)', background: 'transparent', marginBottom: 12 }} value={settings.summary} onChange={(e) => { setSettings({ ...settings, summary: e.target.value }); touch(); }} placeholder={handbook ? 'The line under the title, such as Revised January 2027' : 'One line on what this page is for (shown in search results)'} aria-label="Summary" />
 
               {missing.length > 0 && !preview && (
                 <div className="kb-banner amber" style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap' }}><AlertTriangle />
@@ -436,10 +476,10 @@ export default function Editor({ id, me }) {
                 </div>
               )}
 
-              {preview ? <Blocks doc={doc} embeds={page.embeds} /> : (
+              {preview ? (handbook ? <HandbookPreview doc={doc} /> : <Blocks doc={doc} embeds={page.embeds} />) : (
                 <>
-                  <div className="kb-toolbar">
-                    <button ref={plusRef} type="button" className="on" onClick={() => setBlockMenu(true)}><Plus />Add Block</button>
+                  <div className={handbook ? 'kb-toolbar hb-tools' : 'kb-toolbar'}>
+                    {!handbook && <button ref={plusRef} type="button" className="on" onClick={() => setBlockMenu(true)}><Plus />Add Block</button>}
                     <AnchoredMenu anchorRef={plusRef} open={blockMenu} onClose={() => setBlockMenu(false)} minWidth={320}>
                       <div className="kb kb-blockmenu">
                         {[['h2', Heading2, 'Heading', 'A section'], ['h3', Heading3, 'Subheading', ''], ['steps', ListOrdered, 'Steps', 'Numbered, with photos'], ['checklist', ListChecks, 'Checklist', 'Tick boxes'],
@@ -456,25 +496,27 @@ export default function Editor({ id, me }) {
                     <button type="button" className={editor?.isActive('underline') ? 'on' : ''} onClick={() => editor?.chain().focus().toggleUnderline().run()} aria-label="Underline"><UnderlineIcon /></button>
                     <button type="button" className={editor?.isActive('link') ? 'on' : ''} onClick={() => (editor?.isActive('link') ? editor.chain().focus().unsetLink().run() : insert('link'))} aria-label="Link"><Link2 /></button>
                     <span className="sep" />
-                    <button type="button" className={editor?.isActive('heading', { level: 2 }) ? 'on' : ''} onClick={() => insert('h2')}><Heading2 />H2</button>
-                    <button type="button" className={editor?.isActive('heading', { level: 3 }) ? 'on' : ''} onClick={() => insert('h3')}><Heading3 />H3</button>
+                    {handbook && <button type="button" className={editor?.isActive('heading', { level: 1 }) ? 'on' : ''} onClick={() => editor?.chain().focus().toggleHeading({ level: 1 }).run()}>Section</button>}
+                    <button type="button" className={editor?.isActive('heading', { level: 2 }) ? 'on' : ''} onClick={() => insert('h2')}>{handbook ? 'Policy' : <><Heading2 />H2</>}</button>
+                    <button type="button" className={editor?.isActive('heading', { level: 3 }) ? 'on' : ''} onClick={() => insert('h3')}>{handbook ? 'Small Heading' : <><Heading3 />H3</>}</button>
                     <button type="button" className={editor?.isActive('bulletList') ? 'on' : ''} onClick={() => insert('bullets')} aria-label="Bullet list"><List /></button>
-                    <button type="button" onClick={() => insert('steps')}><ListOrdered />Steps</button>
+                    {handbook && <button type="button" onClick={() => insert('table')}><TableIcon />Table</button>}
+                    {!handbook && <><button type="button" onClick={() => insert('steps')}><ListOrdered />Steps</button>
                     <button type="button" onClick={() => insert('warning')}><AlertTriangle />Warning</button>
                     <button type="button" onClick={() => insert('tip')}><Lightbulb />Tip</button>
-                    <button type="button" onClick={() => insert('image')}><ImageIcon />Image</button>
+                    <button type="button" onClick={() => insert('image')}><ImageIcon />Image</button></>}
                     <span className="sep" />
                     <button type="button" onClick={() => editor?.chain().focus().undo().run()} aria-label="Undo"><Undo2 /></button>
                     <button type="button" onClick={() => editor?.chain().focus().redo().run()} aria-label="Redo"><Redo2 /></button>
                     {editor?.isActive('table') && <><span className="sep" /><button type="button" onClick={() => editor.chain().focus().addRowAfter().run()}>+ Row</button><button type="button" onClick={() => editor.chain().focus().addColumnAfter().run()}>+ Column</button><button type="button" onClick={() => editor.chain().focus().deleteRow().run()}>- Row</button><button type="button" onClick={() => editor.chain().focus().deleteColumn().run()}>- Column</button><button type="button" onClick={() => editor.chain().focus().deleteTable().run()}>Delete Table</button></>}
                   </div>
                   <div className="kb-editor"><EditorContent editor={editor} /></div>
-                  <div className="kb-meta">Paste an image anywhere with Ctrl+V. Mod+Enter inside a step adds the next step.</div>
+                  <div className="kb-meta">{handbook ? 'Write the words here. The contents, the look and the place to sign are added by themselves. Preview shows them.' : 'Paste an image anywhere with Ctrl+V. Mod+Enter inside a step adds the next step.'}</div>
                 </>
               )}
             </div>
 
-            <aside className="kb-rail" style={{ flex: '1 1 260px', maxWidth: 320 }}>
+            {!handbook && <aside className="kb-rail" style={{ flex: '1 1 260px', maxWidth: 320 }}>
               <section className="kb-card">
                 <h3 className="kb-h3" style={{ marginBottom: 10 }}>Settings</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -540,7 +582,7 @@ export default function Editor({ id, me }) {
                   )}
                 </section>
               )}
-            </aside>
+            </aside>}
           </div>
 
           {submitOpen && <SubmitModal page={page} revision={revision} me={me} onClose={() => setSubmitOpen(false)} onDone={(kind, out) => { setSubmitOpen(false); setDirty(false); goKb(kind === 'page' ? 'page' : 'revision', kind === 'page' ? page.id : out.id); }} />}

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+from html import escape
 from typing import Any, Iterable
 
 BLOCK_TYPES = {
@@ -218,6 +219,33 @@ def checklist(items: Iterable[str]) -> dict:
     ]}
 
 
+_HTML_TAGS = {"paragraph": "p", "bulletList": "ul", "orderedList": "ol", "listItem": "li", "tableRow": "tr", "tableCell": "td",
+              "tableHeader": "th", "blockquote": "blockquote", "table": "table"}
+_HTML_MARKS = {"bold": "strong", "italic": "em", "underline": "u"}
+
+
+def to_html(node: dict) -> str:
+    """Words, headings, lists and tables as plain HTML, for printing. Anything
+    else prints its text."""
+    t = node.get("type")
+    if t == "text":
+        out = escape(node.get("text") or "")
+        for m in node.get("marks") or []:
+            tag = _HTML_MARKS.get(m.get("type"))
+            out = f"<{tag}>{out}</{tag}>" if tag else out
+        return out
+    if t == "hardBreak":
+        return "<br>"
+    inner = "".join(to_html(c) for c in node.get("content") or [] if isinstance(c, dict))
+    if t == "doc":
+        return inner
+    if t == "heading":
+        level = min(6, int((node.get("attrs") or {}).get("level") or 2) + 1)   # the page's title is the h1
+        return f"<h{level}>{inner}</h{level}>"
+    tag = _HTML_TAGS.get(t)
+    return f"<{tag}>{inner}</{tag}>" if tag else (inner or f"<p>{escape(node_text(node))}</p>")
+
+
 # ----------------------------------------------------------------- parsing
 
 def loads(raw: Any) -> dict:
@@ -279,7 +307,7 @@ def node_text(node: dict) -> str:
     return s
 
 
-def plain_text(d: dict, limit: int = 60000) -> str:
+def plain_text(d: dict, limit: int = 500000) -> str:
     """Flatten a doc for search / signatures / the assistant. Headings become
     their own lines, lists one item per line."""
     lines: list[str] = []
