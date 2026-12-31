@@ -172,6 +172,19 @@ class IntacctWriteTests(unittest.TestCase):
             intacct_client.create_gl_batch({"lines": [{}, {}]}, post=lambda u, x: self.fail("must not post"))
 
 
+def posts(*emails, level="full"):
+    """Exactly these people hold Post To Intacct (Roles & Access), at one level."""
+    db = database.SessionLocal()
+    try:
+        db.query(models.NexusGroupMember).filter(models.NexusGroupMember.group_id == "g-post").delete(synchronize_session=False)
+        db.merge(models.NexusGroup(id="g-post", name="Bookkeepers", allowed_modules=f"intacct-post:{level}"))
+        for i, e in enumerate(emails):
+            db.add(models.NexusGroupMember(group_id="g-post", email=e, added_at=f"{i:03d}"))
+        db.commit()
+    finally:
+        db.close()
+
+
 class _Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -231,8 +244,7 @@ class _Base(unittest.TestCase):
         self._base, self._key = accounting._ACCT_BASE, accounting._ACCT_KEY
         accounting._ACCT_BASE, accounting._ACCT_KEY = "http://accounting.invalid", "test-key"
         _as(EDITOR)
-        r = self.client.put("/accounting/ask/settings", json={"bookkeepers": [BOOK, BOOK2]})
-        self.assertEqual(r.status_code, 200, r.text)
+        posts(BOOK, BOOK2)
 
     def tearDown(self):
         accounting._acct_get = self._get
@@ -479,22 +491,15 @@ class LegacyNewEntryTests(_Base):
         self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push").status_code, 503)
 
     # ── Who the bookkeepers are ──
-    def test_bookkeepers_setting(self):
+    def test_who_may_post_comes_from_roles_and_access_alone(self):
         _as(BOOK)
         s = self.client.get("/accounting/ask/settings").json()
-        self.assertEqual(([b["email"] for b in s["bookkeepers"]], s["isBookkeeper"], s["bookkeepersFromEnv"]), ([BOOK, BOOK2], True, False))
-        self.assertEqual(self.client.put("/accounting/ask/settings", json={"bookkeepers": [ANSWER]}).status_code, 403)    # a viewer
-        _as(LIMITED)
-        self.assertEqual(self.client.put("/accounting/ask/settings", json={"bookkeepers": [LIMITED]}).status_code, 403)   # limited editor
+        self.assertEqual(([b["email"] for b in s["bookkeepers"]], s["isBookkeeper"]), ([BOOK, BOOK2], True))
+        # The old way in is shut: an Accounting editor naming themself in AMA Settings changes nothing.
         _as(EDITOR)
-        self.assertEqual(self.client.put("/accounting/ask/settings", json={"bookkeepers": ["nobody@greensglobal.com"]}).status_code, 400)
-        # Accounts and accountants saved without `bookkeepers` leave the list alone.
-        self.assertEqual(self.client.put("/accounting/ask/settings", json={"accounts": []}).status_code, 200)
+        self.assertEqual(self.client.put("/accounting/ask/settings", json={"accounts": [], "bookkeepers": [EDITOR]}).status_code, 200)
         self.assertEqual([b["email"] for b in self.client.get("/accounting/ask/settings").json()["bookkeepers"]], [BOOK, BOOK2])
-        # Emptied: the environment's list takes over.
-        assumptions.AMA_BOOKKEEPERS_FALLBACK = [BOOK2]
-        s = self.client.put("/accounting/ask/settings", json={"bookkeepers": []}).json()
-        self.assertEqual(([b["email"] for b in s["bookkeepers"]], s["bookkeepersFromEnv"]), ([BOOK2], True))
+        posts(BOOK2)                                    # taken away in Roles & Access: gone at once
         _as(BOOK)
         rv = self.client.post("/accounting/ask/lines/reclass", json={**body(), "toAccount": "61000"}).json()
         self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push").status_code, 403)
@@ -1689,27 +1694,10 @@ class EditOriginalTests(_Base):
             self.assertEqual(self.client.post("/accounting/ask/reviews/push", json={"previewId": "x", "ids": [rv["id"]]}).status_code, 403)
             self.assertEqual(self.client.post(f"/accounting/ask/reviews/{rv['id']}/push").status_code, 403)
 
-    def test_the_teams_names_seed_the_bookkeepers_until_a_list_is_saved(self):
-        self.assertEqual(set(assumptions.AMA_BOOKKEEPER_SEED_NAMES), {"Charmi Desai", "Urmi", "Priyanka", "Vinod"})
-        self.assertEqual(assumptions.AMA_ALSO_PUSH_NAMES, ("Neil Kadakia",))
+    def test_a_change_waits_only_when_its_proposer_may_not_post(self):
         import ama_review
         self.assertTrue(ama_review.needs_review("someone@x.com", ["book@x.com"]))
         self.assertFalse(ama_review.needs_review("Book@X.com", ["book@x.com"]))
-        _as(EDITOR)
-        self.client.put("/accounting/ask/settings", json={"bookkeepers": []})
-        keep = assumptions.AMA_BOOKKEEPER_SEED_NAMES
-        try:
-            # BOOK is "Book Test" on the People list; "Answer" matches one person, "Nobody" none.
-            assumptions.AMA_BOOKKEEPER_SEED_NAMES = ("Book Test", "Nobody")
-            s = self.client.get("/accounting/ask/settings").json()
-            self.assertEqual(([b["email"] for b in s["bookkeepers"]], s["bookkeeperSource"], s["unmatchedBookkeepers"]), ([BOOK], "seed", ["Nobody"]))
-            rv = self._propose()
-            self.assertEqual(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).status_code, 200)
-            _as(BOOK2)
-            self.assertEqual(self.client.post("/accounting/ask/reviews/preview", json={"ids": [rv["id"]]}).status_code, 403)
-        finally:
-            assumptions.AMA_BOOKKEEPER_SEED_NAMES = keep
-
 
 
 class PushPageTests(_Base):

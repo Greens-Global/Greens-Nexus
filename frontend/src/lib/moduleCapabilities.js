@@ -16,6 +16,12 @@ export const MODULE_CAPABILITIES = {
     full:   'Also allocations, the compensation sub-ledger with each person\'s pay rate, tenure and pay history, liability reconciliation, the month-end close, saved-report administration, showing an entity\'s whole EIN and marking an entity Dissolved or Sold. Entity access still limits which entities they read.',
     tiers:  { administrator: 'opens the screen without a grant' },
   },
+  'intacct-post': {
+    viewer: 'Nothing by itself. The access starts at Editor.',
+    editor: 'Post to Intacct: journal entries, reclasses, and vendor and customer changes, inside the entities they can read. Needs Accounting too.',
+    full:   'Post to Intacct as a bookkeeper: changes other people propose also wait on them, with a bell.',
+    tiers:  { super: 'the only one who can give this access. No tier has it by itself, and Accounting at Full does not include it' },
+  },
   'accounting-app': {
     viewer: 'Sign in to the accounting app as a member.',
     editor: 'Same as Viewer.',
