@@ -39,7 +39,7 @@ import { EdgeTable } from './columnEdges';
 //   - the button keeps the live count and is disabled at 0.
 
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
+const bad = { color: 'var(--bad-fg, #dc2626)', fontSize: 13 };   // plain words, never a boxed strip (Neil, 11/17/2026)
 const KIND = { external: 'External', intercompany: 'Intercompany', given: 'Loan Given' };
 // Item 46 #7: no "Debit Balance" wording - the figure is the plain Balance,
 // and a liability that is overpaid says so in plain words on hover.

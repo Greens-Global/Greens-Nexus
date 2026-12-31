@@ -129,12 +129,39 @@ paths:
 - **A loan is edited one way, and nothing opens behind it (Neil, 12/30/2026:
   "We have accountants in India and we can't have this lack of clarity").** The
   loan's sheet has the green Edit button at the top right, beside the X
-  (`LoanSheet.jsx`); the form it opens and the row's "..." say Edit Loan, never
-  Change Loan. A date is PICKED from the Nexus calendar, never typed ("so they can't
+  (`LoanSheet.jsx`); the form it opens says Edit Loan, never Change Loan.
+  THAT FORM IS THE ONLY PLACE A TERM CHANGES (Neil, 12/31/2026: "we should not be
+  able to edit directly from the loan screen without going in and clicking edit
+  after selecting the loan"): the rate, maturity, monthly payment and covenant
+  minimum are plain words in the list and on the sheet - never a box in a cell
+  or an "Add" link - the row's "..." has no Edit Loan, and the Stress Test tab
+  opens the loan, never the form. A date is PICKED from the Nexus calendar, never typed ("so they can't
   mess up the date": 06/05 typed in India is May 6), and shown as MM/DD/YYYY on
   every computer - the journal entry editor's too. The sheet's
   layer (`SHEET_Z`, 440) stays UNDER `.acct-side-panel` (450), so a journal
   entry or the ledger lines opened from it open in front.
+- **What the loans review of 12/31/2026 settled (Neil asked for it).**
+  - A save shows from its OWN answer: the PUT returns `loan` (`typed_view`, the
+    one wording the review uses too) and `ledger` (did it change what only the
+    ledger can say?). The ledger is read again only when `ledger` is true. A new
+    typed field goes in `typed_view`, never straight in the review's row.
+  - After a loan is written, `_clear_tables_cache` drops the shared copy too
+    (`acct_store.forget`); a loan is added through `_add_loan_sync`, once.
+  - A ledger read is for ONE entity, through `_one` - a blank entity is refused,
+    never sent on as everyone's ledger.
+  - No NOI is said as No NOI and not judged: never 0.00x, never Below Covenant.
+    A loan given out and a debit balance are nobody's debt service (`owesDebt`).
+    An interest-only loan is sized on its interest (`paysInterestOnly`).
+  - DSCR COUNTS INTEREST PLUS THE REGULAR PRINCIPAL (Neil, 12/31/2026: "do all
+    together"), by ONE rule, `coverage_service`: a payoff and a credit line's
+    principal are left out, a loan with nothing on the ledger counts twelve of
+    its typed payment, and one with neither is said not to be counted
+    (`dscrNotes`, under the DSCR on the sheet). Interest on an account several
+    loans share is counted once: a vendor's loan takes that vendor's lines, the
+    rest share what is left. What was PAID (Paid in Period, the payments) is
+    unchanged: it is the ledger's.
+  - A failed read keeps the figures on screen, with the reason over them. A
+    phone reads the loans as rows (`LoanPhoneList.jsx`).
 - **An amortization schedule is counted the way the note says (Neil,
   12/30/2026: "we need an actual/360 option ... make sure all possible methods
   are added and audit the accuracy"; `loanMath.js` `buildSchedule`).** Five

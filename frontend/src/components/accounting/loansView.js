@@ -30,8 +30,19 @@ export function coverage(r) {
   if (r?.dscr == null) return null;
   const now = Number(r.dscr); const min = Number(r.covenantMin) || 0;
   const service = Number(r.entityDebtServiceT12 ?? r.debtServiceT12) || 0;
-  return { now, min, typed: r.covenantTyped !== false, ok: !(now < min), gap: r2(Math.abs(now - min)), noi: r.noiT12 == null ? null : Number(r.noiT12), service, room: r.noiT12 == null ? null : r2(Number(r.noiT12) - min * service) };
+  return { now, min, typed: r.covenantTyped !== false, ok: !(now < min) && !r.belowCovenant, gap: r2(Math.abs(now - min)), noi: r.noiT12 == null ? null : Number(r.noiT12), service, room: r.noiT12 == null ? null : r2(Number(r.noiT12) - min * service) };
 }
+
+const WHY = {
+  line: (a) => `${a} repaid on the credit line is left out: it is drawn again.`,
+  payoff: (a) => `${a} beyond the regular payments (a payoff or extra principal) is left out.`,
+  typed: (a) => `no payment is on the ledger, so its typed monthly payment is counted, ${a} a year.`,
+  unknown: () => 'not counted: no payment is on the ledger and none is typed.',
+};
+/** What is unusual in the payments behind a DSCR, one sentence a loan (Neil,
+ *  12/31/2026: interest plus the regular principal; the server's
+ *  coverage_service is the rule). [] = nothing to say. */
+export const coverageNotes = (r) => (r?.dscrNotes || []).filter((n) => WHY[n.why]).map((n) => `${n.lender || 'A loan'}: ${WHY[n.why](formatAmount(n.amount))}`);
 
 // Status: open loans by default (closed = nothing owed as of the date, or
 // marked inactive). It replaced Customize > Show Closed Loans.
@@ -90,14 +101,19 @@ export function groupLoans(rows, by) {
   return out.sort((a, b) => b.owed - a.owed || a.label.localeCompare(b.label));
 }
 
+/** A rate as typed, never rounded to hide a digit: 6.125%, 6.10%. '' = not typed. */
+export const ratePctText = (v) => (v == null || v === '' ? '' : `${Number(v).toFixed(3).replace(/0$/, '')}%`);
+
 /** Whole months from `asOf` to the maturity (negative = already past). */
 export function monthsTo(maturity, asOf) {
   if (!maturity || !asOf) return null;
   const [y1, m1, d1] = String(asOf).slice(0, 10).split('-').map(Number);
   const [y2, m2, d2] = String(maturity).slice(0, 10).split('-').map(Number);
   let n = (y2 - y1) * 12 + (m2 - m1);
-  if (n > 0 && d2 < d1) n -= 1;
-  if (n < 0 && d2 > d1) n += 1;
+  // A month's last day counts as the whole month: 11/30 to 02/28 is three months.
+  const last = (y, m, d) => d === new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (n > 0 && d2 < d1 && !last(y2, m2, d2)) n -= 1;
+  if (n < 0 && d2 > d1 && !last(y1, m1, d1)) n += 1;
   return n;
 }
 /** "in 7 months", "in 4 years", "this month", "matured 3 months ago" and its tone
@@ -107,8 +123,9 @@ export function maturityWords(maturity, asOf) {
   if (n == null) return null;
   const past = String(maturity).slice(0, 10) < String(asOf).slice(0, 10);
   const span = (k) => (Math.abs(k) >= 24 ? `${Math.floor(Math.abs(k) / 12)} years` : `${Math.abs(k)} ${Math.abs(k) === 1 ? 'month' : 'months'}`);
-  if (past) return { text: n === 0 ? 'matured this month' : `matured ${span(n)} ago`, tone: 'past' };
-  if (n === 0) return { text: 'this month', tone: 'soon' };
+  const sameMonth = String(maturity).slice(0, 7) === String(asOf).slice(0, 7);
+  if (past) return { text: n !== 0 ? `matured ${span(n)} ago` : sameMonth ? 'matured this month' : 'matured last month', tone: 'past' };
+  if (n === 0) return { text: sameMonth ? 'this month' : 'next month', tone: 'soon' };
   return { text: `in ${span(n)}`, tone: n <= 12 ? 'soon' : '' };
 }
 

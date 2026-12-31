@@ -124,9 +124,12 @@ describe('DSCR sizing', () => {
     ];
     const e = stressPortfolio(loans.slice(0, 1), { shockBps: 0 }).entities[0];
     const debt = existingDebt(loans, '15000');
-    expect(debt).toEqual({ debtService: e.baseDebtService, loans: 1 });
-    expect(existingDebt(loans, '15000', new Set(['A']))).toEqual({ debtService: 0, loans: 0 });
-    expect(existingDebt(loans, '')).toEqual({ debtService: 0, loans: 0 });
+    expect(debt).toEqual({ debtService: e.baseDebtService, loans: 1, noRate: 0 });
+    expect(existingDebt(loans, '15000', new Set(['A']))).toEqual({ debtService: 0, loans: 0, noRate: 0 });
+    expect(existingDebt(loans, '')).toEqual({ debtService: 0, loans: 0, noRate: 0 });
+    // A loan it gave out, or an account that went the wrong way, is money owed TO it (review, 12/31/2026).
+    const owedToIt = [{ id: 'G', entityCode: '15000', balance: 1000000, ratePct: 6, kind: 'given' }, { id: 'D', entityCode: '15000', balance: 500000, ratePct: 6, debitBalance: true }];
+    expect(existingDebt([...loans, ...owedToIt], '15000')).toEqual(debt);
     const i = planImpact({ plan: mortgagePlan(base), noi: e.noi, existingDebtService: debt.debtService });
     expect(i.totalDebtService).toBe(round2(e.baseDebtService + 71946.12));
   });

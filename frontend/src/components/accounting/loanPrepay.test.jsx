@@ -127,7 +127,7 @@ describe('the screens', () => {
     expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { loanType: 'line_of_credit', creditLimit: 1800000 });
   });
 
-  const sheet = (loan) => render(<LoanSheet loan={loan} to="2026-11-30" today="2026-12-28" canEdit term={(f, shown, add) => shown || add} rateText={() => '5.68%'}
+  const sheet = (loan) => render(<LoanSheet loan={loan} to="2026-11-30" today="2026-12-28" canEdit rateText={() => '5.68%'}
     onEdit={() => {}} onPlan={() => {}} onClose={() => {}} onOpenEntry={() => {}} onDrill={() => {}} onSaved={() => {}} />);
   const terms = () => screen.getByRole('region', { name: 'Terms' }).textContent;
 

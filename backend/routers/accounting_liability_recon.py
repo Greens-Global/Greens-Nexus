@@ -284,7 +284,7 @@ async def save(loan_id: str, period: str, body: SaveBody, user: dict = Depends(_
     if not str(loan.get("gl_account") or "").strip():
         raise HTTPException(status_code=400, detail="This loan has no GL account. Set it in Loans & Financing first, so Nexus can read the ledger balance.")
     stmt_date = check_statement_date(p, body.statementDate)
-    if body.statementBalance is not None and abs(body.statementBalance) >= 1e12:
+    if body.statementBalance is not None and not abs(body.statementBalance) < 1e12:
         raise HTTPException(status_code=400, detail="The statement balance is too large.")
     url = accounting_loan_plans.check_file_url(body.statementUrl) if body.statementUrl is not None else ""
     ledger = await ledger_owed(scope, loan, stmt_date)

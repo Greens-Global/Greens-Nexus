@@ -396,6 +396,8 @@ export function findHeaderRow(matrix = []) {
   return 0;
 }
 
+const OPENING = /\b(beginning|begin|beg|opening|starting|start|previous|prior)\b.*\bbal/i;
+
 /** Which column is which, from the titles: { date: 0, payment: 2, ... }, -1
  *  for a column not found. A title is used once - "Principal Balance" is the
  *  balance only when no plainer balance column exists, so the specific
@@ -408,6 +410,9 @@ export function guessColumns(headers = []) {
   for (const key of order) {
     const f = SCHEDULE_FIELDS.find((x) => x.key === key);
     let idx = -1;
+    // The balance is what is owed AFTER the payment: a "Beginning Balance"
+    // column is taken only when the file has no other.
+    if (key === 'balance' && titles.some((t) => f.re.test(t) && !OPENING.test(t))) titles.forEach((t, i) => { if (OPENING.test(t)) used.add(i); });
     // Prefer a title that matches only this field.
     titles.forEach((t, i) => {
       if (idx !== -1 || used.has(i) || !t || !f.re.test(t)) return;
@@ -474,6 +479,15 @@ export function solveRate(ds, target, hi = 50) {
   return Math.round(lo * 1000) / 1000;
 }
 
+/** Is the payment on file interest only: within 4% of a month's interest (the
+ *  rule the Amortization form opens with)? Such a loan was sized as if it paid
+ *  down over 25 years, so its debt service read about 30% too high. */
+export function paysInterestOnly(loan) {
+  const l = normalizeLoan(loan);
+  const interest = l.balance > 0 && l.ratePct > 0 ? (l.balance * l.ratePct) / 1200 : 0;
+  return !!interest && l.monthlyPi > 0 && Math.abs(l.monthlyPi / interest - 1) <= 0.04;
+}
+
 /** The amortization the stress test sizes the payment over: what was typed,
  *  else what the loan's monthly P&I implies, else 25 years. */
 export function stressAmortMonths(loan, typed) {
@@ -534,7 +548,9 @@ export function stressLoan({ balance, ratePct, shockBps = 0, noi, covenant = 1.3
  * entity's whole debt service - what a lender looks at), so a property passes
  * or fails as one. `opts` = { shockBps, overrides: { [loanId]: { noi?,
  * rateType?, amortMonths? } } }; an entity's NOI is the first loan's NOI
- * (the review gives every loan of an entity the same figure) unless typed.
+ * (the review gives every loan of an entity the same figure) unless
+ * `entityNoi` has one. An entity with NO figure - or one `entityNoi` says is
+ * null - is not judged: pass, dscr and cushion are null, never "0.00x, fails".
  */
 export function stressPortfolio(loans = [], { shockBps = 0, overrides = {}, entityNoi = {} } = {}) {
   const groups = new Map();
@@ -547,44 +563,50 @@ export function stressPortfolio(loans = [], { shockBps = 0, overrides = {}, enti
     const amortMonths = stressAmortMonths(raw, o.amortMonths);
     const rateType = o.rateType || l.rateType;
     const stressedRate = Math.max(0, (l.ratePct || 0) + (Number(shockBps) || 0) / 100);
-    const base = annualDebtService({ balance: l.balance, ratePct: l.ratePct || 0, amortMonths });
-    const shocked = annualDebtService({ balance: l.balance, ratePct: stressedRate, amortMonths });
-    g.loans.push({ ...l, rateType, amortMonths, baseDebtService: base, debtService: rateType === 'fixed' ? base : shocked, refinanceDebtService: shocked, missingRate: l.ratePct == null });
+    const interestOnly = paysInterestOnly(raw);
+    const base = annualDebtService({ balance: l.balance, ratePct: l.ratePct || 0, amortMonths, interestOnly });
+    const shocked = annualDebtService({ balance: l.balance, ratePct: stressedRate, amortMonths, interestOnly });
+    g.loans.push({ ...l, rateType, amortMonths, interestOnly, baseDebtService: base, debtService: rateType === 'fixed' ? base : shocked, refinanceDebtService: shocked, missingRate: l.ratePct == null });
     if (g.noi == null && l.noiT12 != null) g.noi = l.noiT12;
     g.covenant = Math.max(g.covenant, l.covenant || 1.35);
   }
   const entities = [];
   for (const g of groups.values()) {
-    const noi = entityNoi[g.entityCode] != null && entityNoi[g.entityCode] !== '' ? Number(entityNoi[g.entityCode]) : (g.noi || 0);
+    const typed = Object.hasOwn(entityNoi, g.entityCode) ? entityNoi[g.entityCode] : g.noi;
+    const noi = typed == null || typed === '' ? null : Number(typed);
     const baseDS = round2(g.loans.reduce((s, l) => s + l.baseDebtService, 0));
     const ds = round2(g.loans.reduce((s, l) => s + l.debtService, 0));
     const dsAt = (bps) => g.loans.reduce((s, l) => s + (l.rateType === 'fixed' ? l.baseDebtService
-      : annualDebtService({ balance: l.balance, ratePct: Math.max(0, (l.ratePct || 0) + bps / 100), amortMonths: l.amortMonths })), 0);
+      : annualDebtService({ balance: l.balance, ratePct: Math.max(0, (l.ratePct || 0) + bps / 100), amortMonths: l.amortMonths, interestOnly: l.interestOnly })), 0);
     // The shock (bps) at which the entity's DSCR falls to the covenant; fixed
     // loans do not move, so a fully fixed entity has no break-even.
     const anyFloating = g.loans.some((l) => l.rateType !== 'fixed');
-    const be = anyFloating ? solveRate((pct) => dsAt(pct * 100), noi / g.covenant, 50) : 'above';
+    const be = noi == null ? null : anyFloating ? solveRate((pct) => dsAt(pct * 100), noi / g.covenant, 50) : 'above';
     entities.push({
-      entityCode: g.entityCode, entityName: g.entityName, loans: g.loans, noi: round2(noi), covenant: g.covenant,
+      entityCode: g.entityCode, entityName: g.entityName, loans: g.loans, noi: noi == null ? null : round2(noi), covenant: g.covenant,
       baseDebtService: baseDS, debtService: ds,
-      dscrBase: baseDS > 0 ? Math.round((noi / baseDS) * 100) / 100 : null,
-      dscr: ds > 0 ? Math.round((noi / ds) * 100) / 100 : null,
-      pass: ds > 0 ? noi / ds >= g.covenant : true,
-      cushion: round2(noi - g.covenant * ds),
+      dscrBase: noi != null && baseDS > 0 ? Math.round((noi / baseDS) * 100) / 100 : null,
+      dscr: noi != null && ds > 0 ? Math.round((noi / ds) * 100) / 100 : null,
+      pass: noi == null ? null : ds > 0 ? noi / ds >= g.covenant : true,
+      cushion: noi == null ? null : round2(noi - g.covenant * ds),
       breakEvenShockBps: typeof be === 'number' ? Math.round(be * 100) : be,
     });
   }
-  entities.sort((a, b) => (a.pass === b.pass ? (a.dscr ?? 99) - (b.dscr ?? 99) : a.pass ? 1 : -1));
+  const place = (e) => (e.pass === false ? 0 : e.pass == null ? 1 : 2);   // failing, then not judged, then passing
+  entities.sort((a, b) => place(a) - place(b) || (a.dscr ?? 99) - (b.dscr ?? 99));
   const totals = {
     entities: entities.length,
     loans: loans.length,
     balance: round2(entities.reduce((s, e) => s + e.loans.reduce((t, l) => t + l.balance, 0), 0)),
-    noi: round2(entities.reduce((s, e) => s + e.noi, 0)),
+    noi: round2(entities.reduce((s, e) => s + (e.noi || 0), 0)),
     baseDebtService: round2(entities.reduce((s, e) => s + e.baseDebtService, 0)),
     debtService: round2(entities.reduce((s, e) => s + e.debtService, 0)),
-    failing: entities.filter((e) => !e.pass).length,
+    failing: entities.filter((e) => e.pass === false).length,
+    noNoi: entities.filter((e) => e.noi == null).length,
   };
-  totals.dscr = totals.debtService > 0 ? Math.round((totals.noi / totals.debtService) * 100) / 100 : null;
+  // Over the entities that have an NOI: one without would only drag it down.
+  const judged = entities.reduce((s, e) => s + (e.noi == null ? 0 : e.debtService), 0);
+  totals.dscr = judged > 0 ? Math.round((totals.noi / judged) * 100) / 100 : null;
   return { entities, totals };
 }
 
@@ -834,15 +856,19 @@ export function t12From(to) {
   return d.toISOString().slice(0, 10);
 }
 
+/** A loan the entity owes and pays on: not one it GAVE, not an account that went
+ *  the wrong way (a debit balance is money owed to it), not a closed one. */
+export const owesDebt = (r) => r.kind !== 'given' && !r.debitBalance && r.isActive !== false && (Number(r.balance) || 0) > 0;
+
 /** An entity's open loans' annual debt service today, sized the way the
  *  Stress Test sizes it (no shock); loans left out of the Stress Test stay
- *  out here too. */
+ *  out here too. `noRate` = how many of them have no rate typed (sized at 0%). */
 export function existingDebt(loans = [], code = '', excluded = new Set()) {
-  if (!code) return { debtService: 0, loans: 0 };
-  const mine = loans.filter((r) => normalizeLoan(r).entityCode === code && r.isActive !== false && (Number(r.balance) || 0) > 0 && !excluded.has(String(r.id)));
-  if (!mine.length) return { debtService: 0, loans: 0 };
+  if (!code) return { debtService: 0, loans: 0, noRate: 0 };
+  const mine = loans.filter((r) => normalizeLoan(r).entityCode === code && owesDebt(r) && !excluded.has(String(r.id)));
+  if (!mine.length) return { debtService: 0, loans: 0, noRate: 0 };
   const e = stressPortfolio(mine, { shockBps: 0 }).entities[0];
-  return { debtService: e?.baseDebtService || 0, loans: mine.length };
+  return { debtService: e?.baseDebtService || 0, loans: mine.length, noRate: mine.filter((r) => normalizeLoan(r).ratePct == null).length };
 }
 
 /**

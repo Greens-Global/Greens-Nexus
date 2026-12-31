@@ -14,7 +14,7 @@
 // no second click. A click outside the picker no longer closes it ("if we
 // click off the screen the window disappears I don't want that happening"):
 // it nudges and Close lights up (lib/usePopupNudge.js).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ArrowRight, FolderSearch, X } from 'lucide-react';
 import EgnyteFolderBrowser from './EgnyteFolderBrowser';
 import { BODY, CARD, HEADING } from './ui';
@@ -32,6 +32,14 @@ export default function FolderPickModal({ startPath = '', title = 'Pick a Folder
   const [pasted, setPasted] = useState('');
   const [miss, setMiss] = useState('');
   const { nudge, popupClass, closeClass } = usePopupNudge();
+  // Escape closes the picker, and only the picker: heard before the window under it, which closed instead.
+  const closer = useRef(onClose);
+  useEffect(() => { closer.current = onClose; }, [onClose]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); closer.current?.(); } };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, []);
 
   const go = (raw) => {
     const s = (raw || '').trim();
@@ -56,6 +64,7 @@ export default function FolderPickModal({ startPath = '', title = 'Pick a Folder
 
   return (
     <div
+      data-nx-esc-layer=""
       onClick={e => { if (e.target === e.currentTarget) nudge(); }}
       style={{ position: 'fixed', inset: 0, zIndex: 9000, background: 'rgba(15,18,24,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
     >

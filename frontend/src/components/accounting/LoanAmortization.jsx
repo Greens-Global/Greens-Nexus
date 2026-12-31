@@ -20,6 +20,7 @@ import {
 import { WarnMark } from './warnMark';
 import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
+import { dialogKeyDown, useDialogFocus } from '../../lib/useDialogFocus';
 import { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import LoadingButton from '../../ui/LoadingButton';
 import { useBackdropClose } from './LoanDialogs';
@@ -68,8 +69,8 @@ import { useBackdropClose } from './LoanDialogs';
 // 11/19/2026 Loans clean-up (Charmi: "very hard to work with"): no bordered box
 // around each part - a hairline above it, the page's own background.
 const card = { borderTop: '1px solid var(--border-color)' };
-const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
-const warn = { fontSize: 13, color: 'var(--warn-fg)', background: 'var(--warn-bg)', border: '1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent)', borderRadius: 8, padding: '6px 10px' };
+const bad = { color: 'var(--bad-fg, #dc2626)', fontSize: 13 };   // plain words, never a boxed strip (Neil, 11/17/2026)
+const warn = { color: 'var(--warn-fg)', fontSize: 13 };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 10 };
@@ -571,7 +572,7 @@ function UploadForm({ loan, dropped = null, error, onCancel, onSave }) {
         {err && <div role="alert" style={bad}>{err}</div>}
         {reading && <SkeletonBlocks count={2} />}
         {doc && !parsed.rows.length && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}><WarnMark />{doc.why} It can still be kept with the loan, and opened beside the schedule you build in Nexus.</div>}
-        {doc && parsed.rows.length > 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{spanWords(parsed.rows)} read. Each balance was checked against the one before it.</div>}
+        {doc && parsed.rows.length > 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{spanWords(parsed.rows)} read.{gaps.length ? '' : ' Each balance was checked against the one before it.'}</div>}
         {parsed.rows.length > 0 && gaps.length > 0 && <div style={warn}><WarnMark />{gaps.length} {gaps.length === 1 ? 'balance does' : 'balances do'} not follow from the one before, first at payment {gaps[0].n} ({formatDate(gaps[0].date)}), out by <Amount value={gaps[0].by} />. Check {book ? 'the columns picked, or ' : ''}the lender&apos;s file.</div>}
         {book && (
           <>
@@ -616,6 +617,8 @@ function UploadForm({ loan, dropped = null, error, onCancel, onSave }) {
 export function LoanAmortizationDialog({ loan, canEdit = false, asOf, start = 'view', file = null, onClose, onChanged = null }) {
   const l = normalizeLoan(loan);
   const backdrop = useBackdropClose(onClose);
+  const panel = useRef(null);
+  useDialogFocus(panel);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -623,7 +626,7 @@ export function LoanAmortizationDialog({ loan, canEdit = false, asOf, start = 'v
   }, [onClose]);
   return (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Amortization schedule" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Amortization schedule" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Amortization Schedule</h3>
