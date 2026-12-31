@@ -10,7 +10,7 @@
 // payment is the interest plus the principal - the columns that say so on
 // nearly every line are the ones. A file whose figures do not foot is not
 // read at all, and is kept as a document instead.
-import { FREQUENCIES, findHeaderRow, guessColumns, parseDateCell, parseNumber, periodYears, round2, rowsFromMatrix } from './loanMath';
+import { FREQUENCIES, findHeaderRow, footingGaps, guessColumns, parseDateCell, parseNumber, periodYears, round2, rowsFromMatrix } from './loanMath';
 
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*';
 const DATE = new RegExp(`\\b(\\d{1,2}[/-]\\d{1,2}[/-](?:\\d{4}|\\d{2})|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[ -]${MONTH}[ -]\\d{2,4}|${MONTH}\\.? \\d{1,2},? \\d{4})\\b`, 'i');
@@ -160,7 +160,8 @@ function fromTables(tables) {
   for (const matrix of tables) {
     const h = findHeaderRow(matrix);
     const { rows } = rowsFromMatrix(matrix, h, guessColumns(matrix[h] || []));
-    if (rows.length >= 4) return rows;
+    // The columns prove themselves: a table whose balances do not follow is not read as a schedule.
+    if (rows.length >= 4 && footingGaps(rows).length <= rows.length * 0.05) return rows;
   }
   return null;
 }

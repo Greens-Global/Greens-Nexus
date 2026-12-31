@@ -140,6 +140,20 @@ paths:
   every computer - the journal entry editor's too. The sheet's
   layer (`SHEET_Z`, 440) stays UNDER `.acct-side-panel` (450), so a journal
   entry or the ledger lines opened from it open in front.
+- **What the loans review of 12/31/2026 settled (Neil asked for it).**
+  - A save shows from its OWN answer: the PUT returns `loan` (`typed_view`, the
+    one wording the review uses too) and `ledger` (did it change what only the
+    ledger can say?). The ledger is read again only when `ledger` is true. A new
+    typed field goes in `typed_view`, never straight in the review's row.
+  - After a loan is written, `_clear_tables_cache` drops the shared copy too
+    (`acct_store.forget`); a loan is added through `_add_loan_sync`, once.
+  - A ledger read is for ONE entity, through `_one` - a blank entity is refused,
+    never sent on as everyone's ledger.
+  - No NOI is said as No NOI and not judged: never 0.00x, never Below Covenant.
+    A loan given out and a debit balance are nobody's debt service (`owesDebt`).
+    An interest-only loan is sized on its interest (`paysInterestOnly`).
+  - A failed read keeps the figures on screen, with the reason over them. A
+    phone reads the loans as rows (`LoanPhoneList.jsx`).
 - **An amortization schedule is counted the way the note says (Neil,
   12/30/2026: "we need an actual/360 option ... make sure all possible methods
   are added and audit the accuracy"; `loanMath.js` `buildSchedule`).** Five

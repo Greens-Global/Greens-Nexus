@@ -26,9 +26,11 @@ import uuid
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
+import httpx
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+import acct_store
 import auth
 import cache
 import database
@@ -432,7 +434,6 @@ class EndpointTests(unittest.TestCase):
         finally:
             db.close()
         cache.module_grants.invalidate()
-        accounting_loans._SCAN.clear()
         accounting_loans._JOBS.clear()
         accounting_loans._FIRST.clear()
         accounting_dashboard._CACHE.clear()
@@ -501,7 +502,6 @@ class EndpointTests(unittest.TestCase):
         accounting_dashboard._get_sync = self._dsync
         accounting._ACCT_BASE, accounting._ACCT_KEY = self._base, self._key
         accounting_dashboard._BASE, accounting_dashboard._KEY = self._dbase, self._dkey
-        accounting_loans._SCAN.clear()
         accounting_loans._JOBS.clear()
         self._cleanup()
         auth.SKIP_AUTH = self._skip
@@ -965,7 +965,6 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()["row"]["kind"]), (201, "given"), r.text)
         LEDGER["15000"].append(("2026-01-05", "13503", "Greens Global (AR)", 30000.0, 0.0, "E-AR"))
         self.addCleanup(LEDGER["15000"].pop)
-        accounting_loans._SCAN.clear()
         d = self._review()
         row = next(x for x in d["loans"] if x["glAccount"] == "13503")
         self.assertEqual((row["balance"], row["debitBalance"]), (30000.0, False))
@@ -990,7 +989,6 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((r.status_code, r.json()["row"]["kind"]), (201, "given"), r.text)
         LEDGER["15000"].append(("2026-01-05", "15708", "GPK Investments - (NR)", 25000.0, 0.0, "E-NR"))
         self.addCleanup(LEDGER["15000"].pop)
-        accounting_loans._SCAN.clear()
         d = self._review()
         row = next(x for x in d["loans"] if x["glAccount"] == "15708")
         self.assertEqual((row["kind"], row["balance"], row["debitBalance"]), ("given", 25000.0, False))
@@ -1233,6 +1231,13 @@ class EndpointTests(unittest.TestCase):
             self.assertNotIn("Quiet House", str(r))
             self.assertEqual(put(["cl-other"]), 200)
             self.assertEqual(([p["name"] for p in row()["collateral"]], row()["collateralHidden"]), (["Depot"], 1))
+            # The last one they can see unticked: the private one stays (it was dropped without a word).
+            self.assertEqual(put(None), 200)
+            self.assertEqual((row()["collateral"], row()["collateralHidden"], row()["collateralRecorded"]), ([], 1, True))
+            db = database.SessionLocal()
+            db.get(models.AccountingLoanSetting, "FL1").collateral = ["cl-main"]
+            db.commit()
+            db.close()
             self.assertEqual(put(None), 200)
             self.assertFalse(row()["collateralRecorded"])
         finally:
@@ -1284,6 +1289,119 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get("/accounting/loans/review?month=2026-13").status_code, 400)
         self.assertEqual(self.client.get("/accounting/loans/review?from=2026-09-31&to=2026-09-30").status_code, 400)
         self.assertEqual(self.client.get("/accounting/loans/proposals?month=Sept").status_code, 400)
+
+    # ── The review of 12/31/2026 ─────────────────────────────────────────────
+    def _rows_by_id(self, url="/accounting/loans/review?from=2026-09-01&to=2026-09-30"):
+        return {r["id"]: r for r in self.client.get(url).json()["loans"]}
+
+    def test_a_save_is_read_back_past_the_shared_copy(self):
+        """The shared copy of the loans (acct_store) outlived a save: the old rate for ten minutes, and one account set up twice."""
+        import tempfile
+        real_dir, seen = acct_store.DIR, acct_store._seen
+        with tempfile.TemporaryDirectory() as d:
+            acct_store.DIR = d
+            accounting_dashboard._get = self._dash          # the real cached read, over the fake accounting app
+            try:
+                acct_store.set_version("v1")
+                acct_store._seen = (0.0, {})
+                _as(EDITOR)
+                self.assertEqual(self._rows_by_id()["FL1"]["ratePct"], 6.1)
+                r = self.client.put("/accounting/loans/FL1", json={"ratePct": 7.25})
+                self.assertEqual(r.status_code, 200, r.text)
+                self.assertEqual(self._rows_by_id()["FL1"]["ratePct"], 7.25)
+                self.assertEqual(self.client.delete("/accounting/loans/FL1").status_code, 200)
+                self.assertNotIn("FL1", self._rows_by_id())
+            finally:
+                acct_store.DIR, acct_store._seen = real_dir, seen
+
+    def test_a_save_answers_what_the_list_will_say(self):
+        _as(EDITOR)
+        body = {"ratePct": 0, "maturity": "2031-01-31", "monthlyPayment": 1200.5, "covenantMin": 1.25, "docsPath": "/Shared/Loans/FM", "loanOfficer": {"name": "Sam", "phone": "", "email": ""}}
+        out = self.client.put("/accounting/loans/FL1", json=body).json()
+        row = self._rows_by_id()["FL1"]
+        self.assertEqual(out["loan"], {k: row[k] for k in out["loan"]})
+        self.assertEqual((out["loan"]["ratePct"], out["loan"]["maturity"], out["loan"]["covenantTyped"], out["ledger"]), (0.0, "2031-01-31", True, False))
+        self.assertTrue(self.client.put("/accounting/loans/FL1", json={"interestAccount": "71100"}).json()["ledger"])
+        # The wired account is said even when a vendor is what the interest is read from.
+        self.client.put("/accounting/loans/FL1", json={"vendorId": "V-FM"})
+        row = self._rows_by_id()["FL1"]
+        self.assertEqual((row["interestSource"], row["interestAccountWired"]), ("vendor", "71100"))
+
+    def test_a_blank_entity_never_reads_every_companys_ledger(self):
+        db = database.SessionLocal()
+        db.add(models.NexusAccessScope(id=str(uuid.uuid4()), email=LIMITED, module_id="accounting", scope_type="ledger", scope_id="56000"))
+        db.commit()
+        db.close()
+        _as(LIMITED)
+        for q in ("entity=", "entity=%20"):
+            self.calls.clear()
+            self.assertEqual(self.client.get(f"/accounting/loans/accounts?{q}&to=2026-09-30").status_code, 400)
+            self.assertEqual([c for c in self.calls if c[0].endswith("/trial-balance")], [])
+        self.assertEqual(self.client.get("/accounting/loans/accounts?entity=12000&to=2026-09-30").status_code, 403)
+
+    def test_a_figure_out_of_reach_is_refused(self):
+        _as(EDITOR)
+        for raw in ('{"originalPrincipal": 1e999}', '{"creditLimit": 1e999}', '{"ratePct": 625}', '{"ratePct": NaN}', '{"covenantMin": -1}'):
+            r = self.client.put("/accounting/loans/FL1", content=raw, headers={"content-type": "application/json"})
+            self.assertEqual(r.status_code, 400, raw)
+        self.assertEqual(self.saves, [])
+        self.assertEqual(self.client.get("/accounting/loans/review?from=2026-09-01&to=2026-09-30").status_code, 200)
+
+    def test_a_repeated_add_is_one_loan(self):
+        _as(EDITOR)
+        body = {"id": str(uuid.uuid4()), "lender": "Aunt May", "entityCode": "15000", "balance": 100}
+        try:
+            self.assertEqual([self.client.post("/accounting/loans/manual", json=body).status_code for _ in range(2)], [201, 201])
+            self.assertEqual(len([l for l in self.loans if l["lender"] == "Aunt May"]), 1)
+            self.assertEqual(self.client.post("/accounting/loans/manual", json={**body, "entityCode": "56000"}).status_code, 409)   # never over another entity's loan
+        finally:
+            db = database.SessionLocal()
+            db.query(models.AccountingLoanSetting).filter(models.AccountingLoanSetting.loan_id == body["id"]).delete()
+            db.commit()
+            db.close()
+        # From the Ledger: another worker's list still lacks the account, the fresh read has it.
+        self.stale_loans = []
+        r = self.client.post("/accounting/loans/create", json={"asof": "2026-09-30", "items": [{"entityCode": "15000", "glAccount": "27100"}]})
+        self.assertEqual((r.json()["created"], [x["why"] for x in r.json()["skipped"]]), ([], ["already set up"]))
+
+    def test_no_answer_says_it_may_have_saved(self):
+        def drop(body):
+            raise httpx.ReadTimeout("slow")
+        accounting_dashboard._post_sync = drop
+        _as(EDITOR)
+        r = self.client.put("/accounting/loans/FL1", json={"ratePct": 5})
+        self.assertEqual(r.status_code, 424)
+        self.assertIn("may or may not have been saved", r.json()["detail"])
+
+    def test_an_unread_ledger_has_no_noi(self):
+        good = accounting._acct_get
+
+        async def fail(path, params):
+            if path.endswith("/trial-balance"):
+                raise HTTPException(status_code=424, detail="closed")
+            return await good(path, params)
+        accounting._acct_get = fail
+        _as(VIEWER)
+        d = self.client.get("/accounting/loans/noi?entities=15000&to=2026-09-30").json()
+        self.assertEqual((d["entities"]["15000"]["noi"], d["entities"]["15000"]["annualized"], len(d["notes"])), (None, None, 1))
+
+    def test_the_minimum_is_judged_before_rounding(self):
+        loans = [{"id": "A", "entity_code": "1", "gl_account": "271", "balance_source": "ledger", "kind": "external", "lender": "B", "covenant_min": 1.35}]
+        tb = {"271": {"title": "B Loan", "section": "liability", "opening": 0, "debit": 100000.0, "credit": 0, "closing": -500000.0},
+              "400": {"title": "Rent", "section": "revenue", "opening": 0, "debit": 0, "credit": 134600.0, "closing": -134600.0}}
+        row = accounting_loans.review_rows(loans, {}, {("1", "period"): tb, ("1", "t12"): tb}, {})[0]
+        self.assertEqual((row["dscr"], row["belowCovenant"]), (1.35, True))
+
+    def test_none_found_in_an_old_period_does_not_hide_the_original_principal(self):
+        _as(EDITOR)
+        real = accounting._acct_get
+
+        async def empty(path, params):
+            return {"ok": True, "total": 0, "rows": []} if path.endswith("/search") else await real(path, params)
+        accounting._acct_get = empty
+        self.assertIsNone(self._rows_by_id("/accounting/loans/review?from=2019-09-01&to=2019-09-30")["FL1"]["originalPrincipal"])
+        accounting._acct_get = real
+        self.assertIsNotNone(self._rows_by_id()["FL1"]["originalPrincipal"])
 
     # ── Oct 22 (Charmi): GL Code vs Loan #, vendor wiring, the scan ─────────
     def test_gl_code_and_the_real_loan_number(self):

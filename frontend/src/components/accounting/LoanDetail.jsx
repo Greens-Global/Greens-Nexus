@@ -147,9 +147,9 @@ function PaymentsTable({ rows, label, showBalance, added = '', schedule = null, 
   );
 }
 
-function useHistory(loan, from, to, enabled) {
+function useHistory(loan, from, to, enabled, turn) {
   const [state, setState] = useState({ key: null, data: null, error: '' });
-  const key = JSON.stringify([loan.id, from || '', to, loan.interestAccount || '', enabled]);
+  const key = JSON.stringify([loan.id, from || '', to, loan.glAccount || '', loan.interestAccount || '', enabled, turn]);   // another account, or a Refresh, is another read
   useEffect(() => {
     if (!enabled) return undefined;
     let alive = true;
@@ -177,7 +177,7 @@ export function LoanFolders({ loan, canEdit = false, onSaved = null }) {
     setFolderError('');
     (api.updateLoanSlow ? api.updateLoanSlow(loan.id, which === 'docs' ? { docsPath: path } : { statementsPath: path })
       : api.updateLoan(loan.id, '', which === 'docs' ? { docsPath: path } : { statementsPath: path }))
-      .then(() => onSaved?.())
+      .then((d) => onSaved?.(d))
       .catch((e) => setFolderError(e?.message || 'Could not save the folder.'))
       .finally(() => setFolderBusy(false));
   };
@@ -222,13 +222,13 @@ export const wiringNeedsLook = (loan) => loan.wiring === 'missing' || loan.wirin
 const WINDOW_MONTHS = 24;
 
 /** The payments. `to`: the day the list is on. `schedule`: the lender's payments, when their file was read. */
-export default function LoanPayments({ loan, to, schedule = null, onOpenEntry, onLines = null }) {
+export default function LoanPayments({ loan, to, turn = 0, schedule = null, onOpenEntry, onLines = null }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   const from = addMonths(`${String(to).slice(0, 7)}-01`, 1 - WINDOW_MONTHS);
   const ledger = loan.wiring === 'ok' || !!loan.interestAccount;
   const given = loan.kind === 'given';
-  const recent = useHistory(loan, from, to, ledger);
-  const all = useHistory(loan, '', to, ledger && historyOpen);
+  const recent = useHistory(loan, from, to, ledger, turn);
+  const all = useHistory(loan, '', to, ledger && historyOpen, turn);
   const share = loan.interestShare > 0 && loan.interestShare < 1 ? loan.interestShare : 1;
   const others = loan.interestSharedWith || 0;
   const shareNote = share < 1 ? `GL ${(loan.interestAccounts || []).map((a) => a.code).join(', ')} is shared with ${others || 'other'} other ${others === 1 ? 'loan' : 'loans'} by balance: this loan's share is ${(share * 100).toFixed(1)}%.` : '';

@@ -38,7 +38,7 @@ export default function LoanCoverage({ loan, canEdit }) {
   const hold = (v) => { const p = parseFloat(at(v)); return { left: `${p}%`, transform: p < 12 ? 'none' : p > 88 ? 'translateX(-100%)' : 'translateX(-50%)' }; };
   return (
     <div style={{ display: 'grid', gap: 10, fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>
-      <div><strong style={{ color: tone, fontWeight: 600 }}>{x(c.now)} now, {c.gap === 0 ? 'right at' : `${x(c.gap)} ${c.ok ? 'above' : 'below'}`} the {c.typed ? '' : 'assumed '}minimum of {x(c.min)}</strong></div>
+      <div><strong style={{ color: tone, fontWeight: 600 }}>{x(c.now)} now, {c.gap === 0 ? (c.ok ? 'right at' : 'just under') : `${x(c.gap)} ${c.ok ? 'above' : 'below'}`} the {c.typed ? '' : 'assumed '}minimum of {x(c.min)}</strong></div>
       <div role="img" aria-label={`Debt coverage is ${x(c.now)}. The minimum is ${x(c.min)}.`} style={{ position: 'relative', height: 50, margin: '0 2px' }}>
         <span style={{ ...label, ...hold(c.now), top: 0, color: tone, fontWeight: 600 }}>Now {x(c.now)}</span>
         <span style={{ position: 'absolute', left: 0, right: 0, top: 24, height: 2, background: 'var(--border-color)' }} />

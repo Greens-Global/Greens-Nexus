@@ -370,7 +370,7 @@ describe('LoansTab', () => {
     expect(await within(detail).findByText(/Secured by/)).toBeTruthy();
     expect(within(detail).queryByRole('button', { name: 'Confirm as Collateral' })).toBeNull();
     expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { collateral: ['p1'] });
-    expect(api.getLoansReview).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
     expect(kept.saved.at(-1).data.loans[0].collateralRecorded).toBe(true);      // a refresh keeps it too
   });
 
@@ -545,7 +545,7 @@ describe('LoansTab', () => {
     fireEvent.change(within(dialog).getByLabelText('Loan #'), { target: { value: '6870-A' } });
     fireEvent.change(within(dialog).getByLabelText('Interest Account'), { target: { value: '71200' } });
     fireEvent.change(within(dialog).getByLabelText('Rate %'), { target: { value: '6.25' } });
-    fireEvent.change(within(dialog).getByLabelText('Covenant Minimum (DSCR)'), { target: { value: '1.25' } });
+    fireEvent.change(within(dialog).getByLabelText('Minimum DSCR'), { target: { value: '1.25' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateLoan).toHaveBeenCalled());
     const [id, , body] = api.updateLoan.mock.calls[0];
@@ -866,17 +866,16 @@ describe('LoansTab shared controls', () => {
     }
   });
 
-  it('the Stress Test has the entity picker, the standard Customize, a pager and resizable columns', async () => {
+  it('the Stress Test has one entity picker (the bar\'s), its answer beside the loans, the standard Customize and resizable columns', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     fireEvent.click(screen.getByRole('tab', { name: 'Stress Test' }));
     await waitFor(() => expect(api.getLoanStressSettings).toHaveBeenCalled());
     expect(screen.getByRole('separator', { name: 'Resize the Adjusted NOI column' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Entity' }));
-    fireEvent.change(screen.getByPlaceholderText('Search entity by name or code'), { target: { value: '56000' } });
-    fireEvent.click(screen.getByRole('option', { name: /MCD Services/ }));
-    await waitFor(() => expect(screen.queryByRole('cell', { name: 'Greens Escondido, LLC.' })).toBeNull());
-    expect(screen.getByRole('cell', { name: 'MCD Services, Inc.' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Entit/ }).length).toBe(1);
+    expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label')).slice(0, 5)).toEqual(['Entity', 'Loans', 'DSCR', 'Result', 'Debt Service']);
+    // An account that went the wrong way (Golden 1) is owed to the entity: not tested as its debt.
+    expect(screen.queryByRole('button', { name: 'Open Golden 1 Credit Union' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
     expect(screen.getByRole('group', { name: 'Rows per Page' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Row Density' })).toBeTruthy();
@@ -1072,6 +1071,66 @@ describe('LoansTab, one loan edited (Neil, 12/30/2026)', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { maturity: '2030-01-31' }));
     expect(await openedLoan()).toBeTruthy();
+  });
+
+  // Review, 12/31/2026: the sheet said the old rate for about 40 seconds, and Edit Loan opened on it.
+  it('a saved term shows at once, and the ledger is read again only when the save changed what it answers', async () => {
+    api.updateLoan.mockImplementationOnce(async () => ({ ok: true, ledger: false, loan: { ratePct: 7.125, covenantMin: 2.5, covenantTyped: true } }));
+    render(<LoansTab canEdit />);
+    const sheet = await openSheet();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    fireEvent.change(within(form).getByLabelText('Rate %'), { target: { value: '7.125' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sheet.querySelector('.acct-loan-lead').textContent).toContain('at 7.125% fixed'));
+    expect(within(sheet).getByText(/0\.30x below the minimum of 2\.50x/)).toBeTruthy();
+    expect(api.getLoansReview).toHaveBeenCalledTimes(1);
+    // Opened again, the form is on what was saved.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    expect((await screen.findByLabelText('Rate %')).value).toBe('7.125');
+  });
+
+  it('a read that fails after a save keeps the figures and says why', async () => {
+    render(<LoansTab canEdit />);
+    const sheet = await openSheet();
+    api.getLoansReview.mockImplementationOnce(async () => { throw new Error('The ledger timed out'); });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    fireEvent.change(within(form).getByLabelText('Rate %'), { target: { value: '7' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/The ledger timed out The figures below are from/);
+    expect(await openedLoan()).toBeTruthy();
+    expect(screen.getAllByText('F&M Bank').length).toBeGreaterThan(0);
+  });
+
+  it('Enter in Find a property searches, it does not save the form', async () => {
+    render(<LoansTab canEdit />);
+    fireEvent.click(within(await openSheet()).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    expect(fireEvent.keyDown(within(form).getByLabelText('Find a property'), { key: 'Enter' })).toBe(false);
+  });
+
+  it('a calculation being typed is still there after a look at the loans', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    fireEvent.click(screen.getByRole('tab', { name: 'Loan Planning' }));
+    fireEvent.change(await screen.findByLabelText('Interest Rate %'), { target: { value: '6.25' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Loans' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Loan Planning' }));
+    expect(screen.getByLabelText('Interest Rate %').value).toBe('6.25');
+  });
+
+  it('a phone reads a loan as a row with what is owed, and a tap opens it', async () => {
+    const real = window.matchMedia;
+    const spy = vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} }));
+    try {
+      render(<LoansTab canEdit />);
+      const row = await screen.findByRole('button', { name: 'Open Greens Escondido, LLC. - F&M Bank' });
+      expect(row.textContent).toContain('1,252,000.00');
+      expect(screen.queryByRole('table')).toBeNull();
+      fireEvent.click(row);
+      expect(await openedLoan()).toBeTruthy();
+    } finally { spy.mockRestore(); }
   });
 
   it('Edit is the green button, last before the X; a viewer has none', async () => {

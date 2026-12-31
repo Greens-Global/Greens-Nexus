@@ -14,6 +14,7 @@ import LoadingButton from '../../ui/LoadingButton';
 import PhoneField from '../PhoneField';
 import { dialog as appDialog } from '../../ui/dialog';
 import { isBypassing } from '../../lib/dialogGuard';
+import { dialogKeyDown, useDialogFocus } from '../../lib/useDialogFocus';
 import { GUARANTEE_KINDS, MAX_GUARANTORS, RECOURSE, blankGuarantor, cleanGuarantors, guarantorsError, guarantorsStart } from './loanGuarantee';
 import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenalty, prepayError, prepayStart } from './loanPrepay';
 
@@ -71,7 +72,7 @@ import { PREPAY_KINDS, PREPAY_MAX_YEARS, PREPAY_TERMS_MAX, cleanPrepay, hasPenal
 // <body> so nothing in the Loans table's layout can clip or re-target it.
 
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
-const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
+const bad = { color: 'var(--bad-fg, #dc2626)', fontSize: 13 };   // plain words, never a boxed strip (Neil, 11/17/2026)
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10 };
 // auto-fill keeps the column width when a row has one or two fields (auto-fit stretches them).
 const gridFill = { ...grid, gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))' };
@@ -126,6 +127,8 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
       .then((ok) => { l.asking = false; if (ok) onClose(); });
   }, [onClose]);
   const backdrop = useBackdropClose(tryClose);
+  const panel = useRef(null);
+  useDialogFocus(panel);
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') tryClose(); };
     window.addEventListener('keydown', onKey);
@@ -136,7 +139,7 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
   useEffect(() => { if (error) errRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [error]);
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <form className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} onSubmit={onSubmit} style={{ width: `max(72vw, ${width}px)` }}>
+      <form ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} onSubmit={onSubmit} style={{ width: `max(72vw, ${width}px)`, display: 'flex', flexDirection: 'column', overflow: 'hidden', outline: 'none' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>{title}</h3>
@@ -151,8 +154,8 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
           {error && <div ref={errRef} role="alert" style={bad}>{error}</div>}
           {children}
         </div>
-        {/* Stays in reach on a form taller than the window (12/16/2026: the sheet scrolls as one). */}
-        <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px', position: 'sticky', bottom: 0, zIndex: 1, background: 'var(--card, var(--bg-card))' }}>
+        {/* The fields scroll between the title and this row, so both stay in reach, and the row stands at the foot of a short form too. */}
+        <div className="modal-footer" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', padding: '10px 24px 16px', flexShrink: 0 }}>
           {footer}
           <button type="button" className="secondary-btn" onClick={onClose}>Cancel</button>
           {submit || <LoadingButton type="submit" busy={busy} disabled={busy}>{submitLabel}</LoadingButton>}
@@ -263,7 +266,7 @@ const typeOptions = (
 export function editStart(loan) {
   return {
     lender: loan.lender || '', loanNumber: loan.loanNo || '', glAccount: loan.glAccount || '',
-    interestAccount: loan.interestSource === 'wired' ? loan.interestAccount : '',
+    interestAccount: loan.interestAccountWired ?? (loan.interestSource === 'wired' ? loan.interestAccount : ''),
     originalPrincipal: loan.originalPrincipalEdited ? loan.originalPrincipal : null,
     balance: loan.wiring === 'manual' ? loan.balance : null,
     ratePct: loan.ratePct ?? '', rateType: loan.rateType || 'fixed', maturity: loan.maturity || '', monthlyPayment: loan.monthlyPayment ?? null,
@@ -377,7 +380,7 @@ function CollateralField({ loan, value, onChange, focus }) {
   return (
     <div ref={box} role="group" aria-label="Collateral" style={{ display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }}>
-        <input type="text" value={find} onChange={(e) => setFind(e.target.value)} disabled={unsecured} placeholder="Find a property" aria-label="Find a property" style={{ ...full, width: 260 }} />
+        <input type="text" value={find} onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); /* a search, not the form's Save */ }} disabled={unsecured} placeholder="Find a property" aria-label="Find a property" style={{ ...full, width: 260 }} />
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}><input type="checkbox" checked={unsecured} onChange={(e) => { setUnsecured(e.target.checked); onChange(e.target.checked ? [] : null); }} /> Unsecured</label>
       </div>
       {!unsecured && <div style={{ maxHeight: 190, overflowY: 'auto', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
@@ -493,7 +496,7 @@ export function EditLoanDialog({ loan, to, focus = '', onClose, onSaved }) {
         <div><label style={label} htmlFor="loan-rate-type">Fixed or Variable</label><select id="loan-rate-type" value={d.rateType} onChange={(e) => set({ rateType: e.target.value })} style={full}><option value="fixed">Fixed</option><option value="variable">Variable</option></select></div>
         <div><label style={label} htmlFor="loan-maturity">Maturity</label><span id="loan-maturity" style={{ ...full, display: 'flex', alignItems: 'center' }}><DateField value={d.maturity} onChange={(picked) => { const v = picked || ''; return set({ maturity: v }); }} placeholder="MM/DD/YYYY" title="Maturity" style={{ width: '100%' }} /></span></div>
         <div><label style={label} htmlFor="loan-payment">Monthly Payment</label><AmountInput id="loan-payment" value={d.monthlyPayment} onChange={(v) => set({ monthlyPayment: v })} style={full} /></div>
-        <div><label style={label} htmlFor="loan-cov">Covenant Minimum (DSCR)</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /></div>
+        <div><label style={label} htmlFor="loan-cov">Minimum DSCR</label><input id="loan-cov" type="number" step="0.01" min="0" value={d.covenantMin} onChange={(e) => set({ covenantMin: e.target.value })} placeholder="1.35" style={full} /><div style={hint}>From the loan documents. Blank = Nexus assumes 1.35.</div></div>
         {isLine && <div><label style={label} htmlFor="loan-limit">Credit Limit</label><AmountInput id="loan-limit" value={d.creditLimit} onChange={(v) => set({ creditLimit: v })} style={full} /><div style={hint}>The most that can be drawn.</div></div>}
         <div>
           <label style={label} htmlFor="loan-original">Original Principal</label>
@@ -674,6 +677,7 @@ function RateHint({ value }) {
 
 export function ManualLoanDialog({ entities, showHistorical = false, loanType = 'term', onClose, onSaved }) {
   const [start] = useState(() => ({ ...MANUAL_BLANK, loanType }));
+  const [id] = useState(() => globalThis.crypto?.randomUUID?.());   // one id for this form: pressed again after no answer, it is the same loan
   const [d, setD] = useState(start);
   const isLine = d.loanType === 'line_of_credit';
   const [busy, setBusy] = useState(false);
@@ -704,6 +708,7 @@ export function ManualLoanDialog({ entities, showHistorical = false, loanType = 
     setBusy(true);
     setError('');
     api.createManualLoan({
+      ...(id ? { id } : {}),
       lender: d.lender.trim(), entityCode: d.entityCode, loanNo: d.loanNo.trim(), originalPrincipal: isLine ? null : d.originalPrincipal, creditLimit: isLine ? d.creditLimit : null, balance: d.balance ?? 0,
       ratePct: d.ratePct === '' ? null : Number(d.ratePct), rateType: d.rateType, maturity: d.maturity || null, monthlyPayment: d.monthlyPayment, internal: d.type === 'internal',
       loanType: d.loanType, docsPath: d.docsPath.trim() || null, statementsPath: d.statementsPath.trim() || null,
