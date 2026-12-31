@@ -36,6 +36,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import accounting_assumptions as assumptions
@@ -1058,52 +1059,40 @@ async def show_pushed_memos(rows: list[dict]) -> list[dict]:
     return put_memos(rows, memos) if memos else rows
 
 
-# ── Bookkeepers ──────────────────────────────────────────────────────────────
-def configured_bookkeepers(db: Session) -> list[str]:
-    row = db.query(models.AccountingAmaSetting).filter(models.AccountingAmaSetting.entity_code == "").first()
-    return [str(e).lower() for e in ((row.bookkeepers if row else None) or []) if e]
+# ── Who may post to Intacct ──────────────────────────────────────────────────
+# An access of its own, given in Settings > People & Access > Roles & Access
+# (Neil, 12/30/2026: "it should be linked to the roles and managed through the
+# access there"): Editor posts, Full is a bookkeeper - posts, and what other
+# people propose waits on them. No tier and no Accounting level opens it, and
+# only a Super Administrator hands it out (auth.OWNER_ONLY_GRANTS). The people
+# who could post before got it once (post_access_seed.py).
+POST_GRANT = "intacct-post"
 
 
-def seed_bookkeepers(db: Session) -> tuple[list[str], list[str]]:
-    """The team's names (AMA_BOOKKEEPER_SEED_NAMES) matched to the Nexus People
-    list: (emails, names that matched nobody or more than one person). A
-    "First Last" name matches first and last name; a bare first name matches
-    the first name. Only live, active people with a work email count."""
-    return _match_names(db, assumptions.AMA_BOOKKEEPER_SEED_NAMES)
-
-
-def _match_names(db: Session, names) -> tuple[list[str], list[str]]:
-    people = [p for p in db.query(models.NexusEmployee).all()
-              if not (p.deleted_at or "") and (p.status or "active") not in ("inactive", "offboarded") and (p.work_email or "").strip()]
-    found, unmatched = [], []
-    for name in names:
-        parts = name.lower().split()
-        if not parts:
-            continue
-        first, last = parts[0], " ".join(parts[1:])
-        hits = {p.work_email.strip().lower() for p in people
-                if (p.first_name or "").strip().lower() == first and (not last or (p.last_name or "").strip().lower() == last)}
-        if len(hits) == 1:
-            e = hits.pop()
-            if e not in found:
-                found.append(e)
-        else:
-            unmatched.append(name)
-    return found, unmatched
-
-
-def bookkeeper_source(db: Session) -> str:
-    """Where the bookkeepers come from: settings | env | seed."""
-    if configured_bookkeepers(db):
-        return "settings"
-    return "env" if assumptions.AMA_BOOKKEEPERS_FALLBACK else "seed"
+def _holders(db: Session) -> dict[str, int]:
+    """{email: level} of everyone who holds it, less anybody who has left. Read
+    fresh each time: taken away, it is gone at once."""
+    from auth import MODULE_LEVELS, grant_level
+    G, M, P = models.NexusGroup, models.NexusGroupMember, models.NexusEmployee
+    out: dict[str, int] = {}
+    for email, mods in db.query(M.email, G.allowed_modules).join(G, G.id == M.group_id).filter(G.allowed_modules.like(f"%{POST_GRANT}%")).order_by(M.added_at, M.email).all():
+        for part in (mods or "").split(","):
+            mid, _, level = part.strip().partition(":")
+            if mid == POST_GRANT and email:
+                e = email.strip().lower()
+                out[e] = max(out.get(e, 0), list(MODULE_LEVELS).index(grant_level(level)) + 1)
+    if out:
+        here: dict[str, bool] = {}
+        for email, status, gone in db.query(P.work_email, P.status, P.deleted_at).filter(func.lower(P.work_email).in_(list(out))).all():
+            e = email.strip().lower()
+            here[e] = here.get(e, False) or (not (gone or "") and (status or "active") not in ("inactive", "offboarded"))
+        out = {e: n for e, n in out.items() if here.get(e, True)}
+    return out
 
 
 def bookkeepers(db: Session) -> list[str]:
-    """The Bookkeepers list in AMA Settings, else the environment fallback,
-    else the team's names matched on the People list (never hard-coded
-    emails - Neil, 23 Oct: "we don't want to hardcode or limit that")."""
-    return configured_bookkeepers(db) or list(assumptions.AMA_BOOKKEEPERS_FALLBACK) or seed_bookkeepers(db)[0]
+    """Full: other people's changes wait on them, and they are belled."""
+    return [e for e, n in _holders(db).items() if n >= 3]
 
 
 def is_bookkeeper(db: Session, email: str) -> bool:
@@ -1120,12 +1109,8 @@ def is_bookkeeper(db: Session, email: str) -> bool:
 # bookkeepers as before. The status stays Awaiting Bookkeeper either way (the
 # push, the preview and the batch read it); `readyToPush` says which it is.
 def pushers(db: Session) -> list[str]:
-    """The bookkeepers, and the people named in AMA_ALSO_PUSH_NAMES."""
-    out = list(bookkeepers(db))
-    for e in _match_names(db, assumptions.AMA_ALSO_PUSH_NAMES)[0]:
-        if e not in out:
-            out.append(e)
-    return out
+    """Everyone who may post: Editor and up."""
+    return [e for e, n in _holders(db).items() if n >= 2]
 
 
 def may_push(db: Session, email: str) -> bool:

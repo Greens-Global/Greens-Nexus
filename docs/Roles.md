@@ -57,6 +57,7 @@ descriptions; a changed gate changes it in the same PR.
 | Testing | see the Level Guide | see the Level Guide | Deletes runs | - |
 | Files | Reads | Writes | Deletes | - |
 | Build Mode | Reads | Works their own pins | Works anyone's pins | - |
+| Accounting - Post To Intacct (Neil, 12/30/2026) | Nothing by itself | Posts journal entries, reclasses, vendor and customer changes | Also a bookkeeper: other people's changes wait on them | No tier has it; only a Super Administrator gives it |
 | Workforce Analytics | Direct reports | Whole reporting line | Whole company | - |
 | Documents (on top of the People grants) | Views and signs | Sends for signature | Voids and deletes | - |
 | Workflows | Sees workflows and runs in scope | Builds, tests and publishes their own | Manages everyone's in scope and the company's templates | "Every company" scope, webhooks, Settings > Workflows: Super Administrator |

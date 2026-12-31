@@ -215,7 +215,7 @@ def _guard_members(user: dict, db: Session, emails) -> None:
 
 def _guard_owner_only_grants(user: dict, db: Session, modules, before: str = "") -> None:
     """A grant on a module only a Super Administrator opens without one
-    (auth.OWNER_ONLY_GRANTS: Personal Financial Statements, compensation) is a Super
+    (auth.OWNER_ONLY_GRANTS: Personal Financial Statements, compensation, Post To Intacct) is a Super
     Administrator's to give - in a group or a job role. Only an ADDED or
     RAISED grant is refused, so an Administrator can still rename a group a
     Super Administrator gave one, or take it away."""

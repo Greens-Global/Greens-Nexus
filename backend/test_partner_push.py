@@ -98,7 +98,7 @@ def books(monkeypatch):
     monkeypatch.setattr(P, "_intacct_as_of", _nothing)
     monkeypatch.setattr(acct_store, "want_sync", lambda: None)
     monkeypatch.setattr(PP, "kick", lambda: None)              # the tests turn the queue themselves
-    _add(m.AccountingAmaSetting(entity_code="", bookkeepers=[KIM]),
+    _add(m.NexusGroup(id="g-post", name="Bookkeepers", allowed_modules="intacct-post:full"), m.NexusGroupMember(group_id="g-post", email=KIM),
          *(m.NexusEmployee(id=e, first_name=e[:3].title(), last_name="Doe", work_email=e, status="active") for e in (KIM, ANA)))
     return b
 

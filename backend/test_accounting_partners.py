@@ -58,7 +58,7 @@ class PartnerChangeTests(unittest.TestCase):
         db = database.SessionLocal()
         try:
             db.add(models.NexusGroup(id=GROUP_V, name="Partners Test Viewers", allowed_modules="accounting:viewer"))
-            db.add(models.NexusGroup(id=GROUP_F, name="Partners Test Managers", allowed_modules="accounting:full"))
+            db.add(models.NexusGroup(id=GROUP_F, name="Partners Test Managers", allowed_modules="accounting:full,intacct-post:full"))
             for em in (REQUESTER, LIMITED):
                 db.add(models.NexusGroupMember(group_id=GROUP_V, email=em))
             db.add(models.NexusGroupMember(group_id=GROUP_F, email=MANAGER))

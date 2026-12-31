@@ -18,6 +18,7 @@ import { linesFile } from './linesExport';
 import AmaLineSheet from './AmaLineSheet';
 import EntryDetail from './EntryDetail';
 import { takePendingOpen } from '../../lib/pendingOpen';
+import { useRole } from '../../contexts/RoleContext';
 import AskAccountantDialog, { LineFacts, PersonSelect, amountText, usePeople } from './AskAccountantDialog';
 import { AWAITING, FieldCell, GlCell, amaSheetWidth, cellEditable, MemoCell, changeSummary, NoteCell, OtherSideCell, ReclassCell, ReclassDialog, missingEntries, otherSideText, reclassLabel, sideFor, useOffsets } from './AmaReclass';
 import { AMA_RECLASS_MODE_DEFAULT, AMA_SHOW_ACCOUNT_COLUMN } from './assumptions';
@@ -502,6 +503,7 @@ export function ThreadPanel({ row, me, canEdit, onClose, onChanged, onAsk, onRec
 
 // ── Settings (editors): the AMA accounts and the accountants ───────────────
 export function SettingsDialog({ settings, entities, limited, onClose, onSaved }) {
+  const level = useRole()?.myLevel || 0;
   const people = usePeople();
   const [chart, setChart] = useState(null);
   const [auto, setAuto] = useState(!settings?.configured?.length);
@@ -512,9 +514,6 @@ export function SettingsDialog({ settings, entities, limited, onClose, onSaved }
   const mine = (entity) => !limited || entity !== '';
   const [rows, setRows] = useState(() => Object.entries(settings?.accountants || {}).filter(([entity]) => mine(entity)).flatMap(([entity, list]) => list.map((p) => ({ entity, email: p.email }))));
   const everyEntity = limited ? (settings?.accountants?.[''] || []) : [];
-  // CR-13: who approves and pushes reclasses - the list kept here (the
-  // server's environment list shows while this one is empty).
-  const [keepers, setKeepers] = useState(() => (settings?.bookkeepersFromEnv ? [] : (settings?.bookkeepers || []).map((p) => p.email)));
   // CR-13 rework: no push edits an entry dated on or before this day.
   const [closed, setClosed] = useState(settings?.closedThrough || '');
   const [busy, setBusy] = useState(false);
@@ -537,7 +536,7 @@ export function SettingsDialog({ settings, entities, limited, onClose, onSaved }
     if (!auto && !picked.size) { setError('Pick at least one account, or find them by title.'); return; }
     setBusy(true);
     setError('');
-    api.saveAskSettings({ ...(limited ? {} : { accounts: auto ? [] : [...picked], bookkeepers: keepers.filter(Boolean), closedThrough: closed }), accountants })
+    api.saveAskSettings({ ...(limited ? {} : { accounts: auto ? [] : [...picked], closedThrough: closed }), accountants })
       .then(onSaved).catch((err) => { setError(err?.message || 'Could not save the settings.'); setBusy(false); });
   };
 
@@ -589,36 +588,8 @@ export function SettingsDialog({ settings, entities, limited, onClose, onSaved }
           <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>A question goes to the first accountant of its entity, else the first for every entity, else the last one the asker picked.</div>
         </div>
       </div>
-      <div>
-        <span style={fieldLabel}>Bookkeepers</span>
-        {limited ? (
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {(settings?.bookkeepers || []).map((p) => p.name || p.email).join(', ') || 'None set'} - set by someone with access to every entity.
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gap: 6 }}>
-            {settings?.bookkeepersFromEnv && !keepers.length && (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {settings.bookkeeperSource === 'seed'
-                  ? `The team's bookkeepers, matched by name on the People list: ${(settings.bookkeepers || []).map((p) => p.name || p.email).join(', ') || 'nobody yet'}.`
-                  : `From the server's settings: ${(settings.bookkeepers || []).map((p) => p.name || p.email).join(', ')}.`}
-                {(settings.unmatchedBookkeepers || []).length > 0 && ` Not matched to exactly one person: ${settings.unmatchedBookkeepers.join(', ')}.`}
-                {' '}Add people here to replace them.
-              </div>
-            )}
-            {keepers.map((email, i) => (
-              <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 6, alignItems: 'center' }}>
-                <PersonSelect people={people} value={email} onChange={(v) => setKeepers((x) => x.map((y, j) => (j === i ? v : y)))} ariaLabel={`Bookkeeper ${i + 1}`} />
-                <button type="button" className="icon-btn" aria-label={`Remove bookkeeper ${i + 1}`} onClick={() => setKeepers((x) => x.filter((_y, j) => j !== i))} style={{ padding: 4, color: 'var(--text-muted)' }}><Trash2 size={13} /></button>
-              </div>
-            ))}
-            <button type="button" className="secondary-btn" onClick={() => setKeepers((x) => [...x, ''])}
-              style={{ justifySelf: 'start', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, height: 28, padding: '0 10px' }}>
-              <Plus size={13} /> Add Bookkeeper
-            </button>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Only a bookkeeper can change, send back, approve and push a GL reclass. Anyone else picks the GL and it waits for them.</div>
-          </div>
-        )}
+      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+        Who may post to Intacct is set in Settings, under Roles &amp; Access.{level >= 4 && <> <button type="button" className="link-btn" onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'admin-console', sub: 'access' } })); }} style={{ padding: 0, border: 0, background: 'none', font: 'inherit', fontWeight: 600, color: 'var(--wk-brand)', cursor: 'pointer' }}>Open Roles &amp; Access</button></>}
       </div>
       {!limited && (
         <div>
