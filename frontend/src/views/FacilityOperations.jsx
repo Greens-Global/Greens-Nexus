@@ -84,7 +84,7 @@ const TABS = [
   // Management the rent changes for existing tenants. The item keys did not
   // change, so bookmarks and notification links still land; the old menu keys
   // open their first page (MENU_ALIASES).
-  { key: 'revenue-management', label: 'Revenue Management', Icon: TrendingUp, items: [
+  { key: 'revenue-management', label: 'Revenue Management', Icon: TrendingUp, columns: true, items: [
     // Ranked insights from Cubby's pricing, the rent roll and the market (Visesh,
     // Oct 20) - one menu item per section. Rate Management as Miranda's CMA (Oct 21).
     { key: 'pricing-menu', label: 'Rate Management', Icon: Scale, items: [

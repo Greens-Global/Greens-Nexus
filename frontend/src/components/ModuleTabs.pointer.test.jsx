@@ -45,6 +45,14 @@ describe('header menus with a mouse', () => {
     expect(row('Scheduled')).toBeTruthy();
     expect(row('Rate Management')).toBeNull();
   });
+  it('a tab with columns shows every page at once, one click from its own', () => {
+    const pick = vi.fn();
+    render(<TabGroupButton tab={{ ...RATES, columns: true }} active="x" className="hdr-tab" onSelect={pick} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Revenue' }));
+    expect(['CMA', 'Trends', 'Strategies'].every(row)).toBe(true);
+    fireEvent.click(row('Strategies'));
+    expect(pick).toHaveBeenCalledWith('Strategies');
+  });
   it('pointing at a tab opens nothing while every menu is closed', () => {
     render(<TabGroupButton tab={REPORTS} active="x" className="hdr-tab" />);
     fireEvent.pointerEnter(screen.getByRole('button', { name: 'Reports' }));

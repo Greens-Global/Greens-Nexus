@@ -130,3 +130,12 @@ paths:
   before sending failed stays Approved, says nothing was sent and waits for
   a person to press Push Now - the hourly queue never sends it (Neil,
   12/09/2026: "Keep it that way and make sure it cannot fail").
+- **One filter bar on every page (Neil, 12/31/2026: "a really great filter bar
+  like in accounting ... in a common way per page", `operations/OpsFilterBar.jsx`).**
+  Accounting's ControlBar in one order: the period (or month) with arrows, the
+  properties, ONE Filters button, what is picked in words, Clear Filters, then
+  Find, Synced, Refresh and the view. A page never draws a filter of its own: it
+  adds a line to `operations/pageFilters.js` (its data narrowed in `narrow`, so the
+  sentence, charts and lists agree), or, when it keeps its own state, renders
+  `PageFilters`, which draws in the bar. Page filters reset when Operations closes;
+  the properties and the period are kept (Neil: yes to both).

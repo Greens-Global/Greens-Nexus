@@ -162,9 +162,9 @@ function HeaderStrip({ entry, measured = false }) {
     // People's dropdown tabs keep only their own label in the bar (11/03/2026);
     // the others name their picked item as they do in the plain strip.
     const compact = !!(entry.overflow || entry.compactGroups);
-    const renderTab = ({ key, label, Icon, badge, items, landing, tone, count, countTone }, probe) => {
+    const renderTab = ({ key, label, Icon, badge, items, landing, tone, count, countTone, columns }, probe) => {
       if (items && !probe) {
-        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge, count, countTone }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
+        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge, count, countTone, columns }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
       }
       // The probe measures what the group button will show, picked item included.
       const cur = items && !compact ? findItem(items, entry.active) : null;
@@ -367,7 +367,7 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
     openTab = me;
     return () => { if (openTab === me) openTab = null; };
   }, [open]);
-  const { label, Icon, items, landing } = tab;
+  const { label, Icon, items, landing } = tab;   // tab.columns: its groups stand side by side, every page one click away
   const on = tabIsActive(tab, active);
   const current = compact ? null : findItem(items, active);
   const pick = (key) => { setOpen(false); if (keys.current) btn.current?.focus(); onSelect?.(key); };
@@ -405,7 +405,18 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
       </button>
       <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} minWidth={200} aria-label={label} style={MENU_STYLE}
         id={menuId} onKeyDown={(e) => { if (e.key === 'Tab') { btn.current?.focus(); setOpen(false); } else rowKeys(e); }}>
-        <MenuRows items={items} active={active} onPick={pick} />
+        {tab.columns ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, padding: 8 }}>
+            {items.map((g) => (g.items || [g]).length > 0 && (
+              <div key={g.key} role="group" aria-label={g.items ? g.label : 'More'} style={{ minWidth: 200 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', padding: '4px 12px 6px' }}>{g.items ? g.label : 'More'}</div>
+                <div style={{ display: 'grid', gridTemplateRows: `repeat(${Math.min(6, (g.items || [g]).length)}, auto)`, gridAutoFlow: 'column', columnGap: 4 }}>
+                  <MenuRows items={g.items || [g]} active={active} onPick={pick} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <MenuRows items={items} active={active} onPick={pick} />}
       </AnchoredMenu>
     </>
   );

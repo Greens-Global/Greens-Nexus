@@ -7,7 +7,7 @@
 import { createContext, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Funnel, Search } from 'lucide-react';
-import { BarSummary, ControlBar, PopoverPanel, control, fitSelect, usePopover } from '../components/accounting/reportControls';
+import { BarSummary, ControlBar, PopoverPanel, control, fitSelect, usePopover, widest } from '../components/accounting/reportControls';
 import { stepRange } from '../components/accounting/reportModel';
 import { DateField } from '../tasks/components';
 import { formatDate } from '../lib/datetime';
@@ -139,7 +139,7 @@ export function MonthStepper({ months, value, onChange }) {
   return (
     <div role="group" aria-label="Month and Arrows" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <button type="button" style={dim(first)} disabled={first} onClick={() => onChange(months[at + 1][0])} aria-label="Previous month" title="Previous month"><ChevronLeft size={14} /></button>
-      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Month" style={{ ...control, ...fitSelect(months[at]?.[1] || '', { base: 130 }) }}>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label="Month" style={{ ...control, ...fitSelect(months[at]?.[1] || '', { base: widest(months.map(([, l]) => l)) }), minWidth: 116 }}>
         {months.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
       <button type="button" style={dim(at <= 0)} disabled={at <= 0} onClick={() => onChange(months[at - 1][0])} aria-label="Next month" title="Next month"><ChevronRight size={14} /></button>
