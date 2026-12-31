@@ -130,10 +130,15 @@ class OnBehalfTests(unittest.TestCase):
         out = self._create({"email": ME["email"], "level": 3}, requester=GUEST)
         self.assertEqual(out["requesterId"], GUEST)
 
-    def test_the_directory_offers_guests_to_the_desk_and_not_to_everyone(self):
+    def test_the_directory_offers_guests_to_a_tickets_editor_and_not_to_everyone(self):
         import cache
         from routers.myhr import people_directory
-        for user, offered in ((AGENT, True), (ME, False)):
+        viewer = {"email": COLLEAGUE, "level": 1}      # on the desk under `legacy`, by a Viewer grant alone
+        self.db.add(models.NexusGroup(id="g-view", name="Viewers", allowed_modules="tasks:viewer,tickets:viewer"))
+        self.db.add(models.NexusGroupMember(group_id="g-view", email=COLLEAGUE))
+        self.db.commit()
+        cache.module_grants.invalidate()
+        for user, offered in ((AGENT, True), (ME, False), (viewer, False), ({**AGENT, "external": True}, False)):
             cache.people_directory.invalidate()
             rows = people_directory(include_external=True, user=user, db=self.db)
             self.assertEqual(GUEST in [r["email"] for r in rows], offered, user["email"])

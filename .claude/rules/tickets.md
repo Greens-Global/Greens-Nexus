@@ -152,7 +152,7 @@ paths:
   open a ticket for someone else even if they are an external user";
   `_valid_requester`, `test_ticket_on_behalf.py`): New Ticket offers guests
   and externals under Requester, marked "External", to whoever the directory shows them to
-  (`myhr.may_see_externals`: managers, a Tasks editor, the service desk) -
+  (`myhr.may_see_externals`: managers, an Editor in Tasks or Tickets) -
   Collaborators stay staff. A requester with no
   company files under the filer's.
   **A ticket and a task are drawn from the same parts** (Neil, 12/31/2026: "it
