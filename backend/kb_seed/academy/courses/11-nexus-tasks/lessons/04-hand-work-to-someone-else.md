@@ -20,9 +20,9 @@ Under the assignee, a quiet line may tell you it is outside their working hours,
 
 A comment is easy to miss. To make it something a person must close:
 
-1. Write the comment at the bottom of the task.
-2. Click **Assign to...** beside the button and pick the person.
-3. The button now reads **Assign Comment**. Click it.
+1. Write the comment at the bottom of the task and post it.
+2. Hover the posted comment and click the small empty circle among its tools.
+3. Pick the person.
 
 It becomes an action item they **Resolve**. Everything else stays a normal comment.
 
@@ -50,12 +50,12 @@ Some tasks are made from a ticket. They show **From Ticket** and link back to it
 ## Try It Now
 
 - [ ] Open **Waiting On Others** and look for anything late.
-- [ ] Assign one comment to a person with **Assign to...**.
+- [ ] Assign one posted comment to a person.
 - [ ] Add a collaborator to a task they should follow.
 
 ## Key Points
 
 - One person per piece of work. Split shared work into subtasks.
 - **Collaborators** follow. The assignee does the work.
-- **Assign Comment** turns a comment into something a person must resolve.
+- Assigning a comment turns it into something a person must resolve.
 - Check **Waiting On Others** daily and ask on the task, not in a text.
