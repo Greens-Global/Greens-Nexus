@@ -9,13 +9,14 @@ const leaveImport = vi.fn();
 const leavePersonBalance = vi.fn();
 const leaveCompareQuickbooks = vi.fn();
 const leaveMyBalance = vi.fn();
+const leaveAdjust = vi.fn();
 vi.mock('../api', () => ({
   api: {
     leaveAdmin: (...a) => leaveAdmin(...a),
     leaveImport: (...a) => leaveImport(...a),
     leavePersonBalance: (...a) => leavePersonBalance(...a),
     leaveCompareQuickbooks: (...a) => leaveCompareQuickbooks(...a),
-    leaveSetCutover: vi.fn(), leaveSavePolicies: vi.fn(), leaveAdjust: vi.fn(),
+    leaveSetCutover: vi.fn(), leaveSavePolicies: vi.fn(), leaveAdjust: (...a) => leaveAdjust(...a),
     leaveAssign: vi.fn(), leaveRecalculate: vi.fn(), leaveMyBalance: (...a) => leaveMyBalance(...a),
   },
 }));
@@ -197,6 +198,22 @@ describe('leave balances', () => {
     const options = Array.from(picker.querySelectorAll('option')).map(o => o.textContent);
     expect(options).toContain('Bereavement');
     expect(options.join(' ')).not.toContain('Jury Duty');
+  });
+
+  it('takes hours and minutes in Adjust and says how it reads them (Neil, 12/31/2026)', async () => {
+    leavePersonBalance.mockResolvedValue({ ...BAL, vacation: { ...BAL.vacation, available: 40.7167 }, canEdit: true, entries: [] });
+    render(<LeaveBalancesAdmin toastOk={() => {}} toastErr={() => {}} />);
+    fireEvent.click(await screen.findByText('Alice Test'));
+    const box = await screen.findByLabelText('Hours');
+    fireEvent.change(box, { target: { value: '41.31' } });
+    expect(screen.getByText('Adds 41h 19m. New balance: 82h 02m. For 41 hours 31 minutes, type 41:31.')).toBeTruthy();
+    fireEvent.change(box, { target: { value: '41:31' } });
+    expect(screen.getByText('Adds 41h 31m. New balance: 82h 14m.')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'Missed before 10/17' } });
+    fireEvent.click(screen.getByText('Adjust'));
+    await waitFor(() => expect(leaveAdjust).toHaveBeenCalledWith({ email: 'alice@greensglobal.com', bucket: 'vacation', hours: 41.5167, note: 'Missed before 10/17' }));
+    fireEvent.change(box, { target: { value: '41:75' } });
+    expect(screen.getByText(/Type hours and minutes, like 41:31/)).toBeTruthy();
   });
 
   it('renders HR panel and imports pasted rows', async () => {

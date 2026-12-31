@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarClock, ChevronDown, ChevronRight, Plus, RefreshCw, Search, Upload, X } from 'lucide-react';
 import { api } from '../api';
 import { formatDate, formatDateTime } from '../lib/datetime';
-import { formatHoursWords } from '../lib/hoursText';
+import { formatHoursWords, parseHours } from '../lib/hoursText';
 import { DateField } from '../tasks/components';
 import { SkeletonBlocks, Spinner } from './AsyncState';
 import SaveRow from './SaveRow';
@@ -18,6 +18,7 @@ import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import { showsZero } from '../lib/numberText';
 import { caLine, CaRecordDialog } from './CaliforniaVacation';
+import { HoursBox, HoursReading } from './HoursBox';
 
 // Which balance a leave type draws from - the same rule as the server's
 // leave_balances.bucket_of (sick and personal are one balance). Phase 1D:
@@ -721,8 +722,8 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
   useEffect(() => { load(); }, [load]);
 
   async function add() {
-    const hours = Number(form.hours);
-    if (!hours) { toastErr?.('Enter the hours to add, or a negative number to take away.'); return; }
+    const hours = parseHours(form.hours);
+    if (!hours) { toastErr?.('Type the hours to add, like 41:31, or -5:27 to take away.'); return; }
     if (!form.note.trim()) { toastErr?.('Add a note saying why.'); return; }
     setBusy(true);
     try {
@@ -737,6 +738,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
   if (b === null) return <div style={{ padding: 12 }}><SkeletonBlocks count={2} height={14} /></div>;
   if (b === false) return <div style={{ padding: 12, fontSize: 13, color: 'var(--muted)' }}>Could not load this person's balance.</div>;
   const pol = b.policy;
+  const haveNow = Number((b[form.bucket] || (b.extraTypes || []).find(t => t.id === form.bucket))?.available) || 0;
   const lines = [
     ...(b.sick?.grant ? [{ id: 'g-sick', bucket: 'sick', kind: 'Yearly Grant', hours: b.sick.grant.hours, date: b.sick.grant.date, note: `Policy ${pol.name}` }] : []),
     ...((b.vacation?.grants || []).map((g, i) => ({ id: `g-vac-${i}`, bucket: 'vacation', kind: 'Anniversary Grant', hours: g.hours, date: g.date, note: g.note }))),
@@ -777,7 +779,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
               <option key={t.id} value={t.id}>{t.name}{!t.paid ? ' (unpaid)' : ''}</option>
             ))}
           </select>
-          <input className="form-input" type="number" step="0.25" placeholder="Hours (+/-)" value={form.hours} onChange={e => setForm(f => ({ ...f, hours: e.target.value }))} aria-label="Hours" style={{ fontSize: 12, width: 110 }} />
+          <HoursBox value={form.hours} onChange={v => setForm(f => ({ ...f, hours: v }))} aria-label="Hours" width={110} style={{ fontSize: 12 }} />
           <input className="form-input" placeholder="Why (required)" value={form.note} maxLength={300} onChange={e => setForm(f => ({ ...f, note: e.target.value }))} aria-label="Note" style={{ fontSize: 12, flex: '1 1 200px' }} />
           <button className="secondary-btn" onClick={add} disabled={busy} style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
             {busy ? <Spinner size={11} /> : <Plus size={12} />} Adjust
@@ -787,6 +789,7 @@ function PersonDetail({ email, onChanged, toastOk, toastErr }) {
             <CaRecordDialog email={email} name={b.name || email} onClose={() => setRecord(false)} toastErr={toastErr}
               onDone={() => { toastOk?.('Saved.'); load(); onChanged?.(); }} />
           )}
+          <HoursReading text={form.hours} have={haveNow} show={h => fmtLeave(h, pol)} style={{ flex: '1 0 100%' }} />
         </div>
       )}
       {lines.length === 0
