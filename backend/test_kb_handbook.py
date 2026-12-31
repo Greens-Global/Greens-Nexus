@@ -323,6 +323,7 @@ class Handbook(unittest.TestCase):
         d = self.db.get(models.KbDocument, hb.PAGE_ID)
         self.assertTrue(d.content_text.rstrip().endswith("The very last line <b>."))
         page = self.call(HR, "GET", f"/kb/print/{hb.PAGE_ID}")
+        self.assertIn("/brand/greens-global.png", page)
         self.assertIn("<h3>Policy 1</h3>", page)
         self.assertIn("The very last line &lt;b&gt;.", page)
 

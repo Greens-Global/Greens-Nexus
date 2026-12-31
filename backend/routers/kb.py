@@ -2227,14 +2227,20 @@ def people(user: dict = Depends(get_current_user), db: Session = Depends(get_db)
 def print_page(doc_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """A clean printable copy (Share > Print)."""
     import html as _html
+    import kb_daily
+    from app_url import app_url
     d = kb_access.get_page(db, doc_id, user)
     blocks = kb_blocks.loads(d.blocks)
     text = _html.escape(kb_blocks.plain_text(blocks))
     paras = "".join(f"<p>{ln}</p>" for ln in text.split("\n") if ln.strip())
+    title = _html.escape(d.title or "")
+    day = kb_daily._us(d.verified_at or "")
+    meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {day} · Greens Global Knowledge Base")
+    logo = ""
     if kb_handbook.is_handbook(d):   # its headings, lists and tables, not flattened lines
         paras = kb_blocks.to_html(blocks)
-    title = _html.escape(d.title or "")
-    meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {d.verified_at or ''} · Greens Global Knowledge Base")
+        meta = _html.escape(" · ".join(x for x in (d.summary or "", f"Version {d.version}") if x))
+        logo = f'<img src="{_html.escape(app_url())}/brand/greens-global.png" alt="Greens Global" width="200">'
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
 <style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}</style></head>
-<body><h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""
+<body>{logo}<h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""
