@@ -185,3 +185,93 @@ def remove_apns(body: ApnsRemoveIn, user: dict = Depends(get_current_user), db: 
         db.delete(d)
         db.commit()
     return {"ok": True}
+
+
+# ── Push Settings (Neil, 12/31/2026) ─────────────────────────────────────────
+# "Only priority notifications", with a list of every type so a person can
+# turn any one on or off (iPhone > Profile > Notifications). The choice is
+# per person and applies to every device they have (iPhones and browsers).
+
+_TYPE_ID = re.compile(r"^[a-z0-9_\-:.]{1,80}$")
+
+
+def _type_list(db: Session, prefs: dict) -> list:
+    """Every type in use (bells of the last 180 days, anyone's) plus the named
+    ones, each with whether it is usually a priority bell and whether it is
+    pushed for this person now."""
+    from datetime import timedelta
+
+    from sqlalchemy import func
+
+    from models import NexusNotification
+    since = (datetime.now(timezone.utc) - timedelta(days=180)).isoformat()
+    usual: dict = {t: False for t in push.TYPE_LABELS}
+    for t in push.REMINDER_TYPES:
+        usual[t] = True
+    try:
+        for t, top in (db.query(NexusNotification.type, func.max(NexusNotification.priority))
+                       .filter(NexusNotification.created_at >= since)
+                       .group_by(NexusNotification.type).limit(600).all()):
+            if t and _TYPE_ID.match(t):
+                usual[t] = usual.get(t, False) or int(top or 0) >= 1
+    except Exception as e:   # noqa: BLE001 - the named types still list
+        print(f"[push] type list: {e}")
+    for t in prefs["types"]:
+        usual.setdefault(t, False)
+    out = []
+    for t, prio in usual.items():
+        if t in prefs["types"]:
+            on = prefs["types"][t]
+        else:
+            on = t in push.REMINDER_TYPES or (prio and prefs["priority"])
+        out.append({"type": t, "label": push.type_label(t), "group": push.type_group(t),
+                    "priority": bool(prio), "on": bool(on), "custom": t in prefs["types"]})
+    out.sort(key=lambda r: (r["group"] == "Other", r["group"], r["label"].lower()))
+    return out
+
+
+@router.get("/prefs")
+def get_push_prefs(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    me = _me(user)
+    if not me:
+        raise HTTPException(401, "Not signed in")
+    prefs = push.push_prefs(db, me)
+    return {"priority": prefs["priority"], "types": _type_list(db, prefs)}
+
+
+class PushPrefsIn(BaseModel):
+    priority: Optional[bool] = None
+    # type -> True (always push) / False (never) / None (back to the default)
+    types: dict[str, Optional[bool]] = {}
+    reset: bool = False
+
+
+@router.put("/prefs")
+def put_push_prefs(body: PushPrefsIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    import json
+
+    from models import NexusPersonPref
+    me = _me(user)
+    if not me:
+        raise HTTPException(401, "Not signed in")
+    prefs = {"priority": True, "types": {}} if body.reset else push.push_prefs(db, me)
+    if body.priority is not None:
+        prefs["priority"] = body.priority
+    for t, v in (body.types or {}).items():
+        t = (t or "").strip()
+        if not _TYPE_ID.match(t):
+            raise HTTPException(400, f"Unknown notification type: {t[:40]}")
+        if v is None:
+            prefs["types"].pop(t, None)
+        else:
+            prefs["types"][t] = bool(v)
+    if len(prefs["types"]) > 600:
+        raise HTTPException(400, "Too many types")
+    row = db.get(NexusPersonPref, me)
+    if row is None:
+        row = NexusPersonPref(email=me)
+        db.add(row)
+    row.push_prefs = json.dumps(prefs, separators=(",", ":"))
+    row.updated_at = datetime.now(timezone.utc).isoformat()
+    db.commit()
+    return {"priority": prefs["priority"], "types": _type_list(db, prefs)}

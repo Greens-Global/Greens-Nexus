@@ -489,7 +489,10 @@ class MarketingFixesTests(_Case):
         self.db.add(models.NexusPushSubscription(id="ps_1", email=self.AMY, endpoint="https://push.example/1"))
         self.db.query(models.NexusPushOutbox).delete()
         self.db.commit()
-        with mock.patch.object(push, "configured", return_value=True):
+        # Amy turned budget alerts on in her Push Settings (pushes are priority
+        # bells only by default - Neil, 12/31/2026).
+        with mock.patch.object(push, "configured", return_value=True), \
+             mock.patch.object(push, "wants_push", return_value=True):
             google_ads.set_budgets(self.db, {"Greens Murrieta": 42}, ADMIN)   # $38 of $42: 90%
             self.connect()
             [bell] = self._bells()

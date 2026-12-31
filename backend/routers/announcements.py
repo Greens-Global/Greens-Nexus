@@ -449,7 +449,9 @@ def _notify_audience(db: Session, a: Announcement, people: dict, author_scope, a
             ref_id=a.id,
             item_name="",
             requested_by=a.author_email or "",
-            action="",
+            # "Push + Teams": the author asked for the phone push (push.py
+            # pushes only priority bells otherwise - Neil, 12/31/2026).
+            action='{"push": true}' if (a.notify or "").strip().lower() == "push_teams" else "",
             actioned=False,
             read_by="",
             company=people.get(em, {}).get("company", ""),

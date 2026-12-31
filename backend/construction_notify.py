@@ -131,8 +131,7 @@ def bell(db, *, kind: str, recipient: str, title: str, body: str,
         row.read_by, row.closed_by, row.created_at = "", "", _now()
         try:
             import push
-            push.queue_push(db, [recipient], title, body[:500], push._url_for(row), push._tag_for(row),
-                            ntype=row.type or "", ref_id=ref_id)
+            push.queue_bell(db, row)
         except Exception as e:   # noqa: BLE001 - never let push break the bell
             print(f"[construction-notify] push skipped: {e}")
         return
