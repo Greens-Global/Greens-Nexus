@@ -539,7 +539,7 @@ function Dialog({ title, subtitle, onClose, children, width = 980 }) {
   }, [onClose]);
   return (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} style={{ width: `max(72vw, min(${width}px, 100%))`, display: 'flex', flexDirection: 'column', overflow: 'hidden', outline: 'none' }}>
+      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} style={{ width: `max(72vw, min(${width}px, 100%))`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>{title}</h3>

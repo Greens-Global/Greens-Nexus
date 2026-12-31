@@ -139,7 +139,7 @@ export function Dialog({ title, sub, onClose, onSubmit, busy, submitLabel, error
   useEffect(() => { if (error) errRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [error]);
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <form ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} onSubmit={onSubmit} style={{ width: `max(72vw, ${width}px)`, display: 'flex', flexDirection: 'column', overflow: 'hidden', outline: 'none' }}>
+      <form ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} onSubmit={onSubmit} style={{ width: `max(72vw, ${width}px)`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>{title}</h3>

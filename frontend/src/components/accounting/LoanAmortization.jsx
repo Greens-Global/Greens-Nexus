@@ -626,7 +626,7 @@ export function LoanAmortizationDialog({ loan, canEdit = false, asOf, start = 'v
   }, [onClose]);
   return (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Amortization schedule" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', outline: 'none' }}>
+      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label="Amortization schedule" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>Amortization Schedule</h3>

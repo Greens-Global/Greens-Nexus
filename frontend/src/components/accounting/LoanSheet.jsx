@@ -235,7 +235,7 @@ export default function LoanSheet({ loan, to, canEdit, figure = null, today = lo
   const line3 = [loan.lender && (given ? `Lent to ${loan.lender}` : loan.lender), loan.loanNo ? `Loan # ${loan.loanNo}` : '', loanTypeLabel(loan.loanType), loan.internal ? 'Internal' : ''].filter(Boolean);
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop} style={{ zIndex: SHEET_Z }}>
-      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={`${name}${loan.lender ? ` - ${loan.lender}` : ''}`} style={{ width: 'max(72vw, 720px)', display: 'flex', flexDirection: 'column', overflow: 'hidden', outline: 'none' }} {...drop.props}>
+      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={`${name}${loan.lender ? ` - ${loan.lender}` : ''}`} style={{ width: 'max(72vw, 720px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }} {...drop.props}>
         <div className="modal-header" style={{ alignItems: 'flex-start' }}>
           <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
             <h3 title={loan.entityCode ? `${loan.entityName} (${loan.entityCode})` : undefined} style={{ margin: 0, fontSize: 24, lineHeight: 1.2, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h3>
