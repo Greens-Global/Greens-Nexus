@@ -12,6 +12,7 @@ import EmailSettingsPanel from '../tasks/MyEmailSettings';
 import KbTrainingEmailPref from './KbTrainingEmailPref';
 import DigestEmailPrefs from './DigestEmailPrefs';
 import WorkflowTextPref from './WorkflowTextPref';
+import CelebrationPref from './CelebrationPref';
 import NexusMcpTokens from './NexusMcpTokens';
 import { DATE_FORMATS, getDateFormat, setDateFormat, formatDate, formatDateTime } from '../lib/datetime';
 import { Modal, useIsMobile, TimeField } from '../tasks/components';
@@ -425,6 +426,7 @@ export default function MyProfileModal({ onClose, theme, onThemeToggle, wkTheme,
             desc={i === 0 ? `Up to ${MAX_ZONES} more time zones beside yours on the greeting.` : undefined}
             control={zoneSelect(val, i)} />
         ))}
+        {profile?.workEmail && <CelebrationPref />}
       </SettingCard>
     ),
     signature: !signature ? (sigError ? <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>{sigError}</p> : <Spinner size="section" />) : (
