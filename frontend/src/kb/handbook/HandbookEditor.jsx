@@ -60,9 +60,9 @@ function draftApi(rev, toast, setPreview) {
     if (note === null) return;
     try { await send(); } catch { return; }   // send() has said why
     try {
-      await api.kbSubmitRevision(rev.id, { change_kind: kind, change_note: note });
-      toast('Saved. A Super Administrator has been asked to approve it.');
-      goKb('page', HANDBOOK_ID);
+      const sent = await api.kbSubmitRevision(rev.id, { change_kind: kind, change_note: note });
+      toast(sent.can_review ? 'Saved. Approve it here, or leave it to another Super Administrator.' : 'Saved. A Super Administrator has been asked to approve it.');
+      goKb(...(sent.can_review ? ['revision', rev.id] : ['page', HANDBOOK_ID]));
     } catch (e) { toast(errText(e, 'Could not save'), 'err'); }
   };
   return {

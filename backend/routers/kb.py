@@ -465,6 +465,7 @@ def home(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
         "me": _me_info(db, user),
         "waiting": {"policies": policies, "training": training["due"], "reviews": waiting_reviews[:6]},
         "collections": collections,
+        "handbook": get_handbook(user, db),
         "pinned": [_page_card(db, by_id[i], user, pins) for i in pins if i in by_id],
         "recent": [_page_card(db, d, user, pins) for d in recent],
         "my_drafts": [_page_card(db, d, user, pins) for d in mine] + [
@@ -1197,7 +1198,6 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     if r.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "This revision is in review")
     _check_rev(r, body.rev)
-    was = (r.title, r.summary, kb_blocks.loads(r.blocks))
     if body.title is not None and body.title.strip():
         r.title = body.title.strip()[:300]
     if body.summary is not None:
@@ -1211,8 +1211,6 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     if body.reviewer_email is not None:
         r.reviewer_email = body.reviewer_email.lower()
     r.updated_at = kb_core.now()
-    if kb_handbook.is_handbook(d) and was != (r.title, r.summary, kb_blocks.loads(r.blocks)):   # opening the editor is not writing
-        kb_handbook.note_writer(db, r, me_)
     db.commit()
     return _rev_out(db, r, d, user)
 
@@ -1236,7 +1234,7 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     if kb_blocks.is_blank(kb_blocks.loads(r.blocks)):
         raise HTTPException(422, "The revision is empty")
     handbook = kb_handbook.is_handbook(d)
-    if handbook:   # whoever sends it is its author, so nobody approves words they sent themselves
+    if handbook:   # whoever sends it is its author
         r.author_email, r.author_name, r.reviewer_email = me_, _name(db, me_), ""
     elif kb_access.publishes_directly(d.page_type or "how_to") and kb_access.can_edit_page(d, user, db):
         return _merge_revision(db, r, d, user, note=r.change_note, approved_by=me_)
@@ -1250,7 +1248,8 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     what = f"{r.change_kind} change"
     if handbook:
         what = "to be signed again by everyone, a change" if r.change_kind == "major" else "a change"
-    to = kb_handbook.approvers(db, me_) if handbook else [r.reviewer_email or kb_access.collection_owner(db, d.collection_id)]
+    # a Super Administrator who sent it is taken to the review screen instead of a bell
+    to = [e for e in kb_handbook.approvers(db) if e != me_] if handbook else [r.reviewer_email or kb_access.collection_owner(db, d.collection_id)]
     for who in to:
         kb_core.notify(db, recipient=who, ntype="kb_review_request", title="A Revision Is Waiting for Your Review",
                        body=f"{d.title}: {what} from {_name(db, me_)}" + (f" - {r.change_note[:120]}" if r.change_note else ""),
@@ -1263,6 +1262,8 @@ def _merge_revision(db: Session, r: models.KbRevision, d: models.KbDocument, use
     me_ = user["email"].lower()
     old_major = d.major or 0
     handbook = kb_handbook.is_handbook(d)
+    if handbook:
+        kb_handbook.shelve(db, d)   # one loaded before HR had a collection
     if handbook and r.change_kind == "major":
         d.require_ack = True   # Save and Get Acknowledged: from here on everyone it is for signs it
     kb_core.publish(db, d, blocks=kb_blocks.loads(r.blocks), title=r.title or d.title, summary=r.summary if r.summary is not None else d.summary,
@@ -1462,7 +1463,8 @@ def get_handbook(user: dict = Depends(get_current_user), db: Session = Depends(g
         out.update({"available": True, "title": d.title, "version": d.version, **kb_core.signoff_state(db, d, user["email"])})
     if can_edit:
         rev = _open_revision(db, d.id)
-        out.update({"title": d.title, "version": d.version, "status": d.status, "revision_status": rev.status if rev else ""})
+        out.update({"title": d.title, "version": d.version, "status": d.status, "revision_status": rev.status if rev else "",
+                    "revision_id": rev.id if rev and rev.status == "in_review" and kb_handbook.may_approve(user)[0] else ""})   # theirs to approve
     return out
 
 

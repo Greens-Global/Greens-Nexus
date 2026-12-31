@@ -52,6 +52,15 @@ describe('editing the handbook', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(named.kbSubmitRevision).toHaveBeenLastCalledWith('rev_1', { change_kind: 'minor', change_note: 'New rule' }));
   });
+  it('takes a Super Administrator to the review screen, and anyone else back to the handbook', async () => {
+    ask.prompt.mockResolvedValue('');
+    const ack = await show();
+    named.kbSubmitRevision.mockResolvedValueOnce({ can_review: true }).mockResolvedValueOnce({ can_review: false });
+    fireEvent.click(ack);
+    await waitFor(() => expect(goKb).toHaveBeenLastCalledWith('revision', 'rev_1'));
+    fireEvent.click(ack);
+    await waitFor(() => expect(goKb).toHaveBeenLastCalledWith('page', 'kb_employee_handbook'));
+  });
   it('keeps one set of saves when React mounts the screen twice', async () => {
     render(<StrictMode><ToastProvider><HandbookEditor /></ToastProvider></StrictMode>);
     await screen.findByRole('button', { name: 'Save' });
