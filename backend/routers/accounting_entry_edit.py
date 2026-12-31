@@ -232,7 +232,7 @@ def _must_push(me: str) -> None:
     db = SessionLocal()
     try:
         if not ama_review.may_push(db, me):
-            _no(403, "Only a bookkeeper (the Bookkeepers list in AMA Settings) can edit an entry.")
+            _no(403, "Only a bookkeeper (Post To Intacct in Roles & Access) can edit an entry.")
     finally:
         db.close()
 

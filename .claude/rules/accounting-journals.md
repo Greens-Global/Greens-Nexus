@@ -25,7 +25,7 @@ paths:
   and given a new account, department or location. Neil's calls: any GL
   account, no second approver, the push limit is AMA's setting (200 at most),
   every batch kept (`accounting_reclass_batches`: who, when, each line as it
-  was), and a bookkeeper (the AMA Bookkeepers list - Nexus has no Controller
+  was), and a bookkeeper (the Post To Intacct access - Nexus has no Controller
   role) may Undo or Edit & Push Again. There is ONE write path: a batch stages
   AMA's own change records (`AccountingAmaLineReview`) and goes through AMA's
   preview and push, editing the ORIGINAL Intacct entry and reading it back -
@@ -94,3 +94,16 @@ paths:
   (`--acct-band`). It opens at 85% of the window. Source Entity and Comment are
   always at the top. **An allocation is split HERE, never by Intacct**: every
   share is a line on screen before the post, and Intacct is sent no ALLOCATION.
+
+- **Who may post is an access of its own (Neil, 12/30/2026: "The settings
+  should really not be in ask my accountant it should be linked to the roles
+  and managed through the access there").** The `intacct-post` grant, "Accounting
+  - Post To Intacct" in Settings > People & Access > Roles & Access: Editor
+  posts, Full is also a bookkeeper (what others propose waits on them, with a
+  bell), Viewer opens nothing. `ama_review.pushers` / `bookkeepers` read it and
+  nothing else - never a list in a module's settings, a name in code, an
+  Accounting level or a tier. Only a Super Administrator gives it
+  (`auth.OWNER_ONLY_GRANTS`), and Check All in the editor skips it. The people
+  who could post before got it once (`post_access_seed.py`, groups Bookkeepers
+  and Post To Intacct). The old `accounting_ama_settings.bookkeepers` column
+  stays, unread after that.

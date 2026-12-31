@@ -7451,8 +7451,8 @@ class AccountingAmaSetting(Base):
     accountants = Column(JSON, default=list)                       # ['person@greensglobal.com', ...]
     updated_by  = Column(String, default="")
     updated_at  = Column(String, default="")
-    # CR-13 (Oct 23): who may approve and push an AMA reclass (the '' row
-    # only). Empty = accounting_assumptions.AMA_BOOKKEEPERS_FALLBACK.
+    # Retired 12/30/2026: who may post is the Post To Intacct access in Roles &
+    # Access (ama_review.pushers). Read once more by post_access_seed.py.
     bookkeepers = Column(JSON, default=list)
     # CR-13 rework (Oct 23): no AMA push edits an entry dated on or before
     # this day ('' = accounting_assumptions.AMA_BOOKS_CLOSED_THROUGH).

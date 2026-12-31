@@ -47,6 +47,18 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+def _posts(db, *emails):
+    """Exactly these people hold Post To Intacct at Full (Roles & Access)."""
+    own = db is None
+    db = db or database.SessionLocal()
+    db.query(models.NexusGroupMember).filter(models.NexusGroupMember.group_id == "g-post").delete(synchronize_session=False)
+    db.merge(models.NexusGroup(id="g-post", name="Bookkeepers", allowed_modules="intacct-post:full"))
+    db.add_all([models.NexusGroupMember(group_id="g-post", email=e) for e in emails])
+    db.commit()
+    if own:
+        db.close()
+
+
 def ln(line_id, account="63501", debit=3000.0, credit=0.0):
     return {"line_id": line_id, "entry_id": str(uuid.uuid5(uuid.NAMESPACE_URL, ENTRY)), "entry_no": ENTRY, "entry_date": "2026-09-30",
             "location": "15000", "location_name": "15000", "gl_code": account, "account_name": dict(CHART).get(account, ""),
@@ -123,7 +135,7 @@ class PartnerChangeTests(Base):
                                              changes={"email": {"from": "a@x.com", "to": "b@x.com"}}, status="pending",
                                              requested_by=ASKER, requested_at=_now(), note="")
         db.add(row)
-        db.merge(models.AccountingAmaSetting(entity_code="", bookkeepers=[MGR, MGR2]))     # who decides (12/29/2026)
+        _posts(db, MGR, MGR2)     # who decides (12/29/2026)
         db.commit()
         asks = [self.bell(em, "Vendor Change to Approve: Acme Plumbing", row.id, BA.PARTNER_ASK) for em in (MGR, MGR2)]
         return row.id, asks
@@ -196,8 +208,7 @@ class AmaBase(Base):
         intacct_client.configured = lambda: False
         accounting._ACCT_CACHE.clear()
         kit.as_(ASKER)
-        r = self.client.put("/accounting/ask/settings", json={"bookkeepers": [BOOK, BOOK2]})
-        self.assertEqual(r.status_code, 200, r.text)
+        _posts(None, BOOK, BOOK2)
 
     def as_(self, who):
         kit.as_(who)
