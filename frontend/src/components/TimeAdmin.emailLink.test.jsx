@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 // The Daily Briefing's "Review <name>'s Time Sheet" rows (11/05/2026: "it
 // should open the time sheet for the specific people on which it's
@@ -38,15 +38,5 @@ describe('People > Time opened from a briefing link', () => {
     render(<TimeAdmin initialView="payroll" toastOk={() => {}} toastErr={() => {}} />);
     expect((await screen.findByTestId('card')).textContent).toBe('kenneth@x.com|2026-10-04|hourly');
     expect(window.location.search).toBe('');   // a reload does not reopen it
-  });
-
-  it('opens Punch Requests on the request a briefing row names, then drops the link', async () => {
-    window.history.replaceState(null, '', '/hr/hr-time-requests?punchRequest=pr9');
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
-    render(<TimeAdmin initialView="actions" toastOk={() => {}} toastErr={() => {}} />);
-    await waitFor(() => expect(document.getElementById('punch-req-pr9')).toBeTruthy());
-    await waitFor(() => expect(scrolled).toHaveBeenCalled());
-    expect(window.location.search).toBe('');
   });
 });

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Calculator, ChevronDown, ChevronRight, CreditCard, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, ListFilter, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
+import { Calculator, ChevronDown, ChevronRight, CreditCard, Database, FileText, FolderOpen, FolderUp, Gauge, Landmark, Mail, MoreHorizontal, PenLine, Pencil } from 'lucide-react';
 import { api } from '../../api';
 import { getCached, putCached } from '../../lib/offline/store';
 import Amount, { formatAmount, parseAmountInput } from './Amount';
 import { formatDate, formatDateTime } from '../../lib/datetime';
-import { BarMore, BarSearch, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, ValuesPicker, control, fitSelect, widest } from './reportControls';
+import { BarMore, ControlBar, CustomizeButton, DENSITIES, EntitiesPicker, ExportMenu, Pager, PeriodStepper, SyncButton, ValuesPicker, control, fitSelect, widest } from './reportControls';
 import { useCustomizePrefs, useFitHeight, usePaged } from './tableHooks';
 import { TableViewBar, ViewHead, useTableView, viewCells, viewTable } from './tableView';
 import { useTableSync } from './tableSync';
@@ -14,7 +14,7 @@ import { requestReportDrill } from './drill';
 import LinesPanel from './LinesPanel';
 import NewButton from '../NewButton';
 import AnchoredMenu from '../AnchoredMenu';
-import { GROUPS, NEEDS, STATUSES, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, statusOk, summaryParts, underIndex } from './loansView';
+import { GROUPS, NEEDS, STATUSES, assetNames, expectedPaid, groupLoans, marketLine, maturityWords, missingTerms, needsOk, owedTotal, owing, periodMonths, plainEntity, statusOk, summaryParts, underIndex } from './loansView';
 import { downloadBlob, iso, presetRange } from './reportModel';
 import { useAccountingPrefs } from './prefs';
 import { linesFile } from './linesExport';
@@ -22,6 +22,7 @@ import SendReportDialog from './SendReportDialog';
 import EntryDetail from './EntryDetail';
 import { INTEREST_SOURCE } from './LoanDetail';
 import LoanSheet, { Flags } from './LoanSheet';
+import { CoverageCell } from './LoanCoverage';
 import LoanSetupDialog, { DEBIT_NOTE } from './LoanSetupDialog';
 import { prepayWords } from './loanPrepay';
 import { EditLoanDialog, ManualLoanDialog, folderName, loanTypeLabel } from './LoanDialogs';
@@ -124,14 +125,20 @@ import { formatPhone } from '../../lib/phone';
 //   - Vendor wiring: a loan wired to its lender's vendor counts only that
 //     vendor's lines (Edit Loan > Vendor; shown in the row detail).
 
+// Dec 31 (Neil): the borrower's entity comes first, the assets on its loan
+// under it, then the lender and its loan number; a search box stands under
+// every heading, always, as on the other Accounting tables (the one search box
+// on the bar and the Column Filters button are gone); + New ends the bar; DSCR
+// says the minimum it is judged against in the same cell (LoanCoverage.jsx).
+
 // 11/19/2026 Loans clean-up (Charmi: "very hard to work with"): no bordered box
 // around each part - a hairline above it, the page's own background.
 const card = { borderTop: '1px solid var(--border-color)' };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 // The narrowest a column gets while nobody has dragged its width (Oct 14):
 // figures never wrap, names wrap inside a sensible band.
-const MIN_WIDTH = { glCode: 76, monthly: 112, original: 124, balance: 136, principal: 112, interest: 112, ds: 112, rate: 96, maturity: 96, dscr: 72 };
-const NAME_BAND = { lender: [180, 300], entity: [160, 260] };
+const MIN_WIDTH = { glCode: 76, monthly: 112, original: 124, balance: 136, principal: 112, interest: 112, ds: 112, rate: 96, maturity: 96, dscr: 116 };
+const NAME_BAND = { lender: [180, 300], entity: [200, 320] };
 const dash = <span style={{ color: 'var(--text-muted)' }}>-</span>;
 const KIND = { external: 'External', intercompany: 'Intercompany', given: 'Loan Given' };
 const typeText = (r) => (r.kind === 'given' ? KIND.given : r.internal ? 'Internal' : 'External');
@@ -246,14 +253,15 @@ function loanColumns(canEdit) {
   const money = (key, label, field, extra = null) => ({ key, label, type: 'amount', total: true, value: (r) => (r[field] == null ? null : Number(r[field])), text: (r) => (r[field] == null ? '' : formatAmount(r[field])), ...(extra || {}) });
   const n = (v) => (v == null ? '' : v);
   // 12/02/2026 (Neil, plan https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ):
-  // eight columns by default - Lender (the loan # and GL on its second line),
-  // Entity, Balance, Rate, Monthly Payment, Paid in Period (the debt service,
+  // eight columns by default - Entity (its assets on the second line; first since
+  // 12/31/2026), Lender (the loan # and GL on its second line), Balance, Rate, Monthly Payment, Paid in Period (the debt service,
   // principal under it), Maturity, DSCR. The rest are under Columns, and the
   // export carries every one of them shown or not (`alwaysExport`).
   const later = { off: true, alwaysExport: true };
   return [
-    { key: 'lender', label: 'Lender', text: (r) => r.lender || '', exportAs: [{ label: 'Lender', width: 200, get: (r) => r.lender }] },
-    { key: 'entity', label: 'Entity', text: (r) => r.entityName || '', exportAs: [{ label: 'Entity', width: 200, get: (r) => r.entityName }] },
+    // `find`: what the box under the heading reads - everything the cell shows.
+    { key: 'entity', label: 'Entity', text: (r) => r.entityName || '', find: (r) => [r.entityName, r.entityCode, assetNames(r)].filter(Boolean).join(' '), exportAs: [{ label: 'Entity', width: 200, get: (r) => r.entityName }] },
+    { key: 'lender', label: 'Lender', text: (r) => r.lender || '', find: (r) => [r.lender, r.loanNo, r.glAccount, r.vendorName].filter(Boolean).join(' '), exportAs: [{ label: 'Lender', width: 200, get: (r) => r.lender }] },
     money('balance', 'Balance', 'balance'),
     { key: 'rate', label: 'Rate', type: 'number', value: (r) => (r.ratePct == null ? null : Number(r.ratePct)), text: rateText, exportAs: [{ label: 'Rate', width: 90, get: rateText }] },
     // Neil, 12/11/2026: one payment column - Paid in Period, with "expected" under it
@@ -261,7 +269,7 @@ function loanColumns(canEdit) {
     money('monthly', 'Monthly Payment', 'monthlyPayment', later),
     money('ds', 'Paid in Period', 'debtService', { title: 'Debt service: principal plus interest paid in the period' }),
     { key: 'maturity', label: 'Maturity', type: 'date', value: (r) => r.maturity || '', text: (r) => (r.maturity ? formatDate(r.maturity) : ''), exportAs: [{ label: 'Maturity', width: 90, get: (r) => (r.maturity ? formatDate(r.maturity) : '') }] },
-    { key: 'dscr', label: 'DSCR', type: 'number', value: (r) => (r.dscr == null ? null : Number(r.dscr)), text: (r) => (r.dscr == null ? '' : dscrText(r.dscr)), exportAs: [{ label: 'DSCR', width: 70, get: (r) => dscrText(r.dscr) }] },
+    { key: 'dscr', label: 'DSCR', title: 'Debt coverage now, and the minimum it is judged against', type: 'number', value: (r) => (r.dscr == null ? null : Number(r.dscr)), text: (r) => (r.dscr == null ? '' : dscrText(r.dscr)), exportAs: [{ label: 'DSCR', width: 70, get: (r) => dscrText(r.dscr) }] },
     { key: 'loanNo', label: 'Loan #', ...later, text: (r) => r.loanNo || '', exportAs: [{ label: 'Loan #', width: 90, get: (r) => r.loanNo }] },
     { key: 'glCode', label: 'GL Code', ...later, text: (r) => String(r.glCode ?? r.glAccount ?? ''), exportAs: [{ label: 'GL Code', width: 80, get: (r) => r.glCode ?? r.glAccount ?? '' }] },
     money('original', 'Original Principal', 'originalPrincipal', later),
@@ -276,6 +284,8 @@ function loanColumns(canEdit) {
     { key: 'draws', label: 'Draws', ...later, type: 'amount', total: true, value: (r) => (r.lineOfCredit && r.draws != null ? Number(r.draws) : null), text: (r) => (r.lineOfCredit && r.draws != null ? formatAmount(r.draws) : ''),
       exportAs: [{ label: 'Draws', num: true, width: 100, total: true, get: (r) => (r.lineOfCredit ? n(r.draws) : '') }] },
     // 12/28/2026 (Neil): a line's limit, and what paying a loan off early costs, in words.
+    { key: 'minimum', label: 'Minimum DSCR', ...later, type: 'number', value: (r) => (r.covenantTyped ? Number(r.covenantMin) : null), text: (r) => (r.covenantTyped ? dscrText(Number(r.covenantMin)) : ''), exportAs: [{ label: 'Minimum DSCR', width: 80, get: (r) => (r.covenantTyped ? dscrText(Number(r.covenantMin)) : '') }] },
+    { key: 'assets', label: 'Collateral', ...later, text: (r) => (r.collateralRecorded ? assetNames(r) || 'Unsecured' : ''), exportAs: [{ label: 'Collateral', width: 220, get: (r) => (r.collateralRecorded ? assetNames(r) || 'Unsecured' : '') }] },
     { key: 'creditLimit', label: 'Credit Limit', ...later, type: 'amount', total: true, value: limitOf, text: (r) => (limitOf(r) == null ? '' : formatAmount(limitOf(r))),
       exportAs: [{ label: 'Credit Limit', num: true, width: 110, total: true, get: (r) => n(limitOf(r)) }] },
     { key: 'prepayment', label: 'Prepayment Penalty', ...later, text: prepayText, exportAs: [{ label: 'Prepayment Penalty', width: 220, get: prepayText }] },
@@ -290,7 +300,7 @@ function loanColumns(canEdit) {
 // for the words, =, >, <, >=, <= and Between for the figures, Rate and DSCR;
 // Maturity as it reads (MM/DD/YYYY). The arrow and the row buttons get none.
 export const LOAN_FILTERS = loanColumns(true).filter((c) => !c.noFilter).map((c) => ({
-  key: c.key, label: c.label, text: c.text,
+  key: c.key, label: c.label, text: c.find || c.text,
   ...(c.type === 'amount' || c.type === 'number' ? { num: true, value: c.value } : null),
   ...(c.type === 'date' ? { placeholder: 'MM/DD/YYYY' } : null),
 }));
@@ -483,7 +493,6 @@ export default function LoansTab({ canEdit = false }) {
   const [type, setType] = useState('all');
   const [lenders, setLenders] = useState([]);   // the Lender filter (12/02/2026)
   const [matures, setMatures] = useState('any'); // the Matures filter (12/02/2026)
-  const [text, setText] = useState('');
   const [entities, setEntities] = useState([]);
   const [limited, setLimited] = useState(false);
   // The answer is kept with the key of the read it belongs to: a new read
@@ -494,7 +503,6 @@ export default function LoansTab({ canEdit = false }) {
   const [dialog, setDialog] = useState(null);   // 'ledger' | 'manual' | { edit: loan }
   const [openId, setOpenId] = useState(null);     // the loan open in its sheet (11/19/2026)
   const [needs, setNeeds] = useState('any');           // the Needs filter (12/02/2026; was the Missing Terms button)
-  const [showBoxes, setShowBoxes] = useState(false);   // the boxes under the headings, shown when asked for (12/02/2026)
   const [folded, setFolded] = useState(() => new Set());   // Group By: the groups folded shut
   // Terms typed on a property in Asset Management, for the loans that lack them (11/19/2026).
   const [suggested, setSuggested] = useState({ key: null, list: [] });
@@ -565,7 +573,8 @@ export default function LoansTab({ canEdit = false }) {
   const rates = useMarketRates();
   const all = useMemo(() => (review?.loans || []).map((r) => (underIndex(r, rates) ? { ...r, underIndex: true } : r)), [review, rates]);
   const asOf = review?.to || period.to;
-  const filtered = useMemo(() => visibleLoans(all, { type, text, status, needs, lenders, matures, asOf }), [all, type, text, status, needs, lenders, matures, asOf]);
+  const [scheduleTurn, setScheduleTurn] = useState(0);   // moves when a schedule is saved, so the open loan reads it again
+  const filtered = useMemo(() => visibleLoans(all, { type, status, needs, lenders, matures, asOf }), [all, type, status, needs, lenders, matures, asOf]);
   // Neil, 12/11/2026: Entities, Lenders and Internal or External are on the bar;
   // Needs, Matures and Status are picked from the summary sentence, named after
   // it ("Showing Below Covenant") with Show All.
@@ -621,7 +630,7 @@ export default function LoansTab({ canEdit = false }) {
     + (!lenders.length ? '' : lenders.length === 1 ? ` · ${lenders[0]}` : ` · ${lenders.length} lenders`)
     + (matures === 'any' ? '' : ` · ${MATURES.find(([k]) => k === matures)?.[1] || ''}`);
   // Rows per Page (Customize): the page shown; totals and exports keep every row.
-  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, lenders, matures, type, text, status, needs, tv.state, JSON.stringify(boxes.typed)]);
+  const paged = usePaged(rows, custom.pageSize, [period.from, period.to, picked, lenders, matures, type, status, needs, tv.state, JSON.stringify(boxes.typed)]);
   // A figure read from a ledger account opens its lines in Reports (item 33),
   // the way the dashboard's Close tab does.
   // `party`: a loan wired to its lender's vendor (Oct 22) reads Principal and
@@ -745,6 +754,8 @@ export default function LoansTab({ canEdit = false }) {
   };
 
   const cols = tv.columns.length;
+  // A group's name and the word Total stand under whichever name comes first.
+  const lead = tv.columns.find((c) => c.key === 'entity' || c.key === 'lender')?.key || 'lender';
   // Group By (12/02/2026): every row shows, in its group - no pages; a group folds.
   const groups = groupLoans(rows, groupBy);
   const term = { canEdit, onSaved: load, onError: (t) => setSent({ text: t, bad: true }), onDone: (t) => setSent({ text: t }) };
@@ -780,7 +791,7 @@ export default function LoansTab({ canEdit = false }) {
         <tr className={`loan-row${r.closed ? ' closed' : ''}`} onClick={() => setOpenId(r.id)} style={loading ? { opacity: 0.6 } : undefined}>
           {viewCells(tv, {
           lender: <td className={mw('lender') ? undefined : 'loan-name'} style={cell('lender', false)} title={mw('lender') ? r.lender : undefined}>
-            <button type="button" className="loan-open" aria-haspopup="dialog" aria-label={`Open ${r.lender || r.loanNo}`} onClick={(e) => { stop(e); setOpenId(r.id); }}>{r.lender || '(no lender)'}</button>
+            {r.lender || '(no lender)'}
             {/* The loan # and GL, then the flags (Line of Credit, Manual, Check Wiring, Not Read,
                 Link Interest Account, Closed) as plain words on the quiet line under the name. */}
             <span className="loan-sub" style={{ whiteSpace: 'normal', display: 'flex', flexWrap: 'wrap', gap: '0 6px' }}>
@@ -790,7 +801,10 @@ export default function LoansTab({ canEdit = false }) {
           </td>,
           loanNo: <td style={cell('loanNo', false)} title={r.loanNo ? undefined : 'No loan number yet - type it under Edit Loan'}>{r.loanNo || dash}</td>,
           glCode: <td style={cell('glCode', false)} title={r.glTitle || undefined}>{r.glCode || r.glAccount || dash}</td>,
-          entity: <td className={mw('entity') ? undefined : 'loan-name'} style={cell('entity', false)} title={mw('entity') ? r.entityName : undefined}>{r.entityName}</td>,
+          entity: <td className={mw('entity') ? undefined : 'loan-name'} style={cell('entity', false)} title={`${r.entityName} (${r.entityCode})`}>
+            <button type="button" className="loan-open" aria-haspopup="dialog" aria-label={`Open ${plainEntity(r.entityName)} - ${r.lender || r.loanNo}`} onClick={(e) => { stop(e); setOpenId(r.id); }}>{plainEntity(r.entityName)}</button>
+            {assetNames(r) && <span className="loan-sub" style={{ whiteSpace: 'normal' }} title={r.collateralRecorded ? 'Secures the loan' : 'Owned by this entity - not confirmed as collateral'}>{assetNames(r)}</span>}
+          </td>,
           monthly: <td style={cell('monthly', true)}><TermCell loan={r} field="monthlyPayment" {...term}>{r.monthlyPayment == null ? dash : <Amount value={r.monthlyPayment} />}</TermCell></td>,
           original: <td style={cell('original', true)} title={r.originalPrincipalEdited ? `Typed over the ledger${r.originalPrincipalLedger != null ? `'s ${formatAmount(r.originalPrincipalLedger)}` : ''}` : r.originalPrincipalDate ? `The first credit on the account, ${formatDate(r.originalPrincipalDate)}` : undefined}>
             {figureOf(r, 'original')}
@@ -817,11 +831,10 @@ export default function LoansTab({ canEdit = false }) {
             {when && <span className={`loan-sub ${when.tone}`}>{when.text}</span>}
           </td>,
           dscr: <td style={cell('dscr', true)}>
-            {r.dscr == null ? <span title={r.wiring === 'unread' ? 'The ledger was not read this time' : 'Nothing was serviced in the trailing twelve months'} style={{ color: 'var(--text-muted)' }}>-</span>
-              : <span title={`NOI ${formatAmount(r.noiT12)} over the entity's debt service ${formatAmount(r.entityDebtServiceT12)} (trailing 12); minimum ${r.covenantMin.toFixed(2)}x${r.covenantTyped ? '' : ' (default)'}`}
-                style={{ color: r.belowCovenant ? 'var(--bad-fg, #dc2626)' : undefined, fontWeight: r.belowCovenant ? 600 : undefined }}>{dscrText(r.dscr)}</span>}
-            {r.dscr != null && r.belowCovenant && <span className="loan-sub bad">{`Below ${Number(r.covenantMin).toFixed(2)}x${r.covenantTyped === false ? ' (default)' : ''}`}</span>}
+            <CoverageCell loan={r} />
           </td>,
+          minimum: <td style={cell('minimum', true)}>{r.covenantTyped ? dscrText(Number(r.covenantMin)) : dash}</td>,
+          assets: <td style={cell('assets', false)}>{r.collateralRecorded ? assetNames(r) || 'Unsecured' : dash}</td>,
           type: <td style={cell('type', false, { color: r.internal ? 'var(--text-secondary)' : undefined })} title={r.kind === 'intercompany' ? 'Owed to another entity' : r.kind === 'given' ? 'Owed to this entity - not in the total owed' : KIND[r.kind] || undefined}>{typeText(r)}</td>,
           egnyte: <td onClick={stop} style={cell('egnyte', false)}>
             {r.docsUrl ? <a href={r.docsUrl} target="_blank" rel="noreferrer" aria-label={`Loan documents of ${r.lender}`} title={`Documents: ${folderName(r.docsPath) || 'Egnyte'}`} style={{ marginRight: 8, color: 'var(--wk-brand-ink, #2b45e1)' }}><FolderOpen size={14} /></a> : null}
@@ -897,9 +910,9 @@ export default function LoansTab({ canEdit = false }) {
         ))}
       </div>
       {/* 12/02/2026 (Neil, plan https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ): the period, the
-          search, the view and Group By on the first line; Export, Customize, Sync and + New at its end;
+          search, the view and Group By on the first line; Customize, Sync, Export and + New at its end;
           every filter on the second; the summary sentence under them. */}
-      <ControlBar style={{ padding: '2px 0 4px' }} trailing={view === 'loans' ? (
+      <ControlBar style={{ padding: '2px 0 4px' }} trailing={view === 'loans' ? (<>
         <ExportMenu disabled={!rows.length} items={[
             { key: 'excel', label: 'Excel', hint: 'The loans shown, totals in bold', onPick: () => exportAs('excel'), busy: busy === 'excel' },
             { key: 'csv', label: 'CSV', hint: 'Plain values, one row per loan', onPick: () => exportAs('csv'), busy: busy === 'csv' },
@@ -907,7 +920,15 @@ export default function LoansTab({ canEdit = false }) {
             { key: 'email', group: 'send', label: 'Email...', hint: 'From your own mailbox, the loans attached', Icon: Mail, onPick: () => setSending('email') },
             { key: 'egnyte', group: 'send', label: 'Save to Files...', hint: 'Into a folder in Files, named as you like', Icon: FolderUp, onPick: () => setSending('egnyte') },
           ]} />
-      ) : null}>
+        {/* + New is the last thing on the bar, at its right end (Neil, 12/31/2026). */}
+        {canEdit && !unavailable && (
+          <NewButton menuLabel="New Loan" onPick={(k) => setDialog(k)} items={[
+            { key: 'ledger', label: 'From the Ledger', hint: 'Liability accounts that look like loans in Intacct', Icon: Database },
+            { key: 'manual', label: 'Manual', hint: 'A loan that is not in Intacct', Icon: PenLine },
+            { key: 'line', label: 'Line of Credit', hint: 'Its credit limit, and what is left to draw', Icon: CreditCard },
+          ]} />
+        )}
+      </>) : null}>
         {/* One order on every toolbar (step 2 of the 12/06 plan): the period, then the entities. */}
         <PeriodStepper config={period} period="range" onChange={onPeriod} />
         <EntitiesPicker entities={entities} value={picked} onChange={setPicked} limited={limited} showHistorical={showHistorical} fold={false} />
@@ -925,18 +946,9 @@ export default function LoansTab({ canEdit = false }) {
         <FilterSelect label="Internal or External" value={type} onChange={setType} options={TYPES} />
         </BarMore>
         {barFiltersOn && <button type="button" onClick={clearBarFilters} style={{ border: 'none', background: 'none', padding: '0 4px', font: 'inherit', fontSize: 13, color: 'var(--text-muted)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 }}>Clear Filters</button>}
-        <BarSearch value={text} onChange={setText} label="Search loans" placeholder="Search loans" width={220} />
         {/* Neil, 12/11/2026: with the filters on this line, the saved views are the last to fold into More on a tight row. */}
         <BarMore level={5}>
         <TableViewBar view={tv} />
-        </BarMore>
-        {/* Step 2 of the 12/06 plan: every button keeps its word, so on a tight row Group By, then Column Filters, move into More. */}
-        <BarMore level={3} active={showBoxes || boxes.filtering ? 1 : 0}>
-        <button type="button" aria-label="Column Filters" aria-pressed={showBoxes || boxes.filtering} onClick={() => setShowBoxes((v) => !v)}
-          title="A box under each heading to filter that column"
-          style={{ ...control, width: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', color: showBoxes || boxes.filtering ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)' }}>
-          <ListFilter size={14} style={{ flexShrink: 0, color: showBoxes || boxes.filtering ? 'inherit' : 'var(--text-muted)' }} /> <span className="acct-bar-label">Column Filters</span>
-        </button>
         </BarMore>
         <BarMore level={2} active={groupBy !== 'none' ? 1 : 0}>
         <select value={groupBy} onChange={(e) => { setGroupBy(e.target.value); setFolded(new Set()); }} aria-label="Group By"
@@ -951,13 +963,6 @@ export default function LoansTab({ canEdit = false }) {
           <BarMore level={1}>
           <CustomizeButton {...custom} />
           </BarMore>
-          {canEdit && !unavailable && (
-            <NewButton menuLabel="New Loan" onPick={(k) => setDialog(k)} items={[
-              { key: 'ledger', label: 'From the Ledger', hint: 'Liability accounts that look like loans in Intacct', Icon: Database },
-              { key: 'manual', label: 'Manual', hint: 'A loan that is not in Intacct', Icon: PenLine },
-              { key: 'line', label: 'Line of Credit', hint: 'Its credit limit, and what is left to draw', Icon: CreditCard },
-            ]} />
-          )}
         </div>
         </>}
         {view === 'stress' && <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-secondary)' }}>NOI (T12) and balances as of {formatDate(to)} - the period picks them</span>}
@@ -1032,8 +1037,8 @@ export default function LoansTab({ canEdit = false }) {
                   {tv.columns.map((c) => (c.key === 'actions' ? <th key={c.key} style={{ width: 36 }} />
                     : <ViewHead key={c.key} view={tv} col={c} aria-label={c.label} title={c.title} style={headStyle(mw(c.key), colStyle(c.key, c.type === 'amount' || c.type === 'number'))} />))}
                 </tr>
-                {/* 12/02/2026 (Neil): the boxes under the headings when asked for (Column Filters), kept while one is typed in. */}
-                {(showBoxes || boxes.filtering) && <ColumnFilterRow columns={tv.columns} filterColumns={LOAN_FILTERS} typed={boxes.typed} onChange={boxes.setFilter} />}
+                {/* A search box under every heading, as on the other Accounting tables (Neil, 12/31/2026). */}
+                <ColumnFilterRow columns={tv.columns} filterColumns={LOAN_FILTERS} typed={boxes.typed} onChange={boxes.setFilter} />
               </thead>
               {!loading && !rows.length && (
                 <tbody>
@@ -1049,7 +1054,7 @@ export default function LoansTab({ canEdit = false }) {
                   <tbody key={`g:${g.key}`} className="loan-group">
                     <tr>
                       {viewCells(tv, {
-                        lender: <td className="loan-name">
+                        [lead]: <td className="loan-name">
                           <button type="button" className="loan-group-toggle" aria-expanded={!shut}
                             onClick={() => setFolded((f) => { const n = new Set(f); if (n.has(g.key)) n.delete(g.key); else n.add(g.key); return n; })}>
                             {shut ? <ChevronRight size={14} /> : <ChevronDown size={14} />}{g.label}
@@ -1069,7 +1074,7 @@ export default function LoansTab({ canEdit = false }) {
                 <tfoot>
                   <tr style={{ fontWeight: 700 }}>
                     {viewCells(tv, {
-                      lender: (
+                      [lead]: (
                         <td>
                           Total
                           {hiddenClosed > 0 && <div style={{ fontWeight: 400, fontSize: 12, color: 'var(--text-muted)' }}>{`${hiddenClosed} closed ${hiddenClosed === 1 ? 'loan' : 'loans'} hidden`}</div>}
@@ -1097,11 +1102,13 @@ export default function LoansTab({ canEdit = false }) {
           Guarantee section each loan's sheet already shows (LoanSheet.jsx). */}
 
       {openLoan && (
-        <LoanSheet loan={openLoan} from={from} to={to} canEdit={canEdit} rateText={rateText} dscrText={dscrCovenantText}
+        <LoanSheet loan={openLoan} to={to} canEdit={canEdit} rateText={rateText} scheduleTurn={scheduleTurn}
           blocked={!!(dialog || entry || lines || sending)}
           term={(field, shown, addLabel) => <TermCell loan={openLoan} field={field} addLabel={addLabel} canEdit={canEdit} onSaved={load} onError={(t) => setSent({ text: t, bad: true })} onDone={(t) => setSent({ text: t })}>{shown}</TermCell>}
-          onEdit={() => setDialog({ edit: openLoan })} onPlan={(kind) => setDialog({ plan: kind, loan: openLoan })}
+          onEdit={(focus) => setDialog({ edit: openLoan, focus })} onPlan={(kind, more) => setDialog({ plan: kind, loan: openLoan, ...more })}
           onOpenEntry={(l) => setEntry({ id: l.entryId, no: l.entryNo })} onDrill={(d) => requestReportDrill({ ...d, to, entity: openLoan.entityCode || '' })}
+          onLines={(key, since) => setLines({ title: `${openLoan.lender || openLoan.loanNo} - ${{ principal: 'Principal Paid', interest: 'Interest Paid', ds: 'Principal and Interest' }[key]}`, caption: `${formatDate(since)} - ${formatDate(to)}`,
+            queries: accountsOf(openLoan, key).map((a) => ({ account: a.account, location: a.location, from: since, to, ...(a.party ? { party_kind: a.party.kind, party: a.party.code } : null) })) })}
           figure={(key) => figureOf(openLoan, key)}
           onSaved={load} onClose={() => setOpenId(null)} />
       )}
@@ -1110,9 +1117,9 @@ export default function LoansTab({ canEdit = false }) {
           onClose={() => setDialog(null)} onCreated={() => { setDialog(null); load(); }} />
       )}
       {(dialog === 'manual' || dialog === 'line') && <ManualLoanDialog loanType={dialog === 'line' ? 'line_of_credit' : 'term'} entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
-      {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} focus={dialog.focus || ''} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
       {/* Over the loan's sheet: portalled after it, so they paint on top. */}
-      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} asOf={to} onClose={() => setDialog(null)} />, document.body)}
+      {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} asOf={to} start={dialog.start} file={dialog.file} onChanged={() => setScheduleTurn((n) => n + 1)} onClose={() => setDialog(null)} />, document.body)}
       {dialog?.plan === 'stress' && createPortal(<LoanStressDialog loan={dialog.loan} canEdit={canEdit} onClose={() => setDialog(null)} />, document.body)}
       {entry && createPortal(<EntryDetail key={entry.id} entryId={entry.id} entryNo={entry.no} onClose={() => setEntry(null)} panel />, document.body)}
       {lines && createPortal(<LinesPanel label={lines.title} title={lines.title} caption={lines.caption} queries={lines.queries} widthsKey="loans-lines" onClose={() => setLines(null)} />, document.body)}

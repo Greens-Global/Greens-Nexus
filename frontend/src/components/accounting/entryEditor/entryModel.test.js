@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pairsOf, sourceOf, applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount, firstOfNextMonth, nextDue, withDescription } from './entryModel';
+import { COLUMNS, allocate, sharesByPercent, pairsOf, sourceOf, applyPaste, bestFirst, changedKeys, entityOf, liveChecks, matchChoice, money, needed, newLine, outOf, parseAmount, pasteColumns, periodOf, readTable, removeLines, shares, signed, splitLine, summary, total, withAmount, firstOfNextMonth, nextDue, withDescription } from './entryModel';
 
 // The journal entry editor's arithmetic (Neil, 12/23/2026: "absolute accuracy 100%").
 const line = (o = {}) => ({ id: `r${o.record || '1'}`, record: '1', account: '62410', side: 1, cents: 10000, memo: '', department: '4100', location: '15000', project: '', customer: '', vendor: 'V1', employee: '', item: '', removed: false, ok: false, ...o });
@@ -52,6 +52,36 @@ describe('the draft', () => {
     const d = splitLine(base(), 'r1', [{ location: '15000', percent: 3333 }, { location: '15001', percent: 6667 }]);
     expect(d.lines.map((l) => [l.record, l.location, signed(l)])).toEqual([['1', '15000', 3333], ['', '15001', 6667], ['2', '15000', -10000]]);
     expect(total(d)).toBe(0);
+  });
+  it('shares by exact percents, to the cent, never below nothing', () => {
+    expect(sharesByPercent(10000, ['33.3333', '33.3333', '33.3334'])).toEqual([3333, 3333, 3334]);
+    expect(sharesByPercent(2, ['25', '25', '25', '25'])).toEqual([1, 1, 0, 0]);
+    for (const c of [1, 7, 99999, 123456789, 999999999999]) for (const p of [['50', '50'], ['14.285714', '85.714286'], ['60', '30', '10'], ['0.5', '99.5']]) {
+      const got = sharesByPercent(c, p);
+      expect(got.reduce((t, x) => t + x, 0)).toBe(c);
+      expect(got.every((x) => x >= 0)).toBe(true);
+    }
+  });
+  it('an allocation splits a line into its shares, in its place, and sets only what it names', () => {
+    const d = base();
+    const got = allocate(d, 'r1', { id: 'INS', kind: 'percent', why: '', parts: [{ by: 'percent', value: '60', location: '15001', department: '' }, { by: 'percent', value: '40', location: '30001', department: '8000' }] });
+    expect(got.count).toBe(2);
+    expect(got.draft.lines.map((l) => [l.record, l.location, l.department, l.vendor, signed(l), l.allocation])).toEqual([['1', '15001', '4100', 'V1', 6000, 'INS'], ['', '30001', '8000', 'V1', 4000, 'INS'], ['2', '15000', '4100', 'V1', -10000, undefined]]);
+    expect(total(got.draft)).toBe(0);
+    expect(withAmount(got.draft.lines[1], 'debit', 100).allocation).toBe('');       // another amount is no longer that share
+  });
+  it('fixed amounts come first, then percents of the rest; one that is not the amount is refused', () => {
+    const parts = [{ by: 'amount', value: '30' }, { by: 'percent', value: '50', location: '15001' }, { by: 'percent', value: '50', location: '30001' }];
+    expect(allocate(base(), 'r1', { id: 'MIX', kind: 'mixed', why: '', parts }).draft.lines.slice(0, 3).map((l) => l.cents)).toEqual([3000, 3500, 3500]);
+    expect(allocate(base(), 'r1', { id: 'FIX', kind: 'amount', why: '', parts: [{ by: 'amount', value: '60' }, { by: 'amount', value: '30' }] }).why).toBe('FIX is for 90.00, and this line is 100.00.');
+    expect(allocate(base(), 'r1', { id: 'X', kind: 'percent', why: 'It also sets Contract', parts: [] }).why).toContain('It also sets Contract');
+    const none = base(); none.lines[0].cents = 0;
+    expect(allocate(none, 'r1', { id: 'X', kind: 'percent', why: '', parts: [] }).why).toContain('Type the amount first');
+  });
+  it('the columns stand in the order Neil gave, and a paste follows the order on screen', () => {
+    expect(COLUMNS.map((c) => c.label)).toEqual(['Account', 'Debit', 'Credit', 'Location', 'Department', 'Memo', 'Vendor', 'Customer', 'Project-Job', 'Item', 'Employee', 'Allocation']);
+    expect(pasteColumns([['a', 'b', 'c']], 'credit').columns).toEqual(['credit', 'location', 'department']);
+    expect(pasteColumns([['a', 'b']], 'credit', ['account', 'credit', 'vendor']).columns).toEqual(['credit', 'vendor']);
   });
   it('a line in Intacct is crossed out when removed, a new one just goes', () => {
     const d = splitLine(base(), 'r1', [{ location: '15000', percent: 5000 }, { location: '15001', percent: 5000 }]);

@@ -148,22 +148,45 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200, r.text)
         s = r.json()["schedule"]
         self.assertEqual((s["entityCode"], s["source"], len(s["rows"]), s["by"]), ("15000", "build", 2, EDITOR))
-        # Replace with an upload: one schedule per loan, the build's params gone.
-        url = "https://abc.supabase.co/storage/v1/object/public/task-files/accounting/loan-schedules/LP-T1/bank.xlsx"
-        r = self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "params": {"x": 1}, "rows": ROWS[:1], "fileUrl": url, "fileName": "bank.xlsx", "columnMap": {"date": 0}})
+        # The lender's own schedule stands beside it (Neil, 12/31/2026): neither replaces the other.
+        url = "https://abc.supabase.co/storage/v1/object/public/task-files/accounting/loan-schedules/LP-T1/bank.pdf"
+        lender = [{"date": "2026-10-01", "payment": 1000, "interest": 500, "principal": 500, "balance": 98000}]
+        r = self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "rows": lender, "fileUrl": url, "fileName": "bank.pdf", "terms": {"ratePct": 4.55}})
         self.assertEqual(r.status_code, 200, r.text)
-        s = self.client.get("/accounting/loan-plans/LP-T1/schedule").json()["schedule"]
-        self.assertEqual((s["source"], s["fileUrl"], s["fileName"], s["params"], len(s["rows"])), ("upload", url, "bank.xlsx", {}, 1))
+        got = self.client.get("/accounting/loan-plans/LP-T1/schedule").json()
+        self.assertEqual((got["lender"]["fileUrl"], got["lender"]["fileName"], got["lender"]["terms"], len(got["lender"]["rows"]), got["lender"]["by"]), (url, "bank.pdf", {"ratePct": 4.55}, 1, EDITOR))
+        self.assertEqual((got["schedule"]["source"], got["schedule"]["params"]["ratePct"], len(got["schedule"]["rows"])), ("build", 6, 2))
         db = database.SessionLocal()
         try:
             self.assertEqual(db.query(models.AccountingLoanSchedule).filter(models.AccountingLoanSchedule.loan_id == "LP-T1").count(), 1)
         finally:
             db.close()
-        bad = self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "rows": ROWS, "fileUrl": "https://evil.example/x.xlsx"})
-        self.assertEqual(bad.status_code, 400)
-        exp = self.client.get("/accounting/loan-plans/expected?month=2026-12").json()
-        self.assertEqual(exp["loans"]["LP-T1"]["balance"], 99400)
-        self.assertEqual(self.client.delete("/accounting/loan-plans/LP-T1/schedule").json(), {"deleted": 1})
+        # What the lender says is owed is what the ledger is compared with; the built one when they sent no payments.
+        def exp():
+            return self.client.get("/accounting/loan-plans/expected?month=2026-12").json()["loans"]["LP-T1"]
+        self.assertEqual((exp()["balance"], exp()["source"]), (98000, "upload"))
+        # A scan is kept with no payments; no file and no payments is nothing to keep.
+        self.assertEqual(self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "rows": [], "fileUrl": url, "fileName": "scan.pdf"}).json()["lender"]["rows"], [])
+        self.assertEqual((exp()["balance"], exp()["source"]), (99400, "build"))
+        self.assertEqual(self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "rows": []}).status_code, 400)
+        self.assertEqual(self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "upload", "rows": ROWS, "fileUrl": "https://evil.example/x.pdf"}).status_code, 400)
+        left = self.client.delete("/accounting/loan-plans/LP-T1/schedule").json()
+        self.assertEqual((left["deleted"], left["schedule"], left["lender"]["fileName"]), (1, None, "scan.pdf"))
+        self.assertEqual(self.client.delete("/accounting/loan-plans/LP-T1/schedule?which=lender").json(), {"deleted": 1, "schedule": None, "lender": None})
+        self.assertEqual(self.client.delete("/accounting/loan-plans/LP-T1/schedule?which=x").status_code, 400)
+
+    def test_a_lender_schedule_saved_before_it_had_its_own_place(self):
+        db = database.SessionLocal()
+        try:
+            db.add(models.AccountingLoanSchedule(id=str(uuid.uuid4()), loan_id="LP-T1", entity_code="15000", source="upload", rows=accounting_loan_plans.clean_rows(ROWS), file_name="old.xlsx", saved_by=EDITOR, saved_at="2026-10-06"))
+            db.commit()
+        finally:
+            db.close()
+        _as(EDITOR)
+        got = self.client.get("/accounting/loan-plans/LP-T1/schedule").json()
+        self.assertEqual((got["schedule"], got["lender"]["fileName"], len(got["lender"]["rows"])), (None, "old.xlsx", 2))
+        got = self.client.put("/accounting/loan-plans/LP-T1/schedule", json={"source": "build", "rows": ROWS[:1]}).json()
+        self.assertEqual((len(got["schedule"]["rows"]), got["lender"]["fileName"], len(got["lender"]["rows"])), (1, "old.xlsx", 2))
 
     def test_unknown_loan_is_404(self):
         _as(EDITOR)

@@ -11,6 +11,7 @@ const decided = vi.fn(() => Promise.resolve({ id: 'd1' }));
 const timeOffDecide = vi.fn();
 const decideReimbursement = vi.fn();
 const addTaskComment = vi.fn();
+const decidePunch = vi.fn();
 // HR's kinds (Oct 27 2026).
 const hrApi = { timeOffHrDecide: vi.fn(), decideSalaryAdvance: vi.fn(), probationApprove: vi.fn(),
   probationDecline: vi.fn(), hrLetterDecline: vi.fn(), decideHeadcount: vi.fn(), extraTimeDecide: vi.fn() };
@@ -22,6 +23,7 @@ vi.mock('../api', () => ({
     timeOffDecide: (...a) => timeOffDecide(...a),
     decideReimbursement: (...a) => decideReimbursement(...a),
     addTaskComment: (...a) => addTaskComment(...a),
+    timeDecidePunchRequest: (...a) => decidePunch(...a),
     // The profile pictures' directory (lib/peoplePhotos.js).
     getPeopleDirectory: () => Promise.resolve([{ email: 'priya.s@greensglobal.com', photoUrl: '' }]),
     // The sort the person picked follows them (tasks/tableCols.jsx).
@@ -38,6 +40,7 @@ vi.mock('../contexts/RoleContext', async (importOriginal) => ({
   useRole: () => ({ isExternal: false, can: () => false, myGrantedModules: new Set(), myEmail: 'me@greensglobal.com' }),
 }));
 
+const { openPunchFix } = await import('./focus');
 const { default: Approvals } = await import('./ApprovalsCenter');
 const { UNDO_MS, shortName, waited, runApproval, runsInline } = await import('../lib/approvalActions');
 
@@ -424,5 +427,48 @@ describe('time-off recommendation chip', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Review: Time Off - 11/04/2026 (Ankit Patel)' }));
     expect((await screen.findAllByText('Check First')).length).toBeGreaterThan(1);
     expect(screen.getByText('Starts in 2 days.')).toBeTruthy();
+  });
+});
+
+// Punch fixes moved here from People > Time's Action Log (Neil, 12/30/2026).
+describe('Punch fixes in Approvals', () => {
+  const fix = (id, at, over = {}) => ({ key: `punch_fix:${id}`, kind: 'punch_fix', id, ids: [id], punchAt: at, group: 'timesheets', source: 'punch_fix', count: 1,
+    person: { email: 'amy@greensglobal.com', name: 'Amy Ops' }, title: `Punch Fix - ${id}`, detail: 'Doctor - Matches the 8:00 AM shift.', createdAt: iso(3),
+    actions: [A('approve', 'Approve', 'primary'), A('reject', 'Reject', 'plain', 'optional')], link: { view: 'hr', sub: 'hr-time', timecard: 'amy@greensglobal.com' },
+    forName: '', priority: 'medium', ...over });
+  const inbox = (rows) => approvalsInbox.mockResolvedValue({ ...INBOX, rows, groups: { timesheets: rows.length }, total: rows.length });
+  beforeEach(() => decidePunch.mockReset().mockResolvedValue({ status: 'approved' }));
+
+  it('a bell opens on its fix, any copy of it, and the Type picked is what is approved', async () => {
+    inbox([fix('p1', '2026-12-29T16:00:00', { ids: ['p1', 'p1-copy'], punchType: 'Personal' })]);
+    openPunchFix('p1-copy');
+    render(<Approvals />);
+    fireEvent.change(await screen.findByLabelText(/^Type/), { target: { value: 'Sick' } });
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS + 50); });
+    expect(decidePunch).toHaveBeenCalledWith('p1', { status: 'approved', note: '', category: 'Sick' });
+  });
+
+  it('says so when the fix a bell names is already decided', async () => {
+    inbox([]);
+    openPunchFix('gone');
+    render(<Approvals />);
+    expect(await screen.findByText('That punch fix has already been decided.')).toBeTruthy();
+  });
+
+  it('sends several one at a time, the clock-in before its clock-out', async () => {
+    inbox([fix('out', '2026-12-30T01:00:00'), fix('in', '2026-12-29T16:00:00')]);
+    let free;
+    decidePunch.mockReset().mockImplementationOnce(() => new Promise((r) => { free = r; })).mockResolvedValue({ status: 'approved' });
+    render(<Approvals />);
+    await screen.findByText('Punch Fix - out');
+    screen.getAllByRole('checkbox').filter((c) => /^Select Punch/.test(c.getAttribute('aria-label') || '')).forEach((c) => fireEvent.click(c));
+    vi.useFakeTimers();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Approve Selected|Approve 2/ })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(UNDO_MS + 50); });
+    expect(decidePunch.mock.calls.map((c) => c[0])).toEqual(['in']);
+    await act(async () => { free({ status: 'approved' }); await vi.advanceTimersByTimeAsync(10); });
+    expect(decidePunch.mock.calls.map((c) => c[0])).toEqual(['in', 'out']);
   });
 });

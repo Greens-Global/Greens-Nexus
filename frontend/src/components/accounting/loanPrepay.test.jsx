@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../api', () => ({
   api: {
+    getLoanSchedule: vi.fn(async () => ({ schedule: null, lender: null })),
     getLoanAccounts: vi.fn(async () => ({ principal: [], interest: [] })),
     getLoanVendors: vi.fn(async () => ({ vendors: [] })),
     getLoanHistory: vi.fn(async () => ({ principal: { lines: [], total: 0 }, interest: [], notes: [] })),
@@ -126,7 +127,7 @@ describe('the screens', () => {
     expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { loanType: 'line_of_credit', creditLimit: 1800000 });
   });
 
-  const sheet = (loan) => render(<LoanSheet loan={loan} from="2026-11-01" to="2026-11-30" today="2026-12-28" canEdit term={(f, shown, add) => shown || add} dscrText={() => ''} rateText={() => '5.68%'}
+  const sheet = (loan) => render(<LoanSheet loan={loan} to="2026-11-30" today="2026-12-28" canEdit term={(f, shown, add) => shown || add} rateText={() => '5.68%'}
     onEdit={() => {}} onPlan={() => {}} onClose={() => {}} onOpenEntry={() => {}} onDrill={() => {}} onSaved={() => {}} />);
   const terms = () => screen.getByRole('region', { name: 'Terms' }).textContent;
 
@@ -140,13 +141,12 @@ describe('the screens', () => {
 
   it('the sheet says who to call at the lender', () => {
     const { unmount } = sheet({ ...LOAN, loanOfficer: { name: 'Dana Reyes', phone: '+1 (916) 555-0142', email: 'dana@bank.example' } });
-    const who = screen.getByRole('group', { name: 'Loan Officer' });
-    expect(who.textContent).toContain('Dana Reyes');
+    expect(terms()).toContain('Loan OfficerDana Reyes');
     expect(screen.getByRole('link', { name: '+1 (916) 555-0142' }).getAttribute('href')).toBe('tel:+19165550142');
     expect(screen.getByRole('link', { name: 'dana@bank.example' }).getAttribute('href')).toContain('dana%40bank.example');
     unmount();
     sheet(LOAN);
-    expect(screen.getByRole('group', { name: 'Loan Officer' }).textContent).toContain('not recorded - add it under Edit Loan');
+    expect(terms()).toContain('Loan OfficerNot recorded - add it under Edit Loan');
   });
 
   it('the sheet says not recorded, and leaves a swap to the lender', () => {

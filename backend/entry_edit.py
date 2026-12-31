@@ -129,6 +129,7 @@ def base_draft(batch: dict) -> dict:
         lines.append({"id": f"r{ln['recordNo']}", "record": str(ln["recordNo"]), "account": str(carry.get("ACCOUNTNO") or ln.get("accountNo") or ""),
                       "side": -1 if str(carry.get("TR_TYPE")) == "-1" else 1, "cents": abs(cents(carry.get("TRX_AMOUNT")) or 0),
                       "memo": str(carry.get("DESCRIPTION") or ""), **{k: ama_review.line_value(ln, f) for k, f in DIMS.items()},
+                      "allocation": str(carry.get("ALLOCATION") or "").strip(),
                       "removed": False, "ok": False})
     c = batch.get("carry") or {}
     return {"header": {"date": batch.get("date") or "", "reference": str(c.get("REFERENCENO") or ""),
@@ -306,6 +307,8 @@ def clean(batch: dict, draft: dict) -> dict:
         if r.get("side") not in (1, -1):
             raise DraftError("A line is neither a debit nor a credit.")
         ln = {"id": lid, "record": rec, "account": _s(r.get("account"), 24), "side": r["side"], "cents": c, "memo": _s(r.get("memo"), 1000),
+              # The allocation this line's share came from. Said, never sent: the line posts as the plain line it is.
+              "allocation": _s(r.get("allocation"), CODE_MAX),
               **{k: _s(r.get(k), CODE_MAX) for k in DIMS}, "removed": bool(r.get("removed")), "ok": bool(r.get("ok"))}
         if rec:
             # As read is as read: a value the person did not touch is never judged or trimmed.

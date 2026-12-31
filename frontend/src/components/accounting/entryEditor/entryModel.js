@@ -3,18 +3,21 @@
 // (backend/entry_edit.py, which decides: nothing here lets a change through
 // that it would refuse, this only says so while the person types).
 
+// Neil's order (12/31/2026). `w` is a width in pixels: the columns share the room there is in these proportions
+// until a person drags one; each person's own order, widths and hidden columns are kept (entryColumns.js).
 export const COLUMNS = [
-  { key: 'account', label: 'Account', source: 'gl', width: '16%' },
-  { key: 'debit', label: 'Debit', num: true, width: '8%' },
-  { key: 'credit', label: 'Credit', num: true, width: '8%' },
-  { key: 'department', label: 'Department', source: 'department', width: '9%' },
-  { key: 'location', label: 'Location', source: 'location', width: '11%' },
-  { key: 'memo', label: 'Memo', width: '11%' },
-  { key: 'project', label: 'Project-Job', source: 'project', width: '7%' },
-  { key: 'customer', label: 'Customer', source: 'customer', width: '7.5%' },
-  { key: 'vendor', label: 'Vendor', source: 'vendor', width: '10%' },
-  { key: 'employee', label: 'Employee', source: 'employee', width: '7%' },
-  { key: 'item', label: 'Item', source: 'item', width: '5.5%' },
+  { key: 'account', label: 'Account', source: 'gl', w: 134 },
+  { key: 'debit', label: 'Debit', num: true, w: 82 },
+  { key: 'credit', label: 'Credit', num: true, w: 82 },
+  { key: 'location', label: 'Location', source: 'location', w: 104 },
+  { key: 'department', label: 'Department', source: 'department', w: 88 },
+  { key: 'memo', label: 'Memo', w: 92 },
+  { key: 'vendor', label: 'Vendor', source: 'vendor', w: 112 },
+  { key: 'customer', label: 'Customer', source: 'customer', w: 76 },
+  { key: 'project', label: 'Project-Job', source: 'project', w: 86 },
+  { key: 'item', label: 'Item', source: 'item', w: 42 },
+  { key: 'employee', label: 'Employee', source: 'employee', w: 76 },
+  { key: 'allocation', label: 'Allocation', w: 78 },      // not a field of a line: picking one splits it (allocate)
 ];
 export const CODE_KEYS = COLUMNS.filter((c) => c.source).map((c) => c.key);
 export const LABEL = { ...Object.fromEntries(COLUMNS.map((c) => [c.key, c.label])), amount: 'Amount' };
@@ -104,7 +107,7 @@ export function newLine(above, draft, card, more = {}) {
   const from = Object.fromEntries(FROM_ABOVE.map((k) => [k, above?.[k] || '']));
   // A new entry's first line starts from the description, as Intacct fills its Memo.
   if (!above && draft?.header?.journal !== undefined) from.memo = draft.header.description || '';
-  return { id: newId(), record: '', account: '', side: owed < 0 ? -1 : 1, cents: Math.abs(owed), memo: '', department: '', location: '', project: '', customer: '', vendor: '', employee: '', item: '', removed: false, ok: false, ...from, ...more };
+  return { id: newId(), record: '', account: '', side: owed < 0 ? -1 : 1, cents: Math.abs(owed), memo: '', department: '', location: '', project: '', customer: '', vendor: '', employee: '', item: '', allocation: '', removed: false, ok: false, ...from, ...more };
 }
 /** The one line whose amount was changed, when the entry is out because of it: the rest of
  *  the money is the same vendor and memo, so its new line starts from that line. */
@@ -138,8 +141,8 @@ export const removeLines = (draft, ids) => ({ ...draft, lines: draft.lines.filte
 /** An amount typed under Debit or Credit: it is on that side alone, and a negative one is on the other. */
 export function withAmount(line, column, cents) {
   const col = column === 'debit' ? 1 : -1;
-  if (!cents) return line.side === col ? { ...line, cents: 0 } : line;
-  return { ...line, side: cents < 0 ? -col : col, cents: Math.abs(cents), ok: line.ok };
+  if (!cents) return line.side === col ? { ...line, cents: 0, allocation: '' } : line;
+  return { ...line, allocation: '', side: cents < 0 ? -col : col, cents: Math.abs(cents), ok: line.ok };
 }
 
 /** `cents` shared by percents in hundredths of a percent; the last share takes the odd cent. */
@@ -150,6 +153,47 @@ export function shares(cents, parts) {
     left -= c;
     return c;
   });
+}
+/** `cents` shared by exact percents ("33.3333"), adding up to the cent: every
+ *  share rounded down, then the odd cents to the largest remainders, the first
+ *  of equals first. Whole numbers all the way, never a fraction in a float. */
+export function sharesByPercent(cents, percents) {
+  const places = Math.max(0, ...percents.map((p) => (String(p).split('.')[1] || '').length));
+  const whole = percents.map((p) => { const [a, b = ''] = String(p).split('.'); return BigInt((a || '0') + b.padEnd(places, '0')); });
+  const of = 100n * 10n ** BigInt(places);
+  const out = whole.map((w) => { const n = BigInt(cents) * w; return { cents: Number(n / of), left: n % of }; });
+  let odd = cents - out.reduce((t, x) => t + x.cents, 0);
+  out.map((x, i) => [x, i]).sort(([a, i], [b, j]) => (a.left === b.left ? i - j : a.left < b.left ? 1 : -1)).forEach(([x]) => { if (odd > 0) { x.cents += 1; odd -= 1; } });
+  return out.map((x) => x.cents);
+}
+const SHARE_DIMS = ['location', 'department', 'vendor', 'customer', 'project', 'item', 'employee'];
+/**
+ * A line split by one of Intacct's own allocations (Neil, 12/31/2026): each
+ * share is a line on screen before anything is posted, and posts as the plain
+ * line it is. A share sets the fields the allocation names; the rest stay the
+ * line's own. Answers {draft} or {why} - never a split that is not the line's
+ * amount to the cent. Fixed amounts come first, then the percents of what is
+ * left, as Intacct does it.
+ */
+export function allocate(draft, id, allocation) {
+  const at = draft.lines.findIndex((l) => l.id === id);
+  const line = draft.lines[at];
+  if (!line || !line.cents) return { why: 'Type the amount first, then pick the allocation.' };
+  if (allocation.why) return { why: `${allocation.id} cannot be used here. ${allocation.why}.` };
+  const parts = allocation.parts;
+  let left = line.cents;
+  const cents = parts.map((p) => {
+    if (p.by !== 'amount') return 0;
+    const want = parseAmount(p.value); const c = allocation.kind === 'mixed' ? Math.min(want, left) : want;
+    left -= c;
+    return c;
+  });
+  const pct = parts.map((p, i) => [p, i]).filter(([p]) => p.by === 'percent');
+  if (pct.length) sharesByPercent(left, pct.map(([p]) => p.value)).forEach((c, k) => { cents[pct[k][1]] = c; });
+  if (cents.reduce((t, c) => t + c, 0) !== line.cents) return { why: `${allocation.id} is for ${money(parts.reduce((t, p) => t + parseAmount(p.value), 0))}, and this line is ${money(line.cents)}.` };
+  const rows = parts.map((p, i) => ({ ...line, ...Object.fromEntries(SHARE_DIMS.filter((k) => p[k]).map((k) => [k, p[k]])), cents: cents[i], allocation: allocation.id })).filter((l) => l.cents)
+    .map((l, i) => (i ? { ...l, id: newId(), record: '', removed: false } : l));
+  return { draft: { ...draft, lines: [...draft.lines.slice(0, at), ...rows, ...draft.lines.slice(at + 1)] }, count: rows.length };
 }
 /** A line split by location: the first part stays on the line itself, the rest are new lines under it. */
 export function splitLine(draft, id, parts) {
@@ -304,7 +348,7 @@ export const isUnusual = (h, line) => !!(h?.usual && line.account && line.accoun
 
 // ── Rows pasted from a spreadsheet ──────────────────────────────────────────
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9?]+/g, ' ').trim();
-const HEADS = { account: ['account', 'gl account', 'account no', 'acct', 'gl'], debit: ['debit', 'dr', 'debits'], credit: ['credit', 'cr', 'credits'], department: ['department', 'dept'], location: ['location', 'entity', 'loc'], memo: ['memo', 'description', 'line memo'], project: ['project job', 'project', 'job', 'class'], customer: ['customer'], vendor: ['vendor', 'payee'], employee: ['employee'], item: ['item'] };
+const HEADS = { account: ['account', 'gl account', 'account no', 'acct', 'gl'], debit: ['debit', 'dr', 'debits'], credit: ['credit', 'cr', 'credits'], department: ['department', 'dept'], location: ['location', 'entity', 'loc'], memo: ['memo', 'description', 'line memo'], project: ['project job', 'project', 'job', 'class'], customer: ['customer'], vendor: ['vendor', 'payee'], employee: ['employee'], item: ['item'], allocation: ['allocation'] };
 
 /** The clipboard's text as cells, quoted cells and all; null when it is one plain value. */
 export function readTable(text) {
@@ -323,12 +367,12 @@ export function readTable(text) {
   return rows.filter((r) => r.some(Boolean));
 }
 /** Which column each pasted column is: by its heading when the first row is headings, else from the box it was pasted in. */
-export function pasteColumns(rows, fromKey) {
+export function pasteColumns(rows, fromKey, order = COLUMNS.map((c) => c.key)) {
   const keyFor = (h) => Object.keys(HEADS).find((k) => HEADS[k].includes(norm(h)));
   const heads = rows[0].map(keyFor);
   if (heads.filter(Boolean).length >= 2) return { columns: heads, rows: rows.slice(1), headed: true };
-  const at = Math.max(0, COLUMNS.findIndex((c) => c.key === fromKey));
-  return { columns: rows[0].map((_, i) => COLUMNS[at + i]?.key), rows, headed: false };
+  const at = Math.max(0, order.indexOf(fromKey));               // the order this person has on screen
+  return { columns: rows[0].map((_, i) => order[at + i]), rows, headed: false };
 }
 /** A pasted word as ONE choice: its code, its whole name, or "code name"; '' when it is none or more than one. */
 export function matchChoice(list, words) {
@@ -374,6 +418,7 @@ export function applyPaste(draft, { rows, columns, rowId, locked = {}, card, fin
         if (c == null) missed.push({ line: at + 1, label: LABEL[key], value: v });
         else if (c) line = withAmount(line, key, c);
       } else if (key === 'memo') line = { ...line, memo: v.slice(0, 1000) };
+      else if (key === 'allocation') { if (v) missed.push({ line: at + 1, label: LABEL[key], value: v }); }   // picked on the line, where its shares show
       else if (v === '') line = { ...line, [key]: '' };
       else {
         const hit = find(key, v);

@@ -196,6 +196,30 @@ async def _opens() -> dict:
     return value
 
 
+_ALLOCATIONS: dict = {"at": 0.0, "value": None}
+
+
+@router.get("/allocations")
+async def allocations(who: dict = Depends(caller)):
+    """Intacct's transaction allocations, for the Allocation column (Neil,
+    12/31/2026). Picking one splits the line in Nexus, so every line is on
+    screen before it is posted; Intacct is never asked to split. One that puts
+    a share outside the caller's entities is not shown to them."""
+    await asyncio.to_thread(_must_push, who["email"])
+    if not intacct_client.configured():
+        return {"allocations": [], "error": "Intacct is not connected here, so its allocations cannot be read."}
+    if _ALLOCATIONS["value"] is None or time.monotonic() - _ALLOCATIONS["at"] > 600:
+        try:
+            _ALLOCATIONS.update({"value": await asyncio.to_thread(intacct_client.read_allocations), "at": time.monotonic()})
+        except intacct_client.IntacctError as e:
+            log.warning("allocations not read: %s", e)
+            if _ALLOCATIONS["value"] is None:
+                return {"allocations": [], "error": "Intacct did not give its allocations. Use Split on the line, or try again in a minute."}
+    reach = await _reach(who)
+    seen = [a for a in _ALLOCATIONS["value"] if reach is None or all(not p["location"] or p["location"] in reach for p in a["parts"])]
+    return {"allocations": seen, "error": ""}
+
+
 def _closed() -> str:
     db = SessionLocal()
     try:

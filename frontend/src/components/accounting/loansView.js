@@ -12,6 +12,27 @@ const sumOf = (rows, k) => r2(rows.reduce((s, r) => s + (Number(r[k]) || 0), 0))
  *  of credit has no set payment (12/28/2026). */
 export const missingTerms = (r) => !r.closed && (r.ratePct == null || !r.maturity || (r.monthlyPayment == null && !r.lineOfCredit));
 
+/** The borrower's name without the books' own tag: "(G) Greens Heritage, LLC." reads "Greens Heritage, LLC." */
+export const plainEntity = (name) => String(name || '').replace(/^(\s*\([^)]*\)\s*)+/, '').trim() || String(name || '');
+/** The assets a loan names: what secures it once somebody said, else the properties its borrower owns. */
+export const loanAssets = (r) => (r.collateralRecorded ? r.collateral : r.collateralSuggested) || [];
+export const assetNames = (r) => loanAssets(r).map((p) => p.name).join(', ');
+
+/**
+ * Where a loan's debt coverage LANDS against what it has to be (Neil,
+ * 12/31/2026: "it should be made more clear what the index is vs where it
+ * lands"): `now`, the `min` it is judged against (`typed` = from the loan
+ * documents; false = the default Nexus assumes), how far apart they are, and
+ * `room` - what NOI may lose in a year before it is under, negative = what it
+ * is short. null when nothing was paid in the twelve months.
+ */
+export function coverage(r) {
+  if (r?.dscr == null) return null;
+  const now = Number(r.dscr); const min = Number(r.covenantMin) || 0;
+  const service = Number(r.entityDebtServiceT12 ?? r.debtServiceT12) || 0;
+  return { now, min, typed: r.covenantTyped !== false, ok: !(now < min), gap: r2(Math.abs(now - min)), noi: r.noiT12 == null ? null : Number(r.noiT12), service, room: r.noiT12 == null ? null : r2(Number(r.noiT12) - min * service) };
+}
+
 // Status: open loans by default (closed = nothing owed as of the date, or
 // marked inactive). It replaced Customize > Show Closed Loans.
 export const STATUSES = [['open', 'Open Loans'], ['closed', 'Closed Loans'], ['all', 'Open and Closed']];

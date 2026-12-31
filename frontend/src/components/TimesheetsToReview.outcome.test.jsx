@@ -76,12 +76,17 @@ describe('Time Sheets as an outcome', () => {
       why: 'Sam Field does not clock in - Maria Lopez enters their time, so the sign question after a clock-in never reaches them. Print it for them to sign on paper.' }] });
     const onOpen = vi.fn();
     render(<TimesheetsToReview onOpen={onOpen} />);
-    expect(await screen.findByText('Waiting on a Signature')).toBeTruthy();
+    // One line, closed (Neil, 12/30/2026) - it still says someone is past the wait.
+    const head = await screen.findByRole('button', { name: /Waiting on a Signature/ });
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(head.textContent).toContain('1 past the wait');
+    expect(screen.queryByText(/approved 12 days ago/)).toBeNull();
+    fireEvent.click(head);
     expect(screen.getByText(/approved 12 days ago/)).toBeTruthy();
     expect(screen.getByText(/past the wait - you may finalize it/)).toBeTruthy();
     expect(screen.getByText(/Maria Lopez enters their time/)).toBeTruthy();
     expect(screen.getByRole('button', { name: /Print to Sign/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /Open/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^Open/ }));
     expect(onOpen).toHaveBeenCalledWith({ employeeEmail: 'sam@x.com', periodStart: '2026-11-15', payType: 'hourly' });
   });
 });

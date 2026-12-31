@@ -1,41 +1,40 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calculator, Gauge, Pencil, X } from 'lucide-react';
+import { Calculator, ExternalLink, FileUp, Gauge, Hammer, Paperclip, Pencil, X } from 'lucide-react';
+import { api } from '../../api';
 import Amount from './Amount';
 import { formatDate } from '../../lib/datetime';
+import { openRecord } from '../../lib/recordKinds';
 import { loanTypeLabel, useBackdropClose } from './LoanDialogs';
-import LoanDetail, { LoanFolders } from './LoanDetail';
-import { maturityWords } from './loansView';
+import LoanPayments, { LoanFolders, LoanWiring } from './LoanDetail';
+import LoanCoverage from './LoanCoverage';
+import { ScheduleCompare } from './LoanAmortization';
+import { maturityWords, plainEntity } from './loansView';
+import { useFileDrop } from './useFileDrop';
 import { WarnMark } from './warnMark';
 import { mailto, telHref } from '../../directory/lib';
 import { formatPhone } from '../../lib/phone';
 import { guaranteeWords, recourseLabel } from './loanGuarantee';
 import { prepayCost, prepayNext, prepayPercent, prepayWords } from './loanPrepay';
 
-// Accounting -> Loans & Financing, one loan opened (Charmi, Teams 11/19/2026:
-// "Can you clean the UI for loans and finance ... it is very hard to work
-// with"; 11/04: "This page still looks very clumsy"). A loan used to open as
-// a grey panel squeezed under its row, the width of the table, with its
-// figures, wiring, folders, payments and the Amortization / Stress buttons
-// spread across it. It is a sheet from the right now (CLAUDE.md popups rule),
-// read top to bottom: the terms (typed ones change in place), what was paid
-// in the period, then how the loan is wired, its Egnyte folders and its
-// payments (LoanDetail, unchanged), and the two tools at the foot. Every
-// figure is the row's own - nothing is worked out here.
+// Accounting -> Loans & Financing, one loan opened: a sheet from the right.
 //
-// 12/11/2026 (Neil): it opens on ONE sentence - what is owed, the rate, the
-// payment and when it matures, each typed term still changed in place - with
-// the Egnyte folders right under it ("I like the folder to be easily seen").
-// Then the rest of the terms, the period, the guarantee and the payments; how
-// the loan is read from the ledger is one line at the foot, a warning only
-// when it needs a look. Amortization Schedule and Stress Test sit beside
-// Edit Loan in the header.
-//
-// 11/21/2026 (Neil): Guarantee, right under the terms - recourse and each
-// guarantor with what they stand behind and when it falls away, as typed
-// under Edit Loan (loanGuarantee.js). Guarantees are never added up.
-//
-// 12/30/2026 (Neil): Edit is the green button at the top right, beside the X.
+// The full pass of 12/31/2026 (Neil): "it's weird ... that the bank name shows
+// up rather than the entity and the asset ... it should say the borrower first.
+// And then the assets that are collateralized and then the lender and the loan
+// number." So the title is the BORROWER, under it what secures the loan, then
+// the lender and the loan number. Then, top to bottom, the way a person asks:
+//   what is owed     one sentence (Neil, 12/11/2026), each typed term changed
+//                    in place, and the Egnyte folders right under it
+//   the terms        beside the DEBT COVERAGE - where it lands against the
+//                    minimum, on one ruler (LoanCoverage.jsx), with Stress Test
+//   what was paid    the last 12 payments, and the history closed under them
+//   the schedule     the lender's own, dropped here or chosen, against the
+//                    ledger; and the one built in Nexus
+//   the guarantee    recourse and who stands behind it (never added up)
+// and one quiet line on how it is read from the ledger. The figures of the
+// list's period are the list's; this window never repeats them.
+// Edit is the green button at the top right, beside the X (Neil, 12/30/2026).
 //
 // z-index 440: under the side panel's 450 (style.css .acct-side-panel - the
 // journal entry and the ledger lines) and the shared overlay's 500 (Edit Loan,
@@ -116,14 +115,63 @@ function PrepayLine({ loan, to, today, canEdit }) {
 /** Who to call at the lender (Neil, 12/28/2026): the name, then the phone and email as links. */
 function LoanOfficer({ officer, canEdit }) {
   const o = officer || {};
+  if (!o.name && !o.phone && !o.email) return <span style={muted}>{canEdit ? 'Not recorded - add it under Edit Loan' : 'Not recorded'}</span>;
   return (
-    <div aria-label="Loan Officer" role="group" style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 16px', fontSize: 13 }}>
-      <span><span style={{ color: 'var(--text-secondary)' }}>Loan Officer</span>{' '}
-        {o.name ? <strong style={{ fontWeight: 600 }}>{o.name}</strong> : !o.phone && !o.email && <span style={muted}>{canEdit ? 'not recorded - add it under Edit Loan' : 'not recorded'}</span>}</span>
+    <span style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: '0 12px' }}>
+      {o.name && <span>{o.name}</span>}
       {o.phone && <a href={telHref(o.phone)}>{formatPhone(o.phone)}</a>}
       {o.email && <a href={mailto(o.email)} target="_blank" rel="noreferrer" style={{ overflowWrap: 'anywhere' }}>{o.email}</a>}
+    </span>
+  );
+}
+
+const quiet = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 };
+
+/** The assets that secure the loan, right under the borrower. Until somebody says, the properties the
+ *  borrower OWNS are shown as that - ownership, not collateral - with one press to confirm them. */
+function Collateral({ loan, canEdit, onChoose, onSaved }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const names = (list) => list.map((p, i) => (
+    <span key={p.id}>{i > 0 && ', '}{p.open ? <button type="button" style={{ ...quiet, textAlign: 'left' }} title="Open it in Asset Management" onClick={() => openRecord(`property:${p.id}`)}>{p.name}</button> : p.name}</span>
+  ));
+  const list = loan.collateral || [];
+  const offered = loan.collateralSuggested || [];
+  const hidden = loan.collateralHidden || 0;
+  const confirm = () => {
+    setBusy(true); setError('');
+    (api.updateLoanSlow || ((id, b) => api.updateLoan(id, '', b)))(loan.id, { collateral: offered.map((p) => p.id) })
+      .then(() => onSaved?.()).catch((e) => setError(e?.message || 'Could not save the collateral.')).finally(() => setBusy(false));
+  };
+  if (loan.collateralRecorded) {
+    if (!list.length && !hidden) return <div>Unsecured</div>;
+    return <div>Secured by {names(list)}{hidden > 0 && `${list.length ? ' and ' : ''}${hidden} private ${hidden === 1 ? 'asset' : 'assets'}`}</div>;
+  }
+  if (!offered.length && !canEdit) return null;
+  return (
+    <div style={muted}>
+      {offered.length ? <>The borrower owns <span style={{ color: 'var(--text-primary)' }}>{offered.map((p) => p.name).join(', ')}</span>.</> : 'Collateral not recorded.'}
+      {canEdit && <>{' '}
+        {offered.length > 0 && <><button type="button" style={quiet} disabled={busy} onClick={confirm}>{busy ? 'Saving...' : 'Confirm as Collateral'}</button>{' or '}</>}
+        <button type="button" style={quiet} onClick={onChoose}>Choose Assets</button>
+      </>}
+      {error && <span role="alert" style={{ color: 'var(--bad-fg, #dc2626)' }}> {error}</span>}
     </div>
   );
+}
+
+/** The schedules kept for the loan, read once per opening and again after one is saved. */
+function useSchedules(id, turn) {
+  const [state, setState] = useState({ key: null });
+  const key = `${id}|${turn}`;
+  useEffect(() => {
+    let live = true;
+    api.getLoanSchedule(id)
+      .then((d) => { if (live) setState({ key, built: d?.schedule || null, lender: d?.lender || null }); })
+      .catch((e) => { if (live) setState({ key, failed: e?.message || 'no answer' }); });
+    return () => { live = false; };
+  }, [id, key]);
+  return state;
 }
 
 /** What is left to draw on a line of credit: its limit less what is owed. */
@@ -146,10 +194,13 @@ function LineOfCredit({ loan }) {
 
 /**
  * `term(field, shown)` draws a typed term (Rate, Maturity, Monthly Payment, Covenant Minimum)
- * the way the table does - a button that changes it in place for an editor.
+ * the way the table does - a button that changes it in place for an editor. `figure(key)` is the
+ * list's own drawing of a posted figure. `onPlan(kind, { start, file })` opens the amortization
+ * window or the stress test; `scheduleTurn` moves when a schedule was saved there.
  */
-export default function LoanSheet({ loan, from, to, canEdit, term, figure = null, today = localDay(), dscrText, rateText, onEdit, onPlan, onClose, blocked = false, onOpenEntry, onDrill, onSaved }) {
-  const name = loan.lender || loan.loanNo || 'Loan';
+export default function LoanSheet({ loan, to, canEdit, term, figure = null, today = localDay(), rateText, onEdit, onPlan, onClose, blocked = false, scheduleTurn = 0, onOpenEntry, onDrill, onLines = null, onSaved }) {
+  const given = loan.kind === 'given';
+  const name = plainEntity(loan.entityName) || loan.lender || loan.loanNo || 'Loan';
   // A press on the dimmed page closes the sheet - not from under what is open over it.
   const backdrop = useBackdropClose(() => { if (!blocked) onClose(); });
   useEffect(() => {
@@ -158,7 +209,9 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose, blocked]);
-  const sub = [loan.loanNo ? `Loan # ${loan.loanNo}` : '', loan.entityName || '', loan.internal ? 'Internal' : 'External'].filter(Boolean).join(' · ');
+  const kept = useSchedules(loan.id, scheduleTurn);
+  const drop = useFileDrop((file) => onPlan('amortization', { start: 'upload', file }), canEdit);
+  const lenderRows = kept.lender?.rows?.length ? kept.lender.rows : null;
   const when = loan.maturity && !loan.closed ? maturityWords(loan.maturity, to) : null;
   // The lead sentence: each clause a typed term (Add for an editor when it is
   // missing, plain words for a reader), joined with commas.
@@ -170,68 +223,80 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
     clause('maturity', !!loan.maturity, <>matures {term('maturity', formatDate(loan.maturity))}{when && <span className={`acct-loan-when ${when.tone}`}>{` - ${when.text}`}</span>}</>, 'Add Maturity', 'no maturity typed'),
   ];
   const balance = figure ? figure('balance') : loan.wiring === 'missing' || loan.wiring === 'unread' ? dash : money(loan.balance);
-  const tool = { display: 'inline-flex', alignItems: 'center', gap: 6 };
+  const tool = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 };
+  const heading = (text, actions = null) => (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '6px 12px', minHeight: 30 }}>
+      <h4 style={sectionTitle}>{text}</h4>
+      {actions && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{actions}</div>}
+    </div>
+  );
+  const pair = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: '26px 48px', alignItems: 'start' };
+  const line3 = [loan.lender && (given ? `Lent to ${loan.lender}` : loan.lender), loan.loanNo ? `Loan # ${loan.loanNo}` : '', loanTypeLabel(loan.loanType), loan.internal ? 'Internal' : ''].filter(Boolean);
   const body = (
     <div className="modal-overlay" role="presentation" {...backdrop} style={{ zIndex: SHEET_Z }}>
-      <div className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={name} style={{ width: 'max(72vw, 720px)' }}>
+      <div className="modal-content nx-popup acct-loans" role="dialog" aria-modal="true" aria-label={`${name}${loan.lender ? ` - ${loan.lender}` : ''}`} style={{ width: 'max(72vw, 720px)' }} {...drop.props}>
         <div className="modal-header" style={{ alignItems: 'flex-start' }}>
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h3>
-            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>{sub}</div>
-            <Flags loan={loan} style={{ marginTop: 4 }} />
+          <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
+            <h3 title={loan.entityCode ? `${loan.entityName} (${loan.entityCode})` : undefined} style={{ margin: 0, fontSize: 24, lineHeight: 1.2, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h3>
+            <div style={{ fontSize: 14, color: 'var(--text-primary)', lineHeight: 1.5 }}><Collateral loan={loan} canEdit={canEdit} onChoose={() => onEdit('collateral')} onSaved={onSaved} /></div>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{line3.join(' · ')}</div>
+            <Flags loan={loan} />
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            <button type="button" className="secondary-btn" onClick={() => onPlan('amortization')} style={tool}><Calculator size={13} /> Amortization Schedule</button>
-            <button type="button" className="secondary-btn" onClick={() => onPlan('stress')} style={tool}><Gauge size={13} /> Stress Test</button>
-            {canEdit && <button type="button" className="primary-btn" onClick={onEdit} title="Edit Loan" style={tool}><Pencil size={13} /> Edit</button>}
+            {canEdit && <button type="button" className="primary-btn" onClick={() => onEdit()} title="Edit Loan" style={tool}><Pencil size={13} /> Edit</button>}
             <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
           </div>
         </div>
-        <div style={{ padding: '6px 24px 20px', display: 'grid', gap: 22, alignContent: 'start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
+        <div style={{ padding: '10px 24px 24px', display: 'grid', gap: 26, alignContent: 'start', flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <section aria-label="Summary" style={{ display: 'grid', gap: 10 }}>
             <p className="acct-loan-lead" style={{ margin: 0, fontSize: 15, lineHeight: 1.6, color: 'var(--text-primary)', fontVariantNumeric: 'tabular-nums' }}>
               <strong style={{ fontWeight: 600 }}>{balance}</strong> owed as of {formatDate(to)}
               {clauses.map((c, i) => <span key={i}>, {c}</span>)}.
             </p>
-            <LoanOfficer officer={loan.loanOfficer} canEdit={canEdit} />
             <LoanFolders loan={loan} canEdit={canEdit} onSaved={onSaved} />
           </section>
-          <section aria-label="Terms" style={{ display: 'grid' }}>
-            <h4 style={sectionTitle}>Terms</h4>
-            <LineOfCredit loan={loan} />
-            {/* A line's first credit is its first draw, not an original principal: said only when typed. */}
-            {(!loan.lineOfCredit || loan.originalPrincipalEdited) && <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
-              {loan.originalPrincipalDate && !loan.originalPrincipalEdited && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{`on ${formatDate(loan.originalPrincipalDate)}`}</span>}
-            </Line>}
-            <Line label="Loan Type">{loanTypeLabel(loan.loanType) || dash}</Line>
-            <Line label="DSCR" title={loan.dscr == null ? 'Nothing was serviced in the trailing twelve months' : undefined}>
-              {loan.dscr == null ? dash : <span style={{ color: loan.belowCovenant ? 'var(--bad-fg, #dc2626)' : undefined, fontWeight: loan.belowCovenant ? 600 : undefined }}>{dscrText(loan)}</span>}
-              {loan.dscr != null && loan.noiT12 != null && (
-                <span style={{ ...muted, display: 'block', fontSize: 12 }}>
-                  <>NOI <Amount value={loan.noiT12} /> over the entity's debt service <Amount value={loan.entityDebtServiceT12 ?? loan.debtServiceT12} />, trailing 12 months</>
-                </span>
-              )}
-            </Line>
-            {/* 11/21/2026: the minimum the DSCR is judged against. With none typed the 1.35x
-                default applies, and the line says so - an assumption, not the loan documents. */}
-            {loan.covenantMin != null && (
-              <Line label="Covenant Minimum" title="Typed, not read from Intacct">
-                {loan.covenantTyped
-                  ? term('covenantMin', `${Number(loan.covenantMin).toFixed(2)}x`)
-                  : <>{canEdit ? term('covenantMin', dash) : null}<span style={{ ...muted, fontSize: 12, marginLeft: canEdit ? 8 : 0 }}>{`None typed - the default ${Number(loan.covenantMin).toFixed(2)}x applies`}</span></>}
-              </Line>
+          <div style={pair}>
+            <section aria-label="Terms" style={{ display: 'grid' }}>
+              {heading('Terms')}
+              <LineOfCredit loan={loan} />
+              {/* A line's first credit is its first draw, not an original principal: said only when typed. */}
+              {(!loan.lineOfCredit || loan.originalPrincipalEdited) && <Line label="Original Principal">{figure ? figure('original') : <>{money(loan.originalPrincipal)}{loan.originalPrincipalEdited && <span style={{ ...muted, fontSize: 12, marginLeft: 4 }}>edited</span>}</>}
+                {loan.originalPrincipalDate && !loan.originalPrincipalEdited && <span style={{ ...muted, display: 'block', fontSize: 12 }}>{`on ${formatDate(loan.originalPrincipalDate)}`}</span>}
+              </Line>}
+              <PrepayLine loan={loan} to={to} today={today} canEdit={canEdit} />
+              <Line label="Loan Officer"><LoanOfficer officer={loan.loanOfficer} canEdit={canEdit} /></Line>
+            </section>
+            {!given && (
+              <section aria-label="Debt Coverage" style={{ display: 'grid', gap: 8 }}>
+                {heading('Debt Coverage (DSCR)', <button type="button" className="secondary-btn" onClick={() => onPlan('stress')} style={tool}><Gauge size={13} /> Stress Test</button>)}
+                <LoanCoverage loan={loan} canEdit={canEdit} minimum={(shown) => term('covenantMin', shown, 'Add Minimum')} />
+              </section>
             )}
-            <PrepayLine loan={loan} to={to} today={today} canEdit={canEdit} />
-          </section>
-          <section aria-label="In the Period" style={{ display: 'grid' }}>
-            <h4 style={sectionTitle}>{from ? `${formatDate(from)} - ${formatDate(to)}` : `To ${formatDate(to)}`}</h4>
-            <Line label="Principal Paid">{figure ? figure('principal') : money(loan.principalPaid, true)}</Line>
-            <Line label="Interest Paid">{figure ? figure('interest') : money(loan.interestPaid, true)}</Line>
-            <Line label="Debt Service">{figure ? figure('ds') : money(loan.debtService, true)}</Line>
-            {loan.lineOfCredit && <Line label="Draws">{money(loan.draws, true)}</Line>}
+          </div>
+          <LoanPayments loan={loan} to={to} schedule={lenderRows} onOpenEntry={onOpenEntry} onLines={onLines} />
+          <section aria-label="Amortization Schedule" style={{ display: 'grid', gap: 10, ...drop.style }}>
+            {heading('Amortization Schedule', <>
+              {(kept.lender || kept.built) && <button type="button" className="secondary-btn" onClick={() => onPlan('amortization')} style={tool}><Calculator size={13} /> Open Schedule</button>}
+              {canEdit && <button type="button" className="secondary-btn" onClick={() => onPlan('amortization', { start: 'upload' })} style={tool}><FileUp size={13} /> {kept.lender ? 'Replace Lender\'s Schedule' : 'Upload Lender\'s Schedule'}</button>}
+              {canEdit && !kept.built && <button type="button" className="secondary-btn" onClick={() => onPlan('amortization', { start: 'build' })} style={tool}><Hammer size={13} /> {lenderRows ? 'Build From the Lender\'s' : 'Build in Nexus'}</button>}
+            </>)}
+            {kept.failed ? <div role="alert" style={{ fontSize: 13, color: 'var(--bad-fg, #dc2626)' }}>The schedule could not be read: {kept.failed}.</div> : kept.key && (
+              <>
+                {kept.lender?.fileUrl && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 10px', fontSize: 12, ...muted }}>
+                    <a className="secondary-btn" href={kept.lender.fileUrl} target="_blank" rel="noreferrer" title="Open the lender's file" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, height: 34, padding: '0 14px', fontSize: 13, fontWeight: 600, textDecoration: 'none', maxWidth: '100%' }}>
+                      <Paperclip size={15} color="var(--wk-brand, #2b45e1)" aria-hidden="true" /> <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{kept.lender.fileName || 'Lender\'s Schedule'}</span> <ExternalLink size={12} color="var(--text-muted)" aria-hidden="true" />
+                    </a>
+                    <span>{!lenderRows && 'Kept as a document - no payments were read from it. '}{canEdit && 'Drop a newer PDF or Excel file anywhere on this window to replace it.'}</span>
+                  </div>
+                )}
+                {(lenderRows || kept.built) ? <div style={{ overflowX: 'auto' }}><ScheduleCompare loan={loan} lender={kept.lender} built={kept.built} asOf={to} /></div>
+                  : !kept.lender && <div style={{ fontSize: 13, ...muted }}>{canEdit ? 'None kept yet. Drop the lender\'s PDF or Excel file anywhere on this window: Nexus keeps it here, reads its payments and compares them with the ledger.' : 'None kept yet.'}</div>}
+              </>
+            )}
           </section>
           <section aria-label="Guarantee" style={{ display: 'grid' }}>
-            <h4 style={sectionTitle}>Guarantee</h4>
+            {heading('Guarantee')}
             <Line label="Recourse">{recourseLabel(loan.recourse) || dash}</Line>
             {(loan.guarantors || []).length ? loan.guarantors.map((g, i) => (
               <Line key={`${g.name}-${i}`} label={g.name}>
@@ -240,7 +305,7 @@ export default function LoanSheet({ loan, from, to, canEdit, term, figure = null
               </Line>
             )) : <Line label="Guarantors">{canEdit ? <span style={muted}>None recorded - add them under Edit Loan</span> : dash}</Line>}
           </section>
-          <LoanDetail loan={loan} from={from} to={to} onOpenEntry={onOpenEntry} onDrill={onDrill} plain />
+          <LoanWiring loan={loan} onDrill={onDrill} />
         </div>
       </div>
     </div>

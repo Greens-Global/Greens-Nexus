@@ -25,7 +25,7 @@
 // decisions, the Filter sheet. Every decision still comes back through
 // `decide` below; nothing bulk-approves there.
 import FilterSelect from '../components/filters/FilterSelect';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, ChevronRight, ArrowUpRight, Users, Search, Inbox, History, ListChecks, Building2, Layers, UserRound, Keyboard, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { PrioritySignal, StatusLabel } from '../components/StatusLabel';
 import { RecommendationChip, recommendationReasons } from '../components/RecommendationChip';
@@ -45,7 +45,7 @@ import { UNDO_MS, bulkAction, doneWord, preflight, runApproval, runsInline, wait
 import ApprovalsPhone from './ApprovalsPhone';
 import ScheduleContext from './ScheduleContext';
 import ShiftsAlso from './ShiftsAlso';
-import { takeApprovalFocus } from './focus';
+import { takeApprovalFocus, takePunchFocus } from './focus';
 import { NO_KEYS, NOTE_ASK, PersonMark, daysWaiting, fullName, sectionize } from './shared';
 
 const actClass = (a) => (a.tone === 'primary' ? 'primary-btn apv-btn apv-yes'
@@ -65,6 +65,13 @@ export function go(link) {
   window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: link.view, sub: link.sub ?? null } }));
   openNotificationTarget(link);
 }
+
+// The Type an approver may change on a clock-in someone asked for (moved here
+// from the Action Log, Neil 12/30/2026): "Please use sick time" in a note
+// changes nothing, this does. One choice, whichever panel it is made in.
+const PunchType = createContext({ types: {}, setType: () => {} });
+const PUNCH_TYPES = ['Regular', 'Sick', 'Vacation', 'Personal'];
+const PUNCH_KINDS = new Set(['punch_fix', 'punch_edit']);
 
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, low: 3 };
 const SORTS = [
@@ -128,6 +135,9 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
   const [focusKey, setFocusKey] = useState('');                // keyboard cursor
   const [history, setHistory] = useState(null);
   const [showKeys, setShowKeys] = useState(false);
+  const [types, setTypes] = useState({});                      // row key -> the Type picked for a clock-in
+  const punchType = useMemo(() => ({ types, setType: (key, v) => setTypes((m) => ({ ...m, [key]: v })) }), [types]);
+  const punchLine = useRef(Promise.resolve());
   const pending = useRef(new Map());
   const settled = useRef(new Map());
   const toastTimer = useRef(null);
@@ -196,7 +206,16 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
     const key = takeApprovalFocus((k) => data.rows.some((r) => r.key === k));
     const r = key && data.rows.find((x) => x.key === key);
     if (r) { setFocusKey(r.key); setReviewing(r); }
-  }, [data]);
+    // A punch fix named by a bell or the briefing (focus.js openPunchFix).
+    const fix = takePunchFocus(data.rows);
+    if (fix?.row) { setFocusKey(fix.row.key); setReviewing(fix.row); }
+    else if (fix?.gone) say({ kind: 'ok', msg: 'That punch fix has already been decided.' });
+  }, [data, say]);
+  useEffect(() => {
+    const onOpen = () => load();        // already on screen: a fresh list, then the row above
+    window.addEventListener('nexus:open-punch-request', onOpen);
+    return () => window.removeEventListener('nexus:open-punch-request', onOpen);
+  }, [load]);
 
   const commit = useCallback(async (key) => {
     const p = pending.current.get(key);
@@ -214,7 +233,15 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
     let opts = {};
     for (;;) {
       try {
-        const res = await runApproval(p.row, p.action.key, p.note, opts);
+        const send = () => runApproval(p.row, p.action.key, p.note, opts);
+        let res;
+        if (PUNCH_KINDS.has(p.row.kind)) {
+          // One at a time, in the order they were queued: a clock-in and its
+          // clock-out sent together would each be checked without the other.
+          const turn = punchLine.current.then(send, send);
+          punchLine.current = turn.catch(() => {});
+          res = await turn;
+        } else res = await send();
         settled.current.set(key, Date.now());
         // The decider's own record of what they did here - never the module's truth.
         api.approvalsDecided?.({ kind: p.row.kind, id: p.row.id, group: p.row.group, action: p.action.key, note: p.note || '', title: p.row.title,
@@ -224,6 +251,10 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
         // here 11/04/2026): sent on to HR; approved with the shifts inside it
         // marked for removal; or approved with shared shifts still standing,
         // which one click on the toast removes.
+        if (p.row.kind === 'punch_fix' && p.action.key === 'approve' && mounted.current) {
+          if (res?.status === 'rejected') say({ kind: 'ok', msg: 'That punch is already on the time sheet - closed as a duplicate.' });
+          else if (/Replaced|Also added/.test(res?.decisionNote || '')) say({ kind: 'ok', msg: `Approved. ${res.decisionNote}` });
+        }
         if (p.row.kind === 'time_off' && mounted.current && (p.action.key === 'approve' || p.action.key === 'approve_remove')) {
           const left = p.action.key === 'approve' ? (res?.conflicts || []).length : 0;
           if (res?.awaitingHr) say({ kind: 'ok', msg: 'Approved - it now waits for HR approval. The shifts inside it stay until HR approves.' });
@@ -263,7 +294,8 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
     };
   }, [commit]);
 
-  function queue(row, action, note) {
+  function queue(asked, action, note) {
+    const row = types[asked.key] && types[asked.key] !== asked.punchType ? { ...asked, typeChosen: types[asked.key] } : asked;
     hide(row.key, true);
     const timer = setTimeout(() => commit(row.key), UNDO_MS);
     pending.current.set(row.key, { row, action, note, timer, label: labelOf(row.group) });
@@ -301,7 +333,9 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
       const ok = await dialog.confirm(`Approve ${batch.length} requests together? Each goes to its module as your decision; you have ${Math.round(UNDO_MS / 1000)} seconds to undo.`, { title: 'Approve Selected', confirmText: `Approve ${batch.length}` });
       if (!ok) return;
     }
-    batch.forEach((r) => queue(r, bulkAction(r), ''));
+    // Punch fixes in the order of the day, the clock-in before its clock-out.
+    const at = (r) => (PUNCH_KINDS.has(r.kind) ? r.punchAt || '' : '');
+    [...batch].sort((a, b) => at(a).localeCompare(at(b))).forEach((r) => queue(r, bulkAction(r), ''));
     setSelected(new Set());
     sayUndo();
   }
@@ -425,7 +459,7 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
       if ('company' in patch) setCompany(patch.company);
     };
     return (
-      <div className="apv-center apv-phone-root" data-group-by={effectiveGroupBy}>
+      <PunchType.Provider value={punchType}><div className="apv-center apv-phone-root" data-group-by={effectiveGroupBy}>
         <ApprovalsPhone tab={tab} setTab={setTab}
           rows={phoneRows} ownRows={phoneOwn} hiddenKeys={hidden} groupLabels={groupLabels} counts={counts} chipCounts={chipCounts} kind={kind} setKind={setKind}
           filters={{ query, prioFilter, ageFilter, dept, company }} setFilters={setFilter} clearFilters={clearFilters} filtering={filtering}
@@ -437,7 +471,7 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
           DetailView={Detail}
           history={<HistoryList history={history} onReload={loadHistory} />} />
         {toastEl}
-      </div>
+      </div></PunchType.Provider>
     );
   }
 
@@ -620,7 +654,7 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
   );
 
   return (
-    <div className="apv-center" data-group-by={effectiveGroupBy}>
+    <PunchType.Provider value={punchType}><div className="apv-center" data-group-by={effectiveGroupBy}>
       {header}
       <div className={`apv-body${wide ? ' is-wide' : ''}`}>
         {!phone && rail}
@@ -653,7 +687,7 @@ export default function ApprovalsCenter({ activeSub = '', onSubChange }) {
         </Modal>
       )}
       {toastEl}
-    </div>
+    </div></PunchType.Provider>
   );
 }
 
@@ -710,6 +744,7 @@ function Row({ row, onAct, onReview, selectable, selected, onToggle, focused, on
 // decision buttons, and the way to the item in its module. Lives in the side
 // column on a wide screen and in the Modal otherwise.
 export function Detail({ row, kindLabel, onClose, onAct, inModal = false }) {
+  const { types, setType } = useContext(PunchType);
   const person = row.person || {};
   const mod = moduleName(row.link);
   const inline = (row.actions || []).filter((a) => a.key !== 'open' && runsInline(row, a.key));
@@ -745,6 +780,14 @@ export function Detail({ row, kindLabel, onClose, onAct, inModal = false }) {
       {facts.length > 0 ? (
         <div className="apv-facts nx-fill">{facts.map((f) => [<div key={`${f.label}:l`}>{f.label}</div>, <div key={`${f.label}:v`}>{f.value}</div>])}</div>
       ) : !row.detail ? <div className="apv-detail-text nx-fill" style={{ color: 'var(--muted)' }}>{mod ? `The full request is in ${mod}.` : 'The full request is in its module.'}</div> : <div className="nx-fill" />}
+      {row.punchType && (
+        <label className="apv-ptype">Type
+          <select className="form-input" value={types[row.key] || row.punchType} onChange={(e) => setType(row.key, e.target.value)}>
+            {[...PUNCH_TYPES, ...(PUNCH_TYPES.includes(row.punchType) ? [] : [row.punchType])].map((t) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <span>How it is paid once you approve it.</span>
+        </label>
+      )}
       <div className="apv-foot">
         {row.link?.view && <button type="button" className={`${inline.length ? 'apv-btn apv-review' : 'primary-btn'} apv-open`} onClick={() => { onClose?.(); go(row.link); }}>{openLabel} <ArrowUpRight size={14} /></button>}
         <span style={{ flex: 1 }} />

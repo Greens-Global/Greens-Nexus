@@ -509,7 +509,7 @@ export default function AmaLineSheet({
   const body = (
     <div className="modal-overlay" role="presentation" onClick={tryClose}>
       <aside className="modal-content nx-popup ama-sheet" role="dialog" aria-modal="true" aria-label={whole ? `Journal Entry ${row.entryNo || ''}`.trim() : 'Ask My Accountant Question'} onClick={(e) => e.stopPropagation()}
-        style={{ width: whole ? 'min(1600px, 100vw)' : amaSheetWidth(), maxWidth: '100vw' }}>
+        style={{ width: whole ? 'max(85vw, min(1200px, 100vw))' : amaSheetWidth(), maxWidth: '100vw' }}>
         {whole && isBookkeeper && entryId ? (
           <EntryEditor entryId={entryId} entryNo={row.entryNo} chargeLine={CHARGE.exec(row.lineId || '')?.[1] || ''} seed={seed} backTo={lineTitle(row)} onClose={() => show(false)} onPosted={() => { edit.discard(); onChanged?.(); }} />
         ) : whole ? (

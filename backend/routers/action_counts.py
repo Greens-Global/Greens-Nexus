@@ -192,7 +192,8 @@ def _action_counts(db: Session, user: dict) -> dict:
             "headcount": a("headcount", 0),   # Team > Headcount (Oct 27 2026)
         },
         "hr": {
-            "hr-time": time_off + a("punch_fix", 0) + a("timesheet_review", 0)
+            # Punch fixes are decided in Approvals and counted there (Neil, 12/30/2026).
+            "hr-time": time_off + a("timesheet_review", 0)
                        + a("extra_time", 0)    # People > Time > Extra Time (Oct 27 2026)
                        # Salary advances live on the person's Time Sheet (Oct 29 2026).
                        + a("salary_advance", 0) + a("salary_advance_payout", 0),

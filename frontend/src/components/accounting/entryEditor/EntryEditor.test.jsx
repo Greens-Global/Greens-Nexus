@@ -42,14 +42,14 @@ describe('the journal entry editor', () => {
     await show({ base, draft: structuredClone(base), transactionNo: '97445', entities: { 15000: '15000', 30000: '30000' }, interEntity: [
       { record: '3', account: '21503', title: 'Due To', location: '30000', side: -1, cents: 10000, memo: 'Inter-entity due to: 15000' }, { record: '4', account: '13517', title: 'Due From', location: '15000', side: 1, cents: 10000, memo: 'Inter-entity due from: 30000' }] });
     expect(screen.getByText('97445')).toBeTruthy();                       // the number people see in Intacct
-    expect(screen.getByText(/Intacct added these 2 lines to balance the entities/)).toBeTruthy();
+    expect(screen.getByText(/Intacct added 2 lines to balance the entities/)).toBeTruthy();
     expect(screen.getByText('Inter-entity due to: 15000')).toBeTruthy();
     expect(screen.queryByLabelText('Account, line 3')).toBeNull();        // read, never typed in
     type(cell('Memo, line 1'), 'December rent');
     await waitFor(() => expect(screen.getByRole('button', { name: /Review & Post/ }).disabled).toBe(false));
     expect(screen.getByText(/Moves money between entities: Intacct adds the lines that balance 15000 and 30000/)).toBeTruthy();
-    // It comes and goes as the amounts balance, so it stands on the Entries line: a row of its own moved the lines under a click.
-    expect(screen.getByLabelText('Source Entity').closest('.ee-bar')).toBeTruthy();
+    // Always at the top (Neil, 12/31/2026), so nothing moves under a click when the amounts balance.
+    expect(screen.getByLabelText('Source Entity').closest('.ee-head')).toBeTruthy();
   });
   it('keeps what is typed, says when it is out, and offers the balancing line', async () => {
     await show();
@@ -67,6 +67,43 @@ describe('the journal entry editor', () => {
     const sent = api.saveEntryEdit.mock.calls.at(-1)[1].draft.lines;
     expect(sent.map((l) => [l.record, l.account, l.side * l.cents])).toEqual([['1', '63501', 7500], ['2', '13100', -10000], ['', '62420', 2500]]);
     expect(api.postEntryEdit).not.toHaveBeenCalled();
+  });
+
+  it('says the source entity of an entry in one entity, keeps a comment, and has + and x on every line', async () => {
+    await show();
+    expect(screen.getByText('Source Entity').parentElement.textContent).toMatch(/15000/);
+    const box = screen.getByLabelText('Comment');
+    fireEvent.change(box, { target: { value: 'Per the December invoice' } }); fireEvent.blur(box);
+    await waitFor(() => expect(api.saveEntryEdit.mock.calls.at(-1)?.[1].reason).toBe('Per the December invoice'), { timeout: 3000 });
+    for (const n of [1, 2]) { expect(screen.getByLabelText(`Add a line under line ${n}`)).toBeTruthy(); expect(screen.getByLabelText(`Remove line ${n}`)).toBeTruthy(); }
+  });
+  it('an allocation splits the line on screen before anything is posted, and says why one cannot be used', async () => {
+    api.entryAllocations = vi.fn(async () => ({ allocations: [
+      { id: 'BLDG', name: 'By building', kind: 'percent', why: '', parts: [{ by: 'percent', value: '25', location: '15001' }, { by: 'percent', value: '75', location: '15002' }] },
+      { id: 'OLD', name: 'With contracts', kind: 'percent', why: 'It also sets Contract, which a line in Nexus does not have', parts: [] }], error: '' }));
+    await show();
+    fireEvent.click(cell('Allocation, line 1'));
+    fireEvent.click(await screen.findByRole('option', { name: /OLD/ }));
+    expect(screen.getByRole('alert').textContent).toContain('OLD cannot be used here. It also sets Contract');
+    fireEvent.click(cell('Allocation, line 1'));
+    fireEvent.click(await screen.findByRole('option', { name: /BLDG/ }));
+    expect(screen.getByText(/100\.00 split by By building into 2 lines/)).toBeTruthy();
+    expect(screen.getByText('In balance, 100.00')).toBeTruthy();
+    await waitFor(() => expect(api.saveEntryEdit).toHaveBeenCalled(), { timeout: 3000 });
+    expect(api.saveEntryEdit.mock.calls.at(-1)[1].draft.lines.map((l) => [l.record, l.location, l.side * l.cents, l.allocation || ''])).toEqual([['1', '15001', 2500, 'BLDG'], ['', '15002', 7500, 'BLDG'], ['2', '15000', -10000, '']]);
+    expect(api.entryAllocations).toHaveBeenCalledTimes(1);
+  });
+  it('keeps each person\'s own columns, and never hides one this entry uses', async () => {
+    api.getAccountingPrefs = vi.fn(async () => ({ prefs: { entryGrid: { order: ['account', 'vendor', 'debit', 'credit'], hidden: ['item', 'vendor'] } } }));
+    vi.resetModules();
+    const { default: Fresh } = await import('./EntryEditor');
+    api.openEntryEdit = vi.fn(async () => opened());
+    render(<Fresh entryId="e1" entryNo="IA-5" onClose={vi.fn()} />);
+    await waitFor(() => expect(screen.getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean).slice(0, 4)).toEqual(['#', 'Account', 'Vendor', 'Debit']));   // V1 is on line 1
+    expect(screen.queryByRole('columnheader', { name: /Item/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Columns \(1 Hidden\)/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to Standard' }));
+    await waitFor(() => expect(screen.getByRole('columnheader', { name: /Item/ })).toBeTruthy());
   });
 
   it('Tab takes the exact name typed, not the first that fits', async () => {
@@ -195,7 +232,7 @@ describe('the journal entry editor', () => {
     await screen.findByText('In balance, 1.00');
     await waitFor(() => expect(screen.getByRole('button', { name: /Review & Post/ }).disabled).toBe(false));
     fireEvent.click(screen.getByRole('button', { name: /Review & Post/ }));
-    await screen.findByLabelText(/A note for the history/);
+    await screen.findByLabelText(/Comment \(optional\)/);
     const post = screen.getByRole('button', { name: 'Post To Intacct' });
     expect(post.disabled).toBe(false);
     fireEvent.click(post);

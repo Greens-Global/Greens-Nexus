@@ -1,3 +1,4 @@
+import { openPunchFix } from "./approvals/focus";
 import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { PATH_TO_VIEW, tabAddress, VIEW_TO_PATH, purchaseRedirect, egnyteRedirect, itemsRedirect, addressFor, itemLinkSub, ticketPlaceSub, vaultSubOf } from './lib/routes';
 import { workforceRedirect, WORKFORCE_GRANTS } from './lib/workforceAccess';
@@ -507,6 +508,12 @@ function parsePath() {
   const view = PATH_TO_VIEW[raw] || raw;
   // Team > Requests moved into Dashboard > Approvals (Neil, 11/04/2026).
   if (view === 'shifts' && segs[1] === 'requests') return { view: 'dashboard', sub: 'approvals:shifts' };
+  // Punch fixes are decided in Approvals (Neil, 12/30/2026): the bells' and
+  // the briefing's /hr/hr-time-requests?punchRequest=<id> lands on that row.
+  if (view === 'hr' && segs[1] === 'hr-time-requests') {
+    openPunchFix(new URLSearchParams(window.location.search).get('punchRequest'));
+    return { view: 'dashboard', sub: 'approvals:timesheets' };
+  }
   const workforce = workforceRedirect(view, segs[1] || null);
   if (workforce) return workforce;
   // Purchase Requisition moved to Workday (Neil, Oct 22 2026): the old
@@ -847,6 +854,8 @@ function MainApp() {
     if (view === 'approvals') { view = 'dashboard'; sub = sub ? `approvals:${sub}` : 'approvals'; }
     // Team > Requests -> Dashboard > Approvals, Shifts (Neil, 11/04/2026; see parsePath).
     if (view === 'shifts' && sub === 'requests') { view = 'dashboard'; sub = 'approvals:shifts'; }
+    // Punch fixes -> Dashboard > Approvals, Time Sheets (Neil, 12/30/2026; see parsePath).
+    if (view === 'hr' && sub === 'hr-time-requests') { view = 'dashboard'; sub = 'approvals:timesheets'; }
     if (view === 'dashboard' && sub === 'external-links') sub = 'links';
     // Retired Nexus Access Manager -> Settings > Access (see parsePath). A link
     // that names its own place in Settings keeps it (12/05/2026: the server's

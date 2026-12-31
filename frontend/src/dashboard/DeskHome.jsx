@@ -27,8 +27,9 @@ import { useWorldClockPicks, headerClocks, LOCAL_TZ, canonicalTz } from '../lib/
 import { formatDate, formatDayLong, formatTimeIn, formatWeekday, toDateInputValue } from '../lib/datetime';
 import { useQuery } from '@tanstack/react-query';
 import { queryClient } from '../lib/queryClient';
-import { homeMoment, headline, openVisit, firstToday, clearedJustNow } from './homeGreeting';
+import { homeMoment, headline, headlineFit, openVisit, firstToday, clearedJustNow } from './homeGreeting';
 import GreetingMark from './GreetingMark.jsx';
+import WeatherMark from './WeatherMark.jsx';
 import { burstConfetti } from '../ui/Confetti';
 import { LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
@@ -226,16 +227,23 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
   const moment = useMemo(() => homeMoment({ now, status, visit, desk: deskThen, occasion }), [minute, status, visit, deskThen, occasion]);
   const { phrase, note, mark, years, festive, hush } = headline(moment, visit.turn);
   const h1Ref = useRef(null);
-  // On a phone the line shares its row with the clock: one too long for the
-  // room (a holiday) is set just small enough to fit, never cut with "...".
-  // On a computer .dk-hi is inline (no width of its own) and nothing changes.
+  // On a phone the whole headline shares one row with the clock (headlineFit);
+  // when even its smallest size does not fit, the name goes on a line of its
+  // own. On a computer the h1 wraps, so it never needs more than its room.
   useLayoutEffect(() => {
-    const head = headRef.current, hi = h1Ref.current?.querySelector('.dk-hi');
+    const head = headRef.current, h1 = h1Ref.current, hi = h1?.querySelector('.dk-hi');
     if (!head || !hi || typeof ResizeObserver === 'undefined') return undefined;
     const fit = () => {
       head.style.setProperty('--dk-fit', '1');
-      const room = hi.clientWidth, needs = hi.scrollWidth;
-      if (room && needs > room) head.style.setProperty('--dk-fit', String(Math.max(0.62, Math.floor(((room - 1) / needs) * 100) / 100)));
+      head.classList.remove('is-two');
+      const px = parseFloat(getComputedStyle(h1).fontSize) || 0;
+      let { scale, lines } = headlineFit({ room: h1.clientWidth, needs: h1.scrollWidth, px });
+      if (lines === 2) {
+        head.classList.add('is-two');
+        const room = hi.clientWidth, needs = hi.scrollWidth;
+        scale = room && needs > room ? Math.floor(((room - 1) / needs) * 100) / 100 : 1;
+      }
+      head.style.setProperty('--dk-fit', String(scale));
     };
     const ro = new ResizeObserver(fit);
     ro.observe(head);
@@ -243,7 +251,7 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
     if (clock) ro.observe(clock);
     fit();
     return () => ro.disconnect();
-  }, [phrase]);
+  }, [phrase, firstName, festive]);
   const celebrate = speak && festive && !!occasion?.confetti && !!seenEmail;
   useEffect(() => {
     if (!celebrate || !firstToday(seenEmail)) return;
@@ -258,10 +266,13 @@ export function DeskGreeting({ summary = null, desk = null, right = null, menu =
         {/* The date sits ABOVE the greeting, small, like a dateline (Neil,
             11/04/2026); the line under the greeting is the summary. */}
         <div className="dk-head-date">{dateLine}</div>
-        {/* Two lines on a phone (the name level with the controls), one on a computer. */}
+        {/* One line. The weather, or a holiday's picture, is a computer's: on a phone it crowded the words (Neil, 12/31/2026; style.css). */}
+        <div className="dk-head-line">
+        {!mark && !years && <WeatherMark actingAs={!!actingAs} />}
         <h1 ref={h1Ref} key={phrase} className={speak ? 'dk-say' : 'dk-say is-waiting'}>
-          <span className="dk-hi"><GreetingMark mark={mark} years={years} now={now} />{phrase},</span> <span className="dk-hi-name">{firstName}{festive ? '!' : '.'}</span>
+          <span className="dk-hi"><GreetingMark mark={mark} years={years} />{phrase},</span> <span className="dk-hi-name">{firstName}{festive ? '!' : '.'}</span>
         </h1>
+        </div>
         {/* The summary; on a phone the home clocks sit at the top right
             (style.css), so nothing else rides here. */}
         <div className="dk-head-sub">{speak && note ? <span className="dk-note">{note} </span> : null}{hush ? null : summary}</div>

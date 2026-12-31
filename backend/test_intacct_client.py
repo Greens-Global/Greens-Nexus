@@ -100,6 +100,30 @@ class Base(unittest.TestCase):
         self.assertNotIn(SESSION, text)
 
 
+class AllocationTests(Base):
+    def test_reads_each_allocation_with_its_shares_in_order(self):
+        heads = ["<allocation><RECORDNO>7</RECORDNO><ALLOCATIONID>INS</ALLOCATIONID><DESCRIPTION>Insurance</DESCRIPTION><TYPE>Percentage</TYPE><STATUS>active</STATUS></allocation>",
+                 "<allocation><RECORDNO>8</RECORDNO><ALLOCATIONID>OLD</ALLOCATIONID><TYPE>Percentage</TYPE><STATUS>inactive</STATUS></allocation>",
+                 "<allocation><RECORDNO>9</RECORDNO><ALLOCATIONID>BAD</ALLOCATIONID><TYPE>Percentage</TYPE><STATUS>active</STATUS></allocation>",
+                 "<allocation><RECORDNO>10</RECORDNO><ALLOCATIONID>MIX</ALLOCATIONID><TYPE>Fixed amount with over/under logic</TYPE><STATUS>active</STATUS></allocation>",
+                 "<allocation><RECORDNO>11</RECORDNO><ALLOCATIONID>EMPTY</ALLOCATIONID><TYPE>Absolute</TYPE><STATUS>active</STATUS></allocation>"]
+
+        def e(rec, key, no, value, more=""):
+            return f"<allocationentry><RECORDNO>{rec}</RECORDNO><ALLOCATIONKEY>{key}</ALLOCATIONKEY><LINE_NO>{no}</LINE_NO><VALUE>{value}</VALUE>{more}</allocationentry>"
+        rows = [e(2, 7, 2, "66.6667", "<LOCATIONID>15002</LOCATIONID><CLASSID>J1</CLASSID>"), e(1, 7, 1, "33.3333", "<LOCATIONID>15001</LOCATIONID>"),
+                e(3, 9, 1, "50", "<PROJECTID>P1</PROJECTID>"), e(4, 9, 2, "50"),
+                e(5, 10, 1, "500", "<VALUETYPE>Amount</VALUETYPE>"), e(6, 10, 2, "90", "<VALUETYPE>Percent</VALUETYPE>")]
+        fake = FakeIntacct([(200, _ok(_session_result())), (200, _ok(_data("readByQuery", heads))), (200, _ok(_data("readByQuery", rows)))])
+        got = {a["id"]: a for a in ic.read_allocations(post=fake)}
+        self.assertEqual(sorted(got), ["BAD", "EMPTY", "INS", "MIX"])              # an inactive one is not offered
+        self.assertEqual([(p["location"], p["value"], p["project"]) for p in got["INS"]["parts"]], [("15001", "33.3333", ""), ("15002", "66.6667", "J1")])
+        self.assertEqual((got["INS"]["kind"], got["INS"]["why"]), ("percent", ""))
+        self.assertIn("It also sets Project", got["BAD"]["why"])
+        self.assertIn("add up to 90%", got["MIX"]["why"])
+        self.assertIn("did not say how it is split", got["EMPTY"]["why"])
+        self.assertTrue(all("create" not in b and "update" not in b for _, b in fake.calls))   # reads only
+
+
 class ConfiguredTests(Base):
     def test_required_five(self):
         self.assertTrue(ic.configured())

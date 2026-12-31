@@ -7,6 +7,7 @@ import { SkeletonBlocks } from '../components/AsyncState';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { formatDate, formatHHMM, formatTime, formatWeekday } from '../lib/datetime';
 import { Modal } from '../tasks/components';
+import { locate, readHere, saveHere } from './weatherPlace';
 import { WEATHER_DEFAULT, sky, TONE, rainStart, hourLabel } from './weatherLib';
 
 // ── Weather widget (Neil, Sep 29: "a weather widget for the main screen ...
@@ -25,7 +26,6 @@ import { WEATHER_DEFAULT, sky, TONE, rainStart, hourLabel } from './weatherLib';
 // 2 PM"), and the whole tile opens the Forecast popup - today hour by hour,
 // then the next ten days with rain amount and wind. The tiers above stay.
 
-const HERE_KEY = 'nexus.weather.here';   // last known coords, so a revisit paints at once
 const REFRESH_MS = 15 * 60 * 1000;
 // A location prompt nobody answers never times out (the browser's own timeout
 // only starts once permission is given), so after this long with no answer and
@@ -58,28 +58,6 @@ const clock12 = (iso) => (iso ? formatHHMM(iso.slice(11, 16)) : '');
 const dayLabel = (ymd, i) => (i === 0 ? 'Today' : formatWeekday(ymd, 'short'));
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const compass = (d) => (d == null ? '' : COMPASS[Math.round(d / 45) % 8]);
-
-function readHere() {
-  try {
-    const v = JSON.parse(localStorage.getItem(HERE_KEY) || 'null');
-    return v && Number.isFinite(v.lat) && Number.isFinite(v.lon) ? v : null;
-  } catch { return null; }
-}
-function saveHere(v) {
-  try { localStorage.setItem(HERE_KEY, JSON.stringify(v)); } catch { /* private mode: fine */ }
-}
-
-// The browser's position, once per visit; resolves null when refused/unavailable.
-function locate() {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) { resolve({ error: 'unsupported' }); return; }
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
-      (e) => resolve({ error: e?.code === 1 ? 'denied' : 'unavailable' }),
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 30 * 60 * 1000 },
-    );
-  });
-}
 
 // The week as columns - day, sky, high, low, rain - for the wide layouts.
 // `tight` (a short tile) keeps the day, sky and high only.
@@ -527,7 +505,7 @@ function useWidth(initial = 0) {
   return [ref, w];
 }
 
-export function ForecastPopup({ title, data, onClose }) {
+export function ForecastPopup({ title, data, onClose, note = null }) {
   const c = data.current, t = data.today, u = data.units;
   const s = sky(c.code, c.isDay);
   const hours = data.hourly || [];
@@ -567,6 +545,7 @@ export function ForecastPopup({ title, data, onClose }) {
     <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
       <Modal title={`Forecast - ${title}`} onClose={onClose}>
         <div ref={boxRef} style={{ display: 'flex', flexDirection: 'column', gap: 26, minWidth: 0 }}>
+          {note}
           {/* Now */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>

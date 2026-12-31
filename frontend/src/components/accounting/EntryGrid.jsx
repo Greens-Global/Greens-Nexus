@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Lock } from 'lucide-react';
 import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount from './Amount';
@@ -7,14 +7,16 @@ import { FieldPick, MemoBox } from './FieldPick';
 import { LineMark } from './EntryStatus';
 import { EDIT_FIELDS, glOpen } from './lineEdits';
 import { ColumnResizer } from './reportControls';
-import { useColumnWidths } from './tableHooks';
+import { COLUMNS } from './entryEditor/entryModel';
+import { useEntryColumns } from './entryEditor/entryColumns';
+import { startHeadDrag } from './tableView/headDrag';
 import './accountingEntry.css';
 
 // A journal entry as Intacct lays it out (Neil, 12/22/2026: "maybe it should
 // open in a way that matches Intacct and make sure no scrollbars unless
 // required"): its facts across the top - transaction number, journal, posting
 // date, description, reference - then the lines: account, debit, credit,
-// department, location, memo, and the other dimensions. Every column fits the
+// location, department, memo, and the other dimensions. Every column fits the
 // width there is; words wrap rather than push a sideways scroll bar.
 //
 // Every screen that opens an entry draws it with these two (EntryDetail).
@@ -27,19 +29,11 @@ const named = (name, id) => name || id || '';
 // name - "V00412 Home Depot" - everywhere in the accounting module.
 const numbered = (name, id) => (id && name && name !== id ? `${id} ${name}` : name || id || '');
 
-export const ENTRY_COLUMNS = [
-  { key: 'account', label: 'Account', width: '17%' },
-  { key: 'debit', label: 'Debit', num: true, width: '6%' },
-  { key: 'credit', label: 'Credit', num: true, width: '6%' },
-  { key: 'department', label: 'Department', width: '8.7%' },
-  { key: 'location', label: 'Location', width: '11.3%' },
-  { key: 'memo', label: 'Memo', width: '12.5%' },
-  { key: 'project', label: 'Project-Job', width: '7.2%' },
-  { key: 'customer', label: 'Customer', width: '7%' },
-  { key: 'vendor', label: 'Vendor', width: '11.3%' },
-  { key: 'employee', label: 'Employee', width: '6%' },
-  { key: 'item', label: 'Item', width: '4%' },
-];
+// The editor's own columns in the editor's own order (Neil, 12/31/2026), and
+// each person's order, widths and hidden columns are the same in both. The
+// ledger does not keep an allocation, so that one column is the editor's alone.
+const EDITOR_ONLY = ['allocation'];
+export const ENTRY_COLUMNS = COLUMNS.filter((c) => !EDITOR_ONLY.includes(c.key));
 const FIELD = Object.fromEntries(EDIT_FIELDS.map((f) => [f.key, f]));
 
 /** What an entry says about itself, read once from the answer. */
@@ -112,12 +106,12 @@ export function WasIs({ original, next }) {
  *  turn the cells into places to type; `onAsk` keeps the question mark;
  *  `marks` ({Intacct line number: {kind, on, text}}) names the reconciled lines. */
 export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = null, isBookkeeper = false, amaCodes = null, onAsk = null, marks = null }) {
-  // Each column drags wider or narrower, kept per person (the Accounting
-  // report rule). A new name: the widths kept before 12/22/2026 were for the
-  // old order and would bring the sideways scroll bar back.
-  const cw = useColumnWidths('acct-entry-lines-2', {}, { min: 50 });
-  const [open, setOpen] = useState('');
+  const grid = useRef(null);
   const records = useMemo(() => new Map((intacct || []).filter((x) => x.record_no).map((x) => [x.record_no, x])), [intacct]);
+  const held = useMemo(() => lines.map((l) => { const g = records.get(l.intacct_record_no); return Object.fromEntries(ENTRY_COLUMNS.map((c) => [c.key, !!(c.num ? l[c.key] : entryCell(l, g, c.key))])); }), [lines, records]);
+  const view = useEntryColumns(grid, held, { without: EDITOR_ONLY });
+  const { cols } = view;
+  const [open, setOpen] = useState('');
   const close = () => setOpen('');
 
   const cell = (l, g, line, locked, c, no) => {
@@ -155,12 +149,13 @@ export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = n
   };
 
   return (
-    <table className="acct-lines acct-entry-lines acct-sticky-head acct-entry-grid">
-      <colgroup><col style={{ width: 28 }} />{ENTRY_COLUMNS.map((c) => <col key={c.key} style={{ width: cw.width(c.key) || c.width }} />)}{onAsk && <col style={{ width: 30 }} />}</colgroup>
+    <table ref={grid} className="acct-lines acct-entry-lines acct-sticky-head acct-entry-grid" style={view.own ? { width: cols.reduce((t, c) => t + view.width(c), 28 + (onAsk ? 30 : 0)), minWidth: '100%' } : undefined}>
+      <colgroup><col style={{ width: 28 }} />{cols.map((c) => <col key={c.key} style={{ width: view.width(c) }} />)}{view.own && <col />}{onAsk && <col style={{ width: 30 }} />}</colgroup>
       <thead>
         <tr>
           <th scope="col" aria-label="Line" />
-          {ENTRY_COLUMNS.map((c) => <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined}>{c.label}<ColumnResizer {...cw.resizer(c.key, c.label)} /></th>)}
+          {cols.map((c) => <th key={c.key} data-col={c.key} scope="col" className={c.num ? 'acct-num' : undefined}><span className="acct-entry-grab" title="Drag to move this column" onPointerDown={(e) => startHeadDrag(e, { view: { columns: cols, drop: view.drop }, key: c.key, label: c.label })}>{c.label}</span><ColumnResizer {...view.resizer(c.key, c.label)} /></th>)}
+          {view.own && <th aria-hidden="true" />}
           {onAsk && <th scope="col" aria-label="Ask My Accountant" />}
         </tr>
       </thead>
@@ -172,17 +167,15 @@ export function EntryGrid({ lines, intacct = [], totals, edit = null, lineOf = n
           return (
             <tr key={l.id} className={locked ? 'is-locked' : undefined}>
               <td className="acct-entry-no" title={locked || undefined}>{locked ? <Lock size={12} aria-label={locked} /> : i + 1}</td>
-              {ENTRY_COLUMNS.map((c) => cell(l, g, line, locked, c, i + 1))}
+              {cols.map((c) => cell(l, g, line, locked, c, i + 1))}{view.own && <td />}
               {onAsk && <td style={{ textAlign: 'center', padding: 0 }}><AskButton onClick={() => onAsk(l, g)} /></td>}
             </tr>
           );
         })}
         <tr className="acct-grand">
           <td />
-          <td>Total</td>
-          <td className="acct-num"><Amount value={totals.debit} /></td>
-          <td className="acct-num"><Amount value={totals.credit} /></td>
-          <td colSpan={ENTRY_COLUMNS.length - 3 + (onAsk ? 1 : 0)} />
+          {cols.map((c, i) => <td key={c.key} className={c.num ? 'acct-num' : undefined}>{c.num ? <Amount value={totals[c.key]} /> : i === 0 ? 'Total' : null}</td>)}
+          {view.own && <td />}{onAsk && <td />}
         </tr>
       </tbody>
     </table>
