@@ -381,6 +381,11 @@ class Handbook(unittest.TestCase):
         self.db.expire_all()
         self.assertIn(SUPER, hb._writers(self.db))
 
+    def test_hr_adds_a_picture_with_no_knowledge_base_grant(self):
+        with mock.patch("kb_media.upload_data_url", return_value="https://files.example/p.png"):
+            self.call(HR, "POST", "/kb/media", 201, data="data:image/png;base64,AA==")
+            self.call(CAL, "POST", "/kb/media", 403, data="data:image/png;base64,AA==")
+
     def test_it_loads_again_only_until_it_is_published(self):
         self.load()
         self.load()

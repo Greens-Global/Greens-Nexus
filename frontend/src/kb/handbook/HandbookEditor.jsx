@@ -10,6 +10,7 @@ import { dialog } from '../../ui/dialog';
 import { useToast, errText } from '../components/Toast';
 import { goKb, readAsDataUrl } from '../lib';
 import { HANDBOOK_ID } from './handbookModel';
+import { readHandbookFile } from './importHandbook';
 import { HandbookPreview } from './HandbookView';
 
 const HIDES = new Set([
@@ -69,6 +70,7 @@ function draftApi(rev, toast, setPreview) {
     get: async () => ({ id: HANDBOOK_ID, name: rev.title, status: 'active', content: { pages: [{ id: 'handbook', json: rev.blocks }] } }),
     saveLine: (summary) => { if (summary !== savedLine) { savedLine = summary; update('', { summary }).catch(() => {}); } },
     waiting: () => sending || !!unsaved,
+    readFile: async (file, opts) => { const { blocks, warnings } = await readHandbookFile(file, opts); return { json: blocks, warnings }; },
     getVersions: async () => [],
     getVersion: async () => { throw new Error('Earlier versions are on the handbook page.'); },
     putPicture: async (file) => {

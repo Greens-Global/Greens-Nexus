@@ -30,7 +30,9 @@ paths:
   `HIDES`. The ribbon's formatting is kept by `kb_blocks.sanitize(styled=
   True)`, for this page only; the reader (`Blocks.jsx`) and the print page
   (`to_html`) draw it, and the layout around the words is the reader's, so
-  an edit can never lose it. No links to other modules inside it: the hiring packet
+  an edit can never lose it. A Word file or PDF (Load From a File, and the
+  editor's Import a File) is read by `importHandbook.js` alone: structure,
+  words, bold and links come in, the file's own look never does. No links to other modules inside it: the hiring packet
   may show it later. THE REPO IS PUBLIC and the handbook is confidential:
   its text is loaded from a private file in Settings - never commit it, not
   in a seed, a test or a screenshot. The Egnyte folder stays beside it.

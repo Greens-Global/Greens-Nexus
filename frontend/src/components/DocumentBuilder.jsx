@@ -2778,7 +2778,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
     if (!isEmpty && !(await dialog.confirm('This will replace the current document content. Continue?', { confirmText: 'Replace' }))) return;
     setImporting(true);
     try {
-      const { html, json: rawJson, pageSetup: importedPageSetup, header: rawHeader, footer: rawFooter, warnings, comments: importedComments } = await importDocumentFile(file, { uploadImage: uploadImportedImage });
+      const { html, json: rawJson, pageSetup: importedPageSetup, header: rawHeader, footer: rawFooter, warnings, comments: importedComments } = await (kindApi?.readFile || importDocumentFile)(file, { uploadImage: uploadImportedImage });
       // A Word file's comments become this document's Review threads (Neil,
       // 11/11/2026: "fully word compatible"); the marks are pointed at them.
       // Each says who wrote it in Word - the thread itself is the importer's.
@@ -2797,14 +2797,12 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           out.marks = out.marks.flatMap((m) => (m.type !== 'comment' ? [m] : commentIds[m.attrs?.id] ? [{ ...m, attrs: { ...m.attrs, id: commentIds[m.attrs.id] } }] : []));
           if (!out.marks.length) delete out.marks;
         }
-        // Where a crop cannot be kept, the editor shows the whole picture, as readers will see it.
-        if (out.type === 'image' && hides.has('Crop')) out.attrs = { ...out.attrs, crop: null, wrapMode: 'inline', rotation: 0, flipH: false, flipV: false };
         if (Array.isArray(out.content)) out.content = out.content.map(pointComments);
         return out;
       };
       const directJson = rawJson ? pointComments(rawJson) : rawJson;
-      const importedHeader = rawHeader && !hides.has('Header & Footer') ? pointComments(rawHeader) : null;
-      const importedFooter = rawFooter && !hides.has('Header & Footer') ? pointComments(rawFooter) : null;
+      const importedHeader = rawHeader ? pointComments(rawHeader) : rawHeader;
+      const importedFooter = rawFooter ? pointComments(rawFooter) : rawFooter;
       const json = directJson || generateJSON(html || '<p></p>', BODY_EXTENSIONS);
       // The imported doc still carries pageBreak markers (docxToTiptap.js
       // preserves Word's own page breaks) - split it into real pages the same

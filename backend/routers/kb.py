@@ -1541,7 +1541,9 @@ def page_tasks(doc_id: str, user: dict = Depends(get_current_user), db: Session 
 # ----------------------------------------------------------------- media
 
 @router.post("/media", status_code=201)
-def upload_media(body: MediaIn, user: dict = Depends(require_author)):
+def upload_media(body: MediaIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not (kb_access.is_author(user, db) or kb_handbook.is_editor(user, db)):   # HR adds the handbook's pictures with no Knowledge Base grant
+        raise HTTPException(403, "Only Knowledge Base editors can add files")
     try:
         url = kb_media.upload_data_url(body.data, folder=re.sub(r"[^a-z0-9-]", "", (body.folder or "pages").lower()) or "pages")
     except ValueError as e:
