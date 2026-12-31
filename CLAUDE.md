@@ -513,10 +513,11 @@ keep the diff minimal.
   (`support/HelpWidget.jsx`).
   **Exception - a task and a ticket open at the standard record width**
   (Neil, 12/11/2026: "standardize it so it feels professional and
-  familiar"): 72% of the window, never under 960px or over 1320px, never
+  familiar"): 72% of the window at a MINIMUM (Neil, 12/31/2026: "make it 72% at
+  a minimum" - no pixel cap, his screen is 3840px), never under 960px, never
   wider than the window less 40px - ONE rule, `RECORD_SHEET_WIDTH` /
-  `recordSheetPx` in `tasks/components.jsx`. The task sheet's edge still
-  drags and Expand still fills the window.
+  `recordSheetPx` in `tasks/components.jsx`. The task sheet's edge drags
+  wider, never narrower than that, and Expand still fills the window.
 - **Type (Neil, 11/12/2026, DESIGN.md "Type"):** the font is Inter, bundled
   with the app (`src/fonts.css` - never Google Fonts or a second family), and every
   text size is on the scale - `FS` in `lib/typeScale.js` (meta 11, label 12,

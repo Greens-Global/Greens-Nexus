@@ -218,17 +218,15 @@ function useCollaboratorExtras() {
   };
 }
 
-// Who can be a ticket's collaborator: the People list (staff, A-Z) as the
-// Requester dropdown shows it, plus anyone already on it who is not in the
+// Who can be a ticket's collaborator: the People list (staff, A-Z), plus anyone already on it who is not in the
 // list, less the requester (already on the ticket).
-function collaboratorOptions(people, keep, requester) {
+function collaboratorPeople(people, keep, requester, nameOf) {
   const req = (requester || '').toLowerCase();
-  const rows = people.filter((p) => !p.external)
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }))
-    .map((p) => ({ id: p.email, label: p.name, desc: p.email }));
-  const known = new Set(rows.map((r) => r.id));
-  for (const e of keep || []) if (e && !known.has(e)) { rows.push({ id: e, label: e, desc: e }); known.add(e); }
-  return rows.filter((r) => r.id !== req);
+  const staff = people.filter((p) => !p.external)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }));
+  const known = new Set(staff.map((p) => p.email));
+  const extra = [...new Set(keep || [])].filter((e) => e && !known.has(e)).map((e) => ({ email: e, name: nameOf(e) || e }));
+  return [...staff, ...extra].filter((p) => p.email !== req);
 }
 
 // Plain text from a dialog going out as a reply - escaped, one <p> per line,
@@ -278,6 +276,6 @@ export {
   TICKET_COLUMNS, useTicketSites, areaForTopic, offeredAtIntake, withHelpSubtopic, listedTopic,
   statusOptions, priorityOptions, typeOptions, typeIntakeOptions, slaFilterOptions,
   statusFilterOptions, serviceAreaOptions, groupByOptions, attachmentKindOf, uploadTicketFile,
-  attachFailed, useCollaboratorExtras, collaboratorOptions, escapeHtml, textToHtml,
+  attachFailed, useCollaboratorExtras, collaboratorPeople, escapeHtml, textToHtml,
   readOnlyFieldValue, CSAT_LABELS, returnToTicketAfterRecording,
 };

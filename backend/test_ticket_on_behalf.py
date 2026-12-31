@@ -126,6 +126,29 @@ class OnBehalfTests(unittest.TestCase):
         out = self._create(AGENT, requester=GUEST)
         self.assertEqual(out["requesterId"], GUEST)
 
+    def test_a_manager_off_the_desk_may_name_a_guest(self):
+        out = self._create({"email": ME["email"], "level": 3}, requester=GUEST)
+        self.assertEqual(out["requesterId"], GUEST)
+
+    def test_the_directory_offers_guests_to_a_tickets_editor_and_not_to_everyone(self):
+        import cache
+        from routers.myhr import people_directory
+        viewer = {"email": COLLEAGUE, "level": 1}      # on the desk under `legacy`, by a Viewer grant alone
+        self.db.add(models.NexusGroup(id="g-view", name="Viewers", allowed_modules="tasks:viewer,tickets:viewer"))
+        self.db.add(models.NexusGroupMember(group_id="g-view", email=COLLEAGUE))
+        self.db.commit()
+        cache.module_grants.invalidate()
+        for user, offered in ((AGENT, True), (ME, False), (viewer, False), ({**AGENT, "external": True}, False)):
+            cache.people_directory.invalidate()
+            rows = people_directory(include_external=True, user=user, db=self.db)
+            self.assertEqual(GUEST in [r["email"] for r in rows], offered, user["email"])
+
+    def test_a_guest_with_no_company_files_under_the_filers(self):
+        self.db.query(models.NexusEmployee).filter_by(work_email=AGENT["email"]).update({"company": "co-1"})
+        self.db.commit()
+        out = self._create(AGENT, requester=GUEST)
+        self.assertEqual(self.db.get(models.TaskTicket, out["id"]).company_id, "co-1")
+
     # ── "mine" on Support ────────────────────────────────────────────────────
     def test_the_filer_and_the_requester_both_see_it_as_theirs(self):
         out = self._create(ME, requester=COLLEAGUE)

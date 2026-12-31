@@ -353,7 +353,7 @@ export default function Support({ activeSub, onSubChange }) {
   const [sort, setSort] = useState(() => (isPhone ? { key: 'updated', dir: 'desc' } : { key: 'created', dir: 'desc' }));
   const [page, setPage] = useState(1);
   const { myEmail } = useRole();
-  const people = usePeople();
+  const people = usePeople(true);   // names only: a ticket may be for an external
   const nameOf = useCallback((email) => {
     const e = (email || '').toLowerCase();
     return people.find((p) => p.email === e)?.name || '';

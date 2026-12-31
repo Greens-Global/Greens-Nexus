@@ -50,7 +50,7 @@ function SmallHead({ children }) {
 
 // One field on the grid: the label (with its history clock on hover) and the
 // value cell. `tall`: a list of people starts at the top, not the middle.
-function Prop({ label, history, historyLabel, tall = false, children }) {
+export function Prop({ label, history, historyLabel, tall = false, children }) {
   return (
     <div className={`tsk-prop${history ? ' nx-hist-row' : ''}${tall ? ' is-tall' : ''}`}>
       <span className="tsk-prop-l">
@@ -69,7 +69,8 @@ function Prop({ label, history, historyLabel, tall = false, children }) {
 // an assignee or a collaborator with an x"); the sheet's own Undo puts them back.
 // `canRemove` false = view only. No Message or Call here (Neil, 12/23/2026:
 // "we don't need the call and message option"); Discuss in Teams is the header's.
-function PeopleCell({ list, nameOf, people, empty, label, onChange, canRemove = false, onAdded = null }) {
+// A ticket's Collaborators are this same cell (TicketDrawer.jsx, 12/31/2026).
+export function PeopleCell({ list, nameOf, people, empty, label, onChange, canRemove = false, onAdded = null }) {
   const isMobile = useIsMobile();
   return (
     <Pop width={260} style={{ flex: 1, minWidth: 0 }} trigger={(t) => (

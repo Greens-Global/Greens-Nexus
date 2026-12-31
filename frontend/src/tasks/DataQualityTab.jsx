@@ -198,7 +198,7 @@ function FilterChip({ label, active, color, tint, onClick }) {
 
 export default function DataQualityTab({ store }) {
   const { tasks, bulkUpdate } = store;
-  const people = usePeople();
+  const people = usePeople(true);   // assignee - see TaskDetailDrawer
   const [openId, setOpenId] = useState(null);
   // null = every gap type (the default, "N tasks with gaps" chip). Set to a
   // GAP_DEFS key to narrow the list to just that gap - Neil's original ask
@@ -408,7 +408,7 @@ export default function DataQualityTab({ store }) {
             </select>
             <SearchSelect placeholder="Assign…" searchPlaceholder="Search people…"
               buttonStyle={{ ...selStyle, minWidth: 132 }} emptyText="No people in the directory."
-              options={[{ id: '-', label: 'Unassigned' }, ...people.map((p) => ({ id: p.email, label: p.name, keywords: p.email }))]}
+              options={[{ id: '-', label: 'Unassigned' }, ...people.map((p) => ({ id: p.email, label: p.external ? `${p.name} (External)` : p.name, keywords: p.email }))]}
               onPick={(id) => apply({ assigneeIds: id === '-' ? [] : [id] })} />
             <SearchSelect placeholder="Move To…" searchPlaceholder="Search projects…"
               buttonStyle={{ ...selStyle, minWidth: 140 }} menuMinWidth={300}
