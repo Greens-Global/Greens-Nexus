@@ -32,7 +32,7 @@ import { fmtDate as fmtDateRaw, fmtDateTime, filesFromPaste, teamInProject, fiel
 // Drawer shows an em-dash for an unset date rather than an empty cell.
 const fmtDate = (iso) => (iso ? fmtDateRaw(iso) : '-');
 import { NX, FONT, btn, input as inputStyle, STATUS_META, STATUS_ORDER, PRIORITY_META, PRIORITY_ORDER, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, PersonDot, useEscapeLayer, recordSheetPx } from './components';
+import { Avatar, Modal, PersonMultiSelect, ChipMultiSelect, SearchSelect, usePeople, useIsMobile, DateField, AttachmentViewer, ExternalTag, MenuCaption, useEscapeLayer, recordSheetPx } from './components';
 import { discussInTeams } from '../lib/teamsLinks';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
@@ -2024,7 +2024,7 @@ export function onPasteStage(e, setFiles) {
   if (files.length) { e.preventDefault(); setFiles((p) => [...p, ...files]); }
 }
 
-// The new-comment box's words, staged files and "Assign to", kept per task
+// The new-comment box's words and staged files, kept per task
 // in the draft store (taskDrafts.js) - Overview's box and the Comments
 // tab's are the same draft, so switching tabs carries it over.
 export function useCommentDraft(taskId) {
@@ -2035,15 +2035,12 @@ export function useCommentDraft(taskId) {
     setBody: (v) => set({ text: v }),
     pending,
     setPending: (v) => set((cur) => ({ files: typeof v === 'function' ? v(cur.files || []) : v })),
-    assignTo: d.assignTo || '',
-    setAssignTo: (v) => set({ assignTo: v }),
     clear,
     // A comment that did not post comes back in front of whatever was typed
     // or staged while it was on its way.
     restore: (sent) => set((cur) => ({
       text: isEmptyDoc(cur.text) ? sent.text : `${sent.text}${cur.text}`,
       files: [...(sent.files || []), ...(cur.files || [])],
-      assignTo: cur.assignTo || sent.assignTo,
     })),
   };
 }
@@ -2080,7 +2077,7 @@ function UnsentPrompt({ drafts, taskById, activeId, onKeep, onDiscard, onSent })
   const sendOne = async (d, said) => {
     const text = d.text || '';
     if (d.kind === 'comment') {
-      const c = await addComment(d.taskId, text, d.assignTo ? { assignee_email: d.assignTo } : {});
+      const c = await addComment(d.taskId, text);
       if (d.files?.length && c?.id) {
         const bad = await uploadPendingAttachments(d.taskId, c.id, d.files);
         if (bad.length) {
@@ -2198,7 +2195,7 @@ export function useFailureLine(taskId) {
 
 function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAll, canComment = true, canPin = true }) {
   // The same draft as the Comments tab's box (useCommentDraft).
-  const { body, setBody, pending, setPending, assignTo, setAssignTo, clear: clearComment } = useCommentDraft(task.id);
+  const { body, setBody, pending, setPending, clear: clearComment } = useCommentDraft(task.id);
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
   // Why the comment did not post - said under the box, the words stay in it.
@@ -2223,7 +2220,7 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
     setPostError('');
     let c;
     try {
-      c = await addComment(task.id, body, assignTo ? { assignee_email: assignTo } : {});
+      c = await addComment(task.id, body);
     } catch (e) {
       // Nothing else says so (the store does not): "Posting..." used to
       // flip back with no word.
@@ -2299,11 +2296,10 @@ function QuickComment({ task, addComment, getComments, nameOf, myEmail, onViewAl
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email. ⌘/Ctrl+Enter to post.
           </span>
-          <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
           <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={isEmptyDoc(body) || busy || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
             busyLabel="Posting…" doneLabel="Posted"
             style={{ ...btn('primary'), opacity: (isEmptyDoc(body) || busy || voiceRec) ? 0.5 : 1, flexShrink: 0 }}>
-            {assignTo ? 'Assign Comment' : 'Comment'}
+            Comment
           </LoadingButton>
         </div>
       )}
@@ -2449,7 +2445,7 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
     el.animate?.([{ boxShadow: `0 0 0 2px ${NX.blue}` }, { boxShadow: `0 0 0 2px ${NX.blue}`, offset: 0.7 }, { boxShadow: '0 0 0 2px transparent' }],
       { duration: still ? 1 : 2400 });
   }, [focusComment, comments]);
-  const { body, setBody, pending, setPending, assignTo, setAssignTo, clear: clearComment, restore } = useCommentDraft(task.id);
+  const { body, setBody, pending, setPending, clear: clearComment, restore } = useCommentDraft(task.id);
   const people = usePeople();
   const [attachments, reloadAttachments] = useCommentAttachments(task.id);
   const uploads = useCommentUploads(task.id, reloadAttachments);
@@ -2457,11 +2453,11 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
   const [notReached, setNotReached] = useFailureLine(task.id);
   const submit = async () => {
     if (isEmptyDoc(body)) return;
-    const sent = { text: body, assignTo, files: pending };
+    const sent = { text: body, files: pending };
     clearComment();
     setPostError('');
     let why = null;
-    const c = await addComment(task.id, body, assignTo ? { assignee_email: assignTo } : {}).catch((e) => { why = e; return null; });
+    const c = await addComment(task.id, body).catch((e) => { why = e; return null; });
     // Refused: the words come back into the box instead of vanishing, and
     // the line under it says it did not post.
     if (!c) { restore(sent); setPostError(commentFailure(why)); return; }
@@ -2489,9 +2485,8 @@ function CommentsTab({ task, nameOf, myEmail, getComments, addComment, focusComm
           <span style={{ fontSize: 11, color: NX.faint }}>
             Type <b>@</b> to mention someone - they'll get an email.
           </span>
-          <span style={{ marginLeft: 'auto' }}><AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} /></span>
           <button onClick={submit} disabled={isEmptyDoc(body) || voiceRec} title={voiceRec ? STOP_VOICE_FIRST : undefined}
-            style={{ ...btn('primary'), opacity: isEmptyDoc(body) || voiceRec ? 0.5 : 1 }}>{assignTo ? 'Assign Comment' : 'Send'}</button>
+            style={{ ...btn('primary'), marginLeft: 'auto', opacity: isEmptyDoc(body) || voiceRec ? 0.5 : 1 }}>Send</button>
         </div>
       </div>}
       {readFailed && <CommentsNotLoaded onRetry={reload} kept={!!comments?.length} />}
@@ -2539,18 +2534,6 @@ export function useCommentHandlers(task, addComment, reload, { canComment = true
   return all;
 }
 
-// "Assign to" beside the Send button: pick a person and the comment posts as
-// an action item for them (a bell and an email of their own; closed by
-// resolving it). Reads as a dot until someone is chosen.
-export function AssignToggle({ value, onChange, people, nameOf }) {
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: value ? NX.ink : NX.faint, whiteSpace: 'nowrap' }}>
-      <PersonDot value={value} people={people} nameOf={nameOf} onChange={onChange} size={18}
-        emptyTitle="Assign this comment to someone" nobodyLabel="Nobody (not an action item)" />
-      {value ? <>Assign to <b>{nameOf(value)}</b> <button type="button" onClick={() => onChange('')} aria-label="Do not assign" style={{ ...btn('ghost'), padding: 2, color: NX.faint }}><X size={11} /></button></> : 'Assign to…'}
-    </span>
-  );
-}
 // ── Activity ────────────────────────────────────────────────────────────────
 // All Activity: one line per event, a save's field edits folded into one
 // ("changed Priority and Start Date") so editing a task does not flood it.
