@@ -2,7 +2,7 @@
 // Round 2): always in view, never behind a tab. It is the box the Overview
 // and the Comments tab had - the same draft (taskDrafts.js, so closing the
 // sheet with unsent words asks Keep Editing / Discard, Neil, Oct 29 2026),
-// @mentions, record links, voice notes, "Assign to", files staged from the
+// @mentions, record links, voice notes, files staged from the
 // paperclip or pasted with Ctrl+V, and the Comment button that carries its
 // own answer (ui/LoadingButton).
 //
@@ -19,11 +19,11 @@ import LoadingButton, { usePressed } from '../../ui/LoadingButton';
 import { canDictate, canRecord, clock, useVoiceRecorder, STOP_VOICE_FIRST } from '../../lib/voice';
 import {
   useCommentDraft, useCommentUploads, useFailureLine, commentFailure, onPasteStage,
-  PendingAttachments, FailedUploads, AssignToggle, NotReachedLine,
+  PendingAttachments, FailedUploads, NotReachedLine,
 } from '../TaskDetailDrawer';
 
-const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment, onPosted, reloadAttachments, canComment = true, notReached = '' }, ref) {
-  const { body, setBody, pending, setPending, assignTo, setAssignTo, clear: clearComment, restore } = useCommentDraft(task.id);
+const TaskComposer = forwardRef(function TaskComposer({ task, addComment, onPosted, reloadAttachments, canComment = true, notReached = '' }, ref) {
+  const { body, setBody, pending, setPending, clear: clearComment, restore } = useCommentDraft(task.id);
   const people = usePeople();
   const [busy, setBusy] = useState(false);
   // Why the comment did not post - said under the box, the words stay in it.
@@ -69,11 +69,11 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
     setPostError('');
     // The box empties now, so what is typed while this posts is the next
     // comment; refused, the words come back in front of it.
-    const sent = { text: body, assignTo, files: pending };
+    const sent = { text: body, files: pending };
     clearComment();
     let c;
     try {
-      c = await addComment(task.id, sent.text, assignTo ? { assignee_email: assignTo } : {});
+      c = await addComment(task.id, sent.text);
     } catch (e) {
       restore(sent);
       setPostError(commentFailure(e));
@@ -151,11 +151,10 @@ const TaskComposer = forwardRef(function TaskComposer({ task, nameOf, addComment
             </button>
           )}
           <span className="tsk-grow" />
-          <AssignToggle value={assignTo} onChange={setAssignTo} people={people} nameOf={nameOf} />
           <LoadingButton className="" {...pressed.of('post')} onClick={submit} disabled={off} title={voiceRec ? STOP_VOICE_FIRST : '⌘/Ctrl+Enter to post'}
             busyLabel="Posting…" doneLabel="Posted"
             style={{ ...btn('primary'), opacity: off ? 0.5 : 1, flexShrink: 0 }}>
-            {assignTo ? 'Assign Comment' : 'Comment'}
+            Comment
           </LoadingButton>
         </div>
       </div>

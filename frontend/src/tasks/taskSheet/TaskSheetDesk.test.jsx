@@ -16,7 +16,7 @@ const ME = 'me@x.com';
 const today = new Date();
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const task = {
-  id: 't1', title: 'Review change order #14 - grading', status: 'in_progress', priority: 'urgent', projectId: 'p1', parentTaskId: '',
+  id: 't1', code: 'TASK-77', title: 'Review change order #14 - grading', status: 'in_progress', priority: 'urgent', projectId: 'p1', parentTaskId: '',
   assigneeIds: [ME], subtaskIds: [], commentIds: ['c1'], attachmentIds: [], followerIds: [], tags: [],
   customFieldValues: {}, completed: false, description: '<p>Check the quantities</p>', dueOn: iso(today),
 };
@@ -69,6 +69,9 @@ describe('the task sheet on a computer', () => {
     expect(within(fields).getByRole('button', { name: 'Priority' })).toBeTruthy();
     // The comment box, always there.
     expect(screen.getByTestId('task-composer')).toBeTruthy();
+    // Neither the task's number nor an Assign to beside Comment (Neil, 12/30/2026).
+    expect(screen.queryByText(/TASK-77/)).toBeNull();
+    expect(screen.queryByText('Assign to…')).toBeNull();
     // Comments and changes in one thread.
     await waitFor(() => expect(screen.getByText('Numbers look high')).toBeTruthy());
     await waitFor(() => expect(screen.getAllByTestId('task-thread-event').length).toBe(1));

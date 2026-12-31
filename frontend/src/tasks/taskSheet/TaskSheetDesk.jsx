@@ -153,7 +153,7 @@ export default function TaskSheetDesk(props) {
     <div className="tsk" data-testid="task-sheet-desk">
       <div className="tsk-head">
         <div className="tsk-meta">
-          <span className="tsk-meta-words">{[task.code, task.projectId ? projectName(task.projectId) : ''].filter(Boolean).join(' · ')}</span>
+          <span className="tsk-meta-words">{task.projectId ? projectName(task.projectId) : ''}</span>
           <button type="button" onClick={onMarkComplete} disabled={!canEdit}
             title={!canEdit ? VIEW_ONLY_TITLE : missed ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
             style={{ ...outline, color: missed ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
