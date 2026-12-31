@@ -7504,6 +7504,32 @@ def geofence_punches(email: str = "", start: str = "", end: str = "",
             "outOfFence": sum(1 for r in rows if r["geoStatus"] == "out_of_fence")}
 
 
+def _live_points(db: Session, emails=None) -> dict:
+    """email -> the newest ping of each person's OPEN live-location session
+    (iPhone app or enrolled device), skipping sessions gone quiet past the
+    idle window (/track/live closes those). One grouped query for everyone,
+    so the Locations map doesn't run a query per person."""
+    from sqlalchemy import func
+    q = (db.query(TrackPing.session_id, func.max(TrackPing.at), func.max(TrackPing.received_at))
+         .join(TrackSession, TrackSession.id == TrackPing.session_id)
+         .filter(TrackSession.ended_at == ""))
+    if emails is not None:
+        q = q.filter(TrackSession.employee_email.in_(list(emails)))
+    now = datetime.now(timezone.utc)
+    newest = {}
+    for sid, at, received in q.group_by(TrackPing.session_id).all():
+        contact = _parse_iso(received or "")
+        if contact is None or (now - contact).total_seconds() > _TRACK_IDLE_STOP_SEC:
+            continue
+        ping = (db.query(TrackPing).filter(TrackPing.session_id == sid, TrackPing.at == at).first())
+        if ping is None:
+            continue
+        email = (ping.employee_email or "").lower()
+        if email not in newest or (ping.at or "") > (newest[email].at or ""):
+            newest[email] = ping
+    return newest
+
+
 @router.get("/locations")
 def team_locations(user: dict = Depends(require_tracking_read), db: Session = Depends(get_db)):
     """Each employee's LATEST punch location, for the Locations map. Scoped to the
@@ -7525,7 +7551,13 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
     punchers = [r[0] for r in db.query(TimePunch.employee_email)
                 .filter(TimePunch.voided == 0, TimePunch.lat.isnot(None), TimePunch.lat != "")
                 .distinct().all()]
-    for email in sorted({(e or "").lower() for e in punchers if e}):
+    # Live location (Sagar, 12/30/2026): while someone is clocked in and their
+    # iPhone is sharing, the newest live point beats the punch spot - a punch
+    # from a desktop with location off otherwise left them on an old pin
+    # reading "Last known location". Sharing people with no located punch at
+    # all are listed too.
+    live = _live_points(db, scope)
+    for email in sorted({(e or "").lower() for e in punchers if e} | set(live)):
         if scope is not None and email not in scope:
             continue
         em = by_email.get(email)
@@ -7540,8 +7572,6 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
                .filter(TimePunch.employee_email == email, TimePunch.voided == 0,
                        TimePunch.lat.isnot(None), TimePunch.lat != "")
                .order_by(TimePunch.at.desc()).first())
-        if not loc:
-            continue
         last = (db.query(TimePunch).filter(TimePunch.employee_email == email, TimePunch.voided == 0)
                 .order_by(TimePunch.at.desc()).first())
         last_kind = last.kind if last else ""
@@ -7549,14 +7579,27 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
         status = ("on_break" if last_kind == "break_start"
                   else "working" if last_kind in ("in", "break_end")
                   else "off")
-        # Device the LOCATION punch came from - a phone gives real GPS, a desktop
-        # only a coarse Wi-Fi/IP fix, so this explains the accuracy at a glance.
-        ua = (loc.user_agent or "").lower()
-        device = "mobile" if any(k in ua for k in ("mobi", "android", "iphone", "ipad", "ipod")) else "desktop"
+        ping = live.get(email) if status != "off" else None
+        if ping is not None and loc is not None and (_parse_iso(ping.at) or datetime.min.replace(tzinfo=timezone.utc)) \
+                <= (_parse_iso(loc.at) or datetime.min.replace(tzinfo=timezone.utc)):
+            ping = None   # a fresher located punch wins
+        if not loc and ping is None:
+            continue
         ent = ents.get(em.company or "")
-        # Judged now against today's allowed sites, like the timecard (Sep 29).
-        g = _live_geo(db, email, [loc]).get(loc.id) or {"geo_status": loc.geo_status or "no_location",
-                                                          "work_site_name": loc.work_site_name or ""}
+        if ping is not None:
+            # A live point: judged against the work sites when it arrived.
+            device = "mobile"
+            g = {"geo_status": ping.geo_status or "no_location", "work_site_name": ping.work_site_name or ""}
+            spot = SimpleNamespace(lat=ping.lat, lng=ping.lng, accuracy_m=ping.accuracy_m, at=ping.at)
+        else:
+            # Device the LOCATION punch came from - a phone gives real GPS, a desktop
+            # only a coarse Wi-Fi/IP fix, so this explains the accuracy at a glance.
+            ua = (loc.user_agent or "").lower()
+            device = "mobile" if any(k in ua for k in ("mobi", "android", "iphone", "ipad", "ipod")) else "desktop"
+            # Judged now against today's allowed sites, like the timecard (Sep 29).
+            g = _live_geo(db, email, [loc]).get(loc.id) or {"geo_status": loc.geo_status or "no_location",
+                                                              "work_site_name": loc.work_site_name or ""}
+            spot = loc
         people.append({
             "email": email,
             "name": f"{em.first_name} {em.last_name}".strip() or email,
@@ -7566,18 +7609,22 @@ def team_locations(user: dict = Depends(require_tracking_read), db: Session = De
             "companyId": em.company or "",
             "companyName": (ent.name if ent else ""),
             "country": (ent.country if ent else ""),
-            "lat": loc.lat, "lng": loc.lng, "accuracyM": loc.accuracy_m or 0,
+            "lat": spot.lat, "lng": spot.lng, "accuracyM": spot.accuracy_m or 0,
             "geoStatus": g["geo_status"],
             "workSiteName": g.get("work_site_name") or "",
-            "at": loc.at,
+            "at": spot.at,
             "clockedIn": status != "off",
             "status": status,
             "device": device,
             # The location is STALE when the current (latest) punch carried no
             # coordinates - e.g. clocked in from a desktop that didn't share
             # location - so this pin is a last-known spot, not where they are now.
-            "locStale": bool(last and loc.id != last.id),
-            "statusAt": last.at if last else loc.at,
+            # A live phone point is never stale.
+            "locStale": ping is None and bool(last and loc.id != last.id),
+            # True when the pin is the phone's live location, not a punch.
+            "live": ping is not None,
+            "permission": (ping.permission or "") if ping is not None else "",
+            "statusAt": last.at if last else spot.at,
         })
     return {"people": people}
 
@@ -10816,6 +10863,15 @@ class DiscardAllIn(BaseModel):
     include_drafts: bool = False
 
 
+def _finish_removal(db: Session, row, actor: str, companies=None) -> None:
+    """Discard on a leaver's shift (shift_offboard.after_they_left): it comes
+    off for good, as a Share would take it, instead of going back on."""
+    import shift_calendar
+    shift_log.record(db, "removed", row, actor, before=shift_log.snapshot(row), reason="offboarded", companies=companies)
+    shift_calendar.enqueue_delete(db, row.id, row.employee_email)
+    db.delete(row)
+
+
 @router.post("/schedule/discard-all")
 def discard_all_changes(body: DiscardAllIn, user: dict = Depends(require_schedule_write),
                         db: Session = Depends(get_db)):
@@ -10851,18 +10907,26 @@ def discard_all_changes(body: DiscardAllIn, user: dict = Depends(require_schedul
     # Locked before they are put back (12/29/2026, the planner review -
     # _locked_now); a change a Share took in the meantime is no longer here
     # to discard.
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    lock_requests_for_shifts(db, [r.id for r in mine if r.pending_delete])   # the lock order, as _locked_to_share
     mine = [r for r in _lock_rows(db, mine) if r.published and (r.pending_delete or _pending(r))]
+    import shift_offboard
+    gone = shift_offboard.after_they_left(db, mine)
     # Every discarded change is an event: one read of the companies and one
     # insert for the lot (12/29/2026, the planner review - shift_log.bulk).
     with shift_log.bulk(db, mine) as companies:
         for r in mine:
+            n += 1
+            if r.id in gone:
+                _finish_removal(db, r, user["email"], companies)
+                continue
             shift_log.record(db, "discarded", r, user["email"],
                              before=shift_log.snapshot({**_pending(r), "date": r.work_date, "email": r.employee_email}
                                                        if not r.pending_delete else r, pendingDelete=bool(r.pending_delete)),
                              after=shift_log.snapshot(r), companies=companies)
             r.pending_json, r.pending_delete = "", 0
             restored.append(r.id)
-            n += 1
+    cancel_requests_for_shifts(db, list(gone), user["email"])
     import shift_calendar
     shift_calendar.enqueue(db, restored)   # Phase 3a: the Outlook events follow what staff see
     db.commit()
@@ -10882,7 +10946,13 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
     # The same rows Share locks, locked the same way but without waiting
     # (12/29/2026, the planner review - _locked_now): a Discard never undoes
     # half of a Share in flight.
-    rows = _locked_now(db, _unshared_query(db, user, d0, d1, body.group_id or "", body.emails))
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    query = _unshared_query(db, user, d0, d1, body.group_id or "", body.emails)
+    lock_requests_for_shifts(db, [i for (i,) in query.filter(ScheduledShift.pending_delete == 1)
+                                  .with_entities(ScheduledShift.id)])   # the lock order, as _locked_to_share
+    rows = _locked_now(db, query)
+    import shift_offboard
+    gone = shift_offboard.after_they_left(db, rows)
     # One read of the companies and one insert of the events for the lot
     # (12/29/2026, the planner review - shift_log.bulk).
     with shift_log.bulk(db, rows) as companies:
@@ -10892,6 +10962,8 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
                                  reason="Discarded before sharing", companies=companies)
                 shift_calendar.enqueue_delete(db, r.id, r.employee_email)
                 db.delete(r)
+            elif r.id in gone:
+                _finish_removal(db, r, user["email"], companies)
             else:
                 shift_log.record(db, "discarded", r, user["email"],
                                  before=shift_log.snapshot({**_pending(r), "date": r.work_date, "email": r.employee_email}
@@ -10903,6 +10975,7 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
                 else:
                     restored.append(r.id)
             n += 1
+    cancel_requests_for_shifts(db, list(gone), user["email"])
     shift_calendar.enqueue(db, restored)
     db.commit()
     return {"discarded": n}
@@ -11375,6 +11448,8 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
                               db: Session = Depends(get_db)):
     """Drop a published shift's unshared edit and/or pending removal, back to
     what staff see (Teams "Discard changes")."""
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    lock_requests_for_shifts(db, [sched_id])   # the lock order: the requests about it, then the shift
     # Row lock, as update_scheduled (12/29/2026, the planner review).
     row = _locked_shift(db, sched_id)
     if not row:
@@ -11384,6 +11459,13 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
         raise HTTPException(403, _outside_team_words(db, user, row))
     if not row.published:
         raise HTTPException(400, "This shift has never been published - edit or remove it instead.")
+    import shift_offboard
+    if shift_offboard.after_they_left(db, [row]):
+        out = _sched_dict(row, {}, effective=True, team_tz=_team_tz(db))
+        _finish_removal(db, row, user["email"])
+        cancel_requests_for_shifts(db, [sched_id], user["email"])
+        db.commit()
+        return {**out, "gone": True}
     if row.pending_delete or _pending(row):
         shift_log.record(db, "discarded", row, user["email"],
                          before=shift_log.snapshot({**_pending(row), "date": row.work_date, "email": row.employee_email}

@@ -85,6 +85,17 @@ export function validate(file, kind = kindOf(file)) {
 }
 
 // ── EXIF ────────────────────────────────────────────────────────────────────
+// EXIF keeps "2026:10:15 09:13:22", the camera's wall clock, and only newer
+// phones add the zone. It goes up as that wall time and the server reads it on
+// the jobsite's clock (12/30/2026: read on this computer's, a morning photo
+// uploaded from India was dated the evening before).
+const EXIF_TIME = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}:\d{2}:\d{2})/;
+const EXIF_ZONE = /^[+-]\d{2}:\d{2}$/;
+function wallTime(value, zone) {
+  const m = EXIF_TIME.exec(String(value || ''));
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}${EXIF_ZONE.test(zone || '') ? zone : ''}` : '';
+}
+
 /** { takenAt, latitude, longitude } - all optional.
  *
  *  `takenAt` is the whole reason this exists. A worker photographs at 09:13 and
@@ -95,11 +106,10 @@ export async function readExif(file) {
   if (kindOf(file) !== 'photo') return {};
   try {
     const { parse } = await import('exifr');
-    const d = await parse(file, { pick: ['DateTimeOriginal', 'CreateDate', 'latitude', 'longitude'] });
+    const d = await parse(file, { reviveValues: false, pick: ['DateTimeOriginal', 'CreateDate', 'OffsetTimeOriginal', 'latitude', 'longitude'] });
     if (!d) return {};
-    const taken = d.DateTimeOriginal || d.CreateDate;
     return {
-      takenAt: taken instanceof Date && !Number.isNaN(+taken) ? taken.toISOString() : '',
+      takenAt: wallTime(d.DateTimeOriginal || d.CreateDate, d.OffsetTimeOriginal),
       latitude: Number.isFinite(d.latitude) ? d.latitude : undefined,
       longitude: Number.isFinite(d.longitude) ? d.longitude : undefined,
     };

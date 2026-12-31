@@ -97,6 +97,72 @@ class Timeline(Base):
         self.assertEqual(self.fresh(models.ConstructionMedia, "m1").url, PIC)   # the file never changes
 
 
+class TakenDate(Base):
+    """A photo sits on the day it was taken at the jobsite (12/30/2026: old
+    photos brought over from Egnyte all showed the day they were uploaded)."""
+
+    def _add(self, mid, **over):
+        body = {"id": mid, "kind": "photo", "url": PIC, "mime_type": "image/png", "size_bytes": 8, **over}
+        return self.client.post("/construction/projects/pa/media", json=body)
+
+    def _row(self, mid):
+        return next(p for p in self.client.get("/construction/projects/pa/timeline").json()["photos"] if p["id"] == mid)
+
+    def setUp(self):
+        super().setUp()
+        self.db.query(models.ConstructionProject).filter_by(id="pa").update({"time_zone": "America/Los_Angeles"})
+        self.db.commit()
+        self.as_(CREW)
+
+    def test_the_photos_own_clock_is_the_jobsites(self):
+        # 8:30 PM on the wall in California is 10/15, wherever it was uploaded from.
+        self.assertEqual(self._add("photo-wall-1", taken_at="2026-10-15T20:30:00").status_code, 201)
+        self.assertEqual(self._row("photo-wall-1")["takenAt"], "2026-10-16T03:30:00+00:00")
+        self.assertEqual(self._row("photo-wall-1")["day"], "2026-10-15")
+        # A photo that names its zone, and one from an app opened before this change, are moments already.
+        self._add("photo-offset", taken_at="2026-10-15T09:13:22-07:00")
+        self._add("photo-utc-01", taken_at="2026-10-15T16:13:22.000Z")
+        self.assertEqual(self._row("photo-offset")["takenAt"], "2026-10-15T16:13:22+00:00")
+        self.assertEqual(self._row("photo-utc-01")["day"], "2026-10-15")
+        # A date nobody can read is no date: the day it was added.
+        self._add("photo-broken", taken_at="0000-00-00T00:00:00")
+        self.assertEqual(self.fresh(models.ConstructionMedia, "photo-broken").taken_at, "")
+
+    def test_a_photo_date_given_with_the_photos(self):
+        self._add("photo-typed-1", taken_on="2026-10-15")
+        self.assertEqual((self._row("photo-typed-1")["takenAt"], self._row("photo-typed-1")["day"]), ("2026-10-15", "2026-10-15"))
+        # The photo's own time is kept when it is of that day, and gives way when it is not.
+        self._add("photo-typed-2", taken_on="2026-10-15", taken_at="2026-10-15T09:13:22")
+        self._add("photo-typed-3", taken_on="2026-10-15", taken_at="2026-11-20T09:13:22")
+        self.assertEqual(self._row("photo-typed-2")["takenAt"], "2026-10-15T16:13:22+00:00")
+        self.assertEqual(self._row("photo-typed-3")["takenAt"], "2026-10-15")
+        for bad in ("2026-13-45", "10/15/2026", "2999-01-01"):
+            self.assertEqual(self._add("photo-typed-4", taken_on=bad).status_code, 422, bad)
+
+    def test_the_date_of_a_photo_already_there_can_be_set(self):
+        self._photos()
+        self.assertEqual(self.client.patch("/construction/media/m2/meta", json={"taken_on": "2026-10-15"}).status_code, 403)
+        self.as_(CREW2)
+        r = self.client.patch("/construction/media/m2/meta", json={"taken_on": "2026-10-15"})
+        self.assertEqual((r.status_code, r.json()["takenAt"]), (200, "2026-10-15"), r.text)
+        self.assertEqual([p["id"] for p in self.client.get("/construction/projects/pa/timeline").json()["photos"]][-1], "m2")
+        A = models.ConstructionActivity
+        said = [a.detail for a in self.db.query(A).filter(A.entity_id == "m2").all()]
+        self.assertEqual(said, ["changed a photo's date from 11/04/2026 to 10/15/2026"])
+        # The same day again changes nothing: the time it was taken stays.
+        self.client.patch("/construction/media/m1/meta", json={"taken_on": "2026-11-02"})
+        self.assertEqual(self.fresh(models.ConstructionMedia, "m1").taken_at, "2026-11-02T16:00:00+00:00")
+        self.assertEqual(self.client.patch("/construction/media/m1/meta", json={"taken_on": "2999-01-01"}).status_code, 422)
+
+    def test_a_photo_known_only_by_its_day_is_in_that_days_week(self):
+        import construction_worker as W
+        self._add("photo-monday", taken_on="2026-10-12")
+        job = self.fresh(models.ConstructionProject, "pa")
+        self.assertTrue(W.week_has_anything(self.db, job, "2026-10-12"))
+        self.assertFalse(W.week_has_anything(self.db, job, "2026-10-05"))
+        self.assertEqual(W._media_day(self.db, self.fresh(models.ConstructionMedia, "photo-monday")), "2026-10-12")
+
+
 class Pairs(Base):
     def test_a_pair_of_two_visible_photos_taken_apart_softly(self):
         self._photos()

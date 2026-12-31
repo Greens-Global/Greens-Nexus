@@ -1601,7 +1601,8 @@ def discard_changes(args, user, db, bg, go: bool, state: str = "", app: str = ""
         return W._preview(user, "schedule_discard_changes", args,
                           f"Throws away {n} unshared change{'' if n == 1 else 's'} "
                           f"({team.name + ' team, ' if team is not None else ''}{H.us(a)} - {H.us(b)}), whoever made them. "
-                          "Drafts are deleted; edits and removals go back to what the team sees. Nobody is told, and "
+                          "Drafts are deleted; edits and removals go back to what the team sees, except that the shifts of someone who "
+                          "has left are removed for good. Nobody is told, and "
                           "it cannot be undone.\n\n" + "\n".join(_review_words(review, _shown(db, rows))), state=now)
     _stop_if_changed(now, state, "thrown away")
     got = tc.discard_all_changes(tc.DiscardAllIn(start_date=a.isoformat(), end_date=b.isoformat(),
