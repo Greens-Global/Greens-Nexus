@@ -79,6 +79,8 @@ ROUTES = {
     ("GET", "/kb/courses/{cid}/versions"): "wall",
     ("POST", "/kb/flags/{fid}/resolve"): "wall",
     ("GET", "/kb/health"): "list",
+    ("GET", "/kb/handbook"): "own",                   # where the handbook stands for the caller
+    ("POST", "/kb/handbook"): "own",                  # HR and Super Administrators only (test_kb_handbook.py)
     ("GET", "/kb/home"): "list",
     ("POST", "/kb/import"): "create",
     ("POST", "/kb/import/convert"): "create",       # Import As Is: authors only, saves nothing

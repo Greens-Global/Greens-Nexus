@@ -11,7 +11,7 @@ import OtherPhones from '../people/OtherPhones';
 import PhoneField from '../components/PhoneField';
 import { formatPhone, profileCountry } from '../lib/phone';
 import { api } from '../api';
-import EmployeeHandbookRow from '../components/EmployeeHandbookRow';
+import EmployeeHandbookRow, { NexusHandbookRow } from '../components/EmployeeHandbookRow';
 import { SkeletonBlocks, Spinner, CountSkeleton } from '../components/AsyncState';
 import { formatDate, formatDateLong } from '../lib/datetime';
 import { approvedLeaveDays, fmtDays } from '../lib/workdayStats';
@@ -178,6 +178,13 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
       .catch(() => { if (on) setHandbook({ failed: true }); });
     return () => { on = false; };
   }, [profile?.handbookFolder]);
+  // The handbook kept in Nexus (Pranshu, 12/31/2026); a failed load leaves the row out - its bell and the yellow bar still lead there.
+  const [nexusBook, setNexusBook] = useState(null);
+  useEffect(() => {
+    let on = true;
+    api.kbHandbook().then(d => { if (on) setNexusBook(d); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
   const [assetFilter, setAssetFilter] = useState('all');
   const [askFilter, setAskFilter] = useState('all');
   const [askOpen, setAskOpen] = useState(false);
@@ -709,7 +716,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
               {/* My Documents (Neil, 12/16/2026: "Move My Documents under My
                   Schedule" - it was under My Equipment in the left column
                   since 11/08/2026). One line while there is no document. */}
-              {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed ? (
+              {totalDocCount === 0 && !profile?.handbookUrl && !handbook?.failed && !nexusBook?.available ? (
                 <div className="dash-card wd-oneline myhr-span2">
                   <span className="dash-card-title">My Documents</span>
                   <span className="wd-oneline-text">{acting ? 'Pay stubs and documents are not shown while acting as someone.' : 'No documents yet.'}</span>
@@ -723,6 +730,7 @@ export function MyHROverview({ onOpenTimeOff, onOpenPurchase, clock = null, focu
                       style={{ fontSize: 12, padding: '5px 10px', height: 'auto', width: 130 }} />
                   ) : <FileText size={15} style={{ color: 'var(--muted)' }} />)}
                 {/* California employees only - the server sends no link to anyone else (Neil, 12/02/2026). */}
+                <NexusHandbookRow book={nexusBook} />
                 <EmployeeHandbookRow url={profile?.handbookUrl} />
                 {handbook?.failed && (
                   <div style={{ fontSize: 12, color: 'var(--muted)', padding: '9px 0', borderBottom: '1px solid var(--line)' }}>

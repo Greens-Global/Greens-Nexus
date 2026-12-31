@@ -19,6 +19,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import auth
+import bell_settle
 import kb_access
 import kb_ai
 import kb_audience
@@ -26,9 +27,11 @@ import kb_blocks
 import kb_core
 import kb_filer
 import kb_graph
+import kb_handbook
 import kb_media
 import kb_search
 import models
+import person_zone
 from auth import get_current_user
 from bell_checks import kb as kb_bells
 from database import SessionLocal, get_db
@@ -124,6 +127,14 @@ class ResolveIn(BaseModel):
 
 class SignIn(BaseModel):
     typed_name: str
+    time_zone: str = ""       # the signer's device: their own date goes on the signature
+    version: str = ""         # the version they read
+
+
+class HandbookLoad(BaseModel):
+    title: str = "Employee Handbook"
+    summary: str = ""
+    blocks: dict
 
 
 class FeedbackIn(BaseModel):
@@ -194,12 +205,18 @@ class NudgeIn(BaseModel):
 
 # ----------------------------------------------------------------- helpers
 
-def _clean_blocks(blocks) -> dict:
-    return kb_blocks.sanitize(blocks, image_ok=kb_media.is_storage_url)
+def _clean_blocks(blocks, styled: bool = False) -> dict:
+    return kb_blocks.sanitize(blocks, image_ok=kb_media.is_storage_url, styled=styled)
 
 
 def _name(db: Session, email: str) -> str:
     return kb_access.display_name(db, email)
+
+
+def _audience_text(db: Session, d: models.KbDocument) -> str:
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.AUDIENCE_TEXT
+    return kb_audience.describe(kb_audience.loads(d.audience), db) if d.audience else "Everyone"
 
 
 def _tags(d: models.KbDocument) -> list[str]:
@@ -332,10 +349,10 @@ def _page_full(db: Session, d: models.KbDocument, user: dict) -> dict:
         "effective_date": d.effective_date or "", "review_every_months": kb_core.review_months(db, d),
         "live_from": d.live_from or "", "is_live": kb_core.is_live(d),
         "readers": kb_audience.loads(d.readers) if d.readers else {"everyone": True},
-        "readers_text": kb_audience.describe(kb_audience.loads(d.readers), db) if d.readers else "Everyone in the company",
+        "readers_text": kb_handbook.AUDIENCE_TEXT if kb_handbook.is_handbook(d) else kb_audience.describe(kb_audience.loads(d.readers), db) if d.readers else "Everyone in the company",
         "review": kb_core.review_state(db, d), "signing": _signing(d), "nexus_sign_available": kb_core.NEXUS_SIGN_FOR_POLICIES,
         "audience": kb_audience.loads(d.audience) if d.audience else {"everyone": True},
-        "audience_text": kb_audience.describe(kb_audience.loads(d.audience), db) if d.audience else "Everyone",
+        "audience_text": _audience_text(db, d),
         "signoff": kb_core.signoff_state(db, d, me),
         "feedback": {"helpful": sum(1 for f in fb if f.helpful), "not_helpful": sum(1 for f in fb if not f.helpful),
                      "mine": (None if not mine else bool(mine.helpful))},
@@ -808,6 +825,7 @@ def create_page(body: PageCreate, user: dict = Depends(require_author), db: Sess
 def update_page(doc_id: str, body: PageUpdate, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     d = kb_access.get_page(db, doc_id, user)
     kb_access.assert_edit(d, user, db)
+    kb_handbook.refuse_direct_change(d)
     _check_rev(d, body.rev)
     editing_content = body.blocks is not None or body.title is not None or body.summary is not None
     if editing_content and d.status == "approved":
@@ -820,7 +838,7 @@ def update_page(doc_id: str, body: PageUpdate, user: dict = Depends(get_current_
     if body.summary is not None:
         d.summary = body.summary.strip()[:300]
     if body.blocks is not None:
-        kb_core.set_content(d, _clean_blocks(body.blocks))
+        kb_core.set_content(d, _clean_blocks(body.blocks, kb_handbook.is_handbook(d)))
     if body.page_type in PAGE_TYPES and d.status != "approved":
         d.page_type = body.page_type
     if body.collection_id is not None:
@@ -871,6 +889,7 @@ def submit_page(doc_id: str, body: SubmitIn, user: dict = Depends(get_current_us
     """A new page (never published) goes to review."""
     d = kb_access.get_page(db, doc_id, user)
     kb_access.assert_edit(d, user, db)
+    kb_handbook.refuse_direct_change(d)
     if d.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "Only a draft can be submitted")
     if body.reviewer_email:
@@ -912,6 +931,7 @@ def publish_page(doc_id: str, body: SubmitIn, user: dict = Depends(require_autho
     manager for any type). SOPs and Policies need /submit + /review."""
     d = kb_access.get_page(db, doc_id, user)
     kb_access.assert_edit(d, user, db)
+    kb_handbook.refuse_direct_change(d)
     if d.status == "approved":
         raise HTTPException(409, "Already published. Open a revision to change it.")
     if not (kb_access.publishes_directly(d.page_type or "how_to") or kb_access.is_manage(user, db)):
@@ -967,6 +987,7 @@ def archive_page(doc_id: str, user: dict = Depends(get_current_user), db: Sessio
     d = kb_access.get_page(db, doc_id, user)
     if not (kb_access.is_manage(user, db) or kb_access.owns_collection(user, db, d.collection_id)):
         raise HTTPException(403, "Only the collection owner or a Knowledge Base manager can archive a page")
+    kb_handbook.refuse_direct_change(d)
     if d.status == "archived":
         return _page_full(db, d, user)
     d.status = "archived"
@@ -987,6 +1008,7 @@ def restore_page(doc_id: str, user: dict = Depends(get_current_user), db: Sessio
     d = kb_access.get_page(db, doc_id, user)
     if not (kb_access.is_manage(user, db) or kb_access.owns_collection(user, db, d.collection_id)):
         raise HTTPException(403, "Only the collection owner or a Knowledge Base manager can restore a page")
+    kb_handbook.refuse_direct_change(d)
     if d.status != "archived":
         raise HTTPException(409, "Not archived")
     d.status = "draft"
@@ -1053,7 +1075,7 @@ def flag_page(doc_id: str, body: FlagIn, user: dict = Depends(get_current_user),
     db.add(f)
     kb_core.event(db, kind="flagged", actor=me_, doc_id=d.id, version=d.version, note=text[:300], actor_name=f.user_name)
     who = d.owner_email or kb_access.collection_owner(db, d.collection_id)
-    for r in ([who] if who else kb_access.kb_managers(db)):
+    for r in (kb_handbook.keepers(db) if kb_handbook.is_handbook(d) else [who] if who else kb_access.kb_managers(db)):
         kb_core.notify(db, recipient=r, ntype="kb_flag", title="A Reader Reported a Problem", body=f"{d.title}: {text[:200]}",
                        ref_id=d.id, item_name=d.title, sub=f"page:{d.id}", requested_by=me_, dedupe_today=True)
     db.commit()
@@ -1126,15 +1148,19 @@ def _rev_out(db: Session, r: models.KbRevision, d: models.KbDocument, user: dict
             "diff": kb_blocks.diff_summary(live, blocks), "can_review": ok and r.status == "in_review", "why_not": "" if ok else why,
             "can_edit": (r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db),
             "requires_review": not kb_access.publishes_directly(d.page_type or "how_to"),
-            "resign": bool(d.require_ack) and r.change_kind == "major", "comments": _comments(db, d),
+            "resign": (bool(d.require_ack) or kb_handbook.is_handbook(d)) and r.change_kind == "major", "comments": _comments(db, d),
             "headings": kb_blocks.headings(blocks)}
 
 
 @router.post("/pages/{doc_id}/revisions", status_code=201)
-def open_revision(doc_id: str, user: dict = Depends(require_author), db: Session = Depends(get_db)):
+def open_revision(doc_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     d = kb_access.get_page(db, doc_id, user)
     kb_access.assert_edit(d, user, db)
-    if d.status != "approved":
+    kb_handbook.refuse_acting(d, user)
+    handbook = kb_handbook.is_handbook(d)   # HR edits it with no Knowledge Base grant, and its first version is a revision too
+    if not handbook and not kb_access.is_author(user, db):
+        raise HTTPException(403, "You can't edit this page")
+    if d.status != "approved" and not handbook:
         raise HTTPException(409, "Only a published page takes a revision; edit the draft directly")
     r = _open_revision(db, d.id)
     if r:
@@ -1167,15 +1193,17 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     me_ = user["email"].lower()
     if not ((r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db)):
         raise HTTPException(403, "You can't edit this revision")
+    kb_handbook.refuse_acting(d, user)
     if r.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "This revision is in review")
     _check_rev(r, body.rev)
+    was = (r.title, r.summary, kb_blocks.loads(r.blocks))
     if body.title is not None and body.title.strip():
         r.title = body.title.strip()[:300]
     if body.summary is not None:
         r.summary = body.summary.strip()[:300]
     if body.blocks is not None:
-        r.blocks = kb_blocks.dumps(_clean_blocks(body.blocks))
+        r.blocks = kb_blocks.dumps(_clean_blocks(body.blocks, kb_handbook.is_handbook(d)))
     if body.change_kind in ("minor", "major"):
         r.change_kind = body.change_kind
     if body.change_note is not None:
@@ -1183,6 +1211,8 @@ def update_revision(rid: str, body: RevisionUpdate, user: dict = Depends(get_cur
     if body.reviewer_email is not None:
         r.reviewer_email = body.reviewer_email.lower()
     r.updated_at = kb_core.now()
+    if kb_handbook.is_handbook(d) and was != (r.title, r.summary, kb_blocks.loads(r.blocks)):   # opening the editor is not writing
+        kb_handbook.note_writer(db, r, me_)
     db.commit()
     return _rev_out(db, r, d, user)
 
@@ -1194,6 +1224,7 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
     me_ = user["email"].lower()
     if not ((r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db)):
         raise HTTPException(403, "You can't submit this revision")
+    kb_handbook.refuse_acting(d, user)
     if r.status not in ("draft", "changes_requested"):
         raise HTTPException(409, "Already in review")
     if body.reviewer_email:
@@ -1204,19 +1235,26 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
         r.change_note = body.change_note[:1000]
     if kb_blocks.is_blank(kb_blocks.loads(r.blocks)):
         raise HTTPException(422, "The revision is empty")
-    if kb_access.publishes_directly(d.page_type or "how_to") and kb_access.can_edit_page(d, user, db):
+    handbook = kb_handbook.is_handbook(d)
+    if handbook:   # whoever sends it is its author, so nobody approves words they sent themselves
+        r.author_email, r.author_name, r.reviewer_email = me_, _name(db, me_), ""
+    elif kb_access.publishes_directly(d.page_type or "how_to") and kb_access.can_edit_page(d, user, db):
         return _merge_revision(db, r, d, user, note=r.change_note, approved_by=me_)
-    if not r.reviewer_email and not kb_access.collection_owner(db, d.collection_id):
+    if not handbook and not r.reviewer_email and not kb_access.collection_owner(db, d.collection_id):
         raise HTTPException(422, "Pick a reviewer")
     r.status = "in_review"
     r.submitted_at = kb_core.now()
     r.updated_at = kb_core.now()
     kb_bells.revision_changes_done(db, d.id)
     kb_core.event(db, kind="revision_submitted", actor=me_, doc_id=d.id, version=d.version, note=r.change_note, actor_name=_name(db, me_))
-    who = r.reviewer_email or kb_access.collection_owner(db, d.collection_id)
-    kb_core.notify(db, recipient=who, ntype="kb_review_request", title="A Revision Is Waiting for Your Review",
-                   body=f"{d.title}: {r.change_kind} change from {_name(db, me_)}" + (f" - {r.change_note[:120]}" if r.change_note else ""),
-                   ref_id=d.id, item_name=d.title, sub=f"revision:{r.id}", requested_by=me_)
+    what = f"{r.change_kind} change"
+    if handbook:
+        what = "to be signed again by everyone, a change" if r.change_kind == "major" else "a change"
+    to = kb_handbook.approvers(db, me_) if handbook else [r.reviewer_email or kb_access.collection_owner(db, d.collection_id)]
+    for who in to:
+        kb_core.notify(db, recipient=who, ntype="kb_review_request", title="A Revision Is Waiting for Your Review",
+                       body=f"{d.title}: {what} from {_name(db, me_)}" + (f" - {r.change_note[:120]}" if r.change_note else ""),
+                       ref_id=d.id, item_name=d.title, sub=f"revision:{r.id}", requested_by=me_)
     db.commit()
     return _rev_out(db, r, d, user)
 
@@ -1224,6 +1262,9 @@ def submit_revision(rid: str, body: SubmitIn, user: dict = Depends(get_current_u
 def _merge_revision(db: Session, r: models.KbRevision, d: models.KbDocument, user: dict, *, note: str, approved_by: str) -> dict:
     me_ = user["email"].lower()
     old_major = d.major or 0
+    handbook = kb_handbook.is_handbook(d)
+    if handbook and r.change_kind == "major":
+        d.require_ack = True   # Save and Get Acknowledged: from here on everyone it is for signs it
     kb_core.publish(db, d, blocks=kb_blocks.loads(r.blocks), title=r.title or d.title, summary=r.summary if r.summary is not None else d.summary,
                     change_kind=r.change_kind, change_note=r.change_note or note or "", author=r.author_email, approved_by=approved_by)
     r.status = "merged"
@@ -1238,7 +1279,9 @@ def _merge_revision(db: Session, r: models.KbRevision, d: models.KbDocument, use
         kb_core.notify(db, recipient=r.author_email, ntype="kb_approved", title="Your Revision Was Approved and Published",
                        body=f"{d.title} is now v{d.version}", ref_id=d.id, item_name=d.title, sub=f"page:{d.id}", requested_by=me_)
     # a new MAJOR version of a signed policy asks everyone again
-    if d.require_ack and (d.major or 0) != old_major:
+    if handbook and r.change_kind == "major":   # kb_handbook.ask rings and emails everyone once this is saved
+        bell_settle.settle(db, ref_id=d.id, types=(kb_handbook.SIGN_BELL,))
+    elif d.require_ack and (d.major or 0) != old_major and not handbook:
         for e in kb_core.policy_audience_emails(db, d):
             kb_core.notify(db, recipient=e, ntype="kb_sign_required", title="A Policy Needs Your Signature Again",
                            body=f"{d.title} changed to v{d.version}" + (f": {r.change_note[:140]}" if r.change_note else ""), ref_id=d.id,
@@ -1249,17 +1292,22 @@ def _merge_revision(db: Session, r: models.KbRevision, d: models.KbDocument, use
 
 
 @router.post("/revisions/{rid}/review")
-def review_revision(rid: str, body: ReviewIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+def review_revision(rid: str, body: ReviewIn, background_tasks: BackgroundTasks,
+                    user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     r = _rev_or_404(db, rid)
     d = kb_access.get_page(db, r.doc_id, user)
     if r.status != "in_review":
         raise HTTPException(409, "This revision is not in review")
+    kb_handbook.refuse_acting(d, user)
     ok, why = kb_access.can_approve(d, r.author_email, r.reviewer_email, user, db)
     if not ok:
         raise HTTPException(403, why)
     me_ = user["email"].lower()
     if body.decision == "approve":
-        return _merge_revision(db, r, d, user, note=body.note, approved_by=me_)
+        out = _merge_revision(db, r, d, user, note=body.note, approved_by=me_)
+        if kb_handbook.is_handbook(d) and r.change_kind == "major":
+            background_tasks.add_task(kb_handbook.ask_in_background)
+        return out
     if body.decision == "request_changes":
         if not (body.note or "").strip():
             raise HTTPException(422, "Say what needs to change")
@@ -1284,6 +1332,7 @@ def discard_revision(rid: str, user: dict = Depends(get_current_user), db: Sessi
     me_ = user["email"].lower()
     if not ((r.author_email or "").lower() == me_ or kb_access.can_edit_page(d, user, db)):
         raise HTTPException(403, "You can't discard this revision")
+    kb_handbook.refuse_acting(d, user)
     if r.status == "merged":
         raise HTTPException(409, "Already published")
     r.status = "discarded"
@@ -1313,6 +1362,15 @@ def sign_page(doc_id: str, body: SignIn, user: dict = Depends(get_current_user),
     if _signing(d) == "nexus_sign":
         raise HTTPException(409, "This policy is signed through Nexus Sign")
     me_ = user["email"].lower()
+    if kb_handbook.is_handbook(d):
+        if user.get("acting_as"):
+            raise HTTPException(403, "Nobody signs the Employee Handbook for someone else. End Act As first.")
+        if not kb_handbook.must_sign(db, me_):
+            raise HTTPException(403, "The Employee Handbook is signed by California employees")
+        if not body.version:
+            raise HTTPException(422, "Reload the handbook, then sign.")
+    if body.version and body.version != (d.version or ""):
+        raise HTTPException(409, "This page changed while you were reading it. Reload it, read the change, then sign.")
     real = _name(db, me_)
     typed = (body.typed_name or "").strip()
     if not _names_match(typed, real):
@@ -1320,9 +1378,11 @@ def sign_page(doc_id: str, body: SignIn, user: dict = Depends(get_current_user),
     if kb_core.signature_for(db, d, me_):
         return kb_core.signoff_state(db, d, me_)
     text = d.content_text or kb_blocks.plain_text(kb_blocks.loads(d.blocks))
+    zone = body.time_zone.strip() if person_zone.valid_zone(body.time_zone) else kb_core.zone_for(db, me_)
     s = models.KbSignature(id=kb_core.new_id("sig"), doc_id=d.id, version=d.version or "", major=d.major or 0, user_email=me_,
                            user_name=real, typed_name=typed[:200], signed_at=kb_core.now(), content_text=text,
-                           content_hash=kb_core.content_hash(text), method="in_page")
+                           content_hash=kb_core.content_hash(text), method="in_page", time_zone=zone,
+                           signed_on=kb_core.day_in(zone))
     db.add(s)
     kb_core.event(db, kind="signed", actor=me_, doc_id=d.id, version=d.version, actor_name=real)
     db.commit()
@@ -1356,9 +1416,9 @@ def list_signatures(doc_id: str, user: dict = Depends(get_current_user), db: Ses
                          "manager_email": (emp.manager_email or "").lower() if emp else "",
                          "envelope": env["status"], "declined_reason": env["reason"]})
     unsigned.sort(key=lambda x: (-x["overdue_days"], x["name"]))
-    return {"version": d.version, "major": d.major, "signing": _signing(d), "audience_count": len(audience), "audience_text": kb_audience.describe(kb_audience.loads(d.audience), db) if d.audience else "Everyone",
+    return {"version": d.version, "major": d.major, "signing": _signing(d), "audience_count": len(audience), "audience_text": _audience_text(db, d),
             "signed": [{"email": s.user_email, "name": s.user_name or _name(db, s.user_email), "typed_name": s.typed_name, "signed_at": s.signed_at,
-                        "version": s.version, "method": s.method} for s in sorted(current.values(), key=lambda s: s.signed_at or "", reverse=True)],
+                        "signed_on": kb_core.signed_day(db, s, s.user_email), "time_zone": s.time_zone or "", "version": s.version, "method": s.method} for s in sorted(current.values(), key=lambda s: s.signed_at or "", reverse=True)],
             "unsigned": unsigned, "signed_count": len([e for e in audience if e in current]),
             "extra_signers": [{"email": e, "name": s.user_name, "signed_at": s.signed_at} for e, s in current.items() if e not in audience]}
 
@@ -1381,11 +1441,46 @@ def nudge_signers(doc_id: str, body: NudgeIn, user: dict = Depends(get_current_u
     for e in targets:
         if kb_core.signature_for(db, d, e):
             continue
-        if kb_core.notify(db, recipient=e, ntype="kb_sign_required", title="Please Sign a Policy", body=f"{d.title} v{d.version} is waiting for your signature",
+        if kb_core.notify(db, recipient=e, ntype="kb_sign_required", title="Please Sign the Employee Handbook" if kb_handbook.is_handbook(d) else "Please Sign a Policy", body=f"{d.title} v{d.version} is waiting for your signature",
                           ref_id=d.id, item_name=d.title, sub=f"page:{d.id}", requested_by=me_, dedupe_today=True, priority=1):
             n += 1
     db.commit()
     return {"nudged": n}
+
+
+# ----------------------------------------------------------------- the Employee Handbook (kb_handbook.py)
+
+@router.get("/handbook")
+def get_handbook(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Where the handbook stands for the caller: Workday's row and Settings."""
+    d = db.get(models.KbDocument, kb_handbook.PAGE_ID)
+    can_edit = kb_handbook.is_editor(user, db)
+    out = {"id": kb_handbook.PAGE_ID, "exists": d is not None and can_edit, "can_edit": can_edit, "available": False}
+    if d is None:
+        return out
+    if kb_core.is_live(d) and kb_handbook.may_read(user, db):
+        out.update({"available": True, "title": d.title, "version": d.version, **kb_core.signoff_state(db, d, user["email"])})
+    if can_edit:
+        rev = _open_revision(db, d.id)
+        out.update({"title": d.title, "version": d.version, "status": d.status, "revision_status": rev.status if rev else ""})
+    return out
+
+
+@router.post("/handbook", status_code=201)
+def load_handbook(body: HandbookLoad, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """HR's file becomes the first draft. Everything after that is edited here."""
+    if not kb_handbook.is_editor(user, db):
+        raise HTTPException(403, "Only HR for every company can load the Employee Handbook")
+    blocks = _clean_blocks(body.blocks, True)
+    if kb_blocks.is_blank(blocks):
+        raise HTTPException(422, "That file has no handbook in it")
+    if _open_revision(db, kb_handbook.PAGE_ID):
+        raise HTTPException(409, "The Employee Handbook is already being edited. Finish or discard that draft first.")
+    me_ = user["email"].lower()
+    d = kb_handbook.load_page(db, title=body.title.strip()[:300] or "Employee Handbook", summary=body.summary.strip()[:300], blocks=blocks)
+    kb_core.event(db, kind="created", actor=me_, doc_id=d.id, version=d.version, actor_name=_name(db, me_))
+    db.commit()
+    return {"id": d.id}
 
 
 # ----------------------------------------------------------------- start as task
@@ -1446,7 +1541,9 @@ def page_tasks(doc_id: str, user: dict = Depends(get_current_user), db: Session 
 # ----------------------------------------------------------------- media
 
 @router.post("/media", status_code=201)
-def upload_media(body: MediaIn, user: dict = Depends(require_author)):
+def upload_media(body: MediaIn, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not (kb_access.is_author(user, db) or kb_handbook.is_editor(user, db)):   # HR adds the handbook's pictures with no Knowledge Base grant
+        raise HTTPException(403, "Only Knowledge Base editors can add files")
     try:
         url = kb_media.upload_data_url(body.data, folder=re.sub(r"[^a-z0-9-]", "", (body.folder or "pages").lower()) or "pages")
     except ValueError as e:
@@ -2133,12 +2230,23 @@ def people(user: dict = Depends(get_current_user), db: Session = Depends(get_db)
 def print_page(doc_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """A clean printable copy (Share > Print)."""
     import html as _html
+    import kb_daily
+    from app_url import app_url
     d = kb_access.get_page(db, doc_id, user)
     blocks = kb_blocks.loads(d.blocks)
     text = _html.escape(kb_blocks.plain_text(blocks))
     paras = "".join(f"<p>{ln}</p>" for ln in text.split("\n") if ln.strip())
     title = _html.escape(d.title or "")
-    meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {d.verified_at or ''} · Greens Global Knowledge Base")
+    day = kb_daily._us(d.verified_at or "")
+    meta = _html.escape(f"{d.doc_code or ''} · v{d.version} · verified {day} · Greens Global Knowledge Base")
+    logo = ""
+    if kb_handbook.is_handbook(d):   # its headings, lists and tables, not flattened lines
+        from urllib.parse import quote
+
+        from routers.files import parse_public_url
+        paras = kb_blocks.to_html(blocks, lambda u: f"../../files/view?u={quote(u, safe='')}" if parse_public_url(u) else u)
+        meta = _html.escape(" · ".join(x for x in (d.summary or "", f"Version {d.version}") if x))
+        logo = f'<img src="{_html.escape(app_url())}/brand/greens-global.png" alt="Greens Global" width="200">'
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>{title}</title>
-<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}</style></head>
-<body><h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""
+<style>body{{font-family:Inter,Segoe UI,Arial,sans-serif;max-width:760px;margin:40px auto;color:#0f172a;line-height:1.5}}h1{{font-size:24px}}.meta{{color:#64748b;font-size:13px}}table{{border-collapse:collapse;width:100%}}th,td{{border-bottom:1px solid #cbd5e1;padding:6px 10px 6px 0;text-align:left;vertical-align:top}}td p,th p,li p{{margin:0}}h2,h3{{break-after:avoid}}img{{max-width:100%}}</style></head>
+<body>{logo}<h1>{title}</h1><div class="meta">{meta}</div>{paras}</body></html>"""

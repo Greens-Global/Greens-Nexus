@@ -21,7 +21,7 @@ import {
   FlipHorizontal, FlipVertical, Frame, Replace, Image as ImageIcon, Move, Crop,
 } from 'lucide-react';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
-import { Group, BigBtn, SmallBtn, Menu, ColorGrid, TableGrid, THEME_COLORS, STANDARD_COLORS, HIGHLIGHT_COLORS, useDismiss, RibbonBar, PickList, SizeBox } from './docRibbon/ui';
+import { Group, BigBtn, SmallBtn, Menu, ColorGrid, TableGrid, THEME_COLORS, STANDARD_COLORS, HIGHLIGHT_COLORS, useDismiss, RibbonBar, RibbonHides, PickList, SizeBox } from './docRibbon/ui';
 import StyleGallery from './docRibbon/StyleGallery';
 import StatusBar from './docRibbon/StatusBar';
 import { HRuler, VRuler, TabGlyph, TAB_LABEL } from './docRibbon/Ruler';
@@ -157,6 +157,7 @@ const SHAPE_TYPES = [
 const AUTOSAVE_MS = 1500;
 const SAVE_LABEL = { idle: '', saving: 'Saving…', saved: 'Saved', error: 'Save failed' };
 
+const NO_HIDES = new Set();
 const KIND_API = {
   document: { get: api.getDocument, update: api.updateDocument, nameKey: 'title',
               getVersions: api.getDocumentVersions, getVersion: api.getDocumentVersion },
@@ -484,6 +485,13 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   // change, no versions and no file of its own to download.
   const { get: apiGet, update: apiUpdate, nameKey, getVersions, getVersion } = kindApi || KIND_API[kind];
   const ownWording = kind === 'wording';
+  // kind 'handbook' (Pranshu, 12/31/2026): the Employee Handbook, in this same
+  // editor (kb/handbook/HandbookEditor.jsx). `kindApi.hides` names the commands
+  // it has no place for, `actions` its own Save buttons, `onPreview` how it is
+  // shown to readers, `putPicture` where its pictures are kept.
+  const handbook = kind === 'handbook';
+  const hides = kindApi?.hides || NO_HIDES;
+  const putPicture = (file, path) => (kindApi?.putPicture ? kindApi.putPicture(file) : uploadToSupabase(file, 'document-images', path));
   // Phone layout. The editor is a Word-shaped surface - a fixed-width page, a
   // 36-button ribbon and a thumbnail rail - none of which fit a 375px screen
   // as authored, so each is given a phone form rather than being hidden.
@@ -709,7 +717,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   // (routers/doc_comments.py), the page keeps one `comment` mark per thread,
   // and the pane opens beside the pages.
   const { myEmail: me = '', myLevel = 1 } = useRole() || {};
-  const commentStore = useDocComments(kind, docId);
+  const commentStore = useDocComments(kind, handbook ? '' : docId);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [activeComment, setActiveComment] = useState('');
   const [commentDraft, setCommentDraft] = useState(null);
@@ -1284,6 +1292,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   };
   // Track Changes For Everyone is a document setting: saved at once, like Page Setup.
   const setTrackingMode = (mode) => {
+    if (hides.has('Track Changes')) return;
     setTracking(mode);
     if (isLocked) return;
     const content = { ...currentContent(), trackChanges: mode === 'everyone' };
@@ -2161,7 +2170,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   const shapeType = activeEditor?.isActive('docShape') ? 'docShape' : activeEditor?.isActive('docTextbox') ? 'docTextbox' : null;
   const shownTab = (ribbonTab === 'picture' && !imgAttrs) || (/^table/.test(ribbonTab) && !inTable) || (ribbonTab === 'shape' && !shapeType) ? 'home' : ribbonTab;
   const navShown = !preview && !isMobile && viewPrefs.nav;
-  const showRulers = !preview && !isMobile && !!rulerOn;
+  const showRulers = !preview && !isMobile && !!rulerOn && !hides.has('Ruler');
   const rulerPagesEl = rulerPagesElRef.current;
   const rulerScrollerEl = rulerScrollerElRef.current;
   const commentsShown = !preview && !isMobile && commentsOpen;
@@ -2727,7 +2736,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
     const replace = changePictureRef.current;
     changePictureRef.current = false;
     const path = `${docId}/${Date.now()}-${safeName(file.name)}`;
-    const { url, error } = await uploadToSupabase(file, 'document-images', path);
+    const { url, error } = await putPicture(file, path);
     if (error) { toastErr?.(error); return; }
     const ed = editorsRef.current.get(pageId);
     if (replace && ed?.isActive('image')) ed.chain().focus().updateAttributes('image', { src: url }).run();
@@ -2759,7 +2768,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
     const extGuess = (mime || '').split('/')[1]?.split('+')[0] || 'png';
     const path = `${docId}/imported-${Date.now()}-${n}.${extGuess}`;
     const file = new File([bytes], `imported-${n}.${extGuess}`, { type: mime || 'image/png' });
-    const { url, error } = await uploadToSupabase(file, 'document-images', path);
+    const { url, error } = await putPicture(file, path);
     return error ? '' : url;
   };
 
@@ -2769,7 +2778,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
     if (!isEmpty && !(await dialog.confirm('This will replace the current document content. Continue?', { confirmText: 'Replace' }))) return;
     setImporting(true);
     try {
-      const { html, json: rawJson, pageSetup: importedPageSetup, header: rawHeader, footer: rawFooter, warnings, comments: importedComments } = await importDocumentFile(file, { uploadImage: uploadImportedImage });
+      const { html, json: rawJson, pageSetup: importedPageSetup, header: rawHeader, footer: rawFooter, warnings, comments: importedComments } = await (kindApi?.readFile || importDocumentFile)(file, { uploadImage: uploadImportedImage });
       // A Word file's comments become this document's Review threads (Neil,
       // 11/11/2026: "fully word compatible"); the marks are pointed at them.
       // Each says who wrote it in Word - the thread itself is the importer's.
@@ -2914,6 +2923,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   const openOnRibbon = (tab, open) => { setRibbonCollapsed(false); if (isMobile) setPhoneRibbon(true); setRibbonTab(tab); open?.(); };
   const keyTipTab = keyTipTabRef.current;
   const pageBreak = () => ed?.chain().focus().insertContent([{ type: 'pageBreak' }, { type: 'paragraph' }]).run();
+  const readView = () => (kindApi?.onPreview ? kindApi.onPreview(currentContentRef.current()) : setPreview(true));
   const linkCmd = () => openOnRibbon('insert', toggleLinkPopover);
   const commentCmd = () => { if (ed && !ed.state.selection.empty) startComment(); else toastOk?.('Select the words to comment on first.'); };
   const clearFormatting = () => ed?.chain().focus().unsetAllMarks().clearNodes().run();
@@ -2921,10 +2931,10 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
   const mark = (label, name, toggle, icon, shortcut) => ({ label, icon, shortcut, checked: !!ed?.isActive(name), disabled: !editing || !ed, onClick: () => ed?.chain().focus()[toggle]().run() });
   const align = (label, v, icon, shortcut) => ({ label, icon, shortcut, cardLabel: `Align ${label}`, checked: !!ed?.isActive({ textAlign: v }), disabled: !editing || !ed, onClick: () => ed?.chain().focus().setTextAlign(v).run() });
   menuKeysRef.current = {
-    find: () => setFindOpen(true), link: editing ? linkCmd : null, pageBreak: editing ? pageBreak : null, comment: commentCmd,
+    find: () => setFindOpen(true), link: editing ? linkCmd : null, pageBreak: editing && !hides.has('Page Break') ? pageBreak : null, comment: hides.has('Comment') ? null : commentCmd,
     clearFormatting: editing ? clearFormatting : null, shortcuts: () => setShortcutsOpen(true), wordCount: () => setWordCountOpen(true), collapseRibbon: toggleRibbon,
     font: editing && ed ? () => setFontDlg(true) : null,
-    footnote: editing && ed ? insertFootnote : null,
+    footnote: editing && ed && !hides.has('References') ? insertFootnote : null,
     cycleCase: editing && ed ? () => {
       const { from, to, empty } = ed.state.selection;
       if (empty) return;
@@ -2990,7 +3000,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
       ] },
       '-',
       { label: 'Print Layout', checked: !!viewPrefs.paginate, onClick: () => setPref('paginate', !viewPrefs.paginate) },
-      { label: 'Reading View', icon: BookOpen, onClick: () => { setPreview(true); if (isDoc) openPdfPreview(); } },
+      { label: 'Reading View', icon: BookOpen, onClick: () => { readView(); if (isDoc) openPdfPreview(); } },
       '-',
       { label: 'Show Ruler', checked: !!rulerOn, onClick: () => setRulerOn(!rulerOn) },
       { label: 'Show Navigation', checked: !!viewPrefs.nav, onClick: () => setPref('nav', !viewPrefs.nav) },
@@ -3113,7 +3123,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
       { label: 'Keyboard Shortcuts', icon: BookOpen, shortcut: 'Mod+/', onClick: () => setShortcutsOpen(true) },
       { label: 'Search the Menus', icon: Search, shortcut: 'Alt+/', onClick: () => document.querySelector('.doc-mb-search input')?.focus() },
     ] },
-  ].map((m) => ({ ...m, items: m.items.filter(Boolean).filter((it, i, a) => it !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1)) }));
+  ].map((m) => ({ ...m, items: m.items.filter((it) => it && !hides.has(it.label)).filter((it, i, a) => it !== '-' || (i > 0 && a[i - 1] !== '-' && i < a.length - 1)) }));
 
   // The title row's old popovers, now drawn in the ribbon (Design > Letterhead,
   // Variables > Merge Data) and in File > Import a File... (11/11/2026).
@@ -3352,7 +3362,13 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
     );
   };
 
+  const ownActions = kindApi?.actions?.map(({ label, primary, run }) => (
+    <button key={label} type="button" className={primary ? 'primary-btn' : 'secondary-btn'} style={{ fontSize: 13, whiteSpace: 'nowrap', flex: isMobile ? '1 1 auto' : undefined, justifyContent: 'center' }}
+      onClick={() => Promise.resolve(flushPendingSave()).then(run)}>{label}</button>
+  ));
+
   return (
+    <RibbonHides value={hides}>
     <div className={`nx-docb${isMobile ? ' is-phone' : ''}${painterActive ? ' doc-painting' : ''}${preview ? ' is-preview' : ''}${fieldShading ? '' : ' doc-fields-plain'}${previewResults ? ' doc-previewing' : ''}`} ref={rootRef} style={previewPull ? { marginTop: -previewPull } : undefined}>
       {/* The header, Word / Google Docs style (Neil, 11/10/2026): Close, the
           file's mark, its name (typed in place; "Untitled Document" until it
@@ -3366,7 +3382,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
         <div className="nx-docb-titlerow">
         <input ref={titleRef} className="nx-inline-edit nx-docb-title" value={title} onChange={e => setTitle(e.target.value)} onBlur={saveTitle}
           onKeyDown={e => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setTitle(isUntitled(doc?.[nameKey]) ? '' : doc?.[nameKey] || ''); e.target.blur(); } }}
-          placeholder={kind === 'document' ? UNTITLED_DOCUMENT : UNTITLED_TEMPLATE} aria-label={kind === 'document' ? 'Document name' : 'Template name'}
+          placeholder={kind === 'document' ? UNTITLED_DOCUMENT : UNTITLED_TEMPLATE} aria-label={kind === 'document' ? 'Document name' : handbook ? 'Handbook name' : 'Template name'}
           readOnly={readOnly || isLocked || ownWording} />
         {/* A candidate's wording is kept by its own Save button, so "Saved" here would mislead. */}
         <span className="nx-docb-save" style={{ color: saveStatus === 'error' ? 'hsl(var(--color-red))' : undefined, display: ownWording ? 'none' : undefined }}>
@@ -3388,7 +3404,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
         {!preview && activeEditor && !isMobile && <MenuBar menus={docMenus} />}
         </div>
         {live && <LivePeople peers={live.peers} status={live.status} />}
-        {!preview && !isMobile && (
+        {!preview && !isMobile && !hides.has('Comments') && (
           <button type="button" className={`nx-docb-hbtn nx-docb-compact${commentsOpen ? ' is-on' : ''}`} title="Comments" aria-pressed={commentsOpen}
             onClick={() => setCommentsOpen((o) => !o)}>
             <MessageSquare size={14} /> Comments
@@ -3473,7 +3489,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           </>
         )}
         {kind !== 'document' && (
-          <button onClick={() => setPreview(p => !p)}
+          <button onClick={() => (preview ? setPreview(false) : readView())}
             className="nx-docb-hbtn">
             {preview ? <EyeOff size={14} /> : <Eye size={14} />} {preview ? 'Edit' : 'Preview'}
           </button>
@@ -3487,7 +3503,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
             </button>
           )
         ) : (<>
-        {!ownWording && <button onClick={openHistory} title="Version History" aria-label="Version History" className="nx-docb-hbtn is-icon">
+        {!ownWording && !hides.has('Version History') && <button onClick={openHistory} title="Version History" aria-label="Version History" className="nx-docb-hbtn is-icon">
           <History size={16} />
         </button>}
         <FullScreenButton on={full} onToggle={toggleFull} className="nx-docb-hbtn nx-docb-compact" />
@@ -3500,7 +3516,9 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
             {kindApi.saveLabel}
           </button>
         )}
+        {!isMobile && ownActions}
       </div>
+      {isMobile && ownActions && <div style={{ display: 'flex', gap: 8 }}>{ownActions}</div>}
 
       {kind === 'document' && preview ? (
         // Real rendered preview (Phase 17) - shows the document exactly as it
@@ -3541,7 +3559,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           <div className="doc-ribbon-tabs" role="tablist">
             {/* Word's tabs (11/11/2026). File and Help are the menu bar's: its
                 File and Help menus hold every command those two tabs had. */}
-            {RIBBON_TABS.map(([key, label]) => (
+            {RIBBON_TABS.filter(([, label]) => !hides.has(label)).map(([key, label]) => (
               <button key={key} type="button" role="tab" data-tab={key} aria-selected={shownTab === key} onClick={() => { if (ribbonCollapsed && shownTab === key) setRibbonCollapsed(false); else setRibbonTab(key); }}
                 className={`doc-ribbon-tab${shownTab === key ? ' is-active' : ''}`}>
                 {label}
@@ -4206,7 +4224,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           <>
           <Group label="Views">
             <BigBtn icon={PageIcon} label="Separate Pages" title="Lay the document out as pages" active={viewPrefs.paginate} onClick={() => setPref('paginate', !viewPrefs.paginate)} />
-            <BigBtn icon={BookOpen} label="Reading View" title="Read the document without the editing tools" onClick={() => { setPreview(true); if (kind === 'document') openPdfPreview(); }} />
+            <BigBtn icon={BookOpen} label="Reading View" title="Read the document without the editing tools" onClick={() => { readView(); if (kind === 'document') openPdfPreview(); }} />
           </Group>
           <Group label="Zoom">
             <Menu big icon={ZoomIn} label="Zoom" items={[
@@ -4390,9 +4408,11 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           { label: 'Paste', icon: ClipboardPaste, hint: 'Ctrl+V', onClick: () => clipboardAction('paste') },
           '-',
           { label: 'Change Picture…', icon: Replace, onClick: changePicture },
-          { label: 'Crop', icon: Crop, onClick: () => { setRibbonTab('picture'); setCropping(true); } },
-          { label: 'Wrap Text', heading: true },
-          ...PICTURE_WRAPS.map(([value, label]) => ({ label, sub: true, active: (imgAttrs.wrapMode || 'inline') === value, onClick: () => setImg({ wrapMode: value, x: 0, y: 0 }) })),
+          ...(hides.has('Crop') ? [] : [
+            { label: 'Crop', icon: Crop, onClick: () => { setRibbonTab('picture'); setCropping(true); } },
+            { label: 'Wrap Text', heading: true },
+            ...PICTURE_WRAPS.map(([value, label]) => ({ label, sub: true, active: (imgAttrs.wrapMode || 'inline') === value, onClick: () => setImg({ wrapMode: value, x: 0, y: 0 }) })),
+          ]),
           '-',
           { label: 'Format Picture', icon: ImageIcon, onClick: () => setRibbonTab('picture') },
           { label: 'Reset Picture', icon: RotateCcw, onClick: resetImg },
@@ -4404,7 +4424,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           margins; they push the page aside only when a margin is too narrow
           for them (style.css ".nx-docb-desk"). */}
       <div className={`nx-docb-desk${navShown ? ' has-left' : ''}${commentsShown || varsShown ? ' has-right' : ''}`}
-        style={{ '--nx-page-w': `${Math.round(pageCanvasStyle(pageSetup).maxWidth * zoom) + 48}px` }}>
+        style={{ '--nx-page-w': isMobile ? '100%' : `${Math.round(pageCanvasStyle(pageSetup).maxWidth * zoom) + 48}px` }}>
       <div className="nx-docb-canvas" onContextMenu={onPagesContextMenu}>
       <div ref={canvasRef} className="nx-docb-pagecol">
       {showRulers && (() => {
@@ -4448,7 +4468,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
             {smallBtn('Remove header', () => { setHeaderVisible(false); headerEditor?.commands.clearContent(); scheduleSave(); }, { float: 'right', marginLeft: 8 })}
             <EditorContent editor={headerEditor} className="doc-editor doc-inline-editor" />
           </div>
-        ) : (smallBtn('+ Add header', () => setHeaderVisible(true)) ?? <span />);
+        ) : ((hides.has('Header & Footer') ? null : smallBtn('+ Add header', () => setHeaderVisible(true))) ?? <span />);
         const footerSlot = !isLast ? undefined : (
           <div>
             {activeLetterhead?.footerJson?.text && <div className="doc-letterhead-tagline" style={{ margin: 0 }}>{activeLetterhead.footerJson.text}</div>}
@@ -4457,7 +4477,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
                 {smallBtn('Remove footer', () => { setFooterVisible(false); footerEditor?.commands.clearContent(); scheduleSave(); }, { float: 'right', marginLeft: 8 })}
                 <EditorContent editor={footerEditor} className="doc-editor doc-inline-editor" />
               </>
-            ) : smallBtn('+ Add footer', () => setFooterVisible(true))}
+            ) : !hides.has('Header & Footer') && smallBtn('+ Add footer', () => setFooterVisible(true))}
           </div>
         );
         const topSlot = isFirst && activeLetterhead ? (
@@ -4545,7 +4565,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
 
       {isMobile && !preview && editing && activeEditor && !phoneRibbon && phoneMenu === null && (
         <DocPhoneBar ed={activeEditor} editing={editing} onPicture={() => fileInputRef.current?.click()}
-          onLink={linkCmd} onPageBreak={pageBreak} onAllFormatting={() => openOnRibbon('home')} />
+          onLink={linkCmd} onPageBreak={hides.has('Page Break') ? null : pageBreak} onAllFormatting={() => openOnRibbon('home')} />
       )}
       {phoneMenu !== null && <PhoneMenuSheet menus={docMenus} startAt={phoneMenu} onClose={() => setPhoneMenu(null)} />}
       {!preview && !isMobile && (
@@ -4553,10 +4573,10 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
           words={countWords([...editorsRef.current.values()]).words} zoom={zoom} setZoom={setZoom}
           onFit={zoomToFit} onPageWidth={zoomToPageWidth} onWordCount={() => setWordCountOpen(true)}
           onPages={!isMobile ? () => openNav(kind === 'document' ? 'pages' : 'headings') : undefined}
-          variables={usedVars.length} onVariables={() => (varsOpen ? setVarsOpen(false) : openVars('used'))}
-          tracking={tracking} onTracking={() => openOnRibbon('review')}
+          variables={hides.has('Variables') ? null : usedVars.length} onVariables={() => (varsOpen ? setVarsOpen(false) : openVars('used'))}
+          tracking={hides.has('Track Changes') ? null : tracking} onTracking={() => openOnRibbon('review')}
           view={viewPrefs.paginate ? 'print' : 'web'}
-          onView={(v) => { if (v === 'read') { setPreview(true); if (isDoc) openPdfPreview(); } else setPref('paginate', v === 'print'); }} />
+          onView={(v) => { if (v === 'read') { readView(); if (isDoc) openPdfPreview(); } else setPref('paginate', v === 'print'); }} />
       )}
       {wordCountOpen && <WordCountDialog stats={countWords([...editorsRef.current.values()])} pages={totalSheets} onClose={() => setWordCountOpen(false)} />}
       {a11yIssues && <AccessibilityDialog issues={a11yIssues} onClose={() => setA11yIssues(null)} />}
@@ -4655,6 +4675,7 @@ function DocumentBuilderInner({ docId, kind = 'document', kindApi = null, employ
       {nameAsk && <NameOnClose kind={kind} suggestion={nameAsk.suggestion} category={doc?.category} onDone={nameAsk.resolve} />}
       {!preview && !isMobile && <KeyTips rootRef={rootRef} onTab={keyTipTab} />}
     </div>
+    </RibbonHides>
   );
 }
 

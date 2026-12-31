@@ -752,6 +752,7 @@ function MainApp() {
   // is open. We hide the top header only while editing a doc; the landing screen
   // keeps the bar.
   const [pdfHasDoc,        setPdfHasDoc]        = useState(false);
+  const handbookOpen = activeView === 'sop' && activeSub === 'page:kb_employee_handbook';   // it scrolls inside itself (kb/handbook)
   useEffect(() => {
     const onDocState = (e) => setPdfHasDoc(!!(e.detail && e.detail.hasDoc));
     window.addEventListener('nexus:pdf-doc-state', onDocState);
@@ -1123,7 +1124,7 @@ function MainApp() {
                 whole canvas. It used to cancel .viewport's padding with negative
                 margins, which only matched ONE of the five breakpoint paddings
                 and so sat off-center at most widths. */}
-            <div key={`${activeView}/${viewEpoch}`} className={(activeView === 'tasks' || activeView === 'tickets' || activeView === 'pdf-editor' || pdfHasDoc || activeView === 'whats-new') ? 'viewport viewport-flush'
+            <div key={`${activeView}/${viewEpoch}`} className={(activeView === 'tasks' || activeView === 'tickets' || activeView === 'pdf-editor' || pdfHasDoc || activeView === 'whats-new' || handbookOpen) ? 'viewport viewport-flush'
               : activeView === 'dashboard' ? 'viewport viewport-desk'
               : activeView === 'documents' ? 'viewport viewport-tight'
               : activeView === 'accounting' ? 'viewport viewport-acct'
@@ -1131,7 +1132,7 @@ function MainApp() {
               {/* A screen with no title row of its own gets the trail here; the
                   dashboard's home is the start of every trail, so it has none. */}
               <ShellTrail hidden={pdfHasDoc || (activeView === 'dashboard' && (!activeSub || activeSub === 'dashboard'))}
-                flush={activeView === 'pdf-editor' || activeView === 'whats-new'} />
+                flush={activeView === 'pdf-editor' || activeView === 'whats-new' || handbookOpen} />
               {/* A module's buttons (<ModuleActions>): the right end of the page's first
                   row - never the top header, which carries the module bar (11/06/2026). */}
               {!pdfHasDoc && <WidgetBoundary name="module-actions" resetKey={widgetKey}><ModuleActionsSlot /></WidgetBoundary>}

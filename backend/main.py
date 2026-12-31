@@ -1885,6 +1885,9 @@ def _run_migrations():
             "ALTER TABLE construction_change_orders ADD COLUMN vendor_name VARCHAR DEFAULT ''",
             "ALTER TABLE construction_change_orders ADD COLUMN cost_code VARCHAR DEFAULT ''",            # Accounting > Journal Entries, 12/30/2026: what a new entry started from (entry_templates.py).
             "ALTER TABLE accounting_entry_drafts ADD COLUMN origin JSON",
+            # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
+            "ALTER TABLE kb_signatures ADD COLUMN signed_on VARCHAR DEFAULT ''",
+            "ALTER TABLE kb_signatures ADD COLUMN time_zone VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4534,6 +4537,9 @@ def _run_migrations():
         "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS cost_code VARCHAR DEFAULT ''",        # Accounting > Journal Entries, 12/30/2026: what a new entry started from, and its templates (a new table, RLS at boot).
         "ALTER TABLE accounting_entry_drafts ADD COLUMN IF NOT EXISTS origin JSON",
         "ALTER TABLE accounting_entry_templates ENABLE ROW LEVEL SECURITY",
+        # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
+        "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS signed_on VARCHAR DEFAULT ''",
+        "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS time_zone VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
