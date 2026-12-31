@@ -366,3 +366,24 @@ describe('stress', () => {
     expect(typed.entities.find((e) => e.entityCode === '15000').pass).toBe(false);
   });
 });
+
+// The review of 12/31/2026.
+describe('loans as they really pay', () => {
+  const loan = { id: 'A', entityCode: '1', balance: 1000000, ratePct: 6, monthlyPi: 5000, noiT12: 100000, covenantMin: 1.35 };
+  it('an interest-only loan is sized on its interest, not as if it paid down over 25 years', () => {
+    const [e] = stressPortfolio([loan]).entities;
+    expect([e.baseDebtService, e.dscr, e.pass]).toEqual([60000, 1.67, true]);
+    expect(stressPortfolio([{ ...loan, rateType: 'variable' }], { shockBps: 100 }).entities[0].debtService).toBe(70000);
+  });
+  it('an entity with no NOI is not judged, and does not drag the total down', () => {
+    const { entities, totals } = stressPortfolio([loan, { ...loan, id: 'B', entityCode: '2', noiT12: null }]);
+    expect(entities.map((e) => [e.entityCode, e.pass, e.dscr, e.cushion])).toEqual([['2', null, null, null], ['1', true, 1.67, 19000]]);
+    expect([totals.failing, totals.noNoi, totals.dscr]).toEqual([0, 1, 1.67]);
+    // Manual picked and nothing typed: said as null, never the ledger's figure instead.
+    expect(stressPortfolio([loan], { entityNoi: { 1: null } }).entities[0].pass).toBeNull();
+  });
+  it('reads the balance after the payment, not the one before it', () => {
+    expect(guessColumns(['Date', 'Beginning Balance', 'Payment', 'Interest', 'Principal', 'Ending Balance'])).toMatchObject({ date: 0, payment: 2, interest: 3, principal: 4, balance: 5 });
+    expect(guessColumns(['Date', 'Payment', 'Interest', 'Principal', 'Beginning Balance']).balance).toBe(4);
+  });
+});

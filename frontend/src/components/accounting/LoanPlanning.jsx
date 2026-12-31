@@ -12,6 +12,8 @@ import { FREQUENCIES, PLAN_KINDS, RATE_INDEXES, existingDebt, mortgagePlan, norm
 import { NOI_BASES, entityNois } from './LoanStress';
 import { DateField } from '../../tasks/components';
 import { dialog } from '../../ui/dialog';
+import { setInlineDirty } from '../../lib/dialogGuard';
+import { WarnMark } from './warnMark';
 import { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { ExplainFigure, useExplainPanel } from './ExplainPanel';
 import { requestStatement } from './drill';
@@ -55,7 +57,7 @@ import { requestStatement } from './drill';
 // 11/19/2026 Loans clean-up (Charmi: "very hard to work with"): no bordered box
 // around each part - a hairline above it, the page's own background.
 const card = { borderTop: '1px solid var(--border-color)' };
-const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
+const bad = { color: 'var(--bad-fg, #dc2626)', fontSize: 13 };   // plain words, never a boxed strip (Neil, 11/17/2026)
 const hint = { fontSize: 13, color: 'var(--text-secondary)' };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
@@ -64,7 +66,7 @@ const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace
 const rth = (cw, key, label, style = null, text = label) => (
   <th key={key} aria-label={text ? label : undefined} style={headStyle(cw.width(key), style)}>{text}<ColumnResizer {...cw.resizer(key, label)} /></th>
 );
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 };
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 };
 const btn = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, height: 30, padding: '0 12px' };
 const input = { ...control, width: '100%' };
 // Title Case at the title size, no uppercase eyebrow (11/19/2026 Loans clean-up).
@@ -107,12 +109,16 @@ function Field({ id, title, children, note }) {
   );
 }
 
-function Tile({ title, children, sub }) {
+// One figure of the answer: what it is on the left, the amount on the right, a
+// hairline under it - never a grid of boxed numbers (Neil, 11/17/2026).
+const facts = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', columnGap: 48 };
+function Fact({ title, children, sub, strong = false }) {
   return (
-    <div style={{ background: 'var(--bg-secondary)', borderRadius: 10, padding: '8px 12px', minWidth: 0 }}>
-      <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)' }}>{title}</div>
-      <div style={{ fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums', marginTop: 2 }}>{children}</div>
-      {sub && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{sub}</div>}
+    <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 16, padding: '7px 0', borderBottom: '1px solid var(--border-color)', fontSize: 13 }}>
+      <span style={{ minWidth: 0, color: strong ? 'var(--text-primary)' : 'var(--text-secondary)', fontWeight: strong ? 600 : 400 }}>{title}
+        {sub && <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>{sub}</span>}
+      </span>
+      <span style={{ fontWeight: strong ? 700 : 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{children}</span>
     </div>
   );
 }
@@ -315,17 +321,18 @@ function DscrCheck({ code, entityName, ev, noiInfo, noiLoading, target, to }) {
         {resultChip(impact)}
         <span style={{ ...hint, fontSize: 12 }}>NOI {basis}{!noiTyped && noiInfo?.addback ? ' plus the Stress Test addback' : ''}; existing debt service is the entity&apos;s {debt.loans} open {debt.loans === 1 ? 'loan' : 'loans'} sized as on the Stress Test.</span>
       </div>
+      {debt.noRate > 0 && <div style={{ fontSize: 13, color: 'var(--warn-fg)' }}><WarnMark />{debt.noRate} of them {debt.noRate === 1 ? 'has' : 'have'} no rate typed and {debt.noRate === 1 ? 'is' : 'are'} counted at 0%, so the debt service is too low: open the loan and add the rate under Edit.</div>}
       {impact.noi == null ? (
         <div style={hint}>{noiLoading ? 'Reading the NOI...' : 'No NOI on file for this entity - type one under NOI to check the DSCR.'}</div>
       ) : (
-        <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-          <Tile title="NOI">{how('noi', 'NOI', <Amount value={impact.noi} />)}</Tile>
-          <Tile title="Existing Debt Service" sub={impact.dscrBefore != null ? `DSCR ${x(impact.dscrBefore)}` : 'No open loans'}>{how('existing', 'Existing debt service', <Amount value={impact.existingDebtService} />)}</Tile>
-          <Tile title="This Loan" sub={`DSCR on its own ${x(impact.dscrLoanOnly)}`}>{how('plan', 'This loan', <Amount value={impact.planDebtService} />)}</Tile>
-          <Tile title="Total Debt Service" sub={impact.dscrDuringIo != null ? `${x(impact.dscrDuringIo)} while interest only` : null}>{how('total', 'Total debt service', <Amount value={impact.totalDebtService} />)}</Tile>
-          <Tile title="DSCR After" sub={`Target ${x(impact.target)}`}>{how('dscr', 'DSCR after', <span style={{ color: impact.pass === false ? 'var(--bad-fg, #dc2626)' : undefined }}>{x(impact.dscrAfter)}</span>)}</Tile>
-          <Tile title="NOI Cushion" sub="How far NOI can fall before the target breaks">{how('cushion', 'NOI cushion', <Amount value={impact.cushion} />)}</Tile>
-          <Tile title={`Max Loan at ${x(impact.target)}`} sub={`After existing debt; ${formatAmount(impact.maxLoanStandalone)} on its own`}>{how('max', 'Max loan', <Amount value={impact.maxLoan} />)}</Tile>
+        <div style={facts}>
+          <Fact title="NOI">{how('noi', 'NOI', <Amount value={impact.noi} />)}</Fact>
+          <Fact title="Existing Debt Service" sub={impact.dscrBefore != null ? `DSCR ${x(impact.dscrBefore)}` : 'No open loans'}>{how('existing', 'Existing debt service', <Amount value={impact.existingDebtService} />)}</Fact>
+          <Fact title="This Loan" sub={`DSCR on its own ${x(impact.dscrLoanOnly)}`}>{how('plan', 'This loan', <Amount value={impact.planDebtService} />)}</Fact>
+          <Fact title="Total Debt Service" sub={impact.dscrDuringIo != null ? `${x(impact.dscrDuringIo)} while interest only` : null}>{how('total', 'Total debt service', <Amount value={impact.totalDebtService} />)}</Fact>
+          <Fact strong title="DSCR After" sub={`Target ${x(impact.target)}`}>{how('dscr', 'DSCR after', <span style={{ color: impact.pass === false ? 'var(--bad-fg, #dc2626)' : undefined }}>{x(impact.dscrAfter)}</span>)}</Fact>
+          <Fact title="NOI Cushion" sub="How far NOI can fall before the target breaks">{how('cushion', 'NOI cushion', <Amount value={impact.cushion} />)}</Fact>
+          <Fact strong title={`Max Loan at ${x(impact.target)}`} sub={`After existing debt; ${formatAmount(impact.maxLoanStandalone)} on its own`}>{how('max', 'Max loan', <Amount value={impact.maxLoan} />)}</Fact>
         </div>
       )}
       {plan.errors.length > 0 && impact.noi != null && <div style={hint}>Enter the rate and amortization to size the Max Loan.</div>}
@@ -543,6 +550,8 @@ export default function LoanPlanning({ loans = [], entities = [], picked = [], c
   // inputs since then are asked about before another loan replaces them.
   const [clean, setClean] = useState(() => calcSnap(form, meta));
   const calcDirty = calcSnap(form, meta) !== clean;
+  // Leaving the module asks too: the calculator is typed work like any form.
+  useEffect(() => { setInlineDirty('loan-planning', calcDirty, { labels: ['Loan Calculator'] }); return () => setInlineDirty('loan-planning', false); }, [calcDirty]);
   const unlessKept = (go) => {
     if (!calcDirty) { go(); return; }
     dialog.confirm('The calculator has changes that are not saved. Discard them?', { title: 'Unsaved Changes', confirmText: 'Discard', cancelText: 'Keep Editing', danger: true })
@@ -724,23 +733,23 @@ export default function LoanPlanning({ loans = [], entities = [], picked = [], c
         <Field id="lp-notes" title="Notes"><textarea id="lp-notes" rows={2} maxLength={2000} value={form.notes || ''} onChange={(e) => set({ notes: e.target.value })} style={{ ...input, height: 'auto', padding: '6px 9px', resize: 'vertical' }} /></Field>
 
         {!ok ? <div style={hint}>{plan.errors.join(' ')}</div> : (
-          <div style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-            <Tile title="Monthly Payment (P&I)" sub={freq.key !== 'monthly' ? `${freq.label} payment ${formatAmount(plan.payment)}` : plan.ioPayment ? 'After the interest-only months' : null}><Amount value={plan.monthlyPayment} /></Tile>
-            {plan.ioPayment > 0 && <Tile title="Interest-Only Payment" sub={`${plan.ioPayments} ${freq.key === 'monthly' ? 'months' : 'payments'}`}><Amount value={plan.ioPayment} /></Tile>}
-            <Tile title="Annual Debt Service" sub={plan.ioPayment ? `First year ${formatAmount(plan.firstYearDebtService)}` : null}><Amount value={plan.annualDebtService} /></Tile>
-            <Tile title="Balloon at Maturity" sub={plan.maturityDate ? formatDate(plan.maturityDate) : null}>{plan.balloon ? <Amount value={plan.balloon} /> : 'None'}</Tile>
-            {plan.upfrontCosts > 0 && <Tile title="Closing Costs and Points" sub={`Net proceeds ${formatAmount(plan.netProceeds)}`}><Amount value={plan.upfrontCosts} /></Tile>}
-            {plan.cashToClose != null && <Tile title="Cash to Close" sub={`Down payment ${formatAmount(plan.downPayment)}`}><Amount value={plan.cashToClose} /></Tile>}
+          <div style={facts}>
+            <Fact strong title="Monthly Payment (P&I)" sub={freq.key !== 'monthly' ? `${freq.label} payment ${formatAmount(plan.payment)}` : plan.ioPayment ? 'After the interest-only months' : null}><Amount value={plan.monthlyPayment} /></Fact>
+            {plan.ioPayment > 0 && <Fact title="Interest-Only Payment" sub={`${plan.ioPayments} ${freq.key === 'monthly' ? 'months' : 'payments'}`}><Amount value={plan.ioPayment} /></Fact>}
+            <Fact title="Annual Debt Service" sub={plan.ioPayment ? `First year ${formatAmount(plan.firstYearDebtService)}` : null}><Amount value={plan.annualDebtService} /></Fact>
+            <Fact title="Balloon at Maturity" sub={plan.maturityDate ? formatDate(plan.maturityDate) : null}>{plan.balloon ? <Amount value={plan.balloon} /> : 'None'}</Fact>
+            {plan.upfrontCosts > 0 && <Fact title="Closing Costs and Points" sub={`Net proceeds ${formatAmount(plan.netProceeds)}`}><Amount value={plan.upfrontCosts} /></Fact>}
+            {plan.cashToClose != null && <Fact title="Cash to Close" sub={`Down payment ${formatAmount(plan.downPayment)}`}><Amount value={plan.cashToClose} /></Fact>}
           </div>
         )}
         {ok && <>
           <span style={sectionTitle}>Interest Expense Only</span>
-          <div role="group" aria-label="Interest Expense Only" style={{ ...grid, gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
-            <Tile title="Interest-Only Payment" sub={`${freq.label} at ${pct(plan.rate)}${freq.key !== 'monthly' ? ` · ${formatAmount(plan.interestOnlyMonthly)} a month` : ''}`}><Amount value={plan.interestOnlyPayment} /></Tile>
-            <Tile title="Interest per Year" sub={`At ${pct(plan.rate)} on the full amount`}><Amount value={plan.interestOnlyAnnual} /></Tile>
-            <Tile title="Interest Expense, First Year" sub="On the schedule"><Amount value={plan.firstYearInterest} /></Tile>
-            <Tile title="Interest Expense per Year" sub="Average over the schedule"><Amount value={plan.avgAnnualInterest} /></Tile>
-            <Tile title="Total Interest"><Amount value={plan.totalInterest} /></Tile>
+          <div role="group" aria-label="Interest Expense Only" style={facts}>
+            <Fact title="Interest-Only Payment" sub={`${freq.label} at ${pct(plan.rate)}${freq.key !== 'monthly' ? ` · ${formatAmount(plan.interestOnlyMonthly)} a month` : ''}`}><Amount value={plan.interestOnlyPayment} /></Fact>
+            <Fact title="Interest per Year" sub={`At ${pct(plan.rate)} on the full amount`}><Amount value={plan.interestOnlyAnnual} /></Fact>
+            <Fact title="Interest Expense, First Year" sub="On the schedule"><Amount value={plan.firstYearInterest} /></Fact>
+            <Fact title="Interest Expense per Year" sub="Average over the schedule"><Amount value={plan.avgAnnualInterest} /></Fact>
+            <Fact title="Total Interest"><Amount value={plan.totalInterest} /></Fact>
           </div>
         </>}
       </div>

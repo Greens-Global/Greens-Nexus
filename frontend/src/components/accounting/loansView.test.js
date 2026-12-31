@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { expectedPaid, groupLoans, maturityWords, monthsTo, needsOk, owedTotal, paidTotal, periodMonths, periodWords, statusOk, summaryParts } from './loansView';
+import { coverageNotes, expectedPaid, groupLoans, maturityWords, monthsTo, needsOk, owedTotal, paidTotal, periodMonths, periodWords, ratePctText, statusOk, summaryParts } from './loansView';
 
 // The rules behind the Loans redesign (Neil, 12/02/2026, plan
 // https://claude.ai/artifact/7CTQ5HBXXc8YfPwGZFenUZ).
@@ -61,6 +61,9 @@ describe('loansView', () => {
     expect(maturityWords('2030-01-01', '2026-10-06')).toEqual({ text: 'in 3 years', tone: '' });
     expect(maturityWords('2027-12-01', '2026-10-06')).toEqual({ text: 'in 13 months', tone: '' });
     expect(maturityWords('2026-07-01', '2026-10-06')).toEqual({ text: 'matured 3 months ago', tone: 'past' });
+    // Counted from a month's last day - the list's default (review, 12/31/2026).
+    expect([['2027-02-28', '2026-11-30'], ['2027-06-30', '2026-08-31'], ['2027-01-15', '2026-12-31'], ['2026-01-31', '2026-02-28'], ['2026-02-20', '2026-03-10']].map(([m, a]) => maturityWords(m, a).text))
+      .toEqual(['in 3 months', 'in 10 months', 'next month', 'matured 1 month ago', 'matured last month']);
     expect(maturityWords('', '2026-10-06')).toBeNull();
   });
 
@@ -109,5 +112,14 @@ describe('loansView', () => {
     expect(expectedPaid({ ...r, debtService: 4000 }, null)).toBeNull();
     expect(expectedPaid({ ...r, debtService: 4000, closed: true }, 1)).toBeNull();
     expect(expectedPaid({ monthlyPayment: null, debtService: 4000 }, 1)).toBeNull();
+  });
+  it('says what a DSCR left out or put in', () => {
+    expect(coverageNotes({ dscrNotes: [{ lender: 'City National Bank', why: 'line', amount: 492002.47 }, { lender: 'PNC', why: 'unknown', amount: 0 }] }))
+      .toEqual(['City National Bank: 492,002.47 repaid on the credit line is left out: it is drawn again.', 'PNC: not counted: no payment is on the ledger and none is typed.']);
+    expect(coverageNotes({})).toEqual([]);
+  });
+
+  it('a rate keeps the digits it was typed with', () => {
+    expect([6.125, 6.1, 4, 0, null].map(ratePctText)).toEqual(['6.125%', '6.10%', '4.00%', '0.00%', '']);
   });
 });

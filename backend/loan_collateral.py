@@ -91,11 +91,21 @@ def attach(db, rows: list, settings: dict, user: dict) -> list:
     return rows
 
 
+def _unseen(db, setting, user: dict) -> list:
+    """The assets kept on the loan that this caller may not see."""
+    ids = stored_ids(setting) or []
+    rows = {p.id: p for p in db.query(models.PropertyAsset).filter(models.PropertyAsset.id.in_(ids)).all()} if ids else {}
+    return [i for i in ids if i in rows and not property_links.viewable(rows[i], user)]
+
+
 def clean(db, value, setting, user: dict) -> "list | None":
-    """The ids to keep. None = back to "nobody has said". An asset the caller
+    """The ids to keep. None = back to "nobody has said" - unless an asset the
+    caller cannot see is on the loan. An asset the caller
     cannot see stays when they save the rest; one they could not have picked is refused."""
     if value is None:
-        return None
+        value = []          # the last one they can see was unticked: what they cannot see stays
+        if not _unseen(db, setting, user):
+            return None
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
         raise CollateralError("The collateral was not understood.")
     before = stored_ids(setting) or []

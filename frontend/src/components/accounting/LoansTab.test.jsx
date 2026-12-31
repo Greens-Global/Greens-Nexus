@@ -3,8 +3,6 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { SHEET_Z } from './LoanSheet';
-import DialogGuard from '../DialogGuard';
-import { installDialogGuard } from '../../lib/dialogGuard';
 
 // Render-smoke for Accounting -> Loans & Financing (Neil and Charmi, 10/02;
 // Oct 6 feedback): the loans for the period with the filters on top
@@ -19,8 +17,7 @@ import { installDialogGuard } from '../../lib/dialogGuard';
 // The Files picker: one button that picks a fixed folder.
 // DateField as a plain box (the house date picker, 11/11/2026 picture 11), so a test can type a date.
 vi.mock('../../tasks/components', async (importOriginal) => ({ ...(await importOriginal()),
-  // `compact` (a term changed in place) reads as the date in words, as the real one does.
-  DateField: ({ value, onChange, title, compact }) => <>{compact && value ? <span>{value.replace(/(\d+)-(\d+)-(\d+)/, '$2/$3/$1')}</span> : null}<input aria-label={title} data-datefield="1" value={value || ''} onChange={(e) => onChange(e.target.value)} /></> }));
+  DateField: ({ value, onChange, title }) => <input aria-label={title} data-datefield="1" value={value || ''} onChange={(e) => onChange(e.target.value)} /> }));
 vi.mock('../../egnyte/EgnyteFolderPick', () => ({
   default: ({ title, onPick }) => <button type="button" onClick={() => onPick('/Shared/Loans/F&M/Statements')}>{`Pick in ${title}`}</button>,
 }));
@@ -123,9 +120,10 @@ beforeEach(() => {
 const EXPORT_HEAD_VENDOR = 'Entity,Lender,Balance,Rate,Paid in Period,Maturity,DSCR,Vendor,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Draws,Minimum DSCR,Collateral,Credit Limit,Prepayment Penalty,Loan Officer,Documents Folder,Statements Folder';
 const EXPORT_HEAD_NO_RATE = 'Entity,Lender,Balance,Paid in Period,Maturity,DSCR,Monthly Payment,Loan #,GL Code,Original Principal,Principal Paid,Interest Paid,Type,Principal Account,Interest Account,Loan Type,Vendor,Draws,Minimum DSCR,Collateral,Credit Limit,Prepayment Penalty,Loan Officer,Documents Folder,Statements Folder';
 const rowOf = async (text) => (await screen.findAllByText(text))[0].closest('tr');
-// 12/02/2026 (Neil): a row's actions are under its "..." - Edit Loan, Amortization, Stress Test, Remove.
+// 12/02/2026 (Neil): a row's actions are under its "..." - Amortization, Stress Test, Remove.
+// 12/31/2026 (Neil): a loan is edited from its own sheet only - open it, then Edit.
 const openActions = (name) => fireEvent.click(screen.getByRole('button', { name: `Actions for ${name}` }));
-const editLoan = async (name) => { openActions(name); fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit Loan' })); };
+const editLoan = async (name) => { fireEvent.click(await rowOf(name)); fireEvent.click(await screen.findByRole('button', { name: 'Edit' })); };
 // "+ New" is the one create button (Neil, 11/13/2026).
 const newLoan = async (what) => { fireEvent.click(screen.getByRole('button', { name: 'New' })); fireEvent.click(await screen.findByRole('menuitem', { name: what })); };
 // The boxes under the headings come with Column Filters (12/02/2026).
@@ -372,7 +370,7 @@ describe('LoansTab', () => {
     expect(await within(detail).findByText(/Secured by/)).toBeTruthy();
     expect(within(detail).queryByRole('button', { name: 'Confirm as Collateral' })).toBeNull();
     expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { collateral: ['p1'] });
-    expect(api.getLoansReview).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
     expect(kept.saved.at(-1).data.loans[0].collateralRecorded).toBe(true);      // a refresh keeps it too
   });
 
@@ -547,7 +545,7 @@ describe('LoansTab', () => {
     fireEvent.change(within(dialog).getByLabelText('Loan #'), { target: { value: '6870-A' } });
     fireEvent.change(within(dialog).getByLabelText('Interest Account'), { target: { value: '71200' } });
     fireEvent.change(within(dialog).getByLabelText('Rate %'), { target: { value: '6.25' } });
-    fireEvent.change(within(dialog).getByLabelText('Covenant Minimum (DSCR)'), { target: { value: '1.25' } });
+    fireEvent.change(within(dialog).getByLabelText('Minimum DSCR'), { target: { value: '1.25' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateLoan).toHaveBeenCalled());
     const [id, , body] = api.updateLoan.mock.calls[0];
@@ -582,12 +580,11 @@ describe('LoansTab', () => {
   });
 
   // Item 47 (BLOCKER, Charmi 23:21): the pencil opened Change Loan and it closed by itself.
-  it('the pencil opens Edit Loan and it stays open: a double-click, a drag out of a field, fields editable, Save', async () => {
+  it('Edit opens Edit Loan and it stays open: a double-click, a drag out of a field, fields editable, Save', async () => {
     const user = userEvent.setup();
     render(<LoansTab canEdit />);
-    await rowOf('F&M Bank');
-    openActions('F&M Bank');
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit Loan' }));
+    fireEvent.click(await rowOf('F&M Bank'));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Loan' });
     const backdrop = dialog.parentElement;
     expect(backdrop.className).toContain('modal-overlay');
@@ -719,7 +716,7 @@ describe('LoansTab', () => {
     expect(screen.getByRole('button', { name: /Save Planned Loan/ })).toBeTruthy();
   });
 
-  it('Stress Test is its own tab: addback saved per entity, a loan left out and restored, pencil to Edit Loan', async () => {
+  it('Stress Test is its own tab: addback saved per entity, a loan left out and restored, a loan opened to edit', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     fireEvent.click(screen.getByRole('tab', { name: 'Stress Test' }));
@@ -747,8 +744,10 @@ describe('LoansTab', () => {
     fireEvent.click(screen.getByLabelText(/Show Excluded/));
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(api.setLoanStressExcluded).toHaveBeenCalledWith('FL2', false));
-    // The pencil opens Edit Loan for that loan.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Chase' }));
+    // The eye opens that loan; Edit is there, not here (Neil, 12/31/2026).
+    expect(screen.queryByRole('button', { name: 'Edit Chase' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Chase' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: /- Chase$/ })).getByRole('button', { name: 'Edit' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit Loan' });
     expect(within(dialog).getByLabelText('Loan Name (Lender)').value).toBe('Chase');
   });
@@ -867,17 +866,16 @@ describe('LoansTab shared controls', () => {
     }
   });
 
-  it('the Stress Test has the entity picker, the standard Customize, a pager and resizable columns', async () => {
+  it('the Stress Test has one entity picker (the bar\'s), its answer beside the loans, the standard Customize and resizable columns', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     fireEvent.click(screen.getByRole('tab', { name: 'Stress Test' }));
     await waitFor(() => expect(api.getLoanStressSettings).toHaveBeenCalled());
     expect(screen.getByRole('separator', { name: 'Resize the Adjusted NOI column' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Entity' }));
-    fireEvent.change(screen.getByPlaceholderText('Search entity by name or code'), { target: { value: '56000' } });
-    fireEvent.click(screen.getByRole('option', { name: /MCD Services/ }));
-    await waitFor(() => expect(screen.queryByRole('cell', { name: 'Greens Escondido, LLC.' })).toBeNull());
-    expect(screen.getByRole('cell', { name: 'MCD Services, Inc.' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Entit/ }).length).toBe(1);
+    expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label')).slice(0, 5)).toEqual(['Entity', 'Loans', 'DSCR', 'Result', 'Debt Service']);
+    // An account that went the wrong way (Golden 1) is owed to the entity: not tested as its debt.
+    expect(screen.queryByRole('button', { name: 'Open Golden 1 Credit Union' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Customize/ }));
     expect(screen.getByRole('group', { name: 'Rows per Page' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Row Density' })).toBeTruthy();
@@ -895,9 +893,10 @@ describe('LoansTab - Oct 14 feedback', () => {
     expect(screen.queryByText('Debit Balance')).toBeNull();
   });
 
-  it('Rate, Maturity and Monthly Payment are changed right in the row', async () => {
-    // 12/11/2026: a whole month in which F&M paid less than its monthly payment - the
-    // "expected" line under Paid in Period is where the monthly payment is changed.
+  // Neil, 12/31/2026: "we should not be able to edit directly from the loan screen
+  // without going in and clicking edit after selecting the loan".
+  it('the typed terms are read in the list: a click on one opens the loan and changes nothing', async () => {
+    // 12/11/2026: a whole month in which F&M paid less than its monthly payment.
     const month = { ...review, from: '2026-10-01', to: '2026-10-31', loans: review.loans.map((l) => (l.id === 'FL1' ? { ...l, principalPaid: 2000, debtService: 8000 } : l)) };
     api.getLoansReview.mockImplementation(async () => month);
     render(<LoansTab canEdit />);
@@ -906,21 +905,12 @@ describe('LoansTab - Oct 14 feedback', () => {
     const expected = within(fm).getByText(/^expected/);
     expect(expected.textContent).toBe('expected 10,000.00');
     expect(expected.className).toContain('soon');
-    fireEvent.click(within(fm).getByRole('button', { name: 'Change Rate of F&M Bank' }));
-    const rate = within(fm).getByLabelText('Rate of F&M Bank');
-    fireEvent.change(rate, { target: { value: '6.25' } });
-    fireEvent.keyDown(rate, { key: 'Enter' });
-    await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { ratePct: 6.25 }));
-    await waitFor(() => expect(api.getLoansReview).toHaveBeenCalledTimes(2));
-    const again = await rowOf('F&M Bank');
-    await waitFor(() => expect(within(again).getByRole('button', { name: 'Change Monthly Payment of F&M Bank' })).toBeTruthy());
-    fireEvent.click(within(again).getByRole('button', { name: 'Change Monthly Payment of F&M Bank' }));
-    const pay = within(again).getByLabelText('Monthly Payment of F&M Bank');
-    fireEvent.change(pay, { target: { value: '12k' } });
-    fireEvent.blur(pay);
-    await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { monthlyPayment: 12000 }));
-    // Opening the editor does not open the loan's details.
-    expect(screen.queryByLabelText('Details of F&M Bank')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Change / })).toBeNull();
+    expect(fm.querySelector('input, select, [data-datefield]')).toBeNull();
+    fireEvent.click(within(fm).getByText('6.10%'));
+    expect(await openedLoan()).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Edit Loan' })).toBeNull();
+    expect(api.updateLoan).not.toHaveBeenCalled();
   });
 
   it('a viewer sees the terms as plain text', async () => {
@@ -929,30 +919,6 @@ describe('LoansTab - Oct 14 feedback', () => {
     expect(within(fm).getByText('6.10%')).toBeTruthy();
     expect(within(fm).queryByRole('button', { name: /Change Rate/ })).toBeNull();
     expect(within(fm).queryByRole('button', { name: /Actions for/ })).toBeNull();
-  });
-
-  it('termBody: unchanged is nothing, blank clears, bad input is refused', () => {
-    const l = loan();
-    expect(_test.termBody('ratePct', '6.1', l)).toBeNull();
-    expect(_test.termBody('ratePct', '', l)).toEqual({ ratePct: null });
-    expect(_test.termBody('monthlyPayment', '', l)).toEqual({ monthlyPayment: null });
-    expect(_test.termBody('ratePct', 'abc', l).error).toBeTruthy();
-    expect(_test.termBody('maturity', '', l)).toEqual({ maturity: '' });
-    expect(_test.termBody('monthlyPayment', '10,000.00', l)).toBeNull();
-    expect(_test.termBody('monthlyPayment', '5,995.51', l)).toEqual({ monthlyPayment: 5995.51 });
-  });
-
-  // 11/21/2026: the loan's own DSCR covenant, typed on its sheet. All 14 loans in
-  // production were judged against the 1.35x default with nothing saying so.
-  it('termBody: the covenant minimum saves a number, blank goes back to the default', () => {
-    const typed = loan({ covenantMin: 1.25, covenantTyped: true });
-    expect(_test.termBody('covenantMin', '1.25', typed)).toBeNull();
-    expect(_test.termBody('covenantMin', '1.4x', typed)).toEqual({ covenantMin: 1.4 });
-    expect(_test.termBody('covenantMin', '', typed)).toEqual({ covenantMin: null });
-    // Not typed: the box opens empty, so leaving it empty changes nothing.
-    expect(_test.termBody('covenantMin', '', loan())).toBeNull();
-    expect(_test.termBody('covenantMin', '1.2', loan())).toEqual({ covenantMin: 1.2 });
-    for (const bad of ['abc', '0', '-1']) expect(_test.termBody('covenantMin', bad, loan()).error).toBe('The covenant minimum is a number, like 1.25.');
   });
 
   it('a flag that rests on the default minimum says so', () => {
@@ -1091,30 +1057,80 @@ describe('paymentRows with a vendor', () => {
 describe('LoansTab, one loan edited (Neil, 12/30/2026)', () => {
   const openSheet = async () => { fireEvent.click(await rowOf('F&M Bank')); return openedLoan(); };
 
-  it('the maturity changed in place is picked from the Nexus calendar, never the browser\'s box, and saves', async () => {
+  it('the open loan is read only: its terms change under Edit, the maturity from the Nexus calendar', async () => {
     render(<LoansTab canEdit />);
     const sheet = await openSheet();
-    const box = within(sheet).getByLabelText('Change Maturity of F&M Bank');
-    expect(box.getAttribute('data-datefield')).toBe('1');
+    expect(within(sheet).queryByRole('button', { name: /^Change / })).toBeNull();
+    expect(sheet.querySelector('input, select, [data-datefield]')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    const box = within(form).getByLabelText('Maturity', { selector: '[data-datefield]' });
     expect(document.querySelector('input[type="date"]')).toBeNull();
     fireEvent.change(box, { target: { value: '2030-01-31' } });
+    expect(api.updateLoan).not.toHaveBeenCalled();                       // nothing until Save
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { maturity: '2030-01-31' }));
     expect(await openedLoan()).toBeTruthy();
   });
 
-  // The popup guard used to ask, take the focus, and the box saved on the way out.
-  it('Escape in a changed rate drops it: no question, nothing saved', async () => {
-    installDialogGuard();
-    render(<><DialogGuard /><LoansTab canEdit /></>);
+  // Review, 12/31/2026: the sheet said the old rate for about 40 seconds, and Edit Loan opened on it.
+  it('a saved term shows at once, and the ledger is read again only when the save changed what it answers', async () => {
+    api.updateLoan.mockImplementationOnce(async () => ({ ok: true, ledger: false, loan: { ratePct: 7.125, covenantMin: 2.5, covenantTyped: true } }));
+    render(<LoansTab canEdit />);
     const sheet = await openSheet();
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Change Rate of F&M Bank' }));
-    const box = within(sheet).getByLabelText('Rate of F&M Bank');
-    act(() => box.focus());
-    fireEvent.input(box, { target: { value: '7.5' } });
-    fireEvent.keyDown(box, { key: 'Escape' });
-    expect(screen.queryByText('Discard Unsaved Changes?')).toBeNull();
-    expect(within(sheet).getByRole('button', { name: 'Change Rate of F&M Bank' }).textContent).toBe('6.10% fixed');
-    expect(api.updateLoan).not.toHaveBeenCalled();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    fireEvent.change(within(form).getByLabelText('Rate %'), { target: { value: '7.125' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(sheet.querySelector('.acct-loan-lead').textContent).toContain('at 7.125% fixed'));
+    expect(within(sheet).getByText(/0\.30x below the minimum of 2\.50x/)).toBeTruthy();
+    expect(api.getLoansReview).toHaveBeenCalledTimes(1);
+    // Opened again, the form is on what was saved.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    expect((await screen.findByLabelText('Rate %')).value).toBe('7.125');
+  });
+
+  it('a read that fails after a save keeps the figures and says why', async () => {
+    render(<LoansTab canEdit />);
+    const sheet = await openSheet();
+    api.getLoansReview.mockImplementationOnce(async () => { throw new Error('The ledger timed out'); });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    fireEvent.change(within(form).getByLabelText('Rate %'), { target: { value: '7' } });
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/The ledger timed out The figures below are from/);
+    expect(await openedLoan()).toBeTruthy();
+    expect(screen.getAllByText('F&M Bank').length).toBeGreaterThan(0);
+  });
+
+  it('Enter in Find a property searches, it does not save the form', async () => {
+    render(<LoansTab canEdit />);
+    fireEvent.click(within(await openSheet()).getByRole('button', { name: 'Edit' }));
+    const form = await screen.findByRole('dialog', { name: 'Edit Loan' });
+    expect(fireEvent.keyDown(within(form).getByLabelText('Find a property'), { key: 'Enter' })).toBe(false);
+  });
+
+  it('a calculation being typed is still there after a look at the loans', async () => {
+    render(<LoansTab canEdit />);
+    await rowOf('F&M Bank');
+    fireEvent.click(screen.getByRole('tab', { name: 'Loan Planning' }));
+    fireEvent.change(await screen.findByLabelText('Interest Rate %'), { target: { value: '6.25' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Loans' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Loan Planning' }));
+    expect(screen.getByLabelText('Interest Rate %').value).toBe('6.25');
+  });
+
+  it('a phone reads a loan as a row with what is owed, and a tap opens it', async () => {
+    const real = window.matchMedia;
+    const spy = vi.spyOn(window, 'matchMedia').mockImplementation((q) => ({ ...real(q), matches: q === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} }));
+    try {
+      render(<LoansTab canEdit />);
+      const row = await screen.findByRole('button', { name: 'Open Greens Escondido, LLC. - F&M Bank' });
+      expect(row.textContent).toContain('1,252,000.00');
+      expect(screen.queryByRole('table')).toBeNull();
+      fireEvent.click(row);
+      expect(await openedLoan()).toBeTruthy();
+    } finally { spy.mockRestore(); }
   });
 
   it('Edit is the green button, last before the X; a viewer has none', async () => {
@@ -1152,7 +1168,7 @@ describe('loan wording helpers (UX pass)', () => {
 
 // Charmi, Teams 11/19/2026 ("Can you clean the UI for loans and finance ...
 // it is very hard to work with"): the loan opens as a sheet from the right,
-// the missing terms are one click away and read "Add", flags are words.
+// the missing terms are one click away, flags are words.
 describe('LoansTab, the 11/19 clean-up', () => {
   it('opens a loan as a sheet: the terms, the period, the wiring and the two tools', async () => {
     render(<LoansTab canEdit />);
@@ -1162,7 +1178,6 @@ describe('LoansTab, the 11/19 clean-up', () => {
     expect(within(sheet).getByRole('heading', { level: 3 }).textContent).toBe('Greens Escondido, LLC.');
     expect(sheet.querySelector('.modal-header').textContent).toContain('F&M Bank · Loan # 6870 · Term Loan');
     expect(within(sheet).getByRole('heading', { name: 'Terms' })).toBeTruthy();
-    expect(within(sheet).getByRole('button', { name: 'Change Rate of F&M Bank' })).toBeTruthy();
     // Each tool stands with what it is about: the stress test with the coverage, the lender's file with the schedule.
     expect(within(within(sheet).getByRole('region', { name: 'Debt Coverage' })).getByRole('button', { name: 'Stress Test' })).toBeTruthy();
     expect(within(within(sheet).getByRole('region', { name: 'Amortization Schedule' })).getByRole('button', { name: 'Upload Lender\'s Schedule' })).toBeTruthy();
@@ -1197,7 +1212,7 @@ describe('LoansTab, the 11/19 clean-up', () => {
     }
   });
 
-  it('Needs: Missing Terms shows only the loans with a term not typed, and the empty term reads Add', async () => {
+  it('Needs: Missing Terms shows only the loans with a term not typed, and says which', async () => {
     render(<LoansTab canEdit />);
     await rowOf('F&M Bank');
     // The summary sentence's phrase (12/11/2026: it replaced the Needs filter), named after it.
@@ -1205,15 +1220,9 @@ describe('LoansTab, the 11/19 clean-up', () => {
     await waitFor(() => expect(screen.queryByText('F&M Bank')).toBeNull());
     expect(document.querySelector('.acct-loan-summary').textContent).toContain('Showing Missing Terms');
     const ic = await rowOf('Greens Global, Inc.');
-    // With Monthly Payment under Columns, the empty one is added under Paid in Period.
-    const add = within(ic).getByRole('button', { name: 'Change Monthly Payment of Greens Global, Inc.' });
-    expect(add.textContent).toBe('Add Monthly Payment');
-    fireEvent.click(add);
-    const box = within(ic).getByLabelText('Monthly Payment of Greens Global, Inc.');
-    fireEvent.change(box, { target: { value: '1,500' } });
-    fireEvent.keyDown(box, { key: 'Enter' });
-    await waitFor(() => expect(api.updateLoan).toHaveBeenCalledWith('FL3', '', { monthlyPayment: 1500 }));
-    expect(await screen.findByText('Saved the monthly payment of Greens Global, Inc.')).toBeTruthy();
+    // With Monthly Payment under Columns, the empty one is said under Paid in Period.
+    expect(within(ic).getByText('no monthly payment')).toBeTruthy();
+    expect(within(ic).queryByRole('button', { name: /Add|Change/ })).toBeNull();
   });
 
   it('a viewer gets no Add, only the dash', async () => {
@@ -1350,7 +1359,7 @@ describe('Loans redesign (Neil, 12/02/2026)', () => {
     await rowOf('F&M Bank');
     openActions('F&M Bank');
     const menu = await screen.findByRole('menu', { name: 'Actions for F&M Bank' });
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent.trim())).toEqual(['Edit Loan', 'Amortization Schedule', 'Stress Test']);
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent.trim())).toEqual(['Amortization Schedule', 'Stress Test']);
     expect(within(menu).getByRole('button', { name: 'Remove F&M Bank, press and hold' })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Amortization Schedule' }));
     expect(await screen.findByRole('dialog')).toBeTruthy();

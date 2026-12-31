@@ -88,6 +88,7 @@ import asyncio
 import calendar
 import contextvars
 import json
+import math
 import os
 import re
 import time
@@ -97,11 +98,14 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+import acct_store
 import database
 import loan_guarantees
 import loan_collateral
@@ -121,11 +125,9 @@ DEFAULT_COVENANT = 1.35
 _MONTH = re.compile(r"^\d{4}-\d{2}$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _GL = re.compile(r"^[\w.\-]{1,40}$")
-_SCAN_TTL = 300.0          # kept for callers that read it; the review is no longer cached as a whole
 _RESULT_TTL = 1800.0       # a finished scan job
 _PARTIAL_TTL = 60.0        # a scan with entities not read: shown, then re-run
 _FIRST_TTL = 6 * 3600.0    # the first credit on a loan's account barely ever changes
-_SCAN: dict[tuple, tuple[float, Any]] = {}
 _FIRST: dict[tuple, tuple[float, Optional[dict]]] = {}
 LENDER_ONLY_MIN_GL = 25000
 # Ledger reads in flight at once - one semaphore PER EVENT LOOP (a module-level
@@ -499,12 +501,23 @@ async def _picked(scope: dict, entities: Optional[str]) -> Optional[set[str]]:
     return await accounting._with_children(set(codes))
 
 
+async def _one(scope: dict, entity: str) -> str:
+    """The ONE entity a ledger read is for, checked against the caller's limit.
+    Never blank: `_limit` answers a blank entity with several `locations`, and
+    a read sent on without them is every company's ledger (review 12/31/2026:
+    a person limited to two entities got the whole trial balance that way)."""
+    location, _ = await _limit(scope, (entity or "").strip() or None, None)
+    if not location or not (entity or "").strip():
+        raise HTTPException(status_code=400, detail="Pick the entity.")
+    return location
+
+
 async def _balance_sheet(scope: dict, entity: str, asof: str) -> dict[str, dict]:
     """GL code -> {title, section, amount, owed} of one entity as of a date.
     `amount` is the ledger's figure, debits less credits for every section
     (confirmed on 15001, 10/02); `owed` is the positive amount owed for a
     liability (-amount), the amount itself elsewhere."""
-    location, _ = await _limit(scope, entity, None)
+    location = await _one(scope, entity)
     async with _sem():
         data = await accounting._acct_get("/api/internal/reports/balance-sheet", {"asof": asof, "location": location})
     out: dict[str, dict] = {}
@@ -530,7 +543,7 @@ async def _trial(scope: dict, entity: str, from_: str, to: str, vendor: Optional
     entity for a window: the accounting app's trial balance (opening before
     `from`, the movement inside, the closing at `to`; debits positive). With
     `vendor` (Oct 22), only the posted lines carrying that Intacct vendor id."""
-    location, _ = await _limit(scope, entity, None)
+    location = await _one(scope, entity)
     params = {"from": from_, "to": to, "location": location}
     if vendor:
         params["vendor"] = vendor
@@ -565,14 +578,15 @@ async def _first_credit(scope: dict, entity: str, gl: str, to: str, given: bool 
     its account in its entity (the funding, or the opening balance entry); for
     a loan given, the first debit. Two reads (the count, then the oldest page)
     kept for six hours - it does not move."""
-    key = (entity, gl, given)
-    hit = _FIRST.get(key)
+    location = await _one(scope, entity)
+    # "None yet" is only true up to `to`: kept for every date, a look at 2019
+    # hid the original principal of a loan funded in 2020 (review 12/31/2026).
+    key, none_yet = (entity, gl, given), (entity, gl, given, to)
     now = time.monotonic()
-    if hit and now - hit[0] < _FIRST_TTL:
-        return hit[1]
-    location, _ = await _limit(scope, entity, None)
-    if not location:
-        return None
+    for hit in (_FIRST.get(key), _FIRST.get(none_yet)):
+        if hit and now - hit[0] < _FIRST_TTL:
+            found = hit[1]
+            return found if found is None or found["date"] <= to else None
     async with _sem():
         head = await accounting._acct_get("/api/internal/search", {"account": gl, "location": location, "to": to, "book": "accrual", "offset": 0, "limit": 1})
     total = int(head.get("total") or 0)
@@ -586,21 +600,8 @@ async def _first_credit(scope: dict, entity: str, gl: str, to: str, given: bool 
             if amt > 0:
                 found = {"amount": amt, "date": str(x.get("entry_date") or "")[:10], "entryId": x.get("entry_id") or ""}
                 break
-    _FIRST[key] = (now, found)
+    _FIRST[key if found else none_yet] = (now, found)
     return found
-
-
-async def _pnl(scope: dict, entity: str, from_: str, to: str) -> list[dict]:
-    """[{section, account_no, title, amount}] of one entity between two dates."""
-    location, _ = await _limit(scope, entity, None)
-    async with _sem():
-        data = await accounting._acct_get("/api/internal/reports/pnl", {"from": from_, "to": to, "location": location})
-    out = []
-    for s in data.get("sections") or []:
-        for a in s.get("accounts") or []:
-            if a.get("account_no"):
-                out.append({"section": s.get("key") or "", "account_no": str(a["account_no"]), "title": a.get("title") or "", "amount": _r2(a.get("amount"))})
-    return out
 
 
 # ── The arithmetic (pure) ────────────────────────────────────────────────────
@@ -673,6 +674,20 @@ def _day(v: str, what: str) -> str:
     return v
 
 
+MAX_RATE, MAX_MONEY = 50.0, 1e12
+
+
+def check_figure(value: Optional[float], what: str, top: float = MAX_MONEY) -> None:
+    """A typed figure is a real number in reach: never negative, never infinite
+    (one such figure broke the Loans screen for everyone), never 625 for 6.25."""
+    if value is None:
+        return
+    if not math.isfinite(value) or value > top:
+        raise HTTPException(status_code=400, detail=f"The {what} is too high - check it." if top < MAX_MONEY else f"The {what} is too large.")
+    if value < 0:
+        raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
+
+
 def period(from_: Optional[str], to: Optional[str], month: Optional[str] = None) -> tuple[str, str]:
     """The window shown: a month (older callers), or from / to; by default
     this month up to TODAY (Charmi, 10/04: "pull loan data as of the current
@@ -698,7 +713,7 @@ def trailing_from(to: str) -> str:
 
 # ── The loans already set up (fin_loans, through the dashboard proxy) ───────
 async def _loan_rows(scope: dict, month: str) -> list[dict]:
-    data = await accounting_dashboard._get("tables", {"period": month})
+    data = await accounting_dashboard._get("tables", {"period": month}, (scope["user"].get("email") or "?").lower() if accounting._ACCT_FRESH.get() else None)
     rows = [r for r in (data.get("tables") or data).get("loans") or [] if isinstance(r, dict)] if isinstance(data, dict) else []
     if scope["allowed"] is None:
         return rows
@@ -711,6 +726,12 @@ def _set_up_key(r: dict) -> tuple[str, str]:
 
 
 def _clear_tables_cache() -> None:
+    """After a loan is saved, added or removed: every worker's next read must see
+    it. The shared copy too (acct_store) - this cleared only this worker's memory,
+    so a saved rate read back as the old one for up to ten minutes and a second
+    + Add made the loan twice (review 12/31/2026). Touches files: call it in a
+    thread."""
+    acct_store.forget("tables")
     for k in [k for k in accounting_dashboard._CACHE if k.startswith("op=tables")]:
         accounting_dashboard._CACHE.pop(k, None)
 
@@ -718,6 +739,51 @@ def _clear_tables_cache() -> None:
 # Two-int-form advisory lock namespace for one loan's Change Loan save (its
 # own keyspace; daily_briefing and accounting_partners use others).
 _LOAN_EDIT_LOCK_NS = 517309285
+
+
+def _fresh_loans_sync(period: str) -> list[dict]:
+    """The loans as the accounting app has them this moment, past every cache."""
+    data = accounting_dashboard._get_sync({"op": "tables", "period": period})
+    loans = (data.get("tables") or data).get("loans") or [] if isinstance(data, dict) else []
+    return [r for r in loans if isinstance(r, dict)]
+
+
+def _lock_loan(db, key: str) -> None:
+    if db.bind.dialect.name == "postgresql":
+        from sqlalchemy import text
+        db.execute(text("SELECT pg_advisory_xact_lock(CAST(:ns AS integer), hashtext(:key))"), {"ns": _LOAN_EDIT_LOCK_NS, "key": key})
+
+
+def _send(body: dict) -> dict:
+    """A write to the accounting app. No answer is not a refusal: it may have
+    landed, and the person has to know that before pressing the button again."""
+    try:
+        return accounting_dashboard._post_sync(body)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=424, detail="The accounting app did not answer in time, so this may or may not have been saved. Refresh the loans and check before trying again.")
+
+
+def _add_loan_sync(row: dict, period: str, by: str) -> str:
+    """Add one fin_loans row, once: '' when added, else why it was not. The loans
+    are read fresh under a lock, so two people (or two presses) cannot set up
+    one account twice, and a repeat of the same add (the same id) is the same loan."""
+    gl, entity = str(row.get("gl_account") or "").strip(), str(row.get("entity_code") or "")
+    from_ledger = bool(row.pop("_once_per_account", False))
+    db = database.SessionLocal()
+    try:
+        _lock_loan(db, f"add|{entity}|{gl}" if from_ledger else f"add|{row['id']}")
+        for r in _fresh_loans_sync(period):
+            if str(r.get("id")) == row["id"]:
+                if str(r.get("entity_code") or "") != entity:
+                    raise HTTPException(status_code=409, detail="That loan is already set up. Open + New again.")
+                return "same"
+            if from_ledger and _set_up_key(r) == (entity, gl):
+                return "already set up"
+        _send({"op": "row-save", "table": "fin_loans", "row": row, "by": by})
+        db.commit()        # releases the lock
+        return ""
+    finally:
+        db.close()
 
 
 def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tuple[dict, bool]], by: str) -> tuple[dict, dict]:
@@ -730,16 +796,12 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
     row sent)."""
     db = database.SessionLocal()
     try:
-        if db.bind.dialect.name == "postgresql":
-            from sqlalchemy import text
-            db.execute(text("SELECT pg_advisory_xact_lock(CAST(:ns AS integer), hashtext(:key))"), {"ns": _LOAN_EDIT_LOCK_NS, "key": loan_id})
-        data = accounting_dashboard._get_sync({"op": "tables", "period": period})
-        loans = (data.get("tables") or data).get("loans") or [] if isinstance(data, dict) else []
-        fresh = next((r for r in loans if isinstance(r, dict) and str(r.get("id")) == loan_id), None)
+        _lock_loan(db, loan_id)
+        fresh = next((r for r in _fresh_loans_sync(period) if str(r.get("id")) == loan_id), None)
         if not fresh:
             raise HTTPException(status_code=404, detail="Loan not found - it may have just been removed.")
         row, _ = apply(fresh)
-        saved = accounting_dashboard._post_sync({"op": "row-save", "table": "fin_loans", "row": row, "by": by})
+        saved = _send({"op": "row-save", "table": "fin_loans", "row": row, "by": by})
         db.commit()        # releases the lock
         return saved, row
     finally:
@@ -793,6 +855,13 @@ def _settings_sync(ids: list[str]) -> dict[str, dict]:
 
 
 def _save_settings_sync(loan_id: str, entity: str, patch: dict, by: str) -> None:
+    try:
+        _write_settings_sync(loan_id, entity, patch, by)
+    except IntegrityError:         # two first saves on one loan at once: the row is there now
+        _write_settings_sync(loan_id, entity, patch, by)
+
+
+def _write_settings_sync(loan_id: str, entity: str, patch: dict, by: str) -> None:
     db = database.SessionLocal()
     try:
         row = db.query(models.AccountingLoanSetting).filter(models.AccountingLoanSetting.loan_id == loan_id).first()
@@ -902,8 +971,6 @@ async def _scan(scope: dict, asof: str, picked: list[str], historical: bool, job
 
 
 def _forget(email: str) -> None:
-    for k in [k for k in _SCAN if k[0] == email]:
-        _SCAN.pop(k, None)
     forget_jobs(email, "loans")
 
 
@@ -1022,8 +1089,17 @@ async def create_from_ledger(body: CreateBody, user: dict = Depends(_edit), scop
             continue
         row = {"id": str(uuid.uuid4()), "loan_no": _loan_no(p["glAccount"], p["title"]), "kind": p["kind"], "lender": p["lender"] or p["title"][:80], "entity_code": p["entityCode"],
                "gl_account": p["glAccount"], "balance_source": "ledger", "balance": p["balance"], "rate_pct": 0, "rate_type": "fixed", "maturity": None,
-               "monthly_pi": 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": f"Set up from the ledger ({p['title']}) as of {scan['asOf']}"}
-        await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
+               "monthly_pi": 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": f"Set up from the ledger ({p['title']}) as of {scan['asOf']}", "_once_per_account": True}
+        try:
+            why = await asyncio.to_thread(_add_loan_sync, row, a[:7], by)
+        except HTTPException:
+            # Those before it are set up: say so to every reader, then the reason.
+            await asyncio.to_thread(_undismiss_sync, restored)
+            await asyncio.to_thread(_clear_tables_cache)
+            raise
+        if why:
+            skipped.append({"entityCode": key[0], "glAccount": key[1], "why": "already set up"})
+            continue
         docs, statements = folders[key]
         patch: dict[str, Any] = {}
         if docs:
@@ -1039,12 +1115,13 @@ async def create_from_ledger(body: CreateBody, user: dict = Depends(_edit), scop
         created.append({**p, "loanNo": row["loan_no"], "loanId": row["id"]})
     # Set up again = no longer removed (the way back from Delete, Oct 7).
     await asyncio.to_thread(_undismiss_sync, restored)
-    _clear_tables_cache()
+    await asyncio.to_thread(_clear_tables_cache)
     _forget(user["email"])
     return {"created": created, "skipped": skipped}
 
 
 class ManualBody(BaseModel):
+    id: Optional[str] = None          # the form's own id for this loan: a second press adds nothing
     lender: str
     entityCode: str
     loanNo: str = ""
@@ -1092,22 +1169,29 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
         raise HTTPException(status_code=400, detail="The principal account is a GL number.")
     if ia and not _GL.match(ia):
         raise HTTPException(status_code=400, detail="The interest account is a GL number.")
-    for v, what in ((body.balance, "balance"), (body.originalPrincipal, "original principal"), (body.ratePct, "rate"), (body.monthlyPayment, "monthly payment"), (body.creditLimit, "credit limit")):
-        if v is not None and v < 0:
-            raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
+    for v, what in ((body.balance, "balance"), (body.originalPrincipal, "original principal"), (body.monthlyPayment, "monthly payment"), (body.creditLimit, "credit limit")):
+        check_figure(v, what)
+    check_figure(body.ratePct, "rate", MAX_RATE)
     accounting_dashboard._require_configured()
     kind = await _kind_for(gl, body.internal)
     by = await asyncio.to_thread(accounting_dashboard._display_name, db, user["email"])
-    row = {"id": str(uuid.uuid4()), "loan_no": body.loanNo.strip()[:40], "kind": kind, "lender": lender, "entity_code": entity,
+    try:
+        new_id = str(uuid.UUID(body.id)) if body.id else str(uuid.uuid4())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="The loan's id was not understood.")
+    row = {"id": new_id, "loan_no": body.loanNo.strip()[:40], "kind": kind, "lender": lender, "entity_code": entity,
            "gl_account": gl, "balance_source": "ledger" if gl else "manual", "balance": 0 if gl else _r2(body.balance), "rate_pct": body.ratePct or 0, "rate_type": body.rateType, "maturity": maturity,
            "monthly_pi": body.monthlyPayment or 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": body.notes.strip()[:200] or "Added by hand in Nexus (not in Intacct)"}
-    await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-save", "table": "fin_loans", "row": row, "by": by})
+    try:
+        await asyncio.to_thread(_add_loan_sync, row, date.today().isoformat()[:7], by)
+    finally:
+        await asyncio.to_thread(_clear_tables_cache)
     await asyncio.to_thread(_save_settings_sync, row["id"], entity, {"original_principal": body.originalPrincipal, "internal": bool(body.internal),
                                                                      "docs_path": docs, "statements_path": statements, "loan_type": body.loanType or "",
                                                                      "credit_limit": body.creditLimit if body.loanType == "line_of_credit" else None,
                                                                      **({"interest_account": ia} if ia else {}),
                                                                      "rate_zero": body.ratePct == 0, "payment_zero": body.monthlyPayment == 0}, user["email"])
-    _clear_tables_cache()
+    await asyncio.to_thread(_clear_tables_cache)
     _forget(user["email"])
     return {"ok": True, "loanId": row["id"], "row": row}
 
@@ -1133,6 +1217,38 @@ def display_loan_no(setting: dict, loan: dict) -> str:
     return "" if raw == str(loan.get("gl_account") or "").strip() else raw
 
 
+def typed_view(l: dict, s: dict) -> dict:
+    """What a person typed on a loan, as the review words it: `l` the fin_loans
+    row, `s` what Nexus keeps beside it. The save answers with the same words
+    (`edit_loan`), so the screen shows a change at once - it used to wait for
+    the whole ledger to be read again, about 40 seconds of the old rate."""
+    internal = s.get("internal")
+    rate, pay = typed_figure(l.get("rate_pct"), bool(s.get("rate_zero"))), typed_figure(l.get("monthly_pi"), bool(s.get("payment_zero")))
+    return {
+        "loanNo": display_loan_no(s, l), "loanNoStored": l.get("loan_no") or "", "loanNumber": s.get("loan_number") or "",
+        "lender": l.get("lender") or "", "vendorName": s.get("vendor_name") or "",
+        # The interest account wired on the loan, whatever its interest is read from: with a vendor wired too,
+        # Edit Loan opened on "Automatic" and the wiring could be neither seen nor taken off.
+        "interestAccountWired": str(s.get("interest_account") or "").strip(),
+        "internal": bool(internal) if internal is not None else (l.get("kind") == "intercompany"), "internalTyped": internal is not None,
+        "isActive": l.get("is_active", True) is not False,
+        "covenantMin": round(_num(l.get("covenant_min")) or DEFAULT_COVENANT, 2), "covenantTyped": bool(_num(l.get("covenant_min"))),
+        "ratePct": rate, "rateType": l.get("rate_type") or "", "maturity": str(l.get("maturity"))[:10] if l.get("maturity") else None,
+        "monthlyPayment": pay, "monthlyPi": pay, "notes": l.get("notes") or "",
+        "docsPath": s.get("docs_path") or "", "statementsPath": s.get("statements_path") or "",
+        "docsUrl": _egnyte_web(s.get("docs_path") or ""), "statementsUrl": _egnyte_web(s.get("statements_path") or ""),
+        # 11/21/2026 (Neil): who stands behind the loan - typed under Change Loan.
+        **loan_guarantees.view(s),
+        # 12/28/2026 (Neil): what paying it off early costs, and a line's limit.
+        **loan_prepayment.view(s), "creditLimit": s.get("credit_limit"), **loan_officer.view(s),
+    }
+
+
+# What a save can change that only the ledger can answer: the screen reads it again after these.
+_LEDGER_FIELDS = {"glAccount", "interestAccount", "vendorId", "loanType", "isActive", "balance", "originalPrincipal", "creditLimit", "internal",
+                  "monthlyPayment", "monthlyPi"}      # the DSCR counts the regular payment
+
+
 def _vendor_figures(f: dict, vp: dict, vy: dict) -> None:
     """Oct 22 (Charmi: "maybe along with the GL, use the vendor code"): a loan
     wired to its lender's vendor id reads its figures from that vendor's lines
@@ -1156,6 +1272,44 @@ def _vendor_figures(f: dict, vp: dict, vy: dict) -> None:
     f["interest"], f["interest12"], f["shared"], f["share"] = net(vp), net(vy), 0, 1.0
 
 
+def _by_balance(members: list[dict]) -> list[float]:
+    """The part of a shared figure each loan carries: by what is owed on it, evenly when nothing is."""
+    total = sum(max(0.0, m["owed"]) for m in members)
+    return [max(0.0, m["owed"]) / total if total > 0 else 1.0 / len(members) for m in members]
+
+
+def coverage_service(f: dict, paid_off: bool = False) -> tuple[float, str, float]:
+    """What one loan counts for in the entity's DSCR over the twelve months:
+    (amount, what is unusual about it, the amount that concerns) - Neil,
+    12/31/2026 ("do all together"): interest plus the REGULAR principal.
+
+    `payoff`   principal beyond the regular payments - a loan paid off, an extra
+               payment - is left out: a refinance read as a covenant breach.
+    `line`     a line of credit's principal is left out: it is paid down and drawn
+               again (Greens Family LP: 492,002 repaid read as debt service).
+    `typed`    the ledger shows no payment, so twelve of the typed monthly payment
+               count. Not for a loan taken out in these months that replaced one
+               paid off in them: the old one's payments are the year's.
+    `unknown`  nothing paid and nothing typed: not in the DSCR, and said so."""
+    interest, paid = f["interest12"] or 0.0, f["paid12"] or 0.0
+    monthly = _num(f["loan"].get("monthly_pi"))
+    line = f["ltype"] == "line_of_credit"
+    if interest + paid <= 0.005:
+        if f["closed"] or line or f["wiring"] == "unread" or (f.get("funded12") and paid_off):
+            return 0.0, "", 0.0
+        return (_r2(monthly * 12), "typed", _r2(monthly * 12)) if monthly > 0 else (0.0, "unknown", 0.0)
+    if line:
+        return _r2(interest), "line" if paid > 0.005 else "", _r2(paid)
+    regular = paid
+    if monthly > 0:
+        due = max(0.0, monthly * 12 - interest)
+        if paid - due > monthly:         # more than a payment over: not the odd cent, or a thirteenth payment in the window
+            regular = due
+    elif f["closed"]:
+        regular = 0.0                    # paid off, and its payment is not known: the payoff cannot be told from it
+    return _r2(interest + regular), "payoff" if paid - regular > 0.005 else "", _r2(paid - regular)
+
+
 def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, originals: Optional[dict] = None, vtbs: Optional[dict] = None) -> list[dict]:
     """The review figures per loan. `tbs` is {(entity, 'period'|'t12'): {gl:
     trial balance row}} for the window shown and the twelve months ending on
@@ -1168,13 +1322,13 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
     own figure). Interest paid = the net debits to the loan's interest
     account (wired / matched; see match_interest); an account several loans
     share is split by balance. DSCR is the entity's NOI over the entity's
-    whole debt service - the figure a lender looks at.
+    whole debt service - the figure a lender looks at - counted by
+    `coverage_service`: interest plus the regular principal.
 
     `vtbs` is {(entity, vendor id, 'period'|'t12'): trial balance of that
     vendor's lines, or None when it could not be read}: a loan wired to a
-    vendor takes its principal and interest from there (_vendor_figures);
-    every other loan is figured exactly as before, its share of an account
-    still counted against every loan on it."""
+    vendor takes its principal and interest from there (_vendor_figures); the
+    loans with no vendor share what those lines leave on the account."""
     originals = originals or {}
     vtbs = vtbs or {}
     by_entity: dict[str, list[dict]] = defaultdict(list)
@@ -1223,7 +1377,7 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             # there to draw on whether or not anyone has.
             closed = (not active) or (at_zero and not (ltype == "line_of_credit" and (moved12 or _num(s.get("credit_limit")) > 0)))
             figs.append({"loan": l, "s": s, "gl": gl, "glTitle": gl_title, "given": given, "owed": owed_, "wiring": wiring, "closed": closed,
-                         "paid": paid, "drawn": drawn, "paid12": paid12, "ltype": ltype, "guessed": guessed})
+                         "paid": paid, "drawn": drawn, "paid12": paid12, "funded12": wiring == "ok" and bool(ay) and abs(ay.get("opening", 0.0)) < 0.005 and ay.get("credit", 0.0) > 0.005, "ltype": ltype, "guessed": guessed})
         # Interest: wired, then matched, then the entity's leftover interest accounts shared.
         claimed: set[str] = set()
         for f in figs:
@@ -1245,30 +1399,56 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             if "accounts" not in f:
                 share = leftover and not f["given"] and f["wiring"] == "ok" and not f["closed"]
                 f["accounts"], f["interestSource"] = (leftover, "shared") if share else ((), "none")
-        groups: dict[tuple, list[dict]] = defaultdict(list)
+        # The loans wired to a vendor read that vendor's lines (Oct 22). Then what is
+        # left on an account is shared by the loans with none: a dollar of interest
+        # is counted ONCE (Neil, 12/31/2026) - the vendor's loan took its lines and
+        # the others still split the whole account.
+        by_vendor: dict[str, list[dict]] = defaultdict(list)
         for f in figs:
-            if f["accounts"]:
-                groups[f["accounts"]].append(f)
-        for accts, members in groups.items():
-            def net(tb, accts=accts, members=members):
-                sign = -1 if members[0]["given"] else 1
-                return _r2(sum(sign * ((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0)) for c in accts))
-            month_i, t12_i = net(tp), net(ty)
-            total = sum(max(0.0, m["owed"]) for m in members)
-            for m in members:
-                share = (max(0.0, m["owed"]) / total) if total > 0 else 1.0 / len(members)
-                m["interest"], m["interest12"], m["shared"] = _r2(month_i * share), _r2(t12_i * share), len(members) - 1
-                m["share"] = round(share, 6)
-        for f in figs:
-            vendor = str(f["s"].get("vendor_id") or "").strip()
-            f["vendor"], f["vendorUnread"] = vendor, False
-            if not vendor:
+            f["vendor"], f["vendorUnread"] = str(f["s"].get("vendor_id") or "").strip(), False
+            if not f["vendor"]:
                 continue
-            vp, vy = vtbs.get((entity, vendor, "period")), vtbs.get((entity, vendor, "t12"))
+            vp, vy = vtbs.get((entity, f["vendor"], "period")), vtbs.get((entity, f["vendor"], "t12"))
             if vp is None or vy is None:
                 f["vendorUnread"] = True      # the read failed: today's figures, and a note
                 continue
             _vendor_figures(f, vp, vy)
+            by_vendor[f["vendor"]].append(f)
+        for members in by_vendor.values():
+            same: dict[tuple, list[dict]] = defaultdict(list)
+            for f in members:
+                same[(f["accounts"], f["given"])].append(f)
+            for sharers in same.values():     # two loans of one lender on one account: its lines, by balance
+                for f, part in zip(sharers, _by_balance(sharers)):
+                    f["interest"], f["interest12"], f["shared"], f["share"] = _r2(f["interest"] * part), _r2(f["interest12"] * part), len(sharers) - 1, round(part, 6)
+
+        def of_vendors(which: str, accts: tuple) -> tuple[float, list[str]]:
+            """What the vendors of this entity's loans already account for on `accts` (debits less credits), and who they are."""
+            total, who = 0.0, []
+            for vendor, members in by_vendor.items():
+                on = {c for f in members for c in f["accounts"]} & set(accts)
+                if on:
+                    tb = vtbs[(entity, vendor, which)]
+                    total += sum((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0) for c in on)
+                    who.append(vendor)
+            return total, who
+
+        groups: dict[tuple, list[dict]] = defaultdict(list)
+        for f in figs:
+            if f["accounts"] and f.get("interestSource") != "vendor":
+                groups[(f["accounts"], f["given"])].append(f)     # money owed TO the entity never shares the interest it pays
+        for (accts, given), members in groups.items():
+            def net(tb, which, accts=accts, given=given):
+                left = sum((tb.get(c) or {}).get("debit", 0.0) - (tb.get(c) or {}).get("credit", 0.0) for c in accts)
+                taken, who = of_vendors(which, accts)
+                # A reclass with no vendor on it can take the rest below zero: that is the vendor's loan's, not a refund to these.
+                left = max(0.0, left - taken) if who else left
+                return _r2(-left if given else left)
+            month_i, t12_i = net(tp, "period"), net(ty, "t12")
+            others = of_vendors("t12", accts)[1]
+            for m, share in zip(members, _by_balance(members)):
+                m["interest"], m["interest12"], m["shared"] = _r2(month_i * share), _r2(t12_i * share), len(members) - 1
+                m["share"], m["notVendors"] = round(share, 6), others
         entity_ds = 0.0
         for f in figs:
             f.setdefault("interest", None)
@@ -1277,26 +1457,33 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
             f.setdefault("share", 1.0)
             f["ds"] = _r2((f["paid"] or 0) + (f["interest"] or 0))
             f["ds12"] = _r2((f["paid12"] or 0) + (f["interest12"] or 0))
-            if not f["given"]:
-                entity_ds += f["ds12"]   # a loan given out is money coming IN, never the entity's debt service
+        paid_off = any(f["closed"] and not f["given"] and (f["paid12"] or 0) > 0.005 for f in figs)
+        counted = []
+        for f in figs:
+            f["cover"], f["coverWhy"], f["coverOut"] = _r2(0), "", 0.0
+            if f["given"]:
+                continue                 # a loan given out is money coming IN, never the entity's debt service
+            f["cover"], f["coverWhy"], f["coverOut"] = coverage_service(f, paid_off)
+            entity_ds += f["cover"]
+            if f["coverWhy"]:
+                counted.append({"id": f["loan"].get("id"), "lender": f["loan"].get("lender") or "", "why": f["coverWhy"], "amount": f["coverOut"]})
         # No DSCR from a ledger that was not read: its NOI would be nothing.
         cov = None if unread else dscr(n["noi"], entity_ds)
+        exact = n["noi"] / entity_ds if cov is not None else None      # judged before it is rounded: 1.346x is below 1.35x
         for f in figs:
             l, s = f["loan"], f["s"]
             lid = str(l.get("id") or "")
             minimum = _num(l.get("covenant_min")) or DEFAULT_COVENANT
             led = originals.get(lid)
             typed = s.get("original_principal")
-            internal = s.get("internal")
             titles = {c: (tp.get(c) or ty.get(c) or {}).get("title") or cands.get(c, "") for c in f["accounts"]}
             ltype, guessed = f["ltype"], f["guessed"]
             out.append({
-                "id": l.get("id"), "loanNo": display_loan_no(s, l), "loanNoStored": l.get("loan_no") or "", "loanNumber": s.get("loan_number") or "",
-                "glCode": f["gl"], "vendorId": f["vendor"], "vendorName": s.get("vendor_name") or "", "vendorUnread": f["vendorUnread"],
-                "lender": l.get("lender") or "", "kind": l.get("kind") or "external",
-                "internal": bool(internal) if internal is not None else (l.get("kind") == "intercompany"), "internalTyped": internal is not None,
+                "id": l.get("id"),
+                "glCode": f["gl"], "vendorId": f["vendor"], "vendorUnread": f["vendorUnread"],
+                "kind": l.get("kind") or "external",
                 "entityCode": entity, "entityName": names.get(entity) or entity, "glAccount": f["gl"], "glTitle": f["glTitle"],
-                "balanceSource": l.get("balance_source") or "manual", "wiring": f["wiring"], "closed": f["closed"], "isActive": l.get("is_active", True) is not False,
+                "balanceSource": l.get("balance_source") or "manual", "wiring": f["wiring"], "closed": f["closed"],
                 "balance": _r2(abs(f["owed"])), "owed": f["owed"], "debitBalance": f["owed"] < -0.005,
                 "originalPrincipal": _r2(typed) if typed is not None else (led["amount"] if led else None),
                 "originalPrincipalLedger": led["amount"] if led else None, "originalPrincipalDate": led["date"] if led else None, "originalPrincipalEdited": typed is not None,
@@ -1307,19 +1494,11 @@ def review_rows(loans: list[dict], settings: dict, tbs: dict, names: dict, origi
                 # The part of the interest account(s) this loan carries (1 unless
                 # shared by balance): the payments table scales by it, so its
                 # Interest Paid is the row's (Oct 7, 38,891.83 vs 61,554.19).
-                "interestShare": f["share"],
+                "interestShare": f["share"], "interestNotVendors": f.get("notVendors") or [],
                 "loanType": ltype, "lineOfCredit": ltype == "line_of_credit", "loanTypeGuessed": guessed, "stressExcluded": bool(s.get("stress_excluded")),
-                "entityDebtServiceT12": _r2(entity_ds), "noiT12": n["noi"], "incomeT12": n["income"], "operatingExpensesT12": n["operatingExpenses"],
-                "dscr": cov, "covenantMin": round(minimum, 2), "covenantTyped": bool(_num(l.get("covenant_min"))), "belowCovenant": cov is not None and cov < minimum and not f["closed"] and not f["given"],
-                "ratePct": typed_figure(l.get("rate_pct"), bool(s.get("rate_zero"))), "rateType": l.get("rate_type") or "", "maturity": str(l.get("maturity"))[:10] if l.get("maturity") else None,
-                "monthlyPayment": typed_figure(l.get("monthly_pi"), bool(s.get("payment_zero"))),
-                "monthlyPi": typed_figure(l.get("monthly_pi"), bool(s.get("payment_zero"))), "notes": l.get("notes") or "",
-                "docsPath": s.get("docs_path") or "", "statementsPath": s.get("statements_path") or "",
-                "docsUrl": _egnyte_web(s.get("docs_path") or ""), "statementsUrl": _egnyte_web(s.get("statements_path") or ""),
-                # 11/21/2026 (Neil): who stands behind the loan - typed under Change Loan.
-                **loan_guarantees.view(s),
-                # 12/28/2026 (Neil): what paying it off early costs, and a line's limit.
-                **loan_prepayment.view(s), "creditLimit": s.get("credit_limit"), **loan_officer.view(s),
+                "entityDebtServiceT12": _r2(entity_ds), "coverServiceT12": f["cover"], "dscrNotes": counted, "noiT12": n["noi"], "incomeT12": n["income"], "operatingExpensesT12": n["operatingExpenses"],
+                "dscr": cov, "belowCovenant": exact is not None and exact < minimum - 1e-9 and not f["closed"] and not f["given"],
+                **typed_view(l, s),
             })
     out.sort(key=lambda r: ((r["lender"] or "").lower(), (r["entityName"] or "").lower(), r["loanNo"]))
     return out
@@ -1334,6 +1513,7 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
             g["balance"] = _r2(g["balance"] + r["balance"])
         if r.get("kind") != "given":
             g["debtServiceT12"] = _r2(g["debtServiceT12"] + (r["debtServiceT12"] or 0))
+            g["_cover"] = _r2(g.get("_cover", 0.0) + (r.get("coverServiceT12") or 0))
         g["interestT12"] = _r2(g["interestT12"] + (r["interestPaidT12"] or 0))
         if r["entityCode"] not in g["_entities"]:
             g["_entities"].add(r["entityCode"])
@@ -1341,7 +1521,7 @@ def _totals(rows: list[dict], key: str, label: str) -> list[dict]:
     out = []
     for g in groups.values():
         g.pop("_entities")
-        g["dscr"] = dscr(g["noiT12"], g["debtServiceT12"])
+        g["dscr"] = dscr(g["noiT12"], g.pop("_cover", 0.0))
         out.append(g)
     return sorted(out, key=lambda g: -g["balance"])
 
@@ -1633,9 +1813,12 @@ async def entity_noi(entities: str, from_: Optional[str] = Query(default=None, a
         raise HTTPException(status_code=400, detail="Name at least one entity.")
     await _limit(scope, None, ",".join(codes))
     days = (date.fromisoformat(t) - date.fromisoformat(f)).days + 1
-    results, notes = await gather_tolerant([(lambda c=c: _trial(scope, c, f, t)) for c in codes], [f"{c} trial balance {f} - {t}" for c in codes], dict)
+    results, notes = await gather_tolerant([(lambda c=c: _trial(scope, c, f, t)) for c in codes], [f"{c} trial balance {f} - {t}" for c in codes], lambda: None)
     out = {}
     for c, tb in zip(codes, results):
+        if tb is None:             # not read is not an NOI of nothing
+            out[c] = {"income": None, "operatingExpenses": None, "noi": None, "annualized": None}
+            continue
         n = noi(pnl_from_trial(tb))
         out[c] = {**n, "annualized": _r2(n["noi"] * 365 / days) if days > 0 else None}
     return {"from": f, "to": t, "days": days, "entities": out, "notes": [f"Not read this time - {n}" for n in notes]}
@@ -1730,12 +1913,11 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         raise HTTPException(status_code=400, detail="Rate is fixed or variable.")
     if body.maturity:
         _day(body.maturity, "maturity")
-    if body.covenantMin is not None and body.covenantMin < 0:
-        raise HTTPException(status_code=400, detail="The covenant minimum cannot be negative.")
-    for v, what in ((body.ratePct, "rate"), (body.monthlyPi, "monthly payment"), (body.monthlyPayment, "monthly payment"), (body.originalPrincipal, "original principal"), (body.balance, "balance"),
+    check_figure(body.covenantMin, "minimum DSCR", 100.0)
+    check_figure(body.ratePct, "rate", MAX_RATE)
+    for v, what in ((body.monthlyPi, "monthly payment"), (body.monthlyPayment, "monthly payment"), (body.originalPrincipal, "original principal"), (body.balance, "balance"),
                     (body.creditLimit, "credit limit")):
-        if v is not None and v < 0:
-            raise HTTPException(status_code=400, detail=f"The {what} cannot be negative.")
+        check_figure(v, what)
     if "lender" in sent and not (body.lender or "").strip():
         raise HTTPException(status_code=400, detail="The loan needs a name.")
     gl = (body.glAccount or "").strip()
@@ -1837,8 +2019,10 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         # the first one changed. The row is read again, fresh, under a per-loan
         # lock, and only the fields this request sent are laid over it.
         period = (month and _month(month)) or date.today().isoformat()[:7]
-        data, row = await asyncio.to_thread(_save_loan_fresh_sync, loan_id, period, apply, by)
-        _clear_tables_cache()
+        try:
+            data, row = await asyncio.to_thread(_save_loan_fresh_sync, loan_id, period, apply, by)
+        finally:
+            await asyncio.to_thread(_clear_tables_cache)
     if setting_patch:
         await asyncio.to_thread(_save_settings_sync, loan_id, str(cur.get("entity_code") or ""), setting_patch, user["email"])
     if changed or setting_patch:
@@ -1846,7 +2030,8 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         await asyncio.to_thread(_audit_sync, user, "accounting_loan_changed", loan_id,
                                 {"lender": row.get("lender"), "entity": cur.get("entity_code"), "glAccount": row.get("gl_account"), "changes": changes})
     _forget(user["email"])
-    out = {"ok": True, "row": data.get("row") or row}
+    kept_now = (await asyncio.to_thread(_settings_sync, [loan_id])).get(loan_id) or {}
+    out = {"ok": True, "row": data.get("row") or row, "loan": typed_view(row, kept_now), "ledger": bool(sent & _LEDGER_FIELDS)}
     if setting_patch.get("collateral") is not None:
         # As the review would word it, so the screen shows it now and not after the ledger is read again.
         shown = (await asyncio.to_thread(_collateral_sync, [{"id": loan_id}], {loan_id: setting_patch}, user))[0]
@@ -1898,8 +2083,10 @@ async def delete_loan(loan_id: str, user: dict = Depends(_edit), scope: dict = D
     await _limit(scope, str(cur.get("entity_code") or "") or None, None)
     accounting_dashboard._require_configured()
     by = await asyncio.to_thread(accounting_dashboard._display_name, db, user["email"])
-    await asyncio.to_thread(accounting_dashboard._post_sync, {"op": "row-delete", "table": "fin_loans", "match": {"id": loan_id}, "by": by})
-    _clear_tables_cache()
+    try:
+        await asyncio.to_thread(_send, {"op": "row-delete", "table": "fin_loans", "match": {"id": loan_id}, "by": by})
+    finally:
+        await asyncio.to_thread(_clear_tables_cache)
     dismiss = (cur.get("balance_source") or "manual") == "ledger" and bool(str(cur.get("gl_account") or "").strip())
     await asyncio.to_thread(_remove_loan_sync, loan_id, cur, dismiss, user)
     _forget(user["email"])

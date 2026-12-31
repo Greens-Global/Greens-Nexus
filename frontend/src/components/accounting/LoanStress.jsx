@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pencil, Save, Trash2, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Save, Trash2, X } from 'lucide-react';
 import { useBackdropClose } from './LoanDialogs';
 import { api } from '../../api';
 import Amount, { AmountInput, Figure } from './Amount';
 import { formatDate } from '../../lib/datetime';
-import { ColumnResizer, CustomizeButton, DENSITIES, EntityPicker, ExportMenu, Pager, control } from './reportControls';
+import { ColumnResizer, CustomizeButton, DENSITIES, ExportMenu, Pager, control } from './reportControls';
 import { useColumnWidths, useCustomizePrefs, usePaged } from './tableHooks';
 import { cellStyle, headStyle } from './columnStyles';
 import { downloadBlob } from './reportModel';
-import { SHOCKS, normalizeLoan, stressAmortMonths, stressLoan, stressPortfolio } from './loanMath';
+import { SHOCKS, normalizeLoan, owesDebt, paysInterestOnly, stressAmortMonths, stressLoan, stressPortfolio, t12From } from './loanMath';
+import { plainEntity, ratePctText } from './loansView';
+import { requestStatement } from './drill';
+import { dialogKeyDown, useDialogFocus } from '../../lib/useDialogFocus';
 import { WarnMark } from './warnMark';
 
 // Accounting -> Loans & Financing -> Stress Test (Charmi and Neil, 10/06: "if
@@ -38,14 +41,15 @@ import { WarnMark } from './warnMark';
 // 11/19/2026 Loans clean-up (Charmi: "very hard to work with"): no bordered box
 // around each part - a hairline above it, the page's own background.
 const card = { borderTop: '1px solid var(--border-color)' };
-const bad = { border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 };
-const warn = { fontSize: 13, color: 'var(--warn-fg)', background: 'var(--warn-bg)', border: '1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent)', borderRadius: 8, padding: '6px 10px' };
+const bad = { color: 'var(--bad-fg, #dc2626)', fontSize: 13 };   // plain words, never a boxed strip (Neil, 11/17/2026)
+const warn = { color: 'var(--warn-fg)', fontSize: 13 };
 const label = { fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 4, display: 'block' };
 const num = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 };
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 };
 const input = { ...control, width: '100%' };
-const pct = (v) => (v == null ? '-' : `${Number(v).toFixed(2)}%`);
+const pct = (v) => ratePctText(v) || '-';
 const x = (v) => (v == null ? '-' : `${Number(v).toFixed(2)}x`);
+const dash = <span style={{ color: 'var(--text-muted)' }}>-</span>;
 const bps = (v) => `${v > 0 ? '+' : ''}${v} bps`;
 const breakEvenText = (be) => (be === 'above' ? 'Above 50%' : be == null ? 'Fails at Any Rate' : pct(be));
 const shockText = (be) => (be === 'above' ? 'No Break-Even' : be == null ? 'Fails Today' : bps(be));
@@ -59,7 +63,10 @@ function Chip({ tone = 'muted', children, title }) {
   return <span title={title} style={{ fontSize: 12, fontWeight: 600, color: tones.fg, whiteSpace: 'nowrap' }}>{children}</span>;
 }
 
-const passChip = (ok) => (ok ? <Chip tone="ok">Pass</Chip> : <Chip tone="bad">Below Covenant</Chip>);
+// Every loan of the entity fixed: no rise reaches the payment, so there is no break-even to state.
+const shockWords = (e) => (e.pass == null ? '' : e.loans.every((l) => l.rateType === 'fixed') && e.breakEvenShockBps === 'above' ? 'Fixed Rate' : shockText(e.breakEvenShockBps));
+
+const passChip = (ok) => (ok == null ? <Chip title="There is no NOI on file for this entity, so it cannot be judged">No NOI</Chip> : ok ? <Chip tone="ok">Pass</Chip> : <Chip tone="bad">Below Covenant</Chip>);
 
 function Field({ id, title, children, hint }) {
   return (
@@ -78,7 +85,7 @@ function ShockPicker({ value, custom, onPick, onCustom }) {
         <button key={s} type="button" className={value === s ? 'primary-btn' : 'secondary-btn'} onClick={() => onPick(s)} style={{ fontSize: 12, height: 28, padding: '0 10px' }}>{bps(s)}</button>
       ))}
       <input type="number" step="25" aria-label="Custom shock in basis points" placeholder="Custom bps" value={custom} onChange={(e) => onCustom(e.target.value)}
-        style={{ ...control, width: 110, borderColor: value === 'custom' ? 'var(--wk-brand, #2b45e1)' : undefined }} />
+        style={{ ...control, width: 110, ...(value === 'custom' ? { borderColor: 'var(--wk-brand, #2b45e1)' } : null) }} />
     </div>
   );
 }
@@ -91,7 +98,7 @@ function initialInputs(l, loan) {
     covenant: l.covenant,
     rateType: l.rateType,
     amortMonths: stressAmortMonths(loan),
-    interestOnly: false,
+    interestOnly: paysInterestOnly(loan),
     custom: '',
   };
 }
@@ -162,9 +169,9 @@ export default function LoanStress({ loan, canEdit = false }) {
           <Field id="st-bal" title="Balance"><AmountInput id="st-bal" value={p.balance} onChange={(v) => set({ balance: v })} style={input} /></Field>
           <Field id="st-rate" title="Current Rate %"><input id="st-rate" type="number" step="0.001" min="0" value={p.ratePct} onChange={(e) => set({ ratePct: e.target.value })} style={input} /></Field>
           <Field id="st-noi" title="NOI (Annual)" hint={l.noiT12 != null ? 'Trailing 12 from the ledger - type over it to test' : 'No trailing-12 NOI on file'}><AmountInput id="st-noi" value={p.noi} onChange={(v) => set({ noi: v })} style={input} /></Field>
-          <Field id="st-cov" title="Covenant DSCR"><input id="st-cov" type="number" step="0.01" min="0" value={p.covenant} onChange={(e) => set({ covenant: e.target.value })} style={input} /></Field>
+          <Field id="st-cov" title="Minimum DSCR"><input id="st-cov" type="number" step="0.01" min="0" value={p.covenant} onChange={(e) => set({ covenant: e.target.value })} style={input} /></Field>
           <Field id="st-type" title="Rate Type"><select id="st-type" value={p.rateType} onChange={(e) => set({ rateType: e.target.value })} style={input}><option value="floating">Floating</option><option value="fixed">Fixed</option></select></Field>
-          <Field id="st-amort" title="Amortization Left (Months)" hint={l.monthlyPi ? 'From the monthly payment on file' : 'Default 300 (25 years)'}>
+          <Field id="st-amort" title="Months Left" hint={p.interestOnly ? 'Not used: the payment is interest only' : l.monthlyPi && !paysInterestOnly(loan) ? 'From the monthly payment on file' : 'Default 300 (25 years)'}>
             <input id="st-amort" type="number" min="1" max="1200" value={p.amortMonths} disabled={p.interestOnly} onChange={(e) => set({ amortMonths: e.target.value })} style={input} />
           </Field>
         </div>
@@ -189,7 +196,7 @@ export default function LoanStress({ loan, canEdit = false }) {
           </div>
           <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
             <div className="req-table-wrapper" style={{ overflowX: 'auto' }}>
-              <table className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
+              <table className="req-table acct-loans" style={{ fontVariantNumeric: 'tabular-nums' }}>
                 <thead><tr><th />{columns.map((c) => <th key={c.bps} style={{ ...num, background: c.bps === chosen ? 'var(--wk-brand-tint, #e8ecfd)' : undefined }}>{c.bps === 0 ? 'Today' : bps(c.bps)}</th>)}</tr></thead>
                 <tbody>
                   {rowsOut.map(([title, cell], i) => (
@@ -238,13 +245,18 @@ export default function LoanStress({ loan, canEdit = false }) {
 //   - Addback per entity (typed, with a note - depreciation, one-off costs,
 //     owner comp): Adjusted NOI = NOI + Addback drives the DSCR. Kept and
 //     audited on the server (accounting_loan_plans.py), shown in exports.
-//   - Per loan: the pencil opens Edit Loan; the trash takes the loan out of
-//     the stress run (restorable under Show Excluded) - it does NOT delete
-//     the loan (that is the trash on the Loans tab).
+//   - Per loan: its name opens the loan (Edit is there - Neil, 12/31/2026);
+//     Leave Out takes it out of the stress run (restorable under Show
+//     Excluded) - it never deletes the loan, so it is words, not a trash can.
+// Reviewed 12/31/2026: the answer - DSCR, Pass / Below Covenant, the debt
+// service, the cushion - stands right beside the loans and what it is worked
+// out from after it: it was off the right edge of a laptop. One entity picker
+// (the bar's). An entity with no NOI says No NOI, never "0.00x, Below Covenant".
 export const NOI_BASES = [['t12', 'T12'], ['ytd', 'Annualized YTD'], ['manual', 'Manual']];
 const basisLabel = (b) => (NOI_BASES.find(([k]) => k === b) || NOI_BASES[0])[1];
 const LOAN_KINDS = [['all', 'All Types'], ['fixed', 'Fixed'], ['floating', 'Variable'], ['loc', 'Line of Credit']];
-const iconBtn = { border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'inline-flex', padding: 2 };
+const quietBtn = { border: 'none', background: 'none', cursor: 'pointer', color: 'var(--text-muted)', font: 'inherit', fontSize: 12, padding: 0, textDecoration: 'underline', textUnderlineOffset: 3 };
+const sub = { display: 'block', fontSize: 12, fontWeight: 400, color: 'var(--text-muted)', marginTop: 2 };
 
 /** NOI per entity: the basis picked (or the page default), the addback, the adjusted figure. */
 export function entityNois(entities, { settings = {}, defaultBasis = 't12', t12 = {}, ytd = {} } = {}) {
@@ -290,11 +302,11 @@ function AddbackCell({ code, name, value, note, canEdit, onSave }) {
 
 // The portfolio table's columns: [key (saved widths), header, figure].
 const STRESS_COLUMNS = [
-  ['entity', 'Entity'], ['loans', 'Loans'], ['basis', 'NOI Basis'], ['noi', 'NOI', true], ['addback', 'Addback', true], ['adjusted', 'Adjusted NOI', true],
-  ['dsToday', 'Debt Service Today', true], ['dsStressed', 'Debt Service Stressed', true], ['dscr', 'DSCR', true], ['result', 'Result'], ['cushion', 'NOI Cushion', true], ['breakEven', 'Break-Even Shock', true],
+  ['entity', 'Entity'], ['loans', 'Loans'], ['dscr', 'DSCR', true], ['result', 'Result'], ['dsStressed', 'Debt Service', true], ['cushion', 'NOI Cushion', true], ['breakEven', 'Break-Even Shock', true],
+  ['adjusted', 'Adjusted NOI', true], ['noi', 'NOI', true], ['addback', 'Addback', true],
 ];
 
-export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEditLoan = null }) {
+export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onOpenLoan = null }) {
   const customize = useCustomizePrefs(['density', 'pageSize']);
   const py = DENSITIES.find((d) => d.key === customize.density)?.py || '5px';
   const cw = useColumnWidths('loanStress');
@@ -307,7 +319,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   const [excluded, setExcluded] = useState(() => new Set());
   const [ytd, setYtd] = useState({ key: '', data: {} });
   const [error, setError] = useState('');
-  const [f, setF] = useState({ entity: '', lender: '', kind: 'all', text: '', belowOnly: false, showExcluded: false });
+  const [f, setF] = useState({ lender: '', kind: 'all', text: '', belowOnly: false, showExcluded: false });
   const setFilter = (patch) => setF((x) => ({ ...x, ...patch }));
 
   useEffect(() => {
@@ -319,7 +331,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   }, []);
 
   const shock = pick === 'custom' ? (Number.isNaN(Number(custom)) ? 0 : Math.round(Number(custom) || 0)) : pick;
-  const active = useMemo(() => loans.filter((r) => r.kind !== 'given' && r.isActive !== false && (Number(r.balance) || 0) > 0), [loans]);
+  const active = useMemo(() => loans.filter(owesDebt), [loans]);
   const shown = useMemo(() => stressFilter(active, { ...f, excluded }), [active, f, excluded]);
   const codes = useMemo(() => [...new Set(shown.map((r) => normalizeLoan(r).entityCode).filter(Boolean))].sort(), [shown]);
   const t12 = useMemo(() => Object.fromEntries(active.map((r) => [normalizeLoan(r).entityCode, normalizeLoan(r).noiT12])), [active]);
@@ -330,7 +342,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   useEffect(() => {
     if (!needYtd.length || !api.getLoanEntityNoi) return undefined;
     let alive = true;
-    api.getLoanEntityNoi({ entities: needYtd, to }).then((d) => { if (alive) setYtd({ key: ytdKey, data: d?.entities || {} }); })
+    api.getLoanEntityNoi({ entities: needYtd, to }).then((d) => { if (alive) { setYtd({ key: ytdKey, data: d?.entities || {} }); if (d?.notes?.length) setError(`${d.notes.join(' · ')}.`); } })
       .catch((e) => { if (alive) { setYtd({ key: ytdKey, data: {} }); setError(e?.message || 'Could not read the year-to-date NOI.'); } });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -338,15 +350,14 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
   const ytdLoading = needYtd.length > 0 && ytd.key !== ytdKey;
 
   const nois = useMemo(() => entityNois(codes, { settings, defaultBasis, t12, ytd: ytd.data }), [codes, settings, defaultBasis, t12, ytd.data]);
-  const entityNoi = useMemo(() => Object.fromEntries(Object.entries(nois).filter(([, n]) => n.adjusted != null).map(([c, n]) => [c, n.adjusted])), [nois]);
+  const entityNoi = useMemo(() => Object.fromEntries(Object.entries(nois).map(([c, n]) => [c, n.adjusted])), [nois]);
   const out = useMemo(() => stressPortfolio(shown.filter((r) => !excluded.has(String(r.id))), { shockBps: shock, overrides, entityNoi }), [shown, excluded, shock, overrides, entityNoi]);
-  const rowsShown = f.belowOnly ? out.entities.filter((e) => !e.pass) : out.entities;
+  const rowsShown = f.belowOnly ? out.entities.filter((e) => e.pass === false) : out.entities;
   // Rows per Page: the entities on this page; the totals and the export cover all of them.
   const paged = usePaged(rowsShown, customize.pageSize, [f, shock, defaultBasis]);
   const excludedShown = shown.filter((r) => excluded.has(String(r.id)));
   const noRate = shown.filter((r) => !excluded.has(String(r.id)) && normalizeLoan(r).ratePct == null).length;
   const lenders = useMemo(() => [...new Set(active.map((r) => r.lender || '').filter(Boolean))].sort((a, b) => a.localeCompare(b)), [active]);
-  const entityList = useMemo(() => [...new Map(active.map((r) => [normalizeLoan(r).entityCode, normalizeLoan(r).entityName])).entries()].map(([code, name]) => ({ code, name })), [active]);
 
   const saveEntity = (code, patch) => {
     setSettings((m) => ({ ...m, [code]: { ...(m[code] || {}), ...patch } }));
@@ -377,8 +388,8 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
           { label: 'Result', width: 100 }, { label: 'NOI Cushion', num: true, width: 110 }, { label: 'Break-Even Shock', width: 100 }],
         rows: rowsShown.map((e) => {
           const n = nois[e.entityCode] || {};
-          return [e.entityName, e.loans.map((y) => `${y.lender || y.loanNo}${y.rateType === 'fixed' ? ' (fixed)' : ''}`).join(', '), basisLabel(n.basis), n.base ?? '', n.addback || '', n.note || '', e.noi,
-            e.baseDebtService, e.debtService, x(e.dscrBase), x(e.dscr), x(e.covenant), e.pass ? 'Pass' : 'Below Covenant', e.cushion, shockText(e.breakEvenShockBps)];
+          return [e.entityName, e.loans.map((y) => `${y.lender || y.loanNo}${y.rateType === 'fixed' ? ' (fixed)' : ''}`).join(', '), basisLabel(n.basis), n.base ?? '', n.addback || '', n.note || '', e.noi ?? '',
+            e.baseDebtService, e.debtService, x(e.dscrBase), x(e.dscr), x(e.covenant), e.pass == null ? 'No NOI' : e.pass ? 'Pass' : 'Below Covenant', e.cushion ?? '', shockWords(e)];
         }),
         totals: ['Total', `${out.totals.loans} loans`, '', '', '', '', out.totals.noi, out.totals.baseDebtService, out.totals.debtService, '', x(out.totals.dscr), '', `${out.totals.failing} below`, '', ''],
       };
@@ -393,7 +404,6 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
     <div style={{ display: 'grid', gap: 10 }}>
       <style>{`
         .acct-stress tbody tr:nth-of-type(even) > td { background: var(--acct-band); }
-        .acct-stress tbody tr.fail > td:first-child { box-shadow: inset 3px 0 0 var(--bad-fg, #dc2626); }
         .acct-stress thead th { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
         .acct-stress tbody td { padding-top: var(--stress-py, 5px); padding-bottom: var(--stress-py, 5px); }
       `}</style>
@@ -410,10 +420,10 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
           <span>Debt Service <strong><Amount value={out.totals.baseDebtService} /></strong> to <strong><Amount value={out.totals.debtService} /></strong></span>
           <span>DSCR <strong>{x(out.totals.dscr)}</strong></span>
           <span>Below Covenant <strong style={{ color: out.totals.failing ? 'var(--bad-fg, #dc2626)' : undefined }}>{out.totals.failing}</strong></span>
+          {out.totals.noNoi > 0 && <span>No NOI <strong>{out.totals.noNoi}</strong></span>}
         </div>
       </div>
       <div style={{ ...card, padding: '8px 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        <EntityPicker entities={entityList} value={f.entity} onChange={(code) => setFilter({ entity: code })} noneLabel="All Entities" showHistorical />
         <select value={f.lender} onChange={(e) => setFilter({ lender: e.target.value })} aria-label="Lender" style={{ ...control, maxWidth: 220 }}>
           <option value="">All Lenders</option>
           {lenders.map((l) => <option key={l} value={l}>{l}</option>)}
@@ -434,7 +444,7 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
         </div>
       </div>
       {error && <div style={bad}>{error}</div>}
-      {noRate > 0 && <div style={warn}><WarnMark />{noRate} {noRate === 1 ? 'loan has' : 'loans have'} no rate on file and {noRate === 1 ? 'is' : 'are'} tested at 0% - type the rate on the loan (pencil) to include it properly.</div>}
+      {noRate > 0 && <div style={warn}><WarnMark />{noRate} {noRate === 1 ? 'loan has' : 'loans have'} no rate on file and {noRate === 1 ? 'is' : 'are'} tested at 0%: open the loan and add the rate under Edit.</div>}
       {ytdLoading && <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Reading the year-to-date NOI from the ledger...</div>}
       {!rowsShown.length ? <div style={{ ...card, padding: 18, fontSize: 14, color: 'var(--text-secondary)' }}>{f.belowOnly && out.entities.length ? 'No entity is below its covenant at this shock.' : 'No active loans with a balance to test.'}</div> : (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
@@ -452,40 +462,46 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
                   const n = nois[e.entityCode] || { basis: defaultBasis, base: null, addback: 0, note: '' };
                   const s = settings[e.entityCode] || {};
                   return (
-                    <tr key={e.entityCode} className={e.pass ? undefined : 'fail'}>
-                      <td style={cellStyle(cw.width('entity'), { fontWeight: 600, minWidth: cw.width('entity') || 180 })} title={cw.width('entity') ? e.entityName : undefined}>{e.entityName}</td>
-                      <td style={cellStyle(cw.width('loans'), { fontSize: 12 })}>
+                    <tr key={e.entityCode}>
+                      <td style={cellStyle(cw.width('entity'), { fontWeight: 600, minWidth: cw.width('entity') || 160 })} title={`${e.entityName} (${e.entityCode})`}>{plainEntity(e.entityName)}</td>
+                      <td style={cellStyle(cw.width('loans'), { fontSize: 13 })}>
                         {e.loans.map((y) => (
-                          <div key={y.id} style={{ display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-                            <span>{y.lender || y.loanNo || 'Loan'} · {pct(y.ratePct)}</span>
-                            <select aria-label={`Rate type of ${y.lender || y.loanNo}`} value={y.rateType} onChange={(ev) => setOverrides((o) => ({ ...o, [y.id]: { ...o[y.id], rateType: ev.target.value } }))}
-                              style={{ ...control, height: 22, fontSize: 11, padding: '0 4px' }}>
-                              <option value="floating">Variable</option><option value="fixed">Fixed</option>
-                            </select>
-                            {onEditLoan && <button type="button" aria-label={`Edit ${y.lender || y.loanNo}`} title="Edit Loan" onClick={() => onEditLoan(loans.find((r) => String(r.id) === String(y.id)) || y)} style={iconBtn}><Pencil size={12} /></button>}
-                            {canEdit && <button type="button" aria-label={`Leave ${y.lender || y.loanNo} out of the stress test`} title="Leave out of the stress test (restorable under Show Excluded)" onClick={() => setLoanExcluded(y, true)} style={iconBtn}><Trash2 size={12} /></button>}
+                          <div key={y.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 8px', padding: '2px 0' }}>
+                            <span style={{ whiteSpace: 'nowrap' }}>
+                              {onOpenLoan ? <button type="button" className="acct-drill" aria-label={`Open ${y.lender || y.loanNo}`} title="Open the loan" onClick={() => onOpenLoan(loans.find((r) => String(r.id) === String(y.id)) || y)}>{y.lender || y.loanNo || 'Loan'}</button> : y.lender || y.loanNo || 'Loan'}
+                              {' '}{y.ratePct == null ? <span style={{ color: 'var(--warn-fg)' }}>no rate</span> : pct(y.ratePct)}
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                              <select aria-label={`Rate type of ${y.lender || y.loanNo}`} title="For this test only - the loan keeps its own" value={y.rateType} onChange={(ev) => setOverrides((o) => ({ ...o, [y.id]: { ...o[y.id], rateType: ev.target.value } }))}
+                                style={{ ...control, height: 24, fontSize: 12, padding: '0 4px' }}>
+                                <option value="floating">Variable</option><option value="fixed">Fixed</option>
+                              </select>
+                              {canEdit && <button type="button" aria-label={`Leave ${y.lender || y.loanNo} out of the stress test`} title="Leave it out of the stress test - Show Excluded brings it back" onClick={() => setLoanExcluded(y, true)} style={quietBtn}>Leave Out</button>}
+                            </span>
                           </div>
                         ))}
                       </td>
-                      <td style={cellStyle(cw.width('basis'))}>
-                        <select value={s.noiBasis || ''} disabled={!canEdit} onChange={(ev) => saveEntity(e.entityCode, { noiBasis: ev.target.value })} aria-label={`NOI basis of ${e.entityName}`} style={{ ...control, height: 26, fontSize: 12 }}>
-                          <option value="">Default ({basisLabel(defaultBasis)})</option>
-                          {NOI_BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                        </select>
-                      </td>
+                      <td style={cellStyle(cw.width('dscr'), num)}><strong style={{ fontWeight: 600 }}><Figure text={x(e.dscr)} /></strong>{e.dscrBase !== e.dscr && <span style={sub}>{x(e.dscrBase)} today</span>}</td>
+                      <td style={cellStyle(cw.width('result'))}>{passChip(e.pass)}<span style={{ ...sub, whiteSpace: 'nowrap' }}>{x(e.covenant)} minimum</span></td>
+                      <td style={cellStyle(cw.width('dsStressed'), num)}><Amount value={e.debtService} />{e.baseDebtService !== e.debtService && <span style={sub}><Amount value={e.baseDebtService} /> today</span>}</td>
+                      <td style={cellStyle(cw.width('cushion'), num)}>{e.cushion == null ? dash : <Amount value={e.cushion} />}</td>
+                      <td style={cellStyle(cw.width('breakEven'), num)}>{shockWords(e) || dash}</td>
+                      <td style={cellStyle(cw.width('adjusted'), num)}>{e.noi == null ? dash : <strong style={{ fontWeight: 600 }}><Amount value={e.noi} /></strong>}</td>
                       <td style={cellStyle(cw.width('noi'), num)}>
-                        {n.basis === 'manual' && canEdit
-                          ? <AmountInput aria-label={`NOI of ${e.entityName}`} value={s.noiManual ?? null} onChange={(v) => saveEntity(e.entityCode, { noiManual: v })} style={{ ...control, width: 120, textAlign: 'right' }} />
-                          : n.base == null ? <span style={{ color: 'var(--text-muted)' }}>{n.basis === 'ytd' && ytdLoading ? '...' : '-'}</span> : <Amount value={n.base} />}
+                        <div style={{ display: 'grid', gap: 3, justifyItems: 'end' }}>
+                          {n.basis === 'manual' && canEdit
+                            ? <AmountInput aria-label={`NOI of ${e.entityName}`} value={s.noiManual ?? null} onChange={(v) => saveEntity(e.entityCode, { noiManual: v })} style={{ ...control, width: 120, textAlign: 'right' }} />
+                            : n.base == null ? <span style={{ color: 'var(--text-muted)' }}>{n.basis === 'ytd' && ytdLoading ? '...' : '-'}</span>
+                              : n.basis === 'manual' ? <Amount value={n.base} />
+                                : <button type="button" className="acct-drill" aria-label={`Income Statement behind the NOI of ${e.entityName}`} title={n.basis === 'ytd' ? 'This year to date, scaled to twelve months - opens the Income Statement' : 'The last twelve months - opens the Income Statement'}
+                                  onClick={() => requestStatement({ entities: [e.entityCode], from: n.basis === 'ytd' ? `${to.slice(0, 4)}-01-01` : t12From(to), to })}><Amount value={n.base} /></button>}
+                          <select value={s.noiBasis || ''} disabled={!canEdit} onChange={(ev) => saveEntity(e.entityCode, { noiBasis: ev.target.value })} aria-label={`NOI basis of ${e.entityName}`} style={{ ...control, height: 24, fontSize: 12, width: 120 }}>
+                            <option value="">Default ({basisLabel(defaultBasis)})</option>
+                            {NOI_BASES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                          </select>
+                        </div>
                       </td>
                       <td style={cellStyle(cw.width('addback'), num)}><AddbackCell key={`${e.entityCode}|${n.note}`} code={e.entityCode} name={e.entityName} value={n.addback} note={n.note} canEdit={canEdit} onSave={saveEntity} /></td>
-                      <td style={cellStyle(cw.width('adjusted'), num)}><strong><Amount value={e.noi} /></strong></td>
-                      <td style={cellStyle(cw.width('dsToday'), num)}><Amount value={e.baseDebtService} /></td>
-                      <td style={cellStyle(cw.width('dsStressed'), num)}><Amount value={e.debtService} /></td>
-                      <td style={cellStyle(cw.width('dscr'), num)}><Figure text={`${x(e.dscrBase)} to ${x(e.dscr)}`} /></td>
-                      <td style={cellStyle(cw.width('result'))}>{passChip(e.pass)} <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>min {x(e.covenant)}</span></td>
-                      <td style={cellStyle(cw.width('cushion'), num)}><Amount value={e.cushion} /></td>
-                      <td style={cellStyle(cw.width('breakEven'), num)}>{shockText(e.breakEvenShockBps)}</td>
                     </tr>
                   );
                 })}
@@ -507,16 +523,23 @@ export function LoanStressPortfolio({ loans = [], canEdit = false, to = '', onEd
           ))}
         </div>
       )}
-      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Adjusted NOI = NOI (the basis picked) + Addback, and drives the DSCR. Fixed loans keep today's payment. Break-even shock is the rise at which the entity's DSCR falls to its covenant.</div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Adjusted NOI is the NOI plus the Addback, and drives the DSCR. Fixed loans keep today&apos;s payment. The break-even shock is the rise in rates at which the DSCR falls to its minimum.</div>
     </div>
   );
 }
 
 function Dialog({ title, subtitle, onClose, children, width = 980 }) {
   const backdrop = useBackdropClose(onClose);
+  const panel = useRef(null);
+  useDialogFocus(panel);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
   return (
     <div className="modal-overlay" role="presentation" {...backdrop}>
-      <div className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} style={{ width: `max(72vw, min(${width}px, 100%))` }}>
+      <div ref={panel} tabIndex={-1} onKeyDown={dialogKeyDown} className="modal-content nx-popup" role="dialog" aria-modal="true" aria-label={title} style={{ width: `max(72vw, min(${width}px, 100%))`, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div className="modal-header">
           <div>
             <h3 style={{ margin: 0 }}>{title}</h3>
@@ -524,7 +547,7 @@ function Dialog({ title, subtitle, onClose, children, width = 980 }) {
           </div>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
-        <div style={{ padding: '14px 24px 18px', maxHeight: '78vh', overflowY: 'auto' }}>{children}</div>
+        <div style={{ padding: '14px 24px 18px', flex: 1, minHeight: 0, overflowY: 'auto' }}>{children}</div>
       </div>
     </div>
   );
@@ -534,7 +557,7 @@ function Dialog({ title, subtitle, onClose, children, width = 980 }) {
 export function LoanStressDialog({ loan, canEdit = false, onClose }) {
   const l = normalizeLoan(loan);
   return (
-    <Dialog title="Stress Test" subtitle={`${l.lender || 'Loan'}${l.loanNo ? ` #${l.loanNo}` : ''}${l.entityName ? ` · ${l.entityName}` : ''}`} onClose={onClose}>
+    <Dialog title="Stress Test" subtitle={[plainEntity(l.entityName), l.lender, l.loanNo && `Loan # ${l.loanNo}`].filter(Boolean).join(' · ') || 'Loan'} onClose={onClose}>
       <LoanStress loan={loan} canEdit={canEdit} />
     </Dialog>
   );
