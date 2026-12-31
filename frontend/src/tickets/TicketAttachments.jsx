@@ -48,9 +48,10 @@ function TicketAttachments({ ticketId, ticketType, canDelete = false, markupSour
     try {
       url = await uploadTicketEvidence(f, kind);
     } catch (e) {
-      appDialog.alert(`"${f.name}" was recorded but couldn't be stored: ${e?.message || 'upload failed'}. It won't be playable/downloadable.`);
+      appDialog.alert(`"${f.name}" was not attached: ${e?.message || 'upload failed'}.`, { title: 'Attachment Not Saved' });
     }
-    await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url }).catch(attachFailed(f.name));
+    // A file that was not stored is not on the ticket: no row with nothing behind it.
+    if (url) await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url }).catch(attachFailed(f.name));
     setBusy(false);
     reload();
   };

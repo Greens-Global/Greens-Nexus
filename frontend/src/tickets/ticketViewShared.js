@@ -186,19 +186,19 @@ function attachmentKindOf(f) {
 }
 
 // Posts one file to a ticket - the ticket must already exist (attachments are
-// keyed by ticket id). A failed storage upload still records the attachment
-// by name (returns false) so the attempt isn't silently lost - the caller
-// decides whether/how to surface that.
+// keyed by ticket id). A file storage did not keep is not recorded (a row
+// with nothing behind it could never be opened) - it returns false and the
+// caller names the file to the person.
 async function uploadTicketFile(ticketId, f) {
   const size = `${Math.max(1, Math.round(f.size / 1024))} KB`;
   const kind = attachmentKindOf(f);
-  let url = '';
-  let ok = true;
-  try { url = await uploadTicketEvidence(f, kind); } catch { ok = false; }
   // The server refuses a URL outside our storage (400) - that file is not on
   // the ticket either, so it counts as failed too.
-  try { await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url }); } catch { ok = false; }
-  return ok;
+  try {
+    const url = await uploadTicketEvidence(f, kind);
+    await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url });
+    return true;
+  } catch { return false; }
 }
 
 // "Could not attach <name>: <server's reason>" - a refused attachment (e.g.

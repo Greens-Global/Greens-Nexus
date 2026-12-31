@@ -50,15 +50,19 @@ export function useReplyAttach(ticketId, onReplyChange) {
     const kind = attachmentKindOf(f);
     let url = '';
     try { url = await uploadTicketEvidence(f, kind); } catch (e) {
-      appDialog.alert(`"${f.name}" couldn't be stored: ${e?.message || 'upload failed'}.`);
+      appDialog.alert(`"${f.name}" was not attached: ${e?.message || 'upload failed'}.`, { title: 'Attachment Not Saved' });
     }
-    await api.addTicketAttachment(ticketId, { name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind, url }).catch(attachFailed(f.name));
+    // A file that was not stored is not on the ticket: no row with nothing behind it.
+    if (url) await api.addTicketAttachment(ticketId, { name: f.name, size: `${Math.max(1, Math.round(f.size / 1024))} KB`, kind, url }).catch(attachFailed(f.name));
     setAttaching(false);
     if (!url) return;
     const recording = kind === 'video' && /^ticket-recording-/.test(f.name);
     const text = recording ? 'Screen recording' : kind === 'audio' ? 'Voice note' : f.name;
     const what = recording ? 'Attached a screen recording' : kind === 'audio' ? 'Attached a voice note' : 'Attached';
-    const link = `<p>${what}: <a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`;
+    // A photo shows as the picture, like a pasted screenshot - not its file name.
+    const link = kind === 'image'
+      ? `<p><img src="${escapeHtml(url)}" alt="${escapeHtml(f.name)}"></p>`
+      : `<p>${what}: <a href="${escapeHtml(url)}">${escapeHtml(text)}</a></p>`;
     onReplyChange((r) => ({ ...r, body: !hasRichText(r.body) ? link : `${r.body || ''}${link}` }));
   };
   return { attaching, attach };
