@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatHM, formatHoursHM, formatHMWords, formatHoursWords } from './hoursText';
+import { formatHM, formatHoursHM, formatHMWords, formatHoursWords, parseHours } from './hoursText';
 
 describe('formatHM', () => {
   it('reads minutes as hours:minutes', () => {
@@ -66,5 +66,28 @@ describe('big and odd values', () => {
     expect(formatHM(740730)).toBe('12,345:30');
     expect(formatHM(Infinity)).toBe('0:00');
     expect(formatHMWords(NaN)).toBe('0h 00m');
+  });
+});
+
+describe('parseHours', () => {
+  it('reads hours and minutes the way they are shown', () => {
+    expect(parseHours('41:31')).toBe(41.5167);
+    expect(parseHours('-5:27')).toBe(-5.45);
+    expect(parseHours('+4:40')).toBe(4.6667);
+    expect(parseHours('0:12')).toBe(0.2);
+    expect(parseHours('-0:30')).toBe(-0.5);
+    expect(parseHours('41h 31m')).toBe(41.5167);
+    expect(parseHours('1,250:30')).toBe(1250.5);
+  });
+  it('comes back as the same hours and minutes for every minute', () => {
+    for (let m = 0; m < 60; m += 1) {
+      const t = `82:${String(m).padStart(2, '0')}`;
+      expect(formatHoursHM(parseHours(t))).toBe(t);
+    }
+  });
+  it('still takes a decimal, and refuses what it cannot read', () => {
+    expect(parseHours('41.31')).toBe(41.31);
+    expect(parseHours('-5.45')).toBe(-5.45);
+    for (const t of ['', ':', '41:75', '41:3', '4:1:2', 'abc', '-', null]) expect(parseHours(t)).toBe(null);
   });
 });

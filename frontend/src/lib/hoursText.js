@@ -34,3 +34,17 @@ export function formatHMWords(min, { sign = false, compact = false } = {}) {
 
 // Decimal hours (a server total) in words: 312.5 -> "312h 30m".
 export const formatHoursWords = (hours, opts) => formatHMWords((Number(hours) || 0) * 60, opts);
+
+// Hours a person TYPED -> decimal hours, the form the server keeps, or null
+// when it cannot be read (Neil, 12/31/2026: 41:31 had to be worked out by hand
+// and went in as 41.31, which is 41h 19m). Takes "41:31", "-5:27", "+4:40",
+// "41h 31m" and plain decimals ("41.5"). Minutes run 00 to 59.
+export function parseHours(text) {
+  const t = String(text ?? '').trim().replace(/\u2212/g, '-').replace(/,(?=\d{3})/g, '');
+  const m = /^([+-]?)\s*(\d*)\s*:\s*([0-5]\d)$/.exec(t) || /^([+-]?)\s*(\d+)\s*h(?:\s*([0-5]?\d)\s*m)?$/i.exec(t);
+  if (m) {
+    const hours = Number(m[2] || 0) + Number(m[3] || 0) / 60;
+    return (m[1] === '-' ? -1 : 1) * Math.round(hours * 10000) / 10000 || 0;
+  }
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null;
+}

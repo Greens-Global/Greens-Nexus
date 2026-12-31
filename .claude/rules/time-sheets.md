@@ -75,6 +75,11 @@ paths:
   actions at the row's end, NO decimal hours anywhere a person reads hours
   (`lib/hoursText.js`; exports stay numeric). No timeline bars, no late /
   variance chips. The signed PDF (`timesheet_pdf.py`) follows the same layout.
+- **Hours are typed the way they are read (Neil, 12/31/2026; 41:31 had gone in
+  as 41.31, which is 41h 19m):** a box where HR types leave hours is
+  `components/HoursBox.jsx` (`parseHours` in `lib/hoursText.js`): it takes
+  41:31, -5:27 and decimals, and `HoursReading` says what will be added and the
+  new balance before anyone saves. Never a number box for hours to adjust.
 - **A shift's breaks are changed as one (Neil, 12/23/2026: "Adjusting breaks in
   the time card was not working properly ... bulletproof";
   `routers/shift_breaks.py`, `components/timesheet/BreakEditor.jsx`,
