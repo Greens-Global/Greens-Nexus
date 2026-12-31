@@ -38,12 +38,16 @@ CALLOUT_KINDS = ("warning", "tip", "note", "safety")
 # size, follows the theme, needs no storage and carries no license. Each kind
 # has a small shape; `_clean_figure` keeps only these keys, short strings and
 # finite numbers, so a figure can never carry markup.
-FIGURE_KINDS = ("steps", "timeline", "compare", "sizes", "bars", "stats", "layout", "cycle", "drawing", "drawings", "screen")
+FIGURE_KINDS = ("steps", "timeline", "compare", "sizes", "bars", "stats", "layout", "cycle", "drawing", "drawings", "screen", "shot")
 _FIGURE_KEYS = {"title", "caption", "unit", "max", "cols", "rows", "items", "columns", "regions",
                 "label", "note", "at", "tone", "name", "facts", "w", "h", "x", "y", "value", "low", "text", "draw",
                 # screen (Neil, 11/07/2026: "realistic screenshots, not real"): a Nexus screen drawn from data
                 "device", "module", "sub", "tabs", "tab", "actions", "parts", "kind", "buttons", "fields", "state",
-                "badge", "callouts", "n", "hint", "primary"}
+                "badge", "callouts", "n", "hint", "primary",
+                "app",   # app: "claude" draws Claude's own window (AI Fundamentals), no app = Nexus
+                "src", "alt"}   # shot: a real screenshot with numbered outlines (Neil, 12/30/2026: "real screenshots ... with clear annotations")
+# A shot's picture ships with the app (frontend/public/course-shots); any other address is dropped.
+SHOT_SRC = re.compile(r"/course-shots/[a-z0-9-]+/[a-z0-9-]+\.webp")
 # The line drawings the app can show by name (frontend/src/kb/components/
 # drawings.jsx draws them; its test keeps this list equal to its own). A
 # figure that names a drawing not here fails the content test.
@@ -90,6 +94,10 @@ def _clean_figure(kind: str, data: Any, depth: int = 0) -> Any:
             if k == "tone":
                 out[k] = v if v in _FIGURE_TONES else ""
                 continue
+            if k == "src":
+                if isinstance(v, str) and SHOT_SRC.fullmatch(v):
+                    out[k] = v
+                continue
             cv = _clean_figure(kind, v, depth + 1)
             if cv is not None and cv != "" and cv != []:
                 out[k] = cv
@@ -112,7 +120,7 @@ def figure_text(node: dict) -> str:
     def walk(v):
         if isinstance(v, dict):
             for k, x in v.items():
-                if k != "tone":
+                if k not in ("tone", "src"):
                     walk(x)
         elif isinstance(v, list):
             for x in v:

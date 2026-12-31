@@ -132,3 +132,39 @@ def seed_paths(db, by: str) -> dict:
     db.add(NexusSetting(key=SEED_MARK, value=now, updated_by=by, updated_at=now))
     db.commit()
     return made
+
+
+# AI Fundamentals - Claude (Neil, 12/30/2026): everyone in Administration,
+# Accounting, IT and Development, managers in the other departments, and
+# principals. Two paths because an audience ANDs its lists; they never overlap,
+# so nobody is asked twice. Unlike the New Hire paths they cover people already
+# here, and anyone who joins or is promoted later.
+AI_COURSE, AI_MARK = "AI Fundamentals - Claude", "hr.ai_fundamentals_paths"
+AI_OFFICES = ["Administration", "Accounting", "IT", "Development"]
+AI_OTHERS = ["Operations", "Construction", "Education"]
+AI_TITLES = ["Principal", "Managing Principal", "Founding Principal",
+             "Area Manager I", "Area Manager II", "Area Manager III", "Regional Manager",
+             "Site Manager I", "Site Manager II", "Site Manager III", "Technical Manager",
+             "Construction Manager", "Project Manager", "Operations Manager"]
+
+
+def seed_ai_paths_once(db, by: str) -> list | None:
+    """Write the two paths once the course is live (commits); Training assigns
+    and rings from its own daily pass. Changed later in Manage > Learning Paths."""
+    course = db.query(KbCourse).filter(KbCourse.title == AI_COURSE, KbCourse.status == "published").first()
+    if course is None or db.get(NexusSetting, AI_MARK):
+        return None
+    now = kb_core.now()
+    # a principal with no department (or one not listed) is named, or no list would reach them
+    known = {d.lower() for d in AI_OFFICES + AI_OTHERS}
+    named = [e.work_email.lower() for e in kb_audience._active_people(db)
+             if "principal" in (e.job_title or "").lower() and (e.department or "").strip().lower() not in known]
+    paths = [("AI Fundamentals: Office Teams", {"departments": AI_OFFICES}),
+             ("AI Fundamentals: Managers and Principals", {"departments": AI_OTHERS, "job_titles": AI_TITLES, "people": named})]
+    for name, audience in paths:
+        db.add(KbTrainingPlan(id=kb_core.new_id("plan"), name=name, kind="onboarding", stages="", due_days=30, active=True,
+                              items=json.dumps([{"kind": "course", "id": course.id, "stage": 0}]), audience=kb_audience.dumps(audience),
+                              open_enrollment=True, created_by=by, created_at=now, updated_at=now))
+    db.add(NexusSetting(key=AI_MARK, value=now, updated_by=by, updated_at=now))
+    db.commit()
+    return [name for name, _ in paths]
