@@ -1214,8 +1214,10 @@ class EndpointTests(unittest.TestCase):
             r = row()
             self.assertEqual((r["collateral"], r["collateralRecorded"], [p["name"] for p in r["collateralSuggested"]]), ([], False, ["Oak Street Storage"]))
             self.assertEqual(row(VIEWER)["collateralSuggested"], [])               # no Asset Management: nothing offered
-            self.assertEqual(put(["cl-main", "cl-other"]), 200)
+            _as(EDITOR)
+            said = self.client.put("/accounting/loans/FL1", json={"collateral": ["cl-main", "cl-other"]}).json()["collateral"]
             r = row()
+            self.assertEqual(said, {k: r[k] for k in ("collateral", "collateralRecorded", "collateralHidden", "collateralSuggested")})   # the save answers what the list will say
             self.assertEqual(([p["name"] for p in r["collateral"]], r["collateral"][0]["open"], r["collateralRecorded"], r["collateralSuggested"]), (["Oak Street Storage", "Depot"], True, True, []))
             self.assertEqual(row(VIEWER)["collateral"][0], {"id": "cl-main", "name": "Oak Street Storage", "open": False})   # its name is the loan's; no link
             self.assertEqual(put(["cl-private"]), 400)      # could not have picked it
