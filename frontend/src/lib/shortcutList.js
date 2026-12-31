@@ -26,9 +26,11 @@ export function keysText(keys, mac = isMac()) {
 // row; the listener is components/QuickCreate.jsx). Kept as text here so the
 // Help panel does not pull the whole left menu in; the test keeps the two equal.
 export const NEW_TASK_KEYS = 'C T';
+// The same for Journal Entry; only the people who may write to Intacct are told of it.
+export const NEW_ENTRY_KEYS = 'C J';
 const sequence = (keys) => String(keys || '').split(' ').join(' then ');
 
-export function shortcutGroups({ mac = isMac() } = {}) {
+export function shortcutGroups({ mac = isMac(), canPostEntries = false } = {}) {
   const k = (s) => keysText(s, mac);
   return [
     {
@@ -42,6 +44,7 @@ export function shortcutGroups({ mac = isMac() } = {}) {
         { label: 'Open or close Help', keys: ['?'] },
         // components/QuickCreate.jsx
         { label: 'New Task', keys: [sequence(NEW_TASK_KEYS)] },
+        ...(canPostEntries ? [{ label: 'New Journal Entry', keys: [sequence(NEW_ENTRY_KEYS)] }] : []),
         // notes/notesModel.js isQuickNoteKey / quickNoteKeys
         { label: 'Quick Note', keys: [quickNoteKeys()] },
         // tasks/components.jsx Modal, support/HelpMenu.jsx, the menus

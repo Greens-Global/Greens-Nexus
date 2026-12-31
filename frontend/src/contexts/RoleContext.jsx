@@ -185,6 +185,9 @@ export function RoleProvider({ children }) {
   // home_zone (Neil, 11/13/2026): the zone the person works in, for the
   // Dashboard clock's "home" time when the device is somewhere else.
   const [myHomeZone, setMyHomeZone] = useState('');
+  // May write journal entries to Intacct (/roles/me can_post_entries, 12/30/2026): the
+  // Post To Intacct access itself, never a tier. false until the server says so.
+  const [canPostEntries, setCanPostEntries] = useState(false);
 
   // ── Act As (Jul 2026) ──────────────────────────────────────────────────────
   // { sessionId, targetEmail, targetName, expiresAt } while impersonating, else
@@ -236,6 +239,7 @@ export function RoleProvider({ children }) {
     setTimeTrackingExempt(null);
     setMyTitle('');
     setMyHomeZone('');
+    setCanPostEntries(false);
     setServerLevel(null);
     if (!myEmail) {
       // MSAL (and the dev-login bypass) start with an empty accounts[] on the
@@ -273,6 +277,7 @@ export function RoleProvider({ children }) {
             // shortcut: a format changed on another device shows here from the next render on, not on screens already drawn; this browser remembers it for the next load.
             if (data.date_format) setDateFormat(data.date_format);
             setMyHomeZone(typeof data.home_zone === 'string' ? data.home_zone : '');
+            setCanPostEntries(data.can_post_entries === true);
             if (typeof data.time_tracking_exempt === 'boolean') {
               setTimeTrackingExempt(data.time_tracking_exempt);
               rememberTimeExempt(data.email, data.time_tracking_exempt);
@@ -535,7 +540,7 @@ export function RoleProvider({ children }) {
       addGroupMembers, removeGroupMember, assignGroupRole,
       myGrantedModules, canAccessModule,
       actingAs, actAsRefused, startActAs, stopActAs, switchActAs, keepActingAs,
-      myLevel, myTier, myTitle, myHomeZone,
+      myLevel, myTier, myTitle, myHomeZone, canPostEntries,
       hrContactFor,
       isGlobalAdmin, manageCompanies, companyWalled, manageCompanyRows,
     }}>

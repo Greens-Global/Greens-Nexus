@@ -12,7 +12,8 @@
 // opens a group and Left or Escape steps back out of one; a letter jumps to
 // the next row that starts with it; Escape closes back to the bolt; Tab or a
 // click elsewhere closes. C then T from anywhere opens New Task (Neil,
-// 11/07/2026, keyboard triage) - never while typing or over an open dialog.
+// 11/07/2026, keyboard triage), C then J a journal entry for the people who may
+// post one - never while typing or over an open dialog.
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, ArrowLeft } from 'lucide-react';
@@ -115,10 +116,13 @@ export default function QuickCreate() {
     return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('touchstart', onDown); };
   }, [open, close]);
 
-  // C then T within a second opens New Task, when this person may make one.
-  const canTask = items.some((it) => it.key === 'task');
+  // C then the letter an action names (`keys`), within a second, starts it: T a
+  // task, J a journal entry - only what this person may start.
+  const byKey = useRef(new Map());
+  useEffect(() => { byKey.current = new Map(items.filter((it) => it.keys).map((it) => [it.keys.split(' ')[1].toLowerCase(), () => pick(it)])); });
+  const hasKeys = items.some((it) => it.keys);
   useEffect(() => {
-    if (!canTask) return undefined;
+    if (!hasKeys) return undefined;
     let armedAt = 0;
     const onKey = (e) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
@@ -126,12 +130,13 @@ export default function QuickCreate() {
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable || t.closest?.('.excalidraw'))) return;
       if (document.querySelector('[role=dialog]')) return;
       const key = (e.key || '').toLowerCase();
-      if (key === 't' && armedAt && Date.now() - armedAt < 1000) { e.preventDefault(); armedAt = 0; close(false); setComposing('task'); return; }
+      const start = armedAt && Date.now() - armedAt < 1000 ? byKey.current.get(key) : null;
+      if (start) { e.preventDefault(); armedAt = 0; start(); return; }
       armedAt = key === 'c' ? Date.now() : 0;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canTask, close]);
+  }, [hasKeys]);
 
   function onMenuKey(e) {
     const all = [...(menuRef.current?.querySelectorAll('[role="menuitem"]') || [])];

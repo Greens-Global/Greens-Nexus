@@ -5,7 +5,7 @@ import { formatDate } from '../../../lib/datetime';
 import { useIsMobile } from '../../../lib/useIsMobile';
 import NewButton from '../../NewButton';
 import { EntryEditorSheet } from './EntryEditor';
-import { money } from './entryModel';
+import { draftWords } from '../newEntry';
 
 // "+ New" for a journal entry (Neil, 12/24/2026), where the entries are: Manual
 // Journal Entries and each journal's own page. Only for the people who may
@@ -22,7 +22,7 @@ export default function NewEntryButton({ journal = '', backTo, onPosted, onLeft 
   // On the Journal Entries page the drafts and templates are already on screen, so the menu is ways to start.
   const items = [{ key: 'new', label: 'Journal Entry', hint: 'Type it, or paste it from Excel', Icon: BookOpen },
     ...(templates ? templates.slice(0, 6).map((t, i) => ({ key: `t:${t.id}`, label: t.name, hint: `From your template, ${t.lines} lines on ${t.journal}`, Icon: Copy, sep: !i })) : []),
-    ...(templates ? [] : drafts).map((d, i) => ({ key: d.id, label: d.description || 'Entry with no description', hint: `${d.state === 'check' ? 'Check it in Intacct' : d.state === 'posting' ? 'Being posted to Intacct now' : 'Your draft, not posted'}, ${money(d.cents)} on ${formatDate(d.date)}`, Icon: FileText, sep: !i }))];
+    ...(templates ? [] : drafts).map((d, i) => ({ key: d.id, label: d.description || 'Entry with no description', hint: draftWords(d, formatDate), Icon: FileText, sep: !i }))];
   return (
     <>
       <NewButton items={items} menuLabel="New Journal Entry" onPick={(k) => setFresh(k === 'new' ? { journal } : k.startsWith('t:') ? { templateId: k.slice(2) } : { draftId: k })} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />

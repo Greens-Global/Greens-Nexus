@@ -106,4 +106,13 @@ paths:
   (`auth.OWNER_ONLY_GRANTS`), and Check All in the editor skips it. The people
   who could post before got it once (`post_access_seed.py`, groups Bookkeepers
   and Post To Intacct). The old `accounting_ama_settings.bookkeepers` column
-  stays, unread after that.
+  stays, unread after that. Acting as a bookkeeper never lends it: the person
+  really at the keyboard needs the access too (`ama_review._themselves`).
+
+- **New Journal Entry from the top bar (Neil, 12/30/2026: "make a shortcut on the
+  top navigation bar"; `NewEntryShortcut.jsx`, `NewEntryFlow.jsx`).** Three ways,
+  one start: + Journal Entry in the bar, in Accounting only; the bolt's first icon
+  on every screen; C then J. Only for `useRole().canPostEntries` (`/roles/me`
+  `can_post_entries`: the grant, never a tier), only on a computer, and the server
+  asks again at every step. An unfinished entry is offered before a new one.
+  Always the ONE editor, over the screen the person is on.
