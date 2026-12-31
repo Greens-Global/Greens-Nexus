@@ -419,9 +419,9 @@ describe('LedgerSearch grid', () => {
     const dialog = await screen.findByRole('dialog', { name: /Journal entry/ });
     await within(dialog).findByText('Supplies');
     expect(within(dialog).getAllByRole('columnheader').map((h) => h.textContent))
-      .toEqual(['', 'Account', 'Debit', 'Credit', 'Department', 'Location', 'Memo', 'Project-Job', 'Customer', 'Vendor', 'Employee', 'Item', '']);   // Intacct's order (Neil, 12/22/2026)
+      .toEqual(['', 'Account', 'Debit', 'Credit', 'Location', 'Department', 'Memo', 'Vendor', 'Customer', 'Project-Job', 'Item', 'Employee', '']);   // Neil's order (12/31/2026)
     const row = within(dialog).getByText('Supplies').closest('tr');
-    expect([...row.cells].map((c) => c.textContent)).toEqual(['1', '71100General', '22.46', '', 'Personal', 'Rajesh and D', 'Amazon Marketplace Pay', 'Valley Center', '', 'V00225 American Express', '', 'Supplies', '']);   // the last cell: Ask My Accountant (Oct 15)
+    expect([...row.cells].map((c) => c.textContent)).toEqual(['1', '71100General', '22.46', '', 'Rajesh and D', 'Personal', 'Amazon Marketplace Pay', 'V00225 American Express', '', 'Valley Center', 'Supplies', '', '']);   // the last cell: Ask My Accountant (Oct 15)
   });
 
   it('opens the entry the dashboard tile handed over on top of the lines, once', async () => {
