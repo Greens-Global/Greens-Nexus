@@ -24,7 +24,7 @@ const STORE_KEY = 'nexus.taskDrafts';
 export const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const EMPTY = Object.freeze({});
 
-// key -> { taskId, kind, text, assignTo?, parentId?, commentId?, files?, mem?, at }
+// key -> { taskId, kind, text, parentId?, commentId?, files?, mem?, at }
 // `files` and `mem` live in memory only - neither is written to storage.
 let drafts = load();
 const subs = new Set();

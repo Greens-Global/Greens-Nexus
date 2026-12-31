@@ -564,12 +564,12 @@
           "Write their name in capitals",
           "Post it twice",
           "Pin it",
-          "Click Assign to... and pick them before you post it"
+          "Post it, then hover it and pick them"
         ],
         "answer": [
           3
         ],
-        "explanation": "The button then reads Assign Comment, and it becomes an action item they resolve.",
+        "explanation": "The small circle among the comment's tools picks the person, and it becomes an action item they resolve.",
         "lesson": "04-hand-work-to-someone-else.md"
       },
       {
