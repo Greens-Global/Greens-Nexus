@@ -3,6 +3,9 @@ import { LogOut, Users } from 'lucide-react';
 import { useRole } from '../contexts/RoleContext';
 import { formatTime } from '../lib/datetime';
 import { titleFor } from '../lib/actAsTitle';
+import { leftWords, useTimeLeft } from '../lib/actAsEnd';
+import LoadingButton from '../ui/LoadingButton';
+import ActAsEnded from './ActAsEnded';
 import { ActAsFinder } from './ToolsMenu';
 
 // The Act As bar (Neil, 12/02/2026: "a full width bar at the top of the
@@ -21,6 +24,12 @@ import { ActAsFinder } from './ToolsMenu';
 // its switching mode: the list is the REAL person's, and a pick ends this
 // session and starts the next in one step (RoleContext switchActAs).
 //
+// The end (Neil, 12/30/2026: "show that it is expiring soon without being
+// obnoxious"): for the last five minutes the end time becomes "Ends in 4
+// minutes" with Keep Acting beside it - words that change once a minute, no
+// popup, no sound, nothing that moves. When the time is up the bar and the
+// tab's title go at once and ActAsEnded asks whose account to go on in.
+//
 // Its height goes to --nx-actas-h; style.css adds it to the news bar's into
 // --nx-announce-h, which the menu, the header and every full-height screen
 // already follow. The browser tab's title starts with "Acting As <name> - "
@@ -31,15 +40,20 @@ function initials(name) {
 }
 
 export default function ActAsBar() {
-  const { actingAs, stopActAs } = useRole();
+  const { actingAs: session, actAsRefused, stopActAs, keepActingAs } = useRole();
+  const { over, minutes } = useTimeLeft(session?.expiresAt || '');
+  const ended = !!session && (over || !!actAsRefused);
+  const actingAs = ended ? null : session;                 // nothing here says "Acting As" a moment longer than it is true
+  const [failed, setFailed] = useState('');
   const [stopping, setStopping] = useState(false);
   const [switchOpen, setSwitchOpen] = useState(false);
   const barRef = useRef(null);
   const popRef = useRef(null);
   const switchRef = useRef(null);
-  const name = actingAs?.targetName || actingAs?.targetEmail || '';
+  const name = session?.targetName || session?.targetEmail || '';
   const first = String(name).trim().split(/\s+/)[0] || name;
-  const ends = actingAs?.expiresAt ? formatTime(actingAs.expiresAt) : '';
+  const soon = minutes ? leftWords(minutes) : '';
+  const ends = actingAs?.expiresAt && !soon ? formatTime(actingAs.expiresAt) : '';
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -85,11 +99,17 @@ export default function ActAsBar() {
     return () => { document.removeEventListener('keydown', onKey); document.removeEventListener('mousedown', onDown); };
   }, [switchOpen]);
 
+  if (ended) return <ActAsEnded name={name} first={first} expiresAt={session.expiresAt} onBack={stopActAs} onKeep={keepActingAs} />;
   if (!actingAs) return null;
 
   const exit = async () => {
     setStopping(true);
     try { await stopActAs(); } finally { setStopping(false); }
+  };
+
+  const keep = async () => {
+    setFailed('');
+    try { await keepActingAs(); } catch (e) { setFailed(e?.message || 'Could not start it again.'); throw e; }
   };
 
   return (
@@ -110,6 +130,8 @@ export default function ActAsBar() {
             <span className="nx-actas-dim nx-actas-line">{`Recorded as ${first}'s${ends ? ` - ends ${ends}` : ''}`}</span>
           </span>
         </p>
+        {soon && <span className="nx-actas-soon" role="status">{failed || soon}</span>}
+        {soon && <LoadingButton className="nx-actas-switch nx-actas-keep" onClick={keep} disabled={stopping} busyLabel="Starting…" doneLabel="Started">Keep Acting</LoadingButton>}
         <button type="button" ref={switchRef} className="nx-actas-switch" onClick={() => setSwitchOpen((o) => !o)}
           disabled={stopping} aria-label="Switch Person" aria-expanded={switchOpen} aria-haspopup="dialog">
           <Users size={15} aria-hidden="true" />

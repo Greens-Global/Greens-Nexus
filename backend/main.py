@@ -1876,7 +1876,8 @@ def _run_migrations():
             # Construction, 12/29/2026: a change order with a sub, and the budget line a change is carried on (construction_changes.py).
             "ALTER TABLE construction_change_orders ADD COLUMN commitment_id VARCHAR DEFAULT ''",
             "ALTER TABLE construction_change_orders ADD COLUMN vendor_name VARCHAR DEFAULT ''",
-            "ALTER TABLE construction_change_orders ADD COLUMN cost_code VARCHAR DEFAULT ''",
+            "ALTER TABLE construction_change_orders ADD COLUMN cost_code VARCHAR DEFAULT ''",            # Accounting > Journal Entries, 12/30/2026: what a new entry started from (entry_templates.py).
+            "ALTER TABLE accounting_entry_drafts ADD COLUMN origin JSON",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -4513,7 +4514,9 @@ def _run_migrations():
         # Construction, 12/29/2026: a change order with a sub, and the budget line a change is carried on (construction_changes.py).
         "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS commitment_id VARCHAR DEFAULT ''",
         "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS vendor_name VARCHAR DEFAULT ''",
-        "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS cost_code VARCHAR DEFAULT ''",
+        "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS cost_code VARCHAR DEFAULT ''",        # Accounting > Journal Entries, 12/30/2026: what a new entry started from, and its templates (a new table, RLS at boot).
+        "ALTER TABLE accounting_entry_drafts ADD COLUMN IF NOT EXISTS origin JSON",
+        "ALTER TABLE accounting_entry_templates ENABLE ROW LEVEL SECURITY",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't
@@ -5894,6 +5897,13 @@ async def lifespan(app: FastAPI):
                 _tasks.append(_a.create_task(push_queue_loop()))
         except Exception as e:
             print(f"[startup] push queue skipped: {e}")
+        try:
+            # Journal entry templates that repeat (Neil, 12/30/2026): the draft
+            # its owner posts, on the day. Nothing posts by itself (entry_templates.py).
+            from entry_templates import entry_template_loop
+            _tasks.append(_a.create_task(entry_template_loop()))
+        except Exception as e:
+            print(f"[startup] entry templates skipped: {e}")
         try:
             # Pay period close alerts (Oct 19 2026): every half hour, in a
             # thread - one notice per approver per closed period listing the

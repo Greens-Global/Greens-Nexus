@@ -1,0 +1,24 @@
+/* Accounting > Tools > Journal Entries (Neil, 12/30/2026): plain rows and
+   hairlines, a state as a word in its own color - no boxes, no pills. */
+.je { display: grid; gap: 24px; padding: 10px 16px 18px; background: var(--bg-card); border-radius: 12px; box-shadow: var(--shadow-sm); font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.je > * { min-width: 0; }
+.je-said { font-size: var(--fs-read); color: var(--text-secondary); }
+.je h2 { margin: 0 0 4px; font-size: var(--fs-title); font-weight: 600; color: var(--text-primary); }
+.je .is-bad { color: var(--bad-fg); }
+.je .is-warn { color: var(--warn-fg); }
+.je-dim { color: var(--text-secondary); }
+.je-rows { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.je-rows th { padding: 6px 12px 6px 0; text-align: left; font-size: var(--fs-label); font-weight: 500; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
+.je-rows td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.je-note { display: block; margin-top: 2px; }
+.je-rows b { font-weight: 600; }
+.je-rows .is-num { text-align: right; padding-right: 28px; }
+.je-rows th:nth-child(1) { width: 36%; }
+.je-rows th:nth-child(2) { width: 8%; }
+.je-rows th:nth-child(3) { width: 19%; }
+.je-rows th:nth-child(4) { width: 11%; }
+.je-rows th:nth-child(6) { width: 11%; }
+.je-rows .je-do { text-align: right; padding-right: 0; white-space: nowrap; }
+.je-open { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--text-primary); text-align: left; cursor: pointer; }
+.je-open:hover { color: var(--wk-brand-ink, var(--wk-brand)); }
+@media (max-width: 640px) { .je-rows th:nth-child(2), .je-rows td:nth-child(2), .je-rows th:nth-child(5), .je-rows td:nth-child(5), .je-rows th:nth-child(6), .je-rows td:nth-child(6) { display: none; } .je-rows th:nth-child(1) { width: auto; } .je-rows th:nth-child(3) { width: 96px; } .je-rows th:nth-child(4) { width: 100px; } }

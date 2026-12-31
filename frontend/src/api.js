@@ -4,6 +4,7 @@ import { BFF_MODE, csrfToken, bffLogin } from './bffAuth';
 import { rewriteResponseText, restoreRequestBody, fromViewUrl } from './lib/storageView';
 import { sessionDead401 } from './lib/session401';
 import { isDevRefusal, markRefused } from './lib/devSite';
+import { isActAsEnded, markActAsEnded } from './lib/actAsEnd';
 import { noteWrite } from './lib/dialogEdits';
 import { clearLedgerKeep, dropAhead, heard, keptReport, noteRead, readAhead, takeAhead, wantsNewer } from './lib/ledgerKeep';
 
@@ -204,6 +205,15 @@ export function setActAsSessionId(id) {
   }
   // ...nor what the phone keeps for offline (lib/offline/auth.js clears it).
   if (changed && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('nexus:identity-change'));
+}
+/** Keep Acting: a new session for the SAME person, so nothing kept in the page is anybody else's and nothing is cleared. */
+export function renewActAsSessionId(id) {
+  _actAsSessionId = id;
+  sessionStorage.setItem(ACT_AS_KEY, id);
+}
+// The server refused a session that is over. One refused under an older session says nothing about the one open now.
+function _noteActAsEnd(status, detail, askedAs) {
+  if (askedAs && askedAs === _actAsSessionId && isActAsEnded(status, detail)) markActAsEnded(askedAs);
 }
 function _actAsHeader() {
   return _actAsSessionId ? { 'X-Act-As-Session': _actAsSessionId } : {};
@@ -426,6 +436,7 @@ async function send(path, options, attempt, tokenRefreshed) {
     // The dev site's refusal (Neil, 12/18/2026, lib/devSite.js): the app covers
     // itself with components/DevRefused.jsx.
     if (isDevRefusal(res.status, detail)) markRefused();
+    _noteActAsEnd(res.status, detail, _askedAs);
     // err.body: a structured detail as is ({problems} from a workflow publish), else the JSON body ({detail})
     err.body = (detail && typeof detail === 'object' && !Array.isArray(detail)) ? detail : body;
     if (res.status >= 500) _setBackendDown(true);
@@ -476,6 +487,7 @@ function cachedGet(path, ttlMs = 60_000) {
 async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) {
   const authHeader = await getAuthHeader(tokenRefreshed);
   const timeoutMs = options.timeoutMs ?? FETCH_TIMEOUT_MS;
+  const askedAs = _actAsSessionId;
   let res;
   try {
     const controller = new AbortController();
@@ -518,6 +530,7 @@ async function reqBlob(path, options = {}, attempt = 1, tokenRefreshed = false) 
   if (!res.ok) {
     let detail;
     try { detail = (await res.json())?.detail; } catch { /* not JSON */ }
+    _noteActAsEnd(res.status, detail, askedAs);
     const err = new Error(_detailToMessage(detail, res.status));
     err.status = res.status;
     err.detail = detail;
@@ -4614,6 +4627,13 @@ const entryEdit = (id, step, body, more) => req(`/accounting/entry-editor/${enco
 api.openEntryEdit = (body) => req('/accounting/entry-editor/open', { method: 'POST', body: JSON.stringify(body), timeoutMs: 120_000 });
 api.newEntryEdit = (body) => req('/accounting/entry-editor/new', { method: 'POST', body: JSON.stringify(body || {}), timeoutMs: 120_000 });
 api.entryDrafts = () => req('/accounting/entry-editor/drafts');
+// Accounting > Tools > Journal Entries (Neil, 12/30/2026): drafts, templates and what was posted from here.
+api.journalEntryHome = () => req('/accounting/entry-editor/home');
+api.entryBalances = ({ date, pairs }) => req('/accounting/entry-editor/balances', { method: 'POST', body: JSON.stringify({ date, pairs }) });
+api.entryDueAccounts = (entities) => req(`/accounting/entry-editor/due-accounts?entities=${encodeURIComponent(entities.join(','))}`);
+api.saveEntryTemplate = (id, body) => entryEdit(id, '/template', body);
+api.changeEntryTemplate = (id, body) => req(`/accounting/entry-editor/templates/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
+api.removeEntryTemplate = (id) => req(`/accounting/entry-editor/templates/${encodeURIComponent(id)}`, { method: 'DELETE' });
 api.entryStatus = ({ entryId, entryNo = '', chargeLine = '' }) => req(`/accounting/entry-editor/status?${new URLSearchParams({ entryId, entryNo, chargeLine })}`, { timeoutMs: 60_000 });
 api.saveEntryEdit = (id, body) => req(`/accounting/entry-editor/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });
 api.pingEntryEdit = (id, hold) => entryEdit(id, '/ping', { hold });

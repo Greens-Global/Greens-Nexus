@@ -847,7 +847,16 @@ async def my_entity_access(scope: dict = Depends(entity_scope)):
     uses it to show only what will answer; the limit itself is enforced on
     every read above."""
     allowed = scope["allowed"]
-    return {"limited": allowed is not None, "entities": sorted(allowed) if allowed else []}
+
+    def may_post() -> bool:          # Tools > Journal Entries is there only for the people who may post (12/30/2026)
+        import ama_review
+        from database import SessionLocal
+        db = SessionLocal()
+        try:
+            return ama_review.may_push(db, (scope["user"].get("email") or "").lower())
+        finally:
+            db.close()
+    return {"limited": allowed is not None, "entities": sorted(allowed) if allowed else [], "mayPost": await asyncio.to_thread(may_post)}
 
 
 # ── Single sign-on into the accounting app (Nexus is the access authority) ──

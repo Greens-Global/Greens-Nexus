@@ -5,6 +5,7 @@ details in them, to prove the reports never pass a Cubby row through. Runs on
 the throwaway SQLite conftest gives the run. Run alone:
 python -m pytest test_ops_reports.py"""
 import json
+import re
 from datetime import date, datetime
 
 import pytest
@@ -176,6 +177,8 @@ def client(fake):
 
 def _no_secrets(blob):
     text = json.dumps(blob) if not isinstance(blob, str) else blob
+    # A clock's fraction of a second is not a card number (12/30/2026: 22:02:10.424271 "leaked" 4242).
+    text = re.sub(r"(T\d\d:\d\d:\d\d)\.\d+", r"\1", text)
     for s in SECRETS:
         assert s not in text, f"{s} leaked"
     for k in ('"email"', '"phone"', '"address"', "cardLastFour", "lastFour", "checkNumber"):

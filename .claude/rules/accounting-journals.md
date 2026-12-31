@@ -5,11 +5,13 @@ paths:
   - "backend/routers/accounting_manual_je.py"
   - "backend/routers/accounting_ama.py"
   - "backend/entry_edit.py"
+  - "backend/entry_templates.py"
   - "frontend/src/components/accounting/ReclassifyTab.jsx"
   - "frontend/src/components/accounting/entryEditor/**"
   - "frontend/src/components/accounting/Entry*.jsx"
   - "frontend/src/components/accounting/lineEdits.js"
   - "frontend/src/components/accounting/JournalTab.jsx"
+  - "frontend/src/components/accounting/JournalEntries.jsx"
   - "frontend/src/components/accounting/ManualJournalEntries.jsx"
   - "frontend/src/components/accounting/Ama*.jsx"
 ---
@@ -59,3 +61,24 @@ paths:
   that shows an entry uses `EntryDetail` and gets all of it. Dev never writes
   to Intacct (`dev_guard.py`) - a live test is production's, on a throwaway
   entry Neil approved.
+
+- **Journal Entries, the place to write one (Neil, 12/30/2026: "create a place
+  to make a new general journal entry just like Intacct with the default book
+  of GJCA selected ... better than Intacct"; `JournalEntries.jsx`,
+  `entry_templates.py`, routes in `routers/accounting_entry_edit.py`).**
+  Accounting > Tools > Journal Entries, first in Tools, only for the people who
+  may post (`mayPost` on `/accounting/access/me`): drafts, templates and what
+  was posted from Nexus. Every entry is still written in the ONE editor; Copy,
+  Reverse and a template only start its draft. Rules that stand:
+  - **Nothing posts by itself.** A repeating template leaves a DRAFT and a bell.
+  - **Reverse On** is Intacct's own reversal date. Intacct makes the opposite
+    entry at once ("Reversed - ..."), so it is read back at the post; one not
+    found or not the opposite is SAID with the entry (`note`), never a hold.
+  - **Across entities nothing is reversed from Nexus**, by date or by the
+    button: no such reversal has ever been in our books, and Neil said no to
+    test entries in production Intacct (12/30/2026). It opens only on proof.
+  - **The due-to / due-from accounts are shown before the post**: each side is
+    on the OTHER company's own AP / AR account (all 10,804 lines measured, every
+    one since 09/09/2024), learned from the newest line, never a typed list.
+  - **Support files go in BEFORE the entry**; refused files send no entry and
+    say how to post without them (Attach In Intacct Too).

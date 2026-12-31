@@ -133,7 +133,20 @@ span.ee-under { cursor: default; pointer-events: none; }
 .ee-sheet:focus { outline: none; }
 .ee-stands { flex: none; padding: 10px 24px; border-bottom: 1px solid var(--border-color); }
 
-.ee-head.is-new { grid-template-columns: 300px 120px 150px 170px minmax(200px, 1fr); }
+.ee-head.is-new { grid-template-columns: 306px 140px 160px 150px minmax(200px, 1fr) 100px; }
+.ee-attach { height: 32px; margin-left: -8px; }
+.ee-reverses { color: var(--text-primary); margin-left: 8px; }
+.ee-bal { margin-top: 18px; }
+.ee-bal h4 { margin: 0 0 2px; font-size: var(--fs-body); }
+.ee-bal h4 .ee-dim { margin-left: 6px; font-weight: 400; }
+.ee-bal table { width: 100%; max-width: 980px; border-collapse: collapse; }
+.ee-bal th { padding: 6px 12px 6px 0; text-align: left; font-size: var(--fs-label); font-weight: 500; color: var(--text-secondary); border-bottom: 1px solid var(--border-color); }
+.ee-bal td { padding: 7px 12px 7px 0; border-bottom: 1px solid var(--border-color); }
+.ee-bal b { font-weight: 600; }
+.ee-bal :is(th, td):nth-child(n+3) { text-align: right; white-space: nowrap; }
+.ee-pick { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; cursor: pointer; }
+.ee-pick input { margin: 2px 0 0; accent-color: var(--wk-brand); }
+.ee-pick small { display: block; font-size: var(--fs-label); color: var(--text-secondary); }
 .ee-head select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--border-color); border-radius: 7px; background: var(--bg-card); color: inherit; font: inherit; }
 .ee-grid td > .acct-line-mark { position: absolute; left: 7px; bottom: 4px; z-index: 2; margin: 0; white-space: nowrap; pointer-events: none; }
 .ee-from { display: inline-flex; align-items: center; gap: 8px; margin-left: 14px; font-weight: 600; color: var(--text-primary); }
