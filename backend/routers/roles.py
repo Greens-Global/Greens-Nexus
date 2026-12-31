@@ -80,6 +80,13 @@ def sync_users(body: SyncRequest, user: dict = Depends(require_level(4)), db: Se
     return {"synced": new_count, "total": len(body.emails)}
 
 
+def _can_post_entries(db: Session, email: str) -> bool:
+    import ama_review
+    from auth import _MODULE_LEVEL_RANK, _module_level
+    # The kept grants first: for nearly everyone that is the answer, with no read.
+    return _module_level(email, ama_review.POST_GRANT, db) >= _MODULE_LEVEL_RANK["editor"] and ama_review.may_push(db, email)
+
+
 @router.get("/me")
 def get_my_role(
     user: dict = Depends(get_current_user),
@@ -133,6 +140,12 @@ def get_my_role(
             # The Dashboard's clock shows it beside the device's own time
             # whenever the two read differently.
             "home_zone": _home_zone(db, user["email"]),
+            # can_post_entries (Neil, 12/30/2026): whether the caller may write
+            # journal entries to Intacct - what shows the New Journal Entry
+            # shortcuts. The grant alone (never a tier), and not while acting
+            # as somebody by a person who does not hold it. The entry editor's
+            # own routes decide; this only saves drawing a button.
+            "can_post_entries": _can_post_entries(db, user["email"]),
             # hr_contact_for (11/02/2026): the companies whose HR contact the
             # caller is (People > Companies) - HR for them whatever their
             # grant says (hr_access.is_hr_for_company), so a screen can show

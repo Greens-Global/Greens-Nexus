@@ -11,6 +11,7 @@ import { TemplateCard } from './entryEditor/EntryPanels';
 import { findLedgerEntry } from './entryEditor/findEntry';
 import { dialog } from '../../ui/dialog';
 import { money } from './entryEditor/entryModel';
+import { ENTRIES_CHANGED } from './newEntry';
 import './journalEntries.css';
 
 // Accounting > Tools > Journal Entries (Neil, 12/30/2026: "create a place to
@@ -35,6 +36,8 @@ export default function JournalEntries({ open: lead = '' }) {
   const [entry, setEntry] = useState(null);                // a posted entry being read
   const read = useCallback(() => api.journalEntryHome().then((d) => { setData(d); setError(''); }).catch((e) => setError(e?.message || 'Could not read the journal entries.')), []);
   useEffect(() => { read(); }, [read]);
+  // One written from the top bar over this page: its draft or its post shows here at once.
+  useEffect(() => { window.addEventListener(ENTRIES_CHANGED, read); return () => window.removeEventListener(ENTRIES_CHANGED, read); }, [read]);
 
   const openPosted = async (p) => {
     setOpening(p.id); setSaid('');

@@ -1095,8 +1095,21 @@ def bookkeepers(db: Session) -> list[str]:
     return [e for e, n in _holders(db).items() if n >= 3]
 
 
+def _themselves(email: str, holders: list[str]) -> bool:
+    """`email` holds it - and so does whoever is really at the keyboard. Act As
+    makes a person somebody else for the whole server; what is written to
+    Intacct is never borrowed that way (Neil, 12/30/2026: "make sure no one
+    except those that have authorization to write to intacct can use it")."""
+    e = (email or "").lower()
+    if not e or e not in holders:
+        return False
+    import audit_capture
+    c = audit_capture.current()
+    return not (c and c.acting_as == e and c.actor not in holders)
+
+
 def is_bookkeeper(db: Session, email: str) -> bool:
-    return bool(email) and email.lower() in bookkeepers(db)
+    return _themselves(email, bookkeepers(db))
 
 
 # ── Who may push, and what needs a review ────────────────────────────────────
@@ -1114,7 +1127,8 @@ def pushers(db: Session) -> list[str]:
 
 
 def may_push(db: Session, email: str) -> bool:
-    return bool(email) and email.lower() in pushers(db)
+    """THE question every write to Intacct asks."""
+    return _themselves(email, pushers(db))
 
 
 def needs_review(proposed_by: str, pusher_list) -> bool:
