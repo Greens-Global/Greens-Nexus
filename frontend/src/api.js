@@ -2517,7 +2517,7 @@ export const api = {
   // (routers/accounting_loan_plans.py).
   getLoanSchedule:         (loanId)       => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/schedule`),
   saveLoanSchedule:        (loanId, body) => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/schedule`, { method: 'PUT', body: JSON.stringify(body) }),
-  deleteLoanSchedule:      (loanId)       => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/schedule`, { method: 'DELETE' }),
+  deleteLoanSchedule:      (loanId, which = 'build') => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/schedule?which=${which}`, { method: 'DELETE' }),
   getLoanStressScenarios:  (loanId)       => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/scenarios`),
   saveLoanStressScenario:  (loanId, body) => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/scenarios`, { method: 'POST', body: JSON.stringify(body) }),
   deleteLoanStressScenario: (loanId, id)  => req(`/accounting/loan-plans/${encodeURIComponent(loanId)}/scenarios/${encodeURIComponent(id)}`, { method: 'DELETE' }),

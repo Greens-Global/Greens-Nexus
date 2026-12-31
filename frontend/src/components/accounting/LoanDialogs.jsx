@@ -274,6 +274,7 @@ export function editStart(loan) {
     recourse: loan.recourse || '', guarantors: guarantorsStart(loan),
     prepayment: prepayStart(loan), creditLimit: loan.creditLimit ?? null,
     officer: { name: '', phone: '', email: '', ...(loan.loanOfficer || {}) },
+    collateral: loan.collateralRecorded ? (loan.collateral || []).map((p) => p.id) : null,
   };
 }
 
@@ -328,6 +329,7 @@ export function editBody(loan, start, d) {
   if (JSON.stringify(prepayment) !== JSON.stringify(cleanPrepay(start.prepayment))) body.prepayment = prepayment.kind ? prepayment : null;
   const officer = cleanOfficer(d.officer);
   if (JSON.stringify(officer) !== JSON.stringify(cleanOfficer(start.officer))) body.loanOfficer = officer;
+  if (JSON.stringify(d.collateral) !== JSON.stringify(start.collateral)) body.collateral = d.collateral;
   if (changed('creditLimit')) body.creditLimit = numOr(d.creditLimit, null);
   if (changed('recourse')) body.recourse = d.recourse;
   // The whole list each time, and only when what would be kept is different.
@@ -352,7 +354,47 @@ export function principalAccounts(accounts, picked = '', { given = false, title 
 const isAsset = (accounts, code) => !!code && (accounts?.principal || []).some((a) => a.code === code && a.section === 'asset');
 const GIVEN_HINT = 'An AR or NR account: this is money owed to the entity. It shows as a loan given and stays out of the total owed.';
 
-export function EditLoanDialog({ loan, to, onClose, onSaved }) {
+/** What secures the loan: nobody has said, unsecured, or the properties ticked. `focus`: opened to choose them. */
+function CollateralField({ loan, value, onChange, focus }) {
+  const [list, setList] = useState(null);      // the properties this person may pick; null while loading
+  const [find, setFind] = useState('');
+  const [unsecured, setUnsecured] = useState(Array.isArray(value) && !value.length && !loan.collateralHidden);
+  const box = useRef(null);
+  useEffect(() => {
+    let alive = true;
+    (api.getTicketProperties?.() || Promise.resolve(null)).then((d) => { if (alive) setList(d?.properties || []); }).catch(() => { if (alive) setList([]); });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => { if (focus) { box.current?.scrollIntoView?.({ block: 'center' }); box.current?.querySelector('input')?.focus(); } }, [focus]);
+  const own = new Set((loan.collateralSuggested || []).map((p) => p.id));
+  const picked = new Set(value || []);
+  // What is picked stays on the list even when this person could not pick it; the borrower's own come first.
+  const all = [...(loan.collateral || []).filter((p) => !(list || []).some((x) => x.id === p.id)), ...(list || [])];
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const rank = (p) => (picked.has(p.id) ? 0 : own.has(p.id) ? 1 : 2);
+  const shown = all.filter((p) => words.every((w) => `${p.name} ${p.city || ''} ${p.state || ''}`.toLowerCase().includes(w))).sort((a, b) => rank(a) - rank(b));
+  const toggle = (id) => { const next = (value || []).filter((x) => x !== id); if (!picked.has(id)) next.push(id); setUnsecured(false); onChange(next.length ? next : null); };
+  return (
+    <div ref={box} role="group" aria-label="Collateral" style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' }}>
+        <input type="text" value={find} onChange={(e) => setFind(e.target.value)} disabled={unsecured} placeholder="Find a property" aria-label="Find a property" style={{ ...full, width: 260 }} />
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}><input type="checkbox" checked={unsecured} onChange={(e) => { setUnsecured(e.target.checked); onChange(e.target.checked ? [] : null); }} /> Unsecured</label>
+      </div>
+      {!unsecured && <div style={{ maxHeight: 190, overflowY: 'auto', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
+        {list === null ? <div style={{ ...hint, padding: '8px 0' }}>Reading the properties...</div> : !shown.length ? <div style={{ ...hint, padding: '8px 0' }}>{all.length ? 'No property matches.' : 'No property you can pick - they are kept in Asset Management.'}</div> : shown.map((p) => (
+          <label key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', fontSize: 13, cursor: 'pointer' }}>
+            <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
+            <span>{p.name}{(p.city || own.has(p.id)) && <span style={{ color: 'var(--text-muted)' }}>{p.city ? ` - ${p.city}${p.state ? `, ${p.state}` : ''}` : ''}{own.has(p.id) ? ' - owned by the borrower' : ''}</span>}</span>
+          </label>
+        ))}
+      </div>}
+      {loan.collateralHidden > 0 && <div style={hint}>{loan.collateralHidden} private {loan.collateralHidden === 1 ? 'asset is' : 'assets are'} also collateral and stay as they are.</div>}
+    </div>
+  );
+}
+
+/** `focus`: 'collateral' opens on it. */
+export function EditLoanDialog({ loan, to, focus = '', onClose, onSaved }) {
   const [start] = useState(() => editStart(loan));
   const [d, setD] = useState(start);
   const [accounts, setAccounts] = useState(null);   // { principal: [], interest: [] } | null while loading
@@ -466,6 +508,9 @@ export function EditLoanDialog({ loan, to, onClose, onSaved }) {
           </div>
         )}
       </div>
+
+      <div style={section}>Collateral</div>
+      <CollateralField loan={loan} value={d.collateral} onChange={(v) => set({ collateral: v })} focus={focus === 'collateral'} />
 
       <div style={section}>Prepayment Penalty</div>
       <div style={gridFill}>

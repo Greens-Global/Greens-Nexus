@@ -1853,6 +1853,9 @@ def _run_migrations():
             "ALTER TABLE accounting_loan_settings ADD COLUMN prepayment JSON",
             "ALTER TABLE accounting_loan_settings ADD COLUMN credit_limit FLOAT",
             "ALTER TABLE accounting_loan_settings ADD COLUMN loan_officer JSON",
+            # What secures a loan, and the lender's own schedule (Neil, 12/31/2026).
+            "ALTER TABLE accounting_loan_settings ADD COLUMN collateral JSON",
+            "ALTER TABLE accounting_loan_schedules ADD COLUMN lender_doc JSON",
             # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
             "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
             # California vacation 2027 (ca_vacation.py): a sealed ledger row is permanent.
@@ -4486,6 +4489,9 @@ def _run_migrations():
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS prepayment JSON",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION",
         "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS loan_officer JSON",
+        # What secures a loan, and the lender's own schedule (Neil, 12/31/2026).
+        "ALTER TABLE accounting_loan_settings ADD COLUMN IF NOT EXISTS collateral JSON",
+        "ALTER TABLE accounting_loan_schedules ADD COLUMN IF NOT EXISTS lender_doc JSON",
         # Nexus MCP: a refresh whose answer was lost may be asked again (12/28/2026). models.NexusMcpGrant.
         "ALTER TABLE nexus_mcp_grants ADD COLUMN IF NOT EXISTS prev_refresh_hash VARCHAR DEFAULT ''",
         # California vacation 2027 (ca_vacation.py): a sealed ledger row is

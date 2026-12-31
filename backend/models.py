@@ -6071,6 +6071,11 @@ class AccountingLoanSchedule(Base):
     file_name   = Column(String, default="")
     saved_by    = Column(String, default="")
     saved_at    = Column(String, default="")
+    # The LENDER'S own schedule, beside the one built in Nexus (Neil, 12/31/2026:
+    # "used to compare or build off of"): {fileUrl, fileName, rows, terms,
+    # columnMap, by, at}. `rows` may be empty: a scan is kept, not read. A row
+    # whose `source` is 'upload' is one saved before this column.
+    lender_doc  = Column(JSON, nullable=True)
 
 
 class AccountingLoanStressScenario(Base):
@@ -6272,6 +6277,9 @@ class AccountingLoanSetting(Base):
     credit_limit       = Column(Float, nullable=True)
     # The lender's loan officer {name, phone, email} (loan_officer.py; None = nobody recorded).
     loan_officer       = Column(JSON, nullable=True)
+    # The Asset Management properties that secure it, as ids (loan_collateral.py,
+    # Neil 12/31/2026; None = nobody has said, [] = unsecured).
+    collateral         = Column(JSON, nullable=True)
 # ── Marketing: Google Business Profile (Oct 2026) ────────────────────────────
 # Neil, call of 10/01: manage the Google listings and reviews from Nexus so he
 # is not the single point of failure (docs/Marketing-Module-Plan.md, Phase 2).
