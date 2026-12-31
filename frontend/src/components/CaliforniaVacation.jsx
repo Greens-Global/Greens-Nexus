@@ -16,6 +16,8 @@ import LoadingButton from '../ui/LoadingButton';
 import { ErrorBanner, SkeletonBlocks } from './AsyncState';
 import { NumberBox, SettingCard, SettingRow } from './settings/SettingsUI';
 import SaveRow from './SaveRow';
+import { HoursBox, HoursReading } from './HoursBox';
+import { formatHoursWords, parseHours } from '../lib/hoursText';
 
 const day = (d) => (d ? formatDate(`${String(d).slice(0, 10)}T12:00:00`) : '');
 const hrs = (n) => (Number(n) || 0).toFixed(2);
@@ -76,7 +78,7 @@ function ActionDialog({ row, onClose, onDone, toastErr }) {
   const act = {
     start: { title: 'Start Waiver', text: `${row.name} keeps earning past ${row.cap} hours until you end it. It counts from ${day(row.deniedOn)}, the day the request was declined.`, call: decide('start'), ready: true },
     end: { title: 'End Waiver', text: `${row.name} keeps every hour earned. End it once you have offered time off, and enter the dates you offered.`, call: decide('end', { ends_on: f.ends, offered_from: f.from, offered_to: f.to || f.from }), ready: f.ends && f.from },
-    adjust: { title: 'Adjust Balance', text: `${row.name} has ${hrs(row.balance)} vacation hours. Enter the hours to add, or a negative number to take away. The change is permanent on the record.`, call: () => api.leaveAdjust({ email: row.email, bucket: 'vacation', hours: Number(f.hours), note: f.reason.trim() }), ready: !!Number(f.hours) },
+    adjust: { title: 'Adjust Balance', text: `${row.name} has ${formatHoursWords(row.balance)} of vacation. Type the hours to add, like 41:31, or -5:27 to take away. The change is permanent on the record.`, call: () => api.leaveAdjust({ email: row.email, bucket: 'vacation', hours: parseHours(f.hours), note: f.reason.trim() }), ready: !!parseHours(f.hours) },
   }[row.act];
   return (
     <Modal title={`${act.title}: ${row.name}`} placement="center" width={560} minHeight="auto" onClose={onClose}
@@ -96,7 +98,7 @@ function ActionDialog({ row, onClose, onDone, toastErr }) {
             <div style={LBL}>Offered To<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.to} onChange={set('to')} title="Offered to" /></div>
           </div>
         )}
-        {row.act === 'adjust' && <label style={LBL}>Hours<input className="form-input" type="number" step="0.25" value={f.hours} onChange={(e) => set('hours')(e.target.value)} style={{ width: 140 }} /></label>}
+        {row.act === 'adjust' && <label style={LBL}>Hours<HoursBox value={f.hours} onChange={set('hours')} /><HoursReading text={f.hours} have={Number(row.balance) || 0} /></label>}
         <Reason value={f.reason} onChange={set('reason')} />
       </div>
     </Modal>
@@ -109,13 +111,13 @@ export function CaRecordDialog({ email, name, only = '', onClose, onDone, toastE
   const [f, setF] = useState({ what: only || 'exempt', yes: '', from: '', hours: '', note: '' });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v || '' }));
   const yesNo = f.what === 'exempt' || f.what === 'forty';
-  const ready = f.note.trim() && (yesNo ? f.yes : f.from && (f.what === 'waiver' || Number(f.hours)));
+  const ready = f.note.trim() && (yesNo ? f.yes : f.from && (f.what === 'waiver' || parseHours(f.hours) > 0));
   const save = (close) => async () => {
     const note = f.note.trim();
     try {
       if (f.what === 'exempt') await api.caVacationExempt({ email, exempt: f.yes === 'yes', from_date: f.from, note });
       else if (f.what === 'forty') await api.caVacationSchedule({ email, forty_hours: f.yes === 'yes', from_date: f.from, note });
-      else if (f.what === 'hours') await api.caVacationHours({ email, date: f.from, hours: Number(f.hours), note });
+      else if (f.what === 'hours') await api.caVacationHours({ email, date: f.from, hours: parseHours(f.hours), note });
       else await api.caWaiverStart({ email, starts_on: f.from, reason: note });
       onDone();
       return close;
@@ -147,7 +149,7 @@ export function CaRecordDialog({ email, name, only = '', onClose, onDone, toastE
         {f.what === 'hours' && (
           <>
             <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>For leave the law counts as time worked, such as organ or bone marrow donor leave. One day at a time.</p>
-            <label style={LBL}>Hours<input className="form-input" type="number" step="0.25" value={f.hours} onChange={(e) => set('hours')(e.target.value)} style={{ width: 140 }} /></label>
+            <label style={LBL}>Hours<HoursBox value={f.hours} onChange={set('hours')} placeholder="Like 8:00" /><HoursReading text={f.hours} /></label>
           </>
         )}
         <div style={LBL}>{f.what === 'hours' ? 'Day' : f.what === 'waiver' ? 'Starts On' : 'From (leave empty for always)'}<DateField style={BOX} placeholder="MM/DD/YYYY" value={f.from} onChange={set('from')} title="Date" /></div>
