@@ -114,7 +114,9 @@
 .tsk-menu-hint { padding: 4px 10px 6px; max-width: 240px; font-size: var(--fs-meta); line-height: 1.45; color: var(--nx-faint); }
 
 /* ── The fields column: one grid ────────────────────────────────────────── */
-.tsk-det { flex: none; width: 360px; max-width: 42%; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 22px 22px 28px 24px; font-size: var(--fs-body); }
+/* A task's and a ticket's (.tks, tickets/TicketDrawer.jsx) are the SAME column:
+   the same width, rows and cells (Neil, 12/31/2026). A long value wraps, never cut. */
+.tsk-det, .tks-det { flex: none; width: clamp(360px, 26%, 460px); max-width: 42%; min-height: 0; overflow-y: auto; border-left: 1px solid var(--nx-border); padding: 22px 22px 28px 24px; font-size: var(--fs-body); }
 .tsk-props, .tsk-props > fieldset { display: flex; flex-direction: column; gap: 2px; }
 /* A label column, then every value from the same edge: a 20px mark and the
    words in one size and weight, 36px a row. */
@@ -126,24 +128,22 @@
 .tsk-prop-v > [data-local-time-hint], .tsk-prop-v > [data-away-hint] { padding-left: 38px; margin-top: 0 !important; }
 .tsk-plain { padding-left: 38px; min-height: 34px; display: flex; align-items: center; font-size: var(--fs-body); }
 
-.tsk .nx-cell-list { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.tsk .nx-cell-line { display: flex; align-items: center; min-width: 0; position: relative; }
-.tsk .nx-cell { flex: 1; min-width: 0; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--nx-ink); font: inherit; font-size: var(--fs-body); font-weight: 500; text-align: left; cursor: pointer; text-decoration: none; }
-.tsk .nx-cell:hover, .tsk .nx-cell:focus-visible, .tsk .nx-cell-sel:focus-within { background: var(--nx-hover); }
-.tsk .nx-cell:disabled { cursor: default; background: transparent; }
-.tsk .nx-cell-ic { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--nx-faint); }
-.tsk .nx-cell-tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tsk .nx-cell-tx.is-empty { color: var(--nx-faint); font-weight: 400; }
-/* A project's name wraps, left-aligned. */
-.tsk .nx-cell[title] .nx-cell-tx { white-space: normal; line-height: 1.35; padding: 7px 0; }
-.tsk .nx-cell-chev { flex: none; color: var(--nx-faint); opacity: 0; transition: opacity .1s; }
-.tsk .nx-cell:hover .nx-cell-chev, .tsk .nx-cell:focus-visible .nx-cell-chev { opacity: 1; }
+:is(.tsk, .tks) .nx-cell-list { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+:is(.tsk, .tks) .nx-cell-line { display: flex; align-items: center; min-width: 0; position: relative; }
+:is(.tsk, .tks) .nx-cell { flex: 1; min-width: 0; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 8px; margin: 0; border: 0; border-radius: 7px; background: transparent; color: var(--nx-ink); font: inherit; font-size: var(--fs-body); font-weight: 500; text-align: left; cursor: pointer; text-decoration: none; }
+:is(.tsk, .tks) .nx-cell:hover, :is(.tsk, .tks) .nx-cell:focus-visible, :is(.tsk, .tks) .nx-cell-sel:focus-within { background: var(--nx-hover); }
+:is(.tsk, .tks) .nx-cell:disabled { cursor: default; background: transparent; }
+:is(.tsk, .tks) .nx-cell-ic { flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--nx-faint); }
+:is(.tsk, .tks) .nx-cell-tx { flex: 1; min-width: 0; line-height: 1.35; padding: 7px 0; overflow-wrap: anywhere; }
+:is(.tsk, .tks) .nx-cell-tx.is-empty { color: var(--nx-faint); font-weight: 400; }
+:is(.tsk, .tks) .nx-cell-chev { flex: none; color: var(--nx-faint); opacity: 0; transition: opacity .1s; }
+:is(.tsk, .tks) .nx-cell:hover .nx-cell-chev, :is(.tsk, .tks) .nx-cell:focus-visible .nx-cell-chev { opacity: 1; }
 /* The x that takes a person off, at the end of their line. */
-.tsk .nx-cell-x { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--nx-faint); cursor: pointer; }
-.tsk .nx-cell-x:hover, .tsk .nx-cell-x:focus-visible { background: var(--nx-hover); color: var(--nx-ink); }
+:is(.tsk, .tks) .nx-cell-x { flex: none; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 7px; background: transparent; color: var(--nx-faint); cursor: pointer; }
+:is(.tsk, .tks) .nx-cell-x:hover, :is(.tsk, .tks) .nx-cell-x:focus-visible { background: var(--nx-hover); color: var(--nx-ink); }
 /* A browser select drawn as a plain line. */
-.tsk .nx-cell-sel { cursor: default; }
-.tsk .nx-cell-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; font-weight: 500; color: var(--nx-ink); cursor: pointer; outline: none; }
+:is(.tsk, .tks) .nx-cell-sel { cursor: default; }
+:is(.tsk, .tks) .nx-cell-sel select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; border: 0; background: transparent; padding: 0; margin: 0; font: inherit; font-weight: 500; color: var(--nx-ink); cursor: pointer; outline: none; }
 
 .tsk-more { display: inline-flex; align-items: center; gap: 4px; margin: 14px 0 0; border: 0; background: transparent; padding: 6px 0; font-size: var(--fs-body); font-weight: 600; color: var(--nx-dim); cursor: pointer; }
 .tsk-more:hover { color: var(--nx-ink); }
@@ -154,7 +154,7 @@
 
 /* A touch screen has no hover: the quiet tools stay in view. */
 @media (hover: none) {
-  .tsk .tsk-hov, .tsk .nx-reorder-grip, .tsk .nx-cell-chev, .tsk-thread [aria-label="Add Reaction"] { opacity: 1; }
+  .tsk .tsk-hov, .tsk .nx-reorder-grip, :is(.tsk, .tks) .nx-cell-chev, .tsk-thread [aria-label="Add Reaction"] { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tsk-more svg { transition: none; }

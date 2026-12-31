@@ -43,19 +43,19 @@ SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh":
 def _clear():
     db = database.SessionLocal()
     try:
-        for m in (models.NexusPushOutbox, models.NexusPushSubscription, models.NexusNotification):
+        for m in (models.NexusPushOutbox, models.NexusPushSubscription, models.NexusNotification, models.NexusPersonPref):
             db.query(m).delete()
         db.commit()
     finally:
         db.close()
 
 
-def _notice(recipient, title="Shift published", body="Your week is up.", action=""):
+def _notice(recipient, title="Shift published", body="Your week is up.", action="", priority=1, ntype="shift"):
     from datetime import datetime, timezone
     db = database.SessionLocal()
     try:
-        db.add(models.NexusNotification(id=f"n_{recipient or 'all'}_{title}", type="shift", recipient=recipient,
-                                        title=title, body=body, action=action,
+        db.add(models.NexusNotification(id=f"n_{recipient or 'all'}_{title}", type=ntype, recipient=recipient,
+                                        title=title, body=body, action=action, priority=priority,
                                         created_at=datetime.now(timezone.utc).isoformat()))
         db.commit()
     finally:
@@ -259,6 +259,78 @@ class Configured(unittest.TestCase):
         self.assertTrue(inspect.iscoroutinefunction(push.push_loop))
         src = inspect.getsource(push.push_loop)
         self.assertIn("to_thread", src)
+
+
+class OnlyPriority(unittest.TestCase):
+    """Neil, 12/31/2026: "Push notifications should not include every single
+    notification, only priority notifications." Priority bells and punch
+    reminders are pushed; the rest stay in the bell unless the person turns
+    their type on in Push Settings, and any type can be turned off."""
+
+    def setUp(self):
+        _clear()
+        self._env = mock.patch.dict(os.environ, KEYS)
+        self._env.start()
+        c.post("/push/subscribe", json=SUB)
+
+    def tearDown(self):
+        self._env.stop()
+
+    def _titles(self):
+        return sorted(r[1] for r in _outbox())
+
+    def test_only_priority_bells_and_punch_reminders_are_pushed(self):
+        _notice(ME, title="Quiet", priority=0)
+        _notice(ME, title="Loud", priority=1)
+        _notice(ME, title="Punch in", priority=0, ntype="clock_in_reminder")
+        self.assertEqual(self._titles(), ["Loud", "Punch in"])
+
+    def test_settings_list_every_type_and_say_what_is_pushed(self):
+        _notice(ME, title="Quiet", priority=0, ntype="task_comment")
+        _notice(ME, title="Loud", priority=1, ntype="timecard_sign")
+        r = c.get("/push/prefs").json()
+        self.assertTrue(r["priority"])
+        by = {t["type"]: t for t in r["types"]}
+        self.assertEqual((by["task_comment"]["on"], by["task_comment"]["label"], by["task_comment"]["group"]),
+                         (False, "Task Comment", "Tasks"))
+        self.assertEqual((by["timecard_sign"]["on"], by["timecard_sign"]["priority"]), (True, True))
+        self.assertTrue(by["clock_out_reminder"]["on"])
+        self.assertIn("kb_course_assigned", by)          # named types list before they are ever sent
+
+    def test_a_type_turned_on_or_off_wins(self):
+        r = c.put("/push/prefs", json={"types": {"task_comment": True, "timecard_sign": False}})
+        self.assertEqual(r.status_code, 200)
+        _notice(ME, title="Comment", priority=0, ntype="task_comment")
+        _notice(ME, title="Time sheet", priority=1, ntype="timecard_sign")
+        self.assertEqual(self._titles(), ["Comment"])
+        # Back to the default: the time sheet bell pushes again.
+        c.put("/push/prefs", json={"types": {"timecard_sign": None}})
+        _notice(ME, title="Time sheet 2", priority=1, ntype="timecard_sign")
+        self.assertIn("Time sheet 2", self._titles())
+
+    def test_priority_off_keeps_only_reminders_and_chosen_types(self):
+        c.put("/push/prefs", json={"priority": False})
+        _notice(ME, title="Loud", priority=1)
+        _notice(ME, title="Punch out", priority=0, ntype="clock_out_reminder")
+        self.assertEqual(self._titles(), ["Punch out"])
+        c.put("/push/prefs", json={"reset": True})
+        _notice(ME, title="Loud 2", priority=1)
+        self.assertIn("Loud 2", self._titles())
+
+    def test_a_bad_type_is_refused(self):
+        self.assertEqual(c.put("/push/prefs", json={"types": {"<script>": True}}).status_code, 400)
+
+    def test_a_bell_asked_again_follows_the_same_rule(self):
+        _notice(ME, title="Quiet", priority=0)
+        db = database.SessionLocal()
+        try:
+            n = db.query(models.NexusNotification).first()
+            self.assertEqual(push.queue_bell(db, n), 0)
+            n.priority = 1
+            self.assertEqual(push.queue_bell(db, n), 1)
+            db.commit()
+        finally:
+            db.close()
 
 
 class IphoneRemoved(unittest.TestCase):

@@ -72,13 +72,19 @@ export function noticeSummary(body) {
   return m ? m[1] : first;
 }
 
+// The Employee Handbook's notice stays until it is SIGNED (Pranshu, 12/31/2026:
+// "nobody gets missing"): opening it is not signing it, so Open leaves it up and
+// it has no X. The server settles it (actioned) when the person signs. Every
+// other notice keeps Neil's rule above.
+const staysUntilSigned = (n) => n.type === 'kb_sign_required' && String(n.refId || '').startsWith('kb_employee_handbook');
+
 export default function PriorityBar({ onNavigate }) {
   const ctx = useNotifications();
   const phone = useIsMobile();
   const [at, setAt] = useState(0);
   const [showAll, setShowAll] = useState(false);
   const [detail, setDetail] = useState('');   // id of the notice whose full message is open
-  const open = useMemo(() => (ctx?.notifications || []).filter((n) => n.priority === 1 && !n.closed && !n.actioned), [ctx?.notifications]);
+  const open = useMemo(() => (ctx?.notifications || []).filter((n) => n.priority === 1 && !n.actioned && (!n.closed || staysUntilSigned(n))), [ctx?.notifications]);
   const barRef = useRef(null);
   const layer = showAll || !!detail;
   // A phone's sheets (the full message, Show All) close on Back like every
@@ -125,14 +131,15 @@ export default function PriorityBar({ onNavigate }) {
     // Opened = handled: the notice leaves the bar (Neil, 10/08) and sits in
     // the bell's Closed list, where it can still be read or restored.
     ctx.markRead(item.id);
-    ctx.dismiss(item.id);
+    if (!staysUntilSigned(item)) ctx.dismiss(item.id);
     shut();
   };
   // Every open notice closed at once - each still restorable from the bell's Closed list.
-  const clearAll = () => { open.forEach((item) => ctx.dismiss(item.id)); shut(); };
+  const clearable = open.filter((item) => !staysUntilSigned(item));
+  const clearAll = () => { clearable.forEach((item) => ctx.dismiss(item.id)); shut(); };
 
   const openBtn = (item, { solid = false } = {}) => item.action?.view && <button type="button" className="nx-pn-btn" style={solid ? { ...BTN, ...SOLID } : BTN} onClick={() => go(item)}>Open</button>;
-  const closeBtn = (item) => (
+  const closeBtn = (item) => !staysUntilSigned(item) && (
     <button type="button" className="nx-touch-target" style={ICON} onClick={() => close(item)} title="Close this notice (it stays in the bell under Closed for 30 days)" aria-label="Close notice"><X size={16} /></button>
   );
   // Title + summary, one line, tap for the whole message.
@@ -175,7 +182,7 @@ export default function PriorityBar({ onNavigate }) {
   // Clear All on the bar itself, beside Show All (Charmi, 10/27 call item 10:
   // "You can show all and clear all") - closes THIS person's notices only,
   // each kept in the bell's Closed list for 30 days.
-  const clearAllBtn = open.length > 1 && <button type="button" className="nx-pn-btn nx-pn-quiet" style={QUIET} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>;
+  const clearAllBtn = open.length > 1 && clearable.length > 0 && <button type="button" className="nx-pn-btn nx-pn-quiet" style={QUIET} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>;
 
   // The layer above the bar: a bottom sheet on a phone, a dropdown under the
   // bar on a desktop (capped, scrolling) - never a taller bar.
@@ -203,7 +210,7 @@ export default function PriorityBar({ onNavigate }) {
       </div>
       {detailItem.body && <p style={{ margin: '8px 0 12px', lineHeight: 1.45, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{detailItem.body}</p>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        <button type="button" className="nx-pn-btn" style={BTN} onClick={() => close(detailItem)} title="It stays in the bell under Closed for 30 days">Close Notice</button>
+        {!staysUntilSigned(detailItem) && <button type="button" className="nx-pn-btn" style={BTN} onClick={() => close(detailItem)} title="It stays in the bell under Closed for 30 days">Close Notice</button>}
         {detailItem.action?.view && <button type="button" className="nx-pn-btn" style={{ ...BTN, background: 'var(--pn-solid)', color: 'var(--pn-solid-ink)', borderColor: 'var(--pn-solid)' }} onClick={() => go(detailItem)}>Open</button>}
       </div>
     </>
@@ -212,7 +219,7 @@ export default function PriorityBar({ onNavigate }) {
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
         <strong style={{ flex: 1 }}>{open.length} Priority Notices</strong>
-        <button type="button" className="nx-pn-btn" style={BTN} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>
+        {clearable.length > 0 && <button type="button" className="nx-pn-btn" style={BTN} onClick={clearAll} title="Close every notice (they stay in the bell under Closed for 30 days)">Clear All</button>}
         <button type="button" style={ICON} onClick={() => setShowAll(false)} aria-label="Hide the list"><X size={16} /></button>
       </div>
       {open.map((item) => (

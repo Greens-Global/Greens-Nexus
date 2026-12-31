@@ -86,14 +86,14 @@ def save(db: Session, value: str, actor: str) -> str:
     return text
 
 
-def applies(db: Session, emp) -> bool:
-    """A California employee?"""
+def applies(db: Session, emp, ctx: dict | None = None) -> bool:
+    """A California employee? (`ctx`: work_state.preload, for a whole roster.)"""
     if emp is None or (emp.employment_type or "") == "contractor" or (emp.identity_type or "internal") != "internal":
         return False
-    return works_in_ca(db, emp)
+    return works_in_ca(db, emp, ctx)
 
 
-def works_in_ca(db: Session, emp) -> bool:
+def works_in_ca(db: Session, emp, ctx: dict | None = None) -> bool:
     """Is their work in California, however they sign in? (applies() is this
     and an internal account: some of our employees sign in as guests, and
     benefit_eligibility.py must not miss them.)"""
@@ -103,7 +103,7 @@ def works_in_ca(db: Session, emp) -> bool:
     own = (emp.state or "").strip()
     if own:   # a State HR picked always decides, whatever the company's address says
         return (work_state.STATES.get(own.lower()) or own.upper()) == "CA"
-    found = work_state.resolve(db, emp)
+    found = work_state.resolve(db, emp, ctx)
     if found["source"] in ("site", "punches", "location"):   # where they actually work outranks an address
         return found["state"] == "CA"
     street = work_state.state_from_address(getattr(emp, "street_address", "") or "")

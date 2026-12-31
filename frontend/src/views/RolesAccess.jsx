@@ -14,6 +14,7 @@ import { usePeopleDirectory } from '../lib/queries';
 import { matchPeople } from '../lib/peopleSearch';
 import { useListNav } from '../lib/listNav';
 import { SkeletonBlocks, Spinner } from '../components/AsyncState';
+import { BUILD_MODE_ON } from '../devnotes/switch';
 import { useRole, MODULES, MODULE_LEVELS, ROLES, grantLevel } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import { MODULE_CAPABILITIES, capabilityText, tierText } from '../lib/moduleCapabilities';
@@ -36,7 +37,7 @@ import { isBypassing, confirmDiscard, hasDirtyDialog } from '../lib/dialogGuard'
 const LEVEL_ORDER = ['viewer', 'editor', 'full'];
 // Not offered in a role's bundle: admin screens and the compensation reveal
 // (its own toggle). Development left MODULES with the dead grant (11/2026).
-const GRANTABLE = MODULES.filter(m => !['admin', 'roles-access', 'hr_comp'].includes(m.id));
+const GRANTABLE = MODULES.filter(m => !['admin', 'roles-access', 'hr_comp', ...(BUILD_MODE_ON ? [] : ['build-mode'])].includes(m.id));
 const TIERS = Object.keys(ROLES);
 
 // Starter bundle for a brand-new Employee-tier job role - prefills the editor

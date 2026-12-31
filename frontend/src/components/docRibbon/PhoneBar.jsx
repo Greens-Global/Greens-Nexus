@@ -60,7 +60,7 @@ export function DocPhoneBar({ ed, editing, onPicture, onLink, onPageBreak, onAll
           {has('toggleStrike') && <PBtn icon={Strikethrough} label="Strikethrough" active={on('strike')} disabled={off} onClick={run((c) => c.toggleStrike())} />}
           <PBtn icon={Link2} label="Link" active={on('link')} disabled={off} onClick={() => { setMore(false); onLink(); }} />
           {has('insertTable') && <PBtn icon={TableIcon} label="Insert Table" disabled={off} onClick={run((c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: false }))} />}
-          <PBtn icon={SeparatorHorizontal} label="Page Break" disabled={off} onClick={onPageBreak} />
+          {onPageBreak && <PBtn icon={SeparatorHorizontal} label="Page Break" disabled={off} onClick={onPageBreak} />}
           <PBtn icon={PanelTop} label="All Formatting - fonts, sizes and colors" onClick={() => { setMore(false); onAllFormatting(); }} />
           <PBtn icon={KeyboardOff} label="Hide Keyboard" onClick={() => { setMore(false); ed.commands.blur(); }} />
         </div>

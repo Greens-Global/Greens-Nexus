@@ -126,9 +126,12 @@ def _reimbursement(db, row, memo):
 def _kb_sign(db, row, memo):
     import models
     import kb_core
+    import kb_handbook
     d = db.get(models.KbDocument, row.ref_id)
     if d is None or d.status != "approved":
         return False
+    if kb_handbook.is_handbook(d) and not kb_handbook.must_sign(db, row.recipient):
+        return False   # moved out of California, or left: its yellow bar has no X to close
     return not kb_core.signature_for(db, d, row.recipient)
 
 

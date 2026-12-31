@@ -439,7 +439,7 @@ class ApnsSender(_Case):
     def test_production_host_for_a_production_device(self):
         self._configure()
         self._device(env="production")
-        self.db.add(models.NexusNotification(id="n-1", type="shift", recipient=AMY, title="Shift published",
+        self.db.add(models.NexusNotification(id="n-1", type="shift", recipient=AMY, title="Shift published", priority=1,
                                              body="Your week is up.", action='{"url": "/shifts"}', ref_id="wk",
                                              created_at=_stamp(START)))
         self.db.commit()
@@ -466,7 +466,7 @@ class ApnsSender(_Case):
         self._configure()
         self._device()
         self._device(token=OTHER_TOKEN)
-        self.db.add(models.NexusNotification(id="n-2", type="shift", recipient=AMY, title="t", body="b",
+        self.db.add(models.NexusNotification(id="n-2", type="shift", recipient=AMY, title="t", body="b", priority=1,
                                              created_at=_stamp(START)))
         self.db.commit()
         calls = []

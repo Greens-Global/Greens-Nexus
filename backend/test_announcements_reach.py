@@ -262,12 +262,14 @@ class AnnouncementsReachTests(unittest.TestCase):
         self.assertEqual(self._author_bells(), [])
         self.assertNotIn("queue_push", open(announcements_publish.__file__).read().split("def _fan_out")[1].split("def publish")[0])
 
-    def test_quiet_mode_pushes_once_too_because_the_bell_pushes(self):
+    def test_quiet_mode_is_the_bell_only_no_push(self):
+        """Pushes are priority bells only (Neil, 12/31/2026); a quiet post
+        is not one - only "Push + Teams" asks for the phone."""
         self._subscribe(OPS)
         with mock.patch.dict(os.environ, self.VAPID):
-            a = self._post(audience="department", department="Operations").json()
+            self._post(audience="department", department="Operations").json()
             self.assertEqual(announcements_publish.run_due(), 1)
-        self.assertEqual(len(self._outbox()), 1)
+        self.assertEqual(len(self._outbox()), 0)
 
     def test_push_teams_mode_with_no_author_session_tells_the_author_instead_of_dead_rows(self):
         with mock.patch("bff_session.graph_token_for_email", return_value=""):

@@ -120,11 +120,17 @@ class Bells(Base):
         nid = self.client.get("/notifications").json()[0]["id"]
         self.client.delete(f"/notifications/{nid}")
         self.assertTrue(self.client.get("/notifications").json()[0]["closed"])
+        # Pushed only when the person's Push Settings allow it (Neil,
+        # 12/31/2026: priority bells only by default) - quiet by default...
         with mock.patch.object(push, "queue_push") as q:
             self.ring("day 2")
+        q.assert_not_called()
         got = self.client.get("/notifications").json()
         self.assertEqual([(x["body"], x["closed"], x["read"]) for x in got], [("day 2", False, False)])
-        self.assertEqual((q.call_args.args[1], q.call_args.args[3]), ([CREW], "day 2"))
+        # ...and when they turned the type on, the rewritten bell rings the phone.
+        with mock.patch.object(push, "wants_push", return_value=True), mock.patch.object(push, "queue_push") as q:
+            self.ring("day 3")
+        self.assertEqual((q.call_args.args[1], q.call_args.args[3]), ([CREW], "day 3"))
 
     def test_1_your_own_decision_changes_the_words_and_nothing_else(self):
         self.ring("day 1")

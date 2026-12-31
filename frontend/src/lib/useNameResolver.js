@@ -13,11 +13,13 @@ import { cleanName, emailToName } from './utils';
 // if given, always wins; then the directory; then the email-derived name.
 // The directory fetches are cached/deduped in api.js, so calling this from
 // several components is cheap.
-export function useNameResolver() {
+// `includeExternal`: guests by their real name too, for whoever the server shows
+// them to (Tasks and Tickets, where an external holds work).
+export function useNameResolver(includeExternal = false) {
   const [dir, setDir] = useState({});
   useEffect(() => {
     let alive = true;
-    Promise.allSettled([api.getRolesDirectory(), api.getPeopleDirectory()])
+    Promise.allSettled([api.getRolesDirectory(), api.getPeopleDirectory(includeExternal)])
       .then(([roles, people]) => {
         if (!alive) return;
         const m = {};
@@ -33,7 +35,7 @@ export function useNameResolver() {
         setDir(m);
       });
     return () => { alive = false; };
-  }, []);
+  }, [includeExternal]);
   return useCallback((email, storedName) => {
     // The People directory wins over whatever name was stored on the row -
     // stored names go stale ("Neil" typed at assignment time vs "Neil Kadakia"

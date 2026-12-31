@@ -7143,6 +7143,11 @@ class NexusPersonPref(Base):
     # the one-click link in the email or Profile > Email Settings. ALTER
     # lines in main.py.
     email_optouts = Column(String, default="")
+    # Push Settings (Neil, 12/31/2026: "only priority notifications"): JSON
+    # {"priority": bool, "types": {type: bool}} - push.wants_push reads it.
+    # '' = the defaults (priority bells and punch reminders only). ALTER
+    # lines in main.py.
+    push_prefs = Column(String, default="")
     # Workflow texts (11/05/2026, workflows/packs/core.py "sms"): 0 = a
     # workflow's Send A Text Message skips this person. On by default; set in
     # Profile > Phone Notifications. ALTER lines in main.py.
@@ -8653,6 +8658,8 @@ class KbSignature(Base):
     content_hash = Column(String, default="")         # sha256 of content_text
     method       = Column(String, default="in_page")  # in_page | nexus_sign | legacy
     legacy_ack_id = Column(String, default="")        # KbAcknowledgement.id it was converted from
+    signed_on    = Column(String, default="")         # the signer's own calendar day, YYYY-MM-DD (12/31/2026)
+    time_zone    = Column(String, default="")         # the zone that day was read in, e.g. America/Los_Angeles
 
 
 class KbFlag(Base):

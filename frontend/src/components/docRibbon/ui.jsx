@@ -13,13 +13,21 @@
 // back to the button, and opening one closes any other. The panel carries
 // `doc-toolbar doc-ribbon` so every ribbon button rule still styles what is
 // inside it (`.doc-ribbon-panel.doc-toolbar` resets the shape, style.css).
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDownRight, ChevronDown, MoreHorizontal, Search } from 'lucide-react';
 import AnchoredMenu from '../AnchoredMenu';
+
+// Commands a caller's document has no use for (the Employee Handbook: no
+// variables, signature blocks or headers), by label. A group or button named
+// here is not drawn; the builder leaves the same labels out of its menus.
+const Hidden = createContext(null);
+export const RibbonHides = Hidden.Provider;
+const useHidden = (label) => !!useContext(Hidden)?.has(label);
 
 // `onLaunch` draws Word's dialog launcher - the small arrow in the group's
 // corner that opens the whole dialog (Font, Paragraph, Page Setup).
 export function Group({ label, children, className = '', onLaunch, launchTitle }) {
+  if (useHidden(label)) return null;
   return (
     <div className={`doc-ribbon-group ${className}`.trim()}>
       <div className="doc-ribbon-items">{children}</div>
@@ -38,6 +46,7 @@ export function Group({ label, children, className = '', onLaunch, launchTitle }
 }
 
 export function BigBtn({ icon: Icon, label, title, onClick, onDoubleClick, active, disabled }) {
+  if (useHidden(label)) return null;
   return (
     <button type="button" className={`doc-ribbon-big${active ? ' is-active' : ''}`} title={title || label}
       onClick={onClick} onDoubleClick={onDoubleClick} disabled={disabled} aria-pressed={active ? 'true' : undefined}>
@@ -114,6 +123,7 @@ export function Menu({ icon: Icon, label, title, items, children, big = false, a
   const [open, setOpen] = useState(false);
   const [byKey, setByKey] = useState(false);
   const btnRef = useRef(null);
+  const hidden = useHidden(label);
   const onOpenRef = useRef(onOpenChange);
   useLayoutEffect(() => { onOpenRef.current = onOpenChange; });
   const set = useCallback((next) => { setOpen(next); onOpenRef.current?.(next); }, []);
@@ -125,6 +135,7 @@ export function Menu({ icon: Icon, label, title, items, children, big = false, a
     if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setByKey(true); set(true); }
   };
   const btnProps = { type: 'button', title: title || label, onClick: toggle, onKeyDown: onKey, disabled, 'aria-haspopup': 'menu', 'aria-expanded': open };
+  if (hidden) return null;
   return (
     <div className="doc-ribbon-menu">
       {big ? (

@@ -27,6 +27,7 @@ import kb_ai
 import kb_audience
 import kb_blocks
 import kb_core
+import kb_handbook
 import models
 from auth import get_current_user
 from bell_checks import kb as kb_bells
@@ -143,6 +144,8 @@ def _plan_items_in(items) -> list[dict]:
     out = []
     for i in items or []:
         if not isinstance(i, dict) or i.get("kind") not in ("course", "policy") or not i.get("id"):
+            continue
+        if i["id"] == kb_handbook.PAGE_ID:   # asked for by its own rule, never through a path others can open
             continue
         try:
             stage = int(i.get("stage", -1))
@@ -294,7 +297,7 @@ def _norm_quiz(q: dict) -> dict:
 def _page_for_lesson(db: Session, did: str, user: Optional[dict]):
     """A page an author may build training from: one they can open (company
     wall, drafts only for their own people - kb_access.get_page), else None."""
-    if not did:
+    if not did or did == kb_handbook.PAGE_ID:   # the handbook is signed on its own page, never copied into a course
         return None
     if user is None:
         return db.query(models.KbDocument).filter(models.KbDocument.id == did).first()
@@ -1553,7 +1556,8 @@ def compliance(scope: str = "direct", company: str = "", department: str = "", m
     if sc is not None and scope != "me":   # your own record is never walled off
         people = [p for p in people if (p.company or "") in sc or not p.company]
     courses = [c for c in db.query(models.KbCourse).filter(models.KbCourse.status == "published").all()]
-    policies = [d for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved", models.KbDocument.require_ack.is_(True)).all()]
+    policies = [d for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved", models.KbDocument.require_ack.is_(True)).all()
+                if not kb_handbook.is_handbook(d) or kb_handbook.may_read(user, db)]
     policy_aud = {d.id: kb_core.policy_audience_emails(db, d) for d in policies}
     cols: list[dict] = []
     used_course, used_policy = set(), set()

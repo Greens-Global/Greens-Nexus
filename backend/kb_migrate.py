@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 
 import kb_blocks
 import kb_core
+import kb_handbook
 import kb_media
 import models
 
@@ -177,7 +178,7 @@ def _convert(db: Session, d: models.KbDocument, *, store_images: bool) -> tuple[
 def _docs_plan(db: Session, dept_map: dict, svc_map: dict, store_images: bool) -> list[dict]:
     rows = []
     lookup = _service_lookup(db)
-    for d in db.query(models.KbDocument).order_by(models.KbDocument.created_at).all():
+    for d in db.query(models.KbDocument).filter(models.KbDocument.id != kb_handbook.PAGE_ID).order_by(models.KbDocument.created_at).all():
         notes: list[str] = []
         if d.migrated_at:
             rows.append({"kind": "page", "id": d.id, "code": d.doc_code, "title": d.title, "old_type": d.doc_type,
@@ -216,7 +217,7 @@ def _docs_plan(db: Session, dept_map: dict, svc_map: dict, store_images: bool) -
 def _docs_apply(db: Session, dept_map: dict, svc_map: dict, actor: str) -> list[dict]:
     rows = []
     lookup = _service_lookup(db)
-    for d in db.query(models.KbDocument).order_by(models.KbDocument.created_at).all():
+    for d in db.query(models.KbDocument).filter(models.KbDocument.id != kb_handbook.PAGE_ID).order_by(models.KbDocument.created_at).all():
         if d.migrated_at:
             rows.append({"kind": "page", "id": d.id, "title": d.title, "action": "already migrated", "notes": []})
             continue

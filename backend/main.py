@@ -1551,6 +1551,8 @@ def _run_migrations():
             "ALTER TABLE item_types ADD COLUMN max_loan_days INTEGER DEFAULT 0",
             # One-click stop for digest emails (legal pass, 11/02/2026) - see the Postgres list.
             "ALTER TABLE nexus_person_prefs ADD COLUMN email_optouts VARCHAR DEFAULT ''",
+            # Push Settings (Neil, 12/31/2026) - see the Postgres list.
+            "ALTER TABLE nexus_person_prefs ADD COLUMN push_prefs VARCHAR DEFAULT ''",
             # On the Schedule (Neil, 11/03/2026) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN on_schedule INTEGER DEFAULT 1",
             # Construction foundations (Neil, 11/03/2026) - see the Postgres list.
@@ -1885,6 +1887,9 @@ def _run_migrations():
             "ALTER TABLE construction_change_orders ADD COLUMN vendor_name VARCHAR DEFAULT ''",
             "ALTER TABLE construction_change_orders ADD COLUMN cost_code VARCHAR DEFAULT ''",            # Accounting > Journal Entries, 12/30/2026: what a new entry started from (entry_templates.py).
             "ALTER TABLE accounting_entry_drafts ADD COLUMN origin JSON",
+            # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
+            "ALTER TABLE kb_signatures ADD COLUMN signed_on VARCHAR DEFAULT ''",
+            "ALTER TABLE kb_signatures ADD COLUMN time_zone VARCHAR DEFAULT ''",
         ]
         with engine.connect() as conn:
             for sql in sqlite_migrations:
@@ -3984,6 +3989,9 @@ def _run_migrations():
         # from the email's own link or Profile > Email Settings, comma
         # separated ('' = none). models.NexusPersonPref.email_optouts.
         "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS email_optouts VARCHAR DEFAULT ''",
+        # Push Settings (Neil, 12/31/2026): the person's push choices as JSON
+        # ('' = priority bells and punch reminders only). NexusPersonPref.push_prefs.
+        "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS push_prefs VARCHAR DEFAULT ''",
         # On the Schedule (Neil, 11/03/2026): 0 = never placed, counted or
         # alerted in scheduling; NULL / 1 = on. models.NexusEmployee.on_schedule.
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS on_schedule INTEGER DEFAULT 1",
@@ -4534,6 +4542,9 @@ def _run_migrations():
         "ALTER TABLE construction_change_orders ADD COLUMN IF NOT EXISTS cost_code VARCHAR DEFAULT ''",        # Accounting > Journal Entries, 12/30/2026: what a new entry started from, and its templates (a new table, RLS at boot).
         "ALTER TABLE accounting_entry_drafts ADD COLUMN IF NOT EXISTS origin JSON",
         "ALTER TABLE accounting_entry_templates ENABLE ROW LEVEL SECURITY",
+        # Knowledge Base signatures, 12/31/2026: the signer's own day and the zone it was read in. models.KbSignature.
+        "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS signed_on VARCHAR DEFAULT ''",
+        "ALTER TABLE kb_signatures ADD COLUMN IF NOT EXISTS time_zone VARCHAR DEFAULT ''",
     ]
     # Commit per statement, roll back per failure. With a single end-of-loop
     # commit, one failing statement (e.g. an ALTER on a table this DB doesn't

@@ -8,6 +8,7 @@ import { Av, Chip, Stat } from '../components/Chips';
 import { useToast, errText } from '../components/Toast';
 import { useTrailCrumbs } from '../../components/PageTrail';
 import { goKb, fmtDate, fmtDateTime } from '../lib';
+import { formatDateTime } from '../../lib/datetime';
 import { toCsv } from '../../operations/csv';
 
 // Byte order mark: makes Excel read the file as UTF-8 (names with accents).
@@ -17,6 +18,9 @@ const BOM = String.fromCharCode(0xFEFF);
 function csv(rows, cols) {
   return toCsv(cols.map((c) => c[0]), rows.map((r) => cols.map((c) => c[1](r))));
 }
+
+// When they signed, on THEIR clock (Pranshu, 12/31/2026): the zone kept with the signature, else their own local day.
+const signedWhen = (s) => (s.time_zone ? formatDateTime(s.signed_at, '', s.time_zone) : s.signed_on ? fmtDate(s.signed_on) : fmtDateTime(s.signed_at));
 
 // A Nexus Sign envelope's state, as a chip (kb_policy_sign.state_for).
 const ENVELOPE = {
@@ -41,7 +45,7 @@ export default function SignaturesView({ id }) {
   const viaSign = data?.signing === 'nexus_sign';
   const exportCsv = () => {
     const rows = [...data.signed.map((s) => ({ ...s, status: 'Signed' })), ...data.unsigned.map((u) => ({ ...u, status: u.envelope === 'declined' ? 'Declined' : u.overdue_days ? 'Overdue' : 'Not Signed' }))];
-    saveBlob(new Blob([BOM, csv(rows, [['Name', (r) => r.name], ['Email', (r) => r.email], ['Status', (r) => r.status], ['Version', (r) => r.version || data.version], ['Signed', (r) => (r.signed_at ? fmtDateTime(r.signed_at) : '')], ['Due', (r) => (r.due ? fmtDate(r.due) : '')], ['Days Overdue', (r) => r.overdue_days || '']])], { type: 'text/csv;charset=utf-8' }), `${page.code || 'policy'}-signatures.csv`);
+    saveBlob(new Blob([BOM, csv(rows, [['Name', (r) => r.name], ['Email', (r) => r.email], ['Status', (r) => r.status], ['Version', (r) => r.version || data.version], ['Signed (Their Local Time)', (r) => (r.signed_at ? signedWhen(r) : '')], ['Due', (r) => (r.due ? fmtDate(r.due) : '')], ['Days Overdue', (r) => r.overdue_days || '']])], { type: 'text/csv;charset=utf-8' }), `${page.code || 'policy'}-signatures.csv`);
   };
   return (
     <AsyncSection loading={!data && !err} error={err ? new Error(err) : null} errorMessage={err} onRetry={load}>
@@ -81,7 +85,7 @@ export default function SignaturesView({ id }) {
               <h3 className="kb-h3">Signed v{data.version}</h3>
               {data.signed.length === 0 && <div className="kb-empty">No signatures yet.</div>}
               {data.signed.map((s) => (
-                <div key={s.email} className="kb-row"><Av name={s.name} email={s.email} size={24} /><div className="kb-grow"><div className="kb-title">{s.name}</div><div className="kb-meta">{fmtDateTime(s.signed_at)}{s.method === 'nexus_sign' ? ' · Nexus Sign' : s.typed_name ? ` · typed "${s.typed_name}"` : s.method === 'legacy' ? ' · before the rebuild' : ''}</div></div></div>
+                <div key={s.email} className="kb-row"><Av name={s.name} email={s.email} size={24} /><div className="kb-grow"><div className="kb-title">{s.name}</div><div className="kb-meta">Acknowledged {signedWhen(s)}{s.method === 'nexus_sign' ? ' · Nexus Sign' : s.typed_name ? ` · typed "${s.typed_name}"` : s.method === 'legacy' ? ' · before the rebuild' : ''}</div></div></div>
               ))}
             </section>
           </div>

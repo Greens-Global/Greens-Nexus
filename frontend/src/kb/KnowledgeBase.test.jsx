@@ -77,6 +77,25 @@ describe('Knowledge Base module', () => {
     expect((await screen.findAllByText('Operations')).length).toBeGreaterThan(0);
   });
 
+  it('leads the Library with the Employee Handbook for whoever may open it', async () => {
+    const book = { id: 'kb_employee_handbook', title: 'Employee Handbook', version: '1.0', exists: true, available: true, can_edit: true, revision_status: '' };
+    const home = vi.spyOn(named, 'kbHome').mockResolvedValueOnce({ ...HOME, handbook: book });
+    render(<KnowledgeBase activeSub="index" onSubChange={() => {}} />);
+    expect(await screen.findByText('Version 1.0')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
+    cleanup();
+    home.mockResolvedValueOnce({ ...HOME, handbook: { ...book, can_edit: false, exists: false, required: true, signed: false } });
+    render(<KnowledgeBase activeSub="index" onSubChange={() => {}} />);
+    expect(await screen.findByText('Version 1.0 - needs your signature')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    cleanup();
+    home.mockResolvedValueOnce({ ...HOME, handbook: { ...book, can_edit: false, exists: false, available: false } });
+    render(<KnowledgeBase activeSub="index" onSubChange={() => {}} />);
+    await screen.findByText('Departments');
+    expect(screen.queryByText('Employee Handbook')).toBeNull();
+    home.mockRestore();
+  });
+
   it('renders a page with numbered steps, callouts and Start as Task', async () => {
     render(<KnowledgeBase activeSub="page:kb_1" onSubChange={() => {}} />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Move-In Walkthrough' })).toBeTruthy();

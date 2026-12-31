@@ -57,6 +57,26 @@ describe('PriorityBar', () => {
     expect(dismiss).toHaveBeenCalledWith('b');
   });
 
+  it('keeps the Employee Handbook up until it is signed: Open leaves it, there is no X, Clear All skips it', () => {
+    dismiss.mockClear();
+    const book = { id: 'hb', type: 'kb_sign_required', refId: 'kb_employee_handbook:1', priority: 1, closed: true, actioned: false, title: 'Please Sign the Employee Handbook', body: '', action: { view: 'sop', sub: 'page:kb_employee_handbook' } };
+    notifications = [book];
+    const onNavigate = vi.fn();
+    const { rerender } = render(<PriorityBar onNavigate={onNavigate} />);
+    expect(screen.queryByRole('button', { name: 'Close notice' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }));
+    expect(onNavigate).toHaveBeenCalledWith('sop', 'page:kb_employee_handbook');
+    expect(dismiss).not.toHaveBeenCalled();
+    notifications = [book, { id: 'z', priority: 1, actioned: false, title: 'Other', body: '', action: null }];
+    rerender(<PriorityBar onNavigate={onNavigate} key="2" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear All' }));
+    expect(dismiss.mock.calls).toEqual([['z']]);
+    notifications = [{ ...book, actioned: true }];   // signed
+    rerender(<PriorityBar onNavigate={onNavigate} key="3" />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    dismiss.mockClear();
+  });
+
   it('Show All lists every notice, then Clear All closes them all (Pranshu, Oct 16)', () => {
     notifications = [
       { id: 'a', priority: 1, read: false, actioned: false, title: 'Sign your time sheet', body: '', action: { view: 'timeclock' } },

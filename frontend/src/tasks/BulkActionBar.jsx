@@ -125,7 +125,7 @@ export default function BulkActionBar({ selected, clearSel, store, people, locke
         <SearchSelect placeholder="Assign…" searchPlaceholder="Search people…"
           buttonStyle={{ ...selStyle, minWidth: compact ? 108 : 132 }} emptyText="No people in the directory."
           options={[{ id: '-', label: 'Unassigned' },
-                    ...people.map((p) => ({ id: p.email, label: p.name, keywords: p.email }))]}
+                    ...people.map((p) => ({ id: p.email, label: p.external ? `${p.name} (External)` : p.name, keywords: p.email }))]}
           onPick={(id) => { bulkUpdate([...selected], { assigneeIds: id === '-' ? [] : [id] }); clearSel(); }} />
       </span>
       {/* Move to another project. The server drops the old project's

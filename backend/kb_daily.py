@@ -24,6 +24,7 @@ import graph_mail
 import kb_access
 import kb_audience
 import kb_core
+import kb_handbook
 import kb_reminder_config
 import models
 from app_url import app_url
@@ -338,7 +339,7 @@ def run_manager_digests(db) -> int:
         behind = []
         for emp in kb_access.direct_reports(db, m):
             email = (emp.work_email or "").lower()
-            items = [i for i in learner_items(db, email) if i["days_overdue"] > 0]
+            items = [i for i in learner_items(db, email) if i["days_overdue"] > 0 and i["id"] != kb_handbook.PAGE_ID]   # HR follows up on the handbook
             if items:
                 behind.append(f"{(emp.display_name or (emp.first_name + ' ' + emp.last_name)).strip()}: {len(items)} overdue ({items[0]['title']}" + (f" and {len(items) - 1} more" if len(items) > 1 else "") + ")")
         if not behind:
@@ -353,6 +354,13 @@ def run_manager_digests(db) -> int:
     return sent
 
 
+def _askers(db, d) -> list[str]:
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.keepers(db)
+    who = (d.owner_email or kb_access.collection_owner(db, d.collection_id) or "").lower()
+    return [who] if who else []
+
+
 def owner_asks(db) -> dict[str, list[str]]:
     """What the Pages That Need You digest asks each owner for, by email:
     pages due for review, open reader reports and open page requests. The
@@ -360,13 +368,11 @@ def owner_asks(db) -> dict[str, list[str]]:
     owners: dict[str, list[str]] = {}
     for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved").all():
         st = kb_core.review_state(db, d)
-        who = (d.owner_email or kb_access.collection_owner(db, d.collection_id) or "").lower()
-        if st["stale"] and who:
+        for who in _askers(db, d) if st["stale"] else []:
             owners.setdefault(who, []).append(f"{d.title} - review was due {_us(st['next_review'])}" if st["next_review"] else f"{d.title} - never verified")
     for f in db.query(models.KbFlag).filter(models.KbFlag.status == "open").all():
         d = db.query(models.KbDocument).filter(models.KbDocument.id == f.doc_id).first()
-        who = ((d.owner_email if d else "") or (kb_access.collection_owner(db, d.collection_id) if d else "") or "").lower()
-        if who:
+        for who in _askers(db, d) if d else []:
             owners.setdefault(who, []).append(f"{d.title} - a reader reported: {f.text[:80]}")
     for r in db.query(models.KbPageRequest).filter(models.KbPageRequest.status == "open").all():
         # An assigned request goes to its writer (WP 4.3), else the collection owner, else Manage.
@@ -408,6 +414,7 @@ def run_owner_digests(db) -> int:
 
 # What each pass is called on Workflows > Automations (WP 4.1).
 PASS_LABELS = {"rules": "Assigned by rules", "renewals": "Renewals", "policy_envelopes": "Signing requests sent",
+               "handbook": "Asked to sign the Employee Handbook",
                "currency": "Courses flagged for review",
                "learners": "Training reminders", "escalations": "Escalated to supervisors", "managers": "Manager digests", "owners": "Owner digests"}
 
@@ -472,6 +479,7 @@ def run_daily() -> dict:
     """Every pass runs even when one before it fails; the run's counts and
     errors are kept for Workflows > Automations (job_switch.record_run)."""
     import kb_currency
+    import kb_handbook
     import kb_policy_sign
     db = SessionLocal()
     out: dict = {}
@@ -480,6 +488,8 @@ def run_daily() -> dict:
               # Policies signed through Nexus Sign: envelopes owed, in batches (an
               # envelope is the requirement itself, not a reminder, so it ignores the switch).
               ("policy_envelopes", kb_policy_sign.run),
+              # The Employee Handbook: whoever has not been asked to sign it yet (new hires, a failed email).
+              ("handbook", kb_handbook.ask),
               # Keeps Up (11/07/2026): a course a What's New release touches is flagged for its owner.
               ("currency", kb_currency.run)]
     if not job_switch.off("kb_daily"):   # Workflows > Automations switch: the reminders and digests only

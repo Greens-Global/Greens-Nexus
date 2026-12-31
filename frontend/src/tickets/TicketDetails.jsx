@@ -3,7 +3,8 @@
 // what each field may do (TicketDrawer.jsx holds every permission); these only
 // draw.
 //
-//   DetailField     one "Status ........ In Progress" row
+//   ReadCell        a value nobody may change here, drawn as the task sheet's
+//                   cell (the rows are its Prop, taskSheet/TaskFields.jsx)
 //   DueBlock        the SLA clock: when it is due, how much of the target is
 //                   used (ui/ProgressTrack - orange only while the clock is
 //                   still running), or "Paused while waiting" and the day the
@@ -15,7 +16,7 @@
 // `useTicketContext` reads GET /task-tickets/{id}/context when the API has it
 // and stays quiet when it does not (an older server, a 404).
 import { useEffect, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { CalendarDays, ChevronRight } from 'lucide-react';
 import { api } from '../api';
 import { Avatar, DateField } from '../tasks/components';
 import PersonActions from '../components/PersonActions';
@@ -27,6 +28,7 @@ import {
 } from './ticketMeta';
 import { FirstResponseIndicator } from './TicketAtoms';
 import { groundFor } from './faceGround';
+import { Prop } from '../tasks/taskSheet/TaskFields';
 
 const lower = (s) => String(s || '').trim().toLowerCase();
 const asUtc = (iso) => (/Z$|[+-]\d{2}:\d{2}$/.test(iso) ? iso : `${iso}Z`);
@@ -35,11 +37,12 @@ const HOUR = 3600000;
 export const WAITING_STATES = ['waiting_user', 'waiting_vendor', 'on_hold', 'waiting'];
 const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 
-export function DetailField({ label, top = false, wrap = false, children }) {
+/** A value to read, in the shape of the cell someone else could change. */
+export function ReadCell({ icon: Icon = null, mark = null, testId, style, children }) {
   return (
-    <div className={`tks-f${top ? ' is-top' : ''}`}>
-      <span className="tks-fl">{label}</span>
-      <div className={`tks-fv${wrap ? ' is-wrap' : ''}`}>{children}</div>
+    <div className="nx-cell" data-testid={testId} style={{ cursor: 'default', background: 'transparent' }}>
+      <span className="nx-cell-ic" aria-hidden="true">{mark || (Icon && <Icon size={15} strokeWidth={1.8} />)}</span>
+      <span className="nx-cell-tx" style={style}>{children}</span>
     </div>
   );
 }
@@ -93,27 +96,27 @@ export function DueBlock({ t, now, canSetFollowUp = false, onFollowUp = null }) 
   const knowsFollowUp = waiting && 'followUpAt' in t;
   if (!words && !paused && !knowsFollowUp) return null;
   return (<>
-    <DetailField label="Due">
-      <div className="tks-plain" data-testid="ticket-sla-due" style={p?.state === 'overdue' ? { color: 'var(--bad-fg)', fontWeight: 600 } : paused ? { color: 'var(--nx-dim)', fontWeight: 500 } : undefined}>
+    <Prop label="Due">
+      <ReadCell icon={CalendarDays} testId="ticket-sla-due" style={p?.state === 'overdue' ? { color: 'var(--bad-fg)', fontWeight: 600 } : paused ? { color: 'var(--nx-dim)', fontWeight: 500 } : undefined}>
         {paused ? (t.approvalStatus === 'pending' ? 'Paused until approved' : 'Paused while waiting') : (words || '-')}
-      </div>
-    </DetailField>
+      </ReadCell>
+    </Prop>
     {p && (
       <div className="tks-due">
         <ProgressTrack value={p.value} state={p.state} size="sm" marker label="SLA target used" valueText={p.caption} />
         <div className="tks-due-cap">{p.caption}</div>
       </div>
     )}
-    {!paused && <div style={{ paddingLeft: 96 }}><FirstResponseIndicator t={t} /></div>}
+    {!paused && <div className="tks-hint-line"><FirstResponseIndicator t={t} /></div>}
     {knowsFollowUp && (
-      <DetailField label="Comes Back">
+      <Prop label="Comes Back">
         {canSetFollowUp && onFollowUp ? (
-          <DateField value={followUpDay(t.followUpAt)} noPast placeholder="Pick a Day" title="The day this ticket comes back to Your Move"
+          <DateField cell value={followUpDay(t.followUpAt)} noPast placeholder="Pick a Day" title="The day this ticket comes back to Your Move"
             onChange={(day) => onFollowUp(followUpIso(day || '', t.followUpAt))} />
         ) : (
-          <div className="tks-plain">{t.followUpAt ? formatDate(new Date(msOf(t.followUpAt))) : '-'}</div>
+          <ReadCell icon={CalendarDays}>{t.followUpAt ? formatDate(new Date(msOf(t.followUpAt))) : '-'}</ReadCell>
         )}
-      </DetailField>
+      </Prop>
     )}
   </>);
 }
@@ -142,7 +145,7 @@ function useDirectoryRow(email) {
     let live = true;
     setRow(null);
     if (!email) return undefined;
-    Promise.resolve().then(() => api.getPeopleDirectory())
+    Promise.resolve().then(() => api.getPeopleDirectory(true))
       .then((rows) => { if (live) setRow((Array.isArray(rows) ? rows : []).find((r) => lower(r?.email) === lower(email)) || null); })
       .catch(() => { /* no list, no title */ });
     return () => { live = false; };

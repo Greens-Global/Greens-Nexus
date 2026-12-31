@@ -6,6 +6,24 @@ import { AlertTriangle, Lightbulb, Info, ShieldAlert, Play, BookOpen, Camera, Pa
 import { fileSize } from '../editor/extensions.jsx';
 import Figure from './Figure';
 import { goKb } from '../lib';
+import { fontStack } from '../../lib/wordFonts';
+
+// What the Document Builder's ribbon can do to a line (only the Employee
+// Handbook stores it - kb_blocks.STYLES on the server keeps the shapes safe).
+const pt = (v) => (v == null ? undefined : `${v}pt`);
+function lineStyle(a) {
+  if (!a) return undefined;
+  return {
+    textAlign: a.textAlign, lineHeight: a.lineHeight, border: a.border, listStyleType: a.listStyle, padding: a.border ? '4px 8px' : undefined,
+    marginLeft: a.indentLeft ? pt(a.indentLeft) : a.indent ? a.indent * 24 : undefined, marginRight: pt(a.indentRight), textIndent: pt(a.indentFirst),
+    marginTop: pt(a.spacingBefore), marginBottom: pt(a.spacingAfter), ...(a.backgroundColor ? { backgroundColor: a.backgroundColor, color: '#111827' } : null),
+  };
+}
+const Picture = ({ a, onClick }) => (
+  <span className={a.frame ? `doc-img-frame-${a.frame}` : undefined} style={{ display: 'inline-block', maxWidth: '100%' }}>
+    <img src={a.src} alt={a.alt || ''} loading="lazy" onClick={onClick} style={{ cursor: 'zoom-in', width: a.width, maxWidth: '100%', height: a.width ? 'auto' : undefined, border: a.borderColor ? `2px solid ${a.borderColor}` : undefined }} />
+  </span>
+);
 
 function Marks({ node }) {
   let el = node.text || '';
@@ -15,16 +33,23 @@ function Marks({ node }) {
     else if (m.type === 'underline') el = <u>{el}</u>;
     else if (m.type === 'strike') el = <s>{el}</s>;
     else if (m.type === 'code') el = <code>{el}</code>;
-    else if (m.type === 'highlight') el = <mark>{el}</mark>;
+    else if (m.type === 'highlight') el = <mark style={m.attrs?.color ? { background: m.attrs.color, color: '#111827' } : undefined}>{el}</mark>;
+    else if (m.type === 'superscript') el = <sup>{el}</sup>;
+    else if (m.type === 'subscript') el = <sub>{el}</sub>;
+    else if (m.type === 'textStyle') {
+      const { color, backgroundColor, fontFamily, fontSize } = m.attrs || {};
+      el = <span className={color ? 'kb-inked' : undefined} style={{ '--kb-inked': color, backgroundColor, fontSize, fontFamily: fontFamily && fontStack(fontFamily) }}>{el}</span>;
+    }
     else if (m.type === 'link') el = <a href={m.attrs?.href} target="_blank" rel="noopener noreferrer">{el}</a>;
   }
   return el;
 }
 
-function Inline({ nodes }) {
+function Inline({ nodes, onZoom }) {
   return (nodes || []).map((n, i) => {
     if (n.type === 'text') return <Marks key={i} node={n} />;
     if (n.type === 'hardBreak') return <br key={i} />;
+    if (n.type === 'image' && n.attrs?.src) return <Picture key={i} a={n.attrs} onClick={() => onZoom?.(n.attrs.src)} />;
     return null;
   });
 }
@@ -40,7 +65,8 @@ export function Lightbox({ src, onClose }) {
   );
 }
 
-export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = false, startNumber = 1, onVideoEnded }) {
+// `nested`: the caller draws the page around these blocks (the Employee Handbook) - no wrapper, no anchors, headings one level lower.
+export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = false, startNumber = 1, onVideoEnded, nested = false }) {
   const [zoom, setZoom] = useState('');
   const [ticks, setTicks] = useState({});
   const content = Array.isArray(doc?.content) ? doc.content : [];
@@ -50,16 +76,16 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
     if (!n || typeof n !== 'object') return null;
     const kids = (n.content || []);
     switch (n.type) {
-      case 'paragraph': return kids.length ? <p key={key}><Inline nodes={kids} /></p> : <p key={key}><br /></p>;
+      case 'paragraph': return kids.length ? <p key={key} style={lineStyle(n.attrs)}><Inline nodes={kids} onZoom={setZoom} /></p> : <p key={key}><br /></p>;
       case 'heading': {
         const L = Math.min(3, Math.max(1, Number(n.attrs?.level || 2)));
-        const Tag = `h${L}`;
+        const Tag = `h${nested ? L + 1 : L}`;
         // data-h names the section (key-points, common-mistakes) so a lesson can dress its closing lists
         const name = kids.map((k) => k.text || '').join('').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-        return <Tag key={key} id={path === '' ? `h-${key}` : undefined} data-h={name || undefined}><Inline nodes={kids} /></Tag>;
+        return <Tag key={key} id={path === '' && !nested ? `h-${key}` : undefined} data-h={name || undefined} style={lineStyle(n.attrs)}><Inline nodes={kids} /></Tag>;
       }
-      case 'bulletList': return <ul key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ul>;
-      case 'orderedList': return <ol key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ol>;
+      case 'bulletList': return <ul key={key} style={lineStyle(n.attrs)}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ul>;
+      case 'orderedList': return <ol key={key} start={n.attrs?.start} type={n.attrs?.type}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</ol>;
       case 'listItem': return <li key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</li>;
       case 'blockquote': return <blockquote key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</blockquote>;
       case 'horizontalRule': return <hr key={key} />;
@@ -72,8 +98,8 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
         </div>
       );
       case 'tableRow': return <tr key={key}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</tr>;
-      case 'tableHeader': return <th key={key} colSpan={n.attrs?.colspan || 1} rowSpan={n.attrs?.rowspan || 1}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</th>;
-      case 'tableCell': return <td key={key} colSpan={n.attrs?.colspan || 1} rowSpan={n.attrs?.rowspan || 1}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</td>;
+      case 'tableHeader': return <th key={key} colSpan={n.attrs?.colspan || 1} rowSpan={n.attrs?.rowspan || 1} style={lineStyle(n.attrs)}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</th>;
+      case 'tableCell': return <td key={key} colSpan={n.attrs?.colspan || 1} rowSpan={n.attrs?.rowspan || 1} style={lineStyle(n.attrs)}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</td>;
       case 'image': return n.attrs?.src ? <img key={key} src={n.attrs.src} alt={n.attrs.alt || ''} loading="lazy" onClick={() => setZoom(n.attrs.src)} style={{ cursor: 'zoom-in' }} /> : null;
       case 'checklist': return <div key={key} style={{ margin: '0 0 12px' }}>{kids.map((c, i) => render(c, i, `${path}/${key}`))}</div>;
       case 'checkItem': {
@@ -162,6 +188,7 @@ export default function Blocks({ doc, embeds = {}, onOpenPage, interactive = fal
     }
   };
 
+  if (nested) return <>{content.map((n, i) => render(n, i, ''))}<Lightbox src={zoom} onClose={() => setZoom('')} /></>;
   return (
     <div className="kb-doc">
       {content.map((n, i) => render(n, i, ''))}

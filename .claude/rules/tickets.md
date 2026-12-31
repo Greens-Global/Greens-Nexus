@@ -148,3 +148,19 @@ paths:
   silently. A ticket made from a task leaves the task's outside
   collaborators behind (`CreateTicketModal`). Names the server adds itself
   (the filer, a mention, Follow on a property) keep their own rules.
+  **A REQUESTER may be external** (Neil, 12/31/2026: "we should be able to
+  open a ticket for someone else even if they are an external user";
+  `_valid_requester`, `test_ticket_on_behalf.py`): New Ticket offers guests
+  and externals under Requester, marked "External", to whoever the directory shows them to
+  (`myhr.may_see_externals`: managers, an Editor in Tasks or Tickets) -
+  Collaborators stay staff. A requester with no
+  company files under the filer's.
+  **A ticket and a task are drawn from the same parts** (Neil, 12/31/2026: "it
+  should feel cohesive and intelligently similar and familiar"). The ticket's
+  details column on a computer is the task sheet's: its rows (`Prop`) and people
+  (`PeopleCell`) from `tasks/taskSheet/TaskFields.jsx`, its dropdowns
+  (`MenuSelect cell`), its CSS (`taskSheet.css`), in its order - Assignee, Due,
+  Priority, Status, Collaborators; `ReadCell` is the same cell when it cannot be
+  changed. Create a Ticket and the phone use New Task's `PersonSelect` and
+  `PersonMultiSelect`. Never a people picker or a field row of the ticket's own.
+  A long value wraps in this column; nothing is cut short.

@@ -11,6 +11,7 @@ import { useActionCounts, tabCount } from '../lib/useActionCounts';
 import { api } from '../api';
 import { ToastProvider } from './components/Toast';
 import { parseSub, subFor, TAB_OF } from './lib';
+import { HANDBOOK_ID } from './handbook/handbookModel';
 import Home from './library/Home';
 import SearchResults from './library/SearchResults';
 import PageView from './library/PageView';
@@ -30,6 +31,8 @@ import './kb.css';
 const Editor = lazy(() => import('./editor/Editor'));
 const ReviewView = lazy(() => import('./editor/ReviewView'));
 const CourseBuilder = lazy(() => import('./training/CourseBuilder'));
+const HandbookView = lazy(() => import('./handbook/HandbookView'));
+const HandbookEditor = lazy(() => import('./handbook/HandbookEditor'));
 
 const TABS = [
   { key: 'library', label: 'Library', Icon: BookOpen },
@@ -63,15 +66,16 @@ export default function KnowledgeBase({ activeSub, onSubChange }) {
   }));
   const onTab = (key) => onSubChange(key === 'library' ? 'index' : key === 'training' ? 'training' : 'health');
 
+  const handbook = route.screen === 'page' && route.id === HANDBOOK_ID;   // the whole canvas (App.jsx viewport-flush)
   let screen;
   switch (route.screen) {
     case 'home': screen = <Home me={me} />; break;
     case 'search': screen = <SearchResults query={route.id || ''} me={me} />; break;
-    case 'page': screen = <PageView id={route.id} me={me} />; break;
+    case 'page': screen = handbook ? <HandbookView me={me} /> : <PageView id={route.id} me={me} />; break;
     case 'collection': screen = <CollectionView id={route.id} me={me} />; break;
     case 'signatures': screen = <SignaturesView id={route.id} />; break;
     case 'tasks': screen = <PageTasksView id={route.id} />; break;
-    case 'editor': screen = <Editor key={route.id || 'new'} id={route.id || 'new'} me={me} />; break;   // keyed: a new draft's id remounts it
+    case 'editor': screen = route.id === HANDBOOK_ID ? <HandbookEditor /> : <Editor key={route.id || 'new'} id={route.id || 'new'} me={me} />; break;   // keyed: a new draft's id remounts it
     case 'revision': screen = <ReviewView kind="revision" id={route.id} me={me} />; break;
     case 'review': screen = <ReviewView kind="page" id={route.id} me={me} />; break;
     case 'training': screen = <MyTraining me={me} />; break;
@@ -94,7 +98,7 @@ export default function KnowledgeBase({ activeSub, onSubChange }) {
 
   return (
     <ToastProvider>
-      <div className="kb">
+      <div className={handbook ? 'kb kb-full' : 'kb'}>
         <ModuleTabs tabs={tabs} active={tab} onChange={onTab} />
         <Suspense fallback={<ViewLoading label="Loading" minHeight="40vh" />}>{screen}</Suspense>
       </div>

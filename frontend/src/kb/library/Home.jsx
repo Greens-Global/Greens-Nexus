@@ -68,6 +68,24 @@ function DepartmentCard({ c, subs }) {
   );
 }
 
+/** The Employee Handbook, for the people who read it or write it (12/31/2026). */
+function HandbookLine({ book }) {
+  const review = book.revision_status === 'in_review';
+  const words = !book.available ? (review ? 'Not published yet. Waiting for a Super Administrator to approve it.' : 'Not published yet. Only HR and Super Administrators can see it.')
+    : [`Version ${book.version}`, book.required && !book.signed && 'needs your signature', review && 'a change is waiting for approval'].filter(Boolean).join(' - ');
+  return (
+    <section className="kb-row first" style={{ flexWrap: 'wrap', padding: '0 0 4px' }}>
+      <FileText size={18} style={{ color: 'var(--kb-dim)', flex: '0 0 auto' }} aria-hidden="true" />
+      <div className="kb-grow"><div className="kb-title" style={{ fontSize: 15 }}>{book.title}</div><div className="kb-meta">{words}</div></div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" className="kb-btn" onClick={() => goKb('page', book.id)}>Open</button>
+        {book.can_edit && !review && <button type="button" className="kb-btn" onClick={() => goKb('editor', book.id)}>Edit</button>}
+        {review && book.revision_id && <button type="button" className="kb-btn" onClick={() => goKb('revision', book.revision_id)}>Review</button>}
+      </div>
+    </section>
+  );
+}
+
 function NoDepartments({ me }) {
   return (
     <div className="kb-card soft" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8, padding: '36px 24px' }}>
@@ -118,6 +136,7 @@ export default function Home({ me }) {
         {data && (
         <div className="kb-cols">
           <div className="kb-main">
+            {(data.handbook?.available || data.handbook?.exists) && <HandbookLine book={data.handbook} />}
             <section style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <SectionHead title="Departments" sub={tops.length ? `${plural(tops.length, 'collection')} · ${plural(data.counts.published, 'published page')}` : ''} right={me?.can_manage && tops.length > 0 ? <button type="button" className="kb-btn sm" onClick={() => goKb('collections')}>Manage Collections</button> : null} />
               {tops.length === 0 ? <NoDepartments me={me} /> : (

@@ -449,7 +449,7 @@ def _bell_budget(db: Session) -> None:
                 # hook pushes new rows only, so this one is queued the same way.
                 n.title, n.body, n.read_by, n.closed_by, n.actioned = title, body, "", "", False
                 n.created_at = now_iso()
-                push.queue_push(db, [email], title, body, push._url_for(n), push._tag_for(n))
+                push.queue_bell(db, n)
             else:
                 n.title, n.body = title, body   # the figures kept current, quietly
         db.commit()

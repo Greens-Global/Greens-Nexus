@@ -186,19 +186,19 @@ function attachmentKindOf(f) {
 }
 
 // Posts one file to a ticket - the ticket must already exist (attachments are
-// keyed by ticket id). A failed storage upload still records the attachment
-// by name (returns false) so the attempt isn't silently lost - the caller
-// decides whether/how to surface that.
+// keyed by ticket id). A file storage did not keep is not recorded (a row
+// with nothing behind it could never be opened) - it returns false and the
+// caller names the file to the person.
 async function uploadTicketFile(ticketId, f) {
   const size = `${Math.max(1, Math.round(f.size / 1024))} KB`;
   const kind = attachmentKindOf(f);
-  let url = '';
-  let ok = true;
-  try { url = await uploadTicketEvidence(f, kind); } catch { ok = false; }
   // The server refuses a URL outside our storage (400) - that file is not on
   // the ticket either, so it counts as failed too.
-  try { await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url }); } catch { ok = false; }
-  return ok;
+  try {
+    const url = await uploadTicketEvidence(f, kind);
+    await api.addTicketAttachment(ticketId, { name: f.name, size, kind, url });
+    return true;
+  } catch { return false; }
 }
 
 // "Could not attach <name>: <server's reason>" - a refused attachment (e.g.
@@ -218,17 +218,15 @@ function useCollaboratorExtras() {
   };
 }
 
-// Who can be a ticket's collaborator: the People list (staff, A-Z) as the
-// Requester dropdown shows it, plus anyone already on it who is not in the
+// Who can be a ticket's collaborator: the People list (staff, A-Z), plus anyone already on it who is not in the
 // list, less the requester (already on the ticket).
-function collaboratorOptions(people, keep, requester) {
+function collaboratorPeople(people, keep, requester, nameOf) {
   const req = (requester || '').toLowerCase();
-  const rows = people.filter((p) => !p.external)
-    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }))
-    .map((p) => ({ id: p.email, label: p.name, desc: p.email }));
-  const known = new Set(rows.map((r) => r.id));
-  for (const e of keep || []) if (e && !known.has(e)) { rows.push({ id: e, label: e, desc: e }); known.add(e); }
-  return rows.filter((r) => r.id !== req);
+  const staff = people.filter((p) => !p.external)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }));
+  const known = new Set(staff.map((p) => p.email));
+  const extra = [...new Set(keep || [])].filter((e) => e && !known.has(e)).map((e) => ({ email: e, name: nameOf(e) || e }));
+  return [...staff, ...extra].filter((p) => p.email !== req);
 }
 
 // Plain text from a dialog going out as a reply - escaped, one <p> per line,
@@ -278,6 +276,6 @@ export {
   TICKET_COLUMNS, useTicketSites, areaForTopic, offeredAtIntake, withHelpSubtopic, listedTopic,
   statusOptions, priorityOptions, typeOptions, typeIntakeOptions, slaFilterOptions,
   statusFilterOptions, serviceAreaOptions, groupByOptions, attachmentKindOf, uploadTicketFile,
-  attachFailed, useCollaboratorExtras, collaboratorOptions, escapeHtml, textToHtml,
+  attachFailed, useCollaboratorExtras, collaboratorPeople, escapeHtml, textToHtml,
   readOnlyFieldValue, CSAT_LABELS, returnToTicketAfterRecording,
 };

@@ -133,8 +133,12 @@ class _Reader:
 def may_read(d: models.KbDocument, user: dict, db: Session, who: "_Reader | None" = None) -> bool:
     """WP 5.3: a page with readers is read by them, its owner, reviewer and
     collection owner, Knowledge Base Manage, and - a policy - everyone who
-    must sign it. A page with no readers is read by its whole company."""
+    must sign it. A page with no readers is read by its whole company. The
+    Employee Handbook has readers of its own (kb_handbook.py)."""
     import kb_core
+    import kb_handbook
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.may_read(user, db) if kb_core.is_live(d) else kb_handbook.is_editor(user, db)
     a = readers_of(d)
     if a is None and kb_core.is_live(d):
         return True
@@ -161,8 +165,9 @@ def readable(rows: Iterable[models.KbDocument], user: dict, db: Session) -> list
 
 
 def can_see_page(d: models.KbDocument, user: dict, db: Session) -> bool:
+    import kb_handbook
     me = _email(user)
-    if d.status == "approved":
+    if d.status == "approved" or kb_handbook.is_handbook(d):
         return may_read(d, user, db)
     if is_manage(user, db):
         return True
@@ -176,7 +181,8 @@ def can_see_page(d: models.KbDocument, user: dict, db: Session) -> bool:
 
 
 def visible_pages(rows: Iterable[models.KbDocument], user: dict, db: Session) -> list[models.KbDocument]:
-    rows = wall_rows(rows, user, db)
+    import kb_handbook
+    rows = [d for d in wall_rows(rows, user, db) if not kb_handbook.is_handbook(d) or may_read(d, user, db)]
     if is_manage(user, db):
         return rows
     me = _email(user)
@@ -185,7 +191,7 @@ def visible_pages(rows: Iterable[models.KbDocument], user: dict, db: Session) ->
     who = _Reader(user, db)
     out = []
     for d in rows:
-        if d.status == "approved":
+        if d.status == "approved" or kb_handbook.is_handbook(d):
             if may_read(d, user, db, who):   # WP 5.3
                 out.append(d)
         elif (d.owner_email or "").lower() == me or (d.reviewer_email or "").lower() == me:
@@ -210,6 +216,9 @@ def get_page(db: Session, doc_id: str, user: dict) -> models.KbDocument:
 def can_edit_page(d: models.KbDocument, user: dict, db: Session) -> bool:
     """Edit the page record (a draft's content, or a published page's
     settings / open a revision)."""
+    import kb_handbook
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.is_editor(user, db)
     me = _email(user)
     if is_manage(user, db) or owns_collection(user, db, d.collection_id):
         return True
@@ -226,6 +235,9 @@ def assert_edit(d: models.KbDocument, user: dict, db: Session) -> None:
 def can_approve(d: models.KbDocument, author_email: str, reviewer_email: str, user: dict, db: Session) -> tuple[bool, str]:
     """Second-person approval: the named reviewer, the collection owner or
     Manage - and never the author of the change."""
+    import kb_handbook
+    if kb_handbook.is_handbook(d):
+        return kb_handbook.may_approve(user)
     me = _email(user)
     if me and me == (author_email or "").lower():
         return False, "You can't approve your own change. Ask the reviewer or the collection owner."

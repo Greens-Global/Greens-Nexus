@@ -78,7 +78,7 @@ def upsert(db: Session, *, kind: str, recipient: str, ticket, title: str, body: 
     if not fresh:
         try:
             import push
-            push.queue_push(db, [who], title, body, push._url_for(row), push._tag_for(row))
+            push.queue_bell(db, row)
         except Exception as e:   # never let push break the bell
             print(f"[ticket-bells] push skipped: {e}")
     return row

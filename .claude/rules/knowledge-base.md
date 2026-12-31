@@ -10,6 +10,32 @@ paths:
 
 # Knowledge Base and Training
 
+- **Employee Handbook (Pranshu, 12/31/2026, `backend/kb_handbook.py`,
+  `frontend/src/kb/handbook/`):** ONE Knowledge Base page with a fixed id
+  (`kb_employee_handbook`), stricter than every other page: California
+  employees (`employee_handbook.sees`), HR and Super Administrators only -
+  its own rule in `kb_access`, never the company wall, and never in search,
+  graphs, exports or Ask Nexus for anyone else. HR writes it; any
+  Super Administrator approves a change, their own included (Pranshu,
+  12/31/2026); employees read the old text until then. The editor has two saves: Save (`minor`, nobody
+  signs) and Save and Get Acknowledged (`major`: each California employee
+  gets one email, one bell and the yellow bar, which stays up until they
+  sign - the one exception to "Open closes the notice", `PriorityBar.jsx`).
+  One place to sign, at the end; the signature keeps the signer's time zone
+  and version, and every date shown is THEIR local date. It is written in
+  the Document Builder, the editor of Documents and Templates (Pranshu:
+  "the same editor") - `HandbookEditor.jsx` gives it a `kindApi` with kind
+  `handbook` and the labels to leave out (`hides`); never a second handbook
+  editor, and a new builder command with no place in a handbook joins
+  `HIDES`. The ribbon's formatting is kept by `kb_blocks.sanitize(styled=
+  True)`, for this page only; the reader (`Blocks.jsx`) and the print page
+  (`to_html`) draw it, and the layout around the words is the reader's, so
+  an edit can never lose it. A Word file or PDF (Load From a File, and the
+  editor's Import a File) is read by `importHandbook.js` alone: structure,
+  words, bold and links come in, the file's own look never does. No links to other modules inside it: the hiring packet
+  may show it later. THE REPO IS PUBLIC and the handbook is confidential:
+  its text is loaded from a private file in Settings - never commit it, not
+  in a seed, a test or a screenshot. The Egnyte folder stays beside it.
 - **Knowledge Base filing and links (Neil, 11/02/2026):** a page APPLIES TO
   many departments (`kb_documents.departments`, the original comma column,
   read through `kb_core.departments_of`; default = its collection's
