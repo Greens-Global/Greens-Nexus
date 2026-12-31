@@ -997,7 +997,7 @@ export const DOCS = [
         steps: [
           'Click a task row to open it.',
           'Change its Status (Not Started, In Progress, Completed) or Priority in the fields at the top.',
-          'Write a comment in the box at the bottom and click Comment. To make it an action item for someone, click Assign to... beside the button first and pick them (the button then reads Assign Comment).',
+          'Write a comment in the box at the bottom and click Comment. To make it an action item for someone, hover the posted comment and pick them there.',
           'Click Mark Complete at the top of the task when it is done (in a list, tick the circle on its row). A half-written comment, checklist item or description is kept if you close the task - you are asked to Keep Editing, Save or Discard.',
           'Need to talk it over? Discuss in Teams (left of Share) opens a Teams chat with the task\'s assignees and collaborators, its link already typed.',
         ],

@@ -168,7 +168,7 @@ describe.each([['a computer', false], ['a phone', true]])('the comments on %s', 
     await waitFor(() => expect(commentEl()).toBeTruthy());
     type(box(), '<p>First</p>');
     await act(async () => { fireEvent.click(send()); });
-    expect(state.addComment).toHaveBeenCalledWith(A.id, '<p>First</p>', {});
+    expect(state.addComment).toHaveBeenCalledWith(A.id, '<p>First</p>');
     act(() => { box().commands.insertContent('Next thought'); });
     await act(async () => { ok({ id: 'c9' }); });
     await settle();
