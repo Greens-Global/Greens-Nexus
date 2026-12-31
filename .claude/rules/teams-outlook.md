@@ -5,6 +5,7 @@ paths:
   - "backend/department_teams.py"
   - "backend/timeoff_*.py"
   - "backend/teams_*.py"
+  - "frontend/src/components/CelebrationPref.jsx"
   - "frontend/src/teamsGraph.js"
   - "frontend/src/components/Teams*.jsx"
   - "backend/test_department_teams.py"
@@ -37,6 +38,19 @@ paths:
   moved, never an owner or anyone added by hand; a changed setting takes nobody
   out; never a guest. Waits quietly until the Graph permissions have admin
   consent; dev never writes. `test_department_teams.py` pins it.
+- **Birthdays and work anniversaries in Teams (Neil, 12/30/2026,
+  `teams_celebrations.py`):** one post at 9:00 AM the person's own time, on the
+  day, in the channel their daily messages go to, tagging them. It goes out
+  under NEIL'S name, else their manager's where Neil cannot post ("it should be
+  me as the managing principal sending this out or their manager"). Every line
+  asks the team to join in ("That's the best one"), no emoji, never an age; the
+  lines take turns by channel. People who post no daily message are skipped,
+  except the five Neil placed (`PLACED`) - "except natasha who is basically an
+  external contractor". Never a guest, never someone who turned it off (Profile
+  > Date & Time) or is on leave that day (a vacation or personal day still
+  counts), and a birth date never leaves the server. A birthday and an
+  anniversary on one day are one post. Production only.
+  `test_teams_celebrations.py` pins it.
 - **Time off in Outlook (Neil, 12/05/2026, `timeoff_calendar.py`,
   `docs/Outlook-Calendar-Setup.md`):** OFF until a company turns it on
   (Settings > Time Off & Leave > Time Off in Outlook, `timeoff.outlook`
