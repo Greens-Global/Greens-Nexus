@@ -273,6 +273,94 @@ class ShiftViewTests(unittest.TestCase):
         self._as(VIEWER)
         self.assertIn(self.client.post("/timeclock/schedule/discard-all", json={"include_drafts": True}).status_code, (401, 403))
 
+    # A leaver's shifts (12/30/2026): Discard put back what Offboard had taken
+    # off, so people who left stayed on the live schedule for weeks.
+    DISCARDS = (("discard-all", {"start_date": MON, "end_date": TUE}),
+                ("discard-all", {"include_drafts": True}),
+                ("{id}/discard", None))
+
+    def _left(self, *entries, extra_status=""):
+        """A's People record says they left; `extra_status` = a second record for the same address."""
+        db = database.SessionLocal()
+        try:
+            e = db.query(models.NexusEmployee).filter(models.NexusEmployee.id == f"emp-{A}").first()
+            e.status, e.status_log = "offboarded", list(entries)
+            if extra_status:
+                db.add(models.NexusEmployee(id="emp-view-again", first_name="A", last_name="X", work_email=A,
+                                            status=extra_status, deleted_at=""))
+            db.commit()
+        finally:
+            db.close()
+
+    def _discard_after_leaving(self, path, body, last_day, **kw):
+        """A shared Tuesday shift, marked for removal, then A leaves and the
+        planner discards. Returns (its id, the answer, the row that is left)."""
+        sid = self._place(day=TUE)["id"]
+        self._publish()
+        self.client.delete(f"/timeclock/schedule/{sid}")
+        self._left({"to": "offboarded", "effectiveDate": last_day, "at": "2026-11-16T20:00:00"}, **kw)
+        r = self.client.post("/timeclock/schedule/" + path.format(id=sid), json=body)
+        self.assertEqual(r.status_code, 200, r.text)
+        db = database.SessionLocal()
+        try:
+            row = db.query(models.ScheduledShift).filter(models.ScheduledShift.id == sid).first()
+            return sid, r.json(), row
+        finally:
+            db.close()
+
+    def test_no_discard_brings_back_a_leavers_shift(self):
+        for path, body in self.DISCARDS:
+            with self.subTest(path=path, body=body):
+                self.tearDown()
+                self.setUp()
+                sid, out, row = self._discard_after_leaving(path, body, MON)
+                self.assertIsNone(row)
+                self.assertEqual(out.get("gone") if body is None else out["discarded"], True if body is None else 1)
+                db = database.SessionLocal()
+                try:
+                    last = (db.query(models.ShiftChangeLog).filter(models.ShiftChangeLog.shift_id == sid)
+                            .order_by(models.ShiftChangeLog.at.desc()).first())
+                    self.assertEqual((last.action, last.reason, last.actor), ("removed", "offboarded", ADMIN))
+                    self.assertIn("09:00", last.before_json)         # what it was, so it can be put back
+                finally:
+                    db.close()
+
+    def test_discard_still_restores_the_last_day_and_a_rehire(self):
+        for path, body in self.DISCARDS:
+            for case, last_day, kw in (("worked that day", TUE, {}), ("rehired", MON, {"extra_status": "active"})):
+                with self.subTest(path=path, body=body, case=case):
+                    self.tearDown()
+                    self.setUp()
+                    _sid, _out, row = self._discard_after_leaving(path, body, last_day, **kw)
+                    self.assertEqual((row.published, row.pending_delete), (1, 0))
+
+    def test_a_request_about_a_leavers_discarded_shift_is_canceled(self):
+        for path, body in self.DISCARDS:
+            with self.subTest(path=path, body=body):
+                self.tearDown()
+                self.setUp()
+                sid = self._place(day=TUE)["id"]
+                self._publish()
+                self.client.delete(f"/timeclock/schedule/{sid}")
+                self._left({"to": "offboarded", "effectiveDate": MON})
+                db = database.SessionLocal()
+                try:
+                    db.query(models.ShiftRequest).filter(models.ShiftRequest.id == "req-view").delete()
+                    db.add(models.ShiftRequest(id="req-view", kind="swap", status="pending_manager",
+                                               requester_email=B, shift_id="other", target_email=A, target_shift_id=sid))
+                    db.commit()
+                finally:
+                    db.close()
+                self.client.post("/timeclock/schedule/" + path.format(id=sid), json=body)
+                db = database.SessionLocal()
+                try:
+                    req = db.query(models.ShiftRequest).filter(models.ShiftRequest.id == "req-view").first()
+                    self.assertEqual(req.status, "cancelled")
+                    db.delete(req)
+                    db.commit()
+                finally:
+                    db.close()
+
     # ── Day notes ─────────────────────────────────────────────────────────
 
     def test_day_notes_show_on_the_grid_and_in_my_shifts(self):

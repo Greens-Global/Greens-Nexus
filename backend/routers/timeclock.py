@@ -10863,6 +10863,15 @@ class DiscardAllIn(BaseModel):
     include_drafts: bool = False
 
 
+def _finish_removal(db: Session, row, actor: str, companies=None) -> None:
+    """Discard on a leaver's shift (shift_offboard.after_they_left): it comes
+    off for good, as a Share would take it, instead of going back on."""
+    import shift_calendar
+    shift_log.record(db, "removed", row, actor, before=shift_log.snapshot(row), reason="offboarded", companies=companies)
+    shift_calendar.enqueue_delete(db, row.id, row.employee_email)
+    db.delete(row)
+
+
 @router.post("/schedule/discard-all")
 def discard_all_changes(body: DiscardAllIn, user: dict = Depends(require_schedule_write),
                         db: Session = Depends(get_db)):
@@ -10898,18 +10907,26 @@ def discard_all_changes(body: DiscardAllIn, user: dict = Depends(require_schedul
     # Locked before they are put back (12/29/2026, the planner review -
     # _locked_now); a change a Share took in the meantime is no longer here
     # to discard.
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    lock_requests_for_shifts(db, [r.id for r in mine if r.pending_delete])   # the lock order, as _locked_to_share
     mine = [r for r in _lock_rows(db, mine) if r.published and (r.pending_delete or _pending(r))]
+    import shift_offboard
+    gone = shift_offboard.after_they_left(db, mine)
     # Every discarded change is an event: one read of the companies and one
     # insert for the lot (12/29/2026, the planner review - shift_log.bulk).
     with shift_log.bulk(db, mine) as companies:
         for r in mine:
+            n += 1
+            if r.id in gone:
+                _finish_removal(db, r, user["email"], companies)
+                continue
             shift_log.record(db, "discarded", r, user["email"],
                              before=shift_log.snapshot({**_pending(r), "date": r.work_date, "email": r.employee_email}
                                                        if not r.pending_delete else r, pendingDelete=bool(r.pending_delete)),
                              after=shift_log.snapshot(r), companies=companies)
             r.pending_json, r.pending_delete = "", 0
             restored.append(r.id)
-            n += 1
+    cancel_requests_for_shifts(db, list(gone), user["email"])
     import shift_calendar
     shift_calendar.enqueue(db, restored)   # Phase 3a: the Outlook events follow what staff see
     db.commit()
@@ -10929,7 +10946,13 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
     # The same rows Share locks, locked the same way but without waiting
     # (12/29/2026, the planner review - _locked_now): a Discard never undoes
     # half of a Share in flight.
-    rows = _locked_now(db, _unshared_query(db, user, d0, d1, body.group_id or "", body.emails))
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    query = _unshared_query(db, user, d0, d1, body.group_id or "", body.emails)
+    lock_requests_for_shifts(db, [i for (i,) in query.filter(ScheduledShift.pending_delete == 1)
+                                  .with_entities(ScheduledShift.id)])   # the lock order, as _locked_to_share
+    rows = _locked_now(db, query)
+    import shift_offboard
+    gone = shift_offboard.after_they_left(db, rows)
     # One read of the companies and one insert of the events for the lot
     # (12/29/2026, the planner review - shift_log.bulk).
     with shift_log.bulk(db, rows) as companies:
@@ -10939,6 +10962,8 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
                                  reason="Discarded before sharing", companies=companies)
                 shift_calendar.enqueue_delete(db, r.id, r.employee_email)
                 db.delete(r)
+            elif r.id in gone:
+                _finish_removal(db, r, user["email"], companies)
             else:
                 shift_log.record(db, "discarded", r, user["email"],
                                  before=shift_log.snapshot({**_pending(r), "date": r.work_date, "email": r.employee_email}
@@ -10950,6 +10975,7 @@ def _discard_everything(db: Session, user: dict, body: DiscardAllIn) -> dict:
                 else:
                     restored.append(r.id)
             n += 1
+    cancel_requests_for_shifts(db, list(gone), user["email"])
     shift_calendar.enqueue(db, restored)
     db.commit()
     return {"discarded": n}
@@ -11422,6 +11448,8 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
                               db: Session = Depends(get_db)):
     """Drop a published shift's unshared edit and/or pending removal, back to
     what staff see (Teams "Discard changes")."""
+    from routers.shift_requests import cancel_requests_for_shifts, lock_requests_for_shifts
+    lock_requests_for_shifts(db, [sched_id])   # the lock order: the requests about it, then the shift
     # Row lock, as update_scheduled (12/29/2026, the planner review).
     row = _locked_shift(db, sched_id)
     if not row:
@@ -11431,6 +11459,13 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
         raise HTTPException(403, _outside_team_words(db, user, row))
     if not row.published:
         raise HTTPException(400, "This shift has never been published - edit or remove it instead.")
+    import shift_offboard
+    if shift_offboard.after_they_left(db, [row]):
+        out = _sched_dict(row, {}, effective=True, team_tz=_team_tz(db))
+        _finish_removal(db, row, user["email"])
+        cancel_requests_for_shifts(db, [sched_id], user["email"])
+        db.commit()
+        return {**out, "gone": True}
     if row.pending_delete or _pending(row):
         shift_log.record(db, "discarded", row, user["email"],
                          before=shift_log.snapshot({**_pending(row), "date": row.work_date, "email": row.employee_email}
