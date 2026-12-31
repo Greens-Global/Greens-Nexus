@@ -132,10 +132,16 @@ def cap_of(cfg: dict, level: dict) -> Fraction:
 # Nexus keeps no weekly hours. {"k": "hours", "v": 8} adds hours worked on one
 # day, for leave the law counts (organ or bone marrow donor leave).
 
+WHERE = "By where they work"
+
+
 def is_ca(db: Session, emp) -> bool:
-    """A California employee - the handbook's rule, the one everyone knows."""
+    """An employee who works in California, however they sign in: some of ours
+    are guests in Microsoft (Neil, 12/31/2026: "it doesn't matter that they are
+    external"). Never a contractor."""
     import employee_handbook
-    return employee_handbook.applies(db, emp)
+    return (emp is not None and (emp.employment_type or "") != "contractor"
+            and employee_handbook.works_in_ca(db, emp))
 
 
 def _eligible_now(db: Session, emp, day: str) -> bool:
@@ -193,7 +199,12 @@ def _track(db: Session, emp, today: str) -> None:
     for k, now in (("ca", is_ca(db, emp)), ("eligible", _eligible_now(db, emp, today))):
         was = _value_on(log, k, today)
         if was is None or was != now:
-            set_class(emp, k, now, "" if was is None else today, "system")
+            # A guest was written down as "not California" because of how they
+            # sign in. That was never so, so the answer is put right from the
+            # start, not from today. Answers given since carry WHERE.
+            wrong = (k == "ca" and now and (emp.identity_type or "internal") != "internal"
+                     and all(e.get("by") == "system" and not e.get("v") and e.get("note") != WHERE for e in log if e.get("k") == "ca"))
+            set_class(emp, k, now, "" if was is None or wrong else today, "system", WHERE if k == "ca" else "")
 
 
 def governed(db: Session, email: str, emp=None):

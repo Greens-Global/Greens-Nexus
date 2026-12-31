@@ -225,7 +225,8 @@ paths:
   or paystubs and Nexus drift apart again. QuickBooks does not raise a rate on
   a work anniversary - HR does that there.
 - **California vacation is its own engine from 2027 (Neil, 12/29/2026:
-  "californian employees only"; `backend/ca_vacation.py`,
+  "californian employees only", and 12/31/2026, of employees who sign in as
+  guests: "it doesn't matter that they are external"; `backend/ca_vacation.py`,
   `docs/CA-Vacation.md`).** Off until a dated policy is saved
   (`leave.caVacation`), which in production needs Neil's written approval.
   `leave_balances.period_entries` skips the days it decides; sick time and

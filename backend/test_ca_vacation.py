@@ -321,6 +321,35 @@ class RuleTests(Base):
                 self.work()
                 self.assertEqual(self.sync(), 0)
 
+    def test_how_they_sign_in_does_not_matter(self):
+        """Neil, 12/31/2026: "it doesn't matter that they are external"."""
+        for kind in ("guest", "external"):
+            with self.subTest(kind):
+                self.setUp()
+                self.person("B", identity_type=kind)
+                self.work()
+                self.sync()
+                self.assertAlmostEqual(self.balance(), 80 * QB80, 6)
+        self.setUp()
+        self.person("B", identity_type="guest", employment_type="contractor")
+        self.work()
+        self.assertEqual(self.sync(), 0)
+
+    def test_a_guest_first_written_down_as_not_california_loses_nothing(self):
+        self.person("B", identity_type="guest")
+        cav.set_class(self.emp, "ca", False, "", "system")            # what the first days of 2027 recorded
+        self.db.commit()
+        self.work()
+        self.sync()
+        self.assertAlmostEqual(self.balance(), 80 * QB80, 6)          # from the first day, not from the fix
+        # A real move is still a change from that day on.
+        self.setUp()
+        self.person("B", identity_type="guest", state="TX")
+        self.work()
+        self.sync()
+        self.emp.state = "CA"
+        self.assertEqual(self.sync(), 0)
+
     def test_nothing_runs_until_a_policy_is_saved(self):
         lb._put_setting(self.db, cav.KEY, "[]", BOSS)
         self.person("B")
