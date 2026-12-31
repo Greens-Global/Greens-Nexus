@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from urllib.parse import quote
 import os
 import uuid
 from datetime import datetime, timezone
@@ -119,20 +120,75 @@ def queue_push(db: Session, recipients: list, title: str, body: str, url: str = 
     return n
 
 
+# The web's address-bar names for some views (frontend lib/routes.js VIEW_TO_PATH).
+_VIEW_PATH = {"inventory": "itemmanagement", "ops": "construction", "myhr": "workday", "bi": "insights",
+              "shifts": "team", "support": "help-center", "credvault": "passwords", "documents": "files"}
+
+# Bells whose screen comes from the type alone - the web bell's destinationFor
+# (components/NotificationBell.jsx); these rows often carry no action.
+_TYPE_PATH = {
+    "allocate_request": "/itemmanagement/requests:handover",
+    "allocator_needed": "/itemmanagement/requests:handover",
+    "checkout_pending": "/itemmanagement/requests:approve",
+    "extension_pending": "/itemmanagement/requests:approve",
+    "item_returned": "/itemmanagement/requests:done",
+    "perm_return": "/itemmanagement/requests:returns",
+    "time_missed_out": "/timeclock",
+    "time_overtime": "/timeclock",
+    "announcement": "/",
+    "ir_capital_call_issued": "/investor-relations/investor-capital-calls",
+}
+for _t in ("approved", "rejected", "cancelled", "allocated", "extension_resolved", "extension_approved",
+           "extension_declined", "perm_assign", "perm_update"):
+    _TYPE_PATH[_t] = "/itemmanagement/mystuff"
+for _t in ("req_fulfill", "req_pending", "req_update", "req_approved", "req_rejected"):
+    _TYPE_PATH[_t] = "/workday/purchase"
+
+
+def _safe_path(v) -> str:
+    # Same-origin paths only: "//host/x" and "\\host" resolve to another
+    # site in the worker's `new URL(url, origin)`.
+    if isinstance(v, str) and v.startswith("/") and not v.startswith(("//", "/\\")):
+        return v
+    return ""
+
+
 def _url_for(n: models.NexusNotification) -> str:
-    """The screen a tap should open: the bell's own action link when it has
-    one, else the dashboard, where the bell lives."""
+    """The screen a tap should open, as the web address of the record - the
+    same place the web bell opens (NotificationBell.jsx destinationFor plus
+    the task / ticket it names), so a phone or a browser lands on the record
+    rather than the dashboard: the bell's own action link when it has one,
+    else the task or ticket it names, else its view and tab, else the page
+    for its type, else the dashboard, where the bell lives."""
     try:
         act = json.loads(n.action or "null") if n.action else None
     except ValueError:
         act = None
-    if isinstance(act, dict):
-        for k in ("url", "href", "path"):
-            v = act.get(k)
-            # Same-origin paths only: "//host/x" and "\\host" resolve to
-            # another site in the worker's `new URL(url, origin)`.
-            if isinstance(v, str) and v.startswith("/") and not v.startswith(("//", "/\\")):
-                return v
+    if not isinstance(act, dict):
+        act = {}
+    for k in ("url", "href", "path"):
+        v = _safe_path(act.get(k))
+        if v:
+            return v
+    task_id = str(act.get("taskId") or "").strip()
+    if task_id:
+        return f"/tasks?task={quote(task_id, safe='')}"
+    ticket_id = str(act.get("ticketId") or "").strip()
+    if ticket_id:
+        where = "help-center" if act.get("view") == "support" else "tickets"
+        return f"/{where}?ticket={quote(ticket_id, safe='')}"
+    ntype = n.type or ""
+    if ntype in _TYPE_PATH:
+        return _TYPE_PATH[ntype]
+    if ntype.startswith("ir_distribution_"):
+        return "/investor-relations/investor-distributions"
+    view = str(act.get("view") or "").strip()
+    if view and view.replace("-", "").replace("_", "").isalnum():
+        path = "/" + _VIEW_PATH.get(view, view)
+        sub = str(act.get("sub") or "").strip()
+        if sub:
+            path += "/" + quote(sub, safe=":@-_.")
+        return "/" if path == "/dashboard" else path
     return "/"
 
 
@@ -273,8 +329,11 @@ def _send_batch(db: Session | None = None) -> int:
                 if ok:
                     dev.last_error = ""
                 elif gone:
+                    # Apple says the token is dead: drop the device, and say so
+                    # on the row - "sent, no error" must mean Apple took it.
                     db.delete(dev)
                     dead.add(dev.id)
+                    errors.append(f"iPhone removed ({dev.bundle_id or 'app'}, {dev.environment or 'production'}): {err}")
                 else:
                     dev.last_error = err
                     errors.append(err)

@@ -456,7 +456,7 @@ function ShiftForm({ cell, ex, isOpen, presets, quickPicks = [], groups, people,
           )}
           {onDiscard && (ex?.pendingDelete || ex?.hasChanges) && (
             <LoadingButton className="" icon={<RotateCcw size={13} />} onClick={() => said(answeredThen(onDiscard(ex.id), leave))} busyLabel="Discarding…" doneLabel="Discarded" disabled={busy}
-              title="Go back to the version the team sees" style={{ ...LINK_BTN, color: 'var(--muted)' }}>Discard Changes</LoadingButton>
+              title="Drop the changes not shared yet" style={{ ...LINK_BTN, color: 'var(--muted)' }}>Discard Changes</LoadingButton>
           )}
           {!ex && onTimeOff && <button type="button" onClick={onTimeOff} style={{ ...LINK_BTN, color: 'var(--muted)' }}>Time Off Instead</button>}
         </>, links)}

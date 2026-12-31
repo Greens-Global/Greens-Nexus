@@ -8,6 +8,8 @@ stay as the record of what was scheduled. Offboarding applies the morning
 AFTER the last day, so cutting at "today" kept that morning's shift. Called from
 routers/hr.apply_status_change in the same session as the items force-
 return and the task handover; it never commits and never raises.
+
+A Discard never brings them back (`after_they_left`, 12/30/2026).
 """
 from datetime import date
 
@@ -42,3 +44,26 @@ def remove_future_shifts(db, email: str, actor: str, today: date = None, last_da
             db.delete(r)
             out["deleted"] += 1
     return out
+
+
+def after_they_left(db, rows) -> set:
+    """Ids of the shifts in `rows` waiting to be removed that a Discard must
+    not put back: the person has left and the day is after their last one.
+    Discarding used to return them to the live schedule, where people who had
+    left stood for weeks (12/30/2026). Only when EVERY People record for the
+    address is Left - a rehire's shifts go back like anyone's."""
+    from exit_statement import _left_entry
+    marked = [r for r in rows if r.pending_delete and r.employee_email]
+    if not marked:
+        return set()
+    E = models.NexusEmployee
+    people: dict = {}
+    for e in db.query(E).filter(func.lower(E.work_email).in_({r.employee_email.lower() for r in marked})).all():
+        people.setdefault(e.work_email.lower(), []).append(e)
+    last_day = {}
+    for em, records in people.items():
+        if all((e.status or "") == "offboarded" for e in records):
+            left = [_left_entry(e) for e in records]
+            last_day[em] = max((x.get("effectiveDate") or x.get("at") or "")[:10] for x in left) or date.today().isoformat()
+    return {r.id for r in marked
+            if r.employee_email.lower() in last_day and r.work_date > last_day[r.employee_email.lower()]}
