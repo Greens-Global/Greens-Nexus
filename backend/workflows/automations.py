@@ -184,6 +184,9 @@ def jobs() -> list[dict]:
              "Adds new people to their department's team in Microsoft Teams, and takes out the ones it added when "
              "they leave or change department. Off: nobody is added or taken out.",
              "Every 5 minutes", "companies"),
+        _job("teams_celebrations", "Birthdays and Work Anniversaries",
+             "Asks the team to join in wishing someone well, in the Teams channel they post to, at 9:00 AM their "
+             "time on the day. Off: nothing is posted.", "Every 10 minutes"),
         _job("weather_call", "Weather Call Follow-Up", "A second text to anyone silent after 30 minutes.",
              "Every minute", "shifts:shift-weather"),
         _job("interview_followup", "Interview Follow-Up", "Reminds interviewers to leave their vote.", "Hourly",

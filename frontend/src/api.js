@@ -1865,6 +1865,9 @@ export const api = {
   // Workflow texts: may a workflow's Send A Text Message text you (workflows/packs/core.py "sms")
   getMyTextPrefs:    ()          => req('/roles/me/text-prefs'),
   setMyTextPrefs:    (on)        => req('/roles/me/text-prefs', { method: 'PUT', body: JSON.stringify({ workflowTexts: !!on }) }),
+  // Birthday and work anniversary posts about me in Teams (teams_celebrations.py).
+  getMyCelebrations: ()          => req('/roles/me/celebrations'),
+  setMyCelebrations: (on)        => req('/roles/me/celebrations', { method: 'PUT', body: JSON.stringify({ on: !!on }) }),
 
   // ── Customizable dashboards (drag-and-drop widget layouts) ──
   dashViews:      (target)     => req(`/dashboards/views?target=${encodeURIComponent(target)}`),
