@@ -9,7 +9,7 @@ import { useTasks } from './TasksContext';
 import { EMPTY_FILTER, matchesFilter, sortTasks, groupTasks, taskIdFromUrl, clearTaskIdFromUrl, personScoped, rootParent, effectiveProjectId, taskExportRows, taskAssignees, fmtDate, todayISO, fieldsForProject, waitingOnOthers } from './lib';
 import { projectOptions } from './myTasksProjectOptions';
 import { NX, FONT, btn, CONTROL_H, CONTROL_FS, PRIORITY_META, input as inputStyle, isMissed, MISSED_TITLE } from './theme';
-import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark } from './components';
+import { Avatar, EmptyState, useIsMobile, DateField, TaskCountBadges, SearchSelect, ExportMenu, usePeople, EmptyMark, ExternalTag } from './components';
 import { ProductivityBar, MobileFilters } from './productivity';
 import MobileTaskBar from './MobileTaskBar';
 import TaskCreate from './TaskCreate';
@@ -172,7 +172,9 @@ function CollaboratorPicker({ value = [], people, onChange, anchor }) {
           {teamRows > 0 && filtered.length > 0 && <div role="presentation" style={{ padding: '9px 8px 4px', fontSize: 11, fontWeight: 700, color: NX.faint }}>People</div>}
           {filtered.map((u, i) => (
             <label key={u.email} {...nav.optionProps(i)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 8px', fontSize: 13, cursor: 'pointer' }}>
-              <input type="checkbox" className="nx-check" checked={value.includes(u.email)} onChange={() => toggle(u.email)} /> {u.name}
+              <input type="checkbox" className="nx-check" checked={value.includes(u.email)} onChange={() => toggle(u.email)} />
+              <span style={{ flex: 1, minWidth: 0 }}>{u.name}</span>
+              {u.external && <ExternalTag />}
             </label>
           ))}
           {filtered.length === 0 && teamRows === 0 && <div style={{ padding: 8, fontSize: 12, color: NX.faint }}>{people.length === 0 ? 'No people' : 'No match'}</div>}
@@ -371,7 +373,7 @@ export default function MyTasksView({ onNavigate, actions }) {
   // only whoever was already on a task or a project, so most colleagues
   // could not be found there (11/17/2026). Someone already on a task who is
   // not in the list stays in it, so they can still be taken off.
-  const directory = usePeople();
+  const directory = usePeople(true);   // assignee/collaborators - see TaskDetailDrawer
   const people = useMemo(() => {
     const seen = new Map(directory.map((u) => [u.email, u]));
     for (const t of tasks) for (const em of (t.followerIds || [])) if (em && !seen.has(em)) seen.set(em, { email: em, name: nameOf(em) });

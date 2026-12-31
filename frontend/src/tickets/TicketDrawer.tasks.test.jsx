@@ -17,7 +17,8 @@ vi.mock('../api', () => {
   return { api: new Proxy({}, { get: () => empty }) };
 });
 // The task drawer stands in as a stub: this is about the ticket's side.
-vi.mock('../tasks/TaskDetailDrawer', () => ({
+vi.mock('../tasks/TaskDetailDrawer', async (importOriginal) => ({
+  ...(await importOriginal()),
   default: ({ taskId, onClose, onBackToTicket }) => (
     <div role="dialog" aria-label="task">
       Task {taskId}

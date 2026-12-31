@@ -74,6 +74,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
   const showWorkload = !lockedProjectId && canManage;
   const viewKinds = showWorkload ? VIEW_KINDS : VIEW_KINDS.filter((v) => v.key !== 'workload');
   const people = usePeople();
+  const assignable = usePeople(true);   // assignee/collaborators - see TaskDetailDrawer
   const isMobile = useIsMobile();
   // Remembered per person, not per project: this is "how I like to look at a
   // task list", the same answer on every project I open.
@@ -494,7 +495,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       <RowColorsProvider map={rowScope.map}>
       <div className="nx-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto', background: NX.canvas, paddingBottom: isMobile ? 88 : undefined }}>
         {view === 'list' ? (
-          <RichListView visible={visible} group={group} sort={sort} setSort={setSort} ctx={ctx} store={store} people={people} selected={selected} setSelected={setSelected} toggleSel={toggleSel} onOpen={setOpenId} onSelectAll={selectAll} lockedProjectId={lockedProjectId} hidden={hiddenCols} setHidden={setHiddenCols} onFullCreate={openCreate} customSections={sec} canManageFields={canManage} narrowed={narrowed} />
+          <RichListView visible={visible} group={group} sort={sort} setSort={setSort} ctx={ctx} store={store} people={assignable} selected={selected} setSelected={setSelected} toggleSel={toggleSel} onOpen={setOpenId} onSelectAll={selectAll} lockedProjectId={lockedProjectId} hidden={hiddenCols} setHidden={setHiddenCols} onFullCreate={openCreate} customSections={sec} canManageFields={canManage} narrowed={narrowed} />
         ) : (view === 'board' ? boardTasks : view === 'timeline' ? timelineTasks : visible).length === 0 ? (
           narrowed
             ? <EmptyState icon={CheckCircle2} title="No Matching Tasks" hint="Nothing matches your search or filters." />
@@ -534,7 +535,7 @@ export default function TasksWorkspace({ lockedProjectId = null, mine = false, t
       )}
 
       {/* Bulk bar */}
-      {view === 'list' && <BulkActionBar selected={selected} clearSel={clearSel} store={store} people={people} lockedProjectId={lockedProjectId} isMobile={isMobile} sections={sec} />}
+      {view === 'list' && <BulkActionBar selected={selected} clearSel={clearSel} store={store} people={assignable} lockedProjectId={lockedProjectId} isMobile={isMobile} sections={sec} />}
 
       {templating && lockedProject && (
         <SaveTemplateModal projectId={lockedProject.id} onClose={() => setTemplating(false)} />

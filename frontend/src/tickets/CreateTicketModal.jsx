@@ -19,7 +19,7 @@ import {
 import { NX, FONT, btn, input as inputStyle, PRIORITY_ORDER, PRIORITY_META } from '../tasks/theme';
 import { PrioritySignal } from '../components/StatusLabel';
 import { setPendingOpen } from '../lib/pendingOpen';
-import { Modal, usePeople, useIsMobile } from '../tasks/components';
+import { Modal, PersonSelect, PersonMultiSelect, usePeople, useIsMobile } from '../tasks/components';
 import { dialog as appDialog } from '../ui/dialog';
 import { BottomSheet } from '../tasks/MobileTaskBar';
 import {
@@ -35,7 +35,7 @@ import {
 import { HELP_SUBTOPIC_KEY, topicOptions } from './ticketMeta';
 import { useTicketConfig, COMPANY_FIELD, typeRequiresApproval } from './ticketConfig';
 import {
-  TypeFieldInput, TicketSelect, TicketPeopleMultiSelect,
+  TypeFieldInput, TicketSelect,
 } from './TicketAtoms';
 import TicketDeflection from '../support/TicketDeflection';
 // Help Center (Oct 2026): what is already known to be broken, and the
@@ -94,7 +94,10 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   // view (Support), before the store has loaded.
   const me = (myEmail || roleEmail || '').toLowerCase();
   // The curated Nexus People list (/myhr/directory) - never M365/GAL.
-  const people = usePeople();
+  // Externals come too, for Requester alone (Neil, 12/31/2026); `people` is
+  // the staff every other field offers.
+  const everyone = usePeople(true);
+  const people = useMemo(() => everyone.filter((p) => !p.external), [everyone]);
   const collabExtras = useCollaboratorExtras();
   const isMobile = useIsMobile();
   const [companies, setCompanies] = useState([]);
@@ -240,30 +243,23 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
   // for them again; radios are asked as dropdowns; and the error-message
   // question only appears once the department is IT (Neil, Oct 1).
   const typeFieldDefs = useMemo(() => intakeFieldsFor(form.type, deptName), [form.type, deptName]);
-  // Requester picker: me first, then everyone else on the People list.
+  // Requester picker: me first, then everyone else on the People list, externals said so.
   const requester = form.requesterId || me;
-  const requesterOptions = useMemo(() => {
-    const nameFor = (email) => people.find((p) => p.email === email)?.name || email;
-    const others = people.filter((p) => p.email !== me && !p.external)
-      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }))
-      .map((p) => ({ id: p.email, label: p.name, desc: p.email }));
-    const mine = me ? [{ id: me, label: `${nameFor(me)} (Me)`, desc: me }] : [];
-    // Someone picked who is not in the loaded list (a recording draft from a
-    // session where the list differed) still shows as themselves.
-    const known = new Set([me, ...others.map((o) => o.id)]);
-    const extra = requester && !known.has(requester) ? [{ id: requester, label: requester, desc: '' }] : [];
-    return [...mine, ...extra, ...others];
-  }, [people, me, requester]);
+  const requesterPeople = useMemo(() => {
+    const mine = me ? [{ email: me, name: `${everyone.find((p) => p.email === me)?.name || me} (Me)` }] : [];
+    return [...mine, ...everyone.filter((p) => p.email !== me)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'en', { sensitivity: 'base' }))];
+  }, [everyone, me]);
   const onBehalf = !!requester && !!me && requester !== me;
-  // A converted task's owner who is not on the People list (an external
-  // collaborator) cannot be a requester - fall back to me once the list is in.
+  // A converted task's owner who is not staff is not carried over as the
+  // requester (they would be emailed) - fall back to me once the list is in.
   useEffect(() => {
     if (fromTask && people.length && form.requesterId && form.requesterId !== me
-        && !people.some((p) => p.email === form.requesterId && !p.external)) set('requesterId', me || null);
+        && !people.some((p) => p.email === form.requesterId)) set('requesterId', me || null);
     // The same for its collaborators (12/16/2026): a ticket takes only staff
     // on the People list, and one outside name would refuse the whole ticket.
     if (fromTask && people.length) {
-      const staff = new Set(people.filter((p) => !p.external).map((p) => p.email));
+      const staff = new Set(people.map((p) => p.email));
       const kept = (form.watcherIds || []).filter((e) => e === me || staff.has(e));
       if (kept.length !== (form.watcherIds || []).length) set('watcherIds', kept);
     }
@@ -546,7 +542,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
     const t = done.ticket;
     const code = ticketNoShort(t.code);
     const desk = deptName || t.hrDepartmentName || '';
-    const forName = onBehalf ? (people.find((p) => p.email === requester)?.name || requester) : '';
+    const forName = onBehalf ? (everyone.find((p) => p.email === requester)?.name || requester) : '';
     const link = `${window.location.origin}/support?ticket=${t.id}`;
     const openIt = () => {
       const here = window.location.pathname.split('/')[1];
@@ -871,9 +867,8 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
           see it as theirs, and confirm or reopen it; you stay on as a watcher. */}
       <div style={railRow}>
         {railHead('Requester')}
-        <TicketSelect value={requester} onChange={(v) => set('requesterId', v || me || null)}
-          options={requesterOptions} placeholder="Select a person" searchPlaceholder="Search people…"
-          emptyText="No one matches." style={sel} />
+        <PersonSelect value={requester} onChange={(v) => set('requesterId', v || me || null)} people={requesterPeople}
+          allowNone={false} placeholder="Select a person" ariaLabel="Requester" />
         {sub(onBehalf
           ? 'Raising this on their behalf - they get the updates, and you can still follow it.'
           : 'Raising it for someone else? Pick them here.')}
@@ -882,8 +877,8 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
           should follow it - they can open it, reply and get its updates. */}
       <div style={railRow}>
         {railHead('Collaborators')}
-        <TicketPeopleMultiSelect value={form.watcherIds || []} options={requesterOptions.filter((o) => o.id !== requester)} {...collabExtras}
-          onChange={(list) => set('watcherIds', list)} />
+        <PersonMultiSelect value={form.watcherIds || []} people={people.filter((p) => p.email !== requester)} {...collabExtras}
+          onChange={(list) => set('watcherIds', list)} placeholder="Add collaborators…" addTitle="Add collaborator" ariaLabel="Collaborators" />
         {sub('Anyone else who should follow it and can reply.')}
       </div>
       {/* Company picker (Sep 19, Pranshu) - only once an admin has turned it
@@ -995,7 +990,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
     // edge and full height beside the form.
     children: (
       <div onPaste={onFormPaste} style={isMobile ? { display: 'contents' } : {
-        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(260px, 300px)', margin: -20, flex: '1 0 auto',
+        display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) clamp(300px, 30%, 460px)', margin: -20, flex: '1 0 auto',
       }}>
         {main}
         {rail}

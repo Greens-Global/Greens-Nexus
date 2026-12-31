@@ -129,7 +129,7 @@ const isTicketPing = (payload) => String(payload?.new?.kind || '').startsWith('t
 
 export function TasksProvider({ children }) {
   const { myEmail } = useRole();
-  const nameOf = useNameResolver();
+  const nameOf = useNameResolver(true);
 
   // Seed from the module-scope cache (taskStore): a prefetch at boot, or an
   // earlier visit, means this mount opens with the data already in hand and

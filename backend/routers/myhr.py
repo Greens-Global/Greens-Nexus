@@ -988,10 +988,12 @@ def may_see_externals(user: dict, db: Session) -> bool:
     """Who may see guests' and externals' addresses (Sep 22, 2026): an
     external's work email is the personal address they were invited with, so
     only callers who can assign work to them - managers and above, or an
-    editor-or-better Tasks grant. The directory and the person card share it."""
-    import auth
+    editor-or-better Tasks grant - or who raise tickets for them: the service
+    desk (Neil, 12/31/2026). The directory and the person card share it."""
+    import auth, ticket_roles
     return (int(user.get("level") or 0) >= auth._LEVELS["manager"]
-            or auth._module_level(user["email"], "tasks", db) >= auth._MODULE_LEVEL_RANK["editor"])
+            or auth._module_level(user["email"], "tasks", db) >= auth._MODULE_LEVEL_RANK["editor"]
+            or ticket_roles.can_work_queue(user, db))
 
 
 @router.get("/directory")
@@ -1025,7 +1027,8 @@ def people_directory(include_external: bool = False,
     Who may see externals (Sep 22, 2026): an external's "work email" is the
     personal address they were invited with (often Gmail), so the opt-in is
     honored only for callers who can actually assign work to them - managers
-    and above, or anyone with an editor-or-better grant on the Tasks module.
+    and above, anyone with an editor-or-better grant on the Tasks module, or
+    the service desk.
     Everyone else gets the same list as if they had not asked (Neil's
     security-debt list: the whole company could pull those addresses)."""
     import cache, auth

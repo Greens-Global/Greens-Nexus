@@ -35,11 +35,9 @@ describe('ticket collaborators', () => {
   it('shows who is on it, and an added one is saved at once', async () => {
     render(<TicketDrawer ticketId="t1" onClose={() => {}} />);
     expect(screen.getByText('Collaborators')).toBeTruthy();
-    expect(await screen.findByText('Sai Kumar')).toBeTruthy();
-    // The Requester dropdown's look: a search box, then name over email.
-    fireEvent.click(screen.getByRole('button', { name: 'Collaborators' }));
+    // The task sheet's own cell and menu: a line each with an x, a click opens the list.
+    fireEvent.click(await screen.findByRole('button', { name: 'Collaborators: Sai Kumar' }));
     expect(screen.getByPlaceholderText('Search people…')).toBeTruthy();
-    expect(screen.getByText('urmi@example.com')).toBeTruthy();
     await act(async () => { fireEvent.click(screen.getByText('Urmi Patel')); });
     expect(updateTicket).toHaveBeenCalledTimes(1);
     expect(updateTicket).toHaveBeenCalledWith('t1', { watcherIds: ['sai@example.com', 'urmi@example.com'] });

@@ -94,8 +94,13 @@ const composer = () => screen.getByTestId('ticket-composer');
 const box = () => within(composer()).getByRole('textbox');
 const type = (words) => fireEvent.change(box(), { target: { value: words } });
 const modeButton = (name) => within(composer()).getByRole('button', { name });
-const prioritySelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'urgent'));
-const statusSelect = () => screen.getAllByRole('combobox').find((el) => [...el.options].some((o) => o.value === 'waiting_user'));
+// The task sheet's own menu (MenuSelect): open the field, pick the word.
+const pick = async (field, word) => {
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: field })); });
+  const rows = screen.getAllByRole('button', { name: word }).filter((b) => b.classList.contains('nx-menu-row'));
+  await act(async () => { fireEvent.click(rows[rows.length - 1]); });
+};
+const shows = (field) => screen.getByRole('button', { name: field }).textContent;
 const open = async (props = {}) => {
   const onClose = vi.fn();
   const view = render(<TicketDrawer ticketId="t1" onClose={onClose} {...props} />);
@@ -163,7 +168,7 @@ describe('the ticket screen on a computer', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(box().value).toBe('');
     expect(screen.queryByTestId('ticket-sent-line')).toBeNull();
-    expect(statusSelect().value).toBe('in_progress');   // Send never moves the status
+    expect(shows('Status')).toBe('In Progress');   // Send never moves the status
   });
 
   it('Send does nothing with an empty box', async () => {
@@ -252,7 +257,7 @@ describe('the ticket screen on a computer', () => {
 
   it('picking Resolved in Status turns the reply box to Resolve - nothing is saved, no popup', async () => {
     await open();
-    await act(async () => { fireEvent.change(statusSelect(), { target: { value: 'resolved' } }); });
+    await pick('Status', 'Resolved');
     expect(updateTicket).not.toHaveBeenCalled();
     expect(composer().getAttribute('data-mode')).toBe('resolve');
     expect(screen.getAllByRole('dialog').length).toBe(1);   // the ticket itself, nothing over it
@@ -261,11 +266,11 @@ describe('the ticket screen on a computer', () => {
   it('a field saves the moment it changes, with Undo', async () => {
     const undo = vi.spyOn(dialog, 'undo').mockImplementation(() => {});
     await open();
-    await act(async () => { fireEvent.change(prioritySelect(), { target: { value: 'high' } }); });
+    await pick('Priority', 'High');
     expect(updateTicket.mock.calls).toEqual([['t1', { priority: 'high' }]]);
     expect(undo).toHaveBeenCalledWith('Priority set to High.', expect.any(Function));
     updateTicket.mockClear();
-    await act(async () => { fireEvent.change(statusSelect(), { target: { value: 'on_hold' } }); });
+    await pick('Status', 'On Hold');
     expect(updateTicket.mock.calls).toEqual([['t1', { status: 'on_hold' }]]);
     expect(undo).toHaveBeenLastCalledWith('Status set to On Hold.', expect.any(Function));
     // Undo puts the old value back with one more save.

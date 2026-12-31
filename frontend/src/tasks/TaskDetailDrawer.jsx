@@ -438,24 +438,26 @@ export default function TaskDetailDrawer({ taskId, onClose, onEdit, initialTab =
   // resizable width (persisted); default the standard record sheet, expand → full width.
   const maxW = typeof window !== 'undefined' ? window.innerWidth : 1200;
   // The standard record sheet (Neil, 12/11/2026 - components.jsx
-  // RECORD_SHEET_WIDTH): everyone starts there once (a new key), then the
-  // edge they drag is kept as before.
+  // RECORD_SHEET_WIDTH) is the least it opens at (12/31/2026); an edge dragged
+  // wider is kept as a share of the window, so a big screen's width does not
+  // fill a laptop's (v3: v2 held pixels). 0 = never dragged.
   const standardW = recordSheetPx(maxW);
-  const [width, setWidth] = useState(() => {
-    const saved = Number(localStorage.getItem('nexus.taskDrawerWidth.v2'));
-    return saved >= 420 ? Math.min(saved, maxW) : standardW;
+  const [dragged, setWidth] = useState(() => {
+    const share = Number(localStorage.getItem('nexus.taskDrawerWidth.v3'));
+    return share > 0 && share <= 1 ? Math.round(share * maxW) : 0;
   });
-  useEffect(() => { localStorage.setItem('nexus.taskDrawerWidth.v2', String(width)); }, [width]);
+  const width = Math.max(standardW, Math.min(dragged, maxW));
+  useEffect(() => { localStorage.setItem('nexus.taskDrawerWidth.v3', String(dragged / maxW)); }, [dragged, maxW]);
   const dragging = useRef(false);
   useEffect(() => {
-    const move = (e) => { if (dragging.current) setWidth(Math.max(420, Math.min(maxW, maxW - e.clientX))); };
+    const move = (e) => { if (dragging.current) setWidth(Math.max(standardW, Math.min(maxW, maxW - e.clientX))); };
     const up = () => { dragging.current = false; document.body.style.userSelect = ''; };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
     return () => { window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); };
-  }, [maxW]);
+  }, [maxW, standardW]);
   const expanded = width >= maxW - 2;
-  const toggleExpand = () => setWidth(expanded ? standardW : maxW);
+  const toggleExpand = () => setWidth(expanded ? 0 : maxW);
 
   // A sheet over this one (Create Ticket, a picker) recedes it a little.
   // Only the real drawer joins: the loading placeholder below is no sheet,
@@ -1440,6 +1442,7 @@ export const sameValue = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(
  *  color on a dot, a chevron (Neil, Oct 14 2026 - a bare chip did not read as
  *  something that could be changed). */
 // `mark(key)` draws an option's own mark (the priority chevrons) instead of a dot.
+// An option's `desc` stands under its label in the menu (a ticket's Type).
 // `fill`: the button takes its row's width instead of `width` (the computer's
 // fields column is narrower than 200 beside its labels).
 export function MenuSelect({ label, color, options, current, onPick, ariaLabel, width = 200, mark, fill = false, cell = false }) {
@@ -1460,7 +1463,7 @@ export function MenuSelect({ label, color, options, current, onPick, ariaLabel, 
     )}>
       {(close) => options.map((o) => (
         <MenuItem key={o.key} icon={mark ? mark(o.key) : dot(o.color)} onClick={() => { onPick(o.key); close(); }}>
-          <span style={{ flex: 1 }}>{o.label}</span>
+          <span style={{ flex: 1 }}>{o.label}{o.desc && <span style={{ display: 'block', marginTop: 2, fontSize: 12, lineHeight: 1.35, color: NX.dim }}>{o.desc}</span>}</span>
           {o.key === current && <Check size={13} style={{ color: NX.blueInk }} />}
         </MenuItem>
       ))}
@@ -1654,9 +1657,9 @@ function OverviewTab({ task, patch, readOnly = false, canComment = true, canEdit
             <span style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', minWidth: 0 }}>
               {followers.length === 0 && <span style={{ color: NX.faint, fontWeight: 400 }}>No collaborators</span>}
               {followers.map((em) => (
-                <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px 2px 2px', fontSize: 12, color: NX.ink, fontWeight: 400 }}>
+                <span key={em} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, background: NX.surface2, border: `1px solid ${NX.border}`, borderRadius: 20, padding: '2px 7px 2px 2px', fontSize: 12, color: NX.ink, fontWeight: 400, maxWidth: '100%', boxSizing: 'border-box' }}>
                   <Avatar email={em} name={nameOf(em)} size={18} card={false} />
-                  {nameOf(em)}
+                  <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}>{nameOf(em)}</span>
                   {/* A span: it sits inside the trigger button. */}
                   <span role="button" tabIndex={-1} title={`Remove ${nameOf(em)}`}
                     onClick={(e) => { e.stopPropagation(); setFollowers(followers.filter((x) => x !== em)); }}

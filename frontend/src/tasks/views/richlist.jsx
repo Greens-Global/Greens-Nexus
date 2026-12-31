@@ -24,7 +24,7 @@ import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STAT
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
 import { selectionAfterClick, selectionAfterArrow } from '../rowSelection';
 import { LabelPill, LabelStrip, labelKey, mergeLabels, useLabelColors } from '../labels';
-import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile, EmptyMark } from '../components';
+import { Avatar, useClickOutside, DateField, TaskCountBadges, SearchSelect, UnassignedAvatar, localTodayISO, useIsMobile, EmptyMark, ExternalTag } from '../components';
 import { FormulaValue, FormulaFieldModal } from '../FormulaColumn';
 import { formulaEngineFor, fieldNameProblem } from '../formula';
 import { totalKind, aggsFor, aggLabel, totalFor, formatTotal, useColumnTotals } from '../totals';
@@ -307,6 +307,7 @@ function AssigneeCell({ value, people, onSelect, compact }) {
               <div key={p.email} className="nx-menu-row" {...nav.optionProps(typed ? i : i + 1)} onClick={() => pick(p.email)} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', fontSize: 13, cursor: 'pointer', color: NX.ink }}>
                 <Avatar email={p.email} name={p.name} size={22} card={false} />
                 <span style={{ flex: 1 }}>{p.name}</span>
+                {p.external && <ExternalTag />}
                 {p.email === value && <Check size={14} style={{ color: NX.blueInk }} />}
               </div>
             ))}
@@ -397,6 +398,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
     ...assignees.slice(1).map((email) => ({ kind: 'assignee', email })),
     ...followers.map((email) => ({ kind: 'follower', email })),
   ];
+  const staff = useMemo(() => people.filter((p) => !p.external), [people]);   // a custom People field stays staff only
   const fit = peopleStackLayout(personWidth, roster.length);
   const people_ = { ...fit, shown: roster.slice(0, fit.shown), rest: roster.slice(fit.shown) };
   // Zebra band on alternate rows - with this many columns the eye needs
@@ -609,7 +611,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
     }
     return (
       <div className="rl-cell" style={{ ...editCell, justifyContent: 'center' }} onClick={(e) => e.stopPropagation()}>
-        <FieldCell field={f} value={(t.customFieldValues || {})[f.id]} people={people}
+        <FieldCell field={f} value={(t.customFieldValues || {})[f.id]} people={staff}
           onChange={(v) => store.updateTask(t.id, { customFieldValues: { ...(t.customFieldValues || {}), [f.id]: v } })} />
       </div>
     );
