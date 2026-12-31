@@ -261,5 +261,38 @@ class Configured(unittest.TestCase):
         self.assertIn("to_thread", src)
 
 
+class IphoneRemoved(unittest.TestCase):
+    """Apple refusing a token (BadDeviceToken, DeviceTokenNotForTopic,
+    Unregistered) drops the iPhone AND says so on the outbox row: a row marked
+    sent with no error must mean Apple took the push (Dec 31, 2026 - a push
+    that never arrived showed as sent, no error)."""
+
+    def setUp(self):
+        _clear()
+        db = database.SessionLocal()
+        try:
+            db.query(models.NexusApnsDevice).delete()
+            db.add(models.NexusApnsDevice(id="ad_1", email=ME, token="ab" * 32, bundle_id="com.greensglobal.nexus",
+                                          environment="production"))
+            db.commit()
+        finally:
+            db.close()
+
+    def test_a_refused_token_is_dropped_and_named_on_the_row(self):
+        import apns
+        with mock.patch.object(push, "configured", return_value=False), \
+             mock.patch.object(apns, "configured", return_value=True), \
+             mock.patch.object(apns, "make_client", return_value=mock.MagicMock()), \
+             mock.patch.object(apns, "send", return_value=(False, "apns 400 BadDeviceToken", True)):
+            _notice(ME)
+            self.assertEqual(push._send_batch(), 1)
+        self.assertIn("iPhone removed (com.greensglobal.nexus, production): apns 400 BadDeviceToken", db_error())
+        db = database.SessionLocal()
+        try:
+            self.assertEqual(db.query(models.NexusApnsDevice).count(), 0)
+        finally:
+            db.close()
+
+
 if __name__ == "__main__":
     unittest.main()
