@@ -117,7 +117,7 @@ class ReclassifyTests(base._Base):
 
     # ── Staging ──
     def test_only_a_bookkeeper_stages(self):
-        _as(EDITOR)             # Accounting Full, not on the Bookkeepers list
+        _as(EDITOR)             # Accounting Full, without Post To Intacct
         self._stage(["L1b"], {"account": "11050"}, expect=403)
 
     def test_a_line_already_on_the_account_is_refused(self):

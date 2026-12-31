@@ -174,7 +174,7 @@ def _kind(v: str) -> str:
 
 def _must_decide(db: Session, email: str) -> None:
     if not ama_review.may_push(db, email):
-        raise HTTPException(status_code=403, detail="Only the people who may push entries to Intacct approve these changes (Accounting > AMA Settings > Bookkeepers).")
+        raise HTTPException(status_code=403, detail="Only the people who may push entries to Intacct approve these changes (Settings > People & Access > Roles & Access, Post To Intacct).")
 
 
 # ── The records, from the accounting app ─────────────────────────────────────
