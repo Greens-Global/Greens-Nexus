@@ -11,7 +11,7 @@
 //
 // Part kinds: tiles | card | clock | table | form | list | banner | dialog |
 // sheet | bell | toast | text (backend/kb_seed/academy/README.md has the keys).
-import { Bell, Search, LayoutGrid, SquareUser, Ticket, Users, SquareCheck, FileText, Box, Zap, CircleHelp, ChevronLeft, Check, Play, Pause, Square } from 'lucide-react';
+import { Bell, Search, LayoutGrid, SquareUser, Ticket, Users, SquareCheck, FileText, Box, Zap, CircleHelp, ChevronLeft, Check, Play, Pause, Square, Plus, FolderClosed, Shapes, Clock3, Plug } from 'lucide-react';
 
 // The left menu as the app draws it (and as Documentation's pictures do):
 // its groups by name, the open module lit. A module from further down the
@@ -19,6 +19,10 @@ import { Bell, Search, LayoutGrid, SquareUser, Ticket, Users, SquareCheck, FileT
 // always shows where the reader is.
 const MENU = [['My Desk', [['Dashboard', LayoutGrid], ['Workday', SquareUser], ['Team', Users]]], ['Work', [['Tasks', SquareCheck], ['Tickets', Ticket], ['Files', FileText]]]];
 const menuFor = (module) => (!module || MENU.some(([, items]) => items.some(([l]) => l === module)) ? MENU : [...MENU, ['Modules', [[module, Box]]]]);
+
+// Claude's own window (`app: 'claude'`, the AI Fundamentals course): its left
+// menu and the account name at the foot, the thing a new person must check.
+const CLAUDE_MENU = [['Claude', [['New', Plus], ['Search', Search], ['Projects', FolderClosed], ['Artifacts', Shapes], ['Scheduled', Clock3], ['Plugins', Plug]]]];
 
 const N = ({ n }) => (n ? <i className="kb-scr-n" aria-label={`callout ${n}`}>{n}</i> : null);
 
@@ -186,7 +190,9 @@ function BellPanel({ p }) {
 const Toast = ({ p }) => <div className="kb-scr-toast"><span>{p.text}</span><Buttons list={p.buttons} small /><N n={p.n} /></div>;
 const Text = ({ p }) => <div className="kb-scr-p page">{p.title && <b>{p.title}</b>}{p.text}<N n={p.n} /></div>;
 
-const PARTS = { tiles: Tiles, card: Card, clock: Clock, table: Table, form: Form, list: List, banner: Banner, bell: BellPanel, toast: Toast, text: Text };
+const Chat = ({ p }) => <div className="kb-scr-chat">{(p.items || []).map((m, i) => <p key={i} className={m.label === 'You' ? 'you' : ''}><b>{m.label}</b>{m.note}</p>)}</div>;
+
+const PARTS = { tiles: Tiles, card: Card, clock: Clock, table: Table, form: Form, list: List, banner: Banner, bell: BellPanel, toast: Toast, text: Text, chat: Chat };
 
 export default function Screen({ d }) {
   const phone = d.device === 'phone';
@@ -195,6 +201,7 @@ export default function Screen({ d }) {
   const overlays = parts.filter((p) => p.kind === 'dialog' || p.kind === 'sheet');
   const body = parts.filter((p) => p.kind !== 'dialog' && p.kind !== 'sheet');
   const tabs = d.tabs || [];
+  const claude = d.app === 'claude';
   return (
     <div className="kb-scr-wrap">
       <div className="kb-scr-art">
@@ -203,12 +210,13 @@ export default function Screen({ d }) {
           <div className="kb-scr-status"><span>9:41</span><span>●●●● ▲ ▮</span></div>
         ) : (
           <div className="kb-scr-rail">
-            {menuFor(d.module).map(([group, items]) => (
+            {(claude ? CLAUDE_MENU : menuFor(d.module)).map(([group, items]) => (
               <div key={group} className="kb-scr-group">
                 <span className="kb-scr-grouplabel">{group}</span>
-                {items.map(([label, Icon]) => <span key={label} className={`kb-scr-nav${label === d.module ? ' on' : ''}`}><Icon size={15} /><span>{label}</span></span>)}
+                {items.map(([label, Icon]) => <span key={label} className={`kb-scr-nav${label === d.module ? ' on' : ''}`}><Icon size={15} /><span>{label}</span>{claude && label === d.module && d.callouts?.length > 0 && <N n={1} />}</span>)}
               </div>
             ))}
+            {claude && <span className="kb-scr-account"><b>You</b>Greens Global</span>}
           </div>
         )}
         <div className="kb-scr-main">
@@ -220,10 +228,10 @@ export default function Screen({ d }) {
             {tabs.length > 0 && <div className="kb-scr-tabs">{tabs.map((t, i) => <span key={i} className={t === d.tab ? 'on' : ''}>{t}</span>)}</div>}
             <div className="kb-scr-right">
               {(d.actions || []).map((a, i) => <Btn key={i} b={a} small />)}
-              {!phone && <span className="kb-scr-search"><Search size={14} />Search Nexus</span>}
-              {!phone && <span className="kb-scr-ico bolt"><Zap size={16} /></span>}
-              <span className="kb-scr-ico bell"><Bell size={16} />{d.badge ? <em>{d.badge}</em> : null}</span>
-              {!phone && <span className="kb-scr-ico"><CircleHelp size={16} /></span>}
+              {!phone && !claude && <span className="kb-scr-search"><Search size={14} />Search Nexus</span>}
+              {!phone && !claude && <span className="kb-scr-ico bolt"><Zap size={16} /></span>}
+              {!claude && <span className="kb-scr-ico bell"><Bell size={16} />{d.badge ? <em>{d.badge}</em> : null}</span>}
+              {!phone && !claude && <span className="kb-scr-ico"><CircleHelp size={16} /></span>}
             </div>
           </div>}
           <div className="kb-scr-stage">

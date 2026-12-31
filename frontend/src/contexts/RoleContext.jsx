@@ -2,7 +2,8 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMsal } from '@azure/msal-react';
 import { InteractionStatus } from '@azure/msal-browser';
-import { api, setActAsSessionId, getActAsSessionId } from '../api';
+import { api, setActAsSessionId, getActAsSessionId, renewActAsSessionId } from '../api';
+import { ACT_AS_ENDED_EVENT, endedActAsId } from '../lib/actAsEnd';
 import { apiTokenRequest } from '../authConfig';
 import { queryClient, qk } from '../lib/queryClient';
 import { BFF_MODE } from '../bffAuth';
@@ -205,6 +206,16 @@ export function RoleProvider({ children }) {
     return null;
   });
 
+  // The server said the session is over (12/30/2026): another tab pressed Exit,
+  // or this computer's clock is behind. The bar's own clock says it otherwise.
+  const [actAsRefused, setActAsRefused] = useState(() => !!endedActAsId() && endedActAsId() === getActAsSessionId());
+  useEffect(() => {
+    const on = () => setActAsRefused(!!endedActAsId() && endedActAsId() === getActAsSessionId());
+    window.addEventListener(ACT_AS_ENDED_EVENT, on);
+    return () => window.removeEventListener(ACT_AS_ENDED_EVENT, on);
+  }, []);
+  const roleAnswered = useRef(false);
+
   // The identity every client-side "mine" derivation keys on. While acting,
   // this is the TARGET (Jul 28 bug: the sidebar gated modules against the
   // ADMIN's group memberships, so impersonating Pranshu showed fewer modules
@@ -244,6 +255,7 @@ export function RoleProvider({ children }) {
       offlineRead('me:role', () => api.getMyRole())
         .then(data => {
           if (!cancelled) {
+            roleAnswered.current = true;
             setMyRole(data.role ?? 'employee');
             setIsExternal(!!data.is_external);
             setHrScope(Array.isArray(data.hr_scope) ? data.hr_scope : null);
@@ -392,6 +404,28 @@ export function RoleProvider({ children }) {
     return info;
   }, []);
 
+  // Keep Acting (12/30/2026): the same person again, before the time is up or
+  // after, without reloading - so nothing being typed is lost. It is a NEW
+  // session, checked by the server like any other and as long as Security says:
+  // no session is ever made longer than that.
+  const keepActingAs = useCallback(async () => {
+    const oldId = getActAsSessionId();
+    const result = await api.startActAsAsSelf(actingAs.targetEmail);
+    const info = {
+      sessionId: result.session_id, targetEmail: result.target_email,
+      targetName: result.target_name, expiresAt: result.expires_at,
+    };
+    renewActAsSessionId(info.sessionId);
+    sessionStorage.setItem(ACT_AS_INFO_KEY, JSON.stringify(info));
+    if (oldId) api.stopActAsAsSelf(oldId).catch(() => { /* best-effort - it has run out or will */ });
+    // The page opened on a session that was already over: nothing in it is theirs yet.
+    if (!roleAnswered.current) { window.location.assign('/'); return info; }
+    setActAsRefused(false);
+    setActingAsState(info);
+    queryClient.invalidateQueries();       // what was refused in between is read again
+    return info;
+  }, [actingAs]);
+
   // ── Access Groups ──────────────────────────────────────────────────────────
   const refreshGroups = useCallback(() => {
     // Force-fresh (staleTime 0) and write through the shared cache so every
@@ -500,7 +534,7 @@ export function RoleProvider({ children }) {
       groups, refreshGroups, createGroup, updateGroup, deleteGroup,
       addGroupMembers, removeGroupMember, assignGroupRole,
       myGrantedModules, canAccessModule,
-      actingAs, startActAs, stopActAs, switchActAs,
+      actingAs, actAsRefused, startActAs, stopActAs, switchActAs, keepActingAs,
       myLevel, myTier, myTitle, myHomeZone,
       hrContactFor,
       isGlobalAdmin, manageCompanies, companyWalled, manageCompanyRows,

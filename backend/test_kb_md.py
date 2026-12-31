@@ -97,6 +97,17 @@ def test_bad_fences_are_errors(md):
         kb_md.to_blocks(md)
 
 
+def test_a_shot_shows_only_our_own_pictures():
+    def data(src):
+        return kb_blocks.figure("shot", {"src": src, "alt": "The menu", "w": 10, "h": 10, "callouts": [{"x": 1, "y": 1, "w": 2, "h": 2, "text": "New"}]})
+    good = "/course-shots/ai-fundamentals/menu.webp"
+    node = data(good)
+    assert node["attrs"]["data"]["src"] == good
+    assert good not in kb_blocks.figure_text(node) and "The menu" in kb_blocks.figure_text(node)
+    for bad in ("https://evil.example/x.webp", "javascript:alert(1)", "/course-shots/../secret.webp", good + "?u=1", 5):
+        assert "src" not in data(bad)["attrs"]["data"]
+
+
 def test_sanitize_bounds_a_figure():
     big = {"type": "doc", "content": [{"type": "figure", "attrs": {"kind": "bars", "data": {"title": "x" * 500, "items": [{"label": "a", "value": 1, "tone": "neon", "evil": "<script>"}] * 60, "max": float("inf")}}}]}
     out = kb_blocks.sanitize(big)["content"][0]["attrs"]["data"]

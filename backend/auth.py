@@ -560,7 +560,7 @@ def get_current_user(
     # connection when the header is actually present - i.e. only while someone
     # is actively acting as someone else, not on every request.
     if x_act_as_session:
-        from act_as import resolve_target
+        from act_as import ENDED, STOP_PATH, resolve_target
         db2 = SessionLocal()
         try:
             target = resolve_target(x_act_as_session, email, db2)
@@ -569,6 +569,11 @@ def get_current_user(
         if target:
             _note_audit_identity(email, target.get("email", ""))
             return team_people_gate(request, apply_external_policy(request, target))
+        # Over, or never theirs: refused, never answered as the real person
+        # behind a screen that still names somebody else (Neil, 12/30/2026).
+        # A 403, as a 401 would send them to Microsoft sign-in.
+        if request.url.path.rstrip("/") != STOP_PATH:
+            raise HTTPException(status_code=403, detail=ENDED)
 
     _note_audit_identity(email)
     # External-user gate (Aug 17): default-deny for non-employee identities.

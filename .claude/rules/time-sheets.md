@@ -221,6 +221,12 @@ paths:
   writes punches calls it too. Each year's sick time is its own: late December
   entered in January is checked as the year stood before it expired. Not for
   India pay.
+- **Vacation is earned at the rate QuickBooks can hold (Neil, 12/30/2026: "set
+  Nexus to round down to match ... I want less work on HR and accounting").**
+  Whole seconds an hour (`leave_balances.qb_hourly`), whole minutes a paycheck
+  for exempt people, from 12/27/2026 by day; never back to the exact fraction,
+  or paystubs and Nexus drift apart again. QuickBooks does not raise a rate on
+  a work anniversary - HR does that there.
 - **California vacation is its own engine from 2027 (Neil, 12/29/2026:
   "californian employees only"; `backend/ca_vacation.py`,
   `docs/CA-Vacation.md`).** Off until a dated policy is saved

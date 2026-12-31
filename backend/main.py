@@ -5132,6 +5132,11 @@ def _tier_seeds():
             res = kb_academy_seed.apply_content_once(db)   # the package's lessons into the courses nobody edited, figures into untouched lessons (11/07/2026)
             if res:
                 print(f"[startup] academy content refreshed - pages: {res['pages']}, courses: {res['courses']}, lessons: {res['lessons']}, published: {res['published']}")
+            if dev_guard.is_production():   # who must take AI Fundamentals (Neil, 12/30/2026); production only, so the dev site never asks a real person
+                import hr_onboarding_training
+                res = hr_onboarding_training.seed_ai_paths_once(db, "neil@greensglobal.com")
+                if res:
+                    print(f"[startup] AI Fundamentals required - {len(res)} path(s)")
             res = kb_academy_seed.clear_unchanged_drafts_once(db)   # a draft that is exactly the live course is no unpublished edit (12/16/2026)
             if res and res["cleared"]:
                 print(f"[startup] academy drafts equal to the live course emptied: {res['cleared']}")
