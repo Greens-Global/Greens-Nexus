@@ -110,6 +110,11 @@ def jobs() -> list[dict]:
              "Passes probation automatically at the end date when nothing was decided, and sends the reminder "
              "before it. Off: neither happens.",
              "Daily", "hiring:probation"),
+        _job("benefit_eligibility", "Benefit Eligibility",
+             "A task, a bell and an email to HR before someone starts earning vacation or moves up a level, and "
+             "before they can join the 401(k) or health insurance; and a congratulation to the person on each work "
+             "anniversary. California employees only. Off: neither is sent.",
+             "Daily", "emails:hr-reminders"),
         _job("hr_record_audit", "Records Audit", "Missing details and expired documents, one bell per company.",
              "Daily"),
         _job("hiring_stalled", "Hiring Steps Waiting",

@@ -1857,6 +1857,8 @@ def _run_migrations():
             "ALTER TABLE nexus_mcp_grants ADD COLUMN prev_refresh_hash VARCHAR DEFAULT ''",
             # California vacation 2027 (ca_vacation.py): a sealed ledger row is permanent.
             "ALTER TABLE nexus_employees ADD COLUMN vacation_class JSON",
+            # Benefit eligibility tasks (12/30/2026) - see the Postgres list.
+            "ALTER TABLE nexus_employees ADD COLUMN benefit_marks JSON DEFAULT '{}'",
             "ALTER TABLE leave_ledger ADD COLUMN sealed INTEGER DEFAULT 0",
             "CREATE TRIGGER IF NOT EXISTS leave_ledger_sealed_no_update BEFORE UPDATE ON leave_ledger "
             "WHEN OLD.sealed = 1 BEGIN SELECT RAISE(ABORT, 'a posted vacation entry is permanent'); END",
@@ -4488,6 +4490,9 @@ def _run_migrations():
         # California vacation 2027 (ca_vacation.py): a sealed ledger row is
         # permanent - the database refuses the edit or delete, not the app.
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS vacation_class JSON",
+        # What HR was asked about vacation, 401(k) and health eligibility
+        # (Neil, 12/30/2026). models.NexusEmployee.benefit_marks, benefit_eligibility.py.
+        "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS benefit_marks JSON DEFAULT '{}'",
         "ALTER TABLE leave_ledger ADD COLUMN IF NOT EXISTS sealed INTEGER DEFAULT 0",
         "ALTER TABLE vacation_waivers ENABLE ROW LEVEL SECURITY",
         "ALTER TABLE vacation_period_hours ENABLE ROW LEVEL SECURITY",

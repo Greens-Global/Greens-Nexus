@@ -10,6 +10,8 @@
     ref = the document): settled once renewed (a later date, cleared, a
     certification replaced under its name), the document deleted, or the
     person left - `reminders.papers_owed`.
+  - A benefit step ("Offer 401(k) - Jane Doe", ref = its task): settled once
+    the task is completed or deleted - `benefit_eligibility.owed`.
 """
 from bell_reconcile import check
 
@@ -24,3 +26,9 @@ def _checklist(db, row, memo):
 def _papers(db, row, memo):
     import reminders
     return reminders.papers_owed(db, row, memo)
+
+
+@check("benefit_eligible", lambda N: N.type == "benefit_eligible")
+def _benefit(db, row, memo):
+    import benefit_eligibility
+    return benefit_eligibility.owed(db, row)

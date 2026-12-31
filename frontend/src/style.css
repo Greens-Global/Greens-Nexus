@@ -9642,6 +9642,8 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
 .apv-detail-wait { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
 .apv-detail-text { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .apv-facts { display: grid; grid-template-columns: minmax(110px, 150px) minmax(0, 1fr); border-top: 1px solid var(--line); align-content: start; }
+.apv-ptype { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.apv-ptype select { width: auto; font-size: 13px; padding: 6px 10px; }
 .apv-facts > div { padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.5; }
 .apv-facts > div:nth-child(odd) { color: var(--muted); padding-right: 12px; }
 .apv-facts > div:nth-child(even) { color: var(--ink); font-weight: 500; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -13180,6 +13182,9 @@ button.nx-docb-var-go:hover { color: var(--ink); border-color: var(--pine); }
 .ta-person:first-of-type { border-top: 1px solid var(--line); }
 .ta-who { gap: 12px !important; }
 .ta-who .pr-quiet { font-size: var(--fs-label); }
+/* Missing Punches' way to the fixes waiting in Approvals: a link in the sentence. */
+.ta-to-approvals { background: none; border: 0; padding: 0; margin-left: 8px; font: inherit; color: var(--wk-brand-ink); cursor: pointer; }
+.ta-to-approvals:hover { text-decoration: underline; }
 .ta-say { font-size: var(--fs-label); color: var(--muted); white-space: nowrap; }
 .ta-say.is-bad { color: hsl(var(--color-red)); font-weight: 600; }
 .ta-say.is-warn { color: var(--dk-amber-ink, #b45309); font-weight: 600; }

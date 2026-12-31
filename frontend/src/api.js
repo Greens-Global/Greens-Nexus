@@ -1799,6 +1799,7 @@ export const api = {
   timePunchRequests:      (status) => req(`/timeclock/punch-requests?status=${status || 'pending'}`),
   // Employee self-edit of a punch time (applies to display now, to pay only on approval)
   timePunchEditCreate:    (data)     => req('/timeclock/punch-edits', { method: 'POST', body: JSON.stringify(data) }),
+  timePendingPunchEdits:  () => req('/timeclock/punch-edits'),
   timePunchEditDecide:    (id, data) => req(`/timeclock/punch-edits/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   // Timesheet review before signing in Nexus Sign (Sep 2026) - timesheet_review.py.
   timesheetReviewSubmit:   (start, note = '') => req('/timesheet-review/submit', { method: 'POST', body: JSON.stringify({ start: start || '', note }) }),
