@@ -156,6 +156,8 @@ paths:
   - COLLATERAL is properties picked from Asset Management. Until someone says,
     the ones the borrower owns are shown as OWNED, with Confirm as Collateral -
     never called collateral by a rule. A private asset is counted, never named.
+    A save shows from its own answer (`saved` in LoansTab), never after the
+    ledger is read again: it looked like nothing had saved (Neil, 12/30/2026).
   - DSCR always stands beside the minimum it is judged against, a typed one or
     "assumed" (`loansView.coverage`, `LoanCoverage.jsx`) - never a figure alone.
   - LAST 12 PAYMENTS whatever period the list is on; the rest, and entries that

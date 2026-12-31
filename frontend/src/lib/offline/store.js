@@ -52,12 +52,12 @@ export async function getCached(name) {
   } catch { return null; }
 }
 
-/** Save `data` as the signed-in person's copy of `name`. */
-export async function putCached(name, data) {
+/** Save `data` as the signed-in person's copy of `name`, read at `savedAt` (now unless said). */
+export async function putCached(name, data, savedAt = new Date().toISOString()) {
   const who = identityKey();
   if (!who) return false;
   try {
-    await idb.put('cache', { key: cacheKey(name, who), name, identity: who, data, savedAt: new Date().toISOString() });
+    await idb.put('cache', { key: cacheKey(name, who), name, identity: who, data, savedAt });
     return true;
   } catch { return false; }
 }
