@@ -462,7 +462,7 @@ export function CreateTicketModal({ onClose, fromTask = null, onCreated = null, 
         const failed = files.filter((_, i) => !results[i]);
         stored += files.length - failed.length;
         if (failed.length) {
-          appDialog.alert(`Ticket created, but ${failed.length} attachment${failed.length > 1 ? 's' : ''} couldn't be stored (${failed.map((f) => f.name).join(', ')}) - they won't be playable/downloadable.`);
+          appDialog.alert(`Ticket created, but ${failed.length} file${failed.length > 1 ? 's' : ''} ${failed.length > 1 ? 'were' : 'was'} not attached (${failed.map((f) => f.name).join(', ')}). Open the ticket to add ${failed.length > 1 ? 'them' : 'it'} again.`);
         }
       }
       // Suggested Articles showed answers and the person filed anyway - what
