@@ -45,6 +45,26 @@ describe('ticket voice notes', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('refuses a file over the storage limit before uploading, and says a refusal by storage the same way', async () => {
+    // The clip from the ticket: 256,106 KB, a hair over 250 MB.
+    await expect(uploadTicketEvidence(file('20261230_091239.mp4', 'video/mp4', 256106 * 1024), 'video')).rejects.toThrow(/250\.1 MB\. The limit is 250 MB/);
+    expect(upload).not.toHaveBeenCalled();
+    upload.mockResolvedValue({ data: null, error: { message: 'The object exceeded the maximum allowed size' } });
+    await expect(uploadTicketEvidence(file('clip.mp4', 'video/mp4', 200 * 1024 * 1024), 'video')).rejects.toThrow(/200\.0 MB, which is over the upload limit/);
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('a file storage did not keep is never recorded on the ticket', async () => {
+    apiMock.getTicketAttachments.mockResolvedValue([]);
+    upload.mockResolvedValue({ data: null, error: { message: 'boom' } });
+    const { container } = render(<TicketAttachments ticketId="t1" ticketType="it" />);
+    await waitFor(() => expect(apiMock.getTicketAttachments).toHaveBeenCalled());
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file('a.pdf', 'application/pdf')] } });
+    await waitFor(() => expect(upload).toHaveBeenCalled());
+    await waitFor(() => expect(apiMock.getTicketAttachments).toHaveBeenCalledTimes(2));
+    expect(apiMock.addTicketAttachment).not.toHaveBeenCalled();
+  });
+
   it('offers Voice Note, and no Screen Recording where the browser cannot record a screen', () => {
     // A phone: a microphone, no screen capture.
     const real = navigator.mediaDevices;
