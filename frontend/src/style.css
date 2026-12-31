@@ -5221,7 +5221,21 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   letter-spacing: -.015em; line-height: 1.15;
   margin: 0 0 10px; color: inherit;
 }
-/* The headline (Neil, 12/28/2026: "Working late, Neil."): the sky mark, the
+/* The weather where the person is, now, beside the greeting (WeatherMark.jsx; Neil, 12/31/2026). */
+.dk-head-line { display: flex; align-items: flex-start; gap: 10px; }
+.dk-weather { flex: none; width: 38px; height: 38px; margin: -4px 0 0 -3px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; }
+.dk-weather:hover { background: color-mix(in srgb, var(--wk-dim) 12%, transparent); }
+.dk-weather:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+span.dk-weather { cursor: default; background: none; }
+.dk-weather-note { margin: 0; font-size: 13px; color: var(--muted); }
+.wm { display: block; width: 100%; height: 100%; overflow: visible; }
+.wm { --wm-sun: #f5a91b; --wm-moon: #6b7fc4; --wm-cloud: #a9b8cc; --wm-back: #cdd7e4; --wm-rain: #2f7de1; --wm-snow: #45a8e0; }
+[data-theme="dark"] .wm { --wm-sun: #ffc043; --wm-moon: #dbe2ff; --wm-cloud: #b9c6d8; --wm-back: #6d7b90; --wm-rain: #6cb0ff; --wm-snow: #a5dcff; }
+.wm-sun { fill: var(--wm-sun); } .wm-moon { fill: var(--wm-moon); } .wm-cloud { fill: var(--wm-cloud); } .wm-cloud-back { fill: var(--wm-back); } .wm-bolt { fill: var(--wm-sun); }
+.wm :is(.wm-ray, .wm-rain, .wm-fog) { fill: none; stroke-width: 2.4; stroke-linecap: round; }
+.wm .wm-snow { fill: none; stroke: var(--wm-snow); stroke-width: 1.2; stroke-linecap: round; }
+.wm-ray { stroke: var(--wm-sun); } .wm-rain { stroke: var(--wm-rain); } .wm-fog { stroke: var(--wm-cloud); }
+/* The headline (Neil, 12/28/2026: "Working late, Neil."): a holiday's picture, the
    words, then the name a beat behind. Held, not hidden, while the time clock
    answers, so nothing under it moves. */
 .dk-sky { width: 1.3em; height: 1.3em; margin: -.2em .3em -.2em 0; vertical-align: -.23em; overflow: visible; flex-shrink: 0; }
@@ -5229,7 +5243,6 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 .dk-sky { --gm-green: var(--wk-brand-ink); --gm-gold: #e8b53a; --gm-night: #16305c; --gm-cream: #f7ecd0; --gm-dim: rgba(22, 48, 92, .13); }
 [data-theme="dark"] .dk-sky { --gm-night: #1b2233; --gm-cream: #f3e4bd; --gm-dim: rgba(255, 255, 255, .13); }
 .dk-sky .gm-green { fill: var(--gm-green); } .dk-sky .gm-gold { fill: var(--gm-gold); } .dk-sky .gm-night { fill: var(--gm-night); }
-.dk-sky .gm-crater { fill: #b9862b; opacity: .38; }
 .dk-sky .gm-cream { fill: var(--gm-cream); } .dk-sky .gm-dim { fill: var(--gm-dim); }
 .dk-sky [class*="-line"], .dk-sky .gm-ground, .dk-sky .gm-bark { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .dk-sky .gm-green-line { stroke: var(--gm-green); } .dk-sky .gm-gold-line { stroke: var(--gm-gold); }
@@ -5688,26 +5701,23 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
 }
 .dk-zl-short, .dk-session-short { display: none; }
 @media (max-width: 640px) {
-  /* Phone: three mirrored rows (Neil, 11/13/2026) -
-       date            | home clock ("CA 2:09 PM")
-       Good Afternoon, | 4:09 PM
-       Neil!           | [clock chip] [Customize]
-     then the summary full width. The two column wrappers dissolve
-     (display: contents) so every piece lands on one grid. The greeting
-     spans both columns over rows 2-3, each of its lines as tall as its own
-     row, so the two sit level with the clock and the controls; each line
-     stops short of what is beside it (--dk-clock-w / --dk-tools-w,
-     measured in DeskGreeting) and a long name ends in "...".
-     Tighter (Neil, 11/16/2026, Option B in
-     https://claude.ai/artifact/G3ymbFgFnA6d6rxhhFBfSH): the first line's
-     row only holds its own text (30px), the name's keeps the 36px buttons
-     (36px) - 14px less than two 40px rows, nothing smaller to tap. */
+  /* Phone (Neil, 11/13/2026; one line since 12/31/2026: "make the greeting
+     fit on that line correctly always") -
+       date                  | home clock ("CA 2:09 PM")
+       Good afternoon, Neil. | 4:09 PM
+       You have 11 items ... | [clock chip] [Customize]
+     The two column wrappers dissolve (display: contents) so every piece lands
+     on one grid. The headline stops short of the clock (--dk-clock-w) and is
+     set to fit (--dk-fit), both measured in DeskGreeting; no picture beside
+     it. The sentence starts level with the controls and runs round them, full
+     width below. `.is-two` is a headline too long for one line at a readable
+     size: the name goes level with the controls, the sentence under both. */
   .dk-head {
     --dk-big: clamp(20px, 6.2vw, 24px);   /* type-ok: the greeting and clock shrink together on a narrow phone */
     --dk-line1: 30px;
     --dk-line2: 36px;
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto var(--dk-line1) var(--dk-line2) auto;
+    grid-template-rows: auto var(--dk-line1) minmax(var(--dk-line2), auto) auto;
     column-gap: 12px; row-gap: 0; align-items: center;
   }
   .dk-head-left, .dk-head-right { display: contents; }
@@ -5720,12 +5730,16 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
     min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .dk-head h1 {
-    grid-column: 1 / -1; grid-row: 2 / span 2; align-self: start; min-width: 0;
-    font-size: calc(var(--dk-big) * var(--dk-fit, 1)); line-height: var(--dk-line2); margin: 0;   /* type-ok: a long holiday line steps down so it clears the clock */
+    grid-column: 1 / -1; grid-row: 2; align-self: start; min-width: 0;
+    max-width: calc(100% - var(--dk-clock-w, 5.2em) - 12px); white-space: nowrap; overflow: hidden;
+    font-size: calc(var(--dk-big) * var(--dk-fit, 1)); line-height: var(--dk-line1); margin: 0;   /* type-ok: a long line steps down so it clears the clock */
   }
-  .dk-hi, .dk-hi-name { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dk-hi { max-width: calc(100% - var(--dk-clock-w, 5.2em) - 12px); line-height: var(--dk-line1); }
-  .dk-hi-name { max-width: calc(100% - var(--dk-tools-w, 180px) - 12px); line-height: var(--dk-line2); }
+  .dk-head-line { display: contents; }
+  .dk-head :is(.dk-sky, .dk-weather) { display: none; }
+  .dk-head.is-two h1 { grid-row: 2 / span 2; max-width: none; overflow: visible; }
+  .dk-head.is-two :is(.dk-hi, .dk-hi-name) { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .dk-head.is-two .dk-hi { max-width: calc(100% - var(--dk-clock-w, 5.2em) - 12px); line-height: var(--dk-line1); }
+  .dk-head.is-two .dk-hi-name { max-width: calc(100% - var(--dk-tools-w, 180px) - 12px); line-height: var(--dk-line2); }
   .dk-clock-row { grid-column: 2; grid-row: 2; justify-self: end; position: relative; z-index: 1; }
   .dk-clock { font-size: var(--dk-big); line-height: var(--dk-line1); }
   /* Home first: the house clock and California only, short ("CA 2:09 PM"),
@@ -5739,13 +5753,16 @@ button.gs-more { padding: 8px 10px; font-weight: 600; color: hsl(var(--color-blu
   .dk-zl { display: none; }
   .dk-zl-short { display: inline; }
   .dk-head-right > .dk-zones b { font-weight: 600; }
-  .dk-head-sub { grid-column: 1 / -1; grid-row: 4; font-size: 14px; line-height: 1.45; margin-top: 2px; }
+  .dk-head-sub { grid-column: 1 / -1; grid-row: 3; align-self: start; font-size: 14px; line-height: 1.45; margin-top: 2px; }
+  .dk-head-sub::before { content: ''; float: right; width: calc(var(--dk-tools-w, 36px) + 12px); height: 34px; }   /* the room the controls take */
+  .dk-head.is-two .dk-head-sub { grid-row: 4; }
+  .dk-head.is-two .dk-head-sub::before { content: none; }
   .dk-head-sub:empty { display: none; }
 
   /* The controls: the clock chip, then Customize as its icon, one 36px
      height, one radius, one border - level with the name. */
   .dk-toolbar {
-    grid-column: 2; grid-row: 3; justify-self: end; position: relative; z-index: 1;
+    grid-column: 2; grid-row: 3; justify-self: end; align-self: start; position: relative; z-index: 1;
     gap: 6px !important; padding: 0; flex-wrap: nowrap;
   }
   .dk-toolbar > * { flex-shrink: 0; }

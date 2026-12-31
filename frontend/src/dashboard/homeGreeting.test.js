@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { homeMoment, headline, openVisit, clearedJustNow } from './homeGreeting';
+import { homeMoment, headline, headlineFit, openVisit, clearedJustNow } from './homeGreeting';
 
 // Local times throughout: the greeting reads the viewer's own clock.
 // 12/28/2026 is a Monday.
@@ -171,5 +171,21 @@ describe('openVisit', () => {
     expect(openVisit('a@x.com', at(20, 15)).daysAway).toBe(10);
     expect(openVisit('a@x.com', at(21, 9)).daysAway).toBe(1);
     expect(openVisit('', at(21, 9))).toEqual({ turn: 0, daysAway: 0, trip: '' });
+  });
+});
+
+// Neil, 12/31/2026: "make the greeting fit on that line correctly always".
+describe('the headline on a phone', () => {
+  it('keeps its size when there is room, and steps down just enough when there is not', () => {
+    expect(headlineFit({ room: 260, needs: 215, px: 24 })).toEqual({ scale: 1, lines: 1 });
+    const tight = headlineFit({ room: 248, needs: 290, px: 24 });
+    expect(tight.lines).toBe(1);
+    expect(tight.scale * 290).toBeLessThan(248);
+  });
+  it('gives the name its own line rather than cutting it or going too small to read', () => {
+    expect(headlineFit({ room: 190, needs: 380, px: 20 })).toEqual({ scale: 1, lines: 2 });
+  });
+  it('waits when nothing is measured yet', () => {
+    expect(headlineFit({ room: 0, needs: 0, px: 0 })).toEqual({ scale: 1, lines: 1 });
   });
 });

@@ -82,3 +82,15 @@ paths:
     one since 09/09/2024), learned from the newest line, never a typed list.
   - **Support files go in BEFORE the entry**; refused files send no entry and
     say how to post without them (Attach In Intacct Too).
+
+- **The entry's grid (Neil, 12/31/2026; `entryEditor/entryColumns.js`,
+  `ColumnsMenu.jsx`, "The grid" in `docs/Journal-Entry-Editor.md`).** His order:
+  Account, Debit, Credit, Location, Department, Memo, Vendor, Customer,
+  Project-Job, Item, Employee, Allocation - `COLUMNS` in `entryModel.js`, the one
+  list, reading and editing. Each person moves, sizes and hides columns for
+  themselves; a hidden one that holds something on the entry shows anyway. + and
+  x stand on every line, never only on hover. The line under the pointer is lit
+  whole and its one cell is white with a ring. Every other line is banded
+  (`--acct-band`). It opens at 85% of the window. Source Entity and Comment are
+  always at the top. **An allocation is split HERE, never by Intacct**: every
+  share is a line on screen before the post, and Intacct is sent no ALLOCATION.

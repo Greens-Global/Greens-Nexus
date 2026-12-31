@@ -32,6 +32,7 @@ import re
 import threading
 import time
 import uuid
+from decimal import Decimal, InvalidOperation
 from typing import Callable, Optional
 from urllib.parse import urlparse
 from xml.sax.saxutils import escape
@@ -844,6 +845,63 @@ def read_open_books(post: Optional[Poster] = None) -> dict:
         if code and re.match(r"^\d{4}-\d{2}-\d{2}$", day):
             out[code] = day
     return out
+
+
+# The dimensions an allocation may put on its shares that a journal entry line in
+# Nexus has, as the editor names them; the others it can carry are read so that
+# an allocation using one is refused, never split without it.
+# Our Project-Job is Intacct's CLASS (ama_review.LINE_FIELDS), never its PROJECT.
+_ALLOCATION_DIMS = {"LOCATIONID": "location", "DEPARTMENTID": "department", "CLASSID": "project", "CUSTOMERID": "customer",
+                    "VENDORID": "vendor", "EMPLOYEEID": "employee", "ITEMID": "item"}
+_ALLOCATION_OTHER = {"PROJECTID": "Project", "CONTRACTID": "Contract", "WAREHOUSEID": "Warehouse", "TASKID": "Task", "COSTTYPEID": "Cost Type"}
+
+
+def _allocation_why(kind: str, parts: list, other: list) -> str:
+    """Why Nexus cannot split by this allocation ('' = it can). Nothing is guessed."""
+    if not parts:
+        return "Intacct did not say how it is split"
+    if other:
+        return f"It also sets {' and '.join(other)}, which a line in Nexus does not have"
+    if not kind:
+        return "It is a kind of split Nexus does not know"
+    if any(p["value"] is None for p in parts):
+        return "One of its shares could not be read"
+    whole = sum((Decimal(p["value"]) for p in parts if p["by"] == "percent"), Decimal(0))
+    if kind != "amount" and whole != 100:
+        return f"Its percentages add up to {whole.normalize():f}%, not 100%"
+    return ""
+
+
+def read_allocations(post: Optional[Poster] = None) -> list:
+    """Intacct's own transaction allocations (General Ledger > Allocations),
+    the active ones, each with its shares in order: [{id, name, kind: percent |
+    amount | mixed, why, parts: [{by: percent | amount, value, <dimension>}]}].
+    `why` says what keeps Nexus from using one. Reads only."""
+    conn = _open(post, "read")
+    heads = _query_all(conn, "ALLOCATION", "")
+    shares: dict = {}
+    for r in _query_all(conn, "ALLOCATIONENTRY", "") if heads else []:
+        shares.setdefault(str(r.get("ALLOCATIONKEY") or "").strip(), []).append(r)
+    out = []
+    for h in heads:
+        code = str(h.get("ALLOCATIONID") or "").strip()
+        if not code or str(h.get("STATUS") or "active").strip().lower() not in ("active", "t", "true"):
+            continue
+        said = str(h.get("TYPE") or "Percentage").strip().lower()
+        kind = "percent" if said.startswith("percent") else "amount" if said.startswith(("absolute", "exact")) else "mixed" if said.startswith("fixed") else ""
+        parts, other = [], []
+        rows = shares.get(str(h.get("RECORDNO") or "").strip(), [])
+        for r in sorted(rows, key=lambda x: (int(x["LINE_NO"]) if str(x.get("LINE_NO") or "").isdigit() else 0, int(x["RECORDNO"]) if str(x.get("RECORDNO") or "").isdigit() else 0)):
+            try:
+                value = Decimal(str(r.get("VALUE") or "").replace(",", ""))
+                value = f"{value:f}" if value.is_finite() and value >= 0 else None
+            except (InvalidOperation, ValueError):
+                value = None
+            by = kind if kind != "mixed" else "amount" if str(r.get("VALUETYPE") or "").strip().lower().startswith("amount") else "percent"
+            parts.append({"by": by or "percent", "value": value, **{k: str(r.get(f) or "").strip() for f, k in _ALLOCATION_DIMS.items()}})
+            other += [w for f, w in _ALLOCATION_OTHER.items() if str(r.get(f) or "").strip() and w not in other]
+        out.append({"id": code, "name": str(h.get("DESCRIPTION") or "").strip(), "kind": kind, "parts": parts, "why": _allocation_why(kind, parts, other)})
+    return sorted(out, key=lambda a: a["id"].lower())
 
 
 def read_card_transactions(pr_batch_key: str, post: Optional[Poster] = None) -> list:

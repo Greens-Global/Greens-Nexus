@@ -17,6 +17,9 @@
 .acct-entry-grid .icon-btn { padding: 0 !important; min-width: 0; min-height: 0; width: 22px; height: 18px; align-items: center; justify-content: center; }
 .acct-entry-grid th, .acct-entry-grid td { padding-left: 7px; padding-right: 7px; }
 .acct-entry-grid td { overflow-wrap: anywhere; }
+.acct-entry-grab { display: block; overflow: hidden; text-overflow: ellipsis; cursor: grab; user-select: none; }
+.acct-lines.acct-entry-grid tbody tr:not(.acct-grand):hover td { background: color-mix(in srgb, var(--wk-brand) 13%, var(--bg-card)); }
+.acct-entry-grid tbody tr:hover .acct-entry-no { color: var(--wk-brand-ink, var(--wk-brand)); font-weight: 700; }
 .acct-entry-grid td.acct-num { overflow-wrap: normal; white-space: nowrap; }
 .acct-entry-grid .acct-entry-no { color: var(--text-muted); text-align: right; padding-left: 0; }
 .acct-entry-grid .is-locked td { color: var(--text-muted); }
@@ -95,10 +98,11 @@
 @media (prefers-reduced-motion: reduce) { .ama-sheet { transition: none; } }
 
 /* An entry opened beside a list (EntryDetail): as wide as its eleven columns need. */
-.acct-side-panel.is-entry { width: min(1500px, 100vw); }
+/* 85% of the window (Neil, 12/31/2026), the same for reading and for editing; Open Full fills it. */
+.acct-side-panel.is-entry { width: max(85vw, min(1200px, 100vw)); }
 .acct-side-panel.is-entry.is-full { width: 100vw; }
 .is-entry .acct-side-panel-body { background: var(--bg-card); }
-@media (max-width: 1500px) { .is-entry .acct-open-full { display: none !important; } }
+@media (max-width: 1200px) { .is-entry .acct-open-full { display: none !important; } }
 
 /* Reconciled and closed, in words (Neil, 12/24/2026). */
 .acct-entry-status { display: flex; flex-wrap: wrap; gap: 4px 26px; margin: 0; font-size: var(--fs-read); line-height: 1.4; color: var(--text-secondary); }

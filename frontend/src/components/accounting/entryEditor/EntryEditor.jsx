@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, Copy, Lock, MessageCircleQuestion, Paperclip, Plus, Split, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Maximize2, Minimize2, Lock, MessageCircleQuestion, Paperclip, Plus, Split, X } from 'lucide-react';
 import { api } from '../../../api';
 import { formatDate, formatTime } from '../../../lib/datetime';
 import { DateField } from '../../../tasks/components';
@@ -12,12 +12,14 @@ import AskAccountantDialog from '../AskAccountantDialog';
 import EntryStatus, { LineMark } from '../EntryStatus';
 import { FieldPick, MemoBox } from '../FieldPick';
 import { ColumnResizer } from '../reportControls';
-import { useColumnWidths } from '../tableHooks';
+import ColumnsMenu from './ColumnsMenu';
+import { startHeadDrag } from '../tableView/headDrag';
+import { useEntryColumns } from './entryColumns';
 import { CodeCell, MoneyCell, TextCell } from './EntryCells';
 import EntryBalances from './EntryBalances';
 import { ReviewCard, SplitCard, SupportHistory, TemplateCard } from './EntryPanels';
 import {
-  COLUMNS, HEAD_LABEL, applyPaste, changedKeys, firstOfNextMonth, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pairsOf, pasteColumns, readTable, removeLines,
+  COLUMNS, HEAD_LABEL, allocate, applyPaste, changedKeys, entityOf, firstOfNextMonth, live, liveChecks, matchChoice, money, needed, newId, newLine, outOf, pairsOf, pasteColumns, readTable, removeLines,
   setLines, sides, signed, sourceOf, splitLine, summary, withAmount, withDescription,
 } from './entryModel';
 import { useEntryEditor } from './useEntryEditor';
@@ -62,11 +64,10 @@ function useLists() {
 }
 const partnerRows = (kind, q) => api.getAccountingPartners(kind, q).then((d) => (d?.partners || []).map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })));
 
-export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null, onNext = null }) {
+export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', seed = null, fresh = null, backTo = 'The Entry', onClose, onPosted, onLeft = null, onNext = null, wide = null }) {
   const ed = useEntryEditor({ entryId, entryNo, chargeLine, seed, fresh, onLeft });
   const { opened, doc, names, learn, editable } = ed;
   const lists = useLists();
-  const cw = useColumnWidths('acct-entry-editor', {}, { min: 48 });
   const [picked, setPicked] = useState(() => new Set());
   const [setting, setSetting] = useState('');             // the field being set on every picked line
   const [side, setSide] = useState(false);
@@ -81,6 +82,9 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   const [trouble, setTrouble] = useState('');
   const [refused, setRefused] = useState(null);            // what came of a post that did not go through
   const grid = useRef(null);
+  const view = useEntryColumns(grid, doc?.draft?.lines);
+  const { cols } = view;
+  const [allocations, setAllocations] = useState(null);     // Intacct's own, read when the first Allocation cell is opened
   const focusOn = useRef('');
   const lastPick = useRef('');
   const undos = useRef(0);                                 // an Undo drops the look-ups still under way
@@ -96,8 +100,8 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   useEffect(() => {
     if (!focusOn.current) return;
     const [id, col] = focusOn.current.split('|');
-    const at = COLUMNS.findIndex((c) => c.key === (col || 'account'));
-    const el = grid.current?.querySelector(`[data-line="${id}"]`)?.querySelectorAll('input.ee-box')[at];
+    const row = grid.current?.querySelector(`[data-line="${id}"]`);
+    const el = row?.querySelector(`td[data-k="${col || 'account'}"] input.ee-box:not(:disabled)`) || row?.querySelector('input.ee-box:not(:disabled)');
     if (!el) return;
     focusOn.current = '';
     // After the key that made the line has done its own moving (Tab).
@@ -120,6 +124,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         <p role="status">{sentence}</p>
       </div>
       {acts}
+      {wide && <button type="button" className="ee-icon ee-close" onClick={wide.toggle} aria-label={wide.on ? 'Shrink' : 'Expand'} title={wide.on ? 'Back to the usual width' : 'Fill the window'}>{wide.on ? <Minimize2 size={17} /> : <Maximize2 size={17} />}</button>}
       <button type="button" className="ee-icon ee-close" onClick={onClose} aria-label="Close" title="Close"><X size={19} /></button>
     </div>
   );
@@ -195,7 +200,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
     return next.id;
   };
   /** The cursor follows a line made in the blank row to its next cell. */
-  const goOn = (id, key) => { focusOn.current = `${id}|${COLUMNS[Math.min(COLUMNS.findIndex((c) => c.key === key) + 1, COLUMNS.length - 1)].key}`; };
+  const goOn = (id, key) => { focusOn.current = `${id}|${cols[Math.min(cols.findIndex((c) => c.key === key) + 1, cols.length - 1)].key}`; };
   const addLine = (id = '') => { focusOn.current = addAfter(id); };
   const take = (ids) => { ed.edit((d) => removeLines(d, ids)); setPicked(new Set()); };
   const pickable = draft.lines.filter((l) => !stays(l)).map((l) => l.id);
@@ -207,7 +212,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
     lastPick.current = id;
     return next;
   });
-  const duplicate = () => ed.edit((d) => ({ ...d, lines: d.lines.flatMap((l) => (on.includes(l.id) ? [l, { ...l, id: newId(), record: '' }] : [l])) }));
+  const duplicate = () => ed.edit((d) => ({ ...d, lines: d.lines.flatMap((l) => (on.includes(l.id) ? [l, { ...l, id: newId(), record: '', allocation: '' }] : [l])) }));
   const setAll = (key, v) => { if (v && typeof v === 'object') learn(key, v.id, v.name); const value = typeof v === 'string' ? v : v.id; ed.edit((d) => setLines(d, new Set(on), key === 'account' ? { account: value, ok: false } : { [key]: value })); };
 
   const look = (kind, typed) => {
@@ -217,12 +222,26 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
     return partnerRows(kind, typed).then((rows) => { if (at !== undos.current) throw Object.assign(new Error('undone'), { dropped: true }); return matchChoice(rows, typed); })
       .finally(() => setLooking((n) => n - 1));
   };
+  const readAllocations = () => {
+    if (allocations && !allocations.error) return;
+    setAllocations(null);
+    api.entryAllocations().then((d) => setAllocations({ list: (d?.allocations || []).map((a) => ({ ...a, said: a.why ? 'not usable here' : a.kind === 'amount' ? 'by amount' : `${a.parts.length} ways` })), error: d?.error || '' }))
+      .catch((e) => setAllocations({ list: [], error: e?.message || 'The allocations could not be read.' }));
+  };
+  /** An allocation splits the line where it stands: every share is on screen before it is posted. */
+  const share = (l, o) => {
+    const got = allocate(draft, l.id, o);
+    if (got.why) { setTrouble(got.why); return; }
+    setTrouble(''); setMissed([]);
+    ed.edit((d) => allocate(d, l.id, o).draft || d);
+    setNote(`${money(l.cents)} split by ${o.name || o.id} into ${got.count} ${got.count === 1 ? 'line' : 'lines'}. Undo puts it back.`);
+  };
   const paste = async (e, id, key) => {
     const table = readTable(e.clipboardData?.getData('text/plain'));
     if (!table) return;
     e.preventDefault();
     if (!editable) return;
-    const { columns, rows } = pasteColumns(table, key);
+    const { columns, rows } = pasteColumns(table, key, cols.map((c) => c.key));
     if (amountsStay && columns.some((c) => c === 'debit' || c === 'credit')) { setTrouble(amountsStay); return; }
     setNote('Matching what you pasted.'); setMissed([]); setTrouble('');
     const at = undos.current;
@@ -323,12 +342,17 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
     const mark = c.key === 'account' ? opened.status?.lines?.[l.record] : null;
     const common = { label, title: locks[l.id] || undefined, onPaste: (e) => paste(e, l.id, c.key) };
     const cls = `${c.num ? 'acct-num ' : ''}${ch.has(c.key) ? 'is-changed ' : ''}`;
+    if (c.key === 'allocation') {
+      const no = off || !!amountsStay || !l.cents || (card && !!l.record);
+      return <td key={c.key} data-k={c.key} className={cls}><CodeCell label={label} source="allocation" given={allocations} onOpen={readAllocations} value={l.allocation || ''} name="" words={l.allocation || ''} disabled={no} clears={false}
+        title={!off && !amountsStay && !l.cents ? 'Type the amount first' : common.title || 'Split this line by one of Intacct\u2019s allocations'} look={(_, typed) => Promise.resolve(matchChoice(allocations?.list, typed))} onPick={(o) => o.id && share(l, o)} /></td>;
+    }
     if (c.key === 'debit' || c.key === 'credit') {
       const s = c.key === 'debit' ? 1 : -1;
       const of = (x) => (x.side === s ? x.cents : 0);
-      return <td key={c.key} className={cls}><MoneyCell {...common} cents={of(l)} was={ch.has(c.key) ? (of(b) ? money(of(b)) : '0.00') : undefined} disabled={off || !!amountsStay} title={amountsStay || common.title} onAmount={(v) => amount(l.id, c.key, v)} /></td>;
+      return <td key={c.key} data-k={c.key} className={cls}><MoneyCell {...common} cents={of(l)} was={ch.has(c.key) ? (of(b) ? money(of(b)) : '0.00') : undefined} disabled={off || !!amountsStay} title={amountsStay || common.title} onAmount={(v) => amount(l.id, c.key, v)} /></td>;
     }
-    if (c.key === 'memo') return <td key={c.key} className={cls}><TextCell {...common} value={l.memo} was={ch.has('memo') ? b.memo : undefined} disabled={off} onText={(v) => put(l.id, 'memo', v)} /></td>;
+    if (c.key === 'memo') return <td key={c.key} data-k={c.key} className={cls}><TextCell {...common} value={l.memo} was={ch.has('memo') ? b.memo : undefined} disabled={off} onText={(v) => put(l.id, 'memo', v)} /></td>;
     let under = null; let before = null;
     if (c.key === 'account' && !l.removed) {
       const h = ed.habitOf(l); const u = ed.unusual[l.id];
@@ -337,7 +361,7 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
       else if (!off && before?.length && opened.amaAccounts?.includes(l.account)) under = <button type="button" className="ee-under" tabIndex={-1} onClick={(e) => { const box = e.currentTarget.closest('td').querySelector('input.ee-box'); box.focus(); box.click(); }}>See past accounts</button>;
     }
     return (
-      <td key={c.key} className={cls}>
+      <td key={c.key} data-k={c.key} className={cls}>
         <CodeCell {...common} source={c.source} value={l[c.key]} name={nameOf(c.key, l[c.key])} words={words(c.key, l[c.key])} was={ch.has(c.key) ? words(c.key, b[c.key]) : undefined}
           disabled={off} before={before} under={mark ? <LineMark mark={mark} /> : under} look={look} onPick={(o) => { learn(c.key, o.id, o.name); put(l.id, c.key, o.id); }} />
       </td>
@@ -350,22 +374,23 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
   // entity is the person's to pick, and the lines Intacct adds for it are on screen before anything is posted.
   const from = sourceOf({ base, draft, card, parents: opened.parents, ownSource: opened.ownSource });
   const has = opened.interEntity || [];                    // Intacct's own due-to / due-from lines: read, never sent
+  const inside = [...new Set(live(draft).filter((l) => l.location).map((l) => entityOf(l.location, opened.parents)))];
+  const only = inside.length === 1 ? inside[0] : '';
   const own = sum.any ? pairsOf(draft, from.source, opened.parents, due) : has.map((l) => ({ ...l, key: l.record }));
 
   return (
     <div className={`ee${side ? ' has-side' : ''}`} data-nx-noguard="">
       {top(sentence, acts)}
       {!isNew && opened.status && <div className="ee-stands"><EntryStatus st={opened.status} changing={editable} numbers={Object.fromEntries(draft.lines.map((l, i) => [l.record, i + 1]))} /></div>}
-      <div className={`ee-head${isNew ? ' is-new' : ''}`}>
+      <div className="ee-head">
         {isNew ? (
-          <label><span>Journal</span>
+          <label className="ee-w2"><span>Journal</span>
             <select value={draft.header.journal} disabled={!editable} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, journal: v } })); }}>
               {!draft.header.journal && <option value="">Pick one</option>}
               {(opened.journals || []).map((j) => <option key={j.symbol} value={j.symbol}>{j.symbol}{j.title ? ` ${j.title}` : ''}</option>)}
             </select>
           </label>
-        ) : <div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div>}
-        {!isNew && <div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || '-'}</b></div>}
+        ) : <><div><span>Journal</span><b>{card ? 'Credit card' : opened.journal || '-'}</b></div><div><span>Transaction No.</span><b>{opened.transactionNo || (opened.entryNo || entryNo).replace(/^IA-/, '') || '-'}</b></div></>}
         <div><span>{HEAD_LABEL.date}</span>{editable && !opened.dateHeld
           ? <div className="ee-date"><DateField value={draft.header.date} title={HEAD_LABEL.date} onChange={(v) => v && ed.edit((d) => ({ ...d, header: { ...d.header, date: v } }))} /></div>
           : <b title={opened.dateHeld || undefined}>{formatDate(draft.header.date)}</b>}</div>
@@ -374,25 +399,35 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
             {editable ? <div className="ee-date"><DateField value={draft.header.reverse || ''} typeable min={draft.header.date} placeholder="Does not reverse" title="The day Intacct posts the opposite entry by itself" onChange={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: v || '' } }))} /></div> : <b>{draft.header.reverse ? formatDate(draft.header.reverse) : '-'}</b>}
           </div>
         )}
-        {['reference', 'description'].map((k) => (
-          <label key={k}><span>{HEAD_LABEL[k]}</span>
-            {editable && !(card && k === 'reference')
-              ? <HeadBox value={draft.header[k]} was={isNew ? draft.header[k] : base.header[k]} max={k === 'reference' ? 100 : 400} onText={(v) => ed.edit((d) => (isNew && k === 'description' ? withDescription(d, v) : { ...d, header: { ...d.header, [k]: v } }))} />
-              : <b>{draft.header[k] || '-'}</b>}
-          </label>
-        ))}
-        {isNew && (
-          <div><span>Attachments</span>
-            <button type="button" className="ee-quiet is-set ee-attach" onClick={() => setSide(true)}><Paperclip size={14} aria-hidden="true" /> {doc.files.length ? `${doc.files.length} ${doc.files.length === 1 ? 'file' : 'files'}` : 'Attach'}</button>
-          </div>
-        )}
+        {/* Always here, as on Intacct's own screen (Neil, 12/31/2026). One entity: it is that one, and there is nothing to pick. */}
+        <label className="ee-w2"><span>Source Entity</span>
+          {editable && from.choices.length > 0 ? (
+            <select value={from.source} title={`This entry crosses ${from.choices.length} entities. The others owe this one, or are owed by it.`} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, source: v } })); }}>
+              {!from.source && <option value="">Pick one</option>}
+              {from.source && !from.choices.includes(from.source) && <option value={from.source}>{from.source}, not on the entry</option>}
+              {from.choices.map((c) => <option key={c} value={c}>{c} {nameOf('location', c)}</option>)}
+            </select>
+          ) : <b className={only ? undefined : 'ee-dim'}>{only ? `${only} ${nameOf('location', only)}` : inside.length ? 'Once it balances' : 'From the lines'}</b>}
+        </label>
+        <label><span>{HEAD_LABEL.reference}</span>
+          {editable && !card ? <HeadBox value={draft.header.reference} was={isNew ? draft.header.reference : base.header.reference} max={100} onText={(v) => ed.edit((d) => ({ ...d, header: { ...d.header, reference: v } }))} /> : <b>{draft.header.reference || '-'}</b>}
+        </label>
+        <label className="ee-w3"><span>{HEAD_LABEL.description}</span>
+          {editable ? <HeadBox value={draft.header.description} was={isNew ? draft.header.description : base.header.description} max={400} onText={(v) => ed.edit((d) => (isNew ? withDescription(d, v) : { ...d, header: { ...d.header, description: v } }))} /> : <b>{draft.header.description || '-'}</b>}
+        </label>
+        <label className="ee-w3"><span>Comment</span>
+          {editable ? <HeadBox value={doc.reason || ''} was={doc.reason || ''} max={700} placeholder={isNew ? 'Kept in Intacct\u2019s history of this entry' : card ? 'Why it is changed' : 'Why it is changed - kept in Intacct\u2019s history'} onText={(v) => ed.change((d) => ({ ...d, reason: v }), { undo: false })} /> : <b>{doc.reason || '-'}</b>}
+        </label>
+        <div><span>Attachments</span>
+          <button type="button" className="ee-quiet is-set ee-attach" onClick={() => setSide(true)}><Paperclip size={14} aria-hidden="true" /> {doc.files.length ? `${doc.files.length} ${doc.files.length === 1 ? 'File' : 'Files'}` : 'Attach'}</button>
+        </div>
       </div>
 
       {on.length > 0 ? (
         <div className="ee-bar is-on" role="toolbar" aria-label="Picked lines">
           <strong>{on.length} {on.length === 1 ? 'line' : 'lines'} selected</strong>
           <span>Set on all:</span>
-          {COLUMNS.filter((c) => !c.num).map((c) => (setting === c.key
+          {COLUMNS.filter((c) => !c.num && c.key !== 'allocation').map((c) => (setting === c.key
             ? <span key={c.key} className="ee-set">{c.key === 'memo' ? <MemoBox value="" label="Memo on every picked line" onKeep={(v) => v && setAll('memo', v)} onDone={() => setSetting('')} />
               : <FieldPick source={c.source} label={c.key === 'account' ? 'GL Account' : c.label} onPick={(o) => setAll(c.key, o)} onDone={() => setSetting('')} />}</span>
             : <button key={c.key} type="button" className="ee-quiet is-set" onClick={() => setSetting(c.key)}>{c.label}</button>))}
@@ -404,25 +439,15 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
         </div>
       ) : (
         <div className="ee-bar">
-          <strong>Entries</strong>
+          <strong>Lines</strong>
           {adds && <button type="button" className="secondary-btn ee-btn" onClick={() => addLine()}><Plus size={14} aria-hidden="true" /> Add Line</button>}
           {editable && pickable.length > 0 && <button type="button" className="ee-quiet" onClick={() => setPicked(new Set(pickable))}>Select All</button>}
-          {/* On this line, never a row of its own: it comes and goes as the amounts balance, and a row pushed the lines under a click (12/24/2026). */}
-          {editable && from.choices.length > 0 && (
-            <label className="ee-from" title={`This entry crosses ${from.choices.length} entities. The others owe this one, or are owed by it, as in Intacct.`}>
-              <span>Source Entity</span>
-              <select value={from.source} onChange={(e) => { const v = e.target.value; ed.edit((d) => ({ ...d, header: { ...d.header, source: v } })); }}>
-                {!from.source && <option value="">Pick one</option>}
-                {from.source && !from.choices.includes(from.source) && <option value={from.source}>{from.source}, not on the entry</option>}
-                {from.choices.map((c) => <option key={c} value={c}>{c} {nameOf('location', c)}</option>)}
-              </select>
-            </label>
-          )}
           <i />
           {isNew && editable && draft.header.date && !draft.header.reverse && opened.origin?.kind !== 'reverse' && !own.length && <button type="button" className="ee-quiet is-set" onClick={() => ed.edit((d) => ({ ...d, header: { ...d.header, reverse: firstOfNextMonth(d.header.date) } }))}>Reverse It On {formatDate(firstOfNextMonth(draft.header.date))}</button>}
           {isNew && draft.header.reverse && <span className="ee-reverses">Intacct posts the opposite entry on {formatDate(draft.header.reverse)}.</span>}
           {isNew && editable && draft.lines.length > 1 && <button type="button" className="ee-quiet" onClick={() => setTemplate(true)}>Save As Template</button>}
-          {adds && <span>Paste rows from Excel into any cell. Amounts take sums, like =750/3.</span>}
+          {adds && <span className="ee-tip">Paste rows from Excel. Amounts take sums, like =750/3.</span>}
+          <ColumnsMenu view={view} />
           {editable && amountsStay && <span>{amountsStay}</span>}
         </div>
       )}
@@ -441,14 +466,14 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
           </div>
         )}
         <div className="ee-wrap">
-          <table className="ee-grid" ref={grid}>
-            <colgroup><col style={{ width: 32 }} /><col style={{ width: 48 }} />{COLUMNS.map((c) => <col key={c.key} style={{ width: cw.width(c.key) || c.width }} />)}<col style={{ width: 76 }} /></colgroup>
+          <table className="ee-grid" ref={grid} style={view.own ? { width: cols.reduce((t, c) => t + view.width(c), 32 + 32 + 58), minWidth: '100%' } : { minWidth: cols.reduce((t, c) => t + c.w, 32 + 32 + 58) }}>
+            <colgroup><col style={{ width: 32 }} /><col style={{ width: 32 }} />{cols.map((c) => <col key={c.key} style={{ width: view.width(c) }} />)}{view.own && <col />}<col style={{ width: 58 }} /></colgroup>
             <thead>
               <tr>
                 <th scope="col" className="ee-c">{editable && <input type="checkbox" aria-label="Select every line" checked={on.length > 0 && on.length === pickable.length} ref={(el) => { if (el) el.indeterminate = on.length > 0 && on.length < pickable.length; }} onChange={(e) => setPicked(new Set(e.target.checked ? pickable : []))} />}</th>
                 <th scope="col" className="ee-c">#</th>
-                {COLUMNS.map((c) => <th key={c.key} scope="col" className={c.num ? 'acct-num' : undefined}>{c.label}<ColumnResizer {...cw.resizer(c.key, c.label)} /></th>)}
-                <th scope="col" aria-label="Line actions" />
+                {cols.map((c) => <th key={c.key} data-col={c.key} scope="col" className={c.num ? 'acct-num' : undefined}><span className="ee-grab" title="Drag to move this column" onPointerDown={(e) => startHeadDrag(e, { view: { columns: cols, drop: view.drop }, key: c.key, label: c.label })}>{c.label}</span><ColumnResizer {...view.resizer(c.key, c.label)} /></th>)}{view.own && <th aria-hidden="true" />}
+                <th scope="col" className="ee-do" aria-label="Line actions" />
               </tr>
             </thead>
             <tbody>
@@ -456,38 +481,44 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
                 <tr key={l.id} data-line={l.id} className={[!l.record && !isNew && 'is-new', l.removed && 'is-gone', locks[l.id] && 'is-locked', picked.has(l.id) && 'is-picked'].filter(Boolean).join(' ') || undefined}>
                   <td className="ee-c">{editable && !stays(l) && <input type="checkbox" aria-label={`Select line ${i + 1}`} checked={picked.has(l.id)} onChange={(e) => pick(l.id, e.nativeEvent.shiftKey)} />}</td>
                   <td className="ee-c" title={locks[l.id] || undefined}>{locks[l.id] ? <Lock size={12} aria-label={locks[l.id]} /> : i + 1}{!l.record && !isNew && <b>New</b>}{l.removed && <b className="is-bad">Off</b>}</td>
-                  {COLUMNS.map((c) => cell(l, c, i + 1))}
+                  {cols.map((c) => cell(l, c, i + 1))}{view.own && <td />}
                   <td className="ee-do">
                     {l.record && !l.removed && opened.kind === 'gl' && <button type="button" className="ee-icon" aria-label={`Ask My Accountant about line ${i + 1}`} title="Ask My Accountant about this line" onClick={() => setAsking(askLine(l, opened, words))}><MessageCircleQuestion size={14} /></button>}
                     {adds && !l.removed && <button type="button" className="ee-icon" aria-label={`Add a line under line ${i + 1}`} title="Add a line under this one" onClick={() => addLine(l.id)}><Plus size={14} /></button>}
-                    {adds && !stays(l) && !(card && l.record) && <button type="button" className="ee-icon" aria-label={`Remove line ${i + 1}`} title="Remove this line" onClick={() => take(new Set([l.id]))}><X size={14} /></button>}
+                    {adds && !stays(l) && !(card && l.record) && <button type="button" className="ee-icon" data-x="" aria-label={`Remove line ${i + 1}`} title="Remove this line" onClick={() => take(new Set([l.id]))}><X size={14} /></button>}
                     {editable && l.removed && <button type="button" className="ee-quiet" onClick={() => ed.edit((d) => setLines(d, new Set([l.id]), { removed: false }))}>Keep</button>}
                   </td>
                 </tr>
               ))}
               {adds && (
                 Array.from({ length: isNew ? Math.max(1, EMPTY_ROWS - draft.lines.length) : 1 }, (_, n) => <tr className="is-blank" data-line={BLANK} key={`blank${n}`}>
-                  <td /><td className="ee-c" aria-hidden="true">+</td>
-                  {COLUMNS.map((c) => {
+                  <td /><td className="ee-c" aria-hidden="true">{draft.lines.length + n + 1}</td>
+                  {cols.map((c) => {
                     const p = { label: `${c.label}, new line`, onPaste: (e) => paste(e, BLANK, c.key) };
-                    if (c.num) return <td key={c.key} className="acct-num"><MoneyCell {...p} cents={0} onAmount={(v) => { if (v) goOn(addAfter('', (l) => withAmount(l, c.key, v)), c.key); }} /></td>;
-                    if (c.key === 'memo') return <td key={c.key}><TextCell {...p} value="" onText={(v) => { if (v.trim()) goOn(addAfter('', { memo: v }), c.key); }} /></td>;
-                    return <td key={c.key}><CodeCell {...p} source={c.source} value="" name="" words={c.key === 'account' && !n ? 'Type here to add a line' : ''} look={look} onPick={(o) => { if (o.id) { learn(c.key, o.id, o.name); goOn(addAfter('', { [c.key]: o.id }), c.key); } }} /></td>;
-                  })}
-                  <td />
+                    if (c.key === 'allocation') return <td key={c.key} data-k={c.key} />;
+                    if (c.num) return <td key={c.key} data-k={c.key} className="acct-num"><MoneyCell {...p} cents={0} onAmount={(v) => { if (v) goOn(addAfter('', (l) => withAmount(l, c.key, v)), c.key); }} /></td>;
+                    if (c.key === 'memo') return <td key={c.key} data-k={c.key}><TextCell {...p} value="" onText={(v) => { if (v.trim()) goOn(addAfter('', { memo: v }), c.key); }} /></td>;
+                    return <td key={c.key} data-k={c.key}><CodeCell {...p} source={c.source} value="" name="" words={c.key === 'account' && !n ? 'Type to add a line' : ''} look={look} onPick={(o) => { if (o.id) { learn(c.key, o.id, o.name); goOn(addAfter('', { [c.key]: o.id }), c.key); } }} /></td>;
+                  })}{view.own && <td />}
+                  <td className="ee-do"><button type="button" className="ee-icon" aria-label="Add a line" title="Add a line" onClick={() => addLine()}><Plus size={15} /></button></td>
                 </tr>)
               )}
               {card && (
-                <tr className="is-locked"><td /><td className="ee-c"><Lock size={12} aria-label="The card's own side" /></td><td><span className="ee-words">{words('account', card.account) || card.account}</span></td>
-                  <td className="acct-num"><span className="ee-words">{card.total < 0 ? money(card.total) : ''}</span></td><td className="acct-num"><span className="ee-words">{card.total >= 0 ? money(card.total) : ''}</span></td><td colSpan={9}><span className="ee-words">The card, as the bank has it</span></td></tr>
+                <tr className="is-locked"><td /><td className="ee-c"><Lock size={12} aria-label="The card's own side" /></td>
+                  {cols.map((c) => <td key={c.key} className={c.num ? 'acct-num' : undefined}><span className="ee-words">{{ account: words('account', card.account) || card.account, debit: card.total < 0 ? money(card.total) : '', credit: card.total >= 0 ? money(card.total) : '', location: 'The card, as the bank has it' }[c.key] || ''}</span></td>)}{view.own && <td />}<td className="ee-do" /></tr>
               )}
             </tbody>
-            <tfoot><tr><td /><td /><th scope="row">Total</th><td className="acct-num">{money(tot.debit + (card && card.total < 0 ? -card.total : 0))}</td><td className="acct-num">{money(tot.credit + (card && card.total >= 0 ? card.total : 0))}</td><td colSpan={9} /></tr>
-              {own.length > 0 && <tr className="ee-own"><td /><td className="ee-c"><Lock size={12} aria-hidden="true" /></td><td colSpan={12}>{sum.any ? `Intacct will add these ${own.length} lines to balance the entities, on each company's own due to and due from account.` : <>Intacct added these {own.length} lines to balance the entities, so they are not yours to change.{editable ? ' It writes them again when you post.' : ''}</>}</td></tr>}
-              {own.map((l) => <tr key={l.key} className="ee-own"><td /><td /><td>{l.account ? `${l.account} ${l.title}` : `Due ${l.side < 0 ? 'to' : 'from'}`}</td><td className="acct-num">{l.side > 0 ? money(l.cents) : ''}</td><td className="acct-num">{l.side < 0 ? money(l.cents) : ''}</td><td /><td>{words('location', l.location)}</td><td>{l.memo}</td><td colSpan={6} /></tr>)}
+            <tfoot>
+              <tr className="ee-total"><td /><td />{cols.map((c, i) => <td key={c.key} className={c.num ? 'acct-num' : undefined}>{c.key === 'debit' ? money(tot.debit + (card && card.total < 0 ? -card.total : 0)) : c.key === 'credit' ? money(tot.credit + (card && card.total >= 0 ? card.total : 0)) : i === 0 ? 'Total' : c.key === 'location' ? <span className={owed ? 'is-bad' : 'ee-even'}>{owed ? `Out by ${money(owed)}` : sum.any ? 'In Balance' : ''}</span> : ''}</td>)}{view.own && <td />}<td className="ee-do" /></tr>
             </tfoot>
           </table>
         </div>
+        {own.length > 0 && (
+          <details className="ee-added">
+            <summary>{sum.any ? `Intacct will add ${own.length} due to / due from lines to balance the entities` : `Intacct added ${own.length} lines to balance the entities. They are not yours to change${editable ? '; it writes them again when you post' : ''}`}</summary>
+            <table><tbody>{own.map((l) => <tr key={l.key}><td>{l.account ? `${l.account} ${l.title}` : `Due ${l.side < 0 ? 'to' : 'from'}`}</td><td>{l.side > 0 ? money(l.cents) : ''}</td><td>{l.side < 0 ? money(l.cents) : ''}</td><td>{words('location', l.location)}</td><td>{l.memo}</td></tr>)}</tbody></table>
+          </details>
+        )}
 
         <ul className="ee-checks" aria-label="Checks">
           {checks.map((c) => <li key={c.key} className={c.ok ? (c.warn ? 'is-warn' : undefined) : 'is-bad'}>{c.ok && !c.warn ? <Check size={14} aria-label="Yes" /> : <b aria-label="Look">!</b>}{c.text}</li>)}
@@ -522,10 +553,10 @@ export default function EntryEditor({ entryId, entryNo = '', chargeLine = '', se
 }
 
 /** The entry's own words, kept when the box is left - one Undo each. */
-function HeadBox({ value, was, max, onText }) {
+function HeadBox({ value, was, max, onText, placeholder }) {
   const [q, setQ] = useState(null);
   const settle = () => { if (q !== null && q !== value) onText(q); setQ(null); };
-  return <input type="text" className={value !== was ? 'is-changed' : undefined} value={q ?? value} maxLength={max} title={value !== was ? `Was ${was || 'empty'}` : undefined}
+  return <input type="text" placeholder={placeholder} className={value !== was ? 'is-changed' : undefined} value={q ?? value} maxLength={max} title={value !== was ? `Was ${was || 'empty'}` : undefined}
     onChange={(e) => setQ(e.target.value)} onBlur={settle} onKeyDown={(e) => { if (e.key === 'Enter') settle(); else if (e.key === 'Escape' && q !== null) { e.stopPropagation(); setQ(null); } }} />;
 }
 
@@ -546,6 +577,7 @@ function askLine(l, opened, words) {
 export function EntryEditorSheet({ onClose, ...props }) {
   // Post & Start Another: the post goes on by itself on the server, and this sheet opens an empty entry on the same journal.
   const [round, setRound] = useState(0);
+  const [full, setFull] = useState(false);
   const close = useRef(onClose);
   const sheet = useRef(null);
   useEffect(() => { close.current = onClose; });
@@ -560,8 +592,8 @@ export function EntryEditorSheet({ onClose, ...props }) {
   }, []);
   return createPortal(
     <div className="modal-overlay" role="presentation" onClick={(e) => e.stopPropagation()}>
-      <aside ref={sheet} className="modal-content nx-popup ama-sheet ee-sheet" role="dialog" aria-modal="true" aria-label={props.fresh ? 'New Journal Entry' : 'Edit Entry'} tabIndex={-1} style={{ width: 'min(1600px, 100vw)', maxWidth: '100vw' }}>
-        <EntryEditor key={round} {...props} fresh={round ? { journal: props.fresh?.journal || '' } : props.fresh} onClose={onClose} onNext={props.fresh ? () => { props.onPosted?.(); setRound((n) => n + 1); } : null} />
+      <aside ref={sheet} className="modal-content nx-popup ama-sheet ee-sheet" role="dialog" aria-modal="true" aria-label={props.fresh ? 'New Journal Entry' : 'Edit Entry'} tabIndex={-1} style={{ width: full ? '100vw' : 'max(85vw, min(1200px, 100vw))', maxWidth: '100vw' }}>
+        <EntryEditor key={round} {...props} wide={{ on: full, toggle: () => setFull((v) => !v) }} fresh={round ? { journal: props.fresh?.journal || '' } : props.fresh} onClose={onClose} onNext={props.fresh ? () => { props.onPosted?.(); setRound((n) => n + 1); } : null} />
       </aside>
     </div>, document.body);
 }

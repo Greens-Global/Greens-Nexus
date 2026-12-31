@@ -2353,6 +2353,7 @@ export const api = {
 
   // ── Weather widget (Sep 29) - Open-Meteo through the API, see routers/weather.py ──
   weather:          (lat, lon, units = 'imperial') => req(`/weather?lat=${lat}&lon=${lon}&units=${units}`),
+  weatherHere:      ({ lat, lon, zone = '' } = {}) => req(`/weather/here?zone=${encodeURIComponent(zone)}${lat == null ? '' : `&lat=${lat}&lon=${lon}`}`),
   weatherPlaces:    (q)         => req(`/weather/places?q=${encodeURIComponent(q)}`),
   // Markets & Rates (12/21/2026) - backend/routers/markets.py
   markets:          ()          => req('/markets'),
@@ -4631,6 +4632,7 @@ api.entryDrafts = () => req('/accounting/entry-editor/drafts');
 // Accounting > Tools > Journal Entries (Neil, 12/30/2026): drafts, templates and what was posted from here.
 api.journalEntryHome = () => req('/accounting/entry-editor/home');
 api.entryBalances = ({ date, pairs }) => req('/accounting/entry-editor/balances', { method: 'POST', body: JSON.stringify({ date, pairs }) });
+api.entryAllocations = () => req('/accounting/entry-editor/allocations');
 api.entryDueAccounts = (entities) => req(`/accounting/entry-editor/due-accounts?entities=${encodeURIComponent(entities.join(','))}`);
 api.saveEntryTemplate = (id, body) => entryEdit(id, '/template', body);
 api.changeEntryTemplate = (id, body) => req(`/accounting/entry-editor/templates/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(body) });

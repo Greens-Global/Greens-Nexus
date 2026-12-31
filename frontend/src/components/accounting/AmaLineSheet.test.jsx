@@ -216,7 +216,7 @@ describe('the whole entry', () => {
     await pick(within(screen.getByTestId('ama-line')), 'GL Account', '71101', /71101/);
     const dlg = await wholeEntry();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);                 // never a second sheet
-    expect(within(dlg).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Account', 'Debit', 'Credit', 'Department', 'Location', 'Memo', 'Project-Job', 'Customer', 'Vendor', 'Employee', 'Item', '']);
+    expect(within(dlg).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['', 'Account', 'Debit', 'Credit', 'Location', 'Department', 'Memo', 'Vendor', 'Customer', 'Project-Job', 'Item', 'Employee', '']);
     expect(within(dlg).getByTestId('entry-facts').textContent).toMatch(/^Transaction No\.1304937JournalGJPosting Date12\/01\/2026DescriptionBatch Summary EntryReference No\.IA-1304937/);
     const rows = [...dlg.querySelectorAll('tbody tr')];
     expect(rows[0].textContent).toContain('71101 Activities');              // picked on the line, already here

@@ -20,7 +20,7 @@
 // 5. A birthday, an anniversary or a holiday comes before everything but a
 //    break, and ends in an exclamation point: "Merry Christmas Eve, Neil!"
 //
-// Every line is short: on a 360px phone it shares its row with the clock.
+// Every line is short: on a phone it shares its row with the name and the clock.
 import { pickShift, shiftsOf, shiftSpan } from '../lib/shiftTrack';
 import { toDateInputValue } from '../lib/datetime';
 import { isFullMoon } from '../lib/realSky';
@@ -168,6 +168,18 @@ export function headline(moment, turn = 0) {
     mark: plain ? '' : moment.marks?.[phrase] || moment.mark || '',
     festive: !plain && !!moment.festive, hush: !!moment.hush,
   };
+}
+
+/** How the whole headline sits on a phone's one row, beside the clock (Neil,
+ *  12/31/2026: "make the greeting fit on that line correctly always"): its
+ *  natural size when there is room, else just small enough. Under 16px it would
+ *  stop reading as a headline, so the name takes a line of its own instead.
+ *  Never cut with "...". `needs` is its width at `px`. */
+export const SMALLEST_HEADLINE = 16;
+export function headlineFit({ room, needs, px }) {
+  if (!room || !needs || needs <= room) return { scale: 1, lines: 1 };
+  const scale = Math.floor(((room - 1) / needs) * 100) / 100;
+  return px * scale >= SMALLEST_HEADLINE ? { scale, lines: 1 } : { scale: 1, lines: 2 };
 }
 
 // What this browser remembers of the person's visits, for "Welcome back",

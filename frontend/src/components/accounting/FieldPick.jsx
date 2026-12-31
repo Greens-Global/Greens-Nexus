@@ -13,16 +13,18 @@ import { bestFirst } from './entryEditor/entryModel';
 const plain = (v) => String(v || '').toLowerCase();
 const hits = (o, q) => !q || q.split(/\s+/).filter(Boolean).every((w) => plain(`${o.id} ${o.name}`).includes(w));
 
-export function useChoices(source, q, skip) {
+/** `given` = a list the caller read itself: {list, error}, null while it is on its way. */
+export function useChoices(source, q, skip, given) {
   const partner = source === 'vendor' || source === 'customer';
   const partners = usePartners(partner ? source : '', q);
   const gl = useGlAccounts(source === 'gl');
-  const dim = useDimension(source, !partner && source !== 'gl');
+  const dim = useDimension(source, !partner && source !== 'gl' && given === undefined);
   return useMemo(() => {
+    if (given !== undefined) return { list: bestFirst((given?.list || []).filter((o) => hits(o, plain(q.trim()))), q), error: given?.error || '', loading: given === null };
     if (source === 'gl') return { list: bestFirst(glMatches(gl?.accounts, q, { skip, limit: Infinity }), q).slice(0, AMA_GL_PICKER_LIMIT), error: gl?.error || '', loading: gl === null };
     if (partner) return { list: bestFirst(partners.list.map((p) => ({ id: String(p.id), name: p.displayName || p.name || '' })), q), error: partners.error, loading: partners.loading };
     return { list: bestFirst((dim?.list || []).filter((o) => !skip.has(o.id) && hits(o, plain(q.trim()))), q).slice(0, AMA_GL_PICKER_LIMIT), error: dim?.error || '', loading: dim === null };
-  }, [source, partner, partners, gl, dim, q, skip]);
+  }, [source, partner, partners, gl, dim, q, skip, given]);
 }
 
 const NONE = new Set();

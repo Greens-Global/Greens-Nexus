@@ -4,10 +4,9 @@
 // own, once - nothing loops, and nothing moves under reduced motion (style.css,
 // "Greeting marks").
 //
-// With no occasion it is the REAL sky: the sun where it is between this place's
-// sunrise and sunset, and after dark tonight's own moon (lib/realSky.js).
-import { useId } from 'react';
-import { skyAt } from '../lib/realSky';
+// Only for a day or a moment with a picture of its own (a birthday, a holiday, a
+// break). Every other time the weather stands there instead (WeatherMark.jsx;
+// Neil, 12/31/2026: the sun and moon that stood here are gone).
 
 const Sparkle = ({ x, y, r, c = 'gm-gold', d = 0 }) => (
   <path className={`gm-twinkle ${c}`} style={{ '--d': `${d}ms` }}
@@ -16,39 +15,6 @@ const Sparkle = ({ x, y, r, c = 'gm-gold', d = 0 }) => (
 const Flame = ({ x, y, s = 1 }) => (
   <g transform={`translate(${x} ${y}) scale(${s})`}><path className="gm-flicker gm-gold" d="M0 0C-3 0-3.6-2.6-2.6-4.4C-1.8-5.8-.4-6.6 0-9C2-7 3.4-5 3.2-3C3-1 1.8 0 0 0Z" /></g>
 );
-
-// No ground line under it: beside the headline it read as a stray underline (Neil, 12/29/2026).
-function Sun({ p }) {
-  const x = 10.5 + 11 * p, y = 21.5 - 10 * Math.sin(Math.PI * p);
-  return (
-    <g className="gm-rise">
-      <g transform={`translate(${x} ${y})`}>
-        <circle r="4.9" className="gm-gold" />
-        {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => <path key={a} className="gm-gold-line" d="M7.2 0H9" transform={`rotate(${a})`} />)}
-      </g>
-    </g>
-  );
-}
-
-// The lit part of the disc: half a circle on the bright side, closed by the
-// terminator, an ellipse as wide as the phase says.
-function Moon({ phase }) {
-  const clip = useId();
-  const r = 9.6, waxing = phase < 0.5, k = Math.min(0.86, Math.cos(2 * Math.PI * phase));   // 1 new, -1 full; a new moon keeps a sliver to be seen by
-  const side = waxing ? 1 : 0, bulge = k > 0 ? 1 - side : side;
-  const lit = `M15 ${17 - r}A${r} ${r} 0 0 ${side} 15 ${17 + r}A${Math.max(0.01, Math.abs(k) * r).toFixed(2)} ${r} 0 0 ${bulge} 15 ${17 - r}Z`;
-  return (<>
-    <clipPath id={clip}><path d={lit} /></clipPath>
-    <g className="gm-rise">
-      <circle cx="15" cy="17" r={r} className="gm-dim" />
-      <path className="gm-gold" d={lit} />
-      <g clipPath={`url(#${clip})`}>
-        {[[11.4, 13.6, 2.3], [18.6, 18.4, 2.9], [12.2, 21.6, 1.6], [17.8, 11.4, 1.2]].map(([x, y, c]) => <circle key={x} className="gm-crater" cx={x} cy={y} r={c} />)}
-      </g>
-    </g>
-    <Sparkle x={27} y={7} r={3} d={380} /><Sparkle x={28.4} y={17} r={1.8} d={560} />
-  </>);
-}
 
 const RAYS = Array.from({ length: 10 }, (_, i) => i * 36);
 
@@ -135,12 +101,12 @@ function Years({ n }) {
   </>);
 }
 
-export default function GreetingMark({ mark = '', years = 0, now, zone }) {
+export default function GreetingMark({ mark = '', years = 0 }) {
   const Picture = PICTURES[mark];
-  const sky = Picture || years ? null : skyAt(now, zone);
+  if (!years && !Picture) return null;
   return (
-    <svg className="dk-sky" data-mark={years ? 'years' : mark || (sky.night ? 'night' : 'day')} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-      {years ? <Years n={years} /> : Picture ? <Picture /> : sky.night ? <Moon phase={sky.phase} /> : <Sun p={sky.p} />}
+    <svg className="dk-sky" data-mark={years ? 'years' : mark} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      {years ? <Years n={years} /> : <Picture />}
     </svg>
   );
 }
