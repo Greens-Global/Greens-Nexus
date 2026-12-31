@@ -361,6 +361,21 @@ describe('LoansTab', () => {
     expect(document.querySelectorAll('tbody.loan tr.loan-row')).toHaveLength(1);
   });
 
+  it('Confirm as Collateral shows at once, while the ledger is still being read again', async () => {
+    const offered = { ...review, loans: [loan({ collateralRecorded: false, collateral: [], collateralSuggested: [{ id: 'p1', name: 'Oak Street Storage' }] }), review.loans[1]] };
+    api.getLoansReview.mockImplementationOnce(async () => offered).mockImplementation(() => new Promise(() => {}));
+    api.updateLoan.mockImplementationOnce(async () => ({ ok: true, collateral: { collateral: [{ id: 'p1', name: 'Oak Street Storage', open: true }], collateralRecorded: true, collateralHidden: 0, collateralSuggested: [] } }));
+    render(<LoansTab canEdit />);
+    fireEvent.click(await rowOf('F&M Bank'));
+    const detail = await openedLoan();
+    fireEvent.click(within(detail).getByRole('button', { name: 'Confirm as Collateral' }));
+    expect(await within(detail).findByText(/Secured by/)).toBeTruthy();
+    expect(within(detail).queryByRole('button', { name: 'Confirm as Collateral' })).toBeNull();
+    expect(api.updateLoan).toHaveBeenCalledWith('FL1', '', { collateral: ['p1'] });
+    expect(api.getLoansReview).toHaveBeenCalledTimes(2);
+    expect(kept.saved.at(-1).data.loans[0].collateralRecorded).toBe(true);      // a refresh keeps it too
+  });
+
   it('opens a loan: the last payments, then the whole history, each entry opening', async () => {
     render(<LoansTab canEdit />);
     const fm = await rowOf('F&M Bank');

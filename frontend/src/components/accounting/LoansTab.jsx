@@ -548,12 +548,22 @@ export default function LoansTab({ canEdit = false }) {
     }
     const read = api.getLoansReviewSlow || api.getLoansReview;
     ts.read(() => read({ from: period.from, to: period.to, entities: picked }))
-      .then((d) => { if (alive) { setRes({ key, data: d, error: null }); putCached(keptName, d); } })
+      .then((d) => { if (alive) { setRes({ key, data: d, error: null, at: new Date().toISOString() }); putCached(keptName, d); } })
       .catch((e) => { if (alive) setRes({ key, data: null, error: e }); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const load = () => setReloads((n) => n + 1);
+  // What secures the loan is shown from the save's own answer: the read after it takes the
+  // ledger's time (about 40 seconds), and until then the loan still said "Confirm as Collateral".
+  const saved = (id, answer) => {
+    if (answer?.collateral && res.data) {
+      const data = { ...res.data, loans: res.data.loans.map((r) => (r.id === id ? { ...r, ...answer.collateral } : r)) };
+      setRes((cur) => ({ ...cur, data }));
+      putCached(keptName, data, res.keptAt || res.at);
+    }
+    load();
+  };
   // An offer is a convenience: a read that fails (or a person with no Asset
   // Management access) simply offers nothing, and never gets in the way.
   const offerKey = `${period.to}|${reloads}|${ts.tick}`;
@@ -1110,14 +1120,14 @@ export default function LoansTab({ canEdit = false }) {
           onLines={(key, since) => setLines({ title: `${openLoan.lender || openLoan.loanNo} - ${{ principal: 'Principal Paid', interest: 'Interest Paid', ds: 'Principal and Interest' }[key]}`, caption: `${formatDate(since)} - ${formatDate(to)}`,
             queries: accountsOf(openLoan, key).map((a) => ({ account: a.account, location: a.location, from: since, to, ...(a.party ? { party_kind: a.party.kind, party: a.party.code } : null) })) })}
           figure={(key) => figureOf(openLoan, key)}
-          onSaved={load} onClose={() => setOpenId(null)} />
+          onSaved={(d) => saved(openLoan.id, d)} onClose={() => setOpenId(null)} />
       )}
       {dialog === 'ledger' && (
         <LoanSetupDialog asof={iso(new Date()) < to ? iso(new Date()) : to} entities={picked} entityLabel={entityLabel}
           onClose={() => setDialog(null)} onCreated={() => { setDialog(null); load(); }} />
       )}
       {(dialog === 'manual' || dialog === 'line') && <ManualLoanDialog loanType={dialog === 'line' ? 'line_of_credit' : 'term'} entities={entities} showHistorical={showHistorical} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
-      {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} focus={dialog.focus || ''} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
+      {dialog?.edit && <EditLoanDialog loan={dialog.edit} to={to} focus={dialog.focus || ''} onClose={() => setDialog(null)} onSaved={(d) => { setDialog(null); saved(dialog.edit.id, d); }} />}
       {/* Over the loan's sheet: portalled after it, so they paint on top. */}
       {dialog?.plan === 'amortization' && createPortal(<LoanAmortizationDialog loan={dialog.loan} canEdit={canEdit} asOf={to} start={dialog.start} file={dialog.file} onChanged={() => setScheduleTurn((n) => n + 1)} onClose={() => setDialog(null)} />, document.body)}
       {dialog?.plan === 'stress' && createPortal(<LoanStressDialog loan={dialog.loan} canEdit={canEdit} onClose={() => setDialog(null)} />, document.body)}

@@ -1846,7 +1846,12 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         await asyncio.to_thread(_audit_sync, user, "accounting_loan_changed", loan_id,
                                 {"lender": row.get("lender"), "entity": cur.get("entity_code"), "glAccount": row.get("gl_account"), "changes": changes})
     _forget(user["email"])
-    return {"ok": True, "row": data.get("row") or row}
+    out = {"ok": True, "row": data.get("row") or row}
+    if setting_patch.get("collateral") is not None:
+        # As the review would word it, so the screen shows it now and not after the ledger is read again.
+        shown = (await asyncio.to_thread(_collateral_sync, [{"id": loan_id}], {loan_id: setting_patch}, user))[0]
+        out["collateral"] = {k: v for k, v in shown.items() if k != "id"}
+    return out
 
 
 def _remove_loan_sync(loan_id: str, cur: dict, dismiss: bool, user: dict) -> None:
