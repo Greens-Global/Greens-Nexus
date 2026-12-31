@@ -110,7 +110,7 @@ export default function ReviewView({ kind, id, me }) {
               <section className="kb-card">
                 <h3 className="kb-h3" style={{ marginBottom: 10 }}>Decision</h3>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-                  <label className="kb-check" style={{ fontSize: 13, color: 'var(--kb-dim)' }}><input type="checkbox" checked readOnly />Reviewer is not the author{canReview ? '' : ' (you are, or not the reviewer)'}</label>
+                  {!handbook && <label className="kb-check" style={{ fontSize: 13, color: 'var(--kb-dim)' }}><input type="checkbox" checked readOnly />Reviewer is not the author{canReview ? '' : ' (you are, or not the reviewer)'}</label>}
                   {CHECKS.map((c) => <label key={c} className="kb-check" style={{ fontSize: 13 }}><input type="checkbox" checked={!!checks[c]} onChange={(e) => setChecks({ ...checks, [c]: e.target.checked })} />{c}</label>)}
                 </div>
                 <textarea className="kb-textarea" style={{ minHeight: 80 }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="A note for the author. Required when you request changes." disabled={!canReview} />
@@ -124,7 +124,7 @@ export default function ReviewView({ kind, id, me }) {
                 <h3 className="kb-h3" style={{ marginBottom: 8 }}>About This {PAGE_TYPES[page.page_type]?.label || 'Page'}</h3>
                 <dl className="kb-kv">
                   <dt>Owner</dt><dd>{page.owner_name}</dd>
-                  <dt>Reviewer</dt><dd>{isRev ? (data.reviewer_name || 'Collection owner') : (page.reviewer_name || page.reviewer_email || 'Collection owner')}</dd>
+                  <dt>Reviewer</dt><dd>{handbook ? 'Any Super Administrator' : isRev ? (data.reviewer_name || 'Collection owner') : (page.reviewer_name || page.reviewer_email || 'Collection owner')}</dd>
                   <dt>Collection</dt><dd>{page.collection?.map((c) => c.name).join(' / ') || 'None'}</dd>
                   {page.code && <><dt>Code</dt><dd>{page.code}</dd></>}
                 </dl>

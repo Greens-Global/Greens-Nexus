@@ -7,7 +7,8 @@ ONE fixed policy page, `PAGE_ID`, with rules of its own:
             whole company, and never a manager because they are a manager.
   Edit      HR editors and administrators whose People access covers every
             company (routers/hr_handbook._can_edit), and Super Administrators.
-  Approve   a Super Administrator, never someone who wrote or sent the change.
+  Approve   any Super Administrator, their own change included (Pranshu,
+            12/31/2026) - unlike other pages, which need a second person.
   Change    always a revision: staff read the old text until it is approved.
             Save = a minor revision, nobody is asked. Save and Get
             Acknowledged = a major one: once approved, everyone the handbook
@@ -41,7 +42,6 @@ DUE_DAYS = 14
 AUDIENCE_TEXT = "California employees"
 OWNER_NAME = "Human Resources"
 _LOG_BELL, _LOG_EMAIL = "handbook_bell", "handbook_email"
-EDITED = "revision_edited"   # one event per writer per revision; note = the revision id
 
 
 def is_handbook(d) -> bool:
@@ -91,38 +91,20 @@ def may_read(user: dict, db: Session) -> bool:
 
 
 def refuse_acting(d, user: dict) -> None:
-    """Under Act As the change would carry the other person's name, and its
-    writer could then approve it as themselves."""
+    """Under Act As the change or its approval would carry the other person's name."""
     if is_handbook(d) and user.get("acting_as"):
         raise HTTPException(403, "The Employee Handbook is changed and approved as yourself. End Act As first.")
 
 
-def _writers(db: Session) -> set[str]:
-    """Everyone who changed the words of the revision that is open now."""
-    R, E = models.KbRevision, models.KbEvent
-    open_ids = [i for (i,) in db.query(R.id).filter(R.doc_id == PAGE_ID, R.status.in_(("draft", "changes_requested", "in_review"))).all()]
-    if not open_ids:
-        return set()
-    return {e for (e,) in db.query(E.actor_email).filter(E.doc_id == PAGE_ID, E.kind == EDITED, E.note.in_(open_ids)).all()}
-
-
-def note_writer(db: Session, r: models.KbRevision, email: str) -> None:
-    E = models.KbEvent
-    if not db.query(E.id).filter(E.doc_id == PAGE_ID, E.kind == EDITED, E.note == r.id, E.actor_email == email).first():
-        kb_core.event(db, kind=EDITED, actor=email, doc_id=PAGE_ID, note=r.id)
-
-
-def may_approve(db: Session, author_email: str, user: dict) -> tuple[bool, str]:
+def may_approve(user: dict) -> tuple[bool, str]:
     if user.get("level", 0) < SUPER_LEVEL:
         return False, "Only a Super Administrator can approve the Employee Handbook."
-    if _email(user) in {(author_email or "").strip().lower()} | _writers(db):
-        return False, "You can't approve your own change. Another Super Administrator approves it."
     return True, ""
 
 
-def approvers(db: Session, author_email: str = "") -> list[str]:
+def approvers(db: Session) -> list[str]:
     rows = db.query(models.NexusRole.email).filter(models.NexusRole.role == "owner").all()
-    return sorted({(e or "").strip().lower() for (e,) in rows} - {"", (author_email or "").strip().lower()} - _writers(db))
+    return sorted({(e or "").strip().lower() for (e,) in rows} - {""})
 
 
 def keepers(db: Session) -> list[str]:
@@ -146,6 +128,17 @@ def refuse_direct_change(d) -> None:
 
 # ----------------------------------------------------------------- load
 
+def shelve(db: Session, d: models.KbDocument) -> None:
+    """Into HR's collection, whatever the department is called there. One filed already stays put."""
+    if d.collection_id:
+        return
+    C = models.KbCollection
+    names = {"human resources"} | {k.lower() for k, abbr in kb_core.DEPT_ABBR.items() if abbr == "HR"}
+    shelf = (db.query(C).filter(func.lower(C.department).in_(sorted(names)), C.active.is_(True)).order_by(C.parent_id, C.sort_order).first())
+    if shelf:
+        d.collection_id, d.departments = shelf.id, shelf.department
+
+
 def load_page(db: Session, *, title: str, summary: str, blocks: dict) -> models.KbDocument:
     """The page from HR's file, as a draft nobody but its editors sees. A
     handbook that was never published may be loaded again."""
@@ -153,15 +146,13 @@ def load_page(db: Session, *, title: str, summary: str, blocks: dict) -> models.
     if d is not None and d.status != "draft":
         raise HTTPException(409, "The Employee Handbook is already in Nexus. Edit it there.")
     if d is None:
-        shelf = (db.query(models.KbCollection)
-                 .filter(func.lower(models.KbCollection.department) == "human resources", models.KbCollection.active.is_(True))
-                 .order_by(models.KbCollection.parent_id, models.KbCollection.sort_order).first())
         d = models.KbDocument(id=PAGE_ID, doc_type="SOP", page_type="policy", status="draft", version="0.1", major=0, minor=1,
                               owner_email="", owner_name=OWNER_NAME, require_ack=False, signing="in_page",
                               audience=json.dumps({"everyone": False, "due_days": DUE_DAYS}, separators=(",", ":")),
-                              collection_id=shelf.id if shelf else "", departments="Human Resources",
+                              collection_id="", departments="Human Resources",
                               review_every_months=12, created_at=kb_core.now())
         db.add(d)
+    shelve(db, d)
     d.title, d.summary = title, summary
     d.migrated_at = kb_core.now()   # never one of the old pages kb_migrate rebuilds
     kb_core.set_content(d, blocks)

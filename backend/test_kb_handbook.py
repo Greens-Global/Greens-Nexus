@@ -66,7 +66,7 @@ class Handbook(unittest.TestCase):
         self._prev = os.environ.get("NEXUS_DEV_EMAIL")
         kb_core._zones.clear()
         db = self.db = database.SessionLocal()
-        for m in (models.KbSignature, models.KbEvent, models.KbPageVersion, models.KbRevision, models.KbReminderLog, models.KbDocument,
+        for m in (models.KbCollection, models.KbSignature, models.KbEvent, models.KbPageVersion, models.KbRevision, models.KbReminderLog, models.KbDocument,
                   models.NexusEmployee, models.NexusRole, models.HrEntity, models.NexusNotification):
             db.query(m).delete()
         db.add(models.HrEntity(id=CO, name="Handbook Co", country="US"))
@@ -207,28 +207,40 @@ class Handbook(unittest.TestCase):
         self.assertEqual(len(self.mail), 6)
 
     # ── approval ─────────────────────────────────────────────────────────────
-    def test_a_super_administrator_approves_and_never_their_own(self):
+    def test_only_a_super_administrator_approves(self):
         self.load()
         rid = self.send("major", "New words.")
         self.call(HR, "POST", f"/kb/revisions/{rid}/review", 403, decision="approve")
         self.call(MGR, "GET", f"/kb/revisions/{rid}", 404)
         self.call(SUPER2, "POST", f"/kb/revisions/{rid}/review", decision="request_changes", note="Reword it")
-        # Sue finishes Hana's draft and sends it: Sue is its author now
-        self.call(SUPER, "POST", f"/kb/revisions/{rid}/submit", change_kind="major")
-        self.call(SUPER, "POST", f"/kb/revisions/{rid}/review", 403, decision="approve")
-        self.call(SUPER2, "POST", f"/kb/revisions/{rid}/review", decision="approve")
 
-    def test_whoever_wrote_it_cannot_approve_it_through_someone_else(self):
+    def test_a_super_administrator_approves_their_own_change(self):
         self.load()
-        rev = self.call(HR, "POST", f"{P}/revisions", 201)
-        self.call(SUPER, "PATCH", f"/kb/revisions/{rev['id']}", blocks=words("Sue's words."))
-        self.call(HR, "POST", f"/kb/revisions/{rev['id']}/submit", change_kind="major")   # Hana only sends it
-        self.assertEqual(self.bells("A Revision Is Waiting for Your Review"), [SUPER2])
-        self.call(SUPER, "POST", f"/kb/revisions/{rev['id']}/review", 403, decision="approve")
+        rid = self.send("major", "Sue's words.", who=SUPER)
+        self.assertEqual(self.bells("A Revision Is Waiting for Your Review"), [SUPER2])   # Sue is on the review screen already
+        self.assertTrue(self.call(SUPER, "GET", f"/kb/revisions/{rid}")["can_review"])
+        self.assertEqual([self.call(who, "GET", "/kb/handbook").get("revision_id") for who in (SUPER, HR)], [rid, ""])
         acting = {"email": SUPER2, "role": "owner", "level": 5, "acting_as": True, "real_email": SUPER, "real_level": 5}
         with mock.patch.dict(main.app.dependency_overrides, {auth.get_current_user: lambda: acting}):
-            self.assertEqual(self.client.post(f"/kb/revisions/{rev['id']}/review", json={"decision": "approve"}).status_code, 403)
-        self.call(SUPER2, "POST", f"/kb/revisions/{rev['id']}/review", decision="approve")
+            self.assertEqual(self.client.post(f"/kb/revisions/{rid}/review", json={"decision": "approve"}).status_code, 403)   # never in another's name
+        self.call(SUPER, "POST", f"/kb/revisions/{rid}/review", decision="approve")
+        self.assertIn("Sue's words.", str(self.call(CAL, "GET", P)["blocks"]))
+        self.assertEqual(self.bells("A Revision Is Waiting for Your Review"), [])
+        self.assertEqual(self.bells("Please Sign the Employee Handbook"), sorted([CAL, CAL2, SUPER]))
+
+    def test_it_sits_in_the_hr_collection_and_on_the_library_home(self):
+        self.load()   # HR has no collection yet
+        self.db.add(models.KbCollection(id="col-hr", name="People (HR)", department="People (HR)", active=True))
+        self.db.commit()
+        self.assertTrue(self.call(HR, "GET", "/kb/home")["handbook"]["exists"])
+        self.assertEqual({k: v for k, v in self.call(CAL, "GET", "/kb/home")["handbook"].items() if k in ("exists", "available", "can_edit")},
+                         {"exists": False, "available": False, "can_edit": False})
+        self.live()
+        self.assertEqual([p["id"] for p in self.call(CAL, "GET", "/kb/collections/col-hr")["pages"]], [hb.PAGE_ID])
+        self.assertTrue(self.call(CAL, "GET", "/kb/home")["handbook"]["available"])
+        other = self.call(MGR, "GET", "/kb/home")   # a manager in Texas
+        self.assertFalse(other["handbook"]["available"] or other["handbook"]["exists"])
+        self.assertEqual(self.call(MGR, "GET", "/kb/collections/col-hr")["pages"], [])
 
     def test_nothing_around_the_page_gives_it_away(self):
         self.load()
@@ -371,15 +383,6 @@ class Handbook(unittest.TestCase):
             {"type": "heading", "attrs": {"level": 1}, "content": [pic]}]}, styled=True)["content"]
         below = {"type": "paragraph", "content": [pic]}
         self.assertEqual(out, [kb_blocks.paragraph("Fine print"), kb_blocks.heading("Badges", 2), below, below])
-
-    def test_opening_the_editor_is_not_writing(self):
-        self.load()
-        rev = self.call(HR, "POST", f"{P}/revisions", 201)
-        same = self.call(SUPER, "PATCH", f"/kb/revisions/{rev['id']}", blocks=rev["blocks"], rev=rev["updated_at"])
-        self.assertNotIn(SUPER, hb._writers(self.db))
-        self.call(SUPER, "PATCH", f"/kb/revisions/{rev['id']}", blocks=words("Rest breaks are fifteen minutes."), rev=same["updated_at"])
-        self.db.expire_all()
-        self.assertIn(SUPER, hb._writers(self.db))
 
     def test_hr_adds_a_picture_with_no_knowledge_base_grant(self):
         with mock.patch("kb_media.upload_data_url", return_value="https://files.example/p.png"):

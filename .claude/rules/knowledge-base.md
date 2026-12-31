@@ -15,9 +15,9 @@ paths:
   (`kb_employee_handbook`), stricter than every other page: California
   employees (`employee_handbook.sees`), HR and Super Administrators only -
   its own rule in `kb_access`, never the company wall, and never in search,
-  graphs, exports or Ask Nexus for anyone else. HR writes it; a Super
-  Administrator who is not the author approves every change; employees read
-  the old text until then. The editor has two saves: Save (`minor`, nobody
+  graphs, exports or Ask Nexus for anyone else. HR writes it; any
+  Super Administrator approves a change, their own included (Pranshu,
+  12/31/2026); employees read the old text until then. The editor has two saves: Save (`minor`, nobody
   signs) and Save and Get Acknowledged (`major`: each California employee
   gets one email, one bell and the yellow bar, which stays up until they
   sign - the one exception to "Open closes the notice", `PriorityBar.jsx`).

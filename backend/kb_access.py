@@ -237,7 +237,7 @@ def can_approve(d: models.KbDocument, author_email: str, reviewer_email: str, us
     Manage - and never the author of the change."""
     import kb_handbook
     if kb_handbook.is_handbook(d):
-        return kb_handbook.may_approve(db, author_email, user)
+        return kb_handbook.may_approve(user)
     me = _email(user)
     if me and me == (author_email or "").lower():
         return False, "You can't approve your own change. Ask the reviewer or the collection owner."
