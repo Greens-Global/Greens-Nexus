@@ -7132,6 +7132,11 @@ class NexusPersonPref(Base):
     # the one-click link in the email or Profile > Email Settings. ALTER
     # lines in main.py.
     email_optouts = Column(String, default="")
+    # Push Settings (Neil, 12/31/2026: "only priority notifications"): JSON
+    # {"priority": bool, "types": {type: bool}} - push.wants_push reads it.
+    # '' = the defaults (priority bells and punch reminders only). ALTER
+    # lines in main.py.
+    push_prefs = Column(String, default="")
     # Workflow texts (11/05/2026, workflows/packs/core.py "sms"): 0 = a
     # workflow's Send A Text Message skips this person. On by default; set in
     # Profile > Phone Notifications. ALTER lines in main.py.

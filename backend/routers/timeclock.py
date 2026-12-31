@@ -3091,7 +3091,7 @@ def _notify_period_ready(db: Session, email: str, start: str, end: str, is_fixed
     existing.created_at = datetime.now(timezone.utc).isoformat()
     try:
         import push
-        push.queue_push(db, [hr], PAYROLL_READY_TITLE, body, push._url_for(existing), push._tag_for(existing))
+        push.queue_bell(db, existing)
     except Exception as e:  # noqa: BLE001 - never let push break the bell
         print(f"[payroll-ready] push skipped: {e}")
 

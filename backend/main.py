@@ -1551,6 +1551,8 @@ def _run_migrations():
             "ALTER TABLE item_types ADD COLUMN max_loan_days INTEGER DEFAULT 0",
             # One-click stop for digest emails (legal pass, 11/02/2026) - see the Postgres list.
             "ALTER TABLE nexus_person_prefs ADD COLUMN email_optouts VARCHAR DEFAULT ''",
+            # Push Settings (Neil, 12/31/2026) - see the Postgres list.
+            "ALTER TABLE nexus_person_prefs ADD COLUMN push_prefs VARCHAR DEFAULT ''",
             # On the Schedule (Neil, 11/03/2026) - see the Postgres list.
             "ALTER TABLE nexus_employees ADD COLUMN on_schedule INTEGER DEFAULT 1",
             # Construction foundations (Neil, 11/03/2026) - see the Postgres list.
@@ -3976,6 +3978,9 @@ def _run_migrations():
         # from the email's own link or Profile > Email Settings, comma
         # separated ('' = none). models.NexusPersonPref.email_optouts.
         "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS email_optouts VARCHAR DEFAULT ''",
+        # Push Settings (Neil, 12/31/2026): the person's push choices as JSON
+        # ('' = priority bells and punch reminders only). NexusPersonPref.push_prefs.
+        "ALTER TABLE nexus_person_prefs ADD COLUMN IF NOT EXISTS push_prefs VARCHAR DEFAULT ''",
         # On the Schedule (Neil, 11/03/2026): 0 = never placed, counted or
         # alerted in scheduling; NULL / 1 = on. models.NexusEmployee.on_schedule.
         "ALTER TABLE nexus_employees ADD COLUMN IF NOT EXISTS on_schedule INTEGER DEFAULT 1",

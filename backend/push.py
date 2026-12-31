@@ -196,9 +196,123 @@ def _tag_for(n: models.NexusNotification) -> str:
     return f"{n.type or 'notice'}:{n.ref_id or n.id or ''}"[:80]
 
 
+# ── Which bells become pushes (Neil, 12/31/2026) ──────────────────────────────
+# "Push notifications should not include every single notification, only
+# priority notifications." A bell is pushed when it is a priority bell (the
+# bar across the top of every screen) or a punch reminder - unless the person
+# changed that type in their Push Settings (iPhone > Profile > Notifications),
+# which can turn any type on or off.
+
+REMINDER_TYPES = ("clock_in_reminder", "clock_out_reminder")
+
+# Names for the settings list: the web bell's own (NotificationBell.jsx
+# TYPE_META) plus the common server types it has no card for. Any other type
+# in use is listed under its own id made readable.
+TYPE_LABELS = {
+    "clock_in_reminder": "Punch-In Reminder", "clock_out_reminder": "Punch-Out Reminder",
+    "time_missed_out": "Missing Clock-Out", "time_overtime": "Overtime",
+    "timecard_sign": "Submit Your Time Sheet", "timesheet_approve_due": "Time Sheet Approval Due",
+    "timesheet_approve_overdue": "Time Sheet Approval Overdue",
+    "inv_request": "Inventory Request", "req_pending": "Purchase Requisition", "checkout_pending": "Checkout Request",
+    "item_returned": "Item Returned", "allocate_request": "Allocation Needed", "allocator_needed": "Pick a New Allocator",
+    "allocated": "Item Allocated", "approved": "Request Approved", "rejected": "Request Rejected",
+    "cancelled": "Checkout Cancelled", "custom_alert": "Alert", "extension_pending": "Extension Request",
+    "extension_resolved": "Extension Update", "extension_approved": "Extension Approved",
+    "extension_declined": "Extension Declined", "req_update": "Requisition Update", "req_approved": "Requisition Approved",
+    "req_rejected": "Requisition Rejected", "req_fulfill": "Purchase to Fulfill", "perm_assign": "Item Assignment",
+    "perm_update": "Assignment Update", "perm_return": "Assignment Return",
+    "kb_review_request": "SOP Review", "kb_approved": "SOP Approved", "kb_changes_requested": "Changes Requested",
+    "kb_comment": "SOP Comment", "kb_course_assigned": "Training Assigned", "kb_course_overdue": "Training Overdue",
+    "kb_course_recert": "Recertification Due", "kb_sign_required": "Policy to Sign",
+    "kb_training_reminder": "Training Reminder", "kb_team_training": "Team Training Behind",
+    "kb_course_complete": "Course Completed", "kb_plan_assigned": "Training Plan Assigned",
+    "kb_quiz_unlocked": "Quiz Unlocked", "kb_flag": "Page Reported", "kb_flag_resolved": "Page Fixed",
+    "kb_owner_digest": "Pages Need You", "kb_page_request": "Page Requested", "kb_request_done": "Page Request Done",
+    "kb_sign_declined": "Policy Signature Declined", "kb_session_invite": "Training Session",
+    "kb_photo_review": "Photo to Review", "whats_new": "What's New", "announcement": "Announcement",
+}
+
+
+def type_label(ntype: str) -> str:
+    t = (ntype or "").strip()
+    return TYPE_LABELS.get(t) or " ".join(w.capitalize() for w in t.replace("-", "_").split("_") if w) or "Other"
+
+
+def type_group(ntype: str) -> str:
+    """The settings list's section for a type, by its prefix."""
+    t = (ntype or "").lower()
+    if t in REMINDER_TYPES or t.startswith(("time", "clock", "punch", "shift", "schedule", "weather", "break")):
+        return "Time & Shifts"
+    if t.startswith("task"):
+        return "Tasks"
+    if t.startswith("ticket"):
+        return "Tickets"
+    if t.startswith(("kb_", "sop", "course", "training")):
+        return "Training & SOPs"
+    if t.startswith(("inv_", "req_", "checkout", "item", "perm_", "alloc", "extension")) or t in (
+            "approved", "rejected", "cancelled"):
+        return "Items & Purchases"
+    if t.startswith(("hr", "hire", "hiring", "leaver", "probation", "life", "onboard", "esign", "letter", "leave")):
+        return "People"
+    if t.startswith(("acct", "ama", "ir_", "reimb", "salary", "payroll", "expense", "invoice", "partner")):
+        return "Money"
+    return "Other"
+
+
+def push_prefs(db: Session, email: str) -> dict:
+    """{"priority": bool, "types": {type: bool}}; the defaults when unset."""
+    out = {"priority": True, "types": {}}
+    try:
+        row = db.get(models.NexusPersonPref, (email or "").strip().lower())
+        raw = json.loads(row.push_prefs) if row is not None and row.push_prefs else {}
+    except Exception:   # noqa: BLE001 - a bad value means the defaults
+        raw = {}
+    if isinstance(raw, dict):
+        if isinstance(raw.get("priority"), bool):
+            out["priority"] = raw["priority"]
+        types = raw.get("types")
+        if isinstance(types, dict):
+            out["types"] = {str(k)[:80]: v for k, v in types.items() if isinstance(v, bool)}
+    return out
+
+
+def _asked_to_push(n: models.NexusNotification) -> bool:
+    """The sender asked for a push on this one bell: `"push": true` in its
+    action (an announcement sent as "Push + Teams")."""
+    try:
+        act = json.loads(n.action or "null") if n.action else None
+    except ValueError:
+        return False
+    return isinstance(act, dict) and act.get("push") is True
+
+
+def wants_push(db: Session, email: str, ntype: str, priority, asked: bool = False) -> bool:
+    """The person's own choice for this type wins; else punch reminders,
+    priority bells (when the person kept them on) and bells the sender asked
+    to push."""
+    prefs = push_prefs(db, email)
+    t = ntype or ""
+    if t in prefs["types"]:
+        return prefs["types"][t]
+    if t in REMINDER_TYPES or asked:
+        return True
+    return int(priority or 0) >= 1 and prefs["priority"]
+
+
+def queue_bell(db: Session, n: models.NexusNotification) -> int:
+    """Queue the push for one bell row, if it should be pushed. Every bell
+    push goes through here - new rows (the hook below) and rows asked again."""
+    rcpt = (n.recipient or "").strip().lower()
+    if not rcpt or not wants_push(db, rcpt, n.type, n.priority, _asked_to_push(n)):
+        return 0
+    return queue_push(db, [rcpt], n.title or "Nexus", n.body or "", _url_for(n), _tag_for(n),
+                      ntype=n.type or "", ref_id=n.ref_id or "")
+
+
 @event.listens_for(models.NexusNotification, "after_insert")
 def _queue_for_notice(mapper, connection, target):   # noqa: ARG001 - SQLAlchemy's signature
-    """Every bell row with a named recipient becomes a push. Runs inside the
+    """A bell row with a named recipient becomes a push when queue_bell says
+    so (priority bells, punch reminders, the person's own choices). Runs inside the
     notice's flush, on the same connection, so it commits or rolls back with
     the notice; broadcast rows (recipient None / '') are skipped. The queue
     runs in a SAVEPOINT: on Postgres a failed statement would otherwise leave
@@ -216,8 +330,7 @@ def _queue_for_notice(mapper, connection, target):   # noqa: ARG001 - SQLAlchemy
         # rows - the outer transaction (the bell) is never touched.
         sess = Session(bind=connection, join_transaction_mode="create_savepoint")
         try:
-            queue_push(sess, [rcpt], target.title or "Nexus", target.body or "", _url_for(target), _tag_for(target),
-                       ntype=target.type or "", ref_id=target.ref_id or "")
+            queue_bell(sess, target)
             sess.commit()
         except Exception:
             sess.rollback()
