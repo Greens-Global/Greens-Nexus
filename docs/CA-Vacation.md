@@ -25,8 +25,8 @@ listed as missing: salaried is not the same as exempt.
 
 ## Calculation, per 14-day pay period
 
-    exempt earned  = annual hours / 26 x the part of the period paid (weekdays)
-    others earned  = regular hours worked x annual hours / 2080
+    exempt earned  = annual hours / 26, to the whole minute, x the part of the period paid (weekdays)
+    others earned  = regular hours worked x annual hours / 2080, to the whole second an hour
     after use      = opening - used
     credited       = earned while a waiver is active, else min(earned, max(0, cap - after use))
     closing        = after use + credited
@@ -40,6 +40,16 @@ actually worked. Overtime, double time, paid vacation, holidays, sick time,
 unpaid time and payouts earn nothing. HR adds hours for leave the law counts,
 such as organ or bone marrow donor leave, one day at a time with a reason
 (`POST /leave-balances/ca-vacation/hours`). Exempt people are not affected.
+
+**The rate is the one QuickBooks can hold** (Neil, 12/30/2026: "set Nexus to
+round down to match ... I want less work on HR and accounting"). QuickBooks keeps
+an hourly rate in whole seconds and has no rounding setting, so Nexus uses the
+same: 0:01:09 an hour at 40 hours a year, 0:02:18 at 80, 0:03:28 at 120, and for
+exempt people 1:32, 3:05 and 4:37 a paycheck. Everyone else's vacation earned by
+the hour follows from 12/27/2026 (`leave_balances.QB_RATE_FROM`). A full 2,080
+hours earns 39:52 at the 40-hour level and 79:44 at the 80-hour level. Balances
+before that day count to the whole minute typed into QuickBooks
+(`leave_balances.lined_up`).
 
 ## The ledger
 
