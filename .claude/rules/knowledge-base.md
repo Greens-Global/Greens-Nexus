@@ -187,3 +187,16 @@ paths:
   13 body, 15 title), brand marks with a white ring beside what they name,
   the key in ringed numbers, on Documentation's mist panel - never a second
   look for a Nexus screen.
+
+  AI FUNDAMENTALS - CLAUDE (Neil, 12/30/2026: "a newbie to claude is no longer
+  a newbie"): course 19 teaches Claude in the Greens Global account. Required
+  for everyone in Administration, Accounting, IT and Development, managers in
+  the other departments, and principals - two paths written once, in
+  production only (`hr_onboarding_training.seed_ai_paths_once`), then changed
+  in Manage > Learning Paths. It shows REAL screenshots with numbered outlines
+  laid over them (the `shot` figure, `public/course-shots`; public files, so
+  made-up names and work only); a Nexus screen stays a drawn `screen`. It is
+  checked against Claude once a year by `docs/AI-Course-Updates.md` (a yearly
+  task assigned to Pranshu): a pull
+  request Neil approves, never an automatic publish, and never the Anthropic
+  API key.

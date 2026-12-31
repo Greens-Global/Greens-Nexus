@@ -314,9 +314,9 @@ class AccountingAccessTests(unittest.TestCase):
 
     def test_access_me(self):
         _as(LIMITED)
-        self.assertEqual(self.client.get("/accounting/access/me").json(), {"limited": True, "entities": ["15000", "56000"]})
+        self.assertEqual(self.client.get("/accounting/access/me").json(), {"limited": True, "entities": ["15000", "56000"], "mayPost": False})
         _as(OPEN)
-        self.assertEqual(self.client.get("/accounting/access/me").json(), {"limited": False, "entities": []})
+        self.assertEqual(self.client.get("/accounting/access/me").json(), {"limited": False, "entities": [], "mayPost": False})
 
     # ── who sets the limits ─────────────────────────────────────────────────
     def test_setting_limits(self):

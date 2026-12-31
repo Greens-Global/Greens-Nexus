@@ -7920,6 +7920,16 @@ body.sched-dragging .sched-chip:hover .sched-stretch { opacity: 0; }
 .nx-actas-switch:hover, .nx-actas-switch[aria-expanded="true"] { background: rgba(255, 255, 255, .14); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85); }
 .nx-actas-switch:disabled { cursor: progress; opacity: .85; }
 .nx-actas-switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* The last five minutes, in words that never give way to the sentence before them. */
+.nx-actas-soon { flex-shrink: 0; color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* It has ended: a question over the page, the page blurred - it is still the employee's. */
+.nx-actas-over { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(15, 23, 42, .45); backdrop-filter: blur(6px); animation: fadeIn .2s ease; }
+.nx-actas-card { width: min(480px, 100%); box-sizing: border-box; padding: 22px 24px 20px; border-radius: 14px; background: var(--bg-card); color: var(--text-primary); box-shadow: 0 24px 60px -12px rgba(0, 0, 0, .4); font-size: var(--fs-read); line-height: 1.5; }
+.nx-actas-card h2 { margin: 0 0 6px; font-size: var(--fs-section); line-height: 1.3; }
+.nx-actas-card p { margin: 0; color: var(--text-secondary); }
+.nx-actas-card p b { color: var(--text-primary); font-weight: 600; }
+.nx-actas-card p.is-bad { margin-top: 8px; color: var(--bad-fg); }
+.nx-actas-card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .nx-actas-pop { right: 12px; top: calc(100% + 6px); width: min(300px, calc(100vw - 24px)); color: var(--ink); font-size: 13px; line-height: 1.4; }
 .nx-actas-short { display: none; }
 @media (max-width: 640px) {
@@ -7930,6 +7940,10 @@ body.sched-dragging .sched-chip:hover .sched-stretch { opacity: 0; }
   .nx-actas-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nx-actas-exit { height: 40px; padding: 0 14px; }
   .nx-actas-switch { width: 40px; height: 40px; padding: 0; }
+  .nx-actas-switch.nx-actas-keep { width: auto; padding: 0 10px; }
+  .nx-actas-row:has(.nx-actas-soon) { flex-wrap: wrap; }
+  .nx-actas-row:has(.nx-actas-soon) .nx-actas-text { flex-basis: 100%; }
+  .nx-actas-soon { flex: 1; }
   .nx-actas-avatar { display: none; }   /* the room goes to "ends 2:17 PM" beside Switch and Exit */
   .nx-actas-pop { right: 8px; }
 }
@@ -7938,7 +7952,7 @@ body.sched-dragging .sched-chip:hover .sched-stretch { opacity: 0; }
   .nx-actas-bar { animation: none; }
   .nx-actas-exit, .nx-actas-switch { transition: none; }
   .nx-actas-exit:hover { transform: none; }
-  .nx-actas-pop { animation: none; }
+  .nx-actas-pop, .nx-actas-over { animation: none; }
 }
 
 /* ── Business Intelligence board (Oct 13 2026) ──────────────────────────────

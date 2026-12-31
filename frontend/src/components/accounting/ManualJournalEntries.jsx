@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from '../../lib/datetime';
 import Amount, { formatAmount } from './Amount';
 import EntryDetail from './EntryDetail';
 import NewEntryButton from './entryEditor/NewEntryButton';
+import { findLedgerEntry } from './entryEditor/findEntry';
 import { BarMore, BarSearch, ControlBar, EntitiesPicker, ExportMenu, FiltersButton, PeriodStepper, SyncButton, control, fitSelect } from './reportControls';
 import { DIM_KINDS, countDims, downloadBlob, resolveConfig } from './reportModel';
 import { linesFile } from './linesExport';
@@ -126,9 +127,8 @@ export default function ManualJournalEntries({ open: lead = '' }) {
   const open = async (r) => {
     setOpening(r.recordNo);
     try {
-      const d = await api.searchAccountingLedger({ q: String(r.recordNo), journal: r.journal, from: r.date, to: r.date, limit: 50, offset: 0 });
-      const hit = (d?.rows || []).find((l) => String(l.batch_no) === String(r.recordNo));
-      if (hit?.entry_id) setEntry({ id: hit.entry_id, no: hit.entry_no });
+      const hit = await findLedgerEntry(r);
+      if (hit) setEntry(hit);
       else setRes((x) => ({ ...x, error: `Entry ${r.batchNo} is not on the Nexus ledger copy yet - it syncs from Intacct.` }));
     } catch (e) {
       setRes((x) => ({ ...x, error: e?.message || 'Could not open the entry.' }));

@@ -636,6 +636,55 @@ def find_entries(journal: str, day: str, post: Optional[Poster] = None) -> list:
     return [{"recordNo": str(r.get("RECORDNO") or "").strip(), "title": str(r.get("BATCH_TITLE") or ""), "reference": str(r.get("REFERENCENO") or "")} for r in rows]
 
 
+def find_reversals(journal: str, since: str, post: Optional[Poster] = None) -> list:
+    """[{recordNo, title, date}] of the "Reversed - ..." entries on a journal
+    from a day on. Intacct writes one the moment an entry with a reversal date
+    is posted, or when somebody presses its own Reverse. Reads only."""
+    if not _SYMBOL.match(journal or ""):
+        raise IntacctError("Pick the journal.")
+    rows = _query_all(_open(post, "read"), "GLBATCH", f"JOURNAL = '{journal}' AND BATCH_TITLE like 'Reversed%' AND BATCH_DATE >= '{_us_day(since)}'", "RECORDNO,BATCH_TITLE,BATCH_DATE")
+    return [{"recordNo": str(r.get("RECORDNO") or "").strip(), "title": str(r.get("BATCH_TITLE") or ""), "date": _iso_us(str(r.get("BATCH_DATE") or ""))} for r in rows]
+
+
+# ── Attachments (Neil, 12/30/2026) ───────────────────────────────────────────
+# An entry's support files, as Intacct keeps them: one attachments record
+# ("supdoc") holding the files, named on the entry by SUPDOCID. It is made
+# BEFORE the entry, so an entry never goes in without the files it was meant
+# to carry.
+ATTACH_FOLDER = "Nexus"
+_folder_made = False
+
+
+def attachments_xml(supdoc: str, name: str, files: list) -> str:
+    """`files` = [(file name, bytes)]. Pure."""
+    import base64
+    rows = []
+    for title, data in files:
+        stem, dot, ext = str(title or "File").rpartition(".")
+        stem, ext = (stem, ext) if dot and stem and re.match(r"^[A-Za-z0-9]{1,8}$", ext) else (str(title or "File"), "txt")
+        rows.append(f"<attachment><attachmentname>{escape(re.sub(r'[^A-Za-z0-9 _()-]+', ' ', stem).strip()[:80] or 'File')}</attachmentname>"
+                    f"<attachmenttype>{escape(ext.lower())}</attachmenttype><attachmentdata>{base64.b64encode(data).decode('ascii')}</attachmentdata></attachment>")
+    return (f"<create_supdoc><supdocid>{escape(supdoc)}</supdocid><supdocname>{escape(name[:80] or supdoc)}</supdocname>"
+            f"<supdocfoldername>{ATTACH_FOLDER}</supdocfoldername><supdocdescription>{escape(name[:200])}</supdocdescription>"
+            f"<attachments>{''.join(rows)}</attachments></create_supdoc>")
+
+
+def create_attachments(supdoc: str, name: str, files: list, post: Optional[Poster] = None) -> str:
+    """Put the files in Intacct; returns the id the entry names them by."""
+    global _folder_made
+    conn = _open(post, "sent")
+    if not _folder_made:
+        try:
+            _call(*conn, f"<create_supdocfolder><supdocfoldername>{ATTACH_FOLDER}</supdocfoldername></create_supdocfolder>")
+        except IntacctUnsure:
+            raise
+        except IntacctError:
+            pass                    # it is there already; if it is not, the files below say so
+    result = _call(*conn, attachments_xml(supdoc, name, files))
+    _folder_made = True
+    return (result.findtext("key") or "").strip() or supdoc      # Intacct's own number where it numbers them itself
+
+
 _EXCH = ("EXCH_RATE_DATE", "EXCH_RATE_TYPE_ID", "EXCHANGE_RATE")
 
 

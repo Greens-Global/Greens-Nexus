@@ -5,11 +5,12 @@ course whose `course.json` says `"publish": true`, which goes live the first
 time a release brings it.
 `python -m pytest test_kb_academy_content.py` (in `backend/`) must pass.
 
-Eighteen courses: the six new-hire courses the plan lists in order, then the manager
+Nineteen courses: the six new-hire courses the plan lists in order, then the manager
 courses `07-property-and-vendor-management`, `08-fundamentals-of-accounting`,
 `09-intacct-fundamentals` and `10-leading-with-nexus`, then `11` to `18`, the
 short courses the onboarding paths name (`hr_onboarding_training.PATHS`; about
-30 minutes each, one page to keep at the end). None after the sixth is on the
+30 minutes each, one page to keep at the end), and `19-ai-fundamentals`, which teaches
+Claude and is checked against Claude every year (`docs/AI-Course-Updates.md`). None after the sixth is on the
 plan; `plan.json` may list any subsequence of `kb_academy.ORDER`. A course.json may carry
 `teaches` (the Nexus modules it teaches, for Keeps Up and the Help panel) and
 `departments` (the department it shelves under; the Academy's by default); a
@@ -50,7 +51,7 @@ go live with the release.
    `> [!TIP|NOTE|WARNING|SAFETY]` then `> text` lines.
 
 ## Add a figure (11/07/2026)
-A diagram drawn from data, never an image. A fenced block in a lesson or page:
+A diagram drawn from data, never an image (but for `shot`, below). A fenced block in a lesson or page:
 
     ```figure
     {"kind": "steps", "title": "How It Goes", "items": [{"label": "First", "note": "what happens"}, {"label": "Then"}]}
@@ -67,6 +68,22 @@ figure may carry a `title` and a `caption`. Put the figure right under the
 heading it illustrates, and only where it says something the prose cannot
 say as fast: a sequence, a ladder of days, things to scale, numbers side by
 side. The content test checks a figure's words like any other copy.
+
+### A real screenshot (12/30/2026)
+Neil, for AI Fundamentals: "real screenshots ... with clear annotations on them
+that anyone can follow". `shot` is for ANOTHER company's product; a Nexus
+screen stays a `screen`. The picture is a `.webp` in
+`frontend/public/course-shots/<course slug>/`, and the numbers are data:
+
+    {"kind": "shot", "title": "...", "src": "/course-shots/<slug>/menu.webp", "alt": "...", "w": 352, "h": 440,
+     "callouts": [{"x": 10, "y": 60, "w": 332, "h": 40, "text": "New starts a conversation."}]}
+
+`w` and `h` are the picture's pixels and a callout is a box in those pixels,
+numbered in order, so a moved button changes numbers and not artwork. The
+number stands left of its box; `"at"` (top, right, bottom, in) moves it off the words. Those
+files are PUBLIC: made-up names and work only, never a real person, tenant,
+file or conversation. Crop to what the lesson talks about, 5 callouts or so.
+`test_every_screenshot_is_there_and_its_marks_stand_on_it` checks file, size and boxes.
 
 ## The shape of a lesson (12/16/2026)
 Neil: the self-storage and RV courses "still look bad from a layout and

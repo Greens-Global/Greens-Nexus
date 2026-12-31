@@ -43,7 +43,9 @@ export function useEntryEditor({ entryId, entryNo = '', chargeLine = '', seed = 
     setError('');
     // A new entry (`start`) is its draft until Intacct has made it; from then on it is the entry with that number.
     const { made } = s.current;
-    const ask = start && !made ? api.newEntryEdit({ draftId: s.current.id || start.draftId || '', journal: start.journal || '' })
+    // What it starts from (Copy, Reverse, a template) is asked once: after that it is its own draft.
+    const from = Object.fromEntries(['copyOf', 'reverseOf', 'entryNo', 'templateId'].filter((k) => start?.[k]).map((k) => [k, start[k]]));
+    const ask = start && !made ? api.newEntryEdit({ draftId: s.current.id || start.draftId || '', journal: start.journal || '', ...(s.current.id ? {} : from) })
       : api.openEntryEdit({ entryId: made?.entryId || entryId, entryNo: made?.entryNo || entryNo, chargeLine, charge: s.current.charge, fresh });
     return ask.then((d) => {
       if (!s.current.alive) return null;

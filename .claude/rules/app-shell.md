@@ -12,6 +12,7 @@ paths:
   - "frontend/src/components/search/**"
   - "frontend/src/components/QuickCreate.jsx"
   - "frontend/src/components/ActAsBar.jsx"
+  - "frontend/src/components/ActAsEnded.jsx"
   - "frontend/src/components/PriorityBar.jsx"
   - "frontend/src/components/LocationNoticeBar.jsx"
   - "frontend/src/components/NotificationBell.jsx"
@@ -25,6 +26,7 @@ paths:
   - "frontend/src/lib/appBadge.js"
   - "frontend/src/lib/worldClockZones.js"
   - "frontend/src/lib/actAsTitle.js"
+  - "frontend/src/lib/actAsEnd.js"
   - "backend/act_as.py"
   - "backend/item_due.py"
   - "frontend/public/sw.js"
@@ -154,6 +156,14 @@ paths:
   `--nx-actas-h`, the news bar's `--nx-news-h`, and style.css adds the two
   into `--nx-announce-h`, which everything under them follows - never set
   `--nx-announce-h` directly, and never move Act As back under the header.
+  **Its end (Neil, 12/30/2026: "it still looks like you are acting as but you
+  are actually being served your own account"):** a request that carries a
+  session which is over is REFUSED (403, `act_as.ENDED`), never answered as the
+  real person. For the last five minutes the end time reads "Ends in 4 minutes"
+  with Keep Acting beside it - words only, no popup, no sound. At the end the
+  bar and the tab title go at once and `ActAsEnded.jsx` asks: Back To My
+  Account, or Keep Acting, a NEW session for the same person without a reload
+  (`lib/actAsEnd.js`, RoleContext `keepActingAs`).
   The yellow priority notice (`components/PriorityBar.jsx`) stands in the
   page, not over it: it writes its own measured height to `--nx-notice-h`
   and `.viewport-flush` takes that off too (12/05/2026: with a notice up,

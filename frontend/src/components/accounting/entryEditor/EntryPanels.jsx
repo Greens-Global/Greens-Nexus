@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Paperclip, Plus, X } from 'lucide-react';
 import { api } from '../../../api';
 import { formatDateTime } from '../../../lib/datetime';
-import { Modal } from '../../../tasks/components';
+import { Modal, localTodayISO } from '../../../tasks/components';
 import { filesFromPaste, storeTaskFile } from '../../../tasks/lib';
 import LoadingButton from '../../../ui/LoadingButton';
 import { dialog } from '../../../ui/dialog';
@@ -10,7 +10,7 @@ import { SkeletonBlocks } from '../../AsyncState';
 import { PushHelp } from '../AmaReclass';
 import { FieldPick } from '../FieldPick';
 import { useAccountingPrefs } from '../prefs';
-import { CODE_KEYS, HEAD_LABEL, LABEL, live, money, parseAmount, periodOf, plusMinus, shares } from './entryModel';
+import { CODE_KEYS, HEAD_LABEL, LABEL, live, money, nextDue, parseAmount, periodOf, plusMinus, shares } from './entryModel';
 import { formatDate } from '../../../lib/datetime';
 
 const REASON_MIN = 5;
@@ -18,7 +18,7 @@ const FILE_MAX = 50 * 1024 * 1024;
 const FILES_MAX = 20;
 
 /** Everything that will change in Intacct, what it moves on the books, every check, and why. */
-export function ReviewCard({ review, opened, draft, pairs = [], words, reason: first, onClose, onPost, onPosting, onPosted, onStopped }) {
+export function ReviewCard({ review, opened, draft, doc = null, pairs = [], words, reason: first, onClose, onPost, onPosting, onPosted, onStopped, onNext = null }) {
   const [reason, setReason] = useState(first || '');
   const [res, setRes] = useState(null);
   const [error, setError] = useState('');
@@ -47,11 +47,12 @@ export function ReviewCard({ review, opened, draft, pairs = [], words, reason: f
   // What came back is said at the top: bring it into sight, the reason box is at the foot.
   const top = useRef(null);
   useEffect(() => { if (res || error || review.problems.some((p) => p.code !== 'reason')) top.current?.scrollIntoView?.({ block: 'nearest' }); }, [res, error, review]);
-  const go = async () => {
+  const go = async (another) => {
     setError(''); setRes(null);
     let got;
     try { got = await onPost(reason.trim()); } catch (e) { setError(e?.message || 'It could not be posted.'); throw e; }
     if (!got) return false;                       // the server found something: the card shows it
+    if (got.outcome === 'posting' && another) { onNext(); return false; }
     if (got.outcome === 'posting') { onPosting(); return false; }   // under way: nobody waits here for Intacct
     if (got.outcome === 'posted') return () => onPosted();
     setRes(got);
@@ -63,7 +64,8 @@ export function ReviewCard({ review, opened, draft, pairs = [], words, reason: f
       footer={(
         <div data-ee-card="" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', width: '100%' }}>
           <button type="button" className="secondary-btn ee-btn" onClick={over ? onStopped : onClose}>{over ? 'Close The Review' : 'Back To Editing'}</button>
-          {!over && <LoadingButton className="primary-btn ee-btn" disabled={!ready} onClick={go} busyLabel="Posting…" doneLabel="Posted">Post To Intacct</LoadingButton>}
+          {!over && isNew && onNext && <LoadingButton className="secondary-btn ee-btn" disabled={!ready} onClick={() => go(true)} busyLabel="Posting…" doneLabel="Posted">Post &amp; Start Another</LoadingButton>}
+          {!over && <LoadingButton className="primary-btn ee-btn" disabled={!ready} onClick={() => go(false)} busyLabel="Posting…" doneLabel="Posted">Post To Intacct</LoadingButton>}
         </div>
       )}>
       <div className="ee-review">
@@ -76,7 +78,7 @@ export function ReviewCard({ review, opened, draft, pairs = [], words, reason: f
         {error && <p className="ee-stop" role="alert">{error}</p>}
         <h4>{isNew ? 'The Entry' : 'Changes'}</h4>
         <ul className="ee-list">
-          {(isNew ? [['Journal', draft.header.journal], [HEAD_LABEL.date, formatDate(draft.header.date)], [HEAD_LABEL.reference, draft.header.reference], [HEAD_LABEL.description, draft.header.description]].filter(([, v]) => v).map(([label, after]) => ({ key: label, label, after })) : ch.header).map((h) => <li key={h.key}><span>Entry</span><span>{h.label || HEAD_LABEL[h.key]}</span><span>{!isNew && <><s>{(h.key === 'date' ? formatDate(h.before) : h.before) || 'None'}</s> </>}<b>{(h.key === 'date' ? formatDate(h.after) : h.after) || 'None'}</b></span></li>)}
+          {(isNew ? [['Journal', draft.header.journal], [HEAD_LABEL.date, formatDate(draft.header.date)], draft.header.reverse ? [HEAD_LABEL.reverse, formatDate(draft.header.reverse)] : ['', ''], [HEAD_LABEL.reference, draft.header.reference], [HEAD_LABEL.description, draft.header.description], ['Attachments', (doc?.files || []).length ? `${doc.files.map((f) => f.name).join(', ')}${draft.header.attach === false ? ', kept in Nexus only' : ''}` : '']].filter(([, v]) => v).map(([label, after]) => ({ key: label, label, after })) : ch.header).map((h) => <li key={h.key}><span>Entry</span><span>{h.label || HEAD_LABEL[h.key]}</span><span>{!isNew && <><s>{(h.key === 'date' ? formatDate(h.before) : h.before) || 'None'}</s> </>}<b>{(h.key === 'date' ? formatDate(h.after) : h.after) || 'None'}</b></span></li>)}
           {ch.lines.map((r) => (r.kind === 'changed'
             ? r.fields.map((f) => <li key={`${r.id}${f.key}`}><span>Line {no.get(r.id)}</span><span>{LABEL[f.key]}</span><span><s>{f.key === 'amount' ? amt(f.before) : f.key === 'memo' ? f.before || 'None' : say(f.key, f.before)}</s> <b>{f.key === 'amount' ? amt(f.after) : f.key === 'memo' ? f.after || 'None' : say(f.key, f.after)}</b></span></li>)
             : <li key={r.id}><span>Line {no.get(r.id)}</span><span>{isNew ? (r.after.side > 0 ? 'Debit' : 'Credit') : r.kind === 'added' ? 'Added' : 'Removed'}</span><span>{r.kind === 'added' ? <b>{row(r.after)}</b> : <s>{row(r.before)}</s>}</span></li>))}
@@ -100,10 +102,39 @@ export function ReviewCard({ review, opened, draft, pairs = [], words, reason: f
         <ul className="ee-ticks">{checks.map((c) => <li key={c.text} className={c.ok ? undefined : 'is-warn'}>{c.ok ? <Check size={15} aria-label="Yes" /> : <b aria-label="Look">!</b>}<span>{c.text}</span></li>)}</ul>
         {!over && (
           <label className="ee-why"><span>{isNew ? 'A note for the history (optional)' : `Why are you changing it?${ch.books ? '' : ' (optional)'}`}</span>
-            <input type="text" value={reason} maxLength={1000} autoFocus onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
+            <input type="text" value={reason} maxLength={1000} autoFocus={!isNew} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
             <small>Kept in the entry&apos;s history here{opened.card ? '' : ' and in Intacct'}.</small>
           </label>
         )}
+      </div>
+    </Modal>
+  );
+}
+
+const PERIOD = /[\s,\-–]*\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*,?\s*(?:20)\d{2}|\d{1,2}\/(?:\d{1,2}\/)?20\d{2}|20\d{2})\s*$/i;
+/** The entry kept to start from again: its lines, with or without the amounts, and how often it comes back as a draft. */
+export function TemplateCard({ draft = null, template = null, onClose, onSave, onRemove = null }) {
+  // "Accrued Electricity - December 2026" is this month's entry; the template is "Accrued Electricity".
+  const [name, setName] = useState(() => { if (template) return template.name; const d = draft.header.description || ''; return d.replace(PERIOD, '').trim() || d; });
+  const [amounts, setAmounts] = useState(template ? template.amounts : true);
+  const [repeats, setRepeats] = useState(template?.repeats || '');
+  const [error, setError] = useState('');
+  const save = () => { setError(''); return onSave({ name: name.trim(), amounts, repeats }).catch((e) => { setError(e?.message || 'Could not save the template.'); throw e; }); };
+  const next = template ? (repeats === template.repeats ? template.next : '') : nextDue(draft.header.date, repeats, localTodayISO());
+  const hint = `${next ? `The next one is ${formatDate(next)}. ` : ''}It waits under Not Posted Yet and you get a bell. Nothing posts by itself.`;
+  const pick = (value, label, hint) => <label className="ee-pick" key={label}><input type="radio" name="ee-repeats" checked={repeats === value} onChange={() => setRepeats(value)} /><span>{label}{hint && <small>{hint}</small>}</span></label>;
+  return (
+    <Modal title={template ? 'Change Template' : 'Save As Template'} placement="center" width={520} zIndex={4000} onClose={onClose}
+      footer={<div data-ee-card="" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', width: '100%' }}>{onRemove && <button type="button" className="ee-quiet is-bad" style={{ marginRight: 'auto' }} onClick={onRemove}>Remove</button>}<button type="button" className="secondary-btn ee-btn" onClick={onClose}>Cancel</button><LoadingButton className="primary-btn ee-btn" disabled={!name.trim()} onClick={save} busyLabel="Saving…" doneLabel="Saved">{template ? 'Save' : 'Save Template'}</LoadingButton></div>}>
+      <div className="ee-split">
+        <label className="ee-why"><span>Name</span><input type="text" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="ee-pick"><input type="checkbox" checked={amounts} onChange={(e) => setAmounts(e.target.checked)} /><span>Keep the amounts<small>Off keeps the accounts and locations, and you type the amounts each time.</small></span></label>
+        <h4>Make A Draft From It</h4>
+        {pick('', 'Only when I use it')}
+        {pick('month', 'Every month', repeats === 'month' && hint)}
+        {pick('quarter', 'Every quarter', repeats === 'quarter' && hint)}
+        {pick('year', 'Every year', repeats === 'year' && hint)}
+        {error && <p className="is-bad" role="alert">{error}</p>}
       </div>
     </Modal>
   );
@@ -206,8 +237,12 @@ export function SupportHistory({ opened, doc, ed, editable, words, changed, onCl
       <ul className="ee-files">{files(doc.files, editable ? (i) => ed.change((d) => ({ ...d, files: d.files.filter((_, j) => j !== i) }), { undo: false }) : null)}</ul>
       {editable ? (
         <p className="ee-dim"><input ref={file} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
-          <button type="button" className="secondary-btn ee-btn" disabled={!!busy} onClick={() => file.current?.click()}><Paperclip size={14} aria-hidden="true" /> {busy ? `Storing ${busy}` : 'Add A File'}</button> or press Ctrl+V. Kept with this change in Nexus, not sent to Intacct.</p>
+          <button type="button" className="secondary-btn ee-btn" disabled={!!busy} onClick={() => file.current?.click()}><Paperclip size={14} aria-hidden="true" /> {busy ? `Storing ${busy}` : 'Add A File'}</button> or press Ctrl+V.{opened.kind === 'new' ? '' : ' Kept with this change in Nexus, not sent to Intacct.'}</p>
       ) : !doc.files.length && <p className="ee-dim">No files on this change.</p>}
+      {opened.kind === 'new' && editable && (
+        <label className="ee-pick"><input type="checkbox" checked={doc.draft.header.attach !== false} onChange={(e) => { const on = e.target.checked; ed.edit((d) => ({ ...d, header: { ...d.header, attach: on } })); }} />
+          <span>Attach In Intacct Too<small>The files go in just before the entry. Off keeps them in Nexus only.</small></span></label>
+      )}
       <h5>Questions</h5>
       {!data && !error && <SkeletonBlocks count={2} />}
       {data && !data.questions.length && <p className="ee-dim">Nobody has asked about this entry.</p>}
@@ -220,6 +255,7 @@ export function SupportHistory({ opened, doc, ed, editable, words, changed, onCl
             <b>{v.made ? `Entry made in Nexus, ${count((v.changes.lines || []).length, 'line')}` : changeWords(v.changes)}</b>
             <span className="ee-dim">{v.byName}, {formatDateTime(v.at)}{RESULT[v.outcome] ? '. ' : ''}{RESULT[v.outcome] && <span className="is-bad">{RESULT[v.outcome]}</span>}</span>
             {v.reason && <span>{v.reason}</span>}
+            {v.note && <span className="is-warn">{v.note}</span>}
             {v.error && v.outcome !== 'posted' && <span className="ee-dim">{v.error}</span>}
             {v.files.length > 0 && <ul className="ee-files">{files(v.files)}</ul>}
             {v.canPutBack && editable && <button type="button" className="ee-quiet is-set" onClick={() => back(v)}>Put Back</button>}

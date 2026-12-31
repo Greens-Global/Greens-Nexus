@@ -667,12 +667,16 @@ def test_an_open_shift_the_team_sees_or_somebody_asked_for_is_not_filled_from_he
     what the team sees - at once. Through an assistant it said "as a draft. Nobody has been told"."""
     _seed_open(published, asks)
     mia = _connect(MIA)
-    rows, waiting, staff = _rows(), _asks(), _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1]
+    def seen():                                                                         # less the second it was read in
+        out = _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1]
+        out["source"].pop("readAt")
+        return out
+    rows, waiting, staff = _rows(), _asks(), seen()
     err, said = _tool(mia, "schedule_change_shift", id="open1", move_to_person="Bo")
     assert err and said == why
     assert _rows() == rows and _asks() == waiting and _bells() == 0 and _log("assigned") == 0
     assert all(a[2] == "pending_manager" for a in _asks())                              # nobody's request was decided
-    assert _tool(_connect(ANA), "my_schedule", start=DAY, end=DAY)[1] == staff          # and the team sees what it saw
+    assert seen() == staff                                                              # and the team sees what it saw
     assert "is filled in Nexus" in _listed(mia)["schedule_change_shift"]["description"]
 
 

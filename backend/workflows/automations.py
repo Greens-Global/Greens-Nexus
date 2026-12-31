@@ -198,6 +198,8 @@ def jobs() -> list[dict]:
         _job("ca_vacation", "California Vacation",
              "Posts vacation for pay periods that ended and recalculates corrected ones. Nothing until the policy is saved.",
              "Daily"),
+        _job("entry_templates", "Repeating Journal Entries", "The draft a repeating journal entry template leaves for its owner on the day. Nothing posts by itself.",
+             "Every 15 minutes"),
         _job("accounting_sso_sync", "Accounting Sign-In Sync", "Keeps accounting sign-ins in step.", "Every 15 minutes"),
         _job("leasing_sync", "Income Roll Leasing Sync", "Leases linked to their Intacct customers.", "Daily"),
         _job("recurring_stale", "Possibly Ended Lines", "Flags active lines with nothing posted for N months.", "Daily"),
