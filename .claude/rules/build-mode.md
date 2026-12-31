@@ -15,6 +15,18 @@ paths:
 
 # Build Mode
 
+- **OFF for everyone since 12/31/2026 (Neil: "de-activate build mode for now as
+  no one is using it ... we may reactivate it when we go live with nexus as a
+  customer facing product").** One switch, `BUILD_MODE_ON` in
+  `frontend/src/devnotes/switch.js`: false hides every Build Mode screen,
+  whatever a person's grant says. Nothing was deleted - the code, tables,
+  Access Group and server routes stay, and the rules below hold for when it
+  returns. To bring it back: flip the switch (its grant comes back to Roles & Access
+  with it) and put its two Help Center entries back in `support/docsContent.js`
+  (Build Mode, and Send To Claude Code under Tickets). Point At It on Create a Ticket is
+  the ticket's own and stays on. Do not suggest Build Mode or add to it while
+  it is off.
+
 - **Build Mode (Neil, 11/12/2026, `docs/Build-Mode.md` section 8).** It is
   its OWN access: only an Access Group granting the `build-mode` module
   opens it - no tier does by itself, Super Administrator included, and

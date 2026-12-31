@@ -8,6 +8,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 let enabled = false;
 let pins = [];
 let mine = [];
+vi.mock('./switch', () => ({ BUILD_MODE_ON: true }));   // off in the app since 12/31/2026; its own tests keep it working
 vi.mock('../api', () => ({
   api: {
     devNotesEnabled: vi.fn(() => Promise.resolve(enabled ? { enabled: true, settings: { sendInstantly: false, dispatchTarget: 'local', pinsOnLoad: true }, blockedRoutes: ['pfs', 'credvault'] } : { enabled: false })),

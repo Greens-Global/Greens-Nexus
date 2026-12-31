@@ -7,6 +7,7 @@
 // it; drafts live in localStorage (`nexus:build-mode:drafts`) until saved.
 import { useSyncExternalStore } from 'react';
 import { api } from '../api';
+import { BUILD_MODE_ON } from './switch';
 
 export const MODE_KEY = 'nexus:build-mode';
 export const DRAFTS_KEY = 'nexus:build-mode:drafts';
@@ -98,6 +99,7 @@ export function toggleMode() { if (state.on) turnOff(); else turnOn(); }
 // ── Access (asked once per page load; the server is the source of truth) ──
 let enabledPromise = null;
 export function ensureEnabled() {
+  if (!BUILD_MODE_ON) { store.set({ enabled: false }); return Promise.resolve(false); }
   if (enabledPromise) return enabledPromise;
   enabledPromise = api.devNotesEnabled()
     .then((r) => {
