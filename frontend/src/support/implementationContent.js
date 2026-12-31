@@ -400,7 +400,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'Run a Test Pay Period', where: 'People > Time', view: 'hr', sub: 'hr-time', items: [
         'Have a few people punch in and out for a week, with a break, a missed punch and a punch request.',
-        'Clear the Action Log (punch requests and missing punches), run Payroll Readiness, then have the manager Review & Approve one time sheet and the employee sign it.',
+        'Decide the punch fixes in Approvals, clear Missing Punches in People > Time, run Payroll Readiness, then have the manager Review & Approve one time sheet and the employee sign it.',
         'Compare totals and overtime with the client’s current payroll for the same days.',
       ]},
     ],
@@ -701,7 +701,7 @@ export const IMPL_PHASES = [
         'Pick one person per job role and tier (an employee, a supervisor, a manager, HR). Check their menu, their Workday, their People view and their approvals.',
       ]},
       { title: 'Prove the Flows', items: [
-        'A punch in and out with the day messages; a punch request approved from the Action Log.',
+        'A punch in and out with the day messages; a punch fix approved in Approvals.',
         'A time-off request approved by the right manager; a time sheet approved by the manager and signed by the employee.',
         'A ticket raised and routed; a task email received; a document signed and filed.',
         'A profile change in Nexus appearing in Microsoft 365, and one made there coming back.',
@@ -726,12 +726,12 @@ export const IMPL_PHASES = [
       { title: 'Announce and Train', items: [
         'Send the go-live announcement with the sign-in link and the date the old tools stop.',
         'Everyone: Workday, punching in (also from the time clock at the foot of the left menu), time off, Approvals, Help Center (Ask Nexus and Submit a Ticket), Help with This Page, Take the Tour and What’s New (Follow the modules they use).',
-        'Managers: People (their team), Approvals, the Action Log, Shifts, probation recommendations and Workday > Performance.',
+        'Managers: People (their team), Approvals, Missing Punches, Shifts, probation recommendations and Workday > Performance.',
         'HR: People, Checklists, Pay & Benefits, time sheet approval, Payroll Readiness and the payroll exports.',
         'Admins: Settings, Access, Act As, Logs - and this guide.',
       ]},
       { title: 'Watch the First Weeks', items: [
-        'Watch the first pay period closely: the Action Log daily, missing punches, and Payroll Readiness before each payroll.',
+        'Watch the first pay period closely: punch fixes in Approvals and Missing Punches daily, and Payroll Readiness before each payroll.',
         'Collect feedback through Help Center tickets and What’s New > My Requests (requesters see the status change); merged fixes publish to What’s New on their own.',
       ]},
     ],

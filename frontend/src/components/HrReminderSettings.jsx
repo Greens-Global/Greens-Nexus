@@ -11,6 +11,7 @@ import { api } from '../api';
 import ReminderSettingsPanel, { beforeLabel, afterLabel } from './ReminderSettingsPanel';
 
 const BEFORE = { field: 'daysBefore', label: 'Remind before the date', min: 0, format: beforeLabel };
+const LEAD = { field: 'leadDays', label: 'Tell HR', suffix: n => (n === 1 ? 'day before' : 'days before'), min: 0, max: 90 };
 const AFTER = { field: 'daysAfter', label: 'Keep reminding after it expires', min: 1, format: afterLabel };
 
 // Display order + copy.
@@ -37,6 +38,21 @@ const ROWS = [
       { field: 'firstNudgeAfterDays', label: 'Nudge after', suffix: 'quiet days', min: 1, max: 30 },
       { field: 'maxNudges', label: 'Stop after', suffix: n => (n === 1 ? 'nudge' : 'nudges'), min: 0, max: 10 },
     ] },
+  { key: 'vacationEligible', title: 'Vacation Eligibility', off: 'Off - HR is not told.',
+    what: 'A California employee is about to start earning vacation (after 1 year), or to earn more of it (after 3 and 5 years). QuickBooks does not change the rate by itself.',
+    who: 'Goes to the head of HR as a task, with an email and a notification. The email comes again on the day if the task is still open.',
+    nums: [LEAD] },
+  { key: 'k401Eligible', title: '401(k) Eligibility', off: 'Off - HR is not told.',
+    what: 'A California employee can join the 401(k): at least 21, a year of service with 1,000 hours, from the first day of the next plan quarter. Someone short of the hours is a task to check them.',
+    who: 'Goes to the head of HR, the same way.',
+    nums: [LEAD] },
+  { key: 'healthEligible', title: 'Health Insurance Eligibility', off: 'Off - HR is not told.',
+    what: 'A California employee who works 30 or more hours a week can be covered: the first of the month after 60 days of employment.',
+    who: 'Goes to the head of HR, the same way.',
+    nums: [LEAD] },
+  { key: 'anniversaryNote', title: 'Work Anniversary', off: 'Off - nobody is congratulated.',
+    what: 'A California employee has a work anniversary. The note also tells them when their vacation goes up. A start date of January 1 is left out: People uses it when the real day is not known.',
+    who: 'Goes to the employee, as an email from Human Resources and a notification.' },
   { key: 'recordAudit', title: 'Records Audit',
     what: 'Someone\'s record is missing something HR must have on file (picture ID, manager, start date, emergency contact, verified work authorization) or one of their documents has expired. Checked every morning.',
     who: 'Goes to the company\'s HR department head and backup (else its HR contact, else the Super Administrators) - one notification per company, updated until it is fixed. People > Records Audit lists everyone.' },

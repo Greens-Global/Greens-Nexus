@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import {
   Clock, ChevronDown, ChevronRight, MapPin, AlertTriangle,
   Pencil, Plus, X, CheckCircle, Ban,
-  Inbox, Banknote, CalendarOff,
+  TimerOff, Banknote, CalendarOff,
   Search, Lock, Receipt, Timer, ClipboardCheck, Scale, MessageSquare,
 } from 'lucide-react';
 import { api } from '../api';
@@ -33,7 +33,6 @@ import UnsavedChangesPrompt from './UnsavedChangesPrompt';
 import { formatDistance, formatAccuracy } from '../lib/distance';
 import { useRole } from '../contexts/RoleContext';
 import PayrollReadiness from './PayrollReadiness';
-import { ForChip } from './DelegateApprovals';
 import CaReview from './CaReview';
 import LongShiftWarning from './LongShiftWarning';
 import { checkLongShift } from '../lib/longShift';
@@ -111,12 +110,12 @@ function AdminDayRow({ date, email, d, timeZone }) {
 // what was typed back into UTC on that same clock (Oct 20).
 const utcToInput = (iso, tz) => zonedInputValue(iso, tz);
 
-// Teams on an Action Log person (Oct 28 2026): a 1:1 chat with what is
+// Teams on a Missing Punches person (Oct 28 2026): a 1:1 chat with what is
 // waiting on them already typed in the compose box - the reviewer reads it
 // and presses Send in Teams; nothing is sent from Nexus.
 const TEAMS_LINES = 10;
-export function actionLogTeamsUrl(g, reqLine) {
-  const lines = [...g.rows.map(({ rep }) => reqLine(rep)), ...g.missing.map(e => `${formatDate(e.date)}: ${e.label}`)];
+export function missingPunchTeamsUrl(g) {
+  const lines = g.missing.map(e => `${formatDate(e.date)}: ${e.label}`);
   const more = lines.length - TEAMS_LINES;
   const msg = [`Hi ${(g.name || '').split(' ')[0] || 'there'}, about your time sheet:`,
     ...lines.slice(0, TEAMS_LINES).map(l => `- ${l}`), ...(more > 0 ? [`- and ${more} more`] : []),
@@ -180,43 +179,19 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
     setPayrollTarget(t => ({ start: start || '', payType: payType || '', key: t.key + 1 }));
     setView('payroll');
   }, []);
-  // The punch-fix request a notice named: the list opens on it (see the
-  // Punch requests view). Read once on mount for a bell click made while this
-  // screen was still loading, then live through nexus:open-punch-request.
-  // ...or the Daily Briefing's ?punchRequest=<id> (11/05/2026).
-  const [focusReq, setFocusReq] = useState(() => new URLSearchParams(window.location.search).get('punchRequest')
-    || takePendingOpen('punchRequest') || '');
-  const focusPunchRequest = useCallback((id) => {
-    if (!id) return;
-    setFocusReq(id);
-    setView('actions');
-  }, []);
-  useEffect(() => {
-    if (!focusReq || view !== 'actions') return undefined;
-    // A copy of a duplicated fix has no row of its own - it lives on its twin's.
-    const t = setTimeout(() => (document.getElementById(`punch-req-${focusReq}`)
-      || [...document.querySelectorAll('[data-req-ids]')].find(el => el.dataset.reqIds.split(' ').includes(focusReq)))
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
-    return () => clearTimeout(t);
-  }, [focusReq, view]);
   useEffect(() => {
     // Drop the link's parameters once used, so a reload doesn't reopen it.
     const q = new URLSearchParams(window.location.search);
-    if (q.get('timecard') || q.get('punchRequest')) {
-      ['timecard', 'start', 'type', 'punchRequest'].forEach(k => q.delete(k));
+    if (q.get('timecard')) {
+      ['timecard', 'start', 'type'].forEach(k => q.delete(k));
       const rest = q.toString();
       window.history.replaceState(window.history.state, '', window.location.pathname + (rest ? `?${rest}` : ''));
     }
     // A bell click while this screen is already open.
     const onOpen = (e) => { takePendingOpen('timecard'); openTimecard(e.detail?.email, e.detail?.start, e.detail?.payType); };
     window.addEventListener('nexus:open-timecard', onOpen);
-    // "Timesheet fix requested" names its request (Neil, 10/02: the notice
-    // "doesn't take me to Amy's approval"): the Punch requests list, that row
-    // highlighted and scrolled to.
-    const onOpenReq = (e) => { takePendingOpen('punchRequest'); focusPunchRequest(e.detail?.id); };
-    window.addEventListener('nexus:open-punch-request', onOpenReq);
-    return () => { window.removeEventListener('nexus:open-timecard', onOpen); window.removeEventListener('nexus:open-punch-request', onOpenReq); };
-  }, [openTimecard, focusPunchRequest]);
+    return () => window.removeEventListener('nexus:open-timecard', onOpen);
+  }, [openTimecard]);
   // Time sheets waiting on my review or signature - the Payroll tab badge
   // (11/03/2026: the tabs lead the page now, so the count must be visible
   // from every tab, not only where the list renders).
@@ -234,7 +209,19 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
     if (hrTeam) return;
     Promise.resolve().then(() => api.extraTimeQueue()).then(r => setXtPending((r?.pending || []).length)).catch(() => {});
   }, [hrTeam]);
-  const [[start, end], setRange] = useState(() => weekRange(0));
+  // Missing Punches opens on the last closed pay period through today (Neil,
+  // 12/30/2026: This Week hid the punches payroll was waiting for). Two weeks
+  // back until the server has said which period that is.
+  const [[start, end], setRangeRaw] = useState(() => [isoDate(new Date(Date.now() - 13 * 86400000)), isoDate(new Date())]);
+  const rangePicked = useRef(false);
+  const [closedFrom, setClosedFrom] = useState('');
+  const setRange = useCallback((r) => { rangePicked.current = true; setRangeRaw(r); }, []);
+  const onPeriods = useCallback((periods) => {
+    const from = periods?.[0]?.start;
+    if (!from) return;
+    setClosedFrom(from);
+    if (!rangePicked.current) setRangeRaw(([, e]) => [from, e]);
+  }, []);
   const [rows, setRows] = useState(null);
   const [open, setOpen] = useState({});          // email -> bool
   const [edit, setEdit] = useState(null);        // punch being edited
@@ -275,26 +262,15 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
 
   const [person, setPerson] = useState(null);   // employee drill-down (their time portal)
 
-  // Punch-fix requests (employee add/remove) awaiting this approver's decision.
+  // Punch fixes waiting on this approver: decided in Approvals or on the Time
+  // Sheet (Neil, 12/30/2026: "aren't we creating approvals in two places?").
+  // Read here to say how many wait, and which missing punch is already asked for.
   const [punchReqs, setPunchReqs] = useState([]);
   const [reqSearch, setReqSearch] = useState('');
-  const [actDept, setActDept] = useState('');      // Action Log: one department, '' = all
-  const [actKind, setActKind] = useState('all');   // all | requests | missing | decided
-  const [selReqs, setSelReqs] = useState(() => new Set());
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const loadPunchReqs = useCallback(() =>
-    api.timePunchRequests('pending').then(r => setPunchReqs(Array.isArray(r) ? r : [])).catch(() => {}), []);
-  // Opened from the Daily Briefing's ?punchRequest= link, the list arrives
-  // after the first scroll attempt: scroll to the named request once it is in.
-  const focusSeen = useRef(false);
-  useEffect(() => {
-    if (focusSeen.current || !focusReq || view !== 'actions' || !punchReqs.length) return undefined;
-    const t = setTimeout(() => {
-      const el = document.getElementById(`punch-req-${focusReq}`);
-      if (el) { focusSeen.current = true; el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-    }, 80);
-    return () => clearTimeout(t);
-  }, [focusReq, view, punchReqs]);
+  const [actDept, setActDept] = useState('');      // Missing Punches: one department, '' = all
+  const [actKind, setActKind] = useState('missing');   // missing | decided
+  const loadPunchReqs = useCallback(() => Promise.all([api.timePunchRequests('pending'), api.timePendingPunchEdits?.()].map(p => Promise.resolve(p).catch(() => null)))
+    .then(([asks, edits]) => { if (asks) setPunchReqs([...asks, ...(Array.isArray(edits) ? edits.map(e => ({ ...e, employeeEmail: e.email })) : [])]); }), []);
   useEffect(() => {
     loadPunchReqs();
     return pollWhileVisible(loadPunchReqs, 60000);
@@ -313,85 +289,6 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       .catch(() => { if (alive) setDecidedReqs([]); });
     return () => { alive = false; };
   }, [actKind, start, end]);
-  // The Type an approver picked for a requested clock-in ({id: 'Sick'}) - sent on approve.
-  const [reqType, setReqType] = useState({});
-  // Bulk approve / reject of the selected requests (one note for all rejects).
-  async function decideMany(ids, status) {
-    if (!ids.length) return;
-    // Copies of the same fix (same person, punch and minute) are one fix: send
-    // only the first - the server closes the copies with it (Charmi, Oct 7).
-    const byKey = new Map(punchReqs.map(r => [r.id, punchReqKey(r)]));
-    const seenKeys = new Set();
-    ids = ids.filter(id => { const k = byKey.get(id) || id; if (seenKeys.has(k)) return false; seenKeys.add(k); return true; });
-    let note = '';
-    if (status === 'rejected') {
-      const r = await dialog.prompt('', { title: `Reject ${ids.length} request${ids.length === 1 ? '' : 's'}`, message: 'Sent to each employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
-      if (r === null) return;
-      note = r;
-    }
-    setBulkBusy(true);
-    // Off the list at once; this run still reads the list it started with.
-    dropPunchReqs(ids);
-    let ok = 0, dupes = 0; const fails = [];
-    // Apply in punch order (oldest first, clock-in before clock-out) so a
-    // selected pair never hits the sequence guard because its later half
-    // happened to be approved first.
-    const kindRank = { in: 0, break_start: 1, break_end: 2, out: 3 };
-    const byId = new Map(punchReqs.map(r => [r.id, r]));
-    const ordered = [...ids].sort((x, y) => {
-      const a = byId.get(x) || {}, b = byId.get(y) || {};
-      return (a.at || '').localeCompare(b.at || '') || ((kindRank[a.punchKind] ?? 9) - (kindRank[b.punchKind] ?? 9));
-    });
-    for (const id of ordered) {
-      const r = byId.get(id);
-      if (r && r.status && r.status !== 'pending') { ok += 1; continue; }   // partner already applied by an earlier approval
-      try {
-        const res = await api.timeDecidePunchRequest(id, { status, note, ...(status === 'approved' && reqType[id] ? { category: reqType[id] } : {}) });
-        if (res && res.status && res.status !== status) dupes += 1;   // already on the timecard - closed as a duplicate
-        else ok += 1;
-      } catch (e) {
-        if (/already approved/i.test(e?.message || '')) { ok += 1; continue; }
-        fails.push(e?.message || 'failed');
-      }
-    }
-    setBulkBusy(false);
-    setSelReqs(new Set());
-    if (ok || dupes) toastOk([ok ? `${ok} request${ok === 1 ? '' : 's'} ${status}.` : '', dupes ? `${dupes} already on the time sheet - closed as duplicate${dupes === 1 ? '' : 's'}.` : ''].filter(Boolean).join(' '));
-    if (fails.length) toastErr(`${fails.length} could not be ${status}: ${fails[0]}`);
-    loadPunchReqs();
-  }
-
-  async function decidePunchReq(id, status) {
-    let note = '';
-    if (status === 'rejected') {
-      const r = await dialog.prompt('', { title: 'Reject request', message: 'Sent to the employee.', placeholder: 'Reason (optional)', confirmText: 'Reject', danger: true });
-      if (r === null) return;   // cancelled - do NOT reject
-      note = r;
-    }
-    // The row leaves the list the moment the decision is made (Visesh, Oct 19:
-    // it sat there 4-5 seconds - the save, then a full list reload). The save
-    // and the refresh run behind it; a failure brings the row back.
-    dropPunchReqs([id]);
-    try {
-      const res = await api.timeDecidePunchRequest(id, { status, note, ...(status === 'approved' && reqType[id] ? { category: reqType[id] } : {}) });
-      if (res && res.status && res.status !== status) toastOk('That punch is already on the time sheet - closed as a duplicate.');
-      // Approving can also set aside a punch the fix replaces - say which (Oct 7).
-      else toastOk(status === 'approved' && /Replaced|Also added/.test(res?.decisionNote || '') ? `Approved. ${res.decisionNote}` : `Request ${status}.`);
-      load(true);   // an approved add/remove changes the timecard - keep the rows in sync
-    } catch (e) { toastErr(e?.message || 'Could not update the request.'); }
-    loadPunchReqs();
-  }
-
-  // Take decided requests off the list right away - and their copies (the same
-  // fix asked twice), which the server closes with them.
-  function dropPunchReqs(ids) {
-    setPunchReqs(prev => {
-      const keys = new Set(prev.filter(r => ids.includes(r.id)).map(punchReqKey));
-      return prev.filter(r => !ids.includes(r.id) && !keys.has(punchReqKey(r)));
-    });
-  }
-
-
   // Punch exceptions for the range (SwipeClock "Show Missing Only") - the missing
   // and unmatched punches that block sign-off until fixed. Reloads with the range
   // and whenever a punch changes anywhere.
@@ -531,7 +428,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   const addGuard = useUnsavedGuard(addDirty, () => setAddFor(null), saveAdd, !!addFor);
 
   // The week/date range controls - one definition, two homes: Insights keeps
-  // the old standalone row; in the B world the Action Log carries them on its
+  // the old standalone row; in the B world Missing Punches carries them on its
   // ONE toolbar line. DateField, never a native date box (Neil, Oct 19).
   const rangeControls = (<>
     {[['This week', 0], ['Last week', -1]].map(([l, off]) => {
@@ -551,7 +448,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
   // grammar as Payroll's period pill, so every tab filters the same way.
   const rangePill = (
     <RangePill start={start} end={end} onChange={(s, e) => setRange([s, e])}
-      reset={{ label: 'This Week', range: () => weekRange(0) }} />
+      reset={closedFrom ? { label: 'Last Closed Period to Today', range: () => [closedFrom, isoDate(new Date())] } : { label: 'This Week', range: () => weekRange(0) }} />
   );
 
   return (
@@ -568,7 +465,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           button opens the time sheet anyway, and its count rides this tab. */}
       <div className="scroll-tabs" style={{ display: 'flex', gap: 2, marginBottom: 18, borderBottom: '1px solid var(--wk-line)' }}>
         {[['payroll', 'Payroll', Banknote, reviewCount, true],
-          ['actions', 'Action Log', Inbox, new Set(punchReqs.map(punchReqKey)).size + exBlocking, true],
+          ['actions', 'Missing Punches', TimerOff, exBlocking, true],
           ['timeoff', 'Time Off', CalendarOff, pendingCount, decidableCount > 0],
           ...(hrTeam ? [] : [['invoices', 'Invoices', Receipt, invoiceDrafts, true]]),
           ...(hrTeam ? [] : [['extra', 'Extra Time', Timer, xtPending, true]])].map(([key, label, Icon, badge, waiting]) => {
@@ -610,14 +507,14 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           decided yet (Sep 29) - shown on Payroll only, but kept mounted so
           the tab badge stays current from any tab. */}
       {/* One white sheet for the pages that are rows (round 4, Neil 12/28/2026):
-          Action Log, Time Off, Invoices, Extra Time - none repeats its tab's
+          Missing Punches, Time Off, Invoices, Extra Time - none repeats its tab's
           name as a title. The Time Sheet keeps its own surface. On a phone
           Time Off keeps its cards on the page (has-cards); the rest keep the sheet. */}
       <div className={view === 'payroll' ? undefined : view === 'timeoff' ? 'nx-sheet ta-sheet has-cards' : 'nx-sheet ta-sheet'}>
       <div style={view === 'payroll' ? undefined : { display: 'none' }}>
         {/* No "Payroll" title or line under it: the tab already says it and
             its badge carries the count (12/09/2026) - the period line leads. */}
-        <TimesheetsToReview toastOk={toastOk} toastErr={toastErr} onCount={(n) => setReviewCount(n || 0)}
+        <TimesheetsToReview toastOk={toastOk} toastErr={toastErr} onPeriods={onPeriods} onCount={(n) => setReviewCount(n || 0)}
           onOpen={(r) => openTimecard(r.employeeEmail, r.periodStart, r.payType)} />
 
         {/* Monitoring alerts live on Workforce Analytics now (Charmi, Sep 25:
@@ -626,8 +523,8 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
         <MonitoringAlertsLine />
       </div>
 
-      {/* Range picker - shared by Insights and the Action Log (both scan a
-          range). In the B world the Action Log's copy rides its own toolbar
+      {/* Range picker - shared by Insights and Missing Punches (both scan a
+          range). In the B world the Missing Punches copy rides its own toolbar
           line below the header instead of a separate row up here. */}
       {view === 'insights' && (
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
@@ -807,79 +704,39 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
       )}
 
 
-      {/* Action Log (Neil, 10/06): punch-fix requests and missing punches were two
-          tabs over the same job - get every timecard payable. One list now, one
-          card per person carrying both: requests to approve or reject (tick
-          several, decide in one go) and the punches still missing (fix on the
-          timecard). Filter by department so HR can clear one team at a time;
-          the server already limits it to the people you manage. A shift that
-          is still running is not "missing" its clock-out. */}
+      {/* Missing Punches (Neil, 12/30/2026; it was the Action Log): the shifts
+          nobody has asked to fix, person by person - chased here, fixed on the
+          Time Sheet. The fixes people DID ask for wait in Approvals, or on the
+          Time Sheet itself - never a second list of them here. Decided Fixes
+          keeps who decided what. Filter by department so HR can clear one team
+          at a time; the server already limits it to the people you manage. A
+          shift that is still running is not "missing" its clock-out. */}
       {view === 'actions' && (() => {
         const fixes = new Set(punchReqs.map(punchReqKey)).size;
-        const line = fixes || exBlocking
-          ? [fixes ? `${fixes} punch ${fixes === 1 ? 'fix' : 'fixes'} to decide` : '',
-             exBlocking ? `${exBlocking} missing ${exBlocking === 1 ? 'punch' : 'punches'} to chase` : ''].filter(Boolean).join(' and ') + '.'
-          : 'Punch-fix requests and missing punches, person by person.';
         return (
-          /* The sentence leads; the tab already says "Action Log" (round 4). */
-          <p className="ta-lead">{line}</p>
+          /* The sentence leads; the tab already says "Missing Punches" (round 4). */
+          <p className="ta-lead">
+            {exBlocking ? `${exBlocking} missing ${exBlocking === 1 ? 'punch' : 'punches'} to chase.` : exceptions === null ? 'Looking for missing punches.' : 'No missing punches in these dates.'}
+            {fixes > 0 && (
+              <button type="button" className="ta-to-approvals" onClick={() => window.dispatchEvent(new CustomEvent('nexus:navigate', { detail: { view: 'dashboard', sub: 'approvals:timesheets' } }))}>
+                {fixes} punch {fixes === 1 ? 'fix' : 'fixes'} to decide in Approvals
+              </button>
+            )}
+          </p>
         );
       })()}
       {view === 'actions' && (() => {
         const q = reqSearch.trim().toLowerCase();
-        const kindRank = { in: 0, break_start: 1, break_end: 2, out: 3 };
-        const people = new Map();
-        const slot = (email, name, dept) => {
-          const key = (email || name || '?').toLowerCase();
-          if (!people.has(key)) people.set(key, { email, name: name || email, dept: dept || '', reqs: [], missing: [], blocking: 0 });
-          const g = people.get(key);
-          if (!g.dept && dept) g.dept = dept;
-          if ((!g.name || g.name === g.email) && name) g.name = name;
-          return g;
-        };
-        punchReqs.slice(0, 500).forEach(r => {
-          const g = slot(r.employeeEmail, r.employeeName, r.department);
-          g.reqs.push(r);
-          // Seen only as someone's stand-in (approver delegation): "For <delegator>".
-          if (r.forEmail) { g.forEmail = r.forEmail; g.forName = r.forName; }
-        });
-        (exceptions || []).forEach(r => {
-          const g = slot(r.email, r.name || (rows || []).find(x => x.email === r.email)?.name, r.department);
-          g.missing.push(...r.exceptions);
-          g.blocking += r.blocking || 0;
-        });
-        const all = [...people.values()];
-        const depts = [...new Set(all.map(g => g.dept).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-        const matches = (g) => (!actDept || (actDept === '__none' ? !g.dept : g.dept === actDept))
-          && (!q || (g.name || '').toLowerCase().includes(q) || (g.email || '').toLowerCase().includes(q)
-            || g.reqs.some(r => (r.reason || '').toLowerCase().includes(q)));
-        const inScope = all.filter(matches);
-        const shown = inScope.map(g => ({
-          ...g,
-          reqs: actKind === 'missing' || actKind === 'decided' ? [] : [...g.reqs].sort((a, b) => (a.at || '').localeCompare(b.at || '') || ((kindRank[a.punchKind] ?? 9) - (kindRank[b.punchKind] ?? 9))),
-          missing: actKind === 'requests' || actKind === 'decided' ? [] : g.missing,
-        })).filter(g => g.reqs.length || g.missing.length)
-          .map(g => {
-            // Copies of the same fix (same person, punch and minute) are ONE
-            // row with one Approve / Reject - deciding it closes the copies
-            // (Visesh, Oct 7, carried into the Action Log).
-            const byKey = new Map();
-            g.reqs.forEach(r => {
-              const k = punchReqKey(r);
-              if (!byKey.has(k)) byKey.set(k, { rep: r, ids: [] });
-              byKey.get(k).ids.push(r.id);
-            });
-            return { ...g, rows: [...byKey.values()] };
-          })
-          .sort((a, b) => (b.blocking - a.blocking) || (b.rows.length - a.rows.length) || (a.name || '').localeCompare(b.name || ''));
-        const reqTotal = new Set(inScope.flatMap(g => g.reqs.map(punchReqKey))).size;
-        const missTotal = inScope.reduce((n, g) => n + g.blocking, 0);
-        const visibleIds = shown.flatMap(g => g.reqs.map(r => r.id));
-        const selected = visibleIds.filter(id => selReqs.has(id));
-        const selectedFixes = new Set(punchReqs.filter(r => selReqs.has(r.id) && visibleIds.includes(r.id)).map(punchReqKey)).size;
-        const allSelected = visibleIds.length > 0 && selected.length === visibleIds.length;
-        const filtered = !!(actDept || q || actKind !== 'all');
-        const toggle = (ids, on) => setSelReqs(prev => { const n = new Set(prev); ids.forEach(id => on ? n.add(id) : n.delete(id)); return n; });
+        // Days they already asked to have fixed: chasing them would be asking twice.
+        const asked = new Set(punchReqs.map(r => `${(r.employeeEmail || '').toLowerCase()}|${r.localDate}`));
+        const all = (exceptions || []).map(r => ({ email: r.email, name: r.name || (rows || []).find(x => x.email === r.email)?.name || r.email,
+          dept: r.department || '', missing: r.exceptions || [], blocking: r.blocking || 0 }));
+        const depts = [...new Set([...all.map(g => g.dept), ...(decidedReqs || []).map(r => r.department)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        const shown = all.filter(g => (!actDept || (actDept === '__none' ? !g.dept : g.dept === actDept))
+          && (!q || g.name.toLowerCase().includes(q) || (g.email || '').toLowerCase().includes(q)))
+          .sort((a, b) => (b.blocking - a.blocking) || a.name.localeCompare(b.name));
+        const missTotal = shown.reduce((n, g) => n + g.blocking, 0);
+        const filtered = !!(actDept || q);
         // On the EMPLOYEE's clock, labeled when it is not the viewer's (Oct 19:
         // Miranda's 8:30 AM Pacific read 9:00 PM to her approver in India).
         const fmtAt = (at, tz) => { const z = zonedDateTime(at, tz); return z ? `${z.date}, ${z.label}` : ''; };
@@ -893,10 +750,6 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           const kindLabel = { in: 'clock-in', out: 'clock-out', break_start: 'break start', break_end: 'break end' }[r.punchKind] || r.punchKind;
           return r.action === 'add' ? `Add a ${kindLabel}${r.category ? ` as ${r.category}` : ''}` : 'Remove a punch';
         };
-        const cb = (checked, onChange, label) => (
-          <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} aria-label={label}
-            style={{ width: 16, height: 16, accentColor: 'var(--wk-brand, #2b45e1)', cursor: 'pointer', flexShrink: 0 }} />
-        );
         const seg = (k, label, n) => {
           const on = actKind === k;
           return (
@@ -912,14 +765,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, flexWrap: 'wrap' }}>
               <div role="tablist" aria-label="Show" style={{ display: 'inline-flex', gap: 2, padding: 3, borderRadius: 8, background: 'var(--wk-hover)' }}>
-                {seg('all', 'All', null)}
-                {seg('requests', 'Punch Requests', reqTotal)}
-                {seg('missing', 'Missing Punches', missTotal)}
-                {seg('decided', 'Decided', actKind === 'decided' && decidedReqs ? decidedReqs.length : null)}
+                {seg('missing', 'Missing', missTotal)}
+                {seg('decided', 'Decided Fixes', actKind === 'decided' && decidedReqs ? decidedReqs.length : null)}
               </div>
               <div style={{ position: 'relative', flex: '0 1 260px' }}>
                 <Search size={13} style={{ position: 'absolute', left: 10, top: 9, color: 'var(--muted)' }} />
-                <input value={reqSearch} onChange={e => setReqSearch(e.target.value)} placeholder="Search by name or reason" aria-label="Search the Action Log"
+                <input value={reqSearch} onChange={e => setReqSearch(e.target.value)} placeholder={actKind === 'decided' ? 'Search by name or reason' : 'Search by name'} aria-label="Search"
                   style={{ width: '100%', padding: '7px 10px 7px 30px', borderRadius: 10, border: '1px solid var(--line)', fontSize: 13, background: 'var(--card)', color: 'var(--ink)', fontFamily: 'inherit' }} />
               </div>
               <FilterSelect value={actDept} onChange={setActDept} label="Department"
@@ -929,33 +780,13 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 {all.some(g => !g.dept) && <option value="__none">No Department</option>}
               </FilterSelect>
               {filtered && (
-                <button type="button" className="secondary-btn" onClick={() => { setActDept(''); setReqSearch(''); setActKind('all'); }}
+                <button type="button" className="secondary-btn" onClick={() => { setActDept(''); setReqSearch(''); }}
                   style={{ fontSize: 12, padding: '5px 10px' }}>Clear Filters</button>
               )}
               {/* The range lives on this same line - one bounded pill, not
                   a second row of boxes above the header. */}
               {rangePill}
-              {visibleIds.length > 0 && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--ink)', cursor: 'pointer', marginLeft: 'auto' }}>
-                  {cb(allSelected, on => toggle(visibleIds, on), 'Select every request shown')}
-                  Select All Requests ({visibleIds.length})
-                </label>
-              )}
             </div>
-            {selected.length > 0 && (
-              <div style={{ position: 'sticky', top: 8, zIndex: 3, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '9px 14px', marginBottom: 10,
-                borderRadius: 12, background: 'var(--card)', border: '1px solid var(--wk-brand, #2b45e1)', boxShadow: 'var(--wk-shadow)' }}>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>{selectedFixes} request{selectedFixes === 1 ? '' : 's'} selected</span>
-                <button type="button" className="secondary-btn" onClick={() => setSelReqs(new Set())} style={{ fontSize: 12, padding: '4px 10px' }}>Clear</button>
-                <div style={{ flex: 1 }} />
-                <button className="secondary-btn" disabled={bulkBusy} onClick={() => decideMany(selected, 'rejected')}
-                  style={{ fontSize: 12, color: 'hsl(var(--color-red))' }}>Reject Selected</button>
-                <button className="primary-btn" disabled={bulkBusy} onClick={() => decideMany(selected, 'approved')}
-                  style={{ fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  {bulkBusy ? <Spinner size={13} /> : <CheckCircle size={13} />} Approve Selected
-                </button>
-              </div>
-            )}
             {actKind === 'decided' ? (() => {
               const list = (decidedReqs || []).filter(r => (!actDept || (actDept === '__none' ? !r.department : r.department === actDept))
                 && (!q || (r.employeeName || '').toLowerCase().includes(q) || (r.employeeEmail || '').toLowerCase().includes(q)
@@ -993,7 +824,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                   ))}
                 </div>
               );
-            })() : exceptions === null && punchReqs.length === 0 ? (
+            })() : exceptions === null ? (
               <LoadingState />
             ) : shown.length === 0 ? (
               <div style={{ padding: '26px 18px', textAlign: 'center', fontSize: 13, color: 'var(--muted)', border: '1.5px dashed var(--line)', borderRadius: 12,
@@ -1001,31 +832,26 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                 <CheckCircle size={22} style={{ color: 'hsl(var(--color-green))' }} />
                 {all.length && filtered
                   ? 'Nothing matches these filters.'
-                  : 'All clear - no punch requests waiting and no missing punches in this range.'}
+                  : 'All clear - no missing punches in these dates.'}
               </div>
-            ) : shown.map(g => {
-              const ids = g.reqs.map(r => r.id);
-              const gSel = ids.filter(id => selReqs.has(id)).length;
-              return (
+            ) : shown.map(g => (
                 /* A person is a name over their requests, parted from the next by a
                    hairline - no card, no "1 Request" / "Request" pills (round 4,
                    Neil 12/28/2026). A count is said only when it is more than one. */
                 <div key={g.email || g.name} className="ta-person">
                   <div className="ta-who" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    {ids.length > 0 && cb(gSel === ids.length, on => toggle(ids, on), `Select every request from ${g.name}`)}
                     <Avatar email={g.email} name={g.name} size={32} />
                     {/* A 180px basis: on a phone the name keeps the first line and the
                         chips and buttons wrap below it, instead of squeezing it to "N..." (Oct 17). */}
                     <div style={{ minWidth: 0, flex: '1 1 180px' }}>
-                      <div style={{ fontSize: 13, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}{g.forEmail && <ForChip name={g.forName} email={g.forEmail} />}</div>
+                      <div style={{ fontSize: 13, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</div>
                       <div style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {g.dept || 'No department'} · {g.email}
                       </div>
                     </div>
-                    {g.rows.length > 1 && <span className="ta-say">{g.rows.length} requests</span>}
-                    {g.blocking > 0 && actKind !== 'requests' && <span className="ta-say is-bad">{g.blocking} missing</span>}
+                    {g.blocking > 1 && <span className="ta-say is-bad">{g.blocking} missing</span>}
                     {g.email && !isMe(g.email) && (
-                      <a className="pr-quiet" href={actionLogTeamsUrl(g, r => `${fmtAt(r.at, r.timeZone) || 'No time'}: ${verb(r)}${r.reason ? ` ("${r.reason}")` : ''}`)}
+                      <a className="pr-quiet" href={missingPunchTeamsUrl(g)}
                         target="_blank" rel="noreferrer" title={`Message ${g.name} in Teams - a summary of what is listed here is typed in for you to check before you send it`}
                         style={{ textDecoration: 'none' }}>
                         <MessageSquare size={12} /> Teams
@@ -1038,61 +864,12 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                         <Plus size={12} /> Add Time
                       </button>
                     )}
-                    {ids.length > 1 && (
-                      // Each day is approved on its own now (Charmi, Oct 21) - this
-                      // still takes every request from this person in one click.
-                      <button className="secondary-btn" disabled={bulkBusy} onClick={() => decideMany(ids, 'approved')}
-                        title={`Approve every request from ${g.name}`}
-                        style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <CheckCircle size={12} /> Approve All ({g.rows.length})
-                      </button>
-                    )}
                     {g.email && (
                       <button className="pr-quiet" onClick={() => openTimecard(g.email, '', '')}>
                         <Pencil size={12} /> Open Time Sheet
                       </button>
                     )}
                   </div>
-                  {g.rows.map(({ rep: r, ids: rowIds }, i) => {
-                    const focused = rowIds.includes(focusReq);
-                    const rowSel = rowIds.some(id => selReqs.has(id));
-                    return (
-                    <div key={r.id} id={`punch-req-${r.id}`} data-req-ids={rowIds.join(' ')} className={rowSel || focused ? undefined : 'nx-needs-you--row'} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0 7px 42px', flexWrap: 'wrap',
-                      background: rowSel || focused ? 'var(--wk-brand-tint, rgba(43,69,225,0.06))' : 'transparent',
-                      boxShadow: focused ? 'inset 3px 0 0 var(--wk-brand, #2b45e1)' : 'none' }}>
-                      {cb(rowSel, on => toggle(rowIds, on), `Select request from ${g.name}`)}
-                      <div style={{ flex: 1, minWidth: 240, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
-                        <span title={yourTime(r.at, r.timeZone)} style={{ fontSize: 13, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{r.fixText ? formatDate(r.localDate) : fmtAt(r.at, r.timeZone) || 'No time'}</span>
-                        <span style={{ fontSize: 13, color: 'var(--ink)' }}>{verb(r)}</span>
-                        {rowIds.length > 1 && !r.fixId && (
-                          <span className="ta-say" title="The employee asked for the same punch more than once. Approving or rejecting it closes every copy.">
-                            asked {rowIds.length} times
-                          </span>
-                        )}
-                        {r.reason && <span style={{ fontSize: 12, color: 'var(--muted)' }}>"{r.reason}"</span>}
-                        {/* Read against the scheduled shift (Neil, 12/13/2026) - words only, you decide. */}
-                        {r.scheduleNote && <span data-schedule-note style={{ fontSize: 12, color: 'var(--muted)' }}>{r.scheduleNote}</span>}
-                      </div>
-                      {r.action === 'add' && r.punchKind === 'in' && (
-                        // The approver sets the Type here (Oct 21: "Please use sick time"
-                        // in a note left a Personal block paid as Personal).
-                        <select className="form-input" aria-label="Type" value={reqType[r.id] ?? (r.category || 'Regular')}
-                          onChange={e => setReqType(m => ({ ...m, [r.id]: e.target.value }))}
-                          style={{ fontSize: 12, width: 'auto', padding: '4px 8px' }}>
-                          {['Regular', 'Sick', 'Vacation', 'Personal'].concat(r.category && !['Sick', 'Vacation', 'Personal'].includes(r.category) ? [r.category] : [])
-                            .map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                      )}
-                      {/* Lighter on every row; Approve Selected is the one solid button (Neil, 12/28/2026). */}
-                      <button className="pr-quiet" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'rejected')}
-                        style={{ color: 'hsl(var(--color-red))', fontWeight: 600 }}>Reject</button>
-                      <button className="secondary-btn" disabled={bulkBusy} onClick={() => decidePunchReq(r.id, 'approved')}
-                        style={{ fontSize: 13, padding: '5px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <CheckCircle size={13} /> Approve
-                      </button>
-                    </div>
-                    );
-                  })}
                   {g.missing.map((e, i) => (
                     <div key={`m${e.date}-${e.type}`} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '7px 0 7px 42px', fontSize: 13, flexWrap: 'wrap' }}>
                       <span title={e.blocking ? 'Blocks sign-off until fixed' : 'Worth a look - does not block sign-off'}
@@ -1100,7 +877,9 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                         {e.blocking ? 'Missing' : 'Check'}
                       </span>
                       <span style={{ fontWeight: 800, width: 92, flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{formatDate(e.date)}</span>
-                      <span style={{ color: 'var(--ink)', flex: 1, minWidth: 200 }}>{e.label}</span>
+                      <span style={{ color: 'var(--ink)', flex: 1, minWidth: 200 }}>{e.label}
+                        {asked.has(`${(g.email || '').toLowerCase()}|${e.date}`) && <span className="ta-say"> - they asked for a fix, it waits in Approvals</span>}
+                      </span>
                       <button className="secondary-btn" onClick={() => openTimecard(g.email, e.date, '')}
                         style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                         <Pencil size={12} /> Fix on Time Sheet
@@ -1108,8 +887,7 @@ export default function TimeAdmin({ toastOk, toastErr, initialView, hrPanels = f
                     </div>
                   ))}
                 </div>
-              );
-            })}
+            ))}
             {addTimeFor && (
               <AddTimeModal email={addTimeFor.email} name={addTimeFor.name} start={start} end={end} initialDates={addTimeFor.dates}
                 onClose={() => setAddTimeFor(null)} onDone={() => loadExceptions()} toastOk={toastOk} toastErr={toastErr} />

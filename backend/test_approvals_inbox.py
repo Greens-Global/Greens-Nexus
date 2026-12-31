@@ -220,11 +220,11 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(claim["title"], "Reimbursement - $142.50")
         self.assertEqual([a["note"] for a in claim["actions"]], ["none", "required"])   # Send Back needs a reason
         # The nav reads the same registry: People > Time carries the time off
-        # and the punch fix; Approvals the total. Team no longer counts them
+        # (a punch fix is decided in Approvals, 12/30/2026); Approvals the total. Team no longer counts them
         # (Team > Requests moved into Approvals, 11/04/2026).
         nav = self._counts(MGR)
         self.assertNotIn("requests", nav.get("shifts", {}))
-        self.assertEqual(nav["hr"]["hr-time"], 2)
+        self.assertEqual(nav["hr"]["hr-time"], 1)
         self.assertEqual(nav["approvals"]["inbox"], 3)
 
     def test_the_badge_counts_what_the_inbox_lists_without_the_hints(self):
@@ -361,10 +361,14 @@ class InboxCase(unittest.TestCase):
         self.assertEqual(rev["link"], {"view": "hr", "sub": "hr-time"})
         fix = next(r for r in out["rows"] if r["kind"] == "punch_fix")
         self.assertTrue(fix["title"].startswith("Punch Fix - 10/23/2026 Clock-Out "), fix["title"])
-        self.assertEqual(fix["link"]["punchRequestId"], "p1")
+        # Decided here (Neil, 12/30/2026): Open is the person's Time Sheet, and a
+        # bell about any copy of the fix finds the row.
+        self.assertEqual((fix["link"]["sub"], fix["link"]["timecard"], fix["link"]["start"]), ("hr-time", EMP, tsr.period_for(self.db, EMP, "2026-10-23")[0]))
+        self.assertEqual(fix["ids"], ["p1"])
+        self.assertNotIn("punchType", fix)                          # a clock-out has no Type
         self.assertEqual(out["counts"]["timesheet_review"], 2)
         self.assertEqual(out["groups"]["timesheets"], 3)
-        self.assertEqual(self._counts(MGR)["hr"]["hr-time"], 3)   # 2 reviews + the punch fix
+        self.assertEqual(self._counts(MGR)["hr"]["hr-time"], 2)   # the reviews - the punch fix counts in Approvals only
         self.assertEqual(self._counts(MGR)["approvals"]["inbox"], 3)
 
     def test_a_shift_swap_waits_on_the_teammate(self):

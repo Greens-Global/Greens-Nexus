@@ -1,7 +1,8 @@
 // Country calling codes for phone-number inputs (ISO 3166-1 alpha-2 + E.164 dial code).
-// Sorted alphabetically by country name; United States listed first as the default.
+// United States first (the default), India second (Neil, 12/31/2026), then by country name.
 export const COUNTRY_CODES = [
   { name: 'United States', iso: 'US', dial: '+1' },
+  { name: 'India', iso: 'IN', dial: '+91' },
   { name: 'Afghanistan', iso: 'AF', dial: '+93' },
   { name: 'Albania', iso: 'AL', dial: '+355' },
   { name: 'Algeria', iso: 'DZ', dial: '+213' },
@@ -71,7 +72,6 @@ export const COUNTRY_CODES = [
   { name: 'Hong Kong', iso: 'HK', dial: '+852' },
   { name: 'Hungary', iso: 'HU', dial: '+36' },
   { name: 'Iceland', iso: 'IS', dial: '+354' },
-  { name: 'India', iso: 'IN', dial: '+91' },
   { name: 'Indonesia', iso: 'ID', dial: '+62' },
   { name: 'Iran', iso: 'IR', dial: '+98' },
   { name: 'Iraq', iso: 'IQ', dial: '+964' },

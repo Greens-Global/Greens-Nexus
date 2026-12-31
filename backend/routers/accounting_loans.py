@@ -104,6 +104,7 @@ from sqlalchemy.orm import Session
 
 import database
 import loan_guarantees
+import loan_collateral
 import loan_officer
 import loan_prepayment
 import models
@@ -747,7 +748,7 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
 
 # ── What Nexus keeps per loan (accounting_loan_settings) ────────────────────
 _SETTING_FIELDS = ("interest_account", "original_principal", "internal", "docs_path", "statements_path", "loan_type", "stress_excluded",
-                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero", "prepayment", "credit_limit", "loan_officer")
+                   "loan_number", "vendor_id", "vendor_name", "recourse", "guarantors", "rate_zero", "payment_zero", "prepayment", "credit_limit", "loan_officer", "collateral")
 # An Intacct vendor id ("V-00123", "FM BANK"): wired by hand under Change Loan.
 _VENDOR = re.compile(r"^[\w.\-/& ]{1,60}$")
 LOAN_TYPES = ("term", "line_of_credit")
@@ -1359,6 +1360,14 @@ def maturities(rows: list[dict], month: str, months_ahead: int = 24) -> list[dic
     return [out[k] for k in sorted(out)]
 
 
+def _collateral_sync(rows: list[dict], settings: dict, user: dict) -> list[dict]:
+    db = database.SessionLocal()
+    try:
+        return loan_collateral.attach(db, rows, settings, user)
+    finally:
+        db.close()
+
+
 @router.get("/review")
 async def review(from_: Optional[str] = Query(default=None, alias="from"), to: Optional[str] = None, month: Optional[str] = None,
                  entities: Optional[str] = None, scope: dict = Depends(entity_scope)):
@@ -1410,6 +1419,7 @@ async def review(from_: Optional[str] = Query(default=None, alias="from"), to: O
     originals = {str(r["id"]): o for r, o in zip(need, firsts) if o}
     if originals:
         rows = review_rows(loans, settings, tbs, names, originals, vtbs)
+    rows = await asyncio.to_thread(_collateral_sync, rows, settings, scope["user"])
     open_rows = [r for r in rows if not r["closed"]]
     # A debit balance (the account went the wrong way - an overpayment, a
     # misposting) is not owed: never in a balance total, named on its own line.
@@ -1694,6 +1704,7 @@ class LoanEdit(BaseModel):
     prepayment: Optional[dict] = None
     creditLimit: Optional[float] = None
     loanOfficer: Optional[dict] = None           # {name, phone, email} at the lender (loan_officer.py); null = nobody
+    collateral: Optional[list] = None            # property ids of Asset Management (loan_collateral.py); null = nobody has said, [] = unsecured
 
 
 # Typed terms a person may clear: an explicit null stores what reads back as
@@ -1772,7 +1783,10 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
             setting_patch["prepayment"] = loan_prepayment.clean(body.prepayment)
         if "loanOfficer" in sent:
             setting_patch["loan_officer"] = loan_officer.clean(body.loanOfficer)
-    except (loan_guarantees.GuaranteeError, loan_prepayment.PrepaymentError, loan_officer.OfficerError) as e:
+        if "collateral" in sent:
+            kept = await asyncio.to_thread(_settings_sync, [loan_id])
+            setting_patch["collateral"] = await asyncio.to_thread(loan_collateral.clean, db, body.collateral, kept.get(loan_id), user)
+    except (loan_guarantees.GuaranteeError, loan_prepayment.PrepaymentError, loan_officer.OfficerError, loan_collateral.CollateralError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
     # Another principal account can turn a debt into a loan given out, or back.

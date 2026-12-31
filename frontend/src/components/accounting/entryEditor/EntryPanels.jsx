@@ -101,7 +101,7 @@ export function ReviewCard({ review, opened, draft, doc = null, pairs = [], word
         <h4>Checks</h4>
         <ul className="ee-ticks">{checks.map((c) => <li key={c.text} className={c.ok ? undefined : 'is-warn'}>{c.ok ? <Check size={15} aria-label="Yes" /> : <b aria-label="Look">!</b>}<span>{c.text}</span></li>)}</ul>
         {!over && (
-          <label className="ee-why"><span>{isNew ? 'A note for the history (optional)' : `Why are you changing it?${ch.books ? '' : ' (optional)'}`}</span>
+          <label className="ee-why"><span>{isNew ? 'Comment (optional)' : `Why are you changing it?${ch.books ? '' : ' (optional)'}`}</span>
             <input type="text" value={reason} maxLength={1000} autoFocus={!isNew} onChange={(e) => setReason(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
             <small>Kept in the entry&apos;s history here{opened.card ? '' : ' and in Intacct'}.</small>
           </label>

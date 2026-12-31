@@ -90,6 +90,13 @@ def applies(db: Session, emp) -> bool:
     """A California employee?"""
     if emp is None or (emp.employment_type or "") == "contractor" or (emp.identity_type or "internal") != "internal":
         return False
+    return works_in_ca(db, emp)
+
+
+def works_in_ca(db: Session, emp) -> bool:
+    """Is their work in California, however they sign in? (applies() is this
+    and an internal account: some of our employees sign in as guests, and
+    benefit_eligibility.py must not miss them.)"""
     country = ca_breaks.country_of(db, emp.work_email or "", emp)
     if country and country not in ("US", "USA"):
         return False

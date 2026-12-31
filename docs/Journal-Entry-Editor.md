@@ -103,6 +103,32 @@ attachments call and the reversal date have only run against the tests' stand-in
 The first real one of each is checked like any post, and says so when anything is
 missing. Reversing across entities stays off.
 
+## The grid
+
+Neil, 12/31/2026.
+
+- Columns: Account, Debit, Credit, Location, Department, Memo, Vendor, Customer,
+  Project-Job, Item, Employee, Allocation (`entryModel.js` `COLUMNS`, the one
+  list; the reading view, `EntryGrid.jsx`, uses it too).
+- Each person drags a heading to move it, its edge to size it, or hides it
+  under Columns (`entryColumns.js`, saved with their Accounting choices). A
+  hidden column that holds something on the entry shows anyway. Tab, focus and
+  a paste with no headings follow the order on screen.
+- Source Entity and Comment always stand at the top. The comment is the
+  "why" the review asks for, kept in Intacct's history of the entry.
+- **Allocation** splits the line in Nexus. The list is Intacct's own active
+  transaction allocations (`intacct_client.read_allocations`, read only, kept
+  ten minutes). Picking one puts every share on screen as a line of its own,
+  to the cent, and each posts as the plain line it is: Intacct is sent no
+  allocation, so what was reviewed is what is read back. A share changes only
+  the fields the allocation names. Percent, fixed amount, and fixed amounts
+  with percents of the rest are known. One that sets a field a line here does
+  not have, does not add up to 100%, or is not the line's amount is refused in
+  words. A line Intacct itself split still shows its allocation and keeps its
+  amounts.
+- Not proven yet: the allocations read has only run against the tests'
+  stand-in. If Intacct does not answer, the list says so and Split still works.
+
 ## Switches (Azure app settings, the API)
 
 | Setting | Default | What it does |
@@ -164,6 +190,7 @@ rule is wrong, set `NEXUS_ENTRY_EDIT_BOOKS=false` until it is fixed.
 
 - Removing a line from a card charge: Intacct does not offer it.
 - Support files on a CHANGE to an entry stay in Nexus; a new entry's go to Intacct.
-- Statistical entries, Intacct allocations and foreign currency.
+- Statistical entries, foreign currency, and changing the amounts of a line
+  Intacct itself split by an allocation.
 - Several charges of one combined card entry are changed one at a time here;
   Reclassify Transactions codes many at once.

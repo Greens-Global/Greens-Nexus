@@ -67,7 +67,8 @@ DATA_CATEGORIES = [
      "examples": "The position your device reports when a punch asks for it (checked against the work "
                  "site's area, never blocked), and only if you install the field app and consent, a "
                  "location sample about every 5 minutes or 100 meters while you are clocked in. "
-                 "Addresses of work sites and company properties.",
+                 "Addresses of work sites and company properties. If you let your browser share it, your "
+                 "device's position for the weather, which is not stored.",
      "purpose": "Showing a punch was made at the work site and, for field crews who consent, where the "
                 "crew is during a shift.",
      "retention": "Punch locations are kept with the punch. Field-app location samples are deleted after "
@@ -283,8 +284,8 @@ PROCESSORS = [
                "www.google.com", "maps.google.com", "maps.app.goo.gl", "goo.gl", "g.co", "share.google"]},
     {"key": "weather", "name": "Open-Meteo and the US National Weather Service", "group": "public",
      "always": True, "env": [], "where": "server",
-     "purpose": "Forecasts and weather alerts for work sites.",
-     "data": "Work site coordinates, rounded; never who you are.",
+     "purpose": "Forecasts and weather alerts for work sites, the Weather widget and the weather beside the Dashboard's greeting.",
+     "data": "Work site coordinates or, if you let your browser share it, your device's, rounded to about a kilometer; never who you are.",
      "hosts": ["api.open-meteo.com", "geocoding-api.open-meteo.com", "api.weather.gov"]},
     {"key": "favicons", "name": "Website icon services (icon.horse, Google)", "group": "public",
      "always": True, "env": [], "where": "server and browser",

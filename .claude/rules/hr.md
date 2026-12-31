@@ -10,6 +10,8 @@ paths:
   - "backend/offer_letter.py"
   - "backend/federal_forms/**"
   - "backend/bereavement.py"
+  - "backend/benefit_eligibility.py"
+  - "backend/test_benefit_eligibility.py"
   - "backend/employee_handbook.py"
   - "backend/exit_statement.py"
   - "frontend/src/incidents/**"
@@ -274,3 +276,23 @@ paths:
   on dev and prod at release; the routes are on `auth.TEAM_ALLOWED_HR_ROUTES`
   (each checks its own reach). Counsel reviews the notice before the first
   production notice.
+- **Benefit eligibility (Neil, 12/30/2026: "auto create a task for HR when an
+  employee becomes eligible for vacation ... 401K ... health insurance. Should be
+  an email also"; `benefit_eligibility.py`).** CALIFORNIA EMPLOYEES ONLY (Neil).
+  Each date is a task for the head of HR, a bell and an email ahead of it, and
+  the email once more on the day while the task is open. VACATION: the first
+  year AND every later level (3 and 5 years) - QuickBooks holds a typed rate and
+  never raises it; the dates and rates are the leave engine's, never a second
+  rule. HEALTH: the first of the month after the 60th day, 30 hours a week
+  (Employee Handbook, January 2027). 401(K): 21, a year with 1,000 hours, then
+  the first day of the next plan quarter - the PLAN's entry date, which the
+  handbook leaves out (Oversite 401(k) Summary Plan Description); short of the
+  hours is a task to check them and another look each January 1. Where someone
+  works is `employee_handbook.works_in_ca`, NEVER the identity type: several of
+  our employees sign in as guests. What was asked is on the person
+  (`benefit_marks`); a task HR deletes stays deleted, a corrected start date
+  moves the open one, and a leaver's go to the Recycle Bin. On every work
+  anniversary the PERSON is congratulated by email and bell, with their new
+  vacation when it goes up; January 1 is a placeholder, never congratulated.
+  Nothing here enrolls anyone or writes to QuickBooks. Days ahead and the
+  switches: Settings > Emails & Reminders > HR & Compliance Reminders.

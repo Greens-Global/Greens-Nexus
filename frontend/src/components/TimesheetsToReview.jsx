@@ -64,7 +64,8 @@ const ROLE_WORD = { manager: 'as the manager', hr: 'for HR', employee: 'as the e
 // null when the list could not be loaded - for the Workday Time Sheet tab's
 // count. `signOnly` (Workday, Oct 22): reviewing moved to People > Time only,
 // so Workday lists just the time sheets waiting on my signature.
-export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount, signOnly = false }) {
+// `onPeriods` hears the outcome's periods, newest closed first (Missing Punches opens on it).
+export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount, onPeriods, signOnly = false }) {
   const [rows, setRows] = useState([]);
   const [toSign, setToSign] = useState([]);
   const [unsigned, setUnsigned] = useState([]);
@@ -74,6 +75,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
   // Compact rows (11/02/2026): the note and the fix-first text share one
   // truncated line; clicking it opens the full text. Which row is open:
   const [openKey, setOpenKey] = useState('');
+  const [openUnsigned, setOpenUnsigned] = useState(false);   // Waiting on a Signature, collapsed by default
   const [openList, setOpenList] = useState(false);   // the review list, collapsed by default (11/03/2026)
   const [backFor, setBackFor] = useState('');   // review id whose Send Back note is open
   const [note, setNote] = useState('');
@@ -92,7 +94,8 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
   // of that screen fetched the whole review list again - for a Super
   // Administrator one of the heaviest calls in Nexus.
   const onCountRef = useRef(onCount);
-  useEffect(() => { onCountRef.current = onCount; }, [onCount]);
+  const onPeriodsRef = useRef(onPeriods);
+  useEffect(() => { onCountRef.current = onCount; onPeriodsRef.current = onPeriods; }, [onCount, onPeriods]);
   // signOnly asks only for the envelopes; a reload after a decision asks for
   // a fresh list (the server keeps it a minute otherwise).
   const load = useCallback((fresh) => {
@@ -108,7 +111,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
     // The outcome is the approver's and HR's, never Workday's sign-only list;
     // a refusal (no team) simply shows nothing.
     if (!signOnly) {
-      Promise.resolve().then(() => api.timesheetReviewOutcome()).then(o => setPeriods(Array.isArray(o?.periods) ? o.periods : []))
+      Promise.resolve().then(() => api.timesheetReviewOutcome()).then(o => { const p = Array.isArray(o?.periods) ? o.periods : []; setPeriods(p); onPeriodsRef.current?.(p); })
         .catch(() => setPeriods([]));
     }
   }, [signOnly]);
@@ -178,6 +181,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
         toastOk={toastOk || (() => {})} toastErr={toastErr || (() => {})} />
     </div>, document.body);
 
+  const pastWait = unsigned.filter(u => u.pastWait).length;
   const latest = periods[0];
   const ink = { fontSize: 13, color: 'var(--ink)' };
   const quiet = { fontSize: 12, color: 'var(--muted)' };
@@ -321,12 +325,17 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
       )}
       {unsigned.length > 0 && (
         <div style={card} data-unsigned>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <button type="button" onClick={() => setOpenUnsigned(o => !o)} aria-expanded={openUnsigned}
+            style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', background: 'none', border: 'none',
+              cursor: 'pointer', padding: '2px 0', fontFamily: 'inherit', textAlign: 'left', flexWrap: 'wrap' }}>
+            <ChevronRight size={14} style={{ color: 'var(--muted)', flexShrink: 0, transform: openUnsigned ? 'rotate(90deg)' : 'none', transition: 'transform 140ms ease-out' }} />
             <Hourglass size={15} style={{ color: 'var(--wk-brand-ink)' }} />
-            <span style={{ fontWeight: 800, fontSize: 13 }}>Waiting on a Signature</span>
+            <span style={{ fontWeight: 800, fontSize: 13, color: 'var(--ink)' }}>Waiting on a Signature</span>
             <span style={quiet}>{plural(unsigned.length, 'approved time sheet is', 'approved time sheets are')} not final until the employee signs</span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {pastWait > 0 && <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--wk-red, #dc2626)' }}>{pastWait} past the wait</span>}
+          </button>
+          {openUnsigned && (
+          <div style={{ display: 'flex', flexDirection: 'column', marginTop: 6 }}>
             {unsigned.map(u => (
               <div key={u.reviewId} data-unsigned-row={u.employeeEmail} style={{ borderTop: '1px solid var(--line)', padding: '7px 0', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <div style={{ flex: 1, minWidth: 240, display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -350,6 +359,7 @@ export default function TimesheetsToReview({ onOpen, toastOk, toastErr, onCount,
               </div>
             ))}
           </div>
+          )}
         </div>
       )}
       {toSign.length > 0 && (

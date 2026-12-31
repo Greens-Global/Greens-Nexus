@@ -12,14 +12,20 @@ Nominatim. Everything goes through here rather than from the browser, so:
 The routes are plain `def` (FastAPI runs them in its thread pool), so the
 outbound HTTP never blocks the event loop - see CLAUDE.md.
 """
+import json
 import threading
 import time
 from datetime import datetime
+from typing import Optional
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from sqlalchemy.orm import Session
+
+import models
 from auth import get_current_user
+from database import get_db
 
 router = APIRouter(prefix="/weather", tags=["weather"])
 
@@ -173,3 +179,56 @@ def place_name(lat: float, lon: float, user: dict = Depends(get_current_user)):
             region = region or a.get("country") or ""
         return ", ".join(x for x in (city, region) if x)
     return {"name": _cached(("name", la, lo), _NAME_TTL, fetch)}
+
+
+# A city in the middle of each time zone our people are in - the last resort,
+# always named on screen, so nobody reads Los Angeles as their own street.
+_ZONE_CITY = {
+    "America/Los_Angeles": ("Los Angeles, CA", 34.05, -118.24), "America/Phoenix": ("Phoenix, AZ", 33.45, -112.07),
+    "America/Denver": ("Denver, CO", 39.74, -104.99), "America/Chicago": ("Dallas, TX", 32.78, -96.80),
+    "America/New_York": ("New York, NY", 40.71, -74.01), "Pacific/Honolulu": ("Honolulu, HI", 21.31, -157.86),
+    "Asia/Kolkata": ("Ahmedabad, India", 23.02, 72.57), "Asia/Calcutta": ("Ahmedabad, India", 23.02, 72.57),
+    "Europe/London": ("London, UK", 51.51, -0.13), "Asia/Dubai": ("Dubai, UAE", 25.20, 55.27),
+}
+
+
+def _own_site(db: Session, email: str) -> Optional[tuple]:
+    """(name, lat, lon) of the caller's own work site, the first with a map point."""
+    E = models.NexusEmployee
+    row = db.query(E.work_site_ids, E.work_site_id).filter(E.work_email.ilike(email)).order_by(E.id).first() if email else None
+    if row is None:
+        return None
+    try:
+        ids = [str(i) for i in json.loads(row[0] or "[]")]
+    except (ValueError, TypeError):
+        ids = []
+    ids = ids or ([row[1]] if row[1] else [])
+    sites = {s.id: s for s in db.query(models.HrWorkSite).filter(models.HrWorkSite.id.in_(ids)).all()} if ids else {}
+    for i in ids:
+        s = sites.get(i)
+        try:
+            lat, lon = float(s.latitude), float(s.longitude)
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if -90 <= lat <= 90 and -180 <= lon <= 180:
+            return s.name or "Your work site", lat, lon
+    return None
+
+
+@router.get("/here")
+def weather_here(lat: Optional[float] = None, lon: Optional[float] = None, zone: str = Query("", max_length=60),
+                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The weather beside the Dashboard's greeting (Neil, 12/31/2026: "it should
+    instead dynamically show the weather of the day at that moment based on
+    that users location"). Where, best first: the device's own position when the
+    person has allowed it, their work site, a city in their time zone. The
+    answer says which (`from`: device | site | zone) and names the place; with
+    none of them the forecast is None and no icon is drawn. Nothing is stored."""
+    if lat is not None and lon is not None:
+        return {"from": "device", "place": place_name(lat, lon, user)["name"], "forecast": forecast_for(lat, lon)}
+    site = _own_site(db, (user.get("email") or "").strip())
+    name, la, lo = site or _ZONE_CITY.get(zone) or ("", None, None)
+    db.close()                              # the forecast is fetched with no database connection held
+    if la is None:
+        return {"from": "", "place": "", "forecast": None}
+    return {"from": "site" if site else "zone", "place": name, "forecast": forecast_for(la, lo)}

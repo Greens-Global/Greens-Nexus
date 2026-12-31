@@ -114,18 +114,21 @@ describe('PhoneField, default country', () => {
     expect(screen.queryByLabelText('Country Code')).toBeNull();
   });
 
-  it('compact: the closed code box shows the code alone, and the list still names every country', () => {
-    render(<Host compact start="+91 98765 43210" />);
-    expect(code().style.width).toBe('80px');
-    expect(code().selectedOptions[0].textContent).toBe('+91');
-    expect(within(code()).getByRole('option', { name: 'United States (+1)' })).toBeTruthy();
-    // Picking another country moves the short form to it.
-    fireEvent.change(code(), { target: { value: '+44' } });
-    expect(code().selectedOptions[0].textContent).toBe('+44');
-    expect(within(code()).getByRole('option', { name: 'India (+91)' })).toBeTruthy();
-    cleanup();
+  // Neil, 12/31/2026: "it shouldn't say the whole United States (+1) it should just say US and then India
+  // should always be the second option on the list and should say IN".
+  it('says US and IN, India always second, and any other country by name until it is picked', () => {
     render(<Host />);
-    expect(code().selectedOptions[0].textContent).toBe('United States (+1)');
+    const names = () => [...code().options].map((o) => o.textContent);
+    expect(names().slice(0, 3)).toEqual(['US', 'IN', 'Afghanistan (+93)']);
+    expect(names().filter((n) => /India|United States/.test(n))).toEqual([]);
+    expect(code().selectedOptions[0].textContent).toBe('US');
+    expect(code().title).toBe('United States (+1)');
+    fireEvent.change(code(), { target: { value: '+44' } });
+    expect(code().selectedOptions[0].textContent).toBe('GB');
+    expect(names().slice(0, 2)).toEqual(['US', 'IN']);
+    cleanup();
+    render(<Host compact start="+91 98765 43210" />);
+    expect(code().selectedOptions[0].textContent).toBe('IN');
   });
 });
 

@@ -321,7 +321,8 @@ paths:
   `components/PhoneField.jsx` (its one-box form in a table cell), shown by
   `lib/phone.js formatPhone`, stored by `phone_format.standard`: "+1 (555)
   123-4567", "+91 98765 43210". No code means US unless the record says India;
-  what is not plainly a number stays as typed. `phone_tidy.py` rewrote the stored
+  what is not plainly a number stays as typed. The country box says US or IN,
+  never the whole name, India always second (Neil, 12/31/2026). `phone_tidy.py` rewrote the stored
   ones once and leaves a number whose country is in doubt. Compare with
   `same_number`, never the strings. As typed on purpose: a Google listing, a login
   in Passwords. Copies of another system (Cubby, Intacct) are only shown this way.

@@ -49,9 +49,10 @@ export const APPROVAL_ACTIONS = {
     start: (r, note) => api.caWaiverDecide(r.id, { action: 'start', reason: note }),
     no_waiver: (r, note) => api.caWaiverDecide(r.id, { action: 'dismiss', reason: note }),
   },
-  // People > Time > Punch requests (decide_punch_request / decide_punch_edit).
+  // Punch fixes are decided here or on the Time Sheet (Neil, 12/30/2026).
+  // `typeChosen`: the approver changed the Type of a clock-in they asked for.
   punch_fix: {
-    approve: (r) => api.timeDecidePunchRequest(r.id, { status: 'approved', note: '' }),
+    approve: (r) => api.timeDecidePunchRequest(r.id, { status: 'approved', note: '', ...(r.typeChosen ? { category: r.typeChosen } : {}) }),
     reject: (r, note) => api.timeDecidePunchRequest(r.id, { status: 'rejected', note }),
   },
   punch_edit: {
