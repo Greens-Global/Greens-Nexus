@@ -194,31 +194,6 @@ export function nextScheduled(iso, r) {
   return [nextDue(due, here), here];
 }
 
-/** Do two rules land on the same days? The ends and the server's own keys
- *  aside - the server's _same_rule. */
-export function sameRule(a, b) {
-  const read = (r) => {
-    const num = (v) => (v == null || v === '' ? null : Number(v));
-    const days = r?.daysOfWeek?.length ? r.daysOfWeek : (r?.dayOfWeek != null ? [r.dayOfWeek] : []);
-    const wk = hasWeekdayRule(r);
-    return JSON.stringify([r?.freq || null, r?.freq === 'custom' ? r.unit || 'day' : '', num(r?.interval) || 1,
-      [...new Set(days.map(Number))].sort((x, y) => x - y), num(r?.dayOfMonth) || null,
-      wk ? [Number(r.weekOfMonth), Number(r.weekday), num(r.monthOfYear)] : null]);
-  };
-  return read(a) === read(b);
-}
-
-/** The rule an edit of a saved task will be stored as: while the rule stays
- *  the same, moving its date keeps the schedule it had. */
-export function ruleAfterEdit(saved, savedDue, rule, due) {
-  if (!rule?.freq || rule.freq === 'periodic' || !sameRule(saved, rule)) return rule;
-  const out = { ...rule };
-  if (saved.anchorDay) out.anchorDay = saved.anchorDay;
-  const at = saved.scheduledOn || (savedDue && due && savedDue !== due ? savedDue : '');
-  if (at) out.scheduledOn = at;
-  return out;
-}
-
 /** The next `n` dates after `iso`, honoring until / count. */
 export function upcomingDates(r, iso, n = 3) {
   const out = [];

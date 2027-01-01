@@ -7,7 +7,7 @@ import { Plus, X, Paperclip, ListChecks, CircleCheck, ScanText, Camera, ImagePlu
 import { api } from '../api';
 import { useTasks } from './TasksContext';
 import { Modal, PersonSelect, PersonMultiSelect, usePeople, DateField, useIsMobile, localTodayISO } from './components';
-import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays, clampInterval, MAX_INTERVAL, ruleAfterEdit } from './recurrence';
+import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays, clampInterval, MAX_INTERVAL } from './recurrence';
 import { MonthDayControls, YearDayControls, PeriodicDaysControl } from './RecurrenceParts';
 import { fmtDate, isFieldRequiredIn, isBlankValue, fieldsForTask, taskTracksTime } from './lib';
 import { ProjectCreateModal } from './ProjectsView';
@@ -237,7 +237,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, lockedProjectI
     setForm(next);
   };
   const recurPreview = form.recurFreq !== 'none' && form.recurFreq !== 'periodic'
-    ? upcomingDates(ruleAfterEdit(editing?.recurrence, editing?.dueOn, recurrence(), form.dueOn), form.dueOn || localTodayISO(), 3) : [];
+    ? upcomingDates(recurrence(), form.dueOn || localTodayISO(), 3) : [];
 
   // Required on CREATE: Task Name, Assignee, Due Date.
   const missing = [

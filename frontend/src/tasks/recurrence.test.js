@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  nextDue, nextScheduled, sameRule, ruleAfterEdit, clampInterval, upcomingDates, firstDueOnOrAfter, ruleFromDate, recurrenceLabel, monthRuleOf, yearRuleOf, clampDays,
+  nextDue, nextScheduled, clampInterval, upcomingDates, firstDueOnOrAfter, ruleFromDate, recurrenceLabel, monthRuleOf, yearRuleOf, clampDays,
 } from './recurrence';
 
 // The editors preview a rule's dates with nextDue, so it must agree with the
@@ -138,16 +138,6 @@ describe('a moved date never moves the schedule', () => {
     expect(upcomingDates({ freq: 'yearly' }, '2028-02-29', 4)).toEqual(['2029-02-28', '2030-02-28', '2031-02-28', '2032-02-29']);
     expect(upcomingDates({ freq: 'yearly', anchorDay: 29 }, '2031-02-28', 1)).toEqual(['2032-02-29']);
     expect(upcomingDates({ freq: 'monthly' }, '2026-01-31', 3)).toEqual(['2026-02-28', '2026-03-31', '2026-04-30']);
-  });
-
-  it('previews an edit as the server will store it', () => {
-    const saved = { freq: 'weekly', dayOfWeek: 5, seriesId: 's' };
-    const form = { freq: 'weekly', daysOfWeek: [5], interval: 1 };
-    expect(ruleAfterEdit(saved, '2026-10-23', form, '2026-10-22').scheduledOn).toBe('2026-10-23');
-    expect(ruleAfterEdit({ ...saved, scheduledOn: '2026-10-16' }, '2026-10-23', form, '2026-10-23').scheduledOn).toBe('2026-10-16');
-    expect(ruleAfterEdit(saved, '2026-10-23', { ...form, daysOfWeek: [1] }, '2026-10-22').scheduledOn).toBeUndefined();
-    expect(ruleAfterEdit(undefined, undefined, form, '2026-10-22')).toEqual(form);
-    expect(sameRule({ freq: 'daily' }, { freq: 'daily', interval: 1, until: '2026-12-31', count: 3 })).toBe(true);
   });
 
   it('keeps "every N" whole and within a year', () => {

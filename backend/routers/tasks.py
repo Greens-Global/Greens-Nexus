@@ -730,14 +730,6 @@ def validate_task_payload(db: Session, data: dict, task_id: str = "") -> dict:
         if before and any(_walk_reaches(db, before, i, models.Task.blocked_by_ids) for i in ids):
             raise HTTPException(422, "That dependency would create a circular chain.")
 
-    # Both lists in one edit: each was checked against what is stored, where
-    # neither is yet. What this task waits on must not wait on what it blocks.
-    if task_id and data.get("blocked_by_ids") and data.get("blocking_ids"):
-        waits_on = [i for i in data["blocked_by_ids"] if i]
-        if any(_walk_reaches(db, waits_on, i, models.Task.blocked_by_ids) for i in data["blocking_ids"] if i):
-            raise HTTPException(422, "That dependency would create a circular chain, "
-                                     "leaving both tasks permanently uncompletable.")
-
     return data
 
 
