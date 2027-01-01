@@ -2693,6 +2693,7 @@ export const api = {
   // left out of the run. The ledger reads behind these take longer than the
   // 18s default, which also used to flag the API as down (see LoansTab).
   deleteLoan:            (id)              => req(`/accounting/loans/${encodeURIComponent(id)}`, { method: 'DELETE', timeoutMs: 60_000 }),
+  getLoanCollateralChoices: ()             => req('/accounting/loans/collateral-choices'),
   getLoansByEntity:      (code, to = '')   => req(`/accounting/loans/by-entity/${encodeURIComponent(code)}${to ? `?to=${encodeURIComponent(to)}` : ''}`, { timeoutMs: 120_000 }),
   // Rate and maturity typed on a property, offered for the loans that lack them (11/19/2026).
   getLoanTermSuggestions: (month = '')     => req(`/accounting/loans/term-suggestions${month ? `?month=${encodeURIComponent(month)}` : ''}`, { timeoutMs: 60_000 }),

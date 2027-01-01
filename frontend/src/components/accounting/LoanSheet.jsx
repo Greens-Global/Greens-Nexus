@@ -129,12 +129,12 @@ function LoanOfficer({ officer, canEdit }) {
 const quiet = { border: 'none', background: 'none', padding: 0, font: 'inherit', color: 'var(--wk-brand-ink, #2b45e1)', cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 3 };
 
 /** The assets that secure the loan, right under the borrower. Until somebody says, the properties the
- *  borrower OWNS are shown as that - ownership, not collateral - with one press to confirm them. */
+ *  borrower OWNS - or the vehicle the loan names - are shown as that, not as collateral, with one press to confirm them. */
 function Collateral({ loan, canEdit, onChoose, onSaved }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const names = (list) => list.map((p, i) => (
-    <span key={p.id}>{i > 0 && ', '}{p.open ? <button type="button" style={{ ...quiet, textAlign: 'left' }} title="Open it in Asset Management" onClick={() => openRecord(`property:${p.id}`)}>{p.name}</button> : p.name}</span>
+    <span key={p.id}>{i > 0 && ', '}{p.open ? <button type="button" style={{ ...quiet, textAlign: 'left' }} title="Open it in Asset Management" onClick={() => openRecord(`property:${p.id}`)}>{p.name}</button> : p.name}{p.detail && <span style={muted}> ({p.detail})</span>}</span>
   ));
   const list = loan.collateral || [];
   const offered = loan.collateralSuggested || [];
@@ -151,7 +151,7 @@ function Collateral({ loan, canEdit, onChoose, onSaved }) {
   if (!offered.length && !canEdit) return null;
   return (
     <div style={muted}>
-      {offered.length ? <>The borrower owns <span style={{ color: 'var(--text-primary)' }}>{offered.map((p) => p.name).join(', ')}</span>.</> : 'Collateral not recorded.'}
+      {offered.length ? <>{offered.some((p) => p.owner) ? 'The loan names' : 'The borrower owns'} <span style={{ color: 'var(--text-primary)' }}>{offered.map((p) => p.name).join(', ')}</span>{offered.map((p) => [p.detail, p.owner && `owned by ${p.owner}`].filter(Boolean).join(', ')).filter(Boolean).map((t) => ` (${t})`).join('')}.</> : 'Collateral not recorded.'}
       {canEdit && <>{' '}
         {offered.length > 0 && <><button type="button" style={quiet} disabled={busy} onClick={confirm}>{busy ? 'Saving...' : 'Confirm as Collateral'}</button>{' or '}</>}
         <button type="button" style={quiet} onClick={onChoose}>Choose Assets</button>
