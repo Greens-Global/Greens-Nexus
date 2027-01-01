@@ -207,6 +207,9 @@ def day_timeline(segments: list):
             be = _t(w.get("end")) if w.get("end") else b
             if bs is None or be is None:
                 return None
+            # The paid minutes of a rest break are time worked (timeclock._paid_break_credit):
+            # only what is left is an unpaid gap.
+            bs = bs + timedelta(minutes=int(w.get("paidMin") or 0))
             bs, be = max(bs, cur), min(be, b)
             if be <= bs:
                 continue

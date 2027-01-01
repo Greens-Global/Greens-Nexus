@@ -302,6 +302,21 @@ def totals_drift(sent: dict, now: dict) -> list:
     return out
 
 
+def pay_figures(db: Session, email: str, start: str, end: str, final=None) -> dict:
+    """signed_totals plus the pay, bonuses left out - what Re-lock compares, so
+    a pay setting or a rate that moved since the card was locked is a change
+    like any other (12/31/2026). `final`: its live finalization row - a
+    salaried one froze its pay with the bonuses it had that day, and only those
+    come back out (Neil, Oct 23: a later bonus never makes a signature stale)."""
+    pay_type = period_for(db, email, start)[2]
+    card = card_for(db, email, start, end, pay_type)
+    bonuses = card.get("bonuses") or []
+    if final is not None and pay_type == "fixed":
+        bonuses = [b for b in bonuses if (b.get("at") or "") <= (final.approved_at or "")]
+    pay = float((card.get("totals") or {}).get("totalPay") or 0) - sum(float(b.get("amount") or 0) for b in bonuses)
+    return {**signed_totals(card, pay_type), "pay": round(pay, 2)}
+
+
 def _changes(before: dict, after: dict) -> list:
     out = []
     for d in sorted(set(before) | set(after)):
@@ -473,6 +488,14 @@ def _void_envelope(db: Session, r: TimesheetReview, actor: str, note: str) -> No
     r.sign_request_id = ""
 
 
+def _end_early_close(r: TimesheetReview, by: str) -> None:
+    """Back with the manager, the period is open to its own last day again: the
+    early close is over, or a salaried person would lose the days worked after
+    it (12/31/2026). The manager closes it again if it should still stop early."""
+    if closed_early_of(r):
+        r.closed_early = {**(r.closed_early or {}), "endedAt": _now(), "endedBy": (by or "").lower()}
+
+
 def reopen(db: Session, r: TimesheetReview, actor: str, what: str, *, note: str | None = None,
            extra: dict | None = None) -> None:
     """A change to a timesheet the manager already approved (or that is out
@@ -491,6 +514,7 @@ def reopen(db: Session, r: TimesheetReview, actor: str, what: str, *, note: str 
                               f"corrected time sheet for {_label(r)}, so it is back with HR.")
         return
     r.status, r.agreed_fingerprint = "with_manager", ""
+    _end_early_close(r, actor)
     _round(db, r, by=actor, action="reopened", note=what if note is None else note, extra=extra)
     who = display_name(db, actor)
     msg = (f"{who} {what} on {display_name(db, r.employee_email)}'s time sheet for {_label(r)} after it was "
@@ -982,6 +1006,7 @@ def submit(db: Session, employee_email: str, anchor: str, note: str = "") -> Tim
     from routers.timeclock import is_time_tracking_exempt
     if is_time_tracking_exempt(db, email):
         raise HTTPException(400, "You are exempt from time tracking, so there is no time sheet to submit.")
+    _tc()._lock_time_sheet(db, email)
     start, end, pay_type = period_for(db, email, anchor)
     r = active_review(db, email, start)
     if r and r.status == "with_manager":
@@ -1093,6 +1118,9 @@ def approve_period(db: Session, employee_email: str, anchor: str, actor: str, no
     from routers.timeclock import is_time_tracking_exempt
     if is_time_tracking_exempt(db, email):
         raise HTTPException(400, "This person is exempt from time tracking, so there is no time sheet to approve.")
+    # Two approvers at once: the second finds the first one's review, never
+    # makes another and a second envelope.
+    _tc()._lock_time_sheet(db, email)
     start, end, pay_type = period_for(db, email, anchor)
     r = active_review(db, email, start)
     if r is None:
@@ -1206,6 +1234,7 @@ def finalize_unsigned(db: Session, email: str, start: str, actor: str, reason: s
     email, actor, reason = (email or "").lower(), (actor or "").lower(), (reason or "").strip()
     if len(reason) < 5:
         raise HTTPException(422, "Say why it is being finalized without the employee's signature.")
+    _tc()._lock_time_sheet(db, email)
     blocker = finalize_unsigned_blocker(db, email, start, actor)
     if blocker:
         raise HTTPException(403 if blocker.startswith("Only HR") else 409, blocker)
@@ -1242,6 +1271,7 @@ def close_signed_on_paper(db: Session, email: str, start: str, actor: str, confi
     if not confirmed:
         raise HTTPException(422, f"Confirm that {display_name(db, email)} signed this time sheet on paper "
                                  "before closing it off.")
+    _tc()._lock_time_sheet(db, email)
     blocker = finalize_unsigned_blocker(db, email, start, actor)
     if blocker:
         raise HTTPException(403 if blocker.startswith("Only HR") else 409, blocker)
@@ -1390,8 +1420,9 @@ def close_early(db: Session, email: str, anchor: str, actor: str, *, through: st
         raise HTTPException(403, "Only HR can finalize a time sheet without the employee's signature.")
     if is_time_tracking_exempt(db, email):
         raise HTTPException(400, "This person is exempt from time tracking, so there is no time sheet to close.")
-    s, e, pay_type = period_for(db, email, anchor)
     tc = _tc()
+    tc._lock_time_sheet(db, email)
+    s, e, pay_type = period_for(db, email, anchor)
     if tc._finalized_row(db, email, s, e):
         raise HTTPException(409, "This pay period is already finalized.")
     today = tc._employee_today(db, email)
@@ -1675,9 +1706,11 @@ def _hr_only(db: Session, r: TimesheetReview, actor: str) -> None:
         raise HTTPException(409, "This time sheet is not unlocked for corrections.")
 
 
-def start_correction(db: Session, email: str, start: str, end: str, actor: str, reason: str) -> TimesheetReview:
+def start_correction(db: Session, email: str, start: str, end: str, actor: str, reason: str,
+                     locked: dict | None = None) -> TimesheetReview:
     """Called by the unlock, after the final row is revoked: the review is
-    HR's to correct, holding the fingerprint of the version that was locked."""
+    HR's to correct, holding the fingerprint of the version that was locked and
+    its hours and pay (`locked`: pay_figures, read before the revoke)."""
     email, actor = email.lower(), actor.lower()
     r = active_review(db, email, start)
     if r is None or r.status not in ("completed", CORRECTING):
@@ -1692,7 +1725,8 @@ def start_correction(db: Session, email: str, start: str, end: str, actor: str, 
         # The whole period is open again (a suspended person back at work).
         r.closed_early = {**(r.closed_early or {}), "endedAt": _now(), "endedBy": actor}
     _round(db, r, by=actor, action="unlocked", note=reason,
-           extra={"lockedFingerprint": fingerprint(db, email, start, end), "signedEnvelope": r.sign_request_id or ""})
+           extra={"lockedFingerprint": fingerprint(db, email, start, end), "signedEnvelope": r.sign_request_id or "",
+                  "lockedFigures": locked or {}})
     who = display_name(db, actor)
     _notify(db, email, "Time Sheet Unlocked by HR",
             f"{who} (HR) unlocked your time sheet for {_label(r)} to correct it: \"{reason[:200]}\". When HR is "
@@ -1704,7 +1738,17 @@ def start_correction(db: Session, email: str, start: str, end: str, actor: str, 
 
 
 def correction_changed(db: Session, r: TimesheetReview) -> bool:
-    return fingerprint(db, r.employee_email, r.period_start, r.period_end) != _unlock_round(r).get("lockedFingerprint")
+    """Would locking it now record anything but what was signed? The punches,
+    and the hours and pay they come to: a pay setting or a rate changed since
+    asks for a new signature too (Neil, Oct 22: "requires re signing")."""
+    was = _unlock_round(r)
+    if fingerprint(db, r.employee_email, r.period_start, r.period_end) != was.get("lockedFingerprint"):
+        return True
+    locked = was.get("lockedFigures") or {}
+    if not locked:
+        return False         # unlocked before the figures were kept
+    now = pay_figures(db, r.employee_email, r.period_start, r.period_end)
+    return bool(totals_drift(locked, now)) or abs(float(locked.get("pay") or 0) - now["pay"]) > 0.005
 
 
 def relock(db: Session, r: TimesheetReview, actor: str) -> TimesheetReview:
@@ -1779,6 +1823,10 @@ def accept_unsigned_corrections(db: Session, now_utc: datetime | None = None) ->
             due_at = due_at.replace(tzinfo=timezone.utc)
         if now_utc < due_at:
             continue
+        _tc()._lock_time_sheet(db, r.employee_email)
+        db.refresh(r)
+        if r.status != "signing":
+            continue         # signed or declined while this waited
         card = card_for(db, r.employee_email, r.period_start, r.period_end, r.pay_type)
         sent = next((e.get("signed") for e in reversed(r.rounds or []) if e.get("envelope") == r.sign_request_id), None)
         if sent:
@@ -2267,6 +2315,8 @@ def on_declined(db: Session, req, party, reason: str) -> None:
     correcting = in_correction(r)
     r.status = CORRECTING if correcting else "with_manager"
     r.sign_request_id, r.agreed_fingerprint = "", ""
+    if not correcting:
+        _end_early_close(r, party.email)
     _round(db, r, by=party.email, action="returned" if party.role_key == "hr" else "declined",
            note=reason, with_changes=True)
     msg = (f"{display_name(db, party.email)} did not sign the time sheet for {_label(r)}"
@@ -2294,6 +2344,7 @@ def recall_for_change(db: Session, r: TimesheetReview, actor: str, note: str) ->
         return
     _void_envelope(db, r, actor, note)
     r.status, r.sign_request_id, r.agreed_fingerprint = "with_manager", "", ""
+    _end_early_close(r, actor)
     _round(db, r, by=actor, action="recalled", note=note)
     msg = (f"{display_name(db, actor)} approved a change to {display_name(db, r.employee_email)}'s "
            f"time sheet for {_label(r)} while it was out for signature ({note}). Signing was canceled "
@@ -2309,6 +2360,8 @@ def on_voided(db: Session, req, actor: str) -> None:
         return
     correcting = in_correction(r)
     r.status, r.sign_request_id, r.agreed_fingerprint = (CORRECTING if correcting else "with_manager"), "", ""
+    if not correcting:
+        _end_early_close(r, actor)
     _round(db, r, by=actor, action="cancelled", note="Signing was canceled in Nexus Sign.")
     if correcting:
         return
@@ -2385,6 +2438,8 @@ def _reopen_totals_changed(db: Session, r: TimesheetReview, req, drift: list) ->
     _log(db, req.id, "superseded", f"{TOTALS_CHANGED_NOTE}: {detail}"[:900])
     correcting = in_correction(r)
     r.status, r.sign_request_id, r.agreed_fingerprint = (CORRECTING if correcting else "with_manager"), "", ""
+    if not correcting:
+        _end_early_close(r, "")
     _round(db, r, by="", action="totals_changed", note=TOTALS_CHANGED_NOTE, extra={"drift": drift[:20]})
     who = display_name(db, r.employee_email)
     if correcting:
