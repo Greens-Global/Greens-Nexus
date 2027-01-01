@@ -20,6 +20,17 @@ export function ErrorBanner({ message, onRetry, retryLabel = 'Retry' }) {
   );
 }
 
+// The same thing said as a plain line, for inside a card or a list: no box of
+// its own (the no-rectangle rule).
+export function LoadFailed({ text, onRetry, retryLabel = 'Try Again', style }) {
+  return (
+    <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', ...style }}>
+      {text}{' '}
+      <button type="button" className="link-btn" style={{ display: 'inline', margin: 0 }} onClick={onRetry}>{retryLabel}</button>
+    </div>
+  );
+}
+
 // The one Nexus loader (Neil, Sep 29): a green sweep ring, styled by `.nxl` in
 // style.css. It is for something being DONE (a button working, signing in, a
 // popup's code arriving); content that is on its way is the skeleton below.

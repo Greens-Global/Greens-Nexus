@@ -8,6 +8,7 @@
 // Words are Cubby's (Miranda): "Current Standard Rate" (standardRate), "Web
 // Rate" (webRate - what we sell at; Miranda's rate algorithm fills it in once
 // it is connected, ops_cma.algorithm_web_rate), "Walk-In Rate".
+import { PageFilters, usePageFilters } from '../OpsFilterBar';
 import { Fragment, useMemo, useState } from 'react';
 import { Download, History, Plus, RefreshCw, Send } from 'lucide-react';
 import { api } from '../../api';
@@ -23,7 +24,6 @@ import {
 
 // Mailboxes are their own group (Oct 28 2026 call, B17).
 export const CATS = ['Self-Storage', 'Vehicle Storage', 'Mailboxes'];
-const FILTERS = [['all', 'All Unit Types'], ...CATS.map((c) => [c, c])];
 const COLS = 19;
 
 const TIPS = {
@@ -198,12 +198,12 @@ function CompetitorPanel({ r, canEdit, onAdd }) {
 }
 
 export default function CmaOverview({ view: v, facility, onView, onSection, onReload }) {
-  const [filter, setFilter] = useState('all');
+  const [picks, setPicks] = usePageFilters();
   const [picked, setPicked] = useState('');
   const [adding, setAdding] = useState(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
-  const shown = useMemo(() => v.rows.filter((r) => filter === 'all' || r.category === filter), [v, filter]);
+  const shown = useMemo(() => v.rows.filter((r) => !picks.type?.length || picks.type.includes(r.category)), [v, picks]);
   const sel = v.rows.find((r) => r.name === picked) || v.rows.find((r) => r.ready) || v.rows.find((r) => r.competitors) || v.rows[0];
   const k = v.kpis;
   const cs = v.compSet;
@@ -291,11 +291,7 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
 
       <div className="ops-sec">
         <div className="cma-tablebar">
-          <div className="cma-pills" role="group" aria-label="Unit types">
-            {FILTERS.map(([key, label]) => (
-              <button key={key} type="button" className="cma-pill" aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}</button>
-            ))}
-          </div>
+          <PageFilters value={picks} onChange={setPicks} defs={[{ key: 'type', label: 'Unit Type', options: () => CATS.map((c) => [c, c]) }]} />
           <div className="cma-hint">Variance = our Web Rate vs market avg excluding us · click a unit type to see each competitor</div>
         </div>
         <div className="req-table-wrapper">
@@ -313,7 +309,7 @@ export default function CmaOverview({ view: v, facility, onView, onSection, onRe
               <Th label="Rev. Change / Mo" tip={TIPS.delta} num />
             </tr></thead>
             <tbody>
-              {CATS.filter((c) => filter === 'all' || filter === c).map((c) => {
+              {CATS.filter((c) => !picks.type?.length || picks.type.includes(c)).map((c) => {
                 const rows = shown.filter((r) => r.category === c);
                 if (!rows.length) return null;
                 return (

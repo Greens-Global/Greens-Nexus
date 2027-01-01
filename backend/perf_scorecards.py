@@ -104,7 +104,8 @@ def create_manual_kpi(db, user: dict, company_id: str, name: str, description: s
     direction = direction if direction in DIRECTIONS else "high"
     slug = "".join(ch if ch.isalnum() else "-" for ch in name.lower()).strip("-")[:40] or "kpi"
     key = f"{MANUAL_PREFIX}{slug}"
-    taken = {k.key for k in db.query(models.PerfKpi).filter(models.PerfKpi.company_id.in_(["", company_id or ""])).all()}
+    # Across every company: a rating, a target and a goal keep the key alone.
+    taken = {k for (k,) in db.query(models.PerfKpi.key).filter(models.PerfKpi.key.like(f"{key}%")).all()}
     n = 2
     while key in taken or key in perf_metrics.METRICS:
         key = f"{MANUAL_PREFIX}{slug}-{n}"
@@ -187,18 +188,36 @@ def role_of_person(db, email: str):
             .order_by(models.NexusGroup.name).first())
 
 
-def _role(db, company_id: str, role_id: str):
+def require_shared_role(db, user: dict, role) -> None:
+    """A job role every company shares is scored and paid by ONE scorecard and
+    ONE plan, so only HR for every company changes them (a KPI's own rule,
+    perf_kpis.may_set_role)."""
+    import performance as perf
+    if role is not None and not role.company_id and perf.hr_reach(db, user) is not None:
+        raise HTTPException(403, f"{role.name} is shared by every company - HR with access to every company sets it")
+
+
+def _role(db, company_id: str, role_id: str, user: dict):
     r = db.get(models.NexusGroup, (role_id or "").strip())
     if not r or r.is_job_role != 1 or (r.company_id or "") not in ("", company_id):
         raise HTTPException(404, "Role not found")
+    require_shared_role(db, user, r)
     return r
 
 
 # ── versions (role scorecards) ───────────────────────────────────────────────
 def versions(db, role_id: str) -> list:
-    return (db.query(models.PerfScorecard)
-            .filter(models.PerfScorecard.kind == "role", models.PerfScorecard.role_id == role_id)
-            .order_by(models.PerfScorecard.effective_from.desc(), models.PerfScorecard.version.desc()).all())
+    return versions_by(db, [role_id])[role_id]
+
+
+def versions_by(db, role_ids: list) -> dict:
+    """{role id: its versions, newest first} for several roles in one read."""
+    S = models.PerfScorecard
+    out: dict = {r: [] for r in role_ids}
+    for v in (db.query(S).filter(S.kind == "role", S.role_id.in_(role_ids or ["-"]))
+              .order_by(S.effective_from.desc(), S.version.desc()).all()):
+        out[v.role_id].append(v)
+    return out
 
 
 def in_force(rows: list, on: date):
@@ -213,27 +232,38 @@ def in_force(rows: list, on: date):
 
 
 def active_for(db, role_id: str, on: date | None = None):
-    return in_force(versions(db, role_id), on or date.today())
+    return in_force(versions(db, role_id), on or perf_metrics.local_today())
 
 
 def upcoming_for(db, role_id: str, on: date | None = None):
-    on = on or date.today()
+    return upcoming(versions(db, role_id), on or perf_metrics.local_today())
+
+
+def upcoming(rows: list, on: date):
+    """The version that starts after this month among one role's rows."""
     ms = month_start(on)
-    for v in versions(db, role_id):
+    for v in rows:
         if v.status != "retired" and v.effective_from > ms:
             return v
     return None
 
 
 def items_of(db, sc) -> list:
-    rows = (db.query(models.PerfScorecardKpi).filter(models.PerfScorecardKpi.scorecard_id == sc.id)
-            .order_by(models.PerfScorecardKpi.position).all())
-    return [{"kpi": r.kpi_key, "weight": r.weight, "target": r.target, "threshold": r.threshold, "cap": r.cap, "position": r.position} for r in rows]
+    return items_by(db, [sc])[sc.id]
 
 
-def version_out(db, sc, lib: dict | None = None) -> dict:
+def items_by(db, cards: list) -> dict:
+    """{scorecard id: its rows} for several scorecards in one read."""
+    out: dict = {c.id: [] for c in cards}
+    K = models.PerfScorecardKpi
+    for r in db.query(K).filter(K.scorecard_id.in_(list(out) or ["-"])).order_by(K.position).all():
+        out[r.scorecard_id].append({"kpi": r.kpi_key, "weight": r.weight, "target": r.target, "threshold": r.threshold, "cap": r.cap, "position": r.position})
+    return out
+
+
+def version_out(db, sc, lib: dict | None = None, items: list | None = None) -> dict:
     lib = lib or library_map(db, sc.company_id)
-    items = items_of(db, sc)
+    items = items_of(db, sc) if items is None else items
     for it in items:
         k = lib.get(it["kpi"]) or {}
         it.update({"name": k.get("name", it["kpi"]), "unit": k.get("unit", ""), "direction": k.get("direction", "high"), "source": k.get("source", "nexus")})
@@ -254,8 +284,8 @@ def save(db, user: dict, company_id: str, role_id: str, items: list, notes: str 
     """A role's scorecard: a change to the version in force becomes next
     month's version; a version not yet started is edited in place; nothing yet
     starts this month. Returns the version that holds the rows."""
-    role = _role(db, company_id, role_id)
-    today = today or date.today()
+    role = _role(db, company_id, role_id, user)
+    today = today or perf_metrics.local_today()
     rows = clean_items(db, company_id, items)
     me = (user.get("email") or "").lower()
     current, upcoming = active_for(db, role.id, today), upcoming_for(db, role.id, today)
@@ -285,7 +315,7 @@ def save(db, user: dict, company_id: str, role_id: str, items: list, notes: str 
 
 
 def retire(db, sc, today: date | None = None) -> None:
-    today = today or date.today()
+    today = today or perf_metrics.local_today()
     if sc.kind == SHARED or sc.effective_from > month_start(today):
         db.query(models.PerfScorecardKpi).filter(models.PerfScorecardKpi.scorecard_id == sc.id).delete()
         db.delete(sc)

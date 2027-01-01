@@ -106,6 +106,21 @@ class ReimbursementTests(unittest.TestCase):
         ok = self._file(category="other", category_other="Parking", currency="eur")
         self.assertEqual((ok["categoryOther"], ok["currency"]), ("Parking", "EUR"))
 
+    def test_a_receipt_too_many_is_refused_never_dropped(self):
+        ten = [rb.ReceiptRef(path=f"reimbursements/{SAGAR}/{i}.pdf") for i in range(rb.MAX_RECEIPTS)]
+        r = self._file(receipts=ten[:9])
+        new = [rb.ReceiptRef(path=f"reimbursements/{SAGAR}/n{i}.pdf") for i in range(2)]
+        with self.assertRaises(HTTPException) as e:
+            rb.add_receipts(r["id"], rb.ReceiptsIn(receipts=new), user=EMP, db=self.db)
+        self.assertEqual(e.exception.status_code, 400)
+        self.assertIn("1 more can be added", e.exception.detail)
+        rb.add_receipts(r["id"], rb.ReceiptsIn(receipts=new[:1]), user=EMP, db=self.db)
+        self._decide(r["id"], MGR, "send_back", "One is unreadable")
+        body = dict(item="Monitor", amount=249.99, category="equipment", details="Second screen")
+        self._err(lambda: rb.resubmit(r["id"], rb.ClaimIn(**body, receipts=new[1:]), user=EMP, db=self.db), 400)
+        self.db.rollback()
+        rb.resubmit(r["id"], rb.ClaimIn(**body), user=EMP, db=self.db)     # nothing new: goes back as it is
+
     # ── The whole way, receipt after approval ──────────────────────────────
     def test_approver_then_hr_then_paid(self):
         r = self._file()

@@ -177,6 +177,18 @@ describe('Workday Purchase Requests - approver', () => {
     expect(inventory.addItemLocal).toHaveBeenCalled();
   });
 
+  // Workday review, 12/31/2026: a manager could approve their own request.
+  it('offers no decision on your own request, filed by you or for you, and does not count it', () => {
+    role.manager = true;
+    ctx.requisitions = [req({}), req({ id: 'REQ-2', item: 'Desk', employeeName: 'Bo', employeeEmail: 'bo@greensglobal.com', submittedByEmail: 'Erin@greensglobal.com' })];
+    render(<><PurchaseRequests /><PurchaseRequestTile onOpen={() => {}} /></>);
+    expect(screen.queryByRole('button', { name: /^Approve$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Reject$/ })).toBeNull();
+    expect(screen.getAllByText(/another approver decides it/)).toHaveLength(2);
+    expect(screen.queryByText(/to approve$/)).toBeNull();
+    expect(screen.queryByText(/Approvals \(/)).toBeNull();
+  });
+
   it('My Requests shows only the approver\'s own', () => {
     role.manager = true;
     ctx.requisitions = [req({ id: 'REQ-5', item: 'Desk', employeeName: 'Dean', employeeEmail: 'dean@greensglobal.com' }), req({ id: 'REQ-6', item: 'Mouse' })];

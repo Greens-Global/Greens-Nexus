@@ -6,7 +6,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 
-const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(async () => null), readPending: vi.fn(() => null) }));
+const punchMock = vi.hoisted(() => ({ punchDurable: vi.fn(), holdPunch: vi.fn((_, run) => run()), signedIn: vi.fn(async () => true), replayPending: vi.fn(async () => null), replayNotice: vi.fn(() => 'Your saved clock-out is not on your time sheet.'), readPending: vi.fn(() => null) }));
 const timeStatus = vi.hoisted(() => ({ status: null, applyPunch: vi.fn() }));
 vi.mock('../lib/useTimeStatus', () => ({ useTimeStatus: () => ({ status: timeStatus.status, reload: vi.fn() }), applyPunch: timeStatus.applyPunch }));
 vi.mock('../lib/punchQueue', () => punchMock);
@@ -22,6 +22,7 @@ vi.mock('./BodModal', () => ({
 }));
 
 const { default: TimeclockWidget } = await import('./TimeclockWidget');
+const { dialog } = await import('../ui/dialog');
 const { claimTimeclockSurface, useTimeclock } = await import('../lib/timeclockStore');
 
 const stamp = (d) => d.toISOString().slice(0, 19);
@@ -48,6 +49,17 @@ describe('TimeclockWidget capsule', () => {
     render(<TimeclockWidget />);
     expect(document.querySelector('.tc-capsule')).toBeTruthy();   // the element the rule names
     expect(document.querySelectorAll('#tc-capsule-rules')).toHaveLength(1);
+  });
+});
+
+describe('TimeclockWidget and a punch saved offline', () => {
+  it('tells the person when it could not be added, on whatever screen they are', async () => {
+    punchMock.readPending.mockReturnValueOnce({ kind: 'out', at: stamp(minsAgo(900)) });
+    punchMock.replayPending.mockResolvedValueOnce({ dropped: true, entry: {}, error: new Error('x') });
+    const said = vi.spyOn(dialog, 'alert').mockResolvedValue();
+    render(<TimeclockWidget />);
+    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringMatching(/is not on your time sheet/), { title: 'Saved Punch Not Recorded' }));
+    said.mockRestore();
   });
 });
 

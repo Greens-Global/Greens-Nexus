@@ -11,7 +11,7 @@
 .tsk button { font-family: inherit; }
 .tsk-sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* ── The header: a quiet line, the title, one sentence ──────────────────── */
+/* ── The header: the title and its buttons, one sentence ──────────────────── */
 .tsk-head { flex: none; padding: 12px 18px 18px 32px; border-bottom: 1px solid var(--nx-border); }
 .tsk-meta { display: flex; align-items: center; gap: 2px; min-height: 34px; }
 .tsk-meta-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); color: var(--nx-dim); }
@@ -20,7 +20,10 @@
 .tsk-ico { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--nx-dim); cursor: pointer; padding: 0; text-decoration: none; }
 .tsk-ico:hover { background: var(--nx-hover); color: var(--nx-ink); }
 
-.tsk-titlerow { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; }
+.tsk-titlerow { display: flex; align-items: flex-start; gap: 6px; }
+/* On the title's own first line, so a task with no project leaves no empty row. */
+.tsk-acts { flex: none; display: flex; align-items: center; gap: 2px; min-height: 34px; margin-left: 10px; }
+.tsk-acts > :first-child { margin-right: 6px; }
 .tsk-title { flex: 1; min-width: 0; resize: none; overflow: hidden; border: 0; padding: 2px 4px; margin: 0 0 0 -4px; background: transparent; font-family: inherit; font-size: var(--fs-page); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; }
 .tsk-quiet { display: flex; align-items: center; gap: 6px; margin: 6px 0 0; font-size: var(--fs-body); color: var(--nx-dim); min-width: 0; }
 /* The sentence, and the date conversation at the end of its line: a plain

@@ -15,13 +15,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import BodModal from '../../components/BodModal';
-import { punchDurable, replayPending, readPending, holdPunch, signedIn } from '../../lib/punchQueue';
+import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn } from '../../lib/punchQueue';
 import { bodDurable } from '../../lib/bodQueue';
 import { punchPosition } from '../../lib/geoPosition';
 import { askPunchPosition } from '../../lib/punchLocation';
 import { applyPunch, useTimeStatus, refetchTimeStatusFresh } from '../../lib/useTimeStatus';
 import { pairLocalAgent } from '../../lib/agentPair';
 import { formatTime } from '../../lib/datetime';
+import { dialog } from '../../ui/dialog';
 // The open shift's math is shared with the Time Clock tile so the two never
 // disagree about today (Oct 14).
 import { openSession } from './punchMath.js';
@@ -237,11 +238,13 @@ export function usePunchClock() {
       const held = readPending();
       if (held) {
         const r = await replayPending();
-        if (!r?.restored && !r?.dropped) {
+        if (!r) {
           if (kind === 'in') dropCapture();
           say(false, 'An earlier punch has not recorded yet. Open Time Clock to retry it before punching again.', 'An earlier punch is still pending.');
           return;
         }
+        // The saved copy is gone now: say what became of it before the next punch.
+        if (!r.told && !r.restored && !r.stale) { r.told = true; await dialog.alert(replayNotice(r), { title: 'Saved Punch' }); }
       }
       const tzOffsetMin = new Date().getTimezoneOffset();
       // Held on the device from here (punchQueue.holdPunch): the location wait

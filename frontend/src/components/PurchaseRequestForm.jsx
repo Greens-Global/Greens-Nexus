@@ -7,6 +7,7 @@ import { useMsal } from '@azure/msal-react';
 import { useRequisitions } from '../contexts/RequisitionContext';
 import { cleanName } from '../lib/utils';
 import { usePeopleDirectory, useItemApprovers } from '../lib/queries';
+import { isOwnRequest } from '../lib/ownRequest';
 import JobTagSelect from './JobTagSelect';
 import VendorPick from './VendorPick';
 import { api } from '../api';
@@ -51,14 +52,15 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
   const [submitError,  setSubmitError]  = useState('');   // P0-6: shown when the submit actually fails
   const [submitting,   setSubmitting]   = useState(false);
   const { data: directory = [] } = usePeopleDirectory();   // shared cache across all pickers
-  const { data: approvers = [] } = useItemApprovers();     // manager list - only the picked one is notified
+  const { data: managers = [] } = useItemApprovers();     // manager list - only the picked one is notified
   const [approverEmail, setApproverEmail] = useState('');
 
   useEffect(() => {
     let remembered = null;
     try { remembered = localStorage.getItem('nexus-approver-email'); } catch { /* ignore */ }
-    if (remembered && approvers.some(a => a.email === remembered)) setApproverEmail(remembered);
-  }, [approvers]);
+    if (remembered && managers.some(a => a.email === remembered)) setApproverEmail(remembered);
+  }, [managers]);
+
 
   const isOther       = item === OTHER_ITEM;
   const resolvedItem  = isOther ? customItem.trim() : item;
@@ -74,6 +76,8 @@ export default function PurchaseRequestForm({ onSubmitted, onCancel }) {
     ? (directory.find(d => `${d.name} - ${d.email}`.toLowerCase() === behalfQuery)
        || (behalfByName.length === 1 ? behalfByName[0] : null))
     : null;
+  // Nobody decides a request they made or that is for them (the server refuses it too).
+  const approvers     = managers.filter(m => !isOwnRequest({ employeeEmail: behalfMatch?.email, submittedByEmail: accounts[0]?.username }, m.email));
   const approver      = approvers.find(a => a.email === approverEmail) || null;
   const canSubmit     = resolvedItem && employeeName && reason.trim() && approver && (forSelf || behalfMatch) && !amountBad;
 

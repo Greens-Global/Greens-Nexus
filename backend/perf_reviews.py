@@ -426,6 +426,8 @@ def save_manager(db: Session, user: dict, r: models.PerfReview, cycle: models.Pe
         r.manager_private_note = (private_note or "")[:4000]
     r.updated_at = _now()
     if r.stage == "ready":
+        # The PDF the employee signs reads the snapshot: it says what the screen says.
+        r.goals_snapshot = [{**g, "score": (r.goal_scores or {}).get(g["id"], "")} for g in r.goals_snapshot or []]
         _round(r, a.me, "hr_edited")
         return
     if not submit:
@@ -436,6 +438,7 @@ def save_manager(db: Session, user: dict, r: models.PerfReview, cycle: models.Pe
         raise HTTPException(400, "Answer at least one question first.")
     r.goals_snapshot = [{**g, "score": (r.goal_scores or {}).get(g["id"], "")} for g in goals_for(db, r.employee_email, cycle)]
     r.stage, r.manager_submitted_at, r.manager_submitted_by = "ready", _now(), a.me
+    r.calibrated_from, r.calibrated_by, r.calibrated_at = "", "", ""      # a new rating from the manager starts over
     _round(r, a.me, "manager_submitted")
     for to in hr_recipients(db, cycle):
         _tell(db, to, f"perf-review-hr:{cycle.id}", "Reviews Ready to Share",
@@ -1004,10 +1007,16 @@ def stage_counts(rows: list) -> dict:
     return out
 
 
-def rating_counts(rows: list) -> dict:
+def kept_from(user: dict, r: models.PerfReview) -> bool:
+    """The caller's own review before it is shared: an HR list says where it
+    stands, never how they were rated (Access gives HR nothing on their own)."""
+    return perf.is_self(user, r.employee_email) and r.stage not in ("shared", "complete")
+
+
+def rating_counts(rows: list, user: dict) -> dict:
     out = {k: 0 for k, _ in RATINGS}
     for r in rows:
-        if r.rating in out and r.stage in ("ready", "shared", "complete"):
+        if r.rating in out and not kept_from(user, r) and r.stage in ("ready", "shared", "complete"):
             out[r.rating] += 1
     return out
 
@@ -1081,6 +1090,11 @@ CALIBRATE_STAGES = ("ready", "shared", "complete")
 
 
 def calibration_board(db: Session, user: dict, cycle: models.PerfReviewCycle) -> dict:
+    with perf.people_in_hand(db):
+        return _calibration_board(db, user, cycle)
+
+
+def _calibration_board(db: Session, user: dict, cycle: models.PerfReviewCycle) -> dict:
     require_hr(db, user, cycle.company_id)
     rows = (db.query(models.PerfReview).filter(models.PerfReview.cycle_id == cycle.id,
                                                models.PerfReview.stage.in_(CALIBRATE_STAGES)).all())
@@ -1088,6 +1102,8 @@ def calibration_board(db: Session, user: dict, cycle: models.PerfReviewCycle) ->
                                                   models.PerfReview.stage.in_(("self_review", "manager_review"))).count())
     people = []
     for r in rows:
+        if kept_from(user, r):
+            continue                     # the board IS the ratings - theirs joins it once shared
         emp = perf.employee(db, r.employee_email)
         scores = list((r.goal_scores or {}).values())
         people.append({

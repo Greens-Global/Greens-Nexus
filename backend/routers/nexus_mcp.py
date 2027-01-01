@@ -50,6 +50,7 @@ import nexus_mcp_operations as OPS
 import nexus_mcp_prompts as PR
 import nexus_mcp_schedule as S
 import nexus_mcp_source as SRC
+import nexus_mcp_time as TM
 import nexus_mcp_timeoff as TO
 import nexus_mcp_tools as T
 import nexus_mcp_write as W
@@ -174,10 +175,12 @@ def areas(user: dict, db: Session) -> dict:
     that say so before they connect: `schedule` 0 nothing (the area is off),
     1 their own, 2 reads the planner, 3 changes and shares it; `approvals` =
     reads what waits on them; `timeOff` = may decide their team's;
-    `operations` = reads facility counts."""
+    `operations` = reads facility counts; `timeSheets` 0 off, 1 their own card,
+    2 their people's as well, and may correct them."""
     me = {k: v for k, v in user.items() if not k.startswith("_mcp")}
     return {"schedule": S.level(me, db), "approvals": not A.hidden(A.READS, me, db),
-            "timeOff": not A.hidden(A.WRITES, me, db), "operations": not OPS.hidden(OPS.READS, me, db)}
+            "timeOff": not A.hidden(A.WRITES, me, db),
+            "timeSheets": TM.level(me, db), "operations": not OPS.hidden(OPS.READS, me, db)}
 
 
 # ── tokens: made and revoked in Nexus, by a signed-in person ─────────────────
@@ -318,7 +321,7 @@ def _tools(user: dict, db: Session) -> list:
     names, me = {t["name"] for t in rows}, _person(user)
     # Each module's own access decides what is even listed (Marketing, the Shift Planner, approvals, Operations).
     hide = (M.hidden(names, me, db) | S.hidden(names, me, db) | A.hidden(names, me, db) | OPS.hidden(names, me, db)
-            | T.hidden(names, me, db) | TO.hidden(names, me, db))
+            | T.hidden(names, me, db) | TO.hidden(names, me, db) | TM.hidden(names, me, db))
     return [{**t, "inputSchema": _slim(t["inputSchema"])} for t in rows if t["name"] not in hide]
 
 

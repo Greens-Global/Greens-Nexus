@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { useMsal } from '@azure/msal-react';
 import { CheckCircle, XCircle, ChevronDown, Package, Mail, Filter, AlertCircle, CakeSlice, PartyPopper } from 'lucide-react';
+import { isOwnRequest } from '../lib/ownRequest';
 import { useRequisitions }  from '../contexts/RequisitionContext';
 import { useInventory }     from '../contexts/InventoryContext';
 import { useNotifications } from '../contexts/NotificationContext';
@@ -53,8 +54,8 @@ const approvalNone = { fontSize: 13, color: 'var(--muted)', padding: '2px 0' };
 export function ApprovalsPanel({ phone = false }) {
   const { accounts } = useMsal();
   const myName = accounts[0]?.name ?? 'Manager';
-  const { can } = useRole();
-  const { requisitions, pendingManagerCount, approveRequisition, rejectRequisition } = useRequisitions();
+  const { can, myEmail } = useRole();
+  const { requisitions, approveRequisition, rejectRequisition } = useRequisitions();
   const { requests: invRequests, approveRequest: approveInvReq, rejectRequest: rejectInvReq } = useInventory();
 
   const [rejectingId,     setRejectingId]     = useState(null);
@@ -77,7 +78,7 @@ export function ApprovalsPanel({ phone = false }) {
   // Phone: 36px buttons (the desktop 5px/12px pill was ~28px tall).
   const actBtn = { padding: phone ? '8px 14px' : '5px 12px', fontSize: 13, ...(phone ? { minHeight: 36 } : null) };
 
-  const pendingReqs    = requisitions.filter(r => r.status === 'pending_manager');
+  const pendingReqs    = requisitions.filter(r => r.status === 'pending_manager' && !isOwnRequest(r, myEmail));
   const pendingInvReqs = invRequests.filter(r => r.status === 'pending');
 
   function handleApproveInv(req) {
@@ -95,7 +96,7 @@ export function ApprovalsPanel({ phone = false }) {
       .finally(() => setApprovingBusy(false));
   }
 
-  const total = pendingManagerCount + pendingInvReqs.length;
+  const total = pendingReqs.length + pendingInvReqs.length;
 
   return (
     <Card title="Pending Approvals" sub="Purchase requisitions and inventory requests awaiting you"
