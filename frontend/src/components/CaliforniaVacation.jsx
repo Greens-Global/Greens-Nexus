@@ -12,6 +12,7 @@ import { DateField, Modal } from '../tasks/components';
 import { csvName, downloadCsv } from '../operations/csv';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
+import HoldButton from '../ui/HoldButton';
 import LoadingButton from '../ui/LoadingButton';
 import { ErrorBanner, SkeletonBlocks } from './AsyncState';
 import { NumberBox, SettingCard, SettingRow } from './settings/SettingsUI';
@@ -250,6 +251,10 @@ export function CaVacationSettings({ toastOk, toastErr }) {
   if (!d || !draft) return <div style={{ padding: 14 }}><SkeletonBlocks count={4} height={44} borderRadius={10} /></div>;
   const level = (i, k) => (v) => patch({ levels: draft.levels.map((x, n) => (n === i ? { ...x, [k]: v === '' ? '' : Number(v) } : x)) });
   const lock = !d.canEdit;
+  // Start dates still to come can be taken back; one in force never moves.
+  const ahead = d.ahead || [];
+  const inForce = d.policies.filter((p) => !ahead.includes(p.effectiveDate));
+  const withdraw = async (start) => { await api.caVacationWithdraw(start); toastOk?.(`The policy starting ${day(start)} was withdrawn.`); await load(); };
   const missing = d.people.filter((p) => p.missing.length);
   const count = (k) => missing.filter((p) => p.missing.includes(k)).length;
   const words = [['california', 'with no California work state'], ['exempt', 'salaried with no exempt answer'], ['hireDate', 'with no hire date'],
@@ -257,8 +262,13 @@ export function CaVacationSettings({ toastOk, toastErr }) {
   return (
     <>
       <SettingCard>
-        <SettingRow title="Starts On" desc={on ? `On since ${day(d.policies[0].effectiveDate)}. A change needs a later date, so past pay periods never move.` : 'Not on yet: nothing changes until this is saved.'}
+        <SettingRow title="Starts On" desc={inForce.length ? `On since ${day(inForce[0].effectiveDate)}. A change needs a later date, so past pay periods never move.`
+            : on ? 'Saved, not in force yet. Saving another date adds a second policy - withdraw the first to move it.' : 'Not on yet: nothing changes until this is saved.'}
           control={<DateField style={BOX} placeholder="MM/DD/YYYY" value={draft.effectiveDate} onChange={(v) => patch({ effectiveDate: v || '' })} title="Starts on" disabled={lock} />} />
+        {ahead.map((start) => (
+          <SettingRow key={start} title={`Starts ${day(start)}`} desc="Not in force yet, so it can still be taken back. Balances do not change."
+            control={lock ? null : <HoldButton label="Withdraw" doneLabel="Withdrawn" size="sm" ariaLabel={`Withdraw the policy starting ${day(start)}`} onConfirm={() => withdraw(start)} />} />
+        ))}
         <SettingRow title="First Year" desc="Earns nothing. The date earning starts is shown instead." />
         {draft.levels.map((x, i) => (
           <SettingRow key={x.fromYears} title={`From ${x.fromYears} Year${x.fromYears === 1 ? '' : 's'}`} desc={`Stops earning at ${(Number(x.annualHours) || 0) * draft.capMultiplier} hours`}

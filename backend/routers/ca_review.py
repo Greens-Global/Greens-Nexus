@@ -80,6 +80,7 @@ def reopen(body: FlagIn, user: dict = Depends(require_team_write), _su: dict = D
 
 class SettingsIn(BaseModel):
     minWage: float
+    startsOn: str = ""      # YYYY-MM-DD; '' (an older screen) = today
 
 
 @router.get("/settings")
@@ -88,8 +89,7 @@ def get_settings(user: dict = Depends(require_team_read), db: Session = Depends(
     return {**ca_review.get_settings(db), "defaults": dict(ca_review.DEFAULTS)}
 
 
-@router.put("/settings")
-def put_settings(body: SettingsIn, user: dict = Depends(require_team_write), db: Session = Depends(get_db)):
+def _may_set_wage(db: Session, user: dict) -> None:
     _hr_only(db, user)
     from auth import _LEVELS
     if int(user.get("level", 0)) < _LEVELS["administrator"]:
@@ -100,4 +100,16 @@ def put_settings(body: SettingsIn, user: dict = Depends(require_team_write), db:
     # Administrator's alone, whatever HR grant anyone else holds.
     import settings_walls
     settings_walls.require_super_admin_for_org(db, user, "Changing the California minimum wage")
-    return ca_review.save_settings(db, {"minWage": body.minWage}, user["email"])
+
+
+@router.put("/settings")
+def put_settings(body: SettingsIn, user: dict = Depends(require_team_write), db: Session = Depends(get_db)):
+    _may_set_wage(db, user)
+    return ca_review.save_settings(db, {"minWage": body.minWage, "startsOn": body.startsOn}, user["email"])
+
+
+@router.delete("/settings/min-wage/{day}")
+def remove_min_wage(day: str, user: dict = Depends(require_team_write), db: Session = Depends(get_db)):
+    """Take one dated amount off (a wrong date or a typo)."""
+    _may_set_wage(db, user)
+    return ca_review.remove_wage(db, day, user["email"])

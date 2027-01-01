@@ -233,6 +233,14 @@ export default function TicketTaxonomySettings() {
   const savedForm = useMemo(() => formOf(cfg), [cfg]);
   const { draft, setDraft, dirty, reset } = useDraft(savedForm, { rebase: true });
 
+  // A type's entry replaces wholesale on the server, so it is laid over the
+  // entry as stored NOW, not as it was when this page opened: a colleague's
+  // change to the same type stays.
+  const entriesNow = async () => {
+    const fresh = await api.getTicketTaxonomySettings();
+    return (k) => fresh?.types?.[k] || {};
+  };
+
   // Typed, so it is sent clamped to a whole number of at least 1 - the box
   // keeps what is typed meanwhile (clamping every keystroke turned clearing
   // "48" to retype it into "148").
@@ -241,14 +249,14 @@ export default function TicketTaxonomySettings() {
     const body = {};
     if (!same(draft.sla, savedForm.sla)) body.slaTargetHours = mapHours(draft.sla);
     if (!same(draft.fr, savedForm.fr)) body.firstResponseHours = mapHours(draft.fr);
-    const types = {};
-    for (const k of TICKET_TYPE_KEYS) {
-      // A type's entry replaces wholesale on the server: its saved switches travel with it.
-      if (!same(draft.types[k], savedForm.types[k])) types[k] = { ...(cfg.types?.[k] || {}), ...draft.types[k] };
-    }
-    if (Object.keys(types).length) body.types = types;
+    const moved = TICKET_TYPE_KEYS.filter((k) => !same(draft.types[k], savedForm.types[k]));
     setSaving(true); setErr('');
     try {
+      if (moved.length) {
+        const now = await entriesNow();
+        body.types = Object.fromEntries(moved.map((k) => [k, { ...now(k),
+          ...Object.fromEntries(Object.entries(draft.types[k]).filter(([f, v]) => !same(v, savedForm.types[k]?.[f]))) }]));
+      }
       setCfg(await api.updateTicketTaxonomySettings(body));
       await refreshTicketConfig();
       return true;
@@ -269,12 +277,13 @@ export default function TicketTaxonomySettings() {
   if (!cfg || !draft) return err ? <div style={{ padding: 24, fontSize: 13, color: NX.faint }}>{err}</div> : <LoadingState />;
 
   // A switch: shown at once, saved at once, put back when refused.
+  // `body` may be a function that works it out from the stored values first.
   const instant = async (body, shown) => {
     const before = cfg;
     setCfg((c) => shown(c));
     setBusy(true); setErr(''); setSaved(false);
     try {
-      setCfg(await api.updateTicketTaxonomySettings(body));
+      setCfg(await api.updateTicketTaxonomySettings(typeof body === 'function' ? await body() : body));
       await refreshTicketConfig();
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
@@ -302,12 +311,12 @@ export default function TicketTaxonomySettings() {
   const toggleApproval = (key) => {
     // The server fills the flag in for the default-gated types, so anything
     // without it is off - no default list is repeated here.
-    const entry = { ...(cfg.types?.[key] || {}), requiresApproval: cfg.types?.[key]?.requiresApproval !== true };
-    instant({ types: { [key]: entry } }, (c) => ({ ...c, types: { ...c.types, [key]: entry } }));
+    const requiresApproval = cfg.types?.[key]?.requiresApproval !== true;
+    instant(async () => ({ types: { [key]: { ...(await entriesNow())(key), requiresApproval } } }),
+      (c) => ({ ...c, types: { ...c.types, [key]: { ...(c.types?.[key] || {}), requiresApproval } } }));
   };
   const setCompanyField = (p) => {
-    const next = { ...cfg.companyField, ...p };
-    instant({ companyField: next }, (c) => ({ ...c, companyField: next }));
+    instant({ companyField: p }, (c) => ({ ...c, companyField: { ...c.companyField, ...p } }));   // only what moved - the server merges
   };
   const toggleCompanyId = (id) => setCompanyField({
     companyIds: cfg.companyField.companyIds.includes(id)

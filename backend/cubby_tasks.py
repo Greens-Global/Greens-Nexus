@@ -278,54 +278,68 @@ def store_managers_of(db, project_id: str) -> list[str]:
     return sorted({cfg["managers"][f] for f, p in cfg["projects"].items() if p == project_id and cfg["managers"].get(f)})
 
 
-def save(db, patch: dict, user: dict) -> dict:
-    """Apply {on?, closeInCubby?, editInCubby?, projects?, managers?} and commit, with an
-    audit row (who, when, what changed). A project id that is not a live
-    project, or a store manager who is not a current Nexus person, is
-    refused."""
+def _clean_projects(db, projects) -> dict:
+    """{facility id: a live project's id, or "" to skip the facility}."""
     import models
-    before = _load(db)
-    nxt = {k: before[k] for k in ("on", "closeInCubby", "editInCubby", "projects", "managers")}
-    for k in ("on", "closeInCubby", "editInCubby"):
-        if k in patch:
-            if not isinstance(patch[k], bool):
-                raise ValueError(f"{k} must be true or false")
-            nxt[k] = patch[k]
-    if "projects" in patch:
-        projects = patch["projects"]
-        if not isinstance(projects, dict):
-            raise ValueError("projects must be a map of facility id to project id")
-        clean = {}
-        for fid, pid in projects.items():
-            fid, pid = str(fid or "").strip(), str(pid or "").strip()
-            if not fid or not pid:
-                continue
+    if not isinstance(projects, dict):
+        raise ValueError("projects must be a map of facility id to project id")
+    clean = {}
+    for fid, pid in projects.items():
+        fid, pid = str(fid or "").strip(), str(pid or "").strip()
+        if not fid:
+            continue
+        if pid:
             p = db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
             if p is None or bool(p.archived):
                 raise ValueError("That project is not available")
-            clean[fid] = pid
-        nxt["projects"] = clean
-    if "managers" in patch:
-        managers = patch["managers"]
-        if not isinstance(managers, dict):
-            raise ValueError("managers must be a map of facility id to email")
-        clean, cache = {}, {}
-        for fid, email in managers.items():
-            fid, email = str(fid or "").strip(), str(email or "").strip().lower()
-            if not fid or not email:
-                continue
-            if not _nexus_person(db, email, cache):
-                raise ValueError("Pick someone from the People list who works here")
-            clean[fid] = email
-        nxt["managers"] = clean
+        clean[fid] = pid
+    return clean
+
+
+def _clean_managers(db, managers) -> dict:
+    """{facility id: a current Nexus person's email, or "" for none}."""
+    if not isinstance(managers, dict):
+        raise ValueError("managers must be a map of facility id to email")
+    clean, cache = {}, {}
+    for fid, email in managers.items():
+        fid, email = str(fid or "").strip(), str(email or "").strip().lower()
+        if not fid:
+            continue
+        if email and not _nexus_person(db, email, cache):
+            raise ValueError("Pick someone from the People list who works here")
+        clean[fid] = email
+    return clean
+
+
+def save(db, patch: dict, user: dict) -> dict:
+    """Apply {on?, closeInCubby?, editInCubby?, projectsFor?, managersFor?} and
+    commit, with an audit row (who, when, what changed). `projectsFor` /
+    `managersFor` change only the facilities they name ("" clears one), so two
+    picks at once both stay; `projects` / `managers` replace the whole map (a
+    screen from before 01/2027). A project id that is not a live project, or a
+    store manager who is not a current Nexus person, is refused."""
+    import models
+    import scoped_settings
+    switches = ("on", "closeInCubby", "editInCubby")
+    for k in switches:
+        if k in patch and not isinstance(patch[k], bool):
+            raise ValueError(f"{k} must be true or false")
+    maps = {k: clean(db, patch[k]) for k, clean in (("projects", _clean_projects), ("projectsFor", _clean_projects),
+                                                    ("managers", _clean_managers), ("managersFor", _clean_managers))
+            if k in patch}
+    before, nxt = {}, {}
+
+    def build(_stored: dict) -> dict:
+        # Read under the row lock: what an earlier save stored is kept.
+        now_stored = _load(db)
+        before.update({k: now_stored[k] for k in (*switches, "projects", "managers")})
+        nxt.update({**before, **{k: patch[k] for k in switches if k in patch}})
+        for k in ("projects", "managers"):
+            merged = {**maps.get(k, before[k]), **maps.get(f"{k}For", {})}
+            nxt[k] = {fid: v for fid, v in merged.items() if v}
+        return nxt
+    scoped_settings.merge_save(db, SETTINGS_KEY, build, user["email"])
     now = _now()
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == SETTINGS_KEY).with_for_update().first()
-    if not row:
-        row = models.NexusSetting(key=SETTINGS_KEY)
-        db.add(row)
-    row.value = json.dumps(nxt)
-    row.updated_by = user["email"]
-    row.updated_at = now
     changed = {k: {"from": before[k], "to": nxt[k]} for k in nxt if before[k] != nxt[k]}
     db.add(models.AuditLog(
         timestamp=now, user_email=user["email"], user_role=user.get("role", ""),

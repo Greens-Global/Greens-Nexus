@@ -210,6 +210,12 @@ class ReviewQueueTests(ReviewCase):
         r = self.client.put("/ca-review/settings", json={"minWage": 18.0})
         self.assertEqual(r.status_code, 200, r.text)
         self._as(HR)
+        # No date = from today (01/01/2027): this past period keeps its amount.
+        self.assertNotIn("min_wage", {x["rule"] for x in self._flags()})
+        self._as(sup)
+        r = self.client.put("/ca-review/settings", json={"minWage": 18.0, "startsOn": "2020-01-01"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self._as(HR)
         self.assertIn("min_wage", {x["rule"] for x in self._flags()})
         self.db.query(models.NexusGroupMember).filter_by(group_id="g-ca-hrfull").delete()
         self.db.query(models.NexusGroup).filter_by(id="g-ca-hrfull").delete()

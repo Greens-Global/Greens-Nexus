@@ -1,6 +1,6 @@
 // Item Management - Item custom fields (borrowed by Settings).
 // Moved out of views/InventoryManagement.jsx unchanged (items split, Nov 2 2026).
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Spinner } from '../../components/AsyncState';
 import { api } from '../../api';
@@ -30,6 +30,13 @@ export function CustomFieldsAdminModal({ fields, onClose, onChanged, toast }) {
   const [options,    setOptions]    = useState('');
   const [appliesTo,  setAppliesTo]  = useState('');
   const [saving,     setSaving]     = useState(false);
+  // The curated list, a type the company added included; the built-in one until it answers.
+  const [types,      setTypes]      = useState(ITEM_TYPES);
+  useEffect(() => {
+    let on = true;
+    api.getItemTypesNow().then(t => { if (on && Array.isArray(t) && t.length) setTypes(t); }).catch(() => {});
+    return () => { on = false; };
+  }, []);
   const [busyId,     setBusyId]     = useState(null);
 
   async function add() {
@@ -120,7 +127,7 @@ export function CustomFieldsAdminModal({ fields, onClose, onChanged, toast }) {
                 <label style={FL}>APPLIES TO</label>
                 <select className="form-input" style={{ width:'100%' }} value={appliesTo} onChange={e => setAppliesTo(e.target.value)}>
                   <option value="">All item types</option>
-                  {ITEM_TYPES.map(t => <option key={t} value={t}>{t} only</option>)}
+                  {types.map(t => <option key={t} value={t}>{t} only</option>)}
                 </select>
               </div>
             </div>

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Monitor, Globe, Activity, Clock, Zap, TrendingUp, ChevronDown, Coffee, Users, Trophy, SlidersHorizontal, X } from 'lucide-react';
 import { api } from '../api';
 import { formatTime } from '../lib/datetime';
-import { Spinner, LoadingState } from './AsyncState';
+import { Spinner, LoadingState, ErrorBanner } from './AsyncState';
 import { useRole } from '../contexts/RoleContext';
 
 // ── Time Insights - workforce activity analytics ──────────────────────────────
@@ -174,29 +174,40 @@ export function RatingsList({ seed, onChanged, companyId = '', unrated = [] }) {
   const [own, setOwn] = useState({});           // key -> true when the company rated it itself
   const [items, setItems] = useState(seed);
   const [loading, setLoading] = useState(true);
+  const [loadErr, setLoadErr] = useState('');
+  const [saveErr, setSaveErr] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    setLoading(true);
+    setLoading(true); setLoadErr('');
     (companyId ? api.timeCompanyRatings(companyId) : api.timeRatings()).then(rs => {
       const m = {}, o = {}; rs.forEach(r => { m[r.key] = r.rating; if (r.own) o[r.key] = true; });
       setRatings(m); setOwn(o);
       const known = new Set(seed.map(i => i.key));
       const extra = rs.filter(r => !known.has(r.key)).map(r => ({ key: r.key, kind: r.kind, label: r.label || r.key }));
       setItems([...seed, ...extra]);
-    }).catch(() => {}).finally(() => setLoading(false));
+    }).catch(e => setLoadErr(e?.message || 'Could not load the ratings.')).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId]);
+  }, [companyId, attempt]);
 
   async function setRate(item, rating) {
+    const was = ratings[item.key], wasOwn = own[item.key];
+    setSaveErr('');
     setRatings(m => ({ ...m, [item.key]: rating }));
     if (companyId) setOwn(o => ({ ...o, [item.key]: true }));
     try {
       await api.timeSetRating({ key: item.key, kind: item.kind, label: item.label, rating, ...(companyId ? { company_id: companyId } : {}) });
       onChanged?.();
-    } catch { /* optimistic - the rating already shows locally */ }
+    } catch (e) {
+      // Refused: back to what is saved, unless it was rated again meanwhile.
+      setRatings(m => (m[item.key] === rating ? { ...m, [item.key]: was } : m));
+      if (companyId) setOwn(o => ({ ...o, [item.key]: wasOwn }));
+      setSaveErr(`${item.label}: ${e?.message || 'the rating could not be saved.'}`);
+    }
   }
 
   async function restoreDefault(item) {
+    setSaveErr('');
     setOwn(o => { const n = { ...o }; delete n[item.key]; return n; });
     try {
       await api.timeClearCompanyRating(companyId, item.key);
@@ -204,7 +215,10 @@ export function RatingsList({ seed, onChanged, companyId = '', unrated = [] }) {
       const m = {}; rs.forEach(r => { m[r.key] = r.rating; });
       setRatings(m);
       onChanged?.();
-    } catch { /* the next open shows the truth */ }
+    } catch (e) {
+      setOwn(o => ({ ...o, [item.key]: true }));
+      setSaveErr(`${item.label}: ${e?.message || 'the default could not be restored.'}`);
+    }
   }
 
   const unratedKeys = new Set((unrated || []).map(u => u.key));
@@ -242,14 +256,26 @@ export function RatingsList({ seed, onChanged, companyId = '', unrated = [] }) {
   );
 
   if (loading) return <div style={{ padding: 24, textAlign: 'center' }}><Spinner size="inline" /></div>;
+  if (loadErr) return <ErrorBanner message={loadErr} onRetry={() => setAttempt(n => n + 1)} />;
   if (apps.length + sites.length === 0) return <div style={{ fontSize: 13, color: 'var(--muted)', textAlign: 'center', padding: 20 }}>No apps or websites tracked yet - they'll appear here once activity comes in.</div>;
-  return <><Group title="Not rated yet" icon={SlidersHorizontal} list={notRated} /><Group title="Applications" icon={Monitor} list={apps} /><Group title="Websites" icon={Globe} list={sites} /></>;
+  return <>{saveErr && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginBottom: 10 }}>{saveErr}</div>}<Group title="Not rated yet" icon={SlidersHorizontal} list={notRated} /><Group title="Applications" icon={Monitor} list={apps} /><Group title="Websites" icon={Globe} list={sites} /></>;
 }
 
-function RatingsModal({ seed, onClose, onChanged, unrated }) {
-  const [companies, setCompanies] = useState([]);
+export function RatingsModal({ seed, onClose, onChanged, unrated }) {
+  // A rating for every company needs access to every company; anyone else
+  // rates for their own (PUT /timeclock/ratings demands the same).
+  const role = useRole();
+  const limited = !!role?.hrTeam || Array.isArray(role?.hrScope);
+  const [companies, setCompanies] = useState(null);   // null = loading, false = failed
   const [companyId, setCompanyId] = useState('');
-  useEffect(() => { api.timeMonitoringCompanies?.().then(cs => setCompanies(Array.isArray(cs) ? cs : [])).catch(() => {}); }, []);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    api.timeMonitoringCompanies?.().then(cs => {
+      const list = Array.isArray(cs) ? cs : [];
+      setCompanies(list);
+      if (limited) setCompanyId(c => c || list[0]?.id || '');
+    }).catch(() => setCompanies(false));
+  }, [limited, attempt]);
   return (
     <div onClick={e => e.target === e.currentTarget && onClose()}
       style={{ position: 'fixed', inset: 0, zIndex: 1500, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18, fontFamily: 'var(--wk-font)' }}>
@@ -263,16 +289,20 @@ function RatingsModal({ seed, onClose, onChanged, unrated }) {
           <button aria-label="Close" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'flex', padding: 4 }}><X size={18} /></button>
         </div>
         <div style={{ padding: '16px 22px', overflowY: 'auto' }}>
-          {companies.length > 0 && (
+          {companies?.length > 0 && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14, fontSize: 13 }}>
               <span style={{ fontWeight: 600 }}>Applies to</span>
               <select className="form-input" data-nx-noguard="" value={companyId} onChange={e => setCompanyId(e.target.value)} style={{ fontSize: 13, minWidth: 200 }}>
-                <option value="">Every company</option>
+                {!limited && <option value="">Every company</option>}
                 {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
           )}
-          <RatingsList key={companyId} seed={seed} onChanged={onChanged} companyId={companyId} unrated={unrated} />
+          {limited && !companyId
+            ? (companies === false ? <ErrorBanner message="The companies could not be loaded." onRetry={() => { setCompanies(null); setAttempt(n => n + 1); }} />
+              : companies ? <div style={{ fontSize: 13, color: 'var(--muted)' }}>Your People record has no company, so there are no ratings for you to set.</div>
+              : <Spinner size="inline" />)
+            : <RatingsList key={companyId} seed={seed} onChanged={onChanged} companyId={companyId} unrated={unrated} />}
         </div>
       </div>
     </div>

@@ -3235,6 +3235,9 @@ def _promotion_details(db: Session, user: dict, emp: NexusEmployee, inputs: dict
     change = (inputs.get("change_type") or "promotion").strip()
     if change not in CHANGE_TYPES:
         raise PacketError("Pick Promotion, Role Change or Pay Change.")
+    # Acting as somebody is no way to raise yourself (01/01/2027, as role_change.py).
+    if user.get("real_email") and (emp.work_email or "").strip().lower() == str(user["real_email"]).strip().lower():
+        raise PacketError("Someone else in HR, or a Super Administrator, changes your own role or pay.", 403)
     cur = current_job_role(db, emp.work_email)
     if change == "pay_change":
         jr = cur                                    # the role stays - nothing to assign

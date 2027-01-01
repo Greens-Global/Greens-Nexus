@@ -176,11 +176,10 @@ def _round(r: models.PerfReview, by: str, action: str, note: str = "") -> None:
 
 
 def hr_recipients(db: Session, cycle: models.PerfReviewCycle) -> list:
-    """Who hears that a review waits on HR: the company's HR contact, else
+    """Who hears that a review waits on HR: the company's HR contacts, else
     whoever started the cycle."""
-    ent = db.get(models.HrEntity, cycle.company_id) if cycle.company_id else None
-    hr = _low(ent.hr_contact_email if ent else "")
-    return [hr] if hr else [x for x in {_low(cycle.launched_by), _low(cycle.created_by)} if x][:1]
+    import hr_access
+    return hr_access.hr_contacts(db, cycle.company_id) or [x for x in {_low(cycle.launched_by), _low(cycle.created_by)} if x][:1]
 
 
 def writer_of(db: Session, r: models.PerfReview, cycle: models.PerfReviewCycle) -> list:

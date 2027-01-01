@@ -44,11 +44,33 @@ describe('Cubby Tasks settings', () => {
     const ok = vi.fn();
     render(<CubbyTasksSettings toastOk={ok} />);
     fireEvent.change(await screen.findByRole('combobox', { name: 'Project for 01 - GS Temecula' }), { target: { value: 'p1' } });
-    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ projects: { fac_a: 'p1' } }));
+    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ projectsFor: { fac_a: 'p1' } }));
     expect(ok).toHaveBeenCalledWith('01 - GS Temecula tasks go to GS Temecula Operations');
     fireEvent.click(screen.getByRole('switch', { name: 'Bring Cubby Tasks Into Nexus' }));
     await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ on: true }));
     expect(ok).toHaveBeenCalledWith('Cubby Tasks is on');
+  });
+
+  it('two quick picks both stay: each sends its own facility, one after the other', async () => {
+    api.getCubbyTaskSettings.mockResolvedValue(BASE);
+    const held = [];
+    const stored = {};
+    api.saveCubbyTaskSettings.mockImplementation((patch) => new Promise((done) => {
+      held.push(() => { Object.assign(stored, patch.projectsFor); done({ ...BASE, projects: { ...stored } }); });
+    }));
+    render(<CubbyTasksSettings />);
+    const a = await screen.findByRole('combobox', { name: 'Project for 01 - GS Temecula' });
+    const b = screen.getByRole('combobox', { name: 'Project for 02 - GS Valley' });
+    fireEvent.change(a, { target: { value: 'p1' } });
+    fireEvent.change(b, { target: { value: 'p2' } });
+    await waitFor(() => expect(held.length).toBe(1));
+    expect(a.disabled && b.disabled).toBe(true);
+    held[0]();
+    await waitFor(() => expect(held.length).toBe(2));
+    held[1]();
+    await waitFor(() => expect(b.disabled).toBe(false));
+    expect(api.saveCubbyTaskSettings.mock.calls.map(([p]) => p)).toEqual([{ projectsFor: { fac_a: 'p1' } }, { projectsFor: { fac_b: 'p2' } }]);
+    expect([a.value, b.value]).toEqual(['p1', 'p2']);
   });
 
   it('closing in Cubby asks first and warns when the Manager key is missing', async () => {
@@ -123,7 +145,7 @@ describe('Cubby Tasks settings', () => {
     const pick = await screen.findByRole('combobox', { name: 'Store manager for 01 - GS Temecula' });
     await waitFor(() => expect(pick.querySelector('option[value="miranda@x.com"]')).toBeTruthy());
     fireEvent.change(pick, { target: { value: 'miranda@x.com' } });
-    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ managers: { fac_a: 'miranda@x.com' } }));
+    await waitFor(() => expect(api.saveCubbyTaskSettings).toHaveBeenCalledWith({ managersFor: { fac_a: 'miranda@x.com' } }));
     await waitFor(() => expect(toastOk).toHaveBeenCalledWith('01 - GS Temecula store manager is Miranda Cole'));
   });
 

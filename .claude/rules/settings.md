@@ -69,3 +69,17 @@ paths:
   `<subject>[:<group>]` - and `test_automation_setting_links.py` fails an
   Automations job whose link names a subject or group Settings does not have
   (12/05/2026: all 43 opened People & Access).
+- **The Settings review (Neil, 01/01/2027: "fix the rest of the items all in one
+  PR").** Two habits behind most of its findings, for every new panel:
+  a load that FAILED says so with Retry and shows no form - never the defaults
+  or an empty list, which the next Save writes over the real values; and a save
+  sends only what this person CHANGED, merged on the server under
+  `scoped_settings.lock_row` / `merge_save` - never the whole copy the page
+  opened with. A form's `save` answers `true` only once everything saved, or
+  the prompt's Save and Leave never leaves. Where a value comes from
+  (`.nx-set-badge`) is plain words, no pill.
+  Decided the same day: a job role that carries Personal Financial Statements
+  may be assigned by an Administrator or a People editor ("fine"); Group Manager
+  stays; the Sign-In Policy is a Super Administrator's to change, since
+  publishing it asks everyone in every company again - an Administrator reads
+  it and who has not accepted.

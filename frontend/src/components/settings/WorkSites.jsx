@@ -16,7 +16,10 @@ import WorkSiteLinkPanel from '../WorkSiteLinkPanel';
 import { googleMapsUrl } from '../../lib/addressSearch';
 import WorkSiteFenceCheck from '../WorkSiteFenceCheck';
 import AnchoredMenu from '../AnchoredMenu';
+import { useRole } from '../../contexts/RoleContext';
 import { FL } from '../../people/recordBits';
+import { useGroupDirty } from '../../lib/groupDirty';
+import { confirmDiscard } from '../../lib/dialogGuard';
 
 // ── Work sites (Neil, Sep 25) - ONE global library (Settings -> Company
 // Settings -> Work Site Library), and each company picks the sites its people
@@ -48,6 +51,8 @@ const siteBody = f => {
   // The form keeps exact meters (the editor works in feet); the API stores whole meters.
   return { ...rest, radius_m: Math.round(Number(f.radius_m)) || 150, ...(loc_changed ? { location_source, map_link } : {}) };
 };
+// What tells an edit from none: what a save would send, the companies in any order.
+const siteKey = f => JSON.stringify({ ...siteBody(f), company_ids: [...(f.company_ids || [])].sort() });
 // The list badge: a site whose point came from the old map pin is re-checked
 // once by searching its address (Sep 30) - nothing moves until someone does.
 function SiteVerifyBadge({ s }) {
@@ -183,6 +188,12 @@ function LocationCompanyPicker({ entities, value, onChange }) {
 }
 
 function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entities = null }) {
+  // The form as it opened: it is mounted once per location. Back, and leaving
+  // the subject or the company, ask before typed work goes (CLAUDE.md).
+  const [opened] = useState(() => siteKey(f));
+  const dirty = siteKey(f) !== opened;
+  useGroupDirty(dirty, onSave);
+  const back = async () => { if (!dirty || await confirmDiscard()) onBack(); };
   const [checkPoints, setCheckPoints] = useState(null);
   const [focus, setFocus] = useState(null);
   // Off by default (Neil); remembered per viewer once turned on.
@@ -289,7 +300,7 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
         )}
 
         <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
-          <button className="secondary-btn" onClick={onBack} disabled={busy}>Back</button>
+          <button className="secondary-btn" onClick={back} disabled={busy}>Back</button>
           <button className="primary-btn" onClick={onSave} disabled={!f.name.trim() || busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (!f.name.trim() || busy) ? 0.6 : 1 }}>
             {busy ? <Spinner size={14} /> : <CheckCircle size={14} />} Save
           </button>
@@ -349,12 +360,13 @@ function WorkSiteForm({ f, set, busy, onBack, onSave, hint, siteId = '', entitie
   );
 }
 
-export function CompanyWorkSitesTab({ entity, sites, onChanged, toastOk, toastErr }) {
+export function CompanyWorkSitesTab({ entity, sites: found, failed = false, onChanged, toastOk, toastErr }) {
   const [mode, setMode] = useState(null); // null | 'new' | site.id
   const [f, setF] = useState(SITE_BLANK);
   const [busy, setBusy] = useState(false);
   const [q, setQ] = useState('');
   const set = (k, v) => setF(p => ({ ...p, [k]: v }));
+  const sites = found || [];
   const onCompany = s => (s.companies || []).includes(entity.id);
   const mySites = sites.filter(onCompany);
   const library = sites.filter(s => !onCompany(s));
@@ -365,14 +377,17 @@ export function CompanyWorkSitesTab({ entity, sites, onChanged, toastOk, toastEr
   const startEdit = s => { setF(siteForm(s)); setMode(s.id); };
 
   async function save() {
-    if (!f.name.trim() || busy) return; setBusy(true);
+    if (!f.name.trim() || busy) return false;
+    setBusy(true);
     try {
       const body = siteBody(f);
       // New from here = into the library AND onto this company's list.
       if (mode === 'new') await api.createWorkSite({ ...body, company: entity.id }); else await api.updateWorkSite(mode, body);
-      await onChanged(); toastOk('Location saved.'); setMode(null);
+      await onChanged(); toastOk('Location saved.'); setMode(null); setBusy(false);
+      return true;
     } catch (e) { toastErr(e?.message || 'Could not save location.'); }
     setBusy(false);
+    return false;
   }
   async function unlink(s) {
     if (!await dialog.confirm(`Remove "${s.name}" from ${entity.name}? ${entity.name} employees will no longer punch at it. It stays in the Location Library for other companies.`, { title: 'Remove location', confirmText: 'Remove', danger: true })) return;
@@ -394,6 +409,8 @@ export function CompanyWorkSitesTab({ entity, sites, onChanged, toastOk, toastEr
       hint={mode === 'new' ? `Saved to the Location Library and added to ${entity.name}.` : shared ? 'Other companies use this location too - changes apply to them as well.' : ''} />;
   }
 
+  if (failed && !sites.length) return <ErrorBanner message="Couldn't load locations right now." onRetry={onChanged} />;
+  if (!found) return <SkeletonBlocks count={3} height={48} borderRadius={10} />;
   return (
     <div style={{ padding: '18px 4px' }}>
       <p style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 12px' }}>{entity.name} employees can only punch at these geofenced sites.</p>
@@ -453,6 +470,7 @@ export function CompanyWorkSitesTab({ entity, sites, onChanged, toastOk, toastEr
 export function WorkSiteLibrary({ toastOk, toastErr }) {
   const [sites, setSites] = useState(null);
   const [entities, setEntities] = useState([]);
+  const canDelete = !!useRole()?.can?.('owner');      // the server's rule: a Super Administrator
   const [mode, setMode] = useState(null); // null | 'new' | site.id
   const [f, setF] = useState(SITE_BLANK);
   const [busy, setBusy] = useState(false);
@@ -466,13 +484,16 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
   const entityName = id => entities.find(en => en.id === id)?.name || '';
 
   async function save() {
-    if (!f.name.trim() || busy) return; setBusy(true);
+    if (!f.name.trim() || busy) return false;
+    setBusy(true);
     try {
       const body = siteBody(f);
       if (mode === 'new') await api.createWorkSite(body); else await api.updateWorkSite(mode, body);
-      await load(); toastOk('Location saved.'); setMode(null);
+      await load(); toastOk('Location saved.'); setMode(null); setBusy(false);
+      return true;
     } catch (e) { toastErr(e?.message || 'Could not save the location.'); }
     setBusy(false);
+    return false;
   }
   async function remove(s) {
     const used = (s.companies || []).map(entityName).filter(Boolean);
@@ -528,7 +549,7 @@ export function WorkSiteLibrary({ toastOk, toastErr }) {
               <div style={{ fontSize: 12, color: (s.companies || []).length ? 'var(--ink)' : 'var(--muted)', marginTop: 2 }}>{usedLine}</div>
             </div>
             <button className="secondary-btn" onClick={() => { setF({ ...siteForm(s), company_ids: [...(s.companies || [])] }); setMode(s.id); }} style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Pencil size={13} /> Edit</button>
-            <button onClick={() => remove(s)} title="Delete" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'hsl(var(--color-red))', display: 'flex', padding: 7 }}><Trash2 size={13} /></button>
+            {canDelete && <button onClick={() => remove(s)} title="Delete" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'hsl(var(--color-red))', display: 'flex', padding: 7 }}><Trash2 size={13} /></button>}
           </div>
         );
       })}

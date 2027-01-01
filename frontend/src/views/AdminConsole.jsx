@@ -404,6 +404,7 @@ const GROUPS = [
     sub: 'How long web, Act As and Passwords sessions last, and guest sign-in codes.',
     keywords: 'session timeout idle act as vault unlock guest partner code lockout invite security' },
   { id: 'signin-policy', subject: 'security', face: 'org', scope: 'org', icon: FileCheck, title: 'Sign-In Policy',
+    // A Super Administrator publishes (Neil, 01/01/2027); an Administrator reads it and who has not accepted.
     needs: { role: 'administrator' },
     sub: 'The company policies and monitoring disclosure everyone accepts at sign-in, and who has not accepted the current version.',
     keywords: 'policy terms monitoring disclosure acknowledgment accept consent version publish report' },
@@ -532,7 +533,8 @@ const GROUPS = [
   { id: 'app-ratings', subject: 'analytics', face: 'org', scope: 'org', icon: MonitorDot, title: 'App & Website Ratings',
     // Workforce Analytics' own (Neil, 10/29/2026): the full Employee Tracking
     // grant, as /timeclock/ratings now demands - no longer any manager or HR editor.
-    needs: { role: 'administrator', grant: ['employee-tracking', 'full'] },
+    // The organization's rating is every company's (01/01/2027): company-wide access only.
+    needs: { role: 'administrator', grant: ['employee-tracking', 'full'], wide: true },
     sub: 'Every application and website seen on company computers, rated productive, neutral or unproductive - the split the Workforce Analytics dashboard shows.',
     keywords: 'apps websites ratings productive neutral unproductive workforce analytics activity' },
   // Moved out of Shift Settings (Oct 25): Workforce Analytics grant holders see the trail (Oct 29 2026);
@@ -758,8 +760,8 @@ const ORDERED_GROUPS = (() => {
 // route demands, so the rail, the filter and the page show nothing the
 // server would answer 403 to - in one place, instead of a different
 // read-only note or hidden button in every panel (those stay as the
-// backstop where a panel has one, such as Sign-In & Sessions, which opens
-// for an Administrator but saves only for a Super Administrator).
+// backstop where a panel has one, such as Sign-In & Sessions and the Sign-In Policy, which open
+// for an Administrator but save only for a Super Administrator).
 //   role     the role tier that passes outright: 'manager', 'administrator'
 //            (Administrator) or 'owner' (Super Administrator)
 //   grant    [module, level], or a list of them: an Access Group grant that
@@ -961,6 +963,8 @@ function Group({ id, title, sub, scope, company, override, bare = false, untitle
 // module-level so its identity never changes; `own` = differs from the
 // default (or, per company, from the built-in).
 const ownState = (own) => ({ own, label: own ? 'Own Settings' : 'Default' });
+// Three Performance groups share one row: each answers for its own keys.
+const perfOwn = (m, ...keys) => (Array.isArray(m?.overrideKeys) ? keys.some(k => m.overrideKeys.includes(k)) : !!m?.override);
 const COMPANY_STATE = {
   'payroll-export-codes': (cid) => api.timeExportCodesGet(cid).then((d) => {
     const own = (d?.classes || []).some(c => c.custom) || !!d?.quickbooksCompanyName;
@@ -986,9 +990,9 @@ const COMPANY_STATE = {
   'timeoff-outlook': (cid) => api.timeOffOutlookGet(cid).then(r => ownState(!!r?.hasOverride)),
   'shift-settings': (cid) => api.shiftRequestSettingsGetFor(cid).then(r => ownState(!!r?.hasOverride)),
   'hr-letters': (cid) => api.hrLetterSettings(cid).then(r => ownState(!!r?.hasOverride)),
-  'performance-reminders': (cid) => api.perfSettings(cid).then(m => ownState(!!m?.override)),
-  'performance-kudos': (cid) => api.perfSettings(cid).then(m => ownState(!!m?.override)),
-  'performance-kudos-chat': (cid) => api.perfSettings(cid).then(m => ownState(!!m?.override)),
+  'performance-reminders': (cid) => api.perfSettings(cid).then(m => ownState(perfOwn(m, 'checkinEveryDays', 'oneOnOneReminder'))),
+  'performance-kudos': (cid) => api.perfSettings(cid).then(m => ownState(perfOwn(m, 'kudosValues'))),
+  'performance-kudos-chat': (cid) => api.perfSettings(cid).then(m => ownState(perfOwn(m, 'kudosTeams', 'kudosTeamsChatId'))),
   'india-contractor-policy': (cid) => api.timeIndiaPolicyGet(cid).then(r => ownState(!!r?.hasOverride)),
   'workflows-config': (cid) => api.wfSettings(cid).then(m => ownState(!!m?.override)),
 };
@@ -1411,6 +1415,10 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
   const [overrideTemplates, setOverrideTemplates] = useState([]);
   const [overrides, setOverrides] = useState([]);
   const [savedOverrides, setSavedOverrides] = useState([]);   // what the server holds; `overrides` is the draft
+  // 'loading' | 'ok' | 'error': a list that failed to load is never
+  // shown as empty, or one Add and Save would have replaced the real one.
+  const [overridesState, setOverridesState] = useState('loading');
+  const [overridesErr, setOverridesErr] = useState('');
   const [overrideModal, setOverrideModal] = useState(null);   // 'new' | index into `overrides` | null
   // One Save for the group (the Settings save pattern, Oct 23): the template
   // and the overrides are a draft until it is clicked.
@@ -1418,7 +1426,7 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
   const templateDirty = !!data && !!companyId && selectedTemplate !== data.template;
   const colorDirty = !!data && !!companyId && color.toLowerCase() !== (data.color || '');
   const companyDirty = templateDirty || colorDirty;
-  const overridesDirty = !company && !overridesLocked && JSON.stringify(overrides) !== JSON.stringify(savedOverrides);
+  const overridesDirty = !company && !overridesLocked && overridesState === 'ok' && JSON.stringify(overrides) !== JSON.stringify(savedOverrides);
   const dirty = companyDirty || overridesDirty;
 
   // Only the latest company's answer lands: picking A then B quickly must
@@ -1462,14 +1470,16 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
       if (first) { setCompanyId(first); loadPreview(first); }
     }).catch(e => setEntitiesErr(e?.message || 'Could not load the companies.')).finally(() => setLoaded(true));
   }, [company, loadPreview]);
+  const loadOverrides = useCallback(() => {
+    setOverridesState('loading');
+    api.getSignatureSenderOverrides()
+      .then(d => { setOverrideTemplates(d.templates || []); setOverrides(d.senderOverrides || []); setSavedOverrides(d.senderOverrides || []); setOverridesState('ok'); })
+      .catch(e => { setOverridesErr(e?.message || 'Could not load the sender overrides.'); setOverridesState('error'); });
+  }, []);
   useEffect(() => {
     loadEntities();
-    if (!company) {
-      api.getSignatureSenderOverrides()
-        .then(d => { setOverrideTemplates(d.templates || []); setOverrides(d.senderOverrides || []); setSavedOverrides(d.senderOverrides || []); })
-        .catch(() => {});
-    }
-  }, [loadEntities, company]);
+    if (!company) loadOverrides();
+  }, [loadEntities, loadOverrides, company]);
 
   // Another company in the box drops an unsaved template choice: ask first.
   async function pickCompany(id) {
@@ -1502,7 +1512,13 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
         setData(d => (d ? { ...d, template: selectedTemplate, color: row?.signatureColor ?? color.toLowerCase() } : d));
       }
       if (overridesDirty) {
-        const d = await api.saveSignatureSenderOverrides(overrides);
+        // Only what this person changed: an override somebody else added or
+        // edited meanwhile stays theirs.
+        const was = new Map(savedOverrides.map(g => [g.id, JSON.stringify(g)]));
+        const d = await api.patchSignatureSenderOverrides({
+          changed: overrides.filter(g => was.get(g.id) !== JSON.stringify(g)),
+          removed: savedOverrides.filter(g => !overrides.some(o => o.id === g.id)).map(g => g.id),
+        });
         setOverrideTemplates(d.templates || []);
         setOverrides(d.senderOverrides || []);
         setSavedOverrides(d.senderOverrides || []);
@@ -1580,7 +1596,9 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
           A custom signature for specific email addresses, such as a shared inbox or someone who needs a different layout. Overrides apply in every company, and every field is entered here rather than taken from the directory.
           {overridesLocked && <> Only a Super Administrator can change this.</>}
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
+        {overridesState === 'error' && <ErrorLine text={overridesErr} onRetry={loadOverrides} />}
+        {overridesState === 'loading' && <SkeletonBlocks count={1} height={92} borderRadius={8} />}
+        {overridesState === 'ok' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
           {overrides.map((grp, idx) => (
             <div key={grp.id || idx} style={{ textAlign: 'left', padding: 10, borderRadius: 8, border: '1px solid var(--line)', background: 'var(--card)', position: 'relative' }}>
               {!overridesLocked && <div style={{ position: 'absolute', top: 6, right: 6, display: 'flex', gap: 4, zIndex: 1 }}>
@@ -1612,7 +1630,7 @@ function EmailSignatureSection({ toastOk, toastErr, chrome, company = '' }) {
             <Plus size={18} />
             <span style={{ fontSize: 12, fontWeight: 600 }}>Add Override</span>
           </div>}
-        </div>
+        </div>}
       </div>}
 
       {entities.length > 0 && (
@@ -1951,8 +1969,12 @@ function WorkSiteLibrarySection({ toastOk, toastErr, chrome }) {
 // them too); sites are loaded here for the Locations tab.
 function CompanyPage({ entities, refreshEntities, entityId = '', tabs = null, onOpen, onDirtyChange, toastOk, toastErr }) {
   const [sites, setSites] = useState([]);
-  const loadSites = useCallback(() => api.getWorkSites().then(setSites).catch(() => {}), []);
+  const [sitesErr, setSitesErr] = useState('');
+  const loadSites = useCallback(() => api.getWorkSites().then(r => { setSites(r); setSitesErr(''); })
+    .catch(e => setSitesErr(e?.message || 'Could not load the locations.')), []);
   useEffect(() => { loadSites(); }, [loadSites]);
+  // The Locations tab says a failed load, never "No locations yet"; the other tabs do not read the sites.
+  if (sitesErr && !sites.length && tabs?.length === 1 && tabs[0] === 'sites') return <ErrorLine text={sitesErr} onRetry={loadSites} />;
   return (
     <Suspense fallback={<SkeletonBlocks count={4} height={56} borderRadius={10} />}>
       <CompanySetupPage entities={entities} sites={sites} entityId={entityId} tabs={tabs} onOpen={onOpen} onDirtyChange={onDirtyChange}
@@ -2610,10 +2632,13 @@ function buildSub({ subject, group = '', company = '', home = false }) {
 
 export default function AdminConsole({ activeSub, onSubChange }) {
   const [toast, setToast] = useState(null); // { msg, kind }
+  const toastTimer = useRef(0);
   const showToast = useCallback((msg, kind = 'success') => {
+    clearTimeout(toastTimer.current);   // the one before must not take this one down early
     setToast({ msg, kind });
-    setTimeout(() => setToast(null), 3000);
+    toastTimer.current = setTimeout(() => setToast(null), 3000);
   }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
   const toastOk = useCallback((msg) => showToast(msg, 'success'), [showToast]);
   const toastErr = useCallback((msg) => showToast(msg, 'error'), [showToast]);
 
@@ -2716,11 +2741,11 @@ export default function AdminConsole({ activeSub, onSubChange }) {
 // One pay rule (Neil, 11/02/2026 - one switch behavior everywhere): its
 // switch saves on click with an Undo toast; its numbers show under it while
 // it is on and are a draft, saved by the panel's one Save row at the foot.
-function PolicyCard({ id, title, desc, enabled, onToggle, busy, foot, children }) {
+function PolicyCard({ id, title, desc, enabled, onToggle, busy, disabled = false, foot, children }) {
   return (
     <>
       <SwitchRow id={`pay-rule-${id}`} label={title} title={<span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>{title}{busy && <Spinner size={12} />}</span>}
-        desc={desc} checked={enabled} disabled={busy} onChange={onToggle}>
+        desc={desc} checked={enabled} disabled={busy || disabled} onChange={onToggle}>
         {(enabled && children) || foot ? (
           <>
             {enabled && children}
@@ -2842,7 +2867,7 @@ function TimeClockPolicyPanel({ toastOk, toastErr, company = '', onOverride }) {
     if (!changed.length) { reset(); return true; }
     setBusy(true);
     begin();
-    const out = { ...cfg };
+    const out = {};
     const done = [];
     let ok = true;
     try {
@@ -2852,7 +2877,7 @@ function TimeClockPolicyPanel({ toastOk, toastErr, company = '', onOverride }) {
       ok = false;
       toastErr?.(e?.message || 'Could not save the pay rules.');
     }
-    setCfg(out);   // what did save, saved; the rest stays a draft (rebase)
+    setCfg(c => ({ ...c, ...out }));   // what did save, saved; the rest stays a draft (rebase), and a switch undone meanwhile keeps its answer
     settle(done);  // the saved rules take the server's numbers ("10" typed, 10 back)
     setBusy(false);
     return ok;
@@ -2881,21 +2906,22 @@ function TimeClockPolicyPanel({ toastOk, toastErr, company = '', onOverride }) {
   if (err) return <ErrorLine text={err} onRetry={load} />;
   if (!cfg || !draft) return <SkeletonBlocks count={3} height={64} borderRadius={12} />;
   const { rounding, autoLunch, breakPolicy } = draft;
+  // A switch waits while the minutes save: the two would answer over each other (`disabled`).
   const held = (key) => resetting === key || switching === key;
   return (
     <div>
-      <PolicyCard id="rounding" title="Punch Rounding" busy={held('rounding')} enabled={rounding.enabled} foot={foot('rounding', cfg.rounding)}
+      <PolicyCard id="rounding" title="Punch Rounding" busy={held('rounding')} disabled={busy} enabled={rounding.enabled} foot={foot('rounding', cfg.rounding)}
         desc={`Round every clock-in and clock-out to the nearest ${rounding.nearestMin || 5} minutes before computing hours (the raw times stay on record and can be shown on the time sheet). Off by default - turn it on only if the company has a rounding policy.`}
         onToggle={on => toggle('rounding', on)}>
         <PolicyNumber label="Nearest" min={1} max={30} value={rounding.nearestMin} onChange={v => edit('rounding', { nearestMin: v })} />
       </PolicyCard>
-      <PolicyCard id="auto-lunch" title="Auto-Lunch Deduction" busy={held('autoLunch')} enabled={autoLunch.enabled} foot={foot('autoLunch', cfg.autoLunch)}
+      <PolicyCard id="auto-lunch" title="Auto-Lunch Deduction" busy={held('autoLunch')} disabled={busy} enabled={autoLunch.enabled} foot={foot('autoLunch', cfg.autoLunch)}
         desc={`Deduct ${autoLunch.deductMin} minutes of lunch from any shift longer than ${formatHMWords(autoLunch.afterMin || 0, { compact: true })} that has no recorded break (the person forgot to clock lunch).`}
         onToggle={on => toggle('autoLunch', on)}>
         <PolicyNumber label="Shifts over" min={60} max={1440} value={autoLunch.afterMin} onChange={v => edit('autoLunch', { afterMin: v })} />
         <PolicyNumber label="Deduct" min={0} max={240} value={autoLunch.deductMin} onChange={v => edit('autoLunch', { deductMin: v })} />
       </PolicyCard>
-      <PolicyCard id="ca-breaks" title="California Paid Rest Breaks" busy={held('breakPolicy')} enabled={breakPolicy.enabled} foot={foot('breakPolicy', cfg.breakPolicy)}
+      <PolicyCard id="ca-breaks" title="California Paid Rest Breaks" busy={held('breakPolicy')} disabled={busy} enabled={breakPolicy.enabled} foot={foot('breakPolicy', cfg.breakPolicy)}
         desc={`Pay the first ${breakPolicy.paidBreakMin} minutes of each short break (up to ${breakPolicy.restMaxMin} minutes long) - one per 4 hours worked, as California requires. Meal-length breaks stay unpaid. Only employees on the California overtime rule; the long-break flags are always on.`}
         onToggle={on => toggle('breakPolicy', on)}>
         <PolicyNumber label="Paid per break" min={0} max={60} value={breakPolicy.paidBreakMin} onChange={v => edit('breakPolicy', { paidBreakMin: v })} />

@@ -68,7 +68,8 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
   const cancelRef = useRef(false);   // set on Escape so the ensuing onBlur doesn't SAVE
   const [loadErr, setLoadErr] = useState(false);
   const [teamOf, setTeamOf] = useState(null);   // department whose Microsoft team sheet is open
-  const { myLevel = 0 } = useRole() || {};
+  const { myLevel = 0, can } = useRole() || {};
+  const canDelete = !!can?.('owner');           // the server's rule: a Super Administrator
   const qc = useQueryClient();
   // A dept add/rename/remove changes the choices in every people/department picker
   // and the directory's department labels - refresh the shared caches so they don't
@@ -205,12 +206,12 @@ export function CompanyDepartments({ entity, toastOk, toastErr }) {
                   <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.3 }}>Weather Calls</span>
                   <Switch checked={!!d.weather} onChange={(on) => setWeather(d, on)} label={`Weather Calls for ${d.name}`} />
                 </label>
-                <button onClick={() => remove(d)} title={`Remove ${d.name}`} aria-label={`Remove ${d.name}`}
+                {canDelete && <button onClick={() => remove(d)} title={`Remove ${d.name}`} aria-label={`Remove ${d.name}`}
                   style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'grid', placeItems: 'center', width: 24, height: 24, borderRadius: '50%', padding: 0 }}
                   onMouseOver={e => { e.currentTarget.style.background = 'hsla(var(--color-red),0.14)'; e.currentTarget.style.color = 'hsl(var(--color-red))'; }}
                   onMouseOut={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = 'var(--muted)'; }}>
                   <X size={13} />
-                </button>
+                </button>}
                 <DepartmentTeamLine dept={d} mayChange={myLevel >= 4} onOpen={setTeamOf} />
               </div>
             ))}
@@ -245,7 +246,8 @@ const COMPANY_ROLES_TAB = { key: 'roles', label: 'Roles' };
 // sites under Locations, Roles under People & Access...), `onOpen` is what
 // the list's Edit does instead of opening in place, and `onDirtyChange`
 // tells the shell the Overview form has unsaved edits.
-export function CompanySetupPage({ entities, employees = [], sites = [], onChangedEntities, onChangedSites, toastOk, toastErr,
+// `sites` is null while they load; `sitesFailed` says the read failed.
+export function CompanySetupPage({ entities, employees = [], sites = [], sitesFailed = false, onChangedEntities, onChangedSites, toastOk, toastErr,
   entityId = '', tabs = null, onOpen, onDirtyChange }) {
   // linkedin_url is deliberately NOT in this form state (Sep 18: removed from
   // the UI) - omitting the key means an update PATCH never sends it, so
@@ -345,10 +347,15 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
         main_phone: f.main_phone.trim(),
         invoice_recipients: (f.invoice_recipients || '').split(/[,\s;]+/).filter(Boolean),
       };
-      // Domains only when they changed: they re-tag untagged people, and a
-      // company-limited caller may not change them at all.
-      if (mode !== 'new' && (!companyWide || f.domains === formSnapshotRef.current.domains)) delete payload.domains;
-      if (mode === 'new') await api.createEntity(payload); else await api.updateEntity(mode, payload);
+      if (mode === 'new') await api.createEntity(payload);
+      else {
+        // Only what was changed here: a field somebody else saved since this
+        // form opened stays as they left it. A new number is a plain phone.
+        const was = formSnapshotRef.current;
+        const changed = Object.keys(payload).filter(k => JSON.stringify(f[k]) !== JSON.stringify(was[k]));
+        if (changed.includes('main_phone')) changed.push('main_phone_type');
+        await api.updateEntity(mode, Object.fromEntries(changed.map(k => [k, payload[k]])));
+      }
       await onChangedEntities(); toastOk('Company saved.'); setMode(null);
     } catch (e) { toastErr(e?.message || 'Could not save company.'); }
     setBusy(false);
@@ -388,6 +395,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
   const dirty = !!mode && JSON.stringify(f) !== JSON.stringify(formSnapshotRef.current);
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  const canSave = !!f.name.trim() && !busy && (mode === 'new' || dirty);
   const backToList = () => setMode(null);
   const guard = useUnsavedGuard(dirty, backToList, f.name.trim() ? save : undefined);
   const opened = !!entityId && mode === entityId;   // the shell picked the company
@@ -573,7 +581,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
               </div>
             </div>
             <div style={{ display: 'flex', gap: 10, padding: '14px 4px' }}>
-              <button className="primary-btn" onClick={save} disabled={!f.name.trim() || busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: (!f.name.trim() || busy) ? 0.6 : 1 }}>
+              <button className="primary-btn" onClick={save} disabled={!canSave} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: canSave ? 1 : 0.6 }}>
                 {busy ? <Spinner size={14} /> : <CheckCircle size={14} />} Save
               </button>
             </div>
@@ -598,7 +606,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
         )}
         {mode !== 'new' && tab === 'sites' && (
           editingEntity
-            ? <CompanyWorkSitesTab entity={editingEntity} sites={sites} onChanged={onChangedSites} toastOk={toastOk} toastErr={toastErr} />
+            ? <CompanyWorkSitesTab entity={editingEntity} sites={sites} failed={sitesFailed} onChanged={onChangedSites} toastOk={toastOk} toastErr={toastErr} />
             : <div style={{ padding: '24px 4px', color: 'var(--muted)' }}>Company not found.</div>
         )}
         {mode !== 'new' && tab === 'holidays' && (
@@ -668,7 +676,7 @@ export function CompanySetupPage({ entities, employees = [], sites = [], onChang
             <div style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{[en.legalName, en.taxId && `Tax ${en.taxId}`, en.signatory, mgrNames && `Manager${mgrEmails.length > 1 ? 's' : ''} ${mgrNames}`, en.domains && en.domains.split(',').map(d => '@' + d.trim()).join(' ')].filter(Boolean).join(' · ') || '-'}</div>
           </div>
           <button className="secondary-btn" onClick={() => (onOpen ? onOpen(en.id) : startEdit(en))} style={{ padding: '5px 10px', display: 'inline-flex', alignItems: 'center', gap: 5 }}><Pencil size={13} /> Edit</button>
-          {companyWide && <button onClick={() => remove(en)} title="Delete" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'hsl(var(--color-red))', display: 'flex', padding: 7 }}><Trash2 size={13} /></button>}
+          {companyWide && can('owner') && <button onClick={() => remove(en)} title="Delete" style={{ background: 'none', border: '1px solid var(--line)', borderRadius: 8, cursor: 'pointer', color: 'hsl(var(--color-red))', display: 'flex', padding: 7 }}><Trash2 size={13} /></button>}
         </div>
         );
       })}

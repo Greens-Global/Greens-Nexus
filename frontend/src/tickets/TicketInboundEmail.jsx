@@ -27,10 +27,10 @@ const OUTCOME_META = {
   failed:  { label: 'Failed', color: NX.red },
 };
 
-function Toggle({ on, onChange, label }) {
+function Toggle({ on, onChange, label, disabled = false }) {
   return (
-    <button type="button" onClick={onChange} aria-label={label} aria-pressed={on} title={on ? 'Enabled' : 'Disabled'} style={{
-      position: 'relative', width: 38, height: 22, borderRadius: 999, border: 'none', cursor: 'pointer',
+    <button type="button" onClick={onChange} aria-label={label} aria-pressed={on} disabled={disabled} title={on ? 'Enabled' : 'Disabled'} style={{
+      position: 'relative', width: 38, height: 22, borderRadius: 999, border: 'none', cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.6 : 1,
       background: on ? NX.green : NX.border, transition: 'background 0.15s', flexShrink: 0,
     }}>
       <span style={{ position: 'absolute', top: 2, left: on ? 18 : 2, width: 18, height: 18, borderRadius: '50%', background: '#fff', transition: 'left 0.15s', boxShadow: '0 1px 2px rgba(0,0,0,0.2)' }} />
@@ -40,7 +40,9 @@ function Toggle({ on, onChange, label }) {
 
 // The settings half. `cfg` / `set` are TicketNotifySettings' own - this saves
 // with that form's Save Settings.
-export function TicketInboundSettings({ cfg, set }) {
+// `locked`: the switch and the mailbox are every company's - read only for
+// anyone but a Super Administrator (each company's default department is not).
+export function TicketInboundSettings({ cfg, set, locked = false }) {
   const [companies, setCompanies] = useState(null);
   const [depts, setDepts] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -82,13 +84,13 @@ export function TicketInboundSettings({ cfg, set }) {
             and a reply to a ticket email becomes a comment on that ticket.
           </div>
         </div>
-        <Toggle on={on} label="Email to Ticket" onChange={() => set('inboundEnabled', !on)} />
+        <Toggle on={on} label="Email to Ticket" disabled={locked} onChange={() => set('inboundEnabled', !on)} />
       </div>
 
       {on && (
         <div style={{ marginTop: 12 }}>
           <label style={fieldLabel}>Support Mailbox</label>
-          <input value={mailbox} onChange={(e) => set('inboundMailbox', e.target.value)}
+          <input value={mailbox} onChange={(e) => set('inboundMailbox', e.target.value)} readOnly={locked}
             placeholder="support@companydomain.com" style={inputStyle} />
           <div style={{ fontSize: 12, color: NX.faint, marginTop: 4, marginBottom: 12 }}>
             Its own mailbox - never the Tasks reply mailbox. Ticket emails are sent with a per-ticket reply

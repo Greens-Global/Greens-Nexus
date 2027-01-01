@@ -4,7 +4,8 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 // Tiers (Neil, 11/02/2026): only a Super Administrator (level 5) sets the
 // company walls or flags a group "Super Administrators"; the walls panel
 // counts Super Administrators as the owner tier plus flagged-group members,
-// once each; Administrators stay inside their companies either way.
+// once each. With the walls off an Administrator sees every company too
+// (Pranshu, 11/11/2026), and the panel says so.
 
 let level = 5;
 const confirm = vi.fn(() => Promise.resolve(false));
@@ -22,6 +23,8 @@ vi.mock('../api', () => ({
         { email: 'sam@x.com', role: 'administrator' },
       ]));
       if (key === 'getGroups') return vi.fn(() => Promise.resolve([
+        { id: 'g-wide', name: 'Everyone Extra', company_id: '', is_global_admin: 0, is_job_role: 0, members: [], allowed_modules: [] },
+        { id: 'g-acme', name: 'Acme Extra', company_id: 'acme', is_global_admin: 0, is_job_role: 0, members: [], allowed_modules: [] },
         { id: 'g-ga', name: 'Across Companies', is_global_admin: 1, is_job_role: 0, members: ['NEIL@x.com', 'extra@x.com'], allowed_modules: [] },
       ]));
       return vi.fn(() => Promise.resolve([]));
@@ -44,15 +47,17 @@ async function openGroups() {
 }
 
 describe('Access > Groups > Company walls', () => {
-  it('a Super Administrator sees the switch, and the copy keeps Administrators walled', async () => {
+  it('a Super Administrator sees the switch, and the copy says who the walls confine', async () => {
     await openGroups();
     // neil + visesh (owners) + extra (flagged group); NEIL@ in the group is neil, counted once.
     expect(await screen.findByText(/3 super administrators/)).toBeInTheDocument();
-    expect(screen.getByText(/Administrators always stay inside their own companies/)).toBeInTheDocument();
+    expect(screen.getByText(/Off - Administrators and everyone below see across all companies\./)).toBeInTheDocument();
+    expect(screen.queryByText(/always stay inside/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Arm walls/ }));
     await vi.waitFor(() => expect(confirm).toHaveBeenCalled());
     const msg = confirm.mock.calls[0][0];
-    expect(msg).toMatch(/Administrators are confined to their companies either way/);
+    expect(msg).toMatch(/private for Administrators and everyone below/);
+    expect(msg).not.toMatch(/either way/);
     expect(msg).not.toMatch(/Mark a group/);
   });
 
@@ -72,5 +77,23 @@ describe('Access > Groups > Company walls', () => {
     await openGroups();
     fireEvent.click(screen.getByRole('button', { name: /New group/ }));
     expect(screen.queryByLabelText(/Super Administrators \(sees every company\)/)).not.toBeInTheDocument();
+  });
+
+  // What the server always refuses is not offered (Settings review, 01/01/2027).
+  it('an Administrator edits a company group, not an org-wide or a flagged one', async () => {
+    await openGroups();
+    await screen.findByText('+ Everyone Extra');
+    expect(screen.getAllByTitle('Edit group')).toHaveLength(3);
+    cleanup();
+    level = 4;
+    await openGroups();
+    await screen.findByText('+ Everyone Extra');
+    expect(screen.getAllByTitle('Edit group')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: /^Delete group Acme Extra/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Delete group Everyone Extra/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete group Across Companies/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /New group/ }));
+    expect(screen.queryByText('Org-wide (no company)')).toBeNull();
+    expect(screen.getByText('Pick a company')).toBeInTheDocument();
   });
 });

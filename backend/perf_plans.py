@@ -94,9 +94,8 @@ def seat_or_404(db: Session, user: dict, p: Optional[models.PerfPlan]) -> Seat:
 
 
 def hr_recipients(db: Session, company_id: str) -> list:
-    ent = db.get(models.HrEntity, company_id) if company_id else None
-    hr = _low(ent.hr_contact_email if ent else "")
-    return [hr] if hr else []
+    import hr_access
+    return hr_access.hr_contacts(db, company_id)   # a company may have several
 
 
 def _expectations(items) -> list:

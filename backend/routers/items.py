@@ -828,6 +828,31 @@ def _seed_types_if_empty(db: Session) -> None:
     db.commit()
 
 
+# A removed type's row, kept so that bringing the type back (Undo, adding it
+# again, an import) brings back its Borrowable switch and longest loan too:
+# those are a Super Administrator's, and a manager may remove and add a type.
+_REMOVED_TYPES_KEY = "items.removed_types"
+
+
+def _keep_removed_type(db: Session, row: ItemType, actor: str) -> None:
+    import scoped_settings
+    kept = {"name": row.name, "sort_order": row.sort_order or 0, "created_by": row.created_by or "",
+            "created_at": row.created_at or "", "borrowable": row.borrowable, "max_loan_days": row.max_loan_days or 0}
+    scoped_settings.merge_save(db, _REMOVED_TYPES_KEY, lambda stored: {**stored, _type_key(row.name): kept}, actor)
+
+
+def _new_type(db: Session, name: str, sort_order: int, actor: str) -> ItemType:
+    """The row for a type being added - the one it had before, when it was
+    removed earlier."""
+    import scoped_settings
+    was = scoped_settings.saved(db, _REMOVED_TYPES_KEY).get(_type_key(name))
+    if not isinstance(was, dict):
+        return ItemType(name=name, sort_order=sort_order, created_by=actor, created_at=_now_iso())
+    return ItemType(name=name, sort_order=was.get("sort_order", sort_order), created_by=was.get("created_by") or actor,
+                    created_at=was.get("created_at") or _now_iso(), borrowable=was.get("borrowable"),
+                    max_loan_days=was.get("max_loan_days") or 0)
+
+
 def _type_names(db: Session) -> list:
     _seed_types_if_empty(db)
     return [r.name for r in db.query(ItemType).order_by(ItemType.sort_order, ItemType.name).all()]
@@ -1026,7 +1051,7 @@ def import_items(body: ItemImportRequest, user: dict = Depends(require_items_adm
         if match_key and match_key in canon:
             canon[k] = canon[match_key]    # variant of an existing type → reuse it
         else:
-            db.add(ItemType(name=label, sort_order=next_type_order, created_by=user["email"], created_at=now))
+            db.add(_new_type(db, label, next_type_order, user["email"]))
             canon[k] = label
             next_type_order += 1
             added_types.append(label)
@@ -1636,7 +1661,7 @@ def add_item_type(body: ItemTypeIn, user: dict = Depends(require_items_admin), d
     if any(_type_key(r.name) == _type_key(name) for r in rows):
         return _type_names(db)
     nxt = max([r.sort_order for r in rows], default=0) + 1
-    db.add(ItemType(name=name, sort_order=nxt, created_by=user["email"], created_at=_now_iso()))
+    db.add(_new_type(db, name, nxt, user["email"]))
     db.commit()
     return _type_names(db)
 
@@ -1752,6 +1777,7 @@ def delete_item_type(name: str, user: dict = Depends(require_items_admin), db: S
         raise HTTPException(400, "“Other” is the fallback type and can't be removed.")
     row = next((r for r in db.query(ItemType).all() if r.name.lower() == name.strip().lower()), None)
     if row:
+        _keep_removed_type(db, row, user["email"])
         db.delete(row)
         db.commit()
     return _type_names(db)

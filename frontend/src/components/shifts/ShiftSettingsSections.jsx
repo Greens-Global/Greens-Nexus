@@ -22,7 +22,7 @@ import { formatHHMM } from '../../lib/datetime';
 import { useListNav } from '../../lib/listNav';
 import { matchPeople } from '../../lib/peopleSearch';
 import { PersonSelect } from '../../tasks/components';
-import AsyncSection, { Spinner, SkeletonBlocks } from '../AsyncState';
+import AsyncSection, { Spinner, SkeletonBlocks, ErrorBanner } from '../AsyncState';
 import { SettingRow, SwitchRow, NumberBox, SettingCard } from '../settings/SettingsUI';
 import { Avatar } from '../ShiftScheduleExtras';
 import { SHIFT_COLORS, orderGroups, alpha, DEFAULT_SHIFT_COLOR, paidMinutes } from './shiftLib';
@@ -627,18 +627,26 @@ export function TimeOffReasons({ toastOk, toastErr, company = '', onOverride }) 
   const [list, setList] = useState(null);
   const [draft, setDraft] = useState('');
   const [own, setOwn] = useState(false);   // the company has a list of its own
+  const [err, setErr] = useState('');      // a failed load is never an empty list: a save replaces the whole list
+  const [tick, setTick] = useState(0);
+  const [busy, setBusy] = useState(false);
   useEffect(() => { if (list && company) onOverride?.(own); }, [list, own, company, onOverride]);
   useEffect(() => {
     let live = true;
+    setErr('');
     // 'default' = the list for every company (the server otherwise answers with the caller's own company's).
-    api.timeOffTypes(company || 'default').then((r) => { if (live) { setList(r.custom || []); setOwn(!!r.hasOverride); } }).catch(() => { if (live) setList([]); });
+    api.timeOffTypes(company || 'default').then((r) => { if (live) { setList(r.custom || []); setOwn(!!r.hasOverride); } }).catch((e) => { if (live) { setList(null); setErr(e?.message || 'Could not load the time off reasons.'); } });
     return () => { live = false; };
-  }, [company]);
+  }, [company, tick]);
   async function save(next, reset = false) {
+    if (busy) return;
+    setBusy(true);
     try { const r = await api.timeOffTypesSave(reset ? { custom: [], reset: true } : { custom: next }, company || 'default'); setList(r.custom); setOwn(!!r.hasOverride); setDraft(''); toastOk?.(reset ? 'Back to the default reasons.' : 'Time off reasons saved.'); }
     catch (e) { toastErr?.(e.message || 'Could not save the reasons.'); }
+    finally { setBusy(false); }
   }
-  if (!list) return null;
+  if (err) return <ErrorBanner message={err} onRetry={() => setTick((t) => t + 1)} />;
+  if (!list) return <SkeletonBlocks count={1} height={36} borderRadius={8} />;
   const add = () => { const v = draft.trim(); if (v) save([...list, v]); };
   return (
     <div>
@@ -647,17 +655,17 @@ export function TimeOffReasons({ toastOk, toastErr, company = '', onOverride }) 
         {list.map((r) => (
           <span key={r} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, border: '1px solid var(--line)', borderRadius: 999, padding: '2px 4px 2px 10px' }}>
             {r}
-            <button type="button" aria-label={`Remove ${r}`} onClick={() => save(list.filter((x) => x !== r))} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'inline-flex', padding: 2 }}><X size={12} /></button>
+            <button type="button" aria-label={`Remove ${r}`} disabled={busy} onClick={() => save(list.filter((x) => x !== r))} style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', display: 'inline-flex', padding: 2 }}><X size={12} /></button>
           </span>
         ))}
         <input className="form-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="e.g. Jury Duty" aria-label="New time off reason"
           onKeyDown={(e) => { if (e.key === 'Enter') add(); }} style={{ width: 150, fontSize: 13, padding: '3px 8px' }} />
-        <button type="button" className="secondary-btn" onClick={add} disabled={!draft.trim()} style={{ fontSize: 12 }}>Add Reason</button>
+        <button type="button" className="secondary-btn" onClick={add} disabled={busy || !draft.trim()} style={{ fontSize: 12 }}>Add Reason</button>
       </div>
       {company && (
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {own ? 'This company has reasons of its own.' : 'Using the default reasons; a change here is this company\'s alone.'}
-          {own && <button type="button" className="secondary-btn" onClick={() => save([], true)} style={{ fontSize: 12 }}>Use the Default</button>}
+          {own && <button type="button" className="secondary-btn" disabled={busy} onClick={() => save([], true)} style={{ fontSize: 12 }}>Use the Default</button>}
         </div>
       )}
     </div>

@@ -60,7 +60,8 @@ describe('Weather Alerts settings', () => {
     fireEvent.click(screen.getByLabelText('Post a quiet Teams line for a heads-up'));
     fireEvent.click(screen.getByRole('button', { name: /Save/ }));
     await waitFor(() => expect(weatherWatchSettingsSave).toHaveBeenCalledTimes(1));
-    expect(weatherWatchSettingsSave.mock.calls[0][0]).toMatchObject({ companies: { ent1: true, ent2: true }, majorChance: 80, quietStart: '22:00', headsUpTeams: false });
+    // Only what changed: the rest may be somebody else's newer change.
+    expect(weatherWatchSettingsSave.mock.calls[0][0]).toEqual({ companies: { ent2: true }, majorChance: 80, quietStart: '22:00', headsUpTeams: false });
     expect(toastOk).toHaveBeenCalledWith('Weather alert settings saved.');
   });
 

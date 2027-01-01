@@ -42,7 +42,9 @@ const trimmed = (f) => (f ? { codes: Object.fromEntries(Object.entries(f.codes).
 // one title per setting. With a company fixed it reports whether that
 // company has names of its own (`onOverride`), for the group's chip.
 export default function PayrollExportCodes({ toastOk, toastErr, company: scoped = '', onOverride }) {
-  const [companies, setCompanies] = useState(null);   // null while loading
+  // null while loading; not needed when the company is fixed.
+  const [companies, setCompanies] = useState(scoped ? [] : null);
+  const [attempt, setAttempt] = useState(0);
   const [company, setCompany] = useState(scoped);
   useEffect(() => { if (scoped) setCompany(scoped); }, [scoped]);
   const [data, setData] = useState(null);
@@ -57,6 +59,7 @@ export default function PayrollExportCodes({ toastOk, toastErr, company: scoped 
   const fileRef = useRef(null);
 
   useEffect(() => {
+    if (scoped) return undefined;
     let alive = true;
     api.getEntities()
       .then((d) => {
@@ -65,22 +68,22 @@ export default function PayrollExportCodes({ toastOk, toastErr, company: scoped 
         setCompanies(list);
         setCompany((c) => c || list[0]?.id || '');
       })
-      .catch(() => { if (alive) { setCompanies([]); setCompany(''); } });
+      .catch((e) => { if (alive) setErr(e?.message || 'Could not load the companies.'); });
     return () => { alive = false; };
-  }, []);
+  }, [scoped, attempt]);
 
   // Only the latest request lands, so a slow answer for the company picked
   // before never overwrites the one picked now.
   const seq = useRef(0);
   const load = useCallback(() => {
-    if (companies === null) return;
+    if (companies === null && !scoped) return;
     const mine = ++seq.current;
     setErr('');
     setData(null);
     api.timeExportCodesGet(company)
       .then((d) => { if (mine === seq.current) setData(d); })
       .catch((e) => { if (mine === seq.current) setErr(e?.message || 'Could not load the payroll export codes.'); });
-  }, [company, companies]);
+  }, [company, companies, scoped]);
   useEffect(() => { load(); }, [load]);
 
   // True once the names are saved. `qbCreate` undefined leaves the saved
@@ -189,7 +192,7 @@ export default function PayrollExportCodes({ toastOk, toastErr, company: scoped 
       {err ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'hsl(var(--color-red))', paddingTop: 10 }}>
           <span style={{ flex: 1 }}>{err}</span>
-          <button type="button" className="secondary-btn" style={{ fontSize: 12 }} onClick={load}>Retry</button>
+          <button type="button" className="secondary-btn" style={{ fontSize: 12 }} onClick={companies === null ? () => { setErr(''); setAttempt((n) => n + 1); } : load}>Retry</button>
         </div>
       ) : !data || !form ? (
         <div style={{ marginTop: 12 }}><SkeletonBlocks count={2} height={36} borderRadius={8} /></div>

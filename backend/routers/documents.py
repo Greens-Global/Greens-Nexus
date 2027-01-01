@@ -2092,6 +2092,8 @@ def update_letterhead(lid: str, body: LetterheadUpdate, user: dict = Depends(get
     is_admin = user["level"] >= _ADMIN_LEVEL
     if not is_admin and row.created_by != user["email"]:
         raise HTTPException(403, "You can only edit letterheads you created")
+    if not is_admin and row.is_default:   # every letter falls back to it
+        raise HTTPException(403, "Only an administrator can edit the default letterhead")
     if body.name is not None:
         if not body.name.strip():
             raise HTTPException(400, "name cannot be blank")
@@ -2113,21 +2115,49 @@ def update_letterhead(lid: str, body: LetterheadUpdate, user: dict = Depends(get
     return _ser_letterhead(row)
 
 
+def _letterhead_settings(db: Session, lid: str) -> list[str]:
+    """The HR settings that print on this letterhead, for every company or for
+    one, in words. Without it HR Letters would print on another company's
+    default, and a probation letter or a packet on none."""
+    import hr_letters
+    import hr_probation
+    from models import HrPacketSetting, NexusSetting
+    out = []
+    for base, words in ((hr_letters.SETTINGS_BASE, "HR Letters"), (hr_probation.SETTING_KEY, "Probation")):
+        rows = db.query(NexusSetting.value).filter(
+            or_(NexusSetting.key == base, NexusSetting.key.startswith(f"{base}:", autoescape=True))).all()
+        for (value,) in rows:
+            try:
+                cfg = json.loads(value or "{}")
+            except (TypeError, ValueError):
+                continue
+            if isinstance(cfg, dict) and cfg.get("letterheadId") == lid:
+                out.append(f"the {words} settings")
+                break
+    if db.query(HrPacketSetting).filter(HrPacketSetting.letterhead_id == lid).first():
+        out.append("the Hiring Documents settings")
+    return out
+
+
 @router.delete("/letterheads/{lid}")
 def delete_letterhead(lid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     row = db.query(DocLetterhead).filter(DocLetterhead.id == lid).first()
     if row:
         if user["level"] < _ADMIN_LEVEL and row.created_by != user["email"]:
             raise HTTPException(403, "You can only delete letterheads you created")
+        if user["level"] < _ADMIN_LEVEL and row.is_default:
+            raise HTTPException(403, "Only an administrator can delete the default letterhead")
         # Same story as delete_template above: letterhead_id is a plain string
         # with no FK, and a template or document left pointing at a deleted
         # letterhead exports with no letterhead at all.
         templates = db.query(DocTemplate).filter(DocTemplate.letterhead_id == lid).count()
         documents = db.query(Document).filter(Document.letterhead_id == lid).count()
-        if templates or documents:
-            used = " and ".join(f"{n} {one if n == 1 else many}" for n, one, many in
-                                ((templates, "template", "templates"), (documents, "document", "documents")) if n)
-            raise HTTPException(409, f"Cannot delete a letterhead that is still used by {used} - "
+        used = [f"{n} {one if n == 1 else many}" for n, one, many in
+                ((templates, "template", "templates"), (documents, "document", "documents")) if n]
+        used += _letterhead_settings(db, lid)
+        if used:
+            words = used[0] if len(used) == 1 else f"{', '.join(used[:-1])} and {used[-1]}"
+            raise HTTPException(409, f"Cannot delete a letterhead that is still used by {words} - "
                                      "switch them to another letterhead first")
         db.delete(row); db.commit()
     return {"ok": True}
