@@ -82,28 +82,34 @@ def _display(value, unit: str) -> str:
     return f"{value:g}"
 
 
-def score(db, email: str, month: str = "", today: date | None = None, metrics: dict | None = None) -> dict:
-    """The person's score for the month (default this month)."""
+def score(db, email: str, month: str = "", today: date | None = None, metrics: dict | None = None,
+          hand: dict | None = None) -> dict:
+    """The person's score for the month (default this month). `hand`: what
+    team_scores already read for everyone - roles, versions, items, libraries
+    and ratings."""
     email = (email or "").lower()
     today = today or perf_metrics.local_today()
     start, end = month_bounds(month, today)
     period = start[:7]
-    role = sc.role_of_person(db, email)
+    role = hand["roles"].get(email) if hand else sc.role_of_person(db, email)
     out = {"email": email, "name": perf.name_of(db, email), "period": period, "start": start, "end": end,
            "role": {"id": role.id, "name": role.name} if role else None, "scorecard": None, "items": [],
            "score": None, "overTarget": 0, "measuredWeight": 0, "status": "no_role" if not role else "no_scorecard"}
     if not role:
         return out
-    version = sc.active_for(db, role.id, date.fromisoformat(start))
+    version = hand["versions"].get(role.id) if hand else sc.active_for(db, role.id, date.fromisoformat(start))
     if not version:
         return out
     emp = perf.employee(db, email)
-    lib = sc.library_map(db, (emp.company if emp else "") or version.company_id)
+    cid = (emp.company if emp else "") or version.company_id
+    if hand and cid not in hand["libs"]:
+        hand["libs"][cid] = sc.library_map(db, cid)
+    lib = hand["libs"][cid] if hand else sc.library_map(db, cid)
     nums = metrics if metrics is not None else perf_metrics.scorecard(db, email, start, end, today)
     values = {m["key"]: m for m in nums.get("metrics", [])}
-    rated = ratings_for(db, email, period)
+    rated = hand["rated"].get(email, {}) if hand else ratings_for(db, email, period)
     items, measured, points, over_pts = [], 0, 0.0, 0.0
-    for it in sc.items_of(db, version):
+    for it in hand["items"][version.id] if hand else sc.items_of(db, version):
         k = lib.get(it["kpi"]) or {"name": it["kpi"], "unit": "", "direction": "high", "source": "nexus"}
         value, rating = None, None
         if k["source"] == "manual":
@@ -146,7 +152,18 @@ def team_scores(db, manager: str, month: str = "", today: date | None = None) ->
     today = today or perf_metrics.local_today()
     start, end = month_bounds(month, today)
     nums = perf_metrics.scorecards(db, reports, start, end, today)
-    return [score(db, em, month, today, nums.get(em) or {"metrics": []}) for em in reports]
+    import perf_kpis
+    roles = perf_kpis.roles_of(db, reports)
+    versions = {rid: sc.in_force(rows, date.fromisoformat(start))
+                for rid, rows in sc.versions_by(db, sorted({r.id for r in roles.values()})).items()}
+    R = models.PerfKpiRating
+    rated: dict = {}
+    for r in db.query(R).filter(R.email.in_(reports), R.period == start[:7]).all():
+        rated.setdefault(r.email, {})[r.kpi_key] = r
+    hand = {"roles": roles, "versions": versions, "items": sc.items_by(db, [v for v in versions.values() if v]),
+            "rated": rated, "libs": {}}
+    with perf.people_in_hand(db):
+        return [score(db, em, month, today, nums.get(em) or {"metrics": []}, hand) for em in reports]
 
 
 def rate(db, user: dict, email: str, kpi_key: str, month: str, value, reason: str, today: date | None = None):
@@ -155,6 +172,8 @@ def rate(db, user: dict, email: str, kpi_key: str, month: str, value, reason: st
     person's scorecard that month."""
     email = (email or "").lower()
     me = (user.get("email") or "").lower()
+    if perf.is_self(user, email):
+        raise HTTPException(403, "Nobody rates their own KPI - whoever leads you, or HR, does.")
     if not (perf.over(db, me, email) or perf.hr_for_person(db, user, email)):
         raise HTTPException(403, "Only the person's manager chain or HR rates a manual KPI")
     today = today or perf_metrics.local_today()
@@ -169,7 +188,7 @@ def rate(db, user: dict, email: str, kpi_key: str, month: str, value, reason: st
     emp = perf.employee(db, email)
     k = sc.library_map(db, (emp.company if emp else "") or (version.company_id if version else "")).get(kpi_key)
     if k is None:
-        r = perf_kpis.manual_row(db, kpi_key)
+        r = perf_kpis.manual_row(db, kpi_key, (emp.company if emp else "") or "")
         k = {"source": "manual", "unit": r.unit or "rating"} if r is not None else None
     if not k or k["source"] != "manual":
         raise HTTPException(400, "Only a manual KPI is rated by hand - Nexus measures the others")

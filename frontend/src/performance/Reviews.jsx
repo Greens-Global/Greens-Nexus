@@ -354,7 +354,10 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
       .catch(e => { if (live) setErr(e?.message || 'Could not load the review.'); });
     return () => { live = false; };
   }, [reviewId]);
-  const saved = (x) => { setR(x); setScores(x.goalScores || scores); onChanged?.(x); };
+  // Only the manager's own save replaces the scores on screen: any other part
+  // of the page reloading the review must not blank scores not saved yet.
+  const refreshed = (x) => { setR(x); onChanged?.(x); };
+  const saved = (x) => { setScores(x.goalScores || scores); refreshed(x); };
   const choose = !!r && !!r.role.principal && (r.can.editManager || r.can.secondReview);
   const second = choose && (writing === 'second' || (!writing && (r.secondReviews || []).some(s => s.mine)));
   const seconds = (r?.secondReviews || []).filter(s => s.submittedAt && !(second && s.mine));
@@ -391,12 +394,12 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
               {r.peerFeedback && (
                 <Section title="Feedback From Colleagues" aside={<span style={{ ...muted, display: 'inline-flex', alignItems: 'center', gap: 4 }}><Lock size={12} aria-hidden="true" /> Never shown to them</span>}>
                   <ReviewFeedback r={r} me={r.role.manager ? r.managerEmail : ''} toastOk={toastOk} toastErr={toastErr}
-                    onAsked={() => api.perfReview(reviewId).then(saved).catch(() => {})} />
+                    onAsked={() => api.perfReview(reviewId).then(refreshed).catch(() => {})} />
                 </Section>
               )}
             </div>
             <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
-              <SelfPart r={r} onSaved={saved} toastOk={toastOk} toastErr={toastErr} />
+              <SelfPart r={r} onSaved={refreshed} toastOk={toastOk} toastErr={toastErr} />
               {choose && (
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                   <span style={{ ...muted, flex: '1 1 200px' }}>{r.managerName} writes this review. You can add your own beside it, or write it for them.</span>
@@ -405,11 +408,11 @@ export function ReviewModal({ reviewId, onClose, onChanged, toastOk, toastErr })
                 </div>
               )}
               <ManagerPart key={scoring ? 'edit' : 'read'} r={shownManager} scores={scores} onSaved={saved} toastOk={toastOk} toastErr={toastErr} />
-              {second && r.can.secondReview && <SecondForm r={r} onSaved={saved} onClose={() => setWriting('done')} toastOk={toastOk} toastErr={toastErr} />}
+              {second && r.can.secondReview && <SecondForm r={r} onSaved={refreshed} onClose={() => setWriting('done')} toastOk={toastOk} toastErr={toastErr} />}
               <SecondReviews rows={seconds} />
               {r.employeeComment && !r.can.acknowledge && <Section title="Employee Comments"><div style={{ fontSize: 13, whiteSpace: 'pre-wrap' }}>{r.employeeComment}</div></Section>}
               {r.can.acknowledge && <Acknowledge r={r} onClose={onClose} toastErr={toastErr} />}
-              <HrPart r={r} onSaved={saved} onRemoved={() => { onChanged?.(); onClose?.(); }} toastOk={toastOk} toastErr={toastErr} />
+              <HrPart r={r} onSaved={refreshed} onRemoved={() => { onChanged?.(); onClose?.(); }} toastOk={toastOk} toastErr={toastErr} />
             </div>
           </div>
         </div>

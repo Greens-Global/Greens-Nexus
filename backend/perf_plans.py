@@ -281,7 +281,7 @@ ACTION_WORDS = {"drafted": "Drafted", "sent_to_hr": "Sent to HR", "started": "St
 
 def plan_out(db: Session, user: dict, p: models.PerfPlan, s: Optional[Seat] = None) -> dict:
     s = s or Seat(db, user, p)
-    today = date.today().isoformat()
+    today = perf.local_today()
     out = {
         "id": p.id, "companyId": p.company_id or "", "employeeEmail": p.employee_email,
         "employeeName": perf.name_of(db, p.employee_email), "managerEmail": p.manager_email or "",
@@ -344,7 +344,7 @@ def waiting_on(db: Session, user: dict) -> list:
                                                           P.acknowledged_at == "").all()]
     if perf.hr_reach(db, user) is False:
         return out
-    today = date.today().isoformat()
+    today = perf.local_today()
     for p in db.query(P).filter(P.status.in_(("proposed", "active"))).limit(300).all():
         if p.employee_email == me or not perf.hr_for(db, user, p.company_id or ""):
             continue

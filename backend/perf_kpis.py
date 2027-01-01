@@ -81,7 +81,12 @@ def is_manual(key: str) -> bool:
 
 
 def manual_row(db, key: str, company_id: str = ""):
-    rows = db.query(models.PerfKpi).filter(models.PerfKpi.key == key).all()
+    return _of(db.query(models.PerfKpi).filter(models.PerfKpi.key == key).all(), company_id)
+
+
+def _of(rows: list, company_id: str = ""):
+    """Two companies may each have a KPI under one key: the person's company's
+    own first, then the one every company shares."""
     return next((r for r in rows if (r.company_id or "") == (company_id or "")), None) or next(
         (r for r in rows if not r.company_id), None) or (rows[0] if rows else None)
 
@@ -323,9 +328,21 @@ def roles_of(db, emails: list) -> dict:
 
 
 def _library(db, keys: set) -> dict:
-    """{key: PerfKpi} for the entered KPIs among `keys`."""
+    """{key: [PerfKpi ...]} for the entered KPIs among `keys` - _of picks the
+    person's."""
+    out: dict = {}
     want = [k for k in keys if is_manual(k)]
-    return {r.key: r for r in db.query(models.PerfKpi).filter(models.PerfKpi.key.in_(want)).all()} if want else {}
+    for r in db.query(models.PerfKpi).filter(models.PerfKpi.key.in_(want)).all() if want else []:
+        out.setdefault(r.key, []).append(r)
+    return out
+
+
+def _companies(db, emails) -> dict:
+    """{email: their company} in one read."""
+    E = models.NexusEmployee
+    rows = db.query(E.work_email, E.company).filter(func.lower(E.work_email).in_(list(emails) or ["-"])).all()
+    found = {_low(em): c or "" for em, c in rows}
+    return {e: found.get(e, "") for e in emails}
 
 
 def status_of(good: str, value: Optional[float], target: float) -> str:
@@ -389,6 +406,7 @@ def for_people(db, emails: list, *, trends: bool = False, today: str = "") -> di
                 for t in targets.get(em, []) if t.kpi_key not in have]
         plan[em] = got
     lib = _library(db, {g["key"] for v in plan.values() for g in v})
+    cos = _companies(db, ems) if lib else {}
     nexus = {g["key"] for v in plan.values() for g in v if g["key"] in perf_metrics.METRICS}
     who = [em for em, v in plan.items() if any(g["key"] in perf_metrics.METRICS for g in v)]
     d_today = date.fromisoformat(today)
@@ -401,7 +419,7 @@ def for_people(db, emails: list, *, trends: bool = False, today: str = "") -> di
         rows = []
         for g in got:
             key = g["key"]
-            m = lib.get(key)
+            m = _of(lib.get(key) or [], cos.get(em, ""))
             d = (m.name, m.unit or "", m.direction or "high", "now", m.description or "") if m is not None else definition(db, key)
             if d is None:
                 continue
@@ -556,13 +574,15 @@ def give(db, user: dict, *, kpi: str, target, people: list | None = None, role_i
     elif not ems:
         raise HTTPException(400, "Pick who has it.")
     for e in ems:
-        if e == me or not may_set_person(db, user, e):
+        if perf.is_self(user, e) or not may_set_person(db, user, e):
             raise HTTPException(403, "You can set KPIs for the people on your team.")
-    d = definition(db, kpi)
-    if d is None or kpi in NOT_A_KPI:
+    cos = {"": role.company_id or ""} if role is not None else _companies(db, ems)
+    defs = {c: definition(db, kpi, c) for c in set(cos.values()) | {""}}
+    if kpi in NOT_A_KPI or any(defs[c] is None for c in cos.values()):
         raise HTTPException(400, "Pick one of the KPIs.")
     goal = _number(target)
-    check_target(d, goal)
+    for c in cos.values():
+        check_target(defs[c], goal)
     T = models.PerfKpiTarget
     today = date.fromisoformat(perf.local_today())
     out = []
@@ -570,7 +590,7 @@ def give(db, user: dict, *, kpi: str, target, people: list | None = None, role_i
         r = role if e is None else roles_of(db, [e]).get(e)
         v = sc.active_for(db, r.id, today) if r is not None else None
         if v is not None and any(it["kpi"] == kpi for it in sc.items_of(db, v)):
-            raise HTTPException(409, f"{d[0]} is already on the {r.name} scorecard, which bonuses read - change its target there "
+            raise HTTPException(409, f"{defs[cos.get(e or '', '')][0]} is already on the {r.name} scorecard, which bonuses read - change its target there "
                                      "(Settings > Performance > KPI Scorecards).")
         where = clean_site(db, site) if role is not None else site_for(db, user, kpi, e, sites or {}, site)
         q = db.query(T).filter(T.ended_at == "", T.kpi_key == kpi)
@@ -581,11 +601,12 @@ def give(db, user: dict, *, kpi: str, target, people: list | None = None, role_i
                 kpi_key=kpi, target=goal, kpi_site=where, created_by=me, created_at=perf.now_iso(), ended_at="", ended_by="")
         db.add(row)
         out.append(row)
-    text = display(goal, d[1]) + (" or less" if d[2] == "low" and goal else "")
     M = models.NexusGroupMember
     tell = ems if role is None else [_low(m.email) for m in db.query(M).filter(M.group_id == role.id).all()]
     for e in tell:
         if e != me and perf.on_staff(perf.employee(db, e)):
+            d = defs[cos.get(e if role is None else "", "")]
+            text = display(goal, d[1]) + (" or less" if d[2] == "low" and goal else "")
             notify_rollup.upsert_rollup(
                 db, recipient=e, key=f"perf-kpi-new:{perf.local_today()}", title="New KPI for You",
                 line=f"{perf.name_of(db, me)} set a KPI with you: {d[0]}, target {text}.",
@@ -596,6 +617,8 @@ def give(db, user: dict, *, kpi: str, target, people: list | None = None, role_i
 def end(db, user: dict, row) -> None:
     if row is None or row.ended_at:
         raise HTTPException(404, "KPI not found")
+    if row.email and perf.is_self(user, row.email):
+        raise HTTPException(403, "Nobody ends their own KPI - whoever leads you, or HR, does.")
     ok = may_set_person(db, user, row.email) if row.email else may_set_role(db, user, db.get(models.NexusGroup, row.role_id))
     if not ok:
         raise HTTPException(404, "KPI not found")
@@ -610,13 +633,13 @@ def missing_entries(db, emails: list, period: str) -> list:
     keys = {t.kpi_key for v in got.values() for t in v if is_manual(t.kpi_key)}
     if not keys:
         return out
-    lib = _library(db, keys)
+    lib, cos = _library(db, keys), _companies(db, got)
     R = models.PerfKpiRating
     have = {(r.email, r.kpi_key) for r in db.query(R).filter(R.period == period, R.kpi_key.in_(sorted(keys))).all()}
     for em, rows in got.items():
         for t in rows:
-            if is_manual(t.kpi_key) and (em, t.kpi_key) not in have and (t.created_at or "")[:7] <= period and t.kpi_key in lib:
-                out.append({"email": em, "name": perf.name_of(db, em), "kpi": t.kpi_key, "kpiName": lib[t.kpi_key].name, "month": period})
+            if is_manual(t.kpi_key) and (em, t.kpi_key) not in have and perf.local_day(t.created_at)[:7] <= period and t.kpi_key in lib:
+                out.append({"email": em, "name": perf.name_of(db, em), "kpi": t.kpi_key, "kpiName": _of(lib[t.kpi_key], cos.get(em, "")).name, "month": period})
     return out
 
 
