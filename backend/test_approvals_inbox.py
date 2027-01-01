@@ -750,7 +750,7 @@ class InboxCase(unittest.TestCase):
         (row,) = self._rows(MATE, "task_date_ask")
         us = lambda iso: f"{iso[5:7]}/{iso[8:10]}/{iso[:4]}"   # noqa: E731
         self.assertEqual((row["title"], row["detail"]), ("Due Date Extension - Private plan", f"{us(SOON)} to {us(later)}"))
-        self.assertEqual((row["link"], row["person"]), ({}, {"email": "", "name": ""}))
+        self.assertEqual((row["link"], row["person"]), ({}, {"email": EMP, "name": "Erin Test"}))
         self.assertEqual([f["label"] for f in row["facts"]], ["Task", "Current Due Date", "Asked For"])
         self.assertEqual([a["key"] for a in row["actions"]], ["approve", "decline"])
         self.assertNotIn("Waiting on parts", str(row))

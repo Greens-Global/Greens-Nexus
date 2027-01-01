@@ -1319,7 +1319,7 @@ def _task_date_asks(db: Session, user: dict, ctx: dict) -> list:
     refuses it). Approve / Decline with an optional note through POST
     /tasks/{id}/due/respond; suggesting a third date is on the task.
     Somebody who may not open the task still gets the question (Neil,
-    01/01/2027): its title and the two dates, no way in and nothing else."""
+    01/01/2027): who asks, its title and the two dates, no way in and nothing else."""
     import task_due
     from routers.task_util import task_assignees
     me = _me(user)
@@ -1360,7 +1360,8 @@ def _task_date_asks(db: Session, user: dict, ctx: dict) -> list:
         now, wanted = _us_day(t.due_on or ""), _us_day(p.get("dueOn") or "")
         if not task_visible_to(db, u, t):
             if not u.get("external"):
-                out.append(row("task_date_ask", t.id,
+                out.append(row("task_date_ask", t.id, person_email=asker,
+                               person_name=_name(db, ctx, asker) if asker else "",
                                title=(f"Due Date Extension - {t.title or 'Task'}" if ext else f"New Due Date - {t.title or 'Task'}"),
                                detail=f"{now or 'No date'} to {wanted}", created_at=p.get("at") or "",
                                actions=(A_APPROVE, A_DECLINE), due=t.due_on or "",
