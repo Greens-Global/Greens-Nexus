@@ -35,6 +35,9 @@ const clamp = (v, max, min = 1) => Math.min(max, Math.max(min, Number(v) || 0));
 const TYPED = ['maxRunsPerHourCap', 'maxRecipientsCap', 'textDailyCap', 'summaryMinutes', 'webhookHosts'];
 const typedOf = (p) => Object.fromEntries(TYPED.map((k) => [k, p[k]]));
 const typedPart = (m) => typedOf(pick(m));
+const CAPS = [['maxRunsPerHourCap', RUNS_CAP, 1], ['maxRecipientsCap', RECIPIENTS_CAP, 1], ['textDailyCap', TEXT_DAILY_CAP, 1], ['summaryMinutes', SUMMARY_MAX, 5]];
+const cleanHosts = (hosts) => hosts.map((h) => h.trim().toLowerCase()).filter(Boolean);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr }) {
   const { myRole } = useRole();
@@ -62,26 +65,30 @@ export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr 
   const dirty = typedDirty || Object.values(secrets).some((s) => s);
   const discard = () => { resetTyped(); setSecrets({}); };
 
-  // Writes `next` over what is saved; true once it landed.
-  async function save(next, { reset = false, typed = {} } = {}) {
+  // Sends only `next` - the server lays it over what is stored now, so a page
+  // open since this morning never puts back what somebody changed. True once it landed.
+  async function save(next, { reset = false, typed = null } = {}) {
     setBusy(true);
     try {
-      const body = { ...pick(meta), ...next };
-      body.maxRunsPerHourCap = clamp(body.maxRunsPerHourCap, RUNS_CAP);
-      body.maxRecipientsCap = clamp(body.maxRecipientsCap, RECIPIENTS_CAP);
-      body.textDailyCap = clamp(body.textDailyCap, TEXT_DAILY_CAP);
-      body.summaryMinutes = clamp(body.summaryMinutes, SUMMARY_MAX, 5);
-      body.webhookHosts = body.webhookHosts.map((h) => h.trim().toLowerCase()).filter(Boolean);
+      const body = { ...next };
+      for (const [k, max, min] of CAPS) if (k in body) body[k] = clamp(body[k], max, min);
+      if ('webhookHosts' in body) {
+        // Which hosts were added and taken off, so a host somebody else listed
+        // meanwhile stays with its secret (the whole list is for a server from before 01/2027).
+        body.webhookHosts = cleanHosts(body.webhookHosts);
+        body.webhookHostsAdd = body.webhookHosts.filter((h) => !saved.webhookHosts.includes(h));
+        body.webhookHostsRemove = saved.webhookHosts.filter((h) => !body.webhookHosts.includes(h));
+      }
       // Secrets are keyed by the host as it is saved (trimmed, lowercase).
       const typedSecrets = {};
-      for (const [h, s] of Object.entries(typed)) {
+      for (const [h, s] of Object.entries(typed || {})) {
         const k = h.trim().toLowerCase();
-        if (s && body.webhookHosts.includes(k)) typedSecrets[k] = s;
+        if (s && cleanHosts(vals.webhookHosts).includes(k)) typedSecrets[k] = s;
       }
       if (Object.keys(typedSecrets).length) body.webhookSecrets = typedSecrets;
       if (reset) body.override = false;
       const m = await api.wfSettingsSave(body, company);
-      if (next === draft || reset) { setSecrets({}); setDraft(typedPart(m)); }
+      if (typed || reset) { setSecrets({}); setDraft(typedPart(m)); }
       setMeta(m);
       toastOk?.(reset ? 'Back to the default for every company.' : 'Saved.');
       return true;
@@ -90,7 +97,7 @@ export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr 
   }
   // A switch saves only itself, never the typed draft beside it.
   const flip = (key) => (v) => save({ [key]: v });
-  const saveTyped = () => save(draft, { typed: secrets });
+  const saveTyped = () => save(Object.fromEntries(TYPED.filter((k) => !same(draft[k], saved[k])).map((k) => [k, draft[k]])), { typed: secrets });
   useGroupDirty(dirty && canEdit, saveTyped);
   const setVals = (fn) => setDraft((d) => typedOf(fn({ ...saved, ...d })));
 
@@ -176,7 +183,7 @@ export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr 
                   <input className="form-input" type="password" autoComplete="new-password" value={secrets[h] || ''} aria-label={`Secret for ${h || `host ${i + 1}`}`}
                     placeholder={secretsSet.has(h) ? 'Type a new secret to replace it' : 'Secret'} disabled={!isGA || busy || !h}
                     onChange={(e) => setSecrets((p) => ({ ...p, [h]: e.target.value }))} />
-                  <span className={`nx-set-badge${secretsSet.has(h) ? ' is-own' : ''}`}>{secretsSet.has(h) ? 'Secret Set' : 'No Secret'}</span>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>{secretsSet.has(h) ? 'Secret Set' : 'No Secret'}</span>
                   <button type="button" className="icon-btn" aria-label={`Remove ${h || `host ${i + 1}`}`} disabled={!isGA || busy}
                     onClick={() => setVals((p) => ({ ...p, webhookHosts: p.webhookHosts.filter((_, j) => j !== i) }))}><Trash2 size={14} /></button>
                 </div>
@@ -195,7 +202,7 @@ export function WorkflowsSettings({ company = '', onOverride, toastOk, toastErr 
         </p>
       ) : (
         <SaveRow dirty={dirty} busy={busy} onSave={saveTyped} onDiscard={discard} style={{ margin: 0, padding: '12px 18px' }}
-          onUseDefault={company && meta.override ? () => save(pick(meta), { reset: true }) : undefined}
+          onUseDefault={company && meta.override ? () => save({}, { reset: true }) : undefined}
           note={orgFace ? 'Saves the caps and the webhook hosts. The switches save when clicked.' : 'Saves the caps for this company. The switches save when clicked.'} />
       )}
     </div>

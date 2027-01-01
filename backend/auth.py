@@ -346,6 +346,13 @@ def _external_record(email: str):
     return rec
 
 
+def has_left(email: str) -> bool:
+    """Every People row for this address says Left, or its only row was
+    removed - the person apply_external_policy refuses. Cached with it."""
+    rec = _external_record(email)
+    return bool(rec and rec.get("left"))
+
+
 def invalidate_external_cache(email: str | None = None) -> None:
     """Call after enrolling/deactivating an external user so it takes effect
     immediately instead of after the cache TTL."""
@@ -1261,9 +1268,18 @@ def _own_company_scope(user: dict, db: Session):
         return None
     if is_global_admin(user, db):
         return None
+    companies = own_companies(user["email"], db)
+    if level >= _LEVELS["administrator"]:
+        return AdminScope(companies)
+    return companies
+
+
+def own_companies(email: str, db: Session) -> set:
+    """The companies a person is placed in, whatever the walls switch says:
+    what _own_company_scope confines them to once it is armed."""
     from sqlalchemy import func
     from models import NexusAccessScope, NexusGroup, NexusGroupMember, NexusEmployee
-    email = user["email"].lower()
+    email = (email or "").lower()
     companies: set[str] = set()
     emp = (db.query(NexusEmployee)
            .filter(func.lower(NexusEmployee.work_email) == email).first())
@@ -1282,8 +1298,6 @@ def _own_company_scope(user: dict, db: Session):
                           NexusGroup.company_id != "").all()):
             if (g.company_id or "").strip():
                 companies.add(g.company_id.strip())
-    if level >= _LEVELS["administrator"]:
-        return AdminScope(companies)
     return companies
 
 

@@ -60,6 +60,14 @@ function lastPeriod() {
   return payPeriods(todayIso(), 1)[0];
 }
 
+// Both payroll cards stay open and keep ONE mapping, employee list and setup
+// between them (the dates are each card's own): a change in one reaches the
+// other, which used to write its older copy back over it (review, 01/01/2027).
+const OWN_DATES = ['payDate', 'periodStart', 'periodEnd'];
+const openCards = new Set();
+let lastShared = '';
+const sharedOf = (p) => JSON.stringify([p.mapping, p.employees, Object.entries(p.settings || {}).filter(([k]) => !OWN_DATES.includes(k)).sort()]);
+
 function usePrefs({ defaultPeriod = false } = {}) {
   const [prefs, setPrefs] = useState(() => {
     const p = loadPayrollPrefs();
@@ -67,7 +75,19 @@ function usePrefs({ defaultPeriod = false } = {}) {
     const per = lastPeriod();
     return { ...p, settings: { ...p.settings, periodStart: per.start, periodEnd: per.end } };
   });
-  useEffect(() => { savePayrollPrefs(prefs); }, [prefs]);
+  useEffect(() => {
+    const take = (next) => setPrefs((p) => (sharedOf(p) === sharedOf(next) ? p
+      : { ...next, settings: { ...next.settings, ...Object.fromEntries(OWN_DATES.map((k) => [k, p.settings[k]])) } }));
+    openCards.add(take);
+    return () => { openCards.delete(take); };
+  }, []);
+  useEffect(() => {
+    const now = sharedOf(prefs);
+    savePayrollPrefs(prefs);
+    if (now === lastShared) return;
+    lastShared = now;
+    openCards.forEach((take) => take(prefs));
+  }, [prefs]);
   const setSettings = (patch) => setPrefs((p) => ({ ...p, settings: { ...p.settings, ...patch } }));
   const setEmployee = (name, patch) => setPrefs((p) => {
     const k = employeeKey(name);

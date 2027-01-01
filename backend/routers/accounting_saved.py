@@ -206,10 +206,11 @@ def share_report(body: ShareBody, user: dict = Depends(get_current_user), db: Se
     if recipient == me:
         raise HTTPException(status_code=400, detail="That is you.")
     name = _name(body.name)
-    config = _config(body.config)
+    config = _shared_builder(_config(body.config), True)
     row = (db.query(models.AccountingSavedReport)
            .filter(models.AccountingSavedReport.owner_email == me, models.AccountingSavedReport.name == name).first())
     now = _now()
+    _same_kind(row, config, name)
     if row:
         row.config, row.shared, row.updated_at = config, True, now
     else:
@@ -285,6 +286,14 @@ def _shared_builder(config: dict, shared: bool) -> dict:
     return config
 
 
+def _same_kind(row: Optional[models.AccountingSavedReport], config: dict, name: str) -> None:
+    """A statement view never quietly replaces a Report Builder report of the
+    same name, nor the other way round - saved or shared."""
+    if row and isinstance(row.config, dict) and (row.config.get("kind") == "builder") != (config.get("kind") == "builder"):
+        kind = "Report Builder report" if row.config.get("kind") == "builder" else "memorized statement"
+        raise HTTPException(status_code=409, detail=f'You already have a {kind} named "{name}". Pick another name.')
+
+
 def _config(config: dict) -> dict:
     if config.get("kind") == "builder":
         return _builder_config(config)
@@ -311,10 +320,7 @@ def save_report(body: SavedReportBody, user: dict = Depends(get_current_user), d
     row = (db.query(models.AccountingSavedReport)
            .filter(models.AccountingSavedReport.owner_email == me, models.AccountingSavedReport.name == name).first())
     now = _now()
-    if row and isinstance(row.config, dict) and (row.config.get("kind") == "builder") != (config.get("kind") == "builder"):
-        # A statement view never quietly replaces a Report Builder report of the same name, nor the other way round.
-        kind = "Report Builder report" if row.config.get("kind") == "builder" else "memorized statement"
-        raise HTTPException(status_code=409, detail=f'You already have a {kind} named "{name}". Pick another name.')
+    _same_kind(row, config, name)
     if row:
         row.config, row.shared, row.updated_at = config, bool(body.shared), now
     else:
@@ -392,6 +398,9 @@ class PackageItem(BaseModel):
     adjustments: Optional[list[dict[str, Any]]] = None
 
 
+_DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 def _adjustments(rows: Optional[list]) -> list[dict]:
     out = []
     for a in (rows or [])[:80]:
@@ -404,7 +413,11 @@ def _adjustments(rows: Optional[list]) -> list[dict]:
         note = str(a.get("note") or "").strip()[:300]
         if amount == 0 and not note:
             continue
-        out.append({"account": str(a["account"]).strip()[:40], "amount": amount, "note": note})
+        # The period it was typed for: the screen never applies it to another one
+        # on its own (review, 01/01/2027).
+        given = a.get("period") if isinstance(a.get("period"), dict) else {}
+        period = {k: str(given[k]) for k in ("from", "to", "asof") if _DAY.match(str(given.get(k) or ""))}
+        out.append({"account": str(a["account"]).strip()[:40], "amount": amount, "note": note, **({"period": period} if period else {})})
     return out
 
 
@@ -591,7 +604,9 @@ def _intacct_preview(db: Session, data: dict) -> list[dict]:
         # not read which entities (10/02: it lacks the User Restrictions
         # permission, so every restricted person came through as "all
         # entities"). Shown, never applied - an empty list would mean everything.
-        unknown = bool(u.get("restricted")) and not u.get("entitiesKnown", True) and not wanted
+        # So is a restriction nothing explains: no entity, no department, or no word
+        # on whether the entities were read (review, 01/01/2027).
+        unknown = bool(u.get("restricted")) and not wanted and not (u.get("entitiesKnown") and u.get("departments"))
         out.append({
             "login": u.get("login") or u.get("id") or "", "intacctName": u.get("name") or "", "email": email, "status": u.get("status") or "",
             "type": u.get("type") or "", "name": name, "matched": bool(person), "hasGrant": email in holders,

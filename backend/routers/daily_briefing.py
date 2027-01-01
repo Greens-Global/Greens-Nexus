@@ -167,7 +167,7 @@ def force_resend(log_id: str, user: dict = Depends(require_administrator), db: S
         _due, briefing_date, _ = daily_briefing._trigger_due(db, email, daily_briefing.lead_minutes(cfg))
         if not briefing_date:
             briefing_date = datetime.now(timezone.utc).date().isoformat()
-        daily_briefing._send_one(db, emp, cfg, briefing_date)   # commits internally
+        handed_over = daily_briefing._send_one(db, emp, cfg, briefing_date)   # commits internally
     except Exception as e:
         db.rollback()
         # Re-raised as an HTTPException (not left to the app's catch-all
@@ -178,6 +178,8 @@ def force_resend(log_id: str, user: dict = Depends(require_administrator), db: S
         # session had.
         raise HTTPException(500, f"Force resend failed for {email}: {type(e).__name__}: {e}")
 
+    if not handed_over:      # nothing was logged, so the next scan tries again
+        raise HTTPException(502, "The mail service did not take this briefing. Try again in a few minutes.")
     sent_row = (db.query(models.NexusDailyBriefingLog)
                 .filter(models.NexusDailyBriefingLog.employee_email == email,
                         models.NexusDailyBriefingLog.briefing_date == briefing_date)

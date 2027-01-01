@@ -53,9 +53,7 @@ describe('WorkflowsSettings', () => {
     await vi.waitFor(() => expect(wfSettingsSave).toHaveBeenCalledTimes(1));
     const [body, company] = wfSettingsSave.mock.calls[0];
     expect(company).toBe('');
-    expect(body.ownerDigest).toBe(true);
-    expect(body.enabled).toBe(true);
-    expect(body.webhookSecrets).toBeUndefined();
+    expect(body).toEqual({ ownerDigest: true });   // itself alone: nothing old is put back
     await vi.waitFor(() => expect(toastOk).toHaveBeenCalledWith('Saved.'));
   });
 
@@ -72,6 +70,8 @@ describe('WorkflowsSettings', () => {
     const [body] = wfSettingsSave.mock.calls[0];
     expect(body.maxRunsPerHourCap).toBe(500);
     expect(body.webhookHosts).toEqual(['hooks.example.com', 'alerts.example.com']);
+    expect([body.webhookHostsAdd, body.webhookHostsRemove]).toEqual([['alerts.example.com'], []]);
+    expect(Object.keys(body).sort()).toEqual(['maxRunsPerHourCap', 'webhookHosts', 'webhookHostsAdd', 'webhookHostsRemove', 'webhookSecrets']);
     // Only the secret typed this time, keyed by the host as saved.
     expect(body.webhookSecrets).toEqual({ 'alerts.example.com': 's3cret' });
     await vi.waitFor(() => expect(screen.getByRole('button', { name: /^Saved?$/ })).toBeDisabled());
@@ -140,7 +140,7 @@ describe('WorkflowsSettings', () => {
     fireEvent.change(await screen.findByLabelText('Recipients cap'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('switch', { name: 'Owner Digest' }));
     await vi.waitFor(() => expect(wfSettingsSave).toHaveBeenCalledTimes(1));
-    expect(wfSettingsSave.mock.calls[0][0].maxRecipientsCap).toBe(200);
+    expect(wfSettingsSave.mock.calls[0][0].maxRecipientsCap).toBeUndefined();
     await vi.waitFor(() => expect(screen.getByRole('switch', { name: 'Owner Digest' }).checked).toBe(true));
     expect(screen.getByLabelText('Recipients cap').value).toBe('20');
     expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();

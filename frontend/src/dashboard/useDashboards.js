@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../api';
 import { WIDGETS, clampToLimits } from './widgets.jsx';
+import { toSignNow } from './signatures';
 
 // Sensible starting layouts so a brand-new user never sees an empty screen.
 // The dashboard default mirrors the designed Home (DeskHome) top to bottom -
@@ -208,6 +209,17 @@ export function moveInOrder(items, id, dir) {
   return items.map(it => flowed.find(p => p.i === it.i) || it);
 }
 
+// Where the Dashboard opens: the person's own default view, else Home. Only
+// someone who never saved a view of their own starts on their department's
+// published one - and only THEIR department's: managers are sent every
+// department's view, to manage. Home is null.
+export function landingView(views = [], department = '') {
+  const own = views.filter(v => v.scope === 'personal');
+  if (own.length) return own.find(v => v.isDefault) || null;
+  const dept = (department || '').trim();
+  return (dept && views.find(v => v.scope === 'department' && (v.department || '').trim() === dept)) || null;
+}
+
 // One target now - see the DEFAULTS comment above. `widgetTier`: 'manager' |
 // 'supervisor' | 'employee' - CustomDashboard.jsx computes it from role +
 // the 'manager-dashboard' grant (same tiering canSeeWidget() uses). Drives
@@ -264,8 +276,7 @@ export function useDashboards(widgetTier) {
       // signatures_needed metric (Sep 24); same count Home's tile shows.
       api.mySignatures().catch(() => { failed.signatures = true; return []; }),
     ]);
-    const sigList = Array.isArray(sigs) ? sigs : (sigs?.requests || sigs?.items || []);
-    setKpis({ ...(k.kpis || {}), ...(failed.signatures ? {} : { signatures_needed: sigList.length }) });
+    setKpis({ ...(k.kpis || {}), ...(failed.signatures ? {} : { signatures_needed: toSignNow(sigs).length }) });
     setKpisError(failed.kpis || failed.signatures ? failed : null);
   }, [widgetTier]);
 
@@ -281,10 +292,7 @@ export function useDashboards(widgetTier) {
       setViews(v.views || []);
       setDepartment(v.department || '');
       setCanPublish(!!v.canPublish);
-      const def = (v.views || []).find(x => x.isDefault && x.scope === 'personal')
-        || (v.views || []).find(x => x.scope === 'personal')
-        || (v.views || []).find(x => x.scope === 'department');
-      applyView(def || null);
+      applyView(landingView(v.views || [], v.department || ''));
     } finally {
       setLoading(false);
     }

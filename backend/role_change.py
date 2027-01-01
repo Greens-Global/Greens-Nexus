@@ -57,6 +57,13 @@ def deep_link_sub(req_id: str) -> str:
     return f"hr-role-change-{req_id}"
 
 
+def _is_self(user: dict, email: str) -> bool:
+    """Is `email` the caller? Under Act As the caller is two people - the one
+    acted as and the real one (as people_guard.refuse_above)."""
+    me = {str(user.get(k) or "").strip().lower() for k in ("email", "real_email")} - {""}
+    return (email or "").strip().lower() in me
+
+
 def _hr_contact(db: Session, company: str) -> str:
     entity = db.query(models.HrEntity).filter(models.HrEntity.id == company).first() if company else None
     return (entity.hr_contact_email or "").strip().lower() if entity else ""
@@ -231,7 +238,7 @@ def change_now(db: Session, user: dict, emp: models.NexusEmployee, role_id: str,
     # A People editor below administrator may hand out up to the Manager tier
     # (check_can_assign, hr_path) - to others. Their own role is somebody
     # else's call.
-    if email == me:
+    if _is_self(user, email):
         raise RoleChangeError("Someone else in HR, or a Super Administrator, changes your own role.", 403)
     from_title = emp.job_title or (cur.name if cur else "")
     apply_job_role(db, jr, email, me)
@@ -299,7 +306,7 @@ def decide(db: Session, user: dict, req_id: str, approve: bool, note: str = "") 
         if not jr:
             raise RoleChangeError(f"The {req.to_role_name} role was deleted - decline this request.", 409)
         email = emp.work_email.lower()
-        if email == me:
+        if _is_self(user, email):
             raise RoleChangeError("Someone else in HR, or a Super Administrator, changes your own role.", 403)
         try:   # the decider is the one changing it now - their tier limits apply
             check_can_assign(db, user, jr, email, hr_path=True)

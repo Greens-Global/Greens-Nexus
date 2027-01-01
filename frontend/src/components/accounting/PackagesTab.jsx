@@ -6,10 +6,11 @@ import AsyncSection, { SkeletonBlocks } from '../AsyncState';
 import { useRole } from '../../contexts/RoleContext';
 import { useNameResolver } from '../../lib/useNameResolver';
 import { BarSearchSlot, control } from './reportControls';
-import { bookLabel, downloadBlob, entityText, periodText, reportDef, resolveConfig, runReport, withAdjustments } from './reportModel';
+import { bookLabel, downloadBlob, entityText, periodText, reportDef, resolveConfig, runReport, withAdjustments, adjustmentHolds, adjustmentPeriod, adjustmentPeriodText } from './reportModel';
 import { isBuilderConfig } from './builderModel';
 import HoldButton, { HOLD_RECORD_MS } from '../../ui/HoldButton';
 import { dialog } from '../../ui/dialog';
+import { setInlineDirty } from '../../lib/dialogGuard';
 import NewButton from '../NewButton';
 import { EdgeTable } from './columnEdges';
 
@@ -58,6 +59,13 @@ export default function PackagesTab() {
   const shape = (p) => [p.name, p.description, p.shared, p.items.map((i) => [i.reportId, i.title, i.adjustments || []])];
   const dirty = !!draft && JSON.stringify(shape(draft)) !== JSON.stringify(original ? shape(original) : ['', '', false, []]);
   const canEdit = !!draft && (draft.mine || !draft.id);
+  // Leaving the tab asks through the app's guard; another package, or + New, asks here.
+  useEffect(() => { setInlineDirty('packages', dirty, { labels: ['Package'] }); return () => setInlineDirty('packages', false); }, [dirty]);
+  const unlessDirty = (go) => {
+    if (!dirty) { go(); return; }
+    dialog.confirm('Your changes to this package are not saved. Discard them?', { title: 'Unsaved Package', confirmText: 'Discard', cancelText: 'Keep Editing', danger: true })
+      .then((ok) => { if (ok) go(); });
+  };
   const unused = reports.filter((r) => !draft?.items.some((i) => i.reportId === r.id));
   const missing = draft?.items.filter((i) => !byId.has(i.reportId)).length || 0;
 
@@ -102,13 +110,23 @@ export default function PackagesTab() {
     if (!items.length || build) return;
     setError('');
     setNote('');
+    // Add-backs typed for another period are never applied on their own.
+    const old = items.map((it) => {
+      const c = resolveConfig(byId.get(it.reportId).config);
+      const past = (it.adjustments || []).filter((a) => !adjustmentHolds(a.period, c));
+      return past.length ? { name: it.title || byId.get(it.reportId).name, was: adjustmentPeriodText(past[0].period), now: adjustmentPeriodText(adjustmentPeriod(c)) } : null;
+    }).filter(Boolean);
+    if (old.length && !await dialog.confirm(
+      `${old.map((o) => `The adjustments on ${o.name} were typed for ${o.was}, and it now covers ${o.now}.`).join(' ')} The PDF is built without them. To use them again, open Adjust on the statement, check each one and press Keep Adjustments.`,
+      { title: 'Adjustments From Another Period', confirmText: 'Build Without Them', cancelText: 'Not Yet' })) return;
     try {
       const statements = [];
       for (let i = 0; i < items.length; i += 1) {
         const report = byId.get(items[i].reportId);
         const title = items[i].title || report.name;
         setBuild({ done: i, of: items.length, title });
-        const result = withAdjustments(await runReport(api, resolveConfig(report.config), entities), items[i].adjustments);
+        const config = resolveConfig(report.config);
+        const result = withAdjustments(await runReport(api, config, entities), (items[i].adjustments || []).filter((a) => adjustmentHolds(a.period, config)));
         statements.push({ title, result, entities });
       }
       setBuild({ done: items.length, of: items.length, title: 'Setting the pages' });
@@ -142,7 +160,7 @@ export default function PackagesTab() {
                 The ledger search docks beside it (12/09/2026), not on a row of its own. */}
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
               <BarSearchSlot />
-              <NewButton items={[{ key: 'package', label: 'Package' }]} onPick={() => { setDraft(blank()); setNote(''); setError(''); }} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
+              <NewButton items={[{ key: 'package', label: 'Package' }]} onPick={() => unlessDirty(() => { setDraft(blank()); setNote(''); setError(''); })} style={{ fontSize: 13, height: 30, padding: '0 12px' }} />
             </span>
           </div>
           {(packages || []).length === 0 && <div style={{ fontSize: 13, color: 'var(--text-secondary)', padding: '6px 2px' }}>No packages yet. A package is a set of memorized reports sent out as one PDF.</div>}
@@ -150,7 +168,7 @@ export default function PackagesTab() {
             {(packages || []).map((p) => {
               const on = draft?.id === p.id;
               return (
-                <button key={p.id} type="button" onClick={() => { setDraft({ ...p }); setNote(''); setError(''); }} aria-pressed={on}
+                <button key={p.id} type="button" onClick={() => { if (!on) unlessDirty(() => { setDraft({ ...p }); setNote(''); setError(''); }); }} aria-pressed={on}
                   style={{ textAlign: 'left', border: 'none', borderRadius: 8, padding: '7px 9px', cursor: 'pointer', font: 'inherit', background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: 'var(--text-primary)' }}>
                   <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
@@ -280,6 +298,8 @@ function AdjustmentsEditor({ item, report, entities, canEdit, onClose, onSave })
     return () => { alive = false; };
   }, [report, entities]);
   const list = adjustmentList(rows);
+  const config = resolveConfig(report.config);
+  const past = (item.adjustments || []).find((a) => !adjustmentHolds(a.period, config));
   // A click outside, Escape, Close or Cancel asks before typed adjustments are lost.
   const dirty = canEdit && JSON.stringify(list) !== initial;
   const asking = useRef(false);
@@ -334,6 +354,7 @@ function AdjustmentsEditor({ item, report, entities, canEdit, onClose, onSave })
             </label>
             <span style={{ marginLeft: 'auto', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}>{list.length} {list.length === 1 ? 'line' : 'lines'} · net adjustment <strong><Amount value={total} /></strong></span>
           </div>
+          {past && <div role="status" style={{ fontSize: 13, color: 'var(--warn-fg, #7a4b00)' }}>Typed for {adjustmentPeriodText(past.period)}. This statement now covers {adjustmentPeriodText(adjustmentPeriod(config))}{canEdit ? ' - check each line, then Keep Adjustments uses them for it.' : '.'}</div>}
           {error && <div style={{ border: '1px solid var(--bad-fg, #dc2626)', color: 'var(--bad-fg, #dc2626)', borderRadius: 8, padding: '8px 12px', fontSize: 13 }}>{error}</div>}
           {!result && !error && <SkeletonBlocks count={4} />}
           {result && (
@@ -362,7 +383,7 @@ function AdjustmentsEditor({ item, report, entities, canEdit, onClose, onSave })
         </div>
         <div className="modal-footer">
           <button type="button" className="secondary-btn" onClick={tryClose}>Cancel</button>
-          {canEdit && <button type="button" className="primary-btn" onClick={() => onSave(list)} disabled={!result}>Keep Adjustments</button>}
+          {canEdit && <button type="button" className="primary-btn" onClick={() => onSave(list.map((a) => ({ ...a, period: adjustmentPeriod(config) })))} disabled={!result}>Keep Adjustments</button>}
         </div>
       </div>
     </div>

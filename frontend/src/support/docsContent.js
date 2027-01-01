@@ -3158,7 +3158,7 @@ export const DOCS = [
       { name: 'Privacy Policy', desc: 'What Nexus records and why, including the monitoring disclosure.' },
       { name: 'Terms & Conditions', desc: 'The terms for using Nexus.' },
     ],
-    manager: { title: 'Note', points: ['The sign-in policy everyone accepts is published in Settings > Security > Sign-In Policy.'] },
+    manager: { title: 'Note', points: ['The sign-in policy everyone accepts is published by a Super Administrator in Settings > Security > Sign-In Policy.'] },
     tips: [],
   },
   {

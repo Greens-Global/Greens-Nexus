@@ -106,6 +106,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import acct_store
+import company_time
 import database
 import loan_guarantees
 import loan_collateral
@@ -666,7 +667,7 @@ def shift_month(month: str, back: int) -> str:
 
 
 def _month(v: Optional[str]) -> str:
-    v = (v or date.today().isoformat()[:7]).strip()
+    v = (v or company_time.today().isoformat()[:7]).strip()
     if not _MONTH.match(v) or not 1 <= int(v[5:7]) <= 12:
         raise HTTPException(status_code=400, detail="month must be YYYY-MM")
     return v
@@ -703,7 +704,7 @@ def period(from_: Optional[str], to: Optional[str], month: Optional[str] = None)
     date")."""
     if month:
         return month_bounds(_month(month))
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     f = _day(from_, "from") if from_ else f"{t[:8]}01"
     if f > t:
         raise HTTPException(status_code=400, detail="from must be on or before to")
@@ -772,6 +773,18 @@ def _send(body: dict) -> dict:
         raise HTTPException(status_code=424, detail="The accounting app did not answer in time, so this may or may not have been saved. Refresh the loans and check before trying again.")
 
 
+def _refuse_used_account(loans: list[dict], loan_id: str, entity: str, gl: str) -> None:
+    """One principal account, one loan: a second active loan on it would read the
+    account's whole balance and every payment again, and what is owed would
+    double (review, 01/01/2027)."""
+    used = next((r for r in loans if gl and str(r.get("id")) != loan_id and _set_up_key(r) == (entity, gl)
+                 and r.get("is_active", True) is not False), None)
+    if used:
+        name = " ".join(x for x in (str(used.get("lender") or ""), str(used.get("loan_no") or "")) if x) or "another loan"
+        raise HTTPException(status_code=409, detail=f"Account {gl} in entity {entity} is already the principal account of {name}. A second loan on it would count the same balance twice. "
+                                                    "Leave the principal account empty and type this loan's balance.")
+
+
 def _add_loan_sync(row: dict, period: str, by: str) -> str:
     """Add one fin_loans row, once: '' when added, else why it was not. The loans
     are read fresh under a lock, so two people (or two presses) cannot set up
@@ -780,14 +793,16 @@ def _add_loan_sync(row: dict, period: str, by: str) -> str:
     from_ledger = bool(row.pop("_once_per_account", False))
     db = database.SessionLocal()
     try:
-        _lock_loan(db, f"add|{entity}|{gl}" if from_ledger else f"add|{row['id']}")
-        for r in _fresh_loans_sync(period):
+        _lock_loan(db, f"add|{entity}|{gl}" if gl else f"add|{row['id']}")
+        loans = _fresh_loans_sync(period)
+        for r in loans:
             if str(r.get("id")) == row["id"]:
                 if str(r.get("entity_code") or "") != entity:
                     raise HTTPException(status_code=409, detail="That loan is already set up. Open + New again.")
                 return "same"
             if from_ledger and _set_up_key(r) == (entity, gl):
                 return "already set up"
+        _refuse_used_account(loans, row["id"], entity, gl)
         _send({"op": "row-save", "table": "fin_loans", "row": row, "by": by})
         db.commit()        # releases the lock
         return ""
@@ -810,6 +825,8 @@ def _save_loan_fresh_sync(loan_id: str, period: str, apply: Callable[[dict], tup
         if not fresh:
             raise HTTPException(status_code=404, detail="Loan not found - it may have just been removed.")
         row, _ = apply(fresh)
+        if _set_up_key(row) != _set_up_key(fresh):
+            _refuse_used_account(_fresh_loans_sync(period), loan_id, *_set_up_key(row))
         saved = _send({"op": "row-save", "table": "fin_loans", "row": row, "by": by})
         db.commit()        # releases the lock
         return saved, row
@@ -930,7 +947,7 @@ def _asof(month: Optional[str], asof: Optional[str]) -> str:
         return _day(asof, "asof")
     if month:
         return month_bounds(_month(month))[1]
-    return date.today().isoformat()
+    return company_time.today().isoformat()
 
 
 def _scan_key(scope: dict, asof: str, picked: list[str], historical: bool) -> tuple:
@@ -1192,7 +1209,7 @@ async def create_manual(body: ManualBody, user: dict = Depends(_edit), scope: di
            "gl_account": gl, "balance_source": "ledger" if gl else "manual", "balance": 0 if gl else _r2(body.balance), "rate_pct": body.ratePct or 0, "rate_type": body.rateType, "maturity": maturity,
            "monthly_pi": body.monthlyPayment or 0, "dscr": None, "covenant_min": None, "is_active": True, "notes": body.notes.strip()[:200] or "Added by hand in Nexus (not in Intacct)"}
     try:
-        await asyncio.to_thread(_add_loan_sync, row, date.today().isoformat()[:7], by)
+        await asyncio.to_thread(_add_loan_sync, row, company_time.today().isoformat()[:7], by)
     finally:
         await asyncio.to_thread(_clear_tables_cache)
     await asyncio.to_thread(_save_settings_sync, row["id"], entity, {"original_principal": body.originalPrincipal, "internal": bool(body.internal),
@@ -1661,7 +1678,7 @@ async def loan_accounts(entity: str, to: Optional[str] = None, scope: dict = Dep
     years to `to`. Every AR code on the chart of accounts is there too, posted
     to or not (Charmi, 12/18/2026: "All the AR codes should be added"), each
     marked `receivable`; `unused` = nothing posted in this entity."""
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     start = (date.fromisoformat(t) - timedelta(days=3 * 365)).isoformat()
     tb = await _trial(scope, entity.strip(), start, t)
     principal = [{"code": c, "title": a["title"], "section": a["section"], "balance": _r2(abs(a["closing"])), "owed": owed(a["section"], a["closing"]),
@@ -1707,7 +1724,7 @@ async def loan_vendors(entity: str, accounts: Optional[str] = None, to: Optional
     entity = (entity or "").strip()
     if not entity or not _GL.match(entity):
         raise HTTPException(status_code=400, detail="An entity code is needed.")
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     start = (date.fromisoformat(t) - timedelta(days=3 * 365)).isoformat()
     location, _ = await _limit(scope, entity, None)
     codes = list(dict.fromkeys(c for c in _csv(accounts) if _GL.match(c)))[:8]
@@ -1740,7 +1757,7 @@ async def loans_by_entity(code: str, to: Optional[str] = None, scope: dict = Dep
     entity = (code or "").strip()
     if not entity or not _GL.match(entity):
         raise HTTPException(status_code=400, detail="An entity code is needed.")
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     data = await review(from_=f"{t[:8]}01", to=t, month=None, entities=entity, scope=scope)
     # What the entity owes: a loan it gave out is not the property's debt.
     loans = [{k: r.get(k) for k in _BY_ENTITY_FIELDS} for r in data["loans"] if not r["closed"] and r["kind"] != "given"]
@@ -1796,7 +1813,7 @@ async def term_suggestions(month: Optional[str] = None, user: dict = Depends(_ed
     props = await asyncio.to_thread(_asset_debt_sync, user)
     if props is None:
         return {"assets": False, "suggestions": []}
-    rows = await _loan_rows(scope, (month and _month(month)) or date.today().isoformat()[:7])
+    rows = await _loan_rows(scope, (month and _month(month)) or company_time.today().isoformat()[:7])
     settings = await asyncio.to_thread(_settings_sync, [str(l.get("id")) for l in rows if l.get("id")])
     loans = []
     for l in rows:
@@ -1819,7 +1836,7 @@ async def entity_noi(entities: str, from_: Optional[str] = Query(default=None, a
     Oct 7): income less operating costs - interest, depreciation and
     amortization left out, the review's rule - and the same annualized
     (x 365 / days in the window). From January 1 of `to`'s year by default."""
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     f = _day(from_, "from") if from_ else f"{t[:4]}-01-01"
     if f > t:
         raise HTTPException(status_code=400, detail="from must be on or before to")
@@ -1847,7 +1864,7 @@ async def loan_history(loan_id: str, from_: Optional[str] = Query(default=None, 
     entity, and on its interest account(s) (`interest`, as the review row
     names them), from `from` (the beginning when not given) to `to`. Each line
     carries its entry id, which opens the whole entry."""
-    t = _day(to, "to") if to else date.today().isoformat()
+    t = _day(to, "to") if to else company_time.today().isoformat()
     f = _day(from_, "from") if from_ else None
     rows = await _loan_rows(scope, t[:7])
     cur = next((r for r in rows if str(r.get("id")) == loan_id), None)
@@ -1920,7 +1937,7 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
     (the GL wiring); and what Nexus keeps beside it: the interest account,
     the original principal, Internal / External and the Egnyte folders."""
     sent = body.model_fields_set
-    rows = await _loan_rows(scope, (month and _month(month)) or date.today().isoformat()[:7])
+    rows = await _loan_rows(scope, (month and _month(month)) or company_time.today().isoformat()[:7])
     cur = next((r for r in rows if str(r.get("id")) == loan_id), None)
     if not cur:
         raise HTTPException(status_code=404, detail="Loan not found in your entities.")
@@ -2033,7 +2050,7 @@ async def edit_loan(loan_id: str, body: LoanEdit, month: Optional[str] = None, u
         # only in the worker that wrote) - a second edit could put back what
         # the first one changed. The row is read again, fresh, under a per-loan
         # lock, and only the fields this request sent are laid over it.
-        period = (month and _month(month)) or date.today().isoformat()[:7]
+        period = (month and _month(month)) or company_time.today().isoformat()[:7]
         try:
             data, row = await asyncio.to_thread(_save_loan_fresh_sync, loan_id, period, apply, by)
         finally:
@@ -2091,7 +2108,7 @@ async def delete_loan(loan_id: str, user: dict = Depends(_edit), scope: dict = D
     remembered as removed (entity + GL account) so + Add > From the Ledger
     does not offer it again; ticking it there under Show Removed sets it up
     again. Its schedule, scenarios and settings go with it."""
-    rows = await _loan_rows(scope, date.today().isoformat()[:7])
+    rows = await _loan_rows(scope, company_time.today().isoformat()[:7])
     cur = next((r for r in rows if str(r.get("id")) == loan_id), None)
     if not cur:
         raise HTTPException(status_code=404, detail="Loan not found in your entities.")

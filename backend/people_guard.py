@@ -36,3 +36,18 @@ def refuse_above(db, user: dict, emp, doing: str) -> None:
     if theirs > mine or theirs >= auth._LEVELS["administrator"]:
         raise HTTPException(403, f"Only a Super Administrator can {doing} someone above your tier "
                                  "or an Administrator.")
+
+
+def refuse_email_change(db, user: dict, emp) -> None:
+    """403 when the caller may not change this person's work email (People review,
+    01/01/2027). The tier, the Access Groups and the access limits follow the
+    address (routers/hr.py `move_access_to_email`), so changing it hands all of
+    them to whoever signs in with the new one: refuse_above's rule, and a member
+    of a Super Administrators group counts as one whatever their tier says."""
+    import auth
+    refuse_above(db, user, emp, "change the work email of")
+    theirs = (getattr(emp, "work_email", "") or "").strip().lower()
+    if (theirs and int((user or {}).get("level", 0) or 0) < auth._LEVELS["owner"]
+            and auth.is_global_admin({"email": theirs, "level": 0}, db)):
+        raise HTTPException(403, "Only a Super Administrator can change the work email of a member of a "
+                                 "Super Administrators group.")

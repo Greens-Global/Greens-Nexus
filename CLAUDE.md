@@ -386,7 +386,9 @@ keep the diff minimal.
   hairline dividers between rows; numbers as words in a sentence or one quiet
   line ("9 need your action - 2 overdue - 3 due this week"); a state as plain
   colored text in the row's own line ("24 days overdue" in red). Buttons stay
-  buttons. Check every mockup against this list before showing it.
+  buttons. Plain cards are fine where they have a place, and a pill only where a
+  dropdown or a better filter would not make sense (Neil, 01/01/2027).
+  Check every mockup against this list before showing it.
 - All server calls go through `frontend/src/api.js` — add new endpoints there.
   It already retries idempotent GETs on 5xx/network with backoff and debounces
   the "reconnecting" banner; do not add a second retry layer on top.

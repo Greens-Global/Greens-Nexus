@@ -469,6 +469,10 @@ export default function LoansTab({ canEdit = false }) {
   // one is read - the fresh answer always replaces it, so a loan added
   // anywhere still shows (Oct 6).
   const keptName = `accounting:loans-review:${period.from}|`;
+  // Every change shown from a save's own answer, in order. A read that began before a save
+  // comes back with the loan as it was, so the changes since it began are laid over it
+  // (01/01/2027: a new rate went back to the old one when a 40 second read landed).
+  const changes = useRef([]);
   useEffect(() => {
     let alive = true;
     if (!res.data || res.asked !== asked) {
@@ -478,8 +482,9 @@ export default function LoansTab({ canEdit = false }) {
       });
     }
     const read = api.getLoansReviewSlow || api.getLoansReview;
+    const before = changes.current.length;
     ts.read(() => read({ from: period.from, to: period.to }))
-      .then((d) => { if (alive) { setRes({ key, asked, data: d, error: null, at: new Date().toISOString() }); putCached(keptName, d); } })
+      .then((answer) => { if (alive) { const since = changes.current.slice(before); const d = since.length ? { ...answer, loans: since.reduce((list, change) => change(list), answer.loans) } : answer; setRes({ key, asked, data: d, error: null, at: new Date().toISOString() }); putCached(keptName, d); } })
       // A read that failed takes nothing off the screen: the last figures for the same question stay, with the reason over them.
       .catch((e) => { if (alive) setRes((cur) => (cur.data && cur.asked === asked ? { ...cur, key, error: e } : { key, asked, data: null, error: e })); });
     return () => { alive = false; };
@@ -487,6 +492,7 @@ export default function LoansTab({ canEdit = false }) {
   }, [key]);
   const load = () => setReloads((n) => n + 1);
   const patchLoans = (change) => {
+    changes.current.push(change);
     if (!res.data) return;
     const data = { ...res.data, loans: change(res.data.loans) };
     setRes((cur) => ({ ...cur, data }));

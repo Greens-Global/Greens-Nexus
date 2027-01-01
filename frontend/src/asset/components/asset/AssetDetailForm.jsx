@@ -8,6 +8,7 @@ import { normLabel, formatFieldValue } from '../../lib/format.js';
 import { STAGE_FORM, baseStage } from '../../lib/stages.js';
 import { isSuspectDate } from '../../lib/criticalItems.js';
 import { editGuard } from '../../lib/editGuard.js';
+import { storedValue } from '../../lib/detailSave.js';
 import { deriveType } from '../../lib/portfolioCards.js';
 import { ContactCell } from '../shared/ContactCell.jsx';
 import { isManagerLabel } from '../../lib/managerPeople.js';
@@ -90,15 +91,16 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
 
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({});
+  // What the form opened on: a save carries only what the person changed (lib/detailSave.js).
+  const [base, setBase] = useState(null);
   const [dirty, setDirty] = useState(false);
   // Empty fields a deep link scrolled to stay on screen after the 4s highlight ends.
   const [revealed, setRevealed] = useState(() => new Set());
   // The one flag menu: which row's button opened it ({ key, section, label }).
   const [flagMenu, setFlagMenu] = useState(null);
   const flagBtnRef = useRef(null);
-  // The form stays mounted from one asset to the next (Open Assemblage, a Critical
-  // Items row): the revealed rows and an open flag menu belong to the asset they
-  // were opened on.
+  // The revealed rows and an open flag menu belong to the asset they were opened on.
+  // (App.jsx keys the page by asset, so a draft never follows you to the next one.)
   useEffect(() => { setRevealed(new Set()); setFlagMenu(null); }, [asset.id]);
 
   const sections = displaySections(buildSections(asset, isProperty, editing), asset, isProperty);
@@ -163,11 +165,12 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
       if (f.unitLabel) d[f.unitLabel] = f.unitRaw || 'Acres';
     }));
     setDraft(d);
+    setBase(d);
     setEditing(true);
     setDirty(false);
   };
   const cancel = () => { setEditing(false); setDraft({}); setDirty(false); };
-  const save = () => { onSaveDetail && onSaveDetail(draft); setEditing(false); setDraft({}); setDirty(false); };
+  const save = () => { onSaveDetail && onSaveDetail(draft, base); setEditing(false); setDraft({}); setDirty(false); };
   const fillIn = (label) => (onFillIn ? onFillIn(label) : startEdit());
 
   // Unit Mix auto-sum: editing any of the three sub-counts recomputes "Total Storage Units".
@@ -259,7 +262,7 @@ export function AssetDetailForm({ p: asset, highlight, onSaveDetail, onSaveConta
     egnyteLocked ? (
       <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.45, wordBreak: 'break-word' }}>
         {egnyteFolderOf(asset)}
-        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Connected - only an Asset Management Owner can change it.</div>
+        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Connected - only someone with Full access to Asset Management can change it.</div>
       </div>
     ) : <EgnyteFolderInput assetId={asset.id} value={draft[f.l] ?? ''} onChange={(v) => setField(f.l, v)} />
   ) : f.unitLabel ? (
@@ -574,20 +577,11 @@ function buildSections(asset, isProperty, editing) {
     if (snapshotValues[key] === undefined || snapshotValues[key] === '') snapshotValues[key] = f.value;
   }));
   const resolveValue = (field) => {
-    if (field.type === 'stage') return asset.devStage || snapshotValues[normLabel(field.label)] || '';
     if (field.type === 'company') return companyIdOf(asset);
     if (field.type === 'egnyte') return egnyteFolderOf(asset);
     if (field.type === 'facility') return facilityIdOf(asset);
     if (field.type === 'worksites') return joinIds(siteIdsOf(asset));
-    const v = snapshotValues[normLabel(field.label)];
-    // A building size is the words typed for it: the number kept beside them was once every
-    // digit run together, and showing that here would save it over the words.
-    if ((field.key === 'nrsf' || field.key === 'gsf') && v !== undefined && String(v).trim() !== '') return String(v);
-    // A bare 0 on the row is the default of a field nobody typed (a tax of 0 hid the 38,601 on
-    // file): the words on file win over it, and with none the field is empty.
-    if (field.key && asset[field.key] === 0) return v !== undefined ? v : '';
-    if (field.key && asset[field.key] != null && String(asset[field.key]).trim() !== '') return String(asset[field.key]);
-    return v !== undefined && v !== '' ? v : '';
+    return storedValue(asset, field, snapshotValues);
   };
   // A dev-only field/group is decluttered from the VIEW of a Stabilized property, but only when
   // it's empty - a populated one must stay visible, otherwise a value the user saved (dev fields

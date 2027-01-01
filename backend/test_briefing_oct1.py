@@ -25,6 +25,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone, date
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
@@ -70,6 +71,9 @@ class _Case(unittest.TestCase):
         self.db.commit()
         for p in (mock.patch.object(weekly_digest, "datetime", _FrozenDT),
                   mock.patch.object(daily_briefing, "datetime", _FrozenDT),
+                  mock.patch("routers.shift_requests.datetime", _FrozenDT),
+                  mock.patch("routers.shift_requests._shift_local_now",
+                             lambda tz: _FrozenDT.now(ZoneInfo(tz)).replace(tzinfo=None)),
                   mock.patch.object(daily_briefing, "_logo_url", lambda db: ""),
                   # the time sheet reminder's own "today" (routers.timeclock), frozen
                   # too, or the real date adds a Confirm Your Time Sheet row near a close

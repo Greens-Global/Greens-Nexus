@@ -107,8 +107,8 @@ def _other_stores(db: Session) -> dict[str, str]:
 
 
 def _details_reach(user: dict, db: Session) -> dict:
-    """The caller's reach, or 403 when it carries no tenant details."""
-    reached = ops_access.reach(user, db)
+    """Where the caller sees tenant details, or 403 when nowhere."""
+    reached = ops_access.details_reach(user, db)
     if not reached["tenant_details"]:
         raise HTTPException(status_code=403, detail=ops_access.DENIED)
     return reached

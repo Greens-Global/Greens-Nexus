@@ -6,12 +6,14 @@ added the notice at collection and location WITHOUT a new version - Neil:
 section is reported Out of Date and never rewritten, that saving a draft never
 changes the version, that
 publishing does and re-prompts, that an acceptance is always of the version on
-screen, the acceptance report, and that only Administrators can edit.
+screen, the acceptance report, and that only a Super
+Administrator can edit.
 
     python -m pytest test_policy_config.py
 """
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
@@ -26,6 +28,7 @@ from routers import policy
 
 models.Base.metadata.create_all(bind=database.engine)
 
+SUPER = "pcfg.super@greensglobal.com"   # every write is theirs (Neil, 01/01/2027)
 ADMIN = "pcfg.admin@greensglobal.com"
 EMP = "pcfg.emp@greensglobal.com"
 EMP2 = "pcfg.emp2@greensglobal.com"
@@ -41,6 +44,7 @@ class PolicyConfigTests(unittest.TestCase):
         self._cleanup()
         db = database.SessionLocal()
         try:
+            db.add(models.NexusRole(email=SUPER, role="owner"))
             db.add(models.NexusRole(email=ADMIN, role="administrator"))
             db.add(models.NexusRole(email=EMP, role="employee"))
             for email, first, itype in ((ADMIN, "Ada", "internal"), (EMP, "Eve", "internal"),
@@ -51,7 +55,7 @@ class PolicyConfigTests(unittest.TestCase):
             db.commit()
         finally:
             db.close()
-        self._as(ADMIN)
+        self._as(SUPER)
 
     def tearDown(self):
         self._cleanup()
@@ -76,7 +80,7 @@ class PolicyConfigTests(unittest.TestCase):
             db.commit()
         finally:
             db.close()
-        for e in (ADMIN, EMP, EMP2, GUEST):
+        for e in (SUPER, ADMIN, EMP, EMP2, GUEST):
             auth.invalidate_role_cache(e)
         cache.settings_config.invalidate()
 
@@ -104,7 +108,7 @@ class PolicyConfigTests(unittest.TestCase):
         # Someone who accepted before is not asked again.
         db = database.SessionLocal()
         try:
-            db.add(models.PolicyAcknowledgment(id="pcfg-old", email=ADMIN, version="2026-07-21",
+            db.add(models.PolicyAcknowledgment(id="pcfg-old", email=SUPER, version="2026-07-21",
                                                accepted_at="2026-07-22T00:00:00+00:00"))
             db.commit()
         finally:
@@ -157,7 +161,7 @@ class PolicyConfigTests(unittest.TestCase):
         db = database.SessionLocal()
         try:
             actions = [a.action for a in db.query(models.AuditLog).filter(
-                models.AuditLog.user_email == ADMIN, models.AuditLog.resource_type == "policy")]
+                models.AuditLog.user_email == SUPER, models.AuditLog.resource_type == "policy")]
             self.assertTrue(any(v in a for a in actions), actions)
         finally:
             db.close()
@@ -242,6 +246,44 @@ class PolicyConfigTests(unittest.TestCase):
             r = getattr(self.client, method)(path, **kw)
             self.assertIn(r.status_code, (401, 403), path)
         self.assertEqual(self._status()["version"], policy.POLICY_VERSION)
+
+    def test_an_administrator_reads_it_and_changes_nothing(self):
+        self.client.put("/policy/draft", json={"title": "Kept", "body": "Draft"})
+        self._as(ADMIN)
+        cfg = self.client.get("/policy/config").json()
+        self.assertEqual((cfg["canEdit"], cfg["draft"]["title"]), (False, "Kept"))
+        for method, path in (("put", "/policy/draft"), ("post", "/policy/publish")):
+            r = getattr(self.client, method)(path, json={"title": "a", "body": "b"})
+            self.assertEqual(r.status_code, 403, path)
+        self.assertEqual(self.client.delete("/policy/draft").status_code, 403)
+        self.assertEqual(self.client.get("/policy/report").status_code, 200)
+        self._as(SUPER)
+        cfg = self.client.get("/policy/config").json()
+        self.assertEqual((cfg["canEdit"], cfg["draft"]["title"], cfg["published"]["version"]), (True, "Kept", policy.POLICY_VERSION))
+
+    def test_every_write_answers_with_the_whole_panel(self):
+        want = set(self.client.get("/policy/config").json())
+        text = {"title": "Ours", "body": "## Employee monitoring\nx"}
+        pub = self.client.post("/policy/publish", json=text).json()
+        draft = self.client.put("/policy/draft", json={**text, "title": "Next"}).json()
+        gone = self.client.delete("/policy/draft").json()
+        for r in (pub, draft, gone):
+            self.assertEqual(set(r), want)
+            self.assertEqual(r["outOfDate"]["missing"], ["Location", "Notice at collection"])
+
+    def test_a_draft_saved_during_a_publish_keeps_what_was_published(self):
+        # Somebody publishes while this save waits for the row.
+        real, raced = policy.scoped_settings.lock_row, []
+
+        def lock(db, key):
+            if not raced:
+                raced.append(1)
+                self.client.post("/policy/publish", json={"title": "Published", "body": "P"})
+            return real(db, key)
+        with mock.patch.object(policy.scoped_settings, "lock_row", lock):
+            self.assertEqual(self.client.put("/policy/draft", json={"title": "D", "body": "d"}).status_code, 200)
+        cfg = self.client.get("/policy/config").json()
+        self.assertEqual((cfg["published"]["title"], cfg["draft"]["title"]), ("Published", "D"))
 
 
 if __name__ == "__main__":

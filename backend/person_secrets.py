@@ -35,7 +35,8 @@ log = logging.getLogger(__name__)
 
 PREFIX = "enc:"
 MARK = "people.numbers_sealed_2026_12_29"
-SHOWN = {"nationalId": "Showed a National ID", "bank": "Showed a bank account number"}
+SHOWN = {"nationalId": "Showed a National ID", "bank": "Showed a bank account number",
+         "docNumber": "Showed a right-to-work document number"}
 ENTER_NUMBER = "Enter the account number."
 
 _NOT_STORED = ("number", "numberLast4")           # never copied from a request or to a screen as they are
@@ -161,6 +162,39 @@ def national_id(emp) -> str:
     return unseal(personal.get("nationalId")) if isinstance(personal, dict) else ""
 
 
+# -- the right-to-work document ---------------------------------------------------
+# Compliance keeps one document's number, and the document can BE the National ID
+# (People review, 01/01/2027: it was kept and sent whole). The same three rules.
+def compliance_out(compliance: Optional[dict]) -> dict:
+    """The compliance block as a screen gets it: the document number's last
+    four only ('' = none on file). A copy - the stored block is not touched."""
+    out = dict(compliance) if isinstance(compliance, dict) else {}
+    if "docNumber" in out:
+        out["docNumberLast4"] = last4(out.pop("docNumber"))
+    return out
+
+
+def compliance_in(stored: Optional[dict], incoming: dict) -> dict:
+    """What a save merges into the stored block - personal_in's rule for the
+    document number: "" clears it, a mask or nothing leaves it as it is."""
+    out = {k: v for k, v in (incoming or {}).items() if k != "docNumberLast4"}
+    if "docNumber" not in out:
+        return out
+    v = str(out["docNumber"] or "").strip()
+    held = (stored.get("docNumber") or "") if isinstance(stored, dict) else ""
+    if out["docNumber"] is None or looks_masked(v) or is_sealed(v):
+        out.pop("docNumber")
+    else:
+        out["docNumber"] = keep_or_seal(held, v[:_MAX_CHARS])
+    return out
+
+
+def doc_number(emp) -> str:
+    """The whole document number, for the Show route. Never for a screen."""
+    compliance = getattr(emp, "compliance", None)
+    return unseal(compliance.get("docNumber")) if isinstance(compliance, dict) else ""
+
+
 # -- bank accounts ---------------------------------------------------------------
 def _accounts(bank) -> list:
     return [a for a in (bank or []) if isinstance(a, dict)] if isinstance(bank, list) else []
@@ -253,7 +287,7 @@ def note_shown(db, user: dict, emp, what: str) -> None:
     from models import AuditLog
     import audit_capture
     if what not in SHOWN:
-        raise ValueError("what must be nationalId or bank")
+        raise ValueError("what must be nationalId, bank or docNumber")
     ctx = audit_capture.current()
     me = str((user or {}).get("email") or "").strip().lower()
     real = ((ctx.actor if ctx is not None and ctx.actor else "")

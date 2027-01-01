@@ -35,6 +35,7 @@ import { LoadingState, CountSkeleton } from '../components/AsyncState';
 import { useNotifications } from '../contexts/NotificationContext.jsx';
 import { useActionCounts, actionCountsKnown, tabCount } from '../lib/useActionCounts';
 import { MoreRow } from './listParts.jsx';
+import { toSignNow } from './signatures';
 
 // Who is on the clock, opened in place from Team Pulse (Neil, 12/16/2026) -
 // its own chunk, loaded on the first tap.
@@ -341,24 +342,29 @@ function FavoritesCard({ myEmail }) {
 
 // What needs you today, and the sentence that says it: ONE count for Home
 // and every saved view (12/01/2026). Signatures waiting on you + actionable
-// unread bells + approvals (approvals_inbox, the Approvals tab's own number -
-// an approval bell is then not counted twice).
+// unread bells + approvals (approvals_inbox, the Approvals tab's own number).
+// Each thing counts ONCE: that number already has the documents to sign in it,
+// so they come out of it here and stand as "to sign", and the bell of an
+// approval or of a document counted here is not counted again.
 function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
   const actionCounts = useActionCounts();
   const [sigs, setSigs] = useState(null);   // null = not read yet
   const [sigsFailed, setSigsFailed] = useState(false);   // the read failed: "To Sign" is unknown, not 0
   const loadSigs = useCallback(() => {
-    api.mySignatures().then(r => { setSigsFailed(false); setSigs(Array.isArray(r) ? r : (r?.requests || r?.items || [])); })
+    api.mySignatures().then(r => { setSigsFailed(false); setSigs(toSignNow(r)); })
       .catch(() => { setSigsFailed(true); setSigs([]); });
   }, []);
   useEffect(() => { loadSigs(); }, [loadSigs]);
   const countsFailed = !!kpisError?.kpis;
 
-  const approvalsWaiting = tabCount(actionCounts, 'dashboard', 'approvals');
+  const pendingSigs = sigs ? sigs.length : null;
+  const inboxTotal = tabCount(actionCounts, 'dashboard', 'approvals');
+  const approvalsWaiting = Math.max(0, inboxTotal - (pendingSigs || 0));
+  const isSignBell = (n) => n.action?.view === 'myhr' && String(n.action?.sub || '').startsWith('sign:');
   const isApprovalBell = (n) => n.action?.view === 'dashboard' && String(n.action?.sub || '').startsWith('approvals');
   const unread = notifications.filter(n => !n.read && !n.closed);
-  const allActionable = unread.filter(n => n.action && !n.actioned && !(approvalsWaiting > 0 && isApprovalBell(n)));
-  const pendingSigs = sigs ? sigs.length : null;
+  const allActionable = unread.filter(n => n.action && !n.actioned && !(inboxTotal > 0 && isApprovalBell(n))
+    && !(pendingSigs > 0 && isSignBell(n)));
   // Everything that needs you, not just the rows that fit: the count, the
   // summary sentence and the "+N more" row all say the real number.
   const attentionTotal = (pendingSigs || 0) + allActionable.length + approvalsWaiting;
@@ -384,7 +390,7 @@ function useAttention({ kpis = {}, kpisError = null, notifications = [] }) {
     </Fragment>
   ));
   const summary = attentionTotal > 0
-    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need your attention today{parts.length ? <>: {partWords}</> : null}.</>
+    ? <>You have <b>{attentionTotal} item{attentionTotal === 1 ? '' : 's'}</b> that need{attentionTotal === 1 ? 's' : ''} your attention today{parts.length ? <>: {partWords}</> : null}.</>
     : openTasks > 0
       ? <>You have <b>{openTasks} open task{openTasks === 1 ? '' : 's'}</b>.</>
       : (countsFailed || sigsFailed) ? null : <>You're all caught up.</>;
@@ -460,11 +466,11 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
       go: () => navTo('dashboard', 'approvals'),
     });
     (sigs || []).slice(0, 3).forEach(s => rows.push({
-      key: `sig-${s.id ?? s.packet_id ?? Math.random()}`,
+      key: `sig-${s.partyId ?? s.id}`,
       pill: 'Sign', tone: 'green',
-      title: s.title || s.name || s.document_title || 'Document awaiting your signature',
+      title: s.title || 'Document awaiting your signature',
       sub: 'Nexus Sign · waiting on you',
-      time: timeAgo(s.created_at || s.requested_at),
+      time: timeAgo(s.createdAt),
       go: () => navTo('myhr'),
     }));
     actionable.forEach(n => rows.push({
@@ -551,10 +557,13 @@ export default function DeskHome({ kpis = {}, kpisError = null, onRetryKpis, not
                 <span className="dk-dot dk-dot--up" /> Clocked In Now
                 <b>{teamKpis.clocked_in_now ?? 0}</b>
               </button>
-              <button className="dk-team-row" onClick={() => navTo('myhr', 'purchase')}>
-                Requisitions to Approve
-                <b className={teamKpis.pending_requisitions > 0 ? 'dk-hot' : ''}>{teamKpis.pending_requisitions ?? 0}</b>
-              </button>
+              {/* Managers approve purchases; a supervisor has none to open. */}
+              {can('manager') && (
+                <button className="dk-team-row" onClick={() => navTo('myhr', 'purchase')}>
+                  Requisitions to Approve
+                  <b className={teamKpis.pending_requisitions > 0 ? 'dk-hot' : ''}>{teamKpis.pending_requisitions ?? 0}</b>
+                </button>
+              )}
               <button className="dk-team-row" onClick={() => navTo('timeclock')}>
                 Time Off to Review
                 <b className={teamKpis.time_off_pending > 0 ? 'dk-hot' : ''}>{teamKpis.time_off_pending ?? 0}</b>

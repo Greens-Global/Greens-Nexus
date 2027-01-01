@@ -74,8 +74,9 @@ export function MultiDateInput({ value, onChange, readOnly }) {
  * `value` is the current value for this field; `onChange(key, newValue)` commits it.
  */
 /** One form field. `error` (a short string) marks the control invalid and prints under it;
- *  `propertyId` files an uploaded document under its asset. */
-export function FieldInput({ f, value, onChange, error, propertyId = '', idValue = '' }) {
+ *  `propertyId` files an uploaded document under its asset; `onBusy(key, bool)` says a file is on
+ *  its way up, so the form's Save can wait for it. */
+export function FieldInput({ f, value, onChange, error, propertyId = '', idValue = '', onBusy = null }) {
   const id = useId();
   const [uploadError, setUploadError] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -111,8 +112,11 @@ export function FieldInput({ f, value, onChange, error, propertyId = '', idValue
     const applyFile = async (file) => {
       setUploadError('');
       setUploading(true);
-      const { url, error } = await storeAssetDocument(file, propertyId);
+      onBusy?.(f.k, true);
+      const { url, error } = await storeAssetDocument(file, propertyId)
+        .catch(() => ({ url: '', error: 'The file did not upload - try it again.' }));
       setUploading(false);
+      onBusy?.(f.k, false);
       if (error) { setUploadError(error); return; }
       onChange(f.k, url);
       if (f.nameKey) onChange(f.nameKey, file.name);

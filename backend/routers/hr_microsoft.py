@@ -223,6 +223,10 @@ def list_skus(user: dict = Depends(hr.require_hr_write)):
 
 
 
+PROVISION_OFF = ("Provision works only on the live site - from here it would create a real account in the "
+                 "company's Microsoft 365. Nothing was created.")
+
+
 class ProvisionIn(BaseModel):
     work_email:      str
     license_sku_id:  Optional[str] = ""          # legacy single-select
@@ -272,6 +276,14 @@ def provision_employee(eid: str, body: ProvisionIn, user: dict = Depends(hr.requ
         usage_location = person_country(emp, ent.country if ent else "") or "US"
     if not re.fullmatch(r"[A-Z]{2}", usage_location):
         raise HTTPException(400, "usage_location must be a 2-letter country code")
+    # The record held another address: the tier, the groups and the limits move
+    # to the new one below, as on a profile save, so its rule is asked here too.
+    if (emp.work_email or "").strip() and emp.work_email.strip().lower() != upn:
+        people_guard.refuse_email_change(db, user, emp)
+    # Dev shares production's Microsoft tenant: a test person became a real
+    # account with a paid license (People review, 01/01/2027).
+    if not hr._entra_writes_enabled():
+        raise HTTPException(409, PROVISION_OFF)
 
     now = datetime.now(timezone.utc).isoformat()
     run = HrProvisionRun(id=str(uuid.uuid4()), employee_id=eid, status="running",
@@ -470,7 +482,8 @@ def m365_account(eid: str, work_email: str = "", user: dict = Depends(hr.require
     hr._assert_scope(emp, hr.hr_scope(user, db))
     import m365_link
     try:
-        return m365_link.public(m365_link.account(db, emp, work_email=work_email), emp)
+        out = m365_link.public(m365_link.account(db, emp, work_email=work_email), emp)
+        return {**out, "canProvision": hr._entra_writes_enabled()}   # Provision's own rule (PROVISION_OFF)
     except HTTPException:
         raise
     except Exception as e:
@@ -768,7 +781,7 @@ def _graph_directory(token: str) -> list:
     caller filters down to company domains."""
     users, url = [], (
         f"{_GRAPH}/users?$select=id,displayName,givenName,surname,userPrincipalName,"
-        "mail,jobTitle,department,mobilePhone,officeLocation,accountEnabled&$top=999"
+        "mail,jobTitle,department,mobilePhone,officeLocation,country,accountEnabled&$top=999"
     )
     while url:
         resp = httpx.get(url, headers={"Authorization": f"Bearer {token}"}, timeout=30)
@@ -832,6 +845,16 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
     for g in company:
         accounts_at[_primary_addr(g)] = accounts_at.get(_primary_addr(g), 0) + 1
     can_link = {}
+    # A number with no code is read in the person's country, else Microsoft's
+    # for them, else their company's (People review, 01/01/2027: the country was
+    # never asked for, so an Indian mobile was stored as a US one).
+    from countries import country_code
+    from holiday_policies import company_countries
+    lives = company_countries(db, {e.company for e in existing if e.company} | set(domain_map.values()))
+
+    def phone_country(g: dict, own: str, company_id: str) -> str:
+        there = (g.get("country") or "").strip()
+        return own or country_code(there) or there or lives.get(company_id or "", "")
     # Identities intentionally removed from Nexus - the sync must NOT resurrect them
     # from Entra even though their Microsoft account still exists.
     _tomb = db.query(HrRemovedIdentity).all()
@@ -870,7 +893,7 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
             for local, remote in (("phone", "mobilePhone"), ("job_title", "jobTitle"),
                                   ("location", "officeLocation"), ("department", "department")):
                 if not getattr(emp, local) and (g.get(remote) or "").strip():
-                    setattr(emp, local, standard_phone(g[remote], emp.country or g.get("country") or "")
+                    setattr(emp, local, standard_phone(g[remote], phone_country(g, emp.country, emp.company))
                             if local == "phone" else g[remote].strip()); changed = True
             # Entra owns this one, so it tracks rather than backfills: it is the
             # name Teams/Outlook show, and a stale copy makes Nexus look like it
@@ -892,7 +915,8 @@ def _pull_from_m365(db: Session, actor_email: str) -> dict:
                 work_email=addr,
                 job_title=(g.get("jobTitle") or "").strip(),
                 department=(g.get("department") or "").strip(),
-                phone=standard_phone(g.get("mobilePhone") or "", g.get("country") or ""),
+                phone=standard_phone(g.get("mobilePhone") or "",
+                                     phone_country(g, "", domain_map.get(addr.split("@")[-1], ""))),
                 location=(g.get("officeLocation") or "").strip(),
                 company=domain_map.get(addr.split("@")[-1], ""),
                 status="active" if g.get("accountEnabled", True) else "inactive",

@@ -79,6 +79,20 @@ def _stored(db: Session) -> dict:
     return out
 
 
+def _save_company(db: Session, key: str, company_id: str, value, by: str) -> None:
+    """Replace (or, empty, drop) ONE company's entry in a {company_id: value}
+    row, merged into what is stored now under the row lock: two companies
+    saved at once used to lose one (01/01/2027). Commits."""
+    import scoped_settings
+    company_id = company_id or ""
+
+    def build(stored: dict) -> dict:
+        out = {k: v for k, v in stored.items() if k != company_id}
+        return {**out, company_id: value} if value else out
+    scoped_settings.merge_save(db, key, build, by)
+    db.commit()
+
+
 def custom_codes(db: Session, company_id: str) -> dict:
     """Only the names this company has changed ({} = every default)."""
     return dict(_stored(db).get(company_id or "", {}))
@@ -105,7 +119,6 @@ def save_codes(db: Session, company_id: str, codes: dict, by: str) -> dict:
     ignored; a blank name, or the default itself, is not stored (it reads the
     default). An empty `codes` is Reset to Default. Commits; returns the
     company's overrides as stored."""
-    company_id = company_id or ""
     kept = {}
     for k, _default in PAY_CLASSES:
         v = clean_code((codes or {}).get(k))
@@ -121,18 +134,7 @@ def save_codes(db: Session, company_id: str, codes: dict, by: str) -> dict:
             raise ValueError(f"\"{name}\" is used for both {LABELS.get(other, other)} and {LABELS.get(k, k)} - "
                              f"QuickBooks would merge them. Give each pay class its own name.")
         seen[name.lower()] = k
-    stored = _stored(db)
-    if kept:
-        stored[company_id] = kept
-    else:
-        stored.pop(company_id, None)
-    row = db.query(NexusSetting).filter(NexusSetting.key == SETTING_KEY).first()
-    if not row:
-        row = NexusSetting(key=SETTING_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
-    db.commit()
+    _save_company(db, SETTING_KEY, company_id, kept, by)
     return kept
 
 
@@ -190,20 +192,8 @@ def qb_company_name(db: Session, company_ids) -> str:
 def save_qb_company_name(db: Session, company_id: str, name, by: str) -> str:
     """Save (or, blank, clear) one company's QuickBooks company name.
     Commits; returns the name as stored ('' = cleared)."""
-    company_id = company_id or ""
     name = clean_company(name)
-    stored = _qb_names(db)
-    if name:
-        stored[company_id] = name
-    else:
-        stored.pop(company_id, None)
-    row = db.query(NexusSetting).filter(NexusSetting.key == QB_COMPANY_KEY).first()
-    if not row:
-        row = NexusSetting(key=QB_COMPANY_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
-    db.commit()
+    _save_company(db, QB_COMPANY_KEY, company_id, name, by)
     return name
 
 
@@ -257,22 +247,10 @@ def save_qb_create_time(db: Session, company_id: str, value, by: str) -> str:
     """Save (or, blank, clear) one company's COMPANYCREATETIME. A non-blank
     value that is not 1-12 digits is refused. Commits; returns the number as
     stored ('' = cleared)."""
-    company_id = company_id or ""
     s = str(value or "").strip()
     if s and not _CREATE_TIME.fullmatch(s):
         raise ValueError("The QuickBooks create time is digits only - copy it off the TIMERHDR line of a Timer Lists export.")
-    stored = _qb_create_times(db)
-    if s:
-        stored[company_id] = s
-    else:
-        stored.pop(company_id, None)
-    row = db.query(NexusSetting).filter(NexusSetting.key == QB_CREATE_TIME_KEY).first()
-    if not row:
-        row = NexusSetting(key=QB_CREATE_TIME_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
-    db.commit()
+    _save_company(db, QB_CREATE_TIME_KEY, company_id, s, by)
     return s
 
 
@@ -308,19 +286,7 @@ def blank_job(db: Session, company_id: str) -> bool:
 
 def save_blank_job(db: Session, company_id: str, value: bool, by: str) -> bool:
     """Turn one company's Leave Customer:Job Blank on or off. Commits."""
-    company_id = company_id or ""
-    stored = _blank_jobs(db)
-    if value:
-        stored[company_id] = True
-    else:
-        stored.pop(company_id, None)
-    row = db.query(NexusSetting).filter(NexusSetting.key == QB_BLANK_JOB_KEY).first()
-    if not row:
-        row = NexusSetting(key=QB_BLANK_JOB_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
-    db.commit()
+    _save_company(db, QB_BLANK_JOB_KEY, company_id, bool(value), by)
     return bool(value)
 
 
@@ -356,17 +322,5 @@ def timer_header(db: Session, company_id: str) -> bool:
 
 def save_timer_header(db: Session, company_id: str, value: bool, by: str) -> bool:
     """Turn one company's old Timer header on or off. Commits."""
-    company_id = company_id or ""
-    stored = _flag_map(db, QB_TIMER_HEADER_KEY)
-    if value:
-        stored[company_id] = True
-    else:
-        stored.pop(company_id, None)
-    row = db.query(NexusSetting).filter(NexusSetting.key == QB_TIMER_HEADER_KEY).first()
-    if not row:
-        row = NexusSetting(key=QB_TIMER_HEADER_KEY)
-        db.add(row)
-    row.value = json.dumps(stored, sort_keys=True)
-    row.updated_by = by
-    db.commit()
+    _save_company(db, QB_TIMER_HEADER_KEY, company_id, bool(value), by)
     return bool(value)

@@ -49,7 +49,7 @@ describe('AssetEgnyteDocs', () => {
     render(<AssetEgnyteDocs asset={ASSET} canConnect={false} onConnect={vi.fn()} />);
     expect(await screen.findByText('CO.pdf')).toBeTruthy();
     expect(folder).toHaveBeenCalledWith('a1', '');
-    expect(screen.getByText(/only an Asset Management Owner can change it/)).toBeTruthy();
+    expect(screen.getByText(/only someone with Full access to Asset Management can change it/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Change Folder/ })).toBeNull();
     fireEvent.click(screen.getByText('Plans'));
     expect(folder).toHaveBeenLastCalledWith('a1', `${PIN}/Plans`);
@@ -68,7 +68,7 @@ describe('AssetEgnyteDocs', () => {
     const bare = { ...ASSET, egnyteFolder: '' };
     const { unmount } = render(<AssetEgnyteDocs asset={bare} canConnect onConnect={vi.fn()} />);
     fireEvent.click(await screen.findByRole('button', { name: /Connect Egnyte Folder/ }));
-    expect(screen.getByText(/Once connected, only an Asset Management Owner can change it/)).toBeTruthy();
+    expect(screen.getByText(/Once connected, only someone with Full access to Asset Management can change it/)).toBeTruthy();
     expect(picker).toHaveBeenLastCalledWith(expect.objectContaining({ showTree: true, startPath: '', title: 'Connect Egnyte Folder' }));
     unmount();
     render(<AssetEgnyteDocs asset={bare} canConnect={false} onConnect={vi.fn()} />);
@@ -89,7 +89,7 @@ describe('AssetDetailForm - a connected Egnyte folder is locked below an Owner',
     render(<AssetDetailForm p={ASSET} egnyteLocked onSaveDetail={vi.fn()} />);
     act(() => { editGuard.startEdit(); });
     expect(screen.queryByRole('textbox', { name: 'Egnyte Folder' })).toBeNull();
-    expect(screen.getByText(/Connected - only an Asset Management Owner can change it/)).toBeTruthy();
+    expect(screen.getByText(/Connected - only someone with Full access to Asset Management can change it/)).toBeTruthy();
   });
 });
 

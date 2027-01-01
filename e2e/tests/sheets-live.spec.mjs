@@ -1,7 +1,9 @@
 // Sheets and live editing in Documents (Neil, 11/05/2026). The CI stack has
 // no Realtime, so two people editing at once meet only through their saves:
 // the later save gets a 409, merges the newer saved state and sends again -
-// both edits must survive. Also: a formula computes and a reload keeps it.
+// both edits must survive. The second person saves after the first, on a copy
+// that is behind: two saves in the same instant are the row lock's job, and
+// this stack's SQLite has none (production's Postgres does). Also: a formula computes and a reload keeps it.
 import { test, expect } from '@playwright/test';
 import { openApp } from '../helpers.mjs';
 
@@ -15,19 +17,30 @@ async function person(browser) {
 }
 test.afterEach(async () => { await Promise.all(contexts.map((c) => c.close().catch(() => {}))); contexts = []; });
 
-async function skipTour(page) {
-  const skip = page.getByRole('button', { name: 'Skip', exact: true });
-  if (await skip.count()) await skip.first().click().catch(() => {});
+// Files opens on Browse Files; the library is its Documents tab.
+const LIBRARY = '/files/documents-browse';
+
+async function startNew(page, kind) {
+  await page.goto(LIBRARY);
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^${kind}`) }).click();
 }
 
 async function openRow(page, title) {
-  await page.goto('/documents');
-  await skipTour(page);
+  await page.goto(LIBRARY);
   // The library opens on whichever view has work waiting: look in All Documents, by title.
   await page.locator('.nx-dl-rail button', { hasText: 'All Documents' }).click();
   await page.getByLabel('Search documents').fill(title);
   await page.locator('td.nx-dl-name', { hasText: title }).first().click();
   await page.locator('.nx-dl-actions button', { hasText: /^Open$/ }).click();
+}
+
+const isSave = (r) => r.request().method() === 'PATCH' && /\/documents\/[^/]+$/.test(new URL(r.url()).pathname);
+
+async function savedAfter(page, edit) {
+  const saved = page.waitForResponse((r) => isSave(r) && r.ok(), { timeout: 20_000 });
+  await edit();
+  await saved;
 }
 
 async function openSheet(page, title) {
@@ -46,10 +59,7 @@ async function typeAt(page, moves, text) {
 test('a sheet computes, saves and reopens', async ({ page }) => {
   const title = `E2E Sheet ${Date.now()}`;
   await openApp(page);
-  await page.goto('/documents');
-  await skipTour(page);
-  await page.getByRole('button', { name: 'More ways to start a document' }).click();
-  await page.getByRole('menuitem', { name: 'Blank Sheet' }).click();
+  await startNew(page, 'Sheet');
   await expect(page.locator('[role=grid]')).toBeVisible({ timeout: 20_000 });
   const name = page.getByLabel('Sheet name');
   await name.fill(title);
@@ -66,10 +76,7 @@ test('two people editing at once both keep their edits', async ({ browser }) => 
   const title = `E2E Shared ${Date.now()}`;
   const a = await person(browser);
   await openApp(a);
-  await a.goto('/documents');
-  await skipTour(a);
-  await a.getByRole('button', { name: 'More ways to start a document' }).click();
-  await a.getByRole('menuitem', { name: 'Blank Sheet' }).click();
+  await startNew(a, 'Sheet');
   await expect(a.locator('[role=grid]')).toBeVisible({ timeout: 20_000 });
   await a.getByLabel('Sheet name').fill(title);
   await a.getByLabel('Sheet name').press('Enter');
@@ -79,7 +86,10 @@ test('two people editing at once both keep their edits', async ({ browser }) => 
   await openApp(b);
   await openSheet(b, title);
 
-  await Promise.all([typeAt(a, ['ArrowRight'], 'From A'), typeAt(b, ['ArrowRight', 'ArrowRight'], 'From B')]);
+  await savedAfter(a, () => typeAt(a, ['ArrowRight'], 'From A'));
+  const behind = b.waitForResponse((r) => isSave(r) && r.status() === 409, { timeout: 20_000 });
+  await savedAfter(b, () => typeAt(b, ['ArrowRight', 'ArrowRight'], 'From B'));
+  await behind;
   await expect(a.locator('.dl-sheet-save')).toHaveText('Saved', { timeout: 15_000 });
   await expect(b.locator('.dl-sheet-save')).toHaveText('Saved', { timeout: 15_000 });
 
@@ -92,13 +102,12 @@ test('two people typing in one document both keep their words', async ({ browser
   const title = `E2E Doc ${Date.now()}`;
   const a = await person(browser);
   await openApp(a);
-  await a.goto('/documents');
-  await skipTour(a);
-  await a.getByRole('button', { name: 'New Document' }).first().click();
-  await a.locator('.modal-content input').first().fill(title);
-  await a.locator('.modal-content input').first().press('Enter');
+  await startNew(a, 'Document');          // a blank page opens at once, named in its own header
   const pageA = a.locator('.doc-page .ProseMirror').first();
   await expect(pageA).toBeVisible({ timeout: 20_000 });
+  await a.getByLabel('Document name').fill(title);
+  await a.getByLabel('Document name').press('Enter');
+  await expect(a.getByLabel('Document name')).toHaveValue(title);
 
   const b = await person(browser);
   await openApp(b);
@@ -108,8 +117,11 @@ test('two people typing in one document both keep their words', async ({ browser
 
   await pageA.click();
   await pageB.click();
-  await Promise.all([a.keyboard.type('Words from A. '), b.keyboard.type('Words from B. ')]);
+  await savedAfter(a, () => a.keyboard.type('Words from A. '));
   await expect(a.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 });
+  const behind = b.waitForResponse((r) => isSave(r) && r.status() === 409, { timeout: 20_000 });
+  await savedAfter(b, () => b.keyboard.type('Words from B. '));
+  await behind;
   await expect(b.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15_000 });
   await a.waitForTimeout(2500);   // the later save merges and resends
 
@@ -123,10 +135,7 @@ test('two people typing in one document both keep their words', async ({ browser
 
 test('a pivot table sums by region and follows its data', async ({ page }) => {
   await openApp(page);
-  await page.goto('/documents');
-  await skipTour(page);
-  await page.getByRole('button', { name: 'More ways to start a document' }).click();
-  await page.getByRole('menuitem', { name: 'Blank Sheet' }).click();
+  await startNew(page, 'Sheet');
   await expect(page.locator('[role=grid]')).toBeVisible({ timeout: 20_000 });
   const rows = [['Region', 'Rep', 'Amount'], ['East', 'Ann', '100'], ['East', 'Bo', '30'], ['North', 'Ann', '20'], ['West', 'Bo', '50']];
   await page.locator('[role=grid]').focus();
@@ -150,10 +159,7 @@ test('a pivot table sums by region and follows its data', async ({ page }) => {
 
 test('a sheet downloads as .xlsx and imports back with its values and formula', async ({ page }, testInfo) => {
   await openApp(page);
-  await page.goto('/documents');
-  await skipTour(page);
-  await page.getByRole('button', { name: 'More ways to start a document' }).click();
-  await page.getByRole('menuitem', { name: 'Blank Sheet' }).click();
+  await startNew(page, 'Sheet');
   await expect(page.locator('[role=grid]')).toBeVisible({ timeout: 20_000 });
   await typeAt(page, [], '40');
   await typeAt(page, ['ArrowDown'], '2');
@@ -167,8 +173,7 @@ test('a sheet downloads as .xlsx and imports back with its values and formula', 
   const file = testInfo.outputPath('round-trip.xlsx');
   await download.saveAs(file);
 
-  await page.goto('/documents');
-  await skipTour(page);
+  await page.goto(LIBRARY);
   await page.getByLabel('Import a file').setInputFiles(file);
   await expect(page.locator('[role=grid]')).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[role=grid]')).toContainText('80');

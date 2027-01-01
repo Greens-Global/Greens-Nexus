@@ -69,6 +69,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import accounting_assumptions as assume
+import company_time
 import models
 from auth import require_module_grant
 from database import SessionLocal
@@ -703,7 +704,7 @@ async def summary(year: Optional[int] = None, period: str = "ytd", scope: dict =
     fee for the period (ytd, q1-q4, m01-m12), its Billed YTD (from the
     ledger), Expected YTD and the difference through the period's end, and
     the next billing date."""
-    today = date.today()
+    today = company_time.today()
     year = year or today.year
     if not 2000 <= year <= today.year:
         raise HTTPException(status_code=400, detail="Pick a year up to this year.")
@@ -724,7 +725,7 @@ async def gl_accounts(_user: dict = Depends(_edit), scope: dict = Depends(entity
     location, locations = await _limit(scope, None, None)
     async with _sem():
         data = await accounting._acct_get("/api/internal/reports/buckets", {
-            "to": date.today().isoformat(), "by": "total", "location": location, "locations": locations})
+            "to": company_time.today().isoformat(), "by": "total", "location": location, "locations": locations})
     return {"accounts": chart_of(data)}
 
 
@@ -735,7 +736,7 @@ async def fee_account(entity: str, account: str, year: Optional[int] = None, _us
     whoever fills it in sees whether the pick reads anything BEFORE saving
     (12/16/2026: four agreements were saved on an account the read never
     found). The same read Billed YTD is."""
-    today = date.today()
+    today = company_time.today()
     year = year or today.year
     if not 2000 <= year <= today.year:
         raise HTTPException(status_code=400, detail="Pick a year up to this year.")

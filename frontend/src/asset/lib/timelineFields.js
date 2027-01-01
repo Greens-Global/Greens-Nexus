@@ -82,3 +82,27 @@ export function timelineFold(rows) {
   const years = list.map((r) => String(r.statusDate || '').match(/\b(19|20)\d{2}\b/)?.[0]).filter(Boolean).sort();
   return { done, na, year: years[years.length - 1] || '' };
 }
+
+const plain = (row) => JSON.stringify(Object.entries(row || {}).filter(([k]) => k !== '_rev').sort(([a], [b]) => (a < b ? -1 : 1)));
+/** Where the row a popup opened on is NOW: these rows are kept by position, and a colleague's save
+ *  can move them while the popup is open. By its id when it has one, else the same position still
+ *  holding the same row, else the one row that reads exactly like it. -1 = it changed or is gone. */
+export function locateRow(rows, index, was) {
+  const list = rows || [];
+  if (!was) return index >= 0 && index < list.length ? index : -1;
+  if (was.id) return list.findIndex((r) => r?.id === was.id);
+  const want = plain(was);
+  if (list[index] && plain(list[index]) === want) return index;
+  const hits = list.map((r, i) => (plain(r) === want ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
+/** The timeline without one row. The phase is written once, on its first row: taking that row out
+ *  hands the phase to the next one, or the rest would read as the phase above (phasedRows). */
+export function withoutTimelineRow(rows, index) {
+  const list = [...(rows || [])];
+  const [gone] = list.splice(index, 1);
+  const phase = String(gone?.phase || '').trim();
+  if (phase && list[index] && !String(list[index].phase || '').trim()) list[index] = { ...list[index], phase: gone.phase };
+  return list;
+}

@@ -15,10 +15,10 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import hr_letters as hl
+from person_lookup import own_record
 from auth import get_current_user, hr_scope, is_team_scope
 from database import get_db
 from models import DocLetterhead, DocTemplate, HrEntity, HrLetterRequest, NexusEmployee
@@ -38,8 +38,7 @@ def _seed(db: Session) -> None:
 
 
 def _me(db: Session, user: dict) -> NexusEmployee:
-    email = (user.get("email") or "").strip().lower()
-    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == email).first() if email else None
+    emp = own_record(db, user.get("email"))
     if emp is None:
         raise HTTPException(404, "No HR record is linked to your account yet - ask HR to add you.")
     return emp

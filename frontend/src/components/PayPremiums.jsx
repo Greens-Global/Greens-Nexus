@@ -73,7 +73,9 @@ function InlineSwitchRow({ id, title, desc, checked, disabled, onChange, style }
 }
 
 export default function PayPremiums({ toastOk, toastErr, company: scoped = '', onOverride }) {
-  const [companies, setCompanies] = useState(null);   // null while loading
+  // null while loading; not needed when the company is fixed.
+  const [companies, setCompanies] = useState(scoped ? [] : null);
+  const [attempt, setAttempt] = useState(0);
   const [company, setCompany] = useState(scoped);
   useEffect(() => { if (scoped) setCompany(scoped); }, [scoped]);
   const [data, setData] = useState(null);
@@ -85,6 +87,7 @@ export default function PayPremiums({ toastOk, toastErr, company: scoped = '', o
   const [flipped, setFlipped] = useState(null);   // { enabled?, callBack? } while a switch saves
 
   useEffect(() => {
+    if (scoped) return undefined;
     let alive = true;
     api.getEntities()
       .then((d) => {
@@ -93,22 +96,22 @@ export default function PayPremiums({ toastOk, toastErr, company: scoped = '', o
         setCompanies(list);
         setCompany((c) => c || list[0]?.id || '');
       })
-      .catch(() => { if (alive) { setCompanies([]); setCompany(''); } });
+      .catch((e) => { if (alive) setErr(e?.message || 'Could not load the companies.'); });
     return () => { alive = false; };
-  }, []);
+  }, [scoped, attempt]);
 
   // Only the latest request lands (a slow answer for the company picked
   // before never overwrites the one picked now).
   const seq = useRef(0);
   const load = useCallback(() => {
-    if (companies === null) return;
+    if (companies === null && !scoped) return;
     const mine = ++seq.current;
     setErr('');
     setData(null);
     api.timePremiumsGet(company)
       .then((d) => { if (mine === seq.current) setData(d); })
       .catch((e) => { if (mine === seq.current) setErr(e?.message || 'Could not load the shift differentials.'); });
-  }, [company, companies]);
+  }, [company, companies, scoped]);
   useEffect(() => { load(); }, [load]);
 
   // The typed draft, over the switches as they are saved; true once it landed.
@@ -174,7 +177,7 @@ export default function PayPremiums({ toastOk, toastErr, company: scoped = '', o
       {err ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'hsl(var(--color-red))', paddingTop: 10 }}>
           <span style={{ flex: 1 }}>{err}</span>
-          <button type="button" className="secondary-btn" style={{ fontSize: 12 }} onClick={load}>Retry</button>
+          <button type="button" className="secondary-btn" style={{ fontSize: 12 }} onClick={companies === null ? () => { setErr(''); setAttempt((n) => n + 1); } : load}>Retry</button>
         </div>
       ) : !data || !draft ? (
         <div style={{ marginTop: 12 }}><SkeletonBlocks count={2} height={36} borderRadius={8} /></div>

@@ -10,8 +10,8 @@
 //   * SignInPolicyPanel   - the policy people accept at sign-in (backend
 //                           routers/policy.py, key signin_policy_config): draft,
 //                           publish a new version, and who has not accepted.
-// Administrator only - the category is hidden from everyone else and every
-// write endpoint checks the same level.
+// Administrators read the policy; every write here is a Super Administrator's,
+// and the server checks the same.
 import { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { useGroupDirty } from '../lib/groupDirty';
 import { Check, Upload, X, Download, Eye, Send } from 'lucide-react';
@@ -65,14 +65,18 @@ function luminance(hex, alpha = 1) {
 export function BrandColorPanel({ toastOk, toastErr }) {
   const [saved, setSaved] = useState(null);
   const [cfg, setCfg] = useState(null);     // { accent, customHex, opacity }
+  const [loadErr, setLoadErr] = useState(false);
   const [busy, setBusy] = useState(false);
   useGroupDirty(!!saved && !!cfg && JSON.stringify(cfg) !== JSON.stringify(saved));
-  useEffect(() => {
-    const def = { accent: 'green', customHex: '', opacity: 100, navMotion: 'lively' };
+  // A failed load is an error with Retry, never the default green: Save would
+  // write that over the company's own color.
+  const load = useCallback(() => {
+    setLoadErr(false);
     api.getBrandingConfig()
-      .then(r => { const c = { ...def, ...r }; setSaved(c); setCfg(c); })
-      .catch(() => { setSaved(def); setCfg(def); });
+      .then(r => { const c = { accent: 'green', customHex: '', opacity: 100, navMotion: 'lively', ...r }; setSaved(c); setCfg(c); })
+      .catch(() => setLoadErr(true));
   }, []);
+  useEffect(load, [load]);
 
   async function save() {
     setBusy(true);
@@ -87,6 +91,7 @@ export function BrandColorPanel({ toastOk, toastErr }) {
     setBusy(false);
   }
 
+  if (loadErr) return <ErrorBanner message="The brand color couldn't be loaded right now." onRetry={load} />;
   if (!cfg) return <SkeletonBlocks count={1} height={80} borderRadius={10} />;
   const set = (k, val) => setCfg(c => ({ ...c, [k]: val }));
   const custom = cfg.accent === 'custom';
@@ -339,10 +344,12 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
   }, [apply, loadReport]);
   useEffect(load, [load]);
 
+  // Resolves true once saved (the prompt's Save and Leave reads it).
   async function run(kind, fn, msg) {
     setBusy(kind);
-    try { apply(await fn()); toastOk(msg); } catch (e) { toastErr(e?.message || 'Could not save.'); }
-    setBusy('');
+    try { apply(await fn()); toastOk(msg); return true; }
+    catch (e) { toastErr(e?.message || 'Could not save.'); return false; }
+    finally { setBusy(''); }
   }
   const saveDraft = () => run('draft', () => api.policySaveDraft({ title, body }), 'Draft saved. Nobody is asked to accept it until you publish.');
   const discard = () => run('discard', () => api.policyDiscardDraft(), 'Draft discarded.');
@@ -355,12 +362,19 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
     try { csvDownload(await api.policyReportCsv(tab), `policy-${tab.replace('_', '-')}.csv`); } catch (e) { toastErr(e?.message || 'Could not export.'); }
   }
 
+  const empty = !title.trim() || !body.trim();
+  // Every company accepts this one policy, so a Super Administrator alone
+  // changes it (Neil, 01/01/2027, routers/policy.py); others read it.
+  const canEdit = cfg?.canEdit !== false;
+  const shown = cfg && (cfg.draft || cfg.published);
+  const dirty = !!shown && canEdit && (title.trim() !== shown.title.trim() || body.trim() !== shown.body.trim());
+  useGroupDirty(dirty, async () => !empty && !busy && saveDraft());
+
   if (loadErr) return <ErrorBanner message="The sign-in policy couldn't be loaded right now." onRetry={load} />;
   if (!cfg) return <SkeletonBlocks count={2} height={60} borderRadius={10} />;
   const pub = cfg.published;
   const matchesPublished = title.trim() === pub.title && body.trim() === pub.body;
   const matchesDraft = cfg.draft && title.trim() === cfg.draft.title && body.trim() === cfg.draft.body;
-  const empty = !title.trim() || !body.trim();
   const lists = { accepted: report?.acceptedPeople || [], not_accepted: report?.pending || [] };
   const rows = lists[tab];
 
@@ -375,9 +389,9 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
       {ood && (
         <div role="note" style={{ padding: '10px 14px', border: '1px solid hsl(var(--color-orange))', borderRadius: 10, background: 'hsla(var(--color-orange),0.07)', fontSize: 13, color: 'var(--ink)', lineHeight: 1.5, marginBottom: 12 }}>
           <strong>Out of Date.</strong> The published policy is missing {ood.missing.join(', ')}. Your text stays as it is until you publish a new version.
-          <div style={{ marginTop: 8 }}>
+          {canEdit && <div style={{ marginTop: 8 }}>
             <button type="button" className="secondary-btn" onClick={useDefault} disabled={!!busy}>Start a Draft From the New Default</button>
-          </div>
+          </div>}
         </div>
       )}
       {cfg.counselReview && (
@@ -391,24 +405,25 @@ export function SignInPolicyPanel({ toastOk, toastErr }) {
         {cfg.draft && <> There is an unpublished draft{cfg.draft.savedAt ? ` saved ${formatDateTime(cfg.draft.savedAt)}` : ''}.</>}
       </div>
 
+      {!canEdit && <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--muted)' }}>Only a Super Administrator can change this policy - every company shares it.</p>}
       <label style={LABEL} htmlFor="sp-title">Title</label>
-      <input id="sp-title" className="form-input" maxLength={200} value={title} onChange={e => setTitle(e.target.value)}
+      <input id="sp-title" className="form-input" maxLength={200} value={title} readOnly={!canEdit} disabled={!!busy} onChange={e => setTitle(e.target.value)}
         style={{ ...FULL, marginBottom: 12 }} />
       <label style={LABEL} htmlFor="sp-body">Policy Text</label>
-      <textarea id="sp-body" className="form-input" rows={14} value={body} onChange={e => setBody(e.target.value)}
+      <textarea id="sp-body" className="form-input" rows={14} value={body} readOnly={!canEdit} disabled={!!busy} onChange={e => setBody(e.target.value)}
         style={{ ...FULL, resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5 }} />
-      <div style={HINT}>Start a line with "## " for a heading or "- " for a bullet. Leave a blank line between paragraphs. Keep the employee monitoring disclosure: people accept it here.</div>
+      {canEdit && <div style={HINT}>Start a line with "## " for a heading or "- " for a bullet. Leave a blank line between paragraphs. Keep the employee monitoring disclosure: people accept it here.</div>}
 
       <div style={{ ...ROW, marginTop: 14 }}>
-        <SaveButton busy={busy === 'draft'} onClick={saveDraft} disabled={empty || matchesDraft}>Save Draft</SaveButton>
-        {cfg.draft && <button className="secondary-btn" onClick={discard} disabled={!!busy}>Discard Draft</button>}
+        {canEdit && <SaveButton busy={busy === 'draft'} onClick={saveDraft} disabled={empty || matchesDraft || !!busy}>Save Draft</SaveButton>}
+        {canEdit && cfg.draft && <button className="secondary-btn" onClick={discard} disabled={!!busy}>Discard Draft</button>}
         <button className="secondary-btn" onClick={() => setShowPreview(p => !p)} style={IB}>
           <Eye size={14} /> {showPreview ? 'Hide Preview' : 'Preview'}
         </button>
-        <button className="secondary-btn" onClick={() => setConfirming(true)} disabled={empty || matchesPublished || !!busy}
+        {canEdit && <button className="secondary-btn" onClick={() => setConfirming(true)} disabled={empty || matchesPublished || !!busy}
           style={IB}>
           <Send size={14} /> Publish New Version
-        </button>
+        </button>}
       </div>
 
       {confirming && (

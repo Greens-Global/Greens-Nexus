@@ -48,7 +48,6 @@ export function NotificationProvider({ children }) {
   const [notifications, setNotifications] = useState([]);
   // False until the first fetch lands - count tiles show a placeholder, not 0.
   const [notificationsLoaded, setNotificationsLoaded] = useState(false);
-  const [overdueAlerts, setOverdueAlerts] = useState([]);
   // Set when a toast/popup for an actionable notification is clicked - tells
   // the bell panel to open itself straight into that item's approval workflow
   // (allocator picker / reject reason) instead of just opening the list.
@@ -193,21 +192,15 @@ export function NotificationProvider({ children }) {
     api.markNotifActioned(id).catch(() => {});
   }, []);
 
-  const sendOverdueAlert = useCallback((reqId, employeeName, itemName) => {
-    setOverdueAlerts(prev => {
-      if (prev.some(a => a.reqId === reqId && !a.dismissed)) return prev;
-      return [{ id: genId(), reqId, employeeName, itemName, sentAt: new Date().toISOString(), dismissed: false }, ...prev];
-    });
-    addNotification({
-      type:      'overdue',
-      recipient: employeeName.toLowerCase(),
-      title:     'Item Overdue',
-      body:      `${itemName} is overdue and must be returned immediately.`,
-    });
-  }, [addNotification]);
-
-  const dismissOverdueAlert = useCallback((id) =>
-    setOverdueAlerts(p => p.map(a => a.id === id ? { ...a, dismissed: true } : a)), []);
+  // Asks a borrower for an overdue item back. The bell finds a person by
+  // EMAIL (it used to be sent to their name and reached nobody). Resolves once
+  // the server has it and rejects when it does not, so the caller says "Alert
+  // Sent" only when it was; never added to the sender's own bell.
+  const sendOverdueAlert = useCallback((reqId, email, itemName) => api.pushNotification({
+    id: genId(), type: 'overdue', recipient: (email || '').toLowerCase(),
+    title: 'Item Overdue', body: `${itemName} is overdue. Please return it as soon as possible.`,
+    ref_id: reqId || '', item_name: itemName || '', action: { view: 'inventory', sub: 'checkouts' },
+  }), []);
 
   const openApproval = useCallback((id) => setPendingApprovalId(id), []);
   const clearPendingApproval = useCallback(() => setPendingApprovalId(null), []);
@@ -215,13 +208,12 @@ export function NotificationProvider({ children }) {
 
   // The unread count is lib/notificationCounts.js (bellLists) - the bell's
   // rule, read by every screen; never a second count here.
-  const activeOverdueAlerts = overdueAlerts.filter(a => !a.dismissed);
 
   return (
     <NotificationCtx.Provider value={{
-      notifications, notificationsLoaded, overdueAlerts, activeOverdueAlerts,
+      notifications, notificationsLoaded,
       addNotification, markRead, markAllRead, dismiss, restore, clearRead, markActioned,
-      sendOverdueAlert, dismissOverdueAlert,
+      sendOverdueAlert,
       pendingApprovalId, openApproval, clearPendingApproval,
       openPanelSignal, openPanel,
       refreshNotifications: fetchNotifications,

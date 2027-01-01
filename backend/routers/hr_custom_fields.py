@@ -18,6 +18,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import hr_custom_fields as cf
+from person_lookup import own_record
 from auth import get_current_user, hr_scope, is_team_scope
 from database import get_db
 from models import EmployeeCustomField, NexusEmployee
@@ -272,8 +273,7 @@ def save_employee_fields(eid: str, body: ValuesIn, user: dict = Depends(require_
 # ── My HR ────────────────────────────────────────────────────────────────────
 
 def _me(db: Session, email: str, lock: bool = False) -> NexusEmployee:
-    q = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == (email or "").lower())
-    row = (q.with_for_update() if lock else q).first()
+    row = own_record(db, email, lock=lock)
     if not row:
         raise HTTPException(404, "No HR record is linked to your account yet - ask HR to add you.")
     return row

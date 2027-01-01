@@ -36,7 +36,7 @@ import asyncio
 import json
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -47,6 +47,7 @@ from sqlalchemy.orm import Session
 import accounting_assumptions as assumptions
 import ama_card_memos
 import ama_review
+import company_time
 import models
 from auth import _LEVELS, _MODULE_LEVEL_RANK, _module_level, company_of, level_for, require_module_grant
 from database import SessionLocal, get_db
@@ -101,6 +102,27 @@ async def _reach(scope: dict) -> Optional[set]:
 
 def _in(reach: Optional[set], code: str) -> bool:
     return reach is None or (code or "") in reach
+
+
+OUTSIDE = "This line is outside your accounting access."
+_LEDGER_ID = re.compile(r"^[0-9a-fA-F-]{36}$")
+
+
+async def line_is_in(scope: dict, entity: str, entry_id: str, line_id: str, account: str) -> None:
+    """The line really is in `entity`, asked of the ledger for someone limited
+    to certain entities: the browser sends the entity, and only that was checked
+    (review, 01/01/2027). A line found by its id decides; a card charge has no
+    ledger line of its own, so its entry's lines on the account do."""
+    if scope["allowed"] is None:
+        return
+    if not _LEDGER_ID.match(entry_id or ""):
+        raise HTTPException(status_code=400, detail="The line has no ledger entry. Read the lines again.")
+    data = await accounting._acct_get("/api/internal/entry", {"id": entry_id})
+    lines = data.get("lines") or []
+    mine = [ln for ln in lines if line_id and str(ln.get("id") or ln.get("line_id") or "") == line_id] or [
+        ln for ln in lines if str(ln.get("gl_code") or "") == account]
+    if entity not in {str(ln.get("location") or "") for ln in mine}:
+        raise HTTPException(status_code=403, detail=OUTSIDE)
 
 
 # ── The AMA accounts (pure) ─────────────────────────────────────────────────
@@ -380,7 +402,7 @@ async def _chart(scope: dict) -> list[dict]:
     start of the books - one buckets read, cached by the proxy."""
     location, locations = await _limit(scope, None, None)
     data = await accounting._acct_get("/api/internal/reports/buckets", {
-        "to": date.today().isoformat(), "by": "total", "location": location, "locations": locations})
+        "to": company_time.today().isoformat(), "by": "total", "location": location, "locations": locations})
     return chart_of(data)
 
 
@@ -395,13 +417,14 @@ async def _accounts(scope: dict, configured: list) -> tuple[list[dict], Optional
 
 
 # ── Reading the ledger ──────────────────────────────────────────────────────
-async def _ama_lines(scope: dict, entity: Optional[str], from_: str, to: str, accounts: list[str]) -> list[dict]:
+async def _ama_lines(scope: dict, entity: Optional[str], from_: str, to: str, accounts: list[str], cut: Optional[set] = None) -> list[dict]:
     """Item 06 (chat triage 10/27, Urmi / Vinod): `detail=card` asks the
     accounting app for each card charge in place of Intacct's batch summary
     line (it swaps them only when they add up to the summary, so totals do
     not move). An app that does not know the option, or has not read the
     charges, sends the summary line as before. `page_lines` is how many
-    ledger lines the page held before the split - the next offset."""
+    ledger lines the page held before the split - the next offset. An account
+    with more lines than LINE_CAP is named in `cut`: its read is not whole."""
     location, locations = await _limit(scope, entity or None, None)
     out: list[dict] = []
     for acct in accounts:
@@ -415,6 +438,9 @@ async def _ama_lines(scope: dict, entity: Optional[str], from_: str, to: str, ac
             offset += int(d.get("page_lines") or len(rows))
             if not rows or offset >= int(d.get("total") or 0):
                 break
+        else:
+            if cut is not None:
+                cut.add(acct)
     return out
 
 
@@ -594,7 +620,7 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     AMA-account lines. Now the period is the line's date for both; the
     questions it leaves out are counted in `outside` (open ones too) so none
     is lost from sight."""
-    today = date.today()
+    today = company_time.today()
     to = to or today.isoformat()
     from_ = from_ or (today - timedelta(days=365)).isoformat()
     if not _ISO.match(from_) or not _ISO.match(to) or from_ > to:
@@ -612,10 +638,11 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     accounts, ledger_error = await _accounts(who, settings["accounts"])
     codes = [a["code"] for a in accounts]
     lines: list[dict] = []
+    cut: set[str] = set()
     read_ok = False
     if codes:
         try:
-            lines = await _ama_lines(who, entity, from_, to, codes)
+            lines = await _ama_lines(who, entity, from_, to, codes, cut)
             # Charmi, 12/23/2026: every charge of a combined line is a row of its own.
             lines = await ama_card_memos.split(lines)
             lines = await ama_review.show_pushed_memos(lines)
@@ -630,7 +657,9 @@ async def list_items(entity: Optional[str] = None, from_: Optional[str] = Query(
     # Item 06: a batch summary line split into card charges is still on the
     # AMA account - a question on it is not "Reclassed".
     splits = split_summaries(lines)
-    read = {"ok": read_ok, "accounts": set(codes), "from": from_, "to": to, "entities": covered,
+    # An account read only in part says nothing about a line past the cap: its
+    # questions are never called Reclassed on it (review, 01/01/2027).
+    read = {"ok": read_ok, "accounts": set(codes) - cut, "from": from_, "to": to, "entities": covered,
             "ids": {ln["lineId"] for ln in lines if ln["lineId"]} | set(splits),
             "keys": {line_key(ln["entryNo"], ln["accountNo"], ln["amount"], ln["date"]) for ln in lines} | {s["key"] for s in splits.values()},
             "entries": {(ln["entryNo"], ln["accountNo"], ln["date"]) for ln in lines}}
@@ -715,6 +744,8 @@ async def ask(body: AskBody, who: dict = Depends(caller)):
     if body.date and not _ISO.match(body.date[:10]):
         raise HTTPException(status_code=400, detail="The line's date must be a date (YYYY-MM-DD).")
     await _limit(who, entity, None)       # 403 outside the caller's entities
+    await line_is_in(who, entity, _text(body.entryId, 80), _text(body.lineId, 80), _text(body.accountNo, 40))
+    reach = await _reach(who)
     reach_of = await _reach_fn(accountant)
     settings = await asyncio.to_thread(_load_settings)
     ama_codes = set(settings["accounts"]) or {a["code"] for a in (await _accounts(who, []))[0]}
@@ -731,6 +762,8 @@ async def ask(body: AskBody, who: dict = Depends(caller)):
                 t = (db.query(models.AccountingAmaThread)
                      .filter(models.AccountingAmaThread.line_id == line_id, models.AccountingAmaThread.status != "Resolved")
                      .with_for_update().first())
+            if t is not None and not _in(reach, t.entity_code):
+                raise HTTPException(status_code=403, detail=OUTSIDE)
             merged = t is not None
             if t is None:
                 t = models.AccountingAmaThread(

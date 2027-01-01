@@ -30,7 +30,7 @@ export const MODULE_CAPABILITIES = {
   },
   hr: {
     viewer: 'The People list and profiles.',
-    editor: 'Also add and edit people and HR records, hiring and checklists. Never offboards or changes the status of someone above their own tier, an Administrator or themselves.',
+    editor: 'Also add and edit people and HR records, hiring and checklists. Never offboards or changes the status or work email of someone above their own tier, an Administrator or themselves.',
     full:   'HR for the company - approvals, letters, leave, finalizing Time Sheets, confidential HR tickets and company-wide edits.',
     tiers:  {
       manager: 'sees only their own team in People, and never pay. A backup manager with no People access of their own borrows the level of the manager they stand in for, over the people they back up',
@@ -120,7 +120,7 @@ export const MODULE_CAPABILITIES = {
   },
   pfs: {
     viewer: 'Open statements and produce the lender PDF.',
-    editor: 'Also guarantors, accounts, holdings and loans.',
+    editor: 'Also guarantors, accounts, holdings and loans, from the entities they read in Accounting.',
     full:   'Also delete a guarantor profile.',
     tiers:  { super: 'the only tier that opens these without the grant; an Administrator never does' },
   },
@@ -204,7 +204,7 @@ export const MODULE_CAPABILITIES = {
     tiers:  { super: 'the organization-wide controls' },
   },
   bi: {
-    viewer: 'The Insights page and its drill-downs (read-only).',
+    viewer: 'The Insights page and its drill-downs (read-only). Accounting and Passwords figures show only to people who have those modules.',
     editor: 'Same as Viewer.',
     full:   'Same as Viewer.',
     tiers:  { supervisor: 'opens it without a grant' },

@@ -117,6 +117,31 @@ class PlaceLinksTests(unittest.TestCase):
         app.dependency_overrides[get_current_user] = lambda: dict(user)
         return TestClient(app)
 
+    # ── Back from the Trash ──
+    def test_a_restore_leaves_what_another_property_took_meanwhile(self):
+        """01/01/2027: both rows came out holding the facility."""
+        self._save(ADMIN, "tem", cubbyFacilityId="fac_FF", workSiteIds=["ws-tem", "ws-hq"], entityCode="66000", ledgerLocation="66000-1")
+        self._save(ADMIN, "tem", deleted=True)
+        out = self._save(ADMIN, "ffe", cubbyFacilityId="fac_FF", workSiteIds=["ws-hq"], entityCode="66000", ledgerLocation="66000-1")
+        self.assertEqual(out["refused"], [])
+        out = self._save(ADMIN, "tem", deleted=False)
+        self.assertEqual(out["refused"], [])
+        p = self._get("tem").payload
+        self.assertEqual((p["cubbyFacilityId"], p["workSiteIds"], p["ledgerLocation"], p["deleted"]), ("", ["ws-tem"], "", False))
+        self.assertEqual(self._get("ffe").payload["cubbyFacilityId"], "fac_FF")
+        [note] = out["dropped"]
+        self.assertEqual(note["id"], "tem")
+        for words in ("Greens Storage Fairfield (Fairfield (East))", "Head Office", "books location 66000-1"):
+            self.assertIn(words, note["message"])
+
+    def test_a_restore_brings_back_what_nobody_took(self):
+        self._save(ADMIN, "tem", cubbyFacilityId="fac_FF", workSiteIds=["ws-tem"])
+        self._save(ADMIN, "tem", deleted=True)
+        out = self._save(ADMIN, "tem", deleted=False)
+        self.assertEqual((out["refused"], out["dropped"]), ([], []))
+        p = self._get("tem").payload
+        self.assertEqual((p["cubbyFacilityId"], p["workSiteIds"]), ("fac_FF", ["ws-tem"]))
+
     # ── The rule ──
     def test_an_unconfirmed_facility_still_answers_by_the_old_match(self):
         self.assertEqual(PL.property_for_facility(self.db, "fac_TEM").id, "tem")

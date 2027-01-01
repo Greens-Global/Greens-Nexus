@@ -181,6 +181,23 @@ describe('Import Hub', () => {
     expect(screen.queryByText(/Map or ignore/)).toBeNull();
   });
 
+  it('keeps one payroll setup between its two cards', async () => {
+    localStorage.clear();
+    render(<ImportHub />);
+    fireEvent.click(screen.getByRole('tab', { name: /QuickBooks Payroll to Intacct/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Payroll Hours to QuickBooks/ }));
+    const file = new File([REPORT], 'payroll.csv', { type: 'text/csv' });
+    file.text = async () => REPORT;
+    fireEvent.change(screen.getByLabelText('QuickBooks payroll file'), { target: { files: [file] } });
+    await screen.findByText('Balanced');
+    const [journal] = screen.getAllByLabelText('Payroll Journal');
+    fireEvent.change(journal, { target: { value: 'PYR2' } });
+    const ends = screen.getAllByLabelText('Period End');
+    fireEvent.change(ends[0], { target: { value: '2026-10-24' } });       // the other card writes its own dates
+    expect(screen.getAllByLabelText('Payroll Journal')[0].value).toBe('PYR2');
+    expect(Object.values({ ...localStorage }).some((v) => v.includes('"journal":"PYR2"'))).toBe(true);
+  });
+
   it('names the missing column when a payroll file cannot be read', async () => {
     render(<ImportHub />);
     fireEvent.click(screen.getByRole('tab', { name: /QuickBooks Payroll to Intacct/ }));

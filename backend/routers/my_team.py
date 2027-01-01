@@ -30,7 +30,7 @@ in beats late beats onLeave beats out:
             default preset recurs every week, so without this every vacation
             day would read as a missed shift;
   onLeave - approved time off covering today (daily_briefing._approved_leave's
-            filter), or a company holiday for them (timeclock's company +
+            filter) - part-day time off only during its own hours - or a company holiday for them (timeclock's company +
             country rule, `_company_holidays_for_many`);
   out     - everyone else.
 `scheduleAvailable` says whether anyone on the team has a shift to be late
@@ -219,21 +219,53 @@ def _punched_in_today(db: Session, emails: list, today: str) -> dict:
 
 
 def _leave_today(db: Session, emails: list, today: str) -> dict:
-    """{email: {since, detail, until}} for approved time off covering today."""
+    """{email: {since, detail, until, parts}} for approved time off covering
+    today. `parts` = [(from, to)] in HH:MM when ALL of it is part-day (a
+    two-hour appointment is not a day off: _away_now and _excused_until say
+    when it counts); empty for a full day."""
+    from routers.timeclock import _hhmm12
     rows = (db.query(models.TimeOffRequest)
             .filter(func.lower(models.TimeOffRequest.employee_email).in_(emails),
                     models.TimeOffRequest.status == "approved",
                     models.TimeOffRequest.start_date <= today,
                     models.TimeOffRequest.end_date >= today).all())
     out = {}
-    for r in sorted(rows, key=lambda r: (r.start_date or "", r.id or "")):
+    # Full days first: an hour off inside a day off changes nothing.
+    for r in sorted(rows, key=lambda r: (bool(r.start_time and r.end_time), r.start_date or "", r.start_time or "", r.id or "")):
         em = (r.employee_email or "").lower()
+        part = [(r.start_time[:5], r.end_time[:5])] if r.start_time and r.end_time else []
         if em in out:
+            if part and out[em]["parts"]:
+                out[em]["parts"] += part
             continue
         kind = (r.type or "").replace("_", " ").strip()
         label = "Time off" if getattr(r, "confidential", 0) or not kind else kind[:1].upper() + kind[1:]
-        out[em] = {"since": r.start_date or today, "until": r.end_date or today, "detail": label}
+        out[em] = {"since": r.start_date or today, "until": r.end_date or today, "parts": part,
+                   "detail": label + (f", {_hhmm12(part[0][0])} - {_hhmm12(part[0][1])}" if part else "")}
     return out
+
+
+def _clock_here(now: datetime, today: str, tz: str) -> str:
+    """HH:MM right now in zone `tz`; '' when it is not `today` there."""
+    local = now.astimezone(_zone(tz))
+    return local.strftime("%H:%M") if local.strftime("%Y-%m-%d") == today else ""
+
+
+def _away_now(leave: Optional[dict], hhmm: str) -> bool:
+    """On leave at this moment: all day, or inside the hours they asked off."""
+    if leave is None:
+        return False
+    return not leave["parts"] or any(a <= hhmm < b for a, b in leave["parts"])
+
+
+def _excused_until(leave: Optional[dict], start_hhmm: str) -> str:
+    """When part-day leave that covers the shift's start ends (HH:MM), so the
+    person is not late before it does; '' when it does not cover the start."""
+    until = ""
+    for a, b in sorted((leave or {}).get("parts") or []):
+        if a <= (until or start_hhmm) < b:
+            until = b
+    return until
 
 
 def _holidays_today(db: Session, people: dict, today: str) -> dict:
@@ -271,6 +303,7 @@ def my_team_today(tz_offset_min: Optional[int] = None,
         holidays = _holidays_today(db, people, today)
         day = datetime.strptime(today, "%Y-%m-%d").date()
         expected = shift_expect.expected_starts(db, emails, day)
+        team_zone = _team_tz(db)
         out["scheduleAvailable"] = any(expected.values()) or shift_expect.schedule_exists(db, emails, day)
         for em in emails:
             e = people[em]
@@ -281,11 +314,15 @@ def my_team_today(tz_offset_min: Optional[int] = None,
                 continue
             exp = expected.get(em)
             start = shift_expect.start_utc(day, exp)
+            # Part-day leave counts in its own hours only, on the shift's clock.
+            hhmm = _clock_here(now, today, (exp or {}).get("tz") or team_zone)
+            away = _away_now(leave.get(em), hhmm)
+            excused = _excused_until(leave.get(em), shift_expect.start_local(day, exp).strftime("%H:%M")) if start is not None else ""
             if start is not None and shift_expect.late_now(day, exp, now) and em not in today_punches["in"] \
-                    and em not in leave and em not in holidays:
+                    and not away and em not in holidays and not (excused and hhmm and hhmm < excused):
                 out["late"].append(_person(e, _iso_z(_iso(start)), "Scheduled, not clocked in"))
                 continue
-            if em in leave:
+            if away:
                 out["onLeave"].append(_person(e, leave[em]["since"], leave[em]["detail"], until=leave[em]["until"]))
                 continue
             if em in holidays:

@@ -32,6 +32,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import cache
+import company_time
 import database
 import main
 import models
@@ -59,10 +60,6 @@ LEAVES = ["12027-1", "15000", "56000"]
 TODAY = date(2026, 10, 15)
 
 
-class _PinnedDate(date):
-    @classmethod
-    def today(cls):
-        return TODAY
 TITLES = {"41101": ("revenue", "Rental Income"), "41102": ("revenue", "Tenant CAM Reimbursements"), "42000": ("revenue", "Storage Income"), "61000": ("expense", "Repairs"), "44000": ("revenue", "Service Revenue"), "60000": ("expense", "Wages")}
 LABELS = {"C00498": "Overstie Management", "C00497": "Santos Blancas Jr.", "C00001": "Walk-in", "C00300": "Rajesh J. Kadakia MD, Inc."}
 # What each customer posted to which accounts, month by month, per entity.
@@ -246,7 +243,7 @@ class EndpointTests(unittest.TestCase):
         self._ceilings = (acct_scan.READ_CEILING, acct_scan.SCAN_CEILING)
         self.extra: dict[str, dict] = {}     # location -> customer -> month -> {account: amount}, on top of POSTINGS
         self.customers = [{"code": c, "name": n} for c, n in LABELS.items()]
-        self._date, accounting_leasing.date = accounting_leasing.date, _PinnedDate
+        self._today, company_time.today = company_time.today, lambda: TODAY
 
         async def fake_get(path, params):
             clean = {k: v for k, v in params.items() if v is not None}
@@ -296,7 +293,7 @@ class EndpointTests(unittest.TestCase):
 
     def tearDown(self):
         self.gate.set()
-        accounting_leasing.date = self._date
+        company_time.today = self._today
         acct_scan.READ_CEILING, acct_scan.SCAN_CEILING = self._ceilings
         acct_scan._AGG_DOWN.clear()
         accounting._acct_get = self._get

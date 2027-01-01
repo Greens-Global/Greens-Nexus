@@ -383,7 +383,9 @@ def assign_policy(body: AssignIn, user: dict = Depends(get_current_user), db: Se
 @router.post("/recalculate")
 def recalculate(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """Rebuild the earned / used rows of every period finalized since the
-    start date - after the start date or a policy changes."""
+    start date - after the start date or a policy changes. Only for the
+    people inside the caller's reach (01/01/2027: a company-limited one
+    rewrote every company's)."""
     me = _me(user)
     _require_global(db, me)
     # From the earliest start date anywhere; each person's own is applied
@@ -394,6 +396,10 @@ def recalculate(user: dict = Depends(get_current_user), db: Session = Depends(ge
     rows = (db.query(models.TimeApproval)
             .filter(models.TimeApproval.kind == "final", models.TimeApproval.revoked == 0,
                     models.TimeApproval.period_end >= cut).all())
+    from routers.timeclock import _visible_emails
+    mine = _visible_emails(db, user)
+    if mine is not None:
+        rows = [r for r in rows if (r.employee_email or "").strip().lower() in mine]
     periods, failed = 0, []
     for r in rows:
         try:
@@ -414,6 +420,7 @@ def ca_vacation_setup(user: dict = Depends(get_current_user), db: Session = Depe
     _glob, _companies, emps = _reach(db, user)
     mine = {(e.work_email or "").lower() for e in emps}
     return {"policies": ca_vacation.configs(db), "template": ca_vacation.TEMPLATE, "canEdit": _super(db, user),
+            "ahead": ca_vacation.ahead(db, date.today().isoformat()),
             "people": [p for p in ca_vacation.readiness(db) if p["email"] in mine]}
 
 
@@ -426,6 +433,20 @@ def save_ca_vacation(body: dict, user: dict = Depends(get_current_user), db: Ses
         rows = ca_vacation.save_config(db, body, _me(user), date.today().isoformat())
     except (ValueError, TypeError, AttributeError) as e:
         raise HTTPException(400, str(e) if isinstance(e, ValueError) else "Check the policy's numbers.")
+    db.commit()
+    return {"policies": rows}
+
+
+@router.delete("/ca-vacation/{effective_date}")
+def withdraw_ca_vacation(effective_date: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Take back a policy whose start date is still ahead (a wrong date used
+    to take effect whatever was saved after it). One in force stays."""
+    import settings_walls
+    settings_walls.require_super_admin_for_org(db, user)
+    try:
+        rows = ca_vacation.withdraw_config(db, effective_date, _me(user), date.today().isoformat())
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     db.commit()
     return {"policies": rows}
 

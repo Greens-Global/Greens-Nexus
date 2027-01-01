@@ -3,9 +3,10 @@ import { Plus, Pencil, Trash2, UserPlus, X, Copy, ArrowRight, ListChecks, FileTe
 import { api } from '../api';
 import { dialog } from '../ui/dialog';
 import { usePeopleDirectory } from '../lib/queries';
+import { useRole } from '../contexts/RoleContext';
 import { useNameResolver } from '../lib/useNameResolver';
 import { SkeletonBlocks, ErrorBanner } from '../components/AsyncState';
-import { RoleEditor, AssignModal, ApproverPicker, TierBadge, ModuleLevelPill, Avatar, PENDING_ACCESS_TAB } from './RolesAccess';
+import { RoleEditor, AssignModal, ApproverPicker, TierBadge, ModuleLevelPill, Avatar, PENDING_ACCESS_TAB, SUPER_ONLY_GRANTS } from './RolesAccess';
 import { setPendingOpen } from '../lib/pendingOpen';
 import { Modal } from '../tasks/components';
 import { RoleStepsEditor } from '../components/HrChecklists';
@@ -33,6 +34,10 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
   const [stepCounts, setStepCounts] = useState({});   // roleId -> {kind: steps}
   const { data: dir } = usePeopleDirectory();
   const nameOf = useNameResolver();
+  // A shared role is every company's: only a Super Administrator changes one
+  // (routers/jobroles.py _guard_existing_role), so nobody else is offered it.
+  const { can, myLevel, isGlobalAdmin } = useRole();
+  const superReach = can('owner') || (myLevel || 0) >= 5 || !!isGlobalAdmin;
 
   const load = () => {
     setLoadErr(false);
@@ -100,7 +105,9 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
   }
   const duplicateHere = r => setEditing({
     name: r.name, tier: r.tier, department: r.department, description: r.description,
-    allowed_modules: r.allowed_modules, monitoring_exempt: r.monitoring_exempt, bod_exempt: r.bod_exempt,
+    // Grants the server takes from a Super Administrator alone are left out for anyone else, or the copy could never be saved.
+    allowed_modules: superReach ? r.allowed_modules : (r.allowed_modules || []).filter(g => !SUPER_ONLY_GRANTS.includes(g.id)),
+    monitoring_exempt: r.monitoring_exempt, bod_exempt: r.bod_exempt,
     time_tracking_exempt: r.time_tracking_exempt, teams: r.teams,
   });
 
@@ -247,7 +254,9 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
           </button>
         </div>
         <p style={{ margin: '4px 0 12px', fontSize: 13, color: 'var(--muted)', maxWidth: '72ch' }}>
-          These roles apply in every company, and people from any company can hold them. Editing one changes it everywhere. Move one here when everyone in it works at {entity.name}, or duplicate it to give {entity.name} its own version.
+          These roles apply in every company, and people from any company can hold them. {superReach
+            ? <>Editing one changes it everywhere. Move one here when everyone in it works at {entity.name}, or duplicate it to give {entity.name} its own version.</>
+            : <>Only a Super Administrator can change one. Duplicate it to give {entity.name} its own version, without the access only they can give.</>}
         </p>
         {shared.length === 0 ? (
           <div style={{ color: 'var(--muted)', fontSize: 13 }}>No shared roles.</div>
@@ -262,13 +271,14 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
                     <span style={{ fontWeight: 700, fontSize: 13, flex: 1, minWidth: 140 }}>{r.name}</span>
                     <TierBadge tier={r.tier} />
                     <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>{r.member_count} {r.member_count === 1 ? 'person' : 'people'}</span>
-                    <button className="secondary-btn" style={{ padding: '6px 10px' }} onClick={() => setEditingShared(r)}
-                      title="Edit this shared role (applies in every company)" aria-label={`Edit ${r.name}`}><Pencil size={13} /></button>
+                    {superReach && <button className="secondary-btn" style={{ padding: '6px 10px' }} onClick={() => setEditingShared(r)}
+                      title="Edit this shared role (applies in every company)" aria-label={`Edit ${r.name}`}><Pencil size={13} /></button>}
                     <button className="secondary-btn" onClick={() => setStepsFor(r)}
                       title="Extra checklist steps for people in this role"
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', fontSize: 12 }}>
                       <ListChecks size={13} /> Checklists
                     </button>
+                    {superReach && (<>
                     <button className="secondary-btn" onClick={() => setJdFor(r)}
                       title="The job description sent after the offer letter, in every company"
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', fontSize: 12 }}>
@@ -281,13 +291,14 @@ export default function CompanyRoles({ entity, toastOk, toastErr }) {
                         <ArrowRight size={13} /> Move to This Company
                       </button>
                     </span>
+                    </>)}
                     <button className="secondary-btn" onClick={() => duplicateHere(r)}
                       title={`Create a ${entity.name} role with the same bundle, tier and description, and no people`}
                       style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', fontSize: 12 }}>
                       <Copy size={13} /> Duplicate for This Company
                     </button>
                   </div>
-                  {blocker && dir && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>{blocker}</div>}
+                  {superReach && blocker && dir && <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 5 }}>{blocker}</div>}
                 </div>
               );
             })}

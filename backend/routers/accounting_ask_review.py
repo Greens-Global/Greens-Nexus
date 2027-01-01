@@ -34,6 +34,7 @@ place: the bookkeepers when one is waiting, the proposer when it is sent
 back or pushed.
 """
 import asyncio
+import logging
 import os
 import json
 import re
@@ -63,8 +64,9 @@ from routers import accounting
 from routers.accounting import _limit
 from bell_checks import accounting as bell_accounting
 from routers.accounting_ask import (_EMAIL, _GL, _ISO, NOTIFY_TYPE, _accounts, _chart, _load_settings, _names,
-                                    _reach, _reach_fn, _r2, _short, _text, caller)
+                                    _reach, _reach_fn, _r2, _short, _text, OUTSIDE, caller, line_is_in)
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/accounting/ask", tags=["Accounting"], dependencies=[Depends(require_module_grant("accounting", "viewer"))])
 
 _UUID = re.compile(r"^[0-9a-fA-F-]{36}$")
@@ -200,6 +202,22 @@ def _get_or_new(db: Session, fields: dict, lock: bool = True) -> models.Accounti
     return r
 
 
+async def _on_their_line(who: dict, fields: dict) -> Optional[set]:
+    """403 unless the line is in an entity the caller reaches: the one sent, and
+    the one the ledger has it in. Answers their reach, for the row kept on it."""
+    await _limit(who, fields["entity_code"], None)
+    await line_is_in(who, fields["entity_code"], fields["entry_id"], fields["line_id"], fields["account_no"])
+    return await _reach(who)
+
+
+def _kept_or_new(db: Session, fields: dict, reach: Optional[set]) -> models.AccountingAmaLineReview:
+    """_get_or_new, and a row already kept on the line has to be theirs too."""
+    r = _get_or_new(db, fields)
+    if reach is not None and (r.entity_code or "") not in reach:
+        raise HTTPException(status_code=403, detail=OUTSIDE)
+    return r
+
+
 def _commit(db: Session) -> None:
     try:
         db.commit()
@@ -266,14 +284,14 @@ async def save_note(body: NoteBody, who: dict = Depends(caller)):
     """Notes on one line - anyone who reaches its entity; the bookkeeper sees
     them in the grid and on the reclass."""
     fields = _line_fields(body)
-    await _limit(who, fields["entity_code"], None)      # 403 outside the caller's entities
+    reach = await _on_their_line(who, fields)
     note = _text(body.note, 4000)
     me = who["email"]
 
     def work():
         db = SessionLocal()
         try:
-            r = _get_or_new(db, fields)
+            r = _kept_or_new(db, fields, reach)
             if (r.note or "") != note:
                 now = _now()
                 r.note, r.note_by, r.note_at, r.updated_at = note, me, now, now
@@ -370,7 +388,7 @@ async def save_answer_by(body: AnswerByBody, who: dict = Depends(caller)):
     the line's entity (the accountant rule, accounting_ask._accountant_ok) may
     be named; anyone else is a 400 with the reason."""
     fields = _line_fields(body)
-    await _limit(who, fields["entity_code"], None)      # 403 outside the caller's entities
+    reach = await _on_their_line(who, fields)
     person = _text(body.person, 200).lower()
     if person and not _EMAIL.match(person):
         raise HTTPException(status_code=400, detail="Pick the person from the Nexus People list.")
@@ -382,7 +400,7 @@ async def save_answer_by(body: AnswerByBody, who: dict = Depends(caller)):
         try:
             if person:
                 _may_answer(db, person, fields["entity_code"], reach_of)
-            r = _get_or_new(db, fields)
+            r = _kept_or_new(db, fields, reach)
             was, was_by = (r.answer_by or "").lower(), (r.answer_set_by or "").lower()
             if was != person:
                 now = _now()
@@ -434,7 +452,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
     fields = _line_fields(body)
     if ama_review.is_detail(fields["line_id"]):
         raise HTTPException(status_code=409, detail=ama_review.DETAIL_WHY)
-    await _limit(who, fields["entity_code"], None)
+    reach = await _on_their_line(who, fields)
     to = _text(body.toAccount, 40)
     memo_to = _text(body.newMemo, 1000)
     # Neil, 12/02/2026: "all fields can be edited and a proposed change can be
@@ -496,7 +514,7 @@ async def propose(body: ReclassBody, who: dict = Depends(caller)):
         db = SessionLocal()
         try:
             keeper = ama_review.may_push(db, me)
-            r = _get_or_new(db, fields)
+            r = _kept_or_new(db, fields, reach)
             status = r.reclass_status or ""
             # A memo change pushed by itself left the line where it was: a
             # new change on it starts afresh (with its own reference). A
@@ -707,18 +725,25 @@ async def _push_new_entry(review_id: str, who: dict):
             db.close()
     entry = await asyncio.to_thread(claim)
 
-    record, error = "", ""
+    record, error, unsure = "", "", False
     if live:
         try:
             record = await asyncio.to_thread(intacct_client.create_gl_batch, entry)
         except intacct_client.IntacctError as e:
-            error = str(e)
+            # An answer that never came may be an entry that did: Check In
+            # Intacct, never offered to push again.
+            error, unsure = str(e), isinstance(e, intacct_client.IntacctUnsure)
 
     def finish():
         db = SessionLocal()
         try:
             r = _get_review(db, review_id, reach, lock=True)
             now = _now()
+            if unsure:
+                r.reclass_status, r.push_mode, r.push_error, r.push_started_at, r.updated_at = CHECK, "intacct", error[:500], "", now
+                ama_review.log(r, me, f"Intacct did not answer - look for a reclass entry to GL {r.to_account} in Intacct before anything else: {error}", now)
+                db.commit()
+                return None
             if error:
                 r.reclass_status, r.push_error, r.push_started_at, r.updated_at = ama_review.AWAITING, error[:500], "", now
                 ama_review.log(r, me, f"Push failed: {error}", now)
@@ -738,6 +763,8 @@ async def _push_new_entry(review_id: str, who: dict):
         finally:
             db.close()
     out = await asyncio.to_thread(finish)
+    if out is None and unsure:
+        raise HTTPException(status_code=424, detail=f"Intacct did not answer, so the entry may be there. The line reads Check In Intacct and is not sent again: {error}")
     if out is None:
         raise HTTPException(status_code=424, detail=f"Intacct did not take the reclass: {error}")
     return out
@@ -822,6 +849,19 @@ ENTRY_GONE = ("the ledger no longer has this entry - it was changed in Intacct a
 
 
 async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
+    """_read_entry, and the line is in the entity the change was made for: the
+    push's reach was checked on that entity, so a line in another one is held
+    (review, 01/01/2027; a card charge always was). A line already moved to the
+    location picked is that change done."""
+    batch, idx = await _read_entry(rv, use_intacct)
+    at = str(batch["lines"][idx].get("location") or "") if idx is not None else ""
+    if at and rv["entityCode"] and at not in (rv["entityCode"], ((rv["fields"] or {}).get("location") or {}).get("id")):
+        what = "this card charge" if batch.get("charge") else "this line"
+        raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: {what} is on entity {at} in Intacct now, not {rv['entityCode']}. Nothing was sent. Refresh the list and look again.")
+    return batch, idx
+
+
+async def _read_entry(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
     """The entry an AMA line sits on, read in full: from Intacct when it is
     set up on this server, else the Nexus ledger copy (a dry run only)."""
     if ama_review.is_detail(rv["lineId"]):
@@ -836,12 +876,7 @@ async def _read_one(rv: dict, use_intacct: bool) -> tuple[dict, Optional[int]]:
         except intacct_client.IntacctError as e:
             raise HTTPException(status_code=424, detail=f"Entry {rv['entryNo'] or '?'}: {e}") from e
         batch = ama_review.charge_batch(txn, rv)
-        idx = ama_review.find_line(batch, rv, ama_review.CHARGE + charge)
-        # The charge must be the entity's the change was made for (its reach was checked on that).
-        at = batch["lines"][idx]["location"] if idx is not None else ""
-        if at and rv["entityCode"] and at not in (rv["entityCode"], ((rv["fields"] or {}).get("location") or {}).get("id")):
-            raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: this card charge is on entity {at} in Intacct now, not {rv['entityCode']}. Nothing was sent. Refresh the list and look again.")
-        return batch, idx
+        return batch, ama_review.find_line(batch, rv, ama_review.CHARGE + charge)
     if not _UUID.match(rv["entryId"] or ""):
         raise HTTPException(status_code=409, detail=f"Entry {rv['entryNo'] or '?'}: the line has no ledger entry to read. Make this change in Intacct.")
     try:
@@ -1190,6 +1225,10 @@ async def _push_entry(entry: dict, group: list[dict], use_intacct: bool, closed:
     except HTTPException as e:
         res["outcome"], res["error"] = "failed", str(e.detail)
         return res
+    except Exception as e:   # noqa: BLE001 - one entry's fault never loses the others' answers
+        log.exception("push: entry %s not read", entry.get("entryNo"))
+        res["outcome"], res["error"] = "failed", f"The entry could not be read: {e.__class__.__name__}. Nothing was sent."
+        return res
     f = fresh[0] if len(fresh) == 1 else None
     res["before"] = f["before"] if f else {}
     if f is not None and str(f["key"]).startswith("unread:"):
@@ -1326,12 +1365,11 @@ async def push_batch(body: PushBody, who: dict = Depends(caller)):
     async def push_one(entry):
         group = [by_id[i] for i in entry.get("reviewIds") or [] if i in by_id]
         async with gate:
-            return await _push_entry(entry, group, use_intacct, closed, me, live)
-    results = list(await asyncio.gather(*(push_one(e) for e in planned)))
-
-    def finish():
-        return _record(results, me, reach, preview_id, live, use_intacct)
-    reviews = await asyncio.to_thread(finish)
+            res = await _push_entry(entry, group, use_intacct, closed, me, live)
+            # Written down entry by entry: a server that stops loses no answer it had.
+            return res, await asyncio.to_thread(_record, [res], me, reach, preview_id, live, use_intacct)
+    done = await asyncio.gather(*(push_one(e) for e in planned))
+    results, reviews = [res for res, _ in done], [rv for _, said in done for rv in said]
     summary = [_result(res) for res in results]
     # An unconfirmed push is answered like any result, never as an error: Intacct
     # took it, and an error read "Did not go through" and left the line ready to
@@ -1562,7 +1600,11 @@ async def push_log(review: Optional[str] = None, who: dict = Depends(caller)):
             if review:
                 _get_review(db, review, reach)
             q = db.query(models.AccountingAmaPushLog).order_by(models.AccountingAmaPushLog.at.desc())
-            rows = [x for x in q.limit(500).all() if not review or review in (x.review_ids or [])][:100]
+            rows = [x for x in q.limit(500).all() if not review or review in (x.review_ids or [])]
+            # Only the pushes whose every line they reach, as Push History shows them.
+            ids = {i for x in rows for i in (x.review_ids or [])} if reach is not None else set()
+            reviews = {r.id: r for r in db.query(models.AccountingAmaLineReview).filter(models.AccountingAmaLineReview.id.in_(ids)).all()} if ids else {}
+            rows = [x for x in rows if _log_visible(x, reviews, reach)][:100]
             names = _names(db, [x.by for x in rows])
             return [{"at": x.at, "by": x.by, "byName": names.get((x.by or "").lower(), ""), "entryKey": x.entry_key, "entryNo": x.entry_no,
                      "mode": x.mode, "source": x.source, "outcome": x.outcome, "error": x.error, "response": x.response,

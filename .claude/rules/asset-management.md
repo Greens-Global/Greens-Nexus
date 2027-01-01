@@ -243,3 +243,19 @@ utilities, agencies, vendors, maintenance, permits, timeline) and an activity lo
   Reading); every date is the company's team-zone day
   (`maintenance_services.local_today` / `TodayCache`); resolving a
   preventive ticket by ANY path needs a photo (`require_finish_photo`).
+- **The 01/01/2027 review (27 fixes, one PR).** What is an EDIT is told by
+  identity in `useNexusStore` - the very object that was loaded is never one -
+  not by a flag: a flag re-sent every asset each time someone came back to the
+  module. Details sends only the fields changed since the form opened
+  (`detailSave.touchedOnly`), and both it and Push Fix write through
+  `lib/detailSave.js applyDetail`. Anything that leaves the open asset goes
+  through `guarded` in App.jsx, and other unsaved work on it joins with
+  `editGuard.hold` (the photos). A permit or timeline row is kept by POSITION:
+  a popup carries the row it opened on and `locateRow` finds it again before a
+  write. Undo is `assetPatch.revertChanges`; a new date action needs its label
+  in `UNDOABLE_FIELD_KEYS`. A log entry about a record carries its `recordId`.
+  Save waits for an upload. On the server: a Delete Forever that did not remove
+  the asset keeps its records; a restore gives up a connection another
+  property took meanwhile and says so (`dropped`); `meterAt` (the server's
+  stamp) dates the reading kept on an asset; a schedule keeps its day of the
+  month in `due_day` and files nothing while its property is in the Trash.

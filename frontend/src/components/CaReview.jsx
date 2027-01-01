@@ -26,6 +26,9 @@ import SaveRow from './SaveRow';
 import { useDraft } from '../lib/useDraft';
 import { useGroupDirty } from '../lib/groupDirty';
 import { useRole } from '../contexts/RoleContext';
+import { DateInput } from '../ui/DateInput';
+import HoldButton from '../ui/HoldButton';
+import { pacificToday } from '../lib/pacificToday';
 
 const DAY = 86400000;
 const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * DAY).toISOString().slice(0, 10);
@@ -258,7 +261,7 @@ export default function CaReview({ onOpenTimecard, toastOk, toastErr, autoRun = 
         </>
       )}
       {settingsOpen && (
-        <MinWageSettings current={data?.settings?.minWage} onClose={() => setSettingsOpen(false)} toastOk={toastOk} toastErr={toastErr}
+        <MinWageSettings onClose={() => setSettingsOpen(false)} toastOk={toastOk} toastErr={toastErr}
           onSaved={() => { setSettingsOpen(false); run(anchor); }} />
       )}
     </section>
@@ -316,40 +319,47 @@ function FlagRow({ f, busy, onPay, onHandled, onNote, onReopen, onAdjust }) {
 // The box is a draft beside the saved value with one Save row (the Settings
 // save pattern, Oct 23 2026); a failed load says so with Retry instead of
 // showing a made-up figure that a Save would then write.
-export function MinWageForm({ current, onSaved, toastOk, toastErr }) {
+// Dated (01/01/2027): a new amount starts on a day, and the days before it
+// keep the amount they had.
+export function MinWageForm({ onSaved, toastOk, toastErr }) {
   // One figure every company shares (Neil, 11/02/2026): a Super
   // Administrator's to change - everyone else reads it, and a read-only
   // box registers no draft.
   const { isGlobalAdmin } = useRole() || {};
   const locked = !isGlobalAdmin;
-  const [saved, setSaved] = useState(current !== undefined && current !== null ? { minWage: current } : null);
+  const [saved, setSaved] = useState(null);      // { minWage: the amount in force, startsOn: today }
+  const [wages, setWages] = useState([]);        // [{ from, minWage }], '' = before any change
   const { draft, patch, dirty: changed, reset } = useDraft(saved);
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState('');
   const load = useCallback(() => {
     setLoadErr('');
-    api.caReviewSettings().then(r => setSaved({ minWage: r?.minWage ?? 16.9 }))
+    return api.caReviewSettings().then(r => { setSaved({ minWage: r?.minWage ?? 16.9, startsOn: pacificToday() }); setWages(r?.minWages || []); })
       .catch(e => setLoadErr(e?.message || 'Could not load the minimum wage.'));
   }, []);
-  useEffect(() => {
-    if (current !== undefined) return;
-    load();
-  }, [current, load]);
-  const dirty = !locked && changed && String(draft?.minWage ?? '') !== String(saved?.minWage ?? '');
-  const valid = Number(draft?.minWage) > 0;
+  useEffect(() => { load(); }, [load]);
+  const dirty = !locked && changed && ['minWage', 'startsOn'].some(k => String(draft?.[k] ?? '') !== String(saved?.[k] ?? ''));
+  const valid = Number(draft?.minWage) > 0 && !!draft?.startsOn;
   async function save() {
     if (!valid) return false;
     setBusy(true);
     try {
-      await api.caReviewSaveSettings({ minWage: Number(draft.minWage) });
-      setSaved({ minWage: Number(draft.minWage) });
-      toastOk?.('Minimum wage saved.');
+      await api.caReviewSaveSettings({ minWage: Number(draft.minWage), startsOn: draft.startsOn });
+      reset();
+      await load();
+      toastOk?.(`Minimum wage saved from ${formatDate(draft.startsOn)}.`);
       onSaved?.();
       return true;
     } catch (e) { toastErr?.(e?.message || 'Could not save the minimum wage.'); return false; }
     finally { setBusy(false); }
   }
   useGroupDirty(dirty, locked ? undefined : save);
+  async function remove(from) {
+    await api.caReviewRemoveWage(from);
+    await load();
+    toastOk?.(`The amount from ${formatDate(from)} was removed.`);
+  }
+  const first = wages.find(w => w.from)?.from;
   if (loadErr) return <ErrorBanner message={loadErr} onRetry={load} />;
   if (!saved || !draft) return <div style={{ padding: 16, textAlign: 'center' }}><Spinner size="inline" /></div>;
   return (
@@ -357,22 +367,42 @@ export function MinWageForm({ current, onSaved, toastOk, toastErr }) {
       <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
         The California state minimum wage the review checks pay rates against ($16.90/hr in 2026). It also prices the split-shift premium. City and county minimums are not checked.
       </p>
-      <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ink)', maxWidth: 240 }}>
-        Minimum Wage ($/hr)
-        <input className="form-input" type="number" min={0.01} step={0.01} aria-label="Minimum Wage" value={draft.minWage}
-          onChange={e => patch({ minWage: e.target.value })} readOnly={locked} style={{ fontSize: 13 }} />
-      </label>
+      <div>
+        {(wages.length ? wages : [{ from: '', minWage: saved.minWage }]).map((w, i) => (
+          <div key={w.from || 'first'} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 36, fontSize: 13, color: 'var(--ink)', borderTop: i ? '1px solid var(--line)' : 'none' }}>
+            <span style={{ flex: '0 0 150px', color: 'var(--muted)' }}>{w.from ? `From ${formatDate(w.from)}` : first ? `Before ${formatDate(first)}` : 'Every day'}</span>
+            <span style={{ flex: 1, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>${Number(w.minWage).toFixed(2)}/hr</span>
+            {w.from && !locked && <HoldButton label="Remove" doneLabel="Removed" size="sm" ariaLabel={`Remove the amount from ${formatDate(w.from)}`} onConfirm={() => remove(w.from)} />}
+          </div>
+        ))}
+      </div>
       {locked
         ? <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>Only a Super Administrator can change this.</p>
         : (
-          <SaveRow dirty={dirty} busy={busy} onSave={save} onDiscard={reset} saveDisabled={!valid}
-            note={valid ? 'Applies to every California review from then on.' : 'Enter a wage above $0.00.'} />
+          <>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ink)', width: 180 }}>
+                New Minimum Wage ($/hr)
+                <input className="form-input" type="number" min={0.01} step={0.01} aria-label="Minimum Wage" value={draft.minWage}
+                  onChange={e => patch({ minWage: e.target.value })} style={{ fontSize: 13 }} />
+              </label>
+              <div style={{ display: 'grid', gap: 4, fontSize: 12, fontWeight: 600, color: 'var(--ink)', width: 180 }}>
+                Starts On
+                <DateInput ariaLabel="Starts On" value={draft.startsOn} onChange={v => patch({ startsOn: v })} style={{ fontSize: 13 }} />
+              </div>
+            </div>
+            <SaveRow dirty={dirty} busy={busy} onSave={save} onDiscard={reset} saveDisabled={!valid}
+              note="Each day is checked against the amount in force that day. Days before the start date keep theirs." />
+            {dirty && !valid && (
+              <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>{Number(draft.minWage) > 0 ? 'Pick the date the new amount starts.' : 'Enter a wage above $0.00.'}</p>
+            )}
+          </>
         )}
     </div>
   );
 }
 
-function MinWageSettings({ current, onClose, onSaved, toastOk, toastErr }) {
+function MinWageSettings({ onClose, onSaved, toastOk, toastErr }) {
   const footer = (
     <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
       <button type="button" className="secondary-btn" onClick={onClose}>Close</button>
@@ -380,7 +410,7 @@ function MinWageSettings({ current, onClose, onSaved, toastOk, toastErr }) {
   );
   return (
     <Modal title="California Minimum Wage" onClose={onClose} footer={footer}>
-      <MinWageForm current={current} onSaved={() => { onSaved?.(); onClose(); }} toastOk={toastOk} toastErr={toastErr} />
+      <MinWageForm onSaved={() => { onSaved?.(); onClose(); }} toastOk={toastOk} toastErr={toastErr} />
       <p style={{ margin: '14px 0 0', fontSize: 12, color: 'var(--muted)' }}>Also under Settings &gt; Time &amp; Pay &gt; California Minimum Wage.</p>
     </Modal>
   );

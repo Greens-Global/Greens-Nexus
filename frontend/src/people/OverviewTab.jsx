@@ -13,7 +13,7 @@ import OtherPhones from './OtherPhones';
 import { useTabDraft } from './useTabDraft';
 import { useRole } from '../contexts/RoleContext';
 import { OvSection, Fact, QuietButton, TabSaveRow, ReadFacts, SecretValue } from './shared';
-import { BOX, DATE_BOX, PICK_BOX, maskLast4, changedKeys, fullName, pickRows, isGone } from './lib';
+import { BOX, DATE_BOX, PICK_BOX, maskLast4, changedKeys, fullName, pickRows, isGone, LOCKED_LOOK } from './lib';
 import { AlertTriangle, CheckCircle, Pencil, RefreshCw } from 'lucide-react';
 
 const ACCOUNT_TYPES = [['internal', 'Internal (Microsoft 365 Staff)'], ['guest', 'Guest (Entra B2B Partner)'], ['external', 'External (No Microsoft 365 Login)']];
@@ -131,8 +131,8 @@ export default function OverviewTab({
   );
 
   // An input in a fact cell: the label above it, where the value was.
-  const box = (label, key, props = {}, span) => (
-    <Fact label={label} htmlFor={`ov-${key}`} span={span}>
+  const box = (label, key, props = {}, span, note) => (
+    <Fact label={label} htmlFor={`ov-${key}`} span={span} note={note}>
       <input id={`ov-${key}`} className="form-input" style={BOX} value={d[key]} onChange={set(key)} {...props} />
     </Fact>
   );
@@ -186,6 +186,14 @@ export default function OverviewTab({
   const accountTypeWhy = self ? "You can't change your own Account Type."
     : myLevel < 4 ? 'Only an Administrator changes Account Type.'
       : ['admin', 'super'].includes(e.tier) && myLevel < 5 ? "Only a Super Administrator changes an Administrator's Account Type."
+        : '';
+  // Work Email (People review, 01/01/2027): their tier and groups go with the
+  // address, so it follows the server's rule for status - never your own, an
+  // Administrator's or someone's above your tier.
+  const theirLevel = { super: 5, admin: 4, manager: 3 }[e.tier] || 0;
+  const workEmailWhy = !e.workEmail ? ''
+    : self ? "You can't change your own work email - ask another administrator."
+      : myLevel < 5 && (theirLevel >= 4 || theirLevel > myLevel) ? 'Only a Super Administrator changes the work email of someone above your tier or an Administrator.'
         : '';
   const typeLabel = Object.fromEntries(empTypes);
   // Anyone with a work email can be the reporting line (yourself excluded);
@@ -326,7 +334,7 @@ export default function OverviewTab({
                   <input id="ov-location" className="form-input" style={BOX} value={d.location} onChange={set('location')} placeholder="e.g. San Clemente" list="ov-office-options" />
                   <datalist id="ov-office-options">{offices.map(o => <option key={o} value={o} />)}</datalist>
                 </Fact>
-                {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned' }, 2)}
+                {box('Work Email', 'work_email', { type: 'email', placeholder: 'empty until provisioned', disabled: !!workEmailWhy, style: workEmailWhy ? { ...BOX, ...LOCKED_LOOK } : BOX }, 2, workEmailWhy)}
                 {phoneBox('Mobile Phone', 'ov-phone', d.phone, v => t.patch({ phone: v }))}
                 {box('Personal Email', 'personal_email', { type: 'email' }, 2)}
                 {phoneBox('Work Phone', 'ov-office_phone', d.office_phone, v => t.patch({ office_phone: v }))}

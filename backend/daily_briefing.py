@@ -962,16 +962,16 @@ def _shift_request_rows(db: Session, email: str, my_reports: dict) -> list:
     swap or offer for them to accept. Only shifts still ahead - a request for
     a day that has passed can no longer be acted on."""
     from routers import shift_requests as sr
-    today = datetime.now(timezone.utc).date().isoformat()
     me = email.lower()
     reports = set(my_reports) - {me}
     pending = (db.query(models.ShiftRequest)
                .filter(models.ShiftRequest.status.in_(sr.PENDING),
-                       models.ShiftRequest.shift_date >= today).all())
+                       models.ShiftRequest.shift_date >= sr.earliest_today()).all())
     mine = [r for r in pending if
             (r.status == "pending_manager" and ({(r.requester_email or "").lower(),
                                                   (r.target_email or "").lower()} & reports))
             or (r.status == "pending_peer" and (r.target_email or "").lower() == me)]
+    mine = sr.still_ahead(db, mine) if mine else []
     if not mine:
         return []
     names = sr._names(db)
@@ -1515,18 +1515,21 @@ def _blue_rows_manager(db: Session, email: str, my_reports: dict, briefing_date:
                       models.TimeOffRequest.status == "approved",
                       models.TimeOffRequest.start_date <= today,
                       models.TimeOffRequest.end_date >= today).all()):
+        who, hours = names.get(r.employee_email, r.employee_email), _part_day(r)
         rows.append({
-            "title": f"Out Today: {names.get(r.employee_email, r.employee_email)} ({leave(r)})",
-            "detail": f"Back after {_fmt_date(r.end_date)}",
+            "title": f"{'Out Part of Today' if hours else 'Out Today'}: {who} ({leave(r)})",
+            "detail": hours or f"Back after {_fmt_date(r.end_date)}",
             "url": "", "module": "team",
         })
     for r in (db.query(models.TimeOffRequest)
               .filter(models.TimeOffRequest.employee_email.in_(report_emails),
                       models.TimeOffRequest.status == "approved",
                       models.TimeOffRequest.start_date == tomorrow).all()):
+        who, hours = names.get(r.employee_email, r.employee_email), _part_day(r)
         rows.append({
-            "title": f"Starting Leave Tomorrow: {names.get(r.employee_email, r.employee_email)}",
-            "detail": f"{_fmt_date(r.start_date)} - {_fmt_date(r.end_date)}. Reassign anything time-sensitive today.",
+            "title": f"{'Out Part of Tomorrow' if hours else 'Starting Leave Tomorrow'}: {who}",
+            "detail": (f"{_fmt_date(r.start_date)}, {hours}" if hours else
+                       f"{_fmt_date(r.start_date)} - {_fmt_date(r.end_date)}. Reassign anything time-sensitive today."),
             "url": "", "module": "team",
         })
     return rows
@@ -1560,6 +1563,20 @@ def _span(a: str, b: str) -> str:
     return _fmt_date(a) if (a or "")[:10] == (b or "")[:10] else f"{_fmt_date(a)} - {_fmt_date(b)}"
 
 
+def _part_day(r) -> str:
+    """"2:00 PM - 4:00 PM" for time off that covers part of one day, else ''.
+    A two-hour appointment is never told as a day off."""
+    from routers.timeclock import _hhmm12
+    a, b = (r.start_time or "").strip(), (r.end_time or "").strip()
+    return f"{_hhmm12(a)} - {_hhmm12(b)}" if a and b else ""
+
+
+def _off_words(r) -> str:
+    """"Off 12/24/2026 - 12/26/2026", or one day with its hours."""
+    hours = _part_day(r)
+    return f"Off {_span(r.start_date, r.end_date)}" + (f", {hours}" if hours else "")
+
+
 def _blue_rows_my_manager(db: Session, email: str, briefing_date: str) -> list:
     """Everyone hears when THEIR manager is out (Neil, 10/01: "If a manager is
     off, then the direct reports under them should also get an update ... give
@@ -1573,12 +1590,13 @@ def _blue_rows_my_manager(db: Session, email: str, briefing_date: str) -> list:
     tomorrow = (datetime.strptime(briefing_date, "%Y-%m-%d").date() + timedelta(days=1)).isoformat()
     rows = []
     for r in _approved_leave(db, [(mgr.work_email or "").lower()], briefing_date, tomorrow):
+        hours = _part_day(r)
         if r.start_date <= briefing_date:
-            rows.append({"title": f"Your Manager {name} Is Out Today",
-                         "detail": f"Back after {_fmt_date(r.end_date)}", "url": "", "module": "team"})
+            rows.append({"title": f"Your Manager {name} Is Out {'Part of Today' if hours else 'Today'}",
+                         "detail": hours or f"Back after {_fmt_date(r.end_date)}", "url": "", "module": "team"})
         elif r.start_date == tomorrow:
-            rows.append({"title": f"Your Manager {name} Is Out From Tomorrow",
-                         "detail": f"Off {_span(r.start_date, r.end_date)}", "url": "", "module": "team"})
+            rows.append({"title": f"Your Manager {name} Is Out {'Part of Tomorrow' if hours else 'From Tomorrow'}",
+                         "detail": _off_words(r), "url": "", "module": "team"})
     return rows
 
 
@@ -1592,14 +1610,14 @@ def upcoming_time_off_rows(db: Session, email: str, my_reports: dict, first: str
     for r in _approved_leave(db, [e for e in my_reports if e != email.lower()], first, last):
         who = names.get((r.employee_email or "").lower(), r.employee_email)
         when = (f"Out now, back after {_fmt_date(r.end_date)}" if r.start_date < first
-                else f"Off {_span(r.start_date, r.end_date)}")
+                else _off_words(r))
         rows.append({"title": f"{who} ({leave(r)})", "detail": when, "url": "", "module": "team"})
     mgr, mine = _my_manager(db, email), []
     if mgr:
         name = f"{mgr.first_name or ''} {mgr.last_name or ''}".strip() or mgr.work_email
         for r in _approved_leave(db, [(mgr.work_email or "").lower()], first, last):
             when = (f"Out now, back after {_fmt_date(r.end_date)}" if r.start_date < first
-                    else f"Off {_span(r.start_date, r.end_date)}")
+                    else _off_words(r))
             mine.append({"title": f"Your Manager {name}", "detail": when, "url": "", "module": "team"})
     return mine + rows
 
@@ -2067,7 +2085,7 @@ def _comments_html(row: dict) -> str:
     the email long), as a quiet line under the title. No box, no side bar."""
     if not row.get("comments"):
         return ""
-    c = row["comments"][-1]
+    c = row["comments"][0]          # newest first (_attach_task_comment_previews)
     body = c.get("body") or ""
     body = body if len(body) <= 160 else body[:157].rstrip() + "..."
     return (f"<div style='margin-top:4px;font-size:13px;line-height:1.5;color:{_MUTED}'>"
@@ -2656,7 +2674,11 @@ def my_briefing(db: Session, email: str) -> dict:
 # ── Send + scan ─────────────────────────────────────────────────────────
 
 def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date: str,
-              local_now: datetime = None) -> None:
+              local_now: datetime = None) -> bool:
+    """Build, send and log one person's briefing. False = the mail service
+    refused it: nothing is logged, because a row for the day is what stops the
+    next scan from trying again (12/09/2026: one bad scan cost 6 people that
+    day's briefing)."""
     since_iso = ""
     last = _last_log(db, emp.work_email)
     if last and last.sent_at:
@@ -2684,10 +2706,6 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     # and stands in for the separate one (weekly_digest.combine_into_daily).
     import weekly_digest
     week = weekly_digest.combine_into_daily(db, emp, date.fromisoformat(briefing_date), mode)
-    if week and mode == "test" and not weekly_digest._only_for(emp, list(cfg.get("test_recipients") or [])):
-        # A copy read by someone else carries no links that act as this person,
-        # the same rule as the separate Weekly Briefing's test mode.
-        week = {**week, "sections": weekly_digest._without_actions(week["sections"])}
     extra = {"today_line": today_line_for(db, emp.work_email, briefing_date),
              "since_label": since_label_for(since_iso if last and last.sent_at else "", briefing_date, local_now)}
     # The stores ride along with a briefing that is going out; they never make
@@ -2701,6 +2719,14 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     if week:
         sections, extra = weekly_digest.combined(built, week, briefing_date, extra)
     subject, html = render_email(first_name, briefing_date, sections, greeting=greeting, logo_url=logo_url, **extra)
+    own = emp.work_email.lower()
+    testers = list(cfg.get("test_recipients") or []) if mode == "test" else []
+    others = [e for e in testers if (e or "").strip().lower() != own]
+    # A test copy read by anyone else carries no link that acts as this person,
+    # in any section. Stripped after the week is merged in, which needs the
+    # task ids to list nothing twice.
+    others_html = render_email(first_name, briefing_date, weekly_digest._without_actions(sections),
+                               greeting=greeting, logo_url=logo_url, **extra)[1] if others else ""
 
     # Stopped from the email's own link or Profile (email_optout.py): no
     # live email for them; the page and the bell are unchanged.
@@ -2710,8 +2736,7 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     # Outlook card: in live mode for everyone; in test mode only on the tester's
     # OWN briefing, since its buttons act for real and a tester must not be able
     # to approve other people's items from a preview copy.
-    test_own = mode == "test" and emp.work_email.lower() in {
-        (e or "").strip().lower() for e in (cfg.get("test_recipients") or [])}
+    test_own = len(testers) > len(others)
     style = card_style(cfg)
     if style != "off" and task_mail_actions.am_enabled() and sections and (mode == "live" or test_own):
         card = (quick_card(sections, briefing_date, since_iso, email=emp.work_email) if style == "quick" else
@@ -2721,16 +2746,20 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
             html = with_card(html, card)
     sent_at = ""
     if mode in ("test", "live") and sections:
-        to = [emp.work_email] if mode == "live" else list(cfg.get("test_recipients") or [])
         if mode == "test":
             subject = f"[TEST -> {emp.work_email}] {subject}"
-        if to:
+        copies = [([emp.work_email], html)] if mode == "live" or test_own else []
+        if others:
+            copies.append((others, others_html))
+        for to, body in copies:
             try:
                 graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=to, cc=None,
-                                      subject=subject, html=html)
+                                      subject=subject, html=body)
                 sent_at = _now_iso()
             except graph_mail.GraphMailError as e:
-                print(f"[daily-briefing] send failed for {emp.work_email}: {e}")
+                print(f"[daily-briefing] send failed for {emp.work_email}, the next scan tries again: {e}")
+                db.rollback()       # also lets go of this person's lock
+                return False
     if week and sent_at:
         # The week went out with this one - the separate send skips this week.
         weekly_digest.log_combined(db, emp, date.fromisoformat(briefing_date), mode, week, sent_at)
@@ -2746,6 +2775,7 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
         created_at=_now_iso(),
     ))
     db.commit()
+    return True
 
 
 # Two-int-form Postgres advisory lock, its own keyspace entirely separate
@@ -2813,8 +2843,8 @@ def _scan_once() -> int:
                 if skip_reason(db, emp, briefing_date):
                     _log_skip(db, emp, briefing_date, cfg.get("mode", "off"))
                     continue
-                _send_one(db, emp, cfg, briefing_date, local_now)
-                sent += 1
+                if _send_one(db, emp, cfg, briefing_date, local_now):
+                    sent += 1
             except Exception as e:
                 db.rollback()
                 print(f"[daily-briefing] scan failed for {emp.work_email}: {e}")

@@ -212,15 +212,27 @@ def top_level(entities: list[dict]) -> list[str]:
     return sorted(out)
 
 
+def owes_debt(loan: dict) -> bool:
+    """The Loans page's `owesDebt`: a loan given out is nobody's debt service,
+    nor is one the ledger says is paid off or in debit. Only the LEDGER's balance
+    says so: the typed `balance` column of a ledger loan is often 0.00 while
+    millions are owed (production, 01/01/2027)."""
+    if (loan.get("kind") or "external") == "given":
+        return False
+    if (loan.get("balance_source") or "manual") == "ledger" and loan.get("ledger_balance") is not None:
+        return float(loan["ledger_balance"]) >= 0.005
+    return True
+
+
 def debt_service_by_entity(loans: list[dict], entities: list[dict], codes: list[str], months: float) -> dict[str, Optional[float]]:
     """Scheduled debt service of each row: the monthly payment of every active
-    loan of the entity or its sub-entities, times the months. None when none
+    loan the entity or its sub-entities owe (owes_debt), times the months. None when none
     of them has a payment set."""
     out: dict[str, Optional[float]] = {}
     for code in codes:
         reach = descendants(entities, code)
         pays = [float(l.get("monthly_pi") or 0) for l in loans
-                if str(l.get("entity_code") or "") in reach and l.get("is_active", True) not in (False, 0, "false")]
+                if str(l.get("entity_code") or "") in reach and l.get("is_active", True) not in (False, 0, "false") and owes_debt(l)]
         pays = [p for p in pays if p > 0]
         out[code] = _r2(sum(pays) * months) if pays else None
     return out
@@ -281,10 +293,16 @@ async def profitability(
     names = {e.get("code"): e.get("name") or "" for e in ents if e.get("code")}
     picked = ([location] if location else []) + _csv(locs)
 
-    roots = picked or top_level(ents)
-    rows_meta: list[dict] = [{"code": c, "parent": None} for c in roots]
+    # A picked sub-entity whose parent is picked too is a row inside its parent,
+    # never a second root: the totals add the roots (review, 01/01/2027).
+    inside = {c: next(iter(sorted((x for x in picked if x != c and c in descendants(ents, x)), key=lambda x: len(descendants(ents, x)))), None) for c in picked}
+    roots = [c for c in picked if not inside[c]] or top_level(ents)
+    rows_meta: list[dict] = []
+    for c in roots:
+        rows_meta.append({"code": c, "parent": None})
+        rows_meta += [{"code": k, "parent": inside[k]} for k in picked if inside[k] and k in descendants(ents, c)]
     if expand:
-        seen = set(roots)
+        seen = {r["code"] for r in rows_meta}
         out = []
         for r in rows_meta:
             out.append(r)

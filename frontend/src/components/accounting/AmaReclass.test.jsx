@@ -325,6 +325,12 @@ describe('Ask My Accountant, 12/17/2026', () => {
     api.proposeAskReclass.mockImplementation(async (b) => review({ toAccount: b.toAccount, toAccountTitle: b.toAccountTitle }));
     render(<AskAccountantTab />);
     const box = await screen.findByRole('combobox', { name: 'Pick GL Account for IA-1294340' });
+    // Enter with nothing typed is "next": it saved the chart's first account (review, 01/01/2027).
+    fireEvent.focus(box);
+    await screen.findAllByRole('option');
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(api.proposeAskReclass).not.toHaveBeenCalled();
+    fireEvent.blur(box);
     fireEvent.focus(box);
     fireEvent.change(box, { target: { value: '610' } });
     const list = await screen.findByRole('listbox', { name: 'GL account choices' });

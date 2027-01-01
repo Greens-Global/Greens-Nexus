@@ -45,22 +45,33 @@ jobs:
         working-directory: backend
         env:
           NEXUS_SKIP_AUTH: 'true'
-          NEXUS_DEV_EMAIL: ci@greensglobal.com
-          NEXUS_OWNER_EMAIL: ci@greensglobal.com
+          NEXUS_DEV_EMAIL: e2e@local   # who the E2E frontend says it is (RoleContext.jsx)
+          NEXUS_OWNER_EMAIL: e2e@local
           NEXUS_QA_MODULE: 'true'
           # Several browsers booting the whole app from one IP, unsigned (skip-auth),
           # trip the per-IP flood budgets. Test stack only - production keeps them.
           NEXUS_RATE_LIMIT: 'off'
           DATABASE_URL: sqlite:///./e2e.db
         run: |
+          # A first boot builds the whole database, and takes longer as the app
+          # grows: wait until it answers, never a fixed few seconds (8 was too
+          # short from 10/2026 on, and no test ran at all).
+          up() {
+            for _ in $(seq 120); do
+              curl -sf "http://localhost:8000/health" > /dev/null && return 0
+              sleep 1
+            done
+            echo "The backend did not answer in 2 minutes:"; tail -50 "$1"; return 1
+          }
           nohup uvicorn main:app --port 8000 > uvicorn1.log 2>&1 &
-          sleep 8
+          up uvicorn1.log
           # First /roles/me seeds the owner row but caches the pre-seed role for
           # 120s — restart so the CI identity is owner from request one.
           curl -sf http://localhost:8000/roles/me
-          kill %1 && sleep 2
+          # Gone before the second one starts, or that one finds the port taken.
+          kill %1; wait %1 || true
           nohup uvicorn main:app --port 8000 > uvicorn.log 2>&1 &
-          sleep 8
+          up uvicorn.log
           curl -sf http://localhost:8000/roles/me
           curl -sf http://localhost:8000/qa/enabled
 
@@ -68,8 +79,7 @@ jobs:
         working-directory: frontend
         run: |
           nohup npx vite preview --port 5173 --strictPort > preview.log 2>&1 &
-          sleep 3
-          curl -sf http://localhost:5173 > /dev/null
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:5173 > /dev/null
 
       - name: Install Playwright
         working-directory: e2e

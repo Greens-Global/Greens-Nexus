@@ -4553,12 +4553,25 @@ class MonitoringPolicyIn(BaseModel):
     unusual_alert_min: Optional[int]  = None
 
 
+def _tracking_companies(user: dict, db: Session):
+    """The companies whose monitoring policy and app ratings this caller may
+    open: None = every company, else their own scope. The manager tier's People
+    reach is their team, which names no company - with Full Employee Tracking
+    (which includes the policy) it is their own company's (01/01/2027)."""
+    from auth import company_of, company_scope, hr_scope, is_team_scope
+    scope = hr_scope(user, db)
+    if not is_team_scope(scope):
+        return scope
+    mine = {company_of(user, db)} - {""} if user.get("_tracking_reach") == "company" else set()
+    wall = company_scope(user, db)
+    return mine if wall is None else mine & set(wall)
+
+
 def _require_company_tracking_scope(user: dict, company_id: str, db: Session):
     """A company-scoped employee-tracking/HR grant may only touch companies
     within its own scope - same boundary as every other Company Setup tab
     (Departments/Work Sites/Holidays)."""
-    from auth import hr_scope
-    scope = hr_scope(user, db)
+    scope = _tracking_companies(user, db)
     if scope is not None and company_id not in scope:
         raise HTTPException(404, "Company not found")
 
@@ -4569,9 +4582,8 @@ def list_monitoring_companies(user: dict = Depends(require_tracking_full), db: S
     (11/02/2026) - Settings' company list for a Full Employee Tracking grant
     holder who cannot read People's company list (/hr/entities). Names
     only, within the same scope as the policy routes."""
-    from auth import hr_scope
     from models import HrEntity
-    scope = hr_scope(user, db)
+    scope = _tracking_companies(user, db)
     return [{"id": e.id, "name": e.name or ""} for e in db.query(HrEntity).order_by(HrEntity.name).all()
             if scope is None or e.id in scope]
 
@@ -7267,6 +7279,9 @@ def set_rating(body: RatingIn, user: dict = Depends(require_tracking_read_write)
         own.updated_by, own.updated_at = user["email"], _now_iso()
         db.commit()
         return {"ok": True, "rating": own.rating, "own": True}
+    # The organization's rating counts for every company (01/01/2027).
+    if _tracking_companies(user, db) is not None:
+        raise HTTPException(403, "This rating applies to every company. Pick your company to rate it for your own.")
     row = db.query(AppRating).filter(AppRating.key == key).first()
     if not row:
         row = AppRating(key=key)
@@ -8863,6 +8878,41 @@ def _team_tz(db: Session) -> str:
     return _sr_settings(db).get("timeZone") or _DEFAULT_TEAM_TZ
 
 
+def _shift_zones(db: Session, shifts=(), companies: dict = None, teams: dict = None):
+    """zone_of(email, group_id): the team time zone of a shift with no zone of
+    its own - the person's company's, or for an open shift (no email) its
+    team's company's (01/01/2027: every new shift was stamped with the
+    organization's zone, so a company with its own ran Late and no-shows on
+    the wrong clock). `shifts` = the (email, group_id) pairs it will be asked
+    about: one read of the people, one of the teams and one of each company's
+    settings, however many shifts. `companies` / `teams` ({email / team id:
+    company id}) save those reads when the caller holds them."""
+    from routers.shift_requests import get_settings as _sr_settings
+    pairs = [((em or "").strip().lower(), gid or "") for em, gid in shifts]
+    if companies is None:
+        import shift_expect
+        companies = shift_expect.companies_of(db, {em for em, _g in pairs if em})
+    if teams is None:
+        open_on = {gid for em, gid in pairs if gid and not em}
+        teams = {g.id: g.company_id or "" for g in db.query(ShiftGroup.id, ShiftGroup.company_id)
+                 .filter(ShiftGroup.id.in_(open_on)).all()} if open_on else {}
+    zones = {}
+
+    def zone_of(email: str = "", group_id: str = "") -> str:
+        em = (email or "").strip().lower()
+        cid = (companies.get(em) if em else teams.get(group_id or "")) or ""
+        if cid not in zones:
+            zones[cid] = _sr_settings(db, cid, memo=True).get("timeZone") or _DEFAULT_TEAM_TZ
+        return zones[cid]
+    return zone_of
+
+
+def _zone_of_row(db: Session, row) -> str:
+    """_shift_zones for one placed shift."""
+    em, gid = row.employee_email or "", getattr(row, "group_id", "") or ""
+    return _shift_zones(db, [(em, gid)])(em, gid)
+
+
 def _shift_tz(row, preset, team_tz: str) -> str:
     """placement -> preset -> team setting (the contract's read-time rule)."""
     return ((getattr(row, "timezone", "") or "").strip()
@@ -9412,8 +9462,14 @@ def read_schedule(start: str, end: str, user: dict = Depends(require_schedule_re
 
     presets = {s.id: s for s in db.query(Shift).all()}
     from routers.shift_requests import get_settings as _sr_settings
-    cfg = _sr_settings(db, memo=True)   # the rules below read the same row (12/29/2026)
+    # The grid's week start and zone: the company's own when everyone on it is
+    # in one company, else the organization's (01/01/2027). The rules below
+    # read the same rows (12/29/2026).
+    on_grid = {(people[em].company or "").strip() for em in emails} - {""}
+    cfg = _sr_settings(db, on_grid.pop() if len(on_grid) == 1 else "", memo=True)
     team_tz = cfg.get("timeZone") or _DEFAULT_TEAM_TZ
+    zone_of = _shift_zones(db, companies={em: (e.company or "").strip() for em, e in all_people.items()},
+                           teams={g.id: getattr(g, "company_id", "") or "" for g in all_groups})
     members = {}
     for m in member_rows:
         em = (m.employee_email or "").lower()
@@ -9462,7 +9518,7 @@ def read_schedule(start: str, end: str, user: dict = Depends(require_schedule_re
     # Whoever only reads the schedule sees an open shift while it has a slot shared (12/29/2026).
     rows = [r for r in q.all() if ((r.employee_email or "").lower() in people if r.employee_email
                                    else can_write or int(r.open_slots or 0) > 0)]
-    scheduled = [_sched_dict(r, presets, effective=can_write, team_tz=team_tz) for r in rows]
+    scheduled = [_sched_dict(r, presets, effective=can_write, team_tz=zone_of(r.employee_email, r.group_id)) for r in rows]
     for r, sd in zip(rows, scheduled):
         # Another manager's open slot, or another team's shift, shows but is
         # read-only (Sep 29 / Sep 30).
@@ -9515,7 +9571,7 @@ def read_schedule(start: str, end: str, user: dict = Depends(require_schedule_re
                       .filter(ScheduledShift.work_date == eve, ScheduledShift.employee_email.in_(emails)).all()):
                 em = (r.employee_email or "").lower()
                 if em in by_person:
-                    by_person[em].append(_sched_dict(r, presets, effective=True, team_tz=team_tz))
+                    by_person[em].append(_sched_dict(r, presets, effective=True, team_tz=zone_of(em)))
         for t in timeoff:
             off_by.setdefault((t["email"] or "").lower(), []).append(t)
         for s in scheduled:
@@ -10190,7 +10246,7 @@ def create_scheduled(body: ScheduledShiftIn, user: dict = Depends(require_schedu
     _check_span(start, end)
     acts = _clean_activities(body.activities) if body.activities else []
     color = _clean_color(body.color)
-    team_tz = _team_tz(db)
+    team_tz = _shift_zones(db, [(em, gid)])(em, gid)
     tz = _placement_tz(body.timezone, preset, team_tz)
     import jobsites
     try:
@@ -10310,7 +10366,7 @@ def assign_open_shift(sched_id: str, body: AssignOpenIn,
         db.delete(row)
     db.commit()
     preset = db.query(Shift).filter(Shift.id == assigned.shift_id).first() if assigned.shift_id else None
-    return _sched_dict(assigned, {preset.id: preset} if preset else {}, team_tz=_team_tz(db))
+    return _sched_dict(assigned, {preset.id: preset} if preset else {}, team_tz=_zone_of_row(db, assigned))
 
 
 # ── On the Schedule (Neil, 11/03/2026, shift_roster.py) ──────────────────────
@@ -10537,7 +10593,7 @@ def bulk_schedule(body: BulkScheduleIn, user: dict = Depends(require_schedule_wr
     _check_span(shhmm, ehhmm)
     brk = (_clamp_break(body.break_min) if body.break_min is not None
            else int(getattr(preset, "break_min", 0) or 0) if preset else 0)
-    tz = _placement_tz(None, preset, _team_tz(db))
+    zone_of = _shift_zones(db, [(em, "") for em in emails])   # each person's own company's
     first_group = {} if gid else {em: _first_group_of(db, em) for em in emails}
 
     # Existing shifts in range (for overwrite / skip) and time off, in one query each.
@@ -10601,7 +10657,8 @@ def bulk_schedule(body: BulkScheduleIn, user: dict = Depends(require_schedule_wr
                 new_row = ScheduledShift(id=str(uuid.uuid4()), employee_email=em, work_date=ds,
                                          shift_id=shift_id, start_hhmm=shhmm, end_hhmm=ehhmm,
                                          label=label, note=note, break_min=brk, published=0,
-                                         group_id=gid or first_group.get(em, ""), timezone=tz,
+                                         group_id=gid or first_group.get(em, ""),
+                                         timezone=_placement_tz(None, preset, zone_of(em)),
                                          created_by=user["email"], created_at=now)
                 db.add(new_row)
                 shift_log.record(db, "created", new_row, user["email"], after=shift_log.snapshot(new_row),
@@ -10945,10 +11002,10 @@ def move_scheduled(sched_id: str, body: MoveIn, user: dict = Depends(require_sch
     if target != src_em:
         _check_person_in_scope(db, user, target)
     day = _parse_day(body.work_date, "date").isoformat()
-    team_tz = _team_tz(db)
     if not body.duplicate and target == src_em and day == row.work_date:
         presets = {row.shift_id: db.query(Shift).filter(Shift.id == row.shift_id).first()} if row.shift_id else {}
-        return {"shift": _sched_dict(row, {k: v for k, v in presets.items() if v}, effective=True, team_tz=team_tz),
+        return {"shift": _sched_dict(row, {k: v for k, v in presets.items() if v}, effective=True,
+                                     team_tz=_zone_of_row(db, row)),
                 "moved": False}
     presets = {p.id: p for p in db.query(Shift).all()}
     eff = _sched_dict(row, presets, effective=True)
@@ -11003,7 +11060,7 @@ def move_scheduled(sched_id: str, body: MoveIn, user: dict = Depends(require_sch
         shift_log.record(db, "copied", new, user["email"], before=src_snap, after=new_snap,
                          reason=f"Duplicated from {_us_day(eff['date'])}")
     db.commit()
-    return {"shift": _sched_dict(new, presets, effective=True, team_tz=team_tz), "moved": not body.duplicate,
+    return {"shift": _sched_dict(new, presets, effective=True, team_tz=_zone_of_row(db, new)), "moved": not body.duplicate,
             "sourcePending": pending_removal}
 
 
@@ -11404,15 +11461,16 @@ def import_schedule(body: ImportIn, user: dict = Depends(require_schedule_write)
         for k in (p.code, p.name):
             if (k or "").strip():
                 by_key.setdefault(k.strip().lower(), p)
-    groups_by_key, group_names, open_on = {}, {}, set()
+    groups_by_key, group_names, open_on, team_company = {}, {}, set(), {}
     for g in db.query(ShiftGroup).all():
+        team_company[g.id] = getattr(g, "company_id", "") or ""
         groups_by_key[g.id] = g.id
         group_names[g.id] = g.name or ""
         if _open_shifts_on(g):
             open_on.add(g.id)
         if (g.name or "").strip():
             groups_by_key.setdefault(g.name.strip().lower(), g.id)
-    team_tz = _team_tz(db)
+    zone_of = _shift_zones(db, [(r.email, "") for r in body.rows], teams=team_company)
     days = sorted({(r.date or "")[:10] for r in body.rows if r.date})
     have = set()
     if days:
@@ -11474,7 +11532,7 @@ def import_schedule(body: ImportIn, user: dict = Depends(require_schedule_write)
             open_slots=0 if em else max(1, int(r.open_slots or 1)),
             break_min=(_clamp_break(r.break_min) if r.break_min is not None
                        else int(getattr(preset, "break_min", 0) or 0) if preset else 0),
-            group_id=gid, timezone=_placement_tz(None, preset, team_tz),
+            group_id=gid, timezone=_placement_tz(None, preset, zone_of(em, gid)),
             published=0, created_by=user["email"], created_at=now)
         db.add(new_row)
         # Every schedule write is in the shift's history (12/29/2026, the
@@ -11602,7 +11660,7 @@ def update_scheduled(sched_id: str, body: ScheduledShiftIn,
                          reason="Kept after all" if was_removing else ("Jobsite changed" if moved and new == base else ""))
     db.commit()
     presets = {s.id: s for s in db.query(Shift).filter(Shift.id.in_({row.shift_id, new["shiftId"]} - {""})).all()}
-    return _sched_dict(row, presets, effective=True, team_tz=_team_tz(db))
+    return _sched_dict(row, presets, effective=True, team_tz=_zone_of_row(db, row))
 
 
 class JobsiteIn(BaseModel):
@@ -11695,7 +11753,7 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
         raise HTTPException(400, "This shift has never been published - edit or remove it instead.")
     import shift_offboard
     if shift_offboard.after_they_left(db, [row]):
-        out = _sched_dict(row, {}, effective=True, team_tz=_team_tz(db))
+        out = _sched_dict(row, {}, effective=True, team_tz=_zone_of_row(db, row))
         _finish_removal(db, row, user["email"])
         cancel_requests_for_shifts(db, [sched_id], user["email"])
         db.commit()
@@ -11708,14 +11766,14 @@ def discard_scheduled_changes(sched_id: str, user: dict = Depends(require_schedu
     row.pending_json, row.pending_delete = "", 0
     import shift_calendar
     if _emptied_open_shift(row):   # its last shared slot was given away while the edit waited: nothing is left of it
-        out = _sched_dict(row, {}, effective=True, team_tz=_team_tz(db))
+        out = _sched_dict(row, {}, effective=True, team_tz=_zone_of_row(db, row))
         db.delete(row)
         db.commit()
         return {**out, "gone": True}
     shift_calendar.enqueue(db, [row.id])   # back to what staff see: the Outlook event follows (Phase 3a)
     db.commit()
     preset = db.query(Shift).filter(Shift.id == row.shift_id).first() if row.shift_id else None
-    return _sched_dict(row, {preset.id: preset} if preset else {}, effective=True, team_tz=_team_tz(db))
+    return _sched_dict(row, {preset.id: preset} if preset else {}, effective=True, team_tz=_zone_of_row(db, row))
 
 
 class PublishScheduleIn(BaseModel):
@@ -16032,7 +16090,7 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
                 r.pending_delete = 1
             db.commit()
             presets = {s.id: s for s in db.query(Shift).all()} if conflicts else {}
-            team_tz = _team_tz(db) if conflicts else ""
+            team_tz = _shift_zones(db, [(row.employee_email, "")])(row.employee_email) if conflicts else ""
             out = _ser_timeoff(row, priv=priv)
             out["conflicts"] = [_sched_dict(r, presets, effective=True, team_tz=team_tz) for r in conflicts]
             out["shiftsRemoved"] = len(conflicts)
@@ -16071,7 +16129,7 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
         for r in conflicts:
             r.pending_delete = 1
     presets = {s.id: s for s in db.query(Shift).all()} if conflicts else {}
-    team_tz = _team_tz(db) if conflicts else ""
+    team_tz = _shift_zones(db, [(row.employee_email, "")])(row.employee_email) if conflicts else ""
     _hr_notify(db, row.employee_email, f"Time Off {body.status.title()}",
                f"Your {row.type} request {_us_span(row.start_date, row.end_date)}"
                f"{_timeoff_window(getattr(row, 'start_time', '') or '', getattr(row, 'end_time', '') or '')} was {body.status}."
@@ -16104,11 +16162,14 @@ def _take_back_leave(db: Session, row, actor: str, whole: bool = False) -> Simpl
     started = bool(row.start_date) and row.start_date < today and not whole
     cut_from = today if started else row.start_date
     _guard_leave_pay(db, row, cut_from, actor)
+    # A Mark Out cut short is still one, so the days left can be taken back too
+    # (01/01/2027): is_mark_out reads that it was filed and decided in one stroke.
+    if not (started and time_off_marks.is_mark_out(row)):
+        row.decided_at = _now_iso()
     if started:
         row.end_date = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
     else:
         row.status = "cancelled"
-    row.decided_at = _now_iso()
     return SimpleNamespace(id=row.id, employee_email=em, type=row.type, leave_kind=row.leave_kind, started=started,
                            start_date=cut_from, end_date=old_end,
                            start_time="" if started else row.start_time or "", end_time="" if started else row.end_time or "")
@@ -16420,7 +16481,7 @@ def _approve_first_level(db: Session, user: dict, row, body, priv) -> dict:
                      "approval - you'll hear once HR decides.", action={"view": "timeclock", "sub": ""})
     conflicts = _timeoff_shift_conflicts(db, row)
     presets = {s.id: s for s in db.query(Shift).all()} if conflicts else {}
-    team_tz = _team_tz(db) if conflicts else ""
+    team_tz = _shift_zones(db, [(row.employee_email, "")])(row.employee_email) if conflicts else ""
     db.commit()
     out = _ser_timeoff(row, priv=_TimeoffPrivacy(db, me))
     out["conflicts"] = [_sched_dict(r, presets, effective=True, team_tz=team_tz) for r in conflicts]
@@ -16457,7 +16518,7 @@ def _decide_hr_level(db: Session, user: dict, row, body) -> dict:
         for r in conflicts:
             r.pending_delete = 1
     presets = {s.id: s for s in db.query(Shift).all()} if conflicts else {}
-    team_tz = _team_tz(db) if conflicts else ""
+    team_tz = _shift_zones(db, [(row.employee_email, "")])(row.employee_email) if conflicts else ""
     _notify_in_place(db, row.employee_email, row.id, _HR_WAIT_TITLE, f"Time Off {body.status.title()}",
                      f"Your {row.type} request {_when_of(row)} was {body.status} by HR."
                      + (f" Note: {row.decide_note}" if row.decide_note else ""),
@@ -17919,14 +17980,15 @@ def _publish_review(db: Session, user: dict, d0: str, d1: str, group_id: str = "
     from routers.shift_requests import get_settings as _sr_settings
     from auth import company_of_email_map
     presets = {p.id: p for p in db.query(Shift).all()}
-    team_tz = _team_tz(db)
     if rows is None:
         rows = _unshared_query(db, user, d0, d1, group_id, emails).all()
+    companies = company_of_email_map(db)
+    zone_of = _shift_zones(db, [(r.employee_email, r.group_id) for r in rows], companies=companies)
     names = _employee_names(db)
     changes, shared = [], []   # shared = (effective dict, row) of the shifts that will exist afterward
     for r in rows:
         em = (r.employee_email or "").lower()
-        eff = _sched_dict(r, presets, effective=True, team_tz=team_tz)
+        eff = _sched_dict(r, presets, effective=True, team_tz=zone_of(em, r.group_id))
         eff["email"] = em
         if r.pending_delete:
             kind, was = "removed", None
@@ -17992,7 +18054,6 @@ def _publish_review(db: Session, user: dict, d0: str, d1: str, group_id: str = "
                 warnings.append({**base, "text": text, "kind": "rule", "soft": False})
     required = False
     if warnings:
-        companies = company_of_email_map(db)
         asks = {}
         for w in warnings:
             if w.get("soft"):

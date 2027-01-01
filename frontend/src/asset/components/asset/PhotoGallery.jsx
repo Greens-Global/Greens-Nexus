@@ -8,6 +8,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ChevronDown, Upload, X } from 'lucide-react';
 import { Card } from '../shared/Card.jsx';
 import { storeAssetImage } from '../../lib/upload.js';
+import { editGuard } from '../../lib/editGuard.js';
 
 const THUMB_STYLE = {
   width: 132,
@@ -62,16 +63,27 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
   // with no clue why - "I added an image and it's still not showing" (Aarav,
   // Sep 3). Cleared on the next successful add, save, or cancel.
   const [skipNote, setSkipNote] = useState('');
+  // Pictures still on their way up: Save waits for them (a Save pressed early used to drop them).
+  const [uploading, setUploading] = useState(0);
+  const draftNow = useRef([]);              // the draft as it is now, for an upload that lands late
+  const onTheWay = useRef(Promise.resolve());
+  const putDraft = (next) => { draftNow.current = typeof next === 'function' ? next(draftNow.current) : next; setDraftImages(draftNow.current); };
 
   const startEdit = (e) => {
     e.stopPropagation();
-    setDraftImages(currentImages);
+    putDraft(currentImages);
     setSkipNote('');
     setEditing(true);
     setExpanded(true);
   };
 
-  const addFiles = async (files) => {
+  const addFiles = (files) => {
+    setUploading((n) => n + 1);
+    const run = storeFiles(files).finally(() => setUploading((n) => n - 1));
+    onTheWay.current = Promise.all([onTheWay.current, run]);
+    return run;
+  };
+  const storeFiles = async (files) => {
     const resized = [];
     let skipped = 0;
     for (const file of files) {
@@ -85,7 +97,7 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
         skipped += 1;   // not an image at all (PDF, video, ...)
       }
     }
-    if (resized.length) setDraftImages((prev) => [...prev, ...resized]);
+    if (resized.length) putDraft((prev) => [...prev, ...resized]);
     setSkipNote(skipped
       ? `${skipped} file${skipped === 1 ? '' : 's'} couldn't be read - use a JPG or PNG (iPhone HEIC photos aren't supported)`
       : '');
@@ -121,6 +133,18 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
   }, [editing]);
 
   const images = editing ? draftImages : currentImages;
+  const changed = editing && (uploading > 0 || JSON.stringify(draftImages) !== JSON.stringify(currentImages));
+  const close = () => { setEditing(false); putDraft([]); setSkipNote(''); };
+  // Leaving with unsaved photos asks, like the spec sheet (lib/editGuard.js). Saved from there
+  // while one is still uploading, the save goes in once it has landed - on this asset.
+  const holdNow = useRef(null);
+  useEffect(() => {
+    holdNow.current = {
+      save: () => { const id = p.id; onTheWay.current.then(() => onSave(draftNow.current, id)); setEditing(false); setSkipNote(''); },
+      cancel: close,
+    };
+  });
+  useEffect(() => (changed ? editGuard.hold('photos', { save: () => holdNow.current.save(), cancel: () => holdNow.current.cancel() }) : undefined), [changed]);
 
   return (
     <Card>
@@ -192,7 +216,7 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
               ), 10)}
               {editing && (
                 <button
-                  onClick={() => setDraftImages([])}
+                  onClick={() => putDraft([])}
                   title="Remove"
                   style={{
                     position: 'absolute',
@@ -229,7 +253,7 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
                   ), 8)}
                   {editing && (
                     <button
-                      onClick={() => setDraftImages((imgs) => imgs.filter((_, idx) => idx !== i))}
+                      onClick={() => putDraft((imgs) => imgs.filter((_, idx) => idx !== i))}
                       title="Remove"
                       style={{
                         position: 'absolute',
@@ -271,16 +295,17 @@ export function PhotoGallery({ p, n: _n, onSave }) {   // eslint-disable-line no
               )}
               <button
                 className="secondary-btn"
-                onClick={() => { setEditing(false); setDraftImages([]); setSkipNote(''); }}
+                onClick={close}
                 style={{ marginLeft: 'auto' }}
               >
                 Cancel
               </button>
               <button
                 className="primary-btn"
-                onClick={() => { onSave(draftImages); setEditing(false); setSkipNote(''); }}
+                disabled={uploading > 0}
+                onClick={() => { onSave(draftImages, p.id); setEditing(false); setSkipNote(''); }}
               >
-                Save
+                {uploading > 0 ? 'Uploading…' : 'Save'}
               </button>
             </div>
           )}

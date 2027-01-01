@@ -3,6 +3,7 @@ manager-published department templates) and a single KPI aggregate endpoint the
 widgets read from. Kept separate from the legacy /dashboard/summary router."""
 import re
 import uuid
+from collections import Counter
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -17,7 +18,7 @@ import cache
 import models
 import ticket_roles
 from database import get_db
-from routers import my_work
+from routers import my_work, requisitions
 import auth
 from auth import get_current_user
 
@@ -89,10 +90,12 @@ def list_views(target: str = "dashboard", user: dict = Depends(get_current_user)
     dept_q = db.query(models.DashboardView).filter(
         models.DashboardView.scope == "department",
         models.DashboardView.target == target)
-    # Members see only their department's template; managers+ see all (to manage).
-    if user["level"] < 3 and dept:
+    # Members see only their department's template (nobody's, when their People
+    # record names no department); managers+ see all (to manage). Which one a
+    # person LANDS on is useDashboards' rule: their own department's, only.
+    if user["level"] < 3:
         dept_q = dept_q.filter(models.DashboardView.department == dept)
-    presets = dept_q.order_by(models.DashboardView.created_at).all()
+    presets = dept_q.order_by(models.DashboardView.created_at).all() if (dept or user["level"] >= 3) else []
     return {
         "views": [_view_dict(v) for v in personal] + [_view_dict(v) for v in presets],
         "department": dept,
@@ -228,9 +231,12 @@ def kpis(scope: str = "self", tz_offset_min: int = 0, user: dict = Depends(get_c
         # project's own custom board-column ids, so comparing it against
         # "Completed" matched nothing and counted done tasks as open.
         safe("open_tasks", lambda: db.query(M.Task).filter(M.Task.completed == False).count())  # noqa: E712
-        safe("pending_requisitions", lambda: db.query(M.Requisition).filter(M.Requisition.status == "pending_manager").count())
+        # What THIS person can approve (routers/requisitions.waiting_on - the
+        # Approvals inbox's own rule), never every company's pending pile: a
+        # supervisor saw "6" and found nothing to approve.
+        safe("pending_requisitions", lambda: len(requisitions.waiting_on(db, user)))
         safe("pending_inventory", lambda: _inventory_pending(db, user).count())
-        safe("open_purchases", lambda: db.query(M.PurchaseRequest).filter(M.PurchaseRequest.status == "pending").count())
+        safe("open_purchases", lambda: _open_purchases(db, user).count())
         safe("my_checkouts", lambda: db.query(M.ItemCheckout).filter(
             M.ItemCheckout.requested_by_email == email,
             M.ItemCheckout.status.in_(["approved", "allocated", "pending_receipt"])).count())
@@ -262,8 +268,7 @@ def kpis(scope: str = "self", tz_offset_min: int = 0, user: dict = Depends(get_c
         # No unread_notifications here (11/05/2026): it counted every row ever
         # addressed to the caller, read or not (92 against the bell's 60). The
         # tile reads the bell's own count - frontend lib/notificationCounts.js.
-        # Company-wide, same as pending_requisitions/open_purchases above (not
-        # a "my" metric) - feeds the BI board's cross-module view of Support.
+        # Company-wide (not a "my" metric) - feeds the BI board's cross-module view of Support.
         safe("open_tickets", lambda: db.query(M.TaskTicket).filter(
             M.TaskTicket.status.notin_(["resolved", "closed"])).count())
         # My Open Tickets (Oct 26 2026): open tickets assigned to me, with
@@ -336,6 +341,170 @@ def _construction_pids(db: Session, scope) -> list:
             if auth.company_ok(p.company_id or "", scope)]
 
 
+def _today(db: Session) -> str:
+    """The team time zone's date (My Team's rule). The UTC date is already
+    tomorrow from late afternoon Pacific, which emptied Clocked In and called
+    today's work overdue."""
+    from routers import my_team
+    return my_team._local_today(db, datetime.now(timezone.utc), None)
+
+
+def _plus(day: str, days: int) -> str:
+    return (datetime.strptime(day, "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d")
+
+
+def _person_ok(company: str, scope) -> bool:
+    """Does the company wall admit a PERSON of `company` (auth.person_in_scope's
+    rule, for a list already read)?"""
+    return auth.company_ok(company or "", scope, shared_when_blank=auth.admits_blank(scope))
+
+
+def _name_of(e) -> str:
+    return (e.display_name or f"{e.first_name or ''} {e.last_name or ''}".strip() or e.work_email or "")
+
+
+def _people(db: Session, scope, active_only: bool = False) -> list:
+    """The People rows inside the wall: id, email, company and name."""
+    E = models.NexusEmployee
+    q = db.query(E.id, E.work_email, E.company, E.display_name, E.first_name, E.last_name)
+    if active_only:
+        q = q.filter(E.status == "active")
+    return [e for e in q.all() if _person_ok(e.company, scope)]
+
+
+def _attendance(db: Session, scope) -> tuple:
+    """(active people inside the wall {email: name}, who of them is on the
+    clock right now) - My Team's own rule (`my_team._open_shifts`: the last
+    punch that is not voided, inside the 16-hour guard), so the board, its
+    drill-down and Clocked In Now never disagree."""
+    from routers import my_team
+    people = {e.work_email.lower(): _name_of(e) for e in _people(db, scope, active_only=True) if e.work_email}
+    return people, (my_team._open_shifts(db, sorted(people), datetime.now(timezone.utc)) if people else {})
+
+
+def _leave_waiting(db: Session, scope) -> list:
+    """[(name, request)] - every pending time off request inside the wall."""
+    T = models.TimeOffRequest
+    rows = db.query(T).filter(T.status == "pending").order_by(T.start_date.asc()).all()
+    names = {e.work_email.lower(): _name_of(e) for e in _people(db, scope) if e.work_email}
+    return [(names.get((r.employee_email or "").lower(), r.employee_email), r) for r in rows
+            if scope is None or (r.employee_email or "").lower() in names]
+
+
+def _docs_expiring(db: Session, scope, today: str, until: str) -> list:
+    """[(name, document)] - employee documents expiring today..until, inside the wall."""
+    D = models.HrDocument
+    rows = db.query(D).filter(D.expires_on != "", D.expires_on >= today, D.expires_on <= until).order_by(D.expires_on).all()
+    names = {e.id: _name_of(e) for e in _people(db, scope)}
+    return [(names.get(r.employee_id, r.employee_id), r) for r in rows if scope is None or r.employee_id in names]
+
+
+def _kb_docs(db: Session, user: dict) -> list:
+    """(status, owner_email) of every page the caller's wall admits."""
+    import kb_access
+    return kb_access.wall_rows(db.query(models.KbDocument.status, models.KbDocument.owner_email).all(), user, db)
+
+
+def _envelopes(db: Session, scope, statuses) -> list:
+    """Nexus Sign envelopes in `statuses` inside the wall: the company the
+    envelope names, else its sender's."""
+    R = models.HrSignRequest
+    rows = db.query(R.status, R.completed_at, R.created_by, R.entity_id).filter(R.status.in_(statuses)).all()
+    if scope is None:
+        return rows
+    emp = auth.company_of_email_map(db)
+    return [r for r in rows if auth.company_ok(r.entity_id or emp.get((r.created_by or "").lower(), ""), scope)]
+
+
+def _company_purchases(db: Session, scope):
+    """Purchases approved and not received yet (approved or ordered), inside
+    the wall. It counted the old purchase_requests table until 01/01/2027,
+    which nobody files into."""
+    R = models.Requisition
+    q = db.query(R).filter(R.status.in_(("manager_approved", "ordered")))
+    return q if scope is None else q.filter(R.company_id.in_(scope))
+
+
+def _open_purchases(db: Session, user: dict):
+    """The same for one person's tile: below manager, only their own, as the
+    requests list shows them."""
+    R = models.Requisition
+    q = _company_purchases(db, auth.company_scope(user, db))
+    if int(user.get("level") or 0) < 3:
+        q = q.filter(func.lower(R.employee_email) == (user.get("email") or "").lower())
+    return q
+
+
+def _assets(db: Session, user: dict, scope) -> dict:
+    """{id: asset} the caller may open in Asset Management (private ones and
+    their property list, property_links' rules), inside the wall."""
+    import property_links as PL
+    allowed = PL.asset_scope(db, user)
+    return {p.id: p for p in db.query(models.PropertyAsset).all()
+            if PL.viewable(p, user) and PL.in_scope(p, allowed) and not (p.payload or {}).get("deleted")
+            and (scope is None or auth.company_ok(PL.property_company(db, p), scope))}
+
+
+def _property_dates(db: Session, props: dict, collection: str, field: str, until: str) -> list:
+    """[(date, property name, payload)] - warranties or inspections dated up to
+    `until` on the assets in `props`."""
+    out = []
+    for r in db.query(models.PropertyRecord).filter(models.PropertyRecord.collection == collection).all():
+        day = str((r.payload or {}).get(field) or "")[:10]
+        if day and day <= until and r.property_id in props:
+            out.append((day, props[r.property_id].name or "", r.payload or {}))
+    return sorted(out, key=lambda x: (x[0], x[1]))
+
+
+def _holds(user: dict, db: Session, module_id: str) -> bool:
+    """auth.require_module_grant's rule as a question: an Administrator, or a
+    grant on the module. Insights opens to every supervisor; what belongs to a
+    module they were not given does not come with it."""
+    return (int(user.get("level") or 0) >= auth._LEVELS["administrator"]
+            or auth._module_level(user["email"], module_id, db) >= auth._MODULE_LEVEL_RANK["viewer"])
+
+
+def _vault_open(user: dict, db: Session) -> bool:
+    """Passwords' own gate (routers/credvault.py): the grant, never under Act
+    As, never an outside guest."""
+    return not user.get("acting_as") and not user.get("external") and _holds(user, db, "credvault")
+
+
+def _logins(db: Session, scope) -> list:
+    """Company logins inside the wall, which follows a login's owner."""
+    V = models.VaultCredential
+    rows = db.query(V.id, V.name, V.owner_email, V.strength, V.rotated_at, V.rotation_max).filter(V.deleted_at == "").all()
+    if scope is None:
+        return rows
+    emp = auth.company_of_email_map(db)
+    return [c for c in rows if auth.company_ok(emp.get((c.owner_email or "").lower(), ""), scope)]
+
+
+def _days_since_rotation(c) -> int | None:
+    """Days since a login was last rotated, when that is past its limit; else None."""
+    try:
+        rotated = datetime.fromisoformat((c.rotated_at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if rotated.tzinfo is None:
+        rotated = rotated.replace(tzinfo=timezone.utc)
+    days = (datetime.now(timezone.utc) - rotated).days
+    return days if days > (c.rotation_max or 90) else None
+
+
+def _share_requests(db: Session, scope, logins: list) -> list:
+    rows = db.query(models.VaultShareRequest).filter(models.VaultShareRequest.status == "pending").all()
+    ids = {c.id for c in logins}
+    return rows if scope is None else [r for r in rows if r.cred_id in ids]
+
+
+def _accounting_reach(user: dict, db: Session):
+    """The entity codes this caller may read in Accounting (None = all), or
+    an empty set when Accounting is not theirs - routers/accounting.entity_scope."""
+    from routers.accounting import allowed_entities
+    return allowed_entities(user, db) if _holds(user, db, "accounting") else set()
+
+
 def _safe_insight(modules: list, mod_id: str, label: str, nav: str, fn):
     try:
         block = fn()
@@ -349,23 +518,21 @@ def _safe_insight(modules: list, mod_id: str, label: str, nav: str, fn):
 def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer")), db: Session = Depends(get_db)):
     # Supervisor+ by tier OR a `bi` grant - what App.jsx opens Insights for (11/12/2026)
     M = models
+    today = _today(db)
+    week_ago, week_ahead = _plus(today, -7), _plus(today, 7)
+    month_ahead, ninety_ahead = _plus(today, 30), _plus(today, 90)
+    month_start = today[:8] + "01"
+    # Multi-company tenant wall (see auth.company_scope): None = unrestricted
+    # (walls off, or a Global Admin), else the exact set of HrEntity ids this
+    # caller may see. Every block below that reads a company_id-bearing table
+    # must apply this the same way its own module's real list endpoint does,
+    # or the BI number and that module's own screen disagree (see the Tasks
+    # fix, Sep 14 - it queried Task rows with no wall and no subtask/section
+    # exclusion, which both inflated its counts past the real ones).
+    _cscope = auth.company_scope(user, db)
+    _tscope = ticket_roles.company_scope(user, db)   # the Tickets desk's own wall
 
     def _compute() -> dict:
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-        week_ahead = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%d")
-        month_ahead = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d")
-        ninety_ahead = (datetime.now(timezone.utc) + timedelta(days=90)).strftime("%Y-%m-%d")
-        month_start = datetime.now(timezone.utc).strftime("%Y-%m-01")
-        # Multi-company tenant wall (see auth.company_scope): None = unrestricted
-        # (walls off, or a Global Admin), else the exact set of HrEntity ids this
-        # caller may see. Every block below that reads a company_id-bearing table
-        # must apply this the same way its own module's real list endpoint does,
-        # or the BI number and that module's own screen disagree (see the Tasks
-        # fix, Sep 14 - it queried Task rows with no wall and no subtask/section
-        # exclusion, which both inflated its counts past the real ones).
-        _cscope = auth.company_scope(user, db)
-        _tscope = ticket_roles.company_scope(user, db)   # the Tickets desk's own wall
         modules: list = []
 
         def tasks_block():
@@ -404,25 +571,20 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
         _safe_insight(modules, "tasks", "Tasks", "tasks", tasks_block)
 
         def attendance_block():
-            total_active = db.query(M.NexusEmployee).filter(M.NexusEmployee.status == "active").count()
-            rows = (db.query(M.TimePunch)
-                    .filter(M.TimePunch.local_date == today)
-                    .order_by(M.TimePunch.at).all())
-            latest: dict[str, str] = {}
-            for p in rows:
-                latest[p.employee_email] = p.kind
-            working = sum(1 for k in latest.values() if k == "in")
-            on_break = sum(1 for k in latest.values() if k == "break_start")
-            clocked_in = working + on_break
-            not_clocked_in = max(0, total_active - clocked_in)
+            people, on_now = _attendance(db, _cscope)
+            on_break = sum(1 for o in on_now.values() if o["onBreak"])
+            clocked_in = len(on_now)
+            working = clocked_in - on_break
+            not_clocked_in = len(people) - clocked_in
             # 7-day trend: distinct employees with an in-punch each day - a
             # real line, not a single snapshot. Small table, cheap to scan.
-            day_list = [(datetime.now(timezone.utc) - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
+            day_list = [_plus(today, -i) for i in range(6, -1, -1)]
             week_rows = db.query(M.TimePunch.local_date, M.TimePunch.employee_email).filter(
-                M.TimePunch.local_date >= day_list[0], M.TimePunch.kind == "in").all()
+                M.TimePunch.local_date >= day_list[0], M.TimePunch.kind == "in", M.TimePunch.voided == 0).all()
             by_day: dict[str, set] = {}
             for d, email in week_rows:
-                by_day.setdefault(d, set()).add(email)
+                if (email or "").lower() in people:
+                    by_day.setdefault(d, set()).add(email.lower())
             trend = [{"label": d[5:], "value": len(by_day.get(d, ()))} for d in day_list]
             return {
                 "stats": [
@@ -473,12 +635,9 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
         _safe_insight(modules, "tickets", "Tickets", "tickets", tickets_block)
 
         def kb_block():
-            live = db.query(M.KbDocument)
-            draft = live.filter(M.KbDocument.status == "draft").count()
-            in_review = live.filter(M.KbDocument.status == "in_review").count()
-            changes = live.filter(M.KbDocument.status == "changes_requested").count()
-            approved = live.filter(M.KbDocument.status == "approved").count()
-            archived = live.filter(M.KbDocument.status == "archived").count()
+            by_status = Counter(d.status for d in _kb_docs(db, user))
+            draft, in_review, changes = by_status["draft"], by_status["in_review"], by_status["changes_requested"]
+            approved, archived = by_status["approved"], by_status["archived"]
             return {
                 "stats": [
                     {"key": "pending_review", "label": "Pending Review", "value": in_review, "tone": "warning"},
@@ -502,7 +661,7 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
             return {
                 "stats": [
                     {"key": "pending_requisitions", "label": "Requisitions to Approve", "value": req_q.count(), "tone": "warning"},
-                    {"key": "open_purchases", "label": "Open Purchases", "value": db.query(M.PurchaseRequest).filter(M.PurchaseRequest.status == "pending").count(), "tone": "warning"},
+                    {"key": "open_purchases", "label": "Open Purchases", "value": _company_purchases(db, _cscope).count(), "tone": "neutral"},
                     {"key": "pending_inventory", "label": "Inventory Requests", "value": _inventory_pending(db, user).count(), "tone": "warning"},
                 ],
                 "breakdown": [],
@@ -510,17 +669,19 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
         _safe_insight(modules, "operations", "Item Management", "inventory", ops_block)
 
         def documents_block():
-            docs = db.query(M.Document)
-            draft = docs.filter(M.Document.status == "draft").count()
-            final = docs.filter(M.Document.status == "final").count()
-            archived = docs.filter(M.Document.status == "archived").count()
-            sign = db.query(M.HrSignRequest)
-            pending_sig = sign.filter(M.HrSignRequest.status == "pending").count()
-            completed_7d = sign.filter(M.HrSignRequest.status == "completed", M.HrSignRequest.completed_at >= week_ago).count()
+            docs = db.query(M.Document.status, M.Document.owner_email).all()
+            if _cscope is not None:      # a document is its owner's company's (routers/documents.py)
+                emp = auth.company_of_email_map(db)
+                docs = [d for d in docs if auth.company_ok(emp.get((d.owner_email or "").lower(), ""), _cscope)]
+            by_status = Counter(d.status for d in docs)
+            draft, final, archived = by_status["draft"], by_status["final"], by_status["archived"]
             # declined/voided/expired all mean "this envelope needs a human to
             # act" - resend, chase a party, or clean it up - so they're grouped
             # for the management view rather than split three ways.
-            needs_attention = sign.filter(M.HrSignRequest.status.in_(["declined", "voided", "expired"])).count()
+            sign = _envelopes(db, _cscope, ("pending", "completed", "declined", "voided", "expired"))
+            pending_sig = sum(1 for r in sign if r.status == "pending")
+            completed_7d = sum(1 for r in sign if r.status == "completed" and (r.completed_at or "") >= week_ago)
+            needs_attention = sum(1 for r in sign if r.status in ("declined", "voided", "expired"))
             return {
                 "stats": [
                     {"key": "pending_signatures", "label": "Pending Signatures", "value": pending_sig, "tone": "warning"},
@@ -578,7 +739,10 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
                 ],
                 "breakdown": [],
             }
-        _safe_insight(modules, "it", "IT", "it", it_block)
+        # A hardware record names no company, so behind a wall it is nobody's
+        # (auth.company_ok: an untagged record is the unwalled caller's).
+        if _cscope is None:
+            _safe_insight(modules, "it", "IT", "it", it_block)
 
         def construction_block():
             # Company walls (11/03/2026): only the caller's companies' jobs
@@ -617,36 +781,8 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
             }
         _safe_insight(modules, "construction", "Construction", "ops", construction_block)
 
-        def asset_block():
-            from routers.maintenance import rollup_rows
-            pm = rollup_rows(db, user)
-            total_props = db.query(M.PropertyAsset).filter(M.PropertyAsset.parent_id == "").count()
-            # Warranties/inspections live as generic {collection, payload} rows
-            # (see routers/property_assets.py) - same date fields and windows
-            # scan_reminders() already uses for the bell, read straight rather
-            # than re-derived, so this can never drift from what that scan flags.
-            records = db.query(M.PropertyRecord).filter(M.PropertyRecord.collection.in_(["warranties", "inspections"])).all()
-            warranties_expiring = sum(
-                1 for r in records if r.collection == "warranties"
-                and (r.payload or {}).get("expiration", "")[:10] and (r.payload or {}).get("expiration", "")[:10] <= ninety_ahead)
-            inspections_due = sum(
-                1 for r in records if r.collection == "inspections"
-                and (r.payload or {}).get("nextDue", "")[:10] and (r.payload or {}).get("nextDue", "")[:10] <= month_ahead)
-            return {
-                "stats": [
-                    {"key": "total_properties", "label": "Properties", "value": total_props, "tone": "neutral"},
-                    {"key": "warranties_expiring", "label": "Warranties Expiring (90d)", "value": warranties_expiring, "tone": "warning"},
-                    {"key": "inspections_due", "label": "Inspections Due (30d)", "value": inspections_due, "tone": "critical"},
-                    # Preventive maintenance (11/03/2026): overdue preventive
-                    # tickets, walled - the roll-up the Tickets desk reads.
-                    {"key": "pm_overdue", "label": "Preventive Overdue", "value": pm["overdue"], "tone": "critical"},
-                ],
-                "breakdown": [],
-            }
-        _safe_insight(modules, "asset_management", "Asset Management", "property-asset", asset_block)
-
         def people_block():
-            headcount = db.query(M.NexusEmployee).filter(M.NexusEmployee.status == "active").count()
+            headcount = len(_people(db, _cscope, active_only=True))
             pipeline = db.query(M.HrCandidate).filter(M.HrCandidate.stage.notin_(["hired", "rejected"]))
             if _cscope is not None:
                 pipeline = pipeline.filter(M.HrCandidate.company.in_(_cscope))
@@ -657,9 +793,8 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
             # Time Off is where leave is requested (Oct 27 2026 - the legacy
             # HR Leave table takes no new requests): every pending request,
             # either approval level.
-            leave_pending = db.query(M.TimeOffRequest).filter(M.TimeOffRequest.status == "pending").count()
-            docs_expiring = db.query(M.HrDocument).filter(
-                M.HrDocument.expires_on != "", M.HrDocument.expires_on >= today, M.HrDocument.expires_on <= month_ahead).count()
+            leave_pending = len(_leave_waiting(db, _cscope))
+            docs_expiring = len(_docs_expiring(db, _cscope, today, month_ahead))
             # Current pipeline distribution by stage (not a cumulative "ever
             # reached" funnel - HrCandidate only tracks a candidate's CURRENT
             # stage, not history - but the current headcount at each stage,
@@ -687,75 +822,106 @@ def insights(user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer"
             }
         _safe_insight(modules, "people", "People", "hr", people_block)
 
-        def vault_block():
-            creds = db.query(M.VaultCredential).filter(M.VaultCredential.deleted_at == "")
-            total = creds.count()
-            weak = creds.filter(M.VaultCredential.strength == "weak").count()
-            pending_shares = db.query(M.VaultShareRequest).filter(M.VaultShareRequest.status == "pending").count()
-            # rotation_max is per-credential, so this needs real date math per
-            # row, not a single SQL window - same pattern as the reminders scan
-            # in routers/property_assets.py (small table, fine to load + loop).
-            rotation_overdue = 0
-            for c in creds.filter(M.VaultCredential.rotated_at != "").all():
-                try:
-                    rotated = datetime.fromisoformat(c.rotated_at.replace("Z", "+00:00"))
-                    if rotated.tzinfo is None:
-                        rotated = rotated.replace(tzinfo=timezone.utc)
-                    if (datetime.now(timezone.utc) - rotated).days > (c.rotation_max or 90):
-                        rotation_overdue += 1
-                except Exception:
-                    continue
-            return {
-                "stats": [
-                    # No "breached" count (Oct 14 2026): nothing ever set that flag.
-                    {"key": "weak", "label": "Weak Credentials", "value": weak, "tone": "warning"},
-                    {"key": "rotation_overdue", "label": "Rotation Overdue", "value": rotation_overdue, "tone": "warning"},
-                    {"key": "pending_shares", "label": "Pending Share Requests", "value": pending_shares, "tone": "neutral"},
-                    {"key": "total", "label": "Total Credentials", "value": total, "tone": "neutral"},
-                ],
-                "breakdown": [],
-            }
-        _safe_insight(modules, "credential_vault", "Credential Vault", "credvault", vault_block)
+        return {"modules": modules}
 
-        def accounting_block():
-            # Nexus has no ledger of its own - Accounting proxies read-only
-            # reports from the real accounting app (see routers/accounting.py).
-            # Calling the same sync helper directly is safe here: this whole
-            # endpoint is a sync `def`, so FastAPI already runs it in a
-            # worker thread, not on the event loop (see CLAUDE.md's blocking-
-            # I/O rule). Degrades to an empty card (via _safe_insight) if the
-            # service isn't configured or isn't reachable - never fabricated.
-            from routers.accounting import _acct_get_sync
-            cash = _acct_get_sync("/api/internal/reports/cash-position", {"asof": today, "location": None})
-            pnl = _acct_get_sync("/api/internal/reports/pnl", {"from": month_start, "to": today, "location": None})
-            totals = pnl.get("totals") or {}
-            net_income = totals.get("net_income", 0) or 0
-            return {
-                "stats": [
-                    {"key": "cash_on_hand", "label": "Cash on Hand", "value": f"${cash.get('total', 0):z,.0f}", "tone": "good"},
-                    {"key": "net_income_mtd", "label": "Net Income (MTD)", "value": f"${net_income:z,.0f}", "tone": "good" if net_income >= 0 else "critical"},
-                    {"key": "gross_profit_mtd", "label": "Gross Profit (MTD)", "value": f"${totals.get('gross_profit', 0):z,.0f}", "tone": "neutral"},
-                ],
-                "breakdown": [],
-            }
-        _safe_insight(modules, "accounting", "Accounting", "accounting", accounting_block)
+    def asset_block():
+        from routers.maintenance import rollup_rows
+        pm = rollup_rows(db, user)
+        props = _assets(db, user, _cscope)
+        # Warranties/inspections live as generic {collection, payload} rows
+        # (see routers/property_assets.py) - same date fields and windows
+        # scan_reminders() already uses for the bell.
+        return {
+            "stats": [
+                {"key": "total_properties", "label": "Properties", "value": sum(1 for p in props.values() if not p.parent_id), "tone": "neutral"},
+                {"key": "warranties_expiring", "label": "Warranties Expiring (90d)", "value": len(_property_dates(db, props, "warranties", "expiration", ninety_ahead)), "tone": "warning"},
+                {"key": "inspections_due", "label": "Inspections Due (30d)", "value": len(_property_dates(db, props, "inspections", "nextDue", month_ahead)), "tone": "critical"},
+                # Preventive maintenance (11/03/2026): overdue preventive
+                # tickets, walled - the roll-up the Tickets desk reads.
+                {"key": "pm_overdue", "label": "Preventive Overdue", "value": pm["overdue"], "tone": "critical"},
+            ],
+            "breakdown": [],
+        }
 
-        # `drill`: whether /insights/drilldown below can answer "of what?" for
-        # this count. The board (dashboard/BiInsights.jsx) only offers a
-        # breakdown where one exists instead of a 404 after the click.
-        for m in modules:
-            for s in m["stats"]:
-                s["drill"] = s["key"] in DRILLABLE.get(m["id"], ())
-        return {"modules": [m for m in modules if m["stats"] or m["breakdown"] or m.get("table") or m.get("trend") or m.get("funnel")]}
+    def vault_block():
+        logins = _logins(db, _cscope)
+        return {
+            "stats": [
+                # No "breached" count (Oct 14 2026): nothing ever set that flag.
+                {"key": "weak", "label": "Weak Credentials", "value": sum(1 for c in logins if c.strength == "weak"), "tone": "warning"},
+                {"key": "rotation_overdue", "label": "Rotation Overdue", "value": sum(1 for c in logins if _days_since_rotation(c) is not None), "tone": "warning"},
+                {"key": "pending_shares", "label": "Pending Share Requests", "value": len(_share_requests(db, _cscope, logins)), "tone": "neutral"},
+                {"key": "total", "label": "Total Credentials", "value": len(logins), "tone": "neutral"},
+            ],
+            "breakdown": [],
+        }
+
+    def accounting_block():
+        # Nexus has no ledger of its own - Accounting proxies read-only
+        # reports from the real accounting app (see routers/accounting.py).
+        # Calling the same sync helper directly is safe here: this whole
+        # endpoint is a sync `def`, so FastAPI already runs it in a
+        # worker thread, not on the event loop (see CLAUDE.md's blocking-
+        # I/O rule). Degrades to an empty card (via _safe_insight) if the
+        # service isn't configured or isn't reachable - never fabricated.
+        # A person limited to some entities gets those entities' figures, asked
+        # for the way the Reports routes ask (accounting._limit).
+        from routers.accounting import _acct_get_sync
+        codes = sorted(books) if books is not None else [None]
+        cash = sum((_acct_get_sync("/api/internal/reports/cash-position", {"asof": today, "location": c}).get("total") or 0) for c in codes)
+        pnl = _acct_get_sync("/api/internal/reports/pnl", {
+            "from": month_start, "to": today, "location": codes[0] if len(codes) == 1 else None,
+            **({"locations": ",".join(codes)} if len(codes) > 1 else {})})
+        totals = pnl.get("totals") or {}
+        net_income = totals.get("net_income", 0) or 0
+        return {
+            "stats": [
+                {"key": "cash_on_hand", "label": "Cash on Hand", "value": f"${cash:z,.0f}", "tone": "good"},
+                {"key": "net_income_mtd", "label": "Net Income (MTD)", "value": f"${net_income:z,.0f}", "tone": "good" if net_income >= 0 else "critical"},
+                {"key": "gross_profit_mtd", "label": "Gross Profit (MTD)", "value": f"${totals.get('gross_profit', 0):z,.0f}", "tone": "neutral"},
+            ],
+            "breakdown": [],
+        }
+
+    def _own(key: tuple, mod_id: str, label: str, nav: str, fn) -> list:
+        def load() -> dict:
+            one: list = []
+            _safe_insight(one, mod_id, label, nav, fn)
+            return {"modules": one}
+        return cache.dashboard_insights.get_or_load(key, load)["modules"]
 
     # Keyed on the viewer's company wall (11/03/2026): every walled block
     # (tasks, tickets, requisitions, inventory, forms, construction) reads
     # auth.company_scope, so viewers with the same scope share one entry and a
     # viewer in another company never gets the first loader's numbers.
     # Tickets have a wall of their own (an Administrator passes it).
-    key = (auth.scope_key(auth.company_scope(user, db)), auth.scope_key(ticket_roles.company_scope(user, db)))
-    out = cache.dashboard_insights.get_or_load(key, _compute)
-    return {**out, "at": _now()}
+    # What depends on more than the wall is NEVER in that shared entry
+    # (01/01/2027): the assets a person may open are their own, and the
+    # Accounting and Passwords blocks are built only for a caller those
+    # modules admit, keyed on what each of them may read.
+    wall = auth.scope_key(_cscope)
+    modules = list(cache.dashboard_insights.get_or_load((wall, auth.scope_key(_tscope), today), _compute)["modules"])
+    modules += _own(("assets", wall, user["email"].lower(), user.get("level"), today),
+                    "asset_management", "Asset Management", "property-asset", asset_block)
+    if _vault_open(user, db):
+        modules += _own(("vault", wall), "credential_vault", "Credential Vault", "credvault", vault_block)
+    books = _accounting_reach(user, db)
+    if books is None or books:
+        modules += _own(("accounting", "all" if books is None else ",".join(sorted(books)), today),
+                        "accounting", "Accounting", "accounting", accounting_block)
+    modules.sort(key=lambda m: _BOARD_ORDER.index(m["id"]))
+    # `drill`: whether /insights/drilldown below can answer "of what?" for
+    # this count. The board (dashboard/BiInsights.jsx) only offers a
+    # breakdown where one exists instead of a 404 after the click.
+    return {"modules": [{**m, "stats": [{**s, "drill": s["key"] in DRILLABLE.get(m["id"], ())} for s in m["stats"]]}
+                        for m in modules
+                        if m["stats"] or m["breakdown"] or m.get("table") or m.get("trend") or m.get("funnel")],
+            "at": _now()}
+
+
+# The cards' order on the board.
+_BOARD_ORDER = ("tasks", "attendance", "tickets", "knowledge_base", "operations", "documents", "forms", "it",
+                "construction", "asset_management", "people", "credential_vault", "accounting")
 
 
 # ── BI drill-down (Pranshu, Sep 14) ─────────────────────────────────────────
@@ -825,11 +991,9 @@ def _list(items: list, title: str) -> dict:
 def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.require_level_or_module(2, "bi", "viewer")),
                        db: Session = Depends(get_db)):
     M = models
-    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    week_ago = (datetime.now(timezone.utc) - timedelta(days=7)).strftime("%Y-%m-%d")
-    week_ahead = (datetime.now(timezone.utc) + timedelta(days=7)).strftime("%Y-%m-%d")
-    month_ahead = (datetime.now(timezone.utc) + timedelta(days=30)).strftime("%Y-%m-%d")
-    ninety_ahead = (datetime.now(timezone.utc) + timedelta(days=90)).strftime("%Y-%m-%d")
+    today = _today(db)
+    week_ago, week_ahead = _plus(today, -7), _plus(today, 7)
+    month_ahead, ninety_ahead = _plus(today, 30), _plus(today, 90)
     _cscope = auth.company_scope(user, db)
 
     if module == "tasks":
@@ -874,31 +1038,23 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
         return _by_person(db, emails, title)
 
     if module == "attendance":
-        punches = db.query(M.TimePunch).filter(M.TimePunch.local_date == today).order_by(M.TimePunch.at).all()
-        latest: dict[str, str] = {}
-        for p in punches:
-            latest[p.employee_email] = p.kind
-        active = {(e.work_email or "").lower() for e in db.query(M.NexusEmployee.work_email).filter(M.NexusEmployee.status == "active").all()}
+        people, on_now = _attendance(db, _cscope)
         if metric == "clocked_in":
-            emails = [e for e, k in latest.items() if k in ("in", "break_start")]
+            emails = list(on_now)
         elif metric == "on_break":
-            emails = [e for e, k in latest.items() if k == "break_start"]
+            emails = [e for e, o in on_now.items() if o["onBreak"]]
         elif metric == "not_clocked_in":
-            clocked = {e for e, k in latest.items() if k != "out"}
-            emails = [e for e in active if e.lower() not in clocked]
+            emails = [e for e in people if e not in on_now]
         else:
             raise HTTPException(404, "No breakdown for this metric")
-        names = {(e.work_email or "").lower(): (e.display_name or e.work_email)
-                 for e in db.query(M.NexusEmployee.work_email, M.NexusEmployee.display_name).all()}
-        items = sorted(((names.get(e.lower(), e), "") for e in emails), key=lambda r: r[0])
+        items = sorted(((people[e], "") for e in emails), key=lambda r: r[0])
         return _list(items, f"Who's {metric.replace('_', ' ').title()}")
 
     if module == "knowledge_base":
         status_map = {"pending_review": "in_review", "changes_requested": "changes_requested", "draft": "draft"}
         if metric not in status_map:
             raise HTTPException(404, "No breakdown for this metric")
-        rows = db.query(M.KbDocument).filter(M.KbDocument.status == status_map[metric]).all()
-        emails = [r.owner_email for r in rows]
+        emails = [r.owner_email for r in _kb_docs(db, user) if r.status == status_map[metric]]
         return _by_person(db, emails, f"{metric.replace('_', ' ').title()} by Owner")
 
     if module == "operations":
@@ -908,14 +1064,8 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
                 q = q.filter(M.Requisition.company_id.in_(_cscope))
             return _by_person(db, [r.employee_email for r in q.all()], "Requisitions to Approve by Employee")
         if metric == "open_purchases":
-            rows = db.query(M.PurchaseRequest).filter(M.PurchaseRequest.status == "pending").all()
-            counts: dict[str, int] = {}
-            for r in rows:
-                d = r.dept or "(no department)"
-                counts[d] = counts.get(d, 0) + 1
-            items = sorted(counts.items(), key=lambda kv: -kv[1])
-            return {"kind": "by_person", "title": "Open Purchases by Department",
-                    "rows": [{"label": k, "value": v} for k, v in items][:25], "total": sum(counts.values())}
+            rows = _company_purchases(db, _cscope).all()
+            return _by_person(db, [r.employee_email for r in rows], "Open Purchases by Employee")
         if metric == "pending_inventory":
             rows = _inventory_pending(db, user).all()
             return _by_person(db, [r.requested_by_email for r in rows], "Inventory Requests by Employee")
@@ -924,9 +1074,9 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
     if module == "documents":
         if metric in ("pending_signatures", "needs_attention", "signed_7d"):
             status_sets = {"pending_signatures": ("pending",), "needs_attention": ("declined", "voided", "expired"), "signed_7d": ("completed",)}
-            rows = db.query(M.HrSignRequest).filter(M.HrSignRequest.status.in_(status_sets[metric])).all()
+            rows = _envelopes(db, _cscope, status_sets[metric])
             if metric == "signed_7d":
-                rows = [r for r in rows if r.completed_at >= week_ago]
+                rows = [r for r in rows if (r.completed_at or "") >= week_ago]
             doc_titles = {"pending_signatures": "Pending Signatures by Sender", "needs_attention": "Declined / Expired by Sender", "signed_7d": "Signed (7d) by Sender"}
             return _by_person(db, [r.created_by for r in rows], doc_titles[metric])
         raise HTTPException(404, "No breakdown for this metric")
@@ -958,7 +1108,7 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
             return {"kind": "by_person", "title": "Entries (7d) by Form", "rows": rows[:25], "total": sum(counts.values())}
         raise HTTPException(404, "No breakdown for this metric")
 
-    if module == "it":
+    if module == "it" and _cscope is None:
         if metric == "warranties_expiring":
             rows = db.query(M.HardwareAsset).filter(
                 M.HardwareAsset.warranty_end != "", M.HardwareAsset.warranty_end >= today,
@@ -1000,25 +1150,12 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
         raise HTTPException(404, "No breakdown for this metric")
 
     if module == "asset_management":
-        props = {p.id: p.name for p in db.query(M.PropertyAsset.id, M.PropertyAsset.name).all()}
         if metric == "warranties_expiring":
-            rows = db.query(M.PropertyRecord).filter(M.PropertyRecord.collection == "warranties").all()
-            items = []
-            for r in rows:
-                exp = (r.payload or {}).get("expiration", "")[:10]
-                if exp and exp <= ninety_ahead:
-                    items.append(((r.payload or {}).get("scope") or "Warranty", f"{props.get(r.property_id, '')} · {_us(exp)}"))
-            items.sort(key=lambda r: r[1])
-            return _list(items, "Warranties Expiring")
+            rows = _property_dates(db, _assets(db, user, _cscope), "warranties", "expiration", ninety_ahead)
+            return _list([(pl.get("scope") or "Warranty", f"{name} · {_us(day)}") for day, name, pl in rows], "Warranties Expiring")
         if metric == "inspections_due":
-            rows = db.query(M.PropertyRecord).filter(M.PropertyRecord.collection == "inspections").all()
-            items = []
-            for r in rows:
-                due = (r.payload or {}).get("nextDue", "")[:10]
-                if due and due <= month_ahead:
-                    items.append(((r.payload or {}).get("type") or "Inspection", f"{props.get(r.property_id, '')} · {_us(due)}"))
-            items.sort(key=lambda r: r[1])
-            return _list(items, "Inspections Due")
+            rows = _property_dates(db, _assets(db, user, _cscope), "inspections", "nextDue", month_ahead)
+            return _list([(pl.get("type") or "Inspection", f"{name} · {_us(day)}") for day, name, pl in rows], "Inspections Due")
         if metric == "pm_overdue":
             from routers.maintenance import rollup_rows
             rows = [o for o in rollup_rows(db, user)["properties"] if o["overdue"]]
@@ -1040,49 +1177,29 @@ def insights_drilldown(module: str, metric: str, user: dict = Depends(auth.requi
             else:
                 items = sorted((((r.first_name + " " + r.last_name).strip() or r.email, f"{r.role_title or ''} · {r.stage}") for r in rows), key=lambda r: r[0])
             return _list(items, "Interviews This Week" if metric == "interviews_7d" else "Hiring Pipeline")
-        if metric in ("leave_pending", "docs_expiring"):
-            emp_names = {e.id: (e.display_name or f"{e.first_name} {e.last_name}".strip())
-                         for e in db.query(M.NexusEmployee.id, M.NexusEmployee.display_name, M.NexusEmployee.first_name, M.NexusEmployee.last_name).all()}
-            if metric == "leave_pending":
-                # Time Off, as the stat above (Oct 27 2026). Kind of leave only,
-                # never the note - confidential or not, the note stays private.
-                by_email = {(e.work_email or "").lower(): (e.display_name or f"{e.first_name} {e.last_name}".strip())
-                            for e in db.query(M.NexusEmployee.work_email, M.NexusEmployee.display_name,
-                                              M.NexusEmployee.first_name, M.NexusEmployee.last_name).all() if e.work_email}
-                rows = (db.query(M.TimeOffRequest).filter(M.TimeOffRequest.status == "pending")
-                        .order_by(M.TimeOffRequest.start_date.asc()).all())
-                items = [(by_email.get((r.employee_email or "").lower(), r.employee_email),
-                          f"{(r.type or 'time off').replace('_', ' ').title()} · {_us(r.start_date)} to {_us(r.end_date)}"
-                          + (" · Awaiting HR Approval" if (r.approval_stage or "") == "hr" else "")) for r in rows]
-            else:
-                rows = db.query(M.HrDocument).filter(M.HrDocument.expires_on != "", M.HrDocument.expires_on >= today, M.HrDocument.expires_on <= month_ahead).order_by(M.HrDocument.expires_on).all()
-                items = [(emp_names.get(r.employee_id, r.employee_id), f"{r.kind} · expires {_us(r.expires_on)}") for r in rows]
-            return _list(items, "Leave to Approve" if metric == "leave_pending" else "Employee Docs Expiring")
+        if metric == "leave_pending":
+            # Time Off, as the stat above (Oct 27 2026). Kind of leave only,
+            # never the note - confidential or not, the note stays private.
+            return _list([(name, f"{(r.type or 'time off').replace('_', ' ').title()} · {_us(r.start_date)} to {_us(r.end_date)}"
+                           + (" · Awaiting HR Approval" if (r.approval_stage or "") == "hr" else ""))
+                          for name, r in _leave_waiting(db, _cscope)], "Leave to Approve")
+        if metric == "docs_expiring":
+            return _list([(name, f"{r.kind} · expires {_us(r.expires_on)}")
+                          for name, r in _docs_expiring(db, _cscope, today, month_ahead)], "Employee Docs Expiring")
         raise HTTPException(404, "No breakdown for this metric")
 
     if module == "credential_vault":
-        creds = db.query(M.VaultCredential).filter(M.VaultCredential.deleted_at == "")
+        if not _vault_open(user, db):
+            raise HTTPException(403, "You don't have access to this screen")
+        logins = _logins(db, _cscope)
         if metric == "weak":
-            rows = creds.filter(M.VaultCredential.strength == "weak").all()
-            items = [(r.name, r.owner_email) for r in rows]
-            return _list(items, "Weak Credentials")
+            return _list([(c.name, c.owner_email) for c in logins if c.strength == "weak"], "Weak Credentials")
         if metric == "rotation_overdue":
-            items = []
-            for c in creds.filter(M.VaultCredential.rotated_at != "").all():
-                try:
-                    rotated = datetime.fromisoformat(c.rotated_at.replace("Z", "+00:00"))
-                    if rotated.tzinfo is None:
-                        rotated = rotated.replace(tzinfo=timezone.utc)
-                    days = (datetime.now(timezone.utc) - rotated).days
-                    if days > (c.rotation_max or 90):
-                        items.append((c.name, f"{c.owner_email} · {days}d since rotation"))
-                except Exception:
-                    continue
-            items.sort(key=lambda r: r[0])
-            return _list(items, "Rotation Overdue")
+            late = [(c, _days_since_rotation(c)) for c in logins]
+            return _list(sorted((c.name, f"{c.owner_email} · {days}d since rotation") for c, days in late if days is not None),
+                         "Rotation Overdue")
         if metric == "pending_shares":
-            rows = db.query(M.VaultShareRequest).filter(M.VaultShareRequest.status == "pending").all()
-            return _by_person(db, [r.requested_by_email for r in rows], "Pending Share Requests by Requester")
+            return _by_person(db, [r.requested_by_email for r in _share_requests(db, _cscope, logins)], "Pending Share Requests by Requester")
         raise HTTPException(404, "No breakdown for this metric")
 
     raise HTTPException(404, "No breakdown for this metric")
@@ -1138,6 +1255,11 @@ def agenda(start: str = "", end: str = "", tz: str = "UTC",
     'internal' - guests and external HR-record-only people have no mailbox in
     the tenant, so for them (and when Graph/consent is unavailable) this
     returns {available: false} and the widget stays quiet instead of erroring."""
+    # A calendar is a person's own: under Act As the address is the target's,
+    # and the app's credential would open their mailbox (routers/meetings.py
+    # refuses the same).
+    if user.get("acting_as"):
+        return {"available": False, "reason": "acting_as"}
     email = user["email"].lower()
     emp = (db.query(models.NexusEmployee)
            .filter(func.lower(models.NexusEmployee.work_email) == email).first())

@@ -104,13 +104,17 @@ def _ask_hr(db: Session, user: dict) -> int:
 
 # ── Help Center / Dashboard ──────────────────────────────────────────────────
 
-def _kb_signoffs(db: Session, me: str) -> int:
+def _kb_signoffs(db: Session, user: dict, me: str) -> int:
     """Published pages that need my signature and do not have it for their
     current major version (Oct 2026 rebuild: kb_core.signoff_state is the one
-    rule; audiences decide who owes a signature)."""
+    rule; audiences decide who owes a signature). Inside my company wall, as
+    My Work and My Training list them - a page I cannot open can never be
+    signed, so it would stand on the badge for good."""
+    import kb_access
     import kb_core
     n = 0
-    for d in db.query(models.KbDocument).filter(models.KbDocument.status == "approved", models.KbDocument.require_ack.is_(True)).all():
+    docs = db.query(models.KbDocument).filter(models.KbDocument.status == "approved", models.KbDocument.require_ack.is_(True)).all()
+    for d in kb_access.wall_rows(docs, user, db):
         st = kb_core.signoff_state(db, d, me)
         if st["required"] and not st["signed"]:
             n += 1
@@ -220,7 +224,7 @@ def _action_counts(db: Session, user: dict) -> dict:
             "ama": a("ama_reclass", 0),
         },
         "support": {
-            "kb": s(lambda: _kb_signoffs(db, me)) + s(lambda: _training(db, me)),
+            "kb": s(lambda: _kb_signoffs(db, user, me)) + s(lambda: _training(db, me)),
             "open": s(lambda: _my_tickets(db, me, bool(user.get("acting_as")))),
         },
         "dashboard": {

@@ -17,12 +17,13 @@ from database import get_db
 from datetime import datetime, timezone
 from fastapi import Depends, File, HTTPException, UploadFile
 from models import (
-    HrCandidate, HrCompanyHoliday, HrCompanyWorkSite, HrDepartment, HrEntity, HrWorkSite, NexusEmployee,
-    NexusSetting)
+    HrCandidate, HrCompanyHoliday, HrCompanyWorkSite, HrDepartment, HrEntity, HrHeadcountRequest, HrJobOpening,
+    HrWorkSite, NexusEmployee, NexusGroup, NexusSetting)
 from phone_format import standard as standard_phone
 from pydantic import BaseModel
 from services import logo_video
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from routers import hr
@@ -194,6 +195,18 @@ def _serialize_entity(e: HrEntity) -> dict:
     }
 
 
+# What a manager's People list needs of a company: its name, and the badge beside it.
+_TEAM_ENTITY = ("id", "name", "legalName", "country", "region", "logoUrl")
+
+
+def _team_entity(e: HrEntity) -> dict:
+    """A company as a manager gets it (People review, 01/01/2027): the tax ID,
+    HR's notes, the contacts and who gets the invoices were sent to them and
+    never shown. The same keys, blank, so no screen has to ask which it got."""
+    return {k: v if k in _TEAM_ENTITY else type(v)() if v is not None else ""
+            for k, v in _serialize_entity(e).items()}
+
+
 @router.get("/entities")
 def list_entities(user: dict = Depends(hr.require_hr_read), db: Session = Depends(get_db)):
     scope = hr.hr_scope(user, db)
@@ -205,7 +218,7 @@ def list_entities(user: dict = Depends(hr.require_hr_read), db: Session = Depend
     elif scope is not None:
         q = q.filter(HrEntity.id.in_(scope))
     rows = q.order_by(HrEntity.name).all()
-    return [_serialize_entity(e) for e in rows]
+    return [_team_entity(e) if is_team_scope(scope) else _serialize_entity(e) for e in rows]
 
 
 @router.post("/entities")
@@ -525,7 +538,11 @@ def _clean_custom_fields(raw) -> list:
 
 
 class SenderOverridesIn(BaseModel):
-    overrides: list
+    """The whole list, or (01/01/2027) only what changed: `changed` groups
+    replace the saved one with their id or join the end, `removed` ids go."""
+    overrides: Optional[list] = None
+    changed:   Optional[list] = None
+    removed:   Optional[list] = None
 
 
 def _sender_overrides_wide(db: Session, user: dict) -> bool:
@@ -551,17 +568,12 @@ def get_signature_sender_overrides(user: dict = Depends(hr.require_hr_read), db:
     }
 
 
-@router.put("/signature-sender-overrides")
-def save_signature_sender_overrides(body: SenderOverridesIn,
-                                    user: dict = Depends(hr.require_hr_write), db: Session = Depends(get_db)):
-    from routers.myhr import SIGNATURE_TEMPLATES, _OVERRIDE_FIELD_KEYS, SENDER_OVERRIDES_SETTING_KEY, _TEMPLATE_ALIASES
+def _clean_sender_overrides(groups) -> list:
+    """The groups as stored; one with no address in it is left out."""
+    from routers.myhr import SIGNATURE_TEMPLATES, _OVERRIDE_FIELD_KEYS, _TEMPLATE_ALIASES
     import email_theme
-    # Every company shares them (Neil, 11/02/2026): a Super Administrator's
-    # to change; company-wide HR reads them (read only on the screen).
-    import settings_walls
-    settings_walls.require_super_admin_for_org(db, user, "Changing the sender template overrides")
     cleaned = []
-    for grp in body.overrides:
+    for grp in groups or []:
         if not isinstance(grp, dict):
             continue
         tmpl = _TEMPLATE_ALIASES.get(grp.get("template"), grp.get("template"))
@@ -591,10 +603,47 @@ def save_signature_sender_overrides(body: SenderOverridesIn,
             "customFields": custom_fields,
             "fieldOrder": field_order,
         })
-    row = db.query(NexusSetting).filter(NexusSetting.key == SENDER_OVERRIDES_SETTING_KEY).first()
-    if not row:
-        row = NexusSetting(key=SENDER_OVERRIDES_SETTING_KEY)
-        db.add(row)
+    return cleaned
+
+
+def _merge_sender_overrides(stored: list, changed: list, removed: list) -> list:
+    """`stored` with the changes laid over it: the others, and the order, stay."""
+    new = {g["id"]: g for g in _clean_sender_overrides(changed)}
+    sent = {str(g.get("id") or "") for g in changed or [] if isinstance(g, dict)}
+    gone = ({str(i) for i in removed or []} | (sent - set(new))) - {""}      # no address left = no override, as in a whole save
+    out = []
+    for g in stored:
+        gid = str(g.get("id") or "") if isinstance(g, dict) else ""
+        if gid in new:
+            out.append(new.pop(gid))
+        elif not gid or gid not in gone:
+            out.append(g)
+    return out + list(new.values())
+
+
+@router.put("/signature-sender-overrides")
+def save_signature_sender_overrides(body: SenderOverridesIn,
+                                    user: dict = Depends(hr.require_hr_write), db: Session = Depends(get_db)):
+    from routers.myhr import SENDER_OVERRIDES_SETTING_KEY, get_sender_overrides
+    import scoped_settings
+    # Every company shares them (Neil, 11/02/2026): a Super Administrator's
+    # to change; company-wide HR reads them (read only on the screen).
+    import settings_walls
+    settings_walls.require_super_admin_for_org(db, user, "Changing the sender template overrides")
+    if body.overrides is None and body.changed is None and body.removed is None:
+        raise HTTPException(400, "Nothing to save")
+    row = scoped_settings.lock_row(db, SENDER_OVERRIDES_SETTING_KEY)
+    if row is None:
+        try:
+            with db.begin_nested():
+                db.add(NexusSetting(key=SENDER_OVERRIDES_SETTING_KEY, value="[]"))
+        except IntegrityError:
+            pass      # another first save a moment ago: merge into theirs
+        row = scoped_settings.lock_row(db, SENDER_OVERRIDES_SETTING_KEY)
+    if body.overrides is not None:
+        cleaned = _clean_sender_overrides(body.overrides)
+    else:
+        cleaned = _merge_sender_overrides(get_sender_overrides(db), body.changed, body.removed)
     row.value = json.dumps(cleaned)
     row.updated_by = user["email"]
     row.updated_at = datetime.now(timezone.utc).isoformat()
@@ -830,6 +879,28 @@ def department_team(entity_id: str, dept_id: str, user: dict = Depends(hr.requir
             **department_teams.people_of(db, row)}
 
 
+def _carry_department(db: Session, entity_id: str, old: str, new: str) -> None:
+    """A department's name is TEXT on everything in it, so a rename or a delete
+    goes to all of it in the same commit: the company's people (removed ones
+    too - they can be restored), its candidates, its job openings, its headcount
+    requests and the job roles. A role left on the old name put the next hire in it, and
+    _ensure_departments then made the old department again (People review,
+    01/01/2027). A job role shared by every company follows only when no other
+    company has a department of that name."""
+    key = _dept_key(old)
+    for model in (NexusEmployee, HrCandidate, HrJobOpening, HrHeadcountRequest):
+        for r in (db.query(model).execution_options(include_deleted=True)
+                  .filter(model.company == entity_id, func.coalesce(model.department, "") != "").all()):
+            if _dept_key(r.department) == key:
+                r.department = new
+    elsewhere = any(_dept_key(n) == key for (n,) in
+                    db.query(HrDepartment.name).filter(HrDepartment.company_id != entity_id).all())
+    for g in db.query(NexusGroup).filter(NexusGroup.is_job_role == 1).all():
+        mine = (g.company_id or "") == entity_id or (not (g.company_id or "") and not elsewhere)
+        if mine and _dept_key(g.department or "") == key:
+            g.department = new
+
+
 @router.patch("/entities/{entity_id}/departments/{dept_id}")
 def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
                       user: dict = Depends(hr.require_hr_write), db: Session = Depends(get_db)):
@@ -857,10 +928,7 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         if new_name != row.name:
             # Employees carry the department as a NAME string, not an id - follow
             # the rename so nobody is left in a no-longer-pickable department.
-            old_key = _dept_key(row.name)
-            for e in db.query(NexusEmployee).filter(NexusEmployee.company == entity_id).all():
-                if _dept_key(e.department or "") == old_key:
-                    e.department = new_name
+            _carry_department(db, entity_id, row.name, new_name)
             row.name = new_name
     for field in ("lead_email", "backup_email"):
         val = getattr(body, field)
@@ -916,11 +984,7 @@ def delete_department(entity_id: str, dept_id: str, reassign_to: Optional[str] =
         # on the next load, which is why a deleted department "came back on refresh".
         # reassign_to = another department name to merge people into, else blank
         # leaves them with no department.
-        target = (reassign_to or "").strip()
-        dept_key = _dept_key(row.name)
-        for e in db.query(NexusEmployee).filter(NexusEmployee.company == entity_id).all():
-            if _dept_key(e.department or "") == dept_key:
-                e.department = target
+        _carry_department(db, entity_id, row.name, (reassign_to or "").strip())
         db.delete(row)
         db.flush()
         import hr_checklists                 # its open checklist steps go back to HR
@@ -1099,6 +1163,22 @@ def _link_site(db: Session, company_id: str, site_id: str, email: str) -> bool:
     return True
 
 
+def _unlink_site(db: Session, company_id: str, site_id: str) -> None:
+    """Take a site off one company - its Locations tab and the library's picker
+    alike. It stays in the library."""
+    db.query(HrCompanyWorkSite).filter(HrCompanyWorkSite.company_id == company_id,
+                                       HrCompanyWorkSite.site_id == site_id).delete(synchronize_session=False)
+    site = db.query(HrWorkSite).filter(HrWorkSite.id == site_id).first()
+    if site and (site.company or "") == company_id:
+        site.company = ""   # else main.py's link backfill would re-add it on the next boot
+    # This company's people allowed at the site lose it; with none left they
+    # go back to "any company site".
+    for emp in db.query(NexusEmployee).filter(NexusEmployee.company == company_id).all():
+        ids = allowed_site_ids(emp)
+        if site_id in ids:
+            _set_allowed_sites(emp, [i for i in ids if i != site_id])
+
+
 def _set_site_companies(db: Session, site_id: str, company_ids: list, scope, email: str) -> None:
     """Make `company_ids` the companies using a location (Neil, Oct 1 - picked
     in the library form: All, or some). A company-scoped admin changes only
@@ -1117,8 +1197,7 @@ def _set_site_companies(db: Session, site_id: str, company_ids: list, scope, ema
     current = set(_site_links(db, [site_id]).get(site_id, []))
     changeable = current if scope is None else {c for c in current if c in scope}
     for cid in changeable - set(wanted):
-        db.query(HrCompanyWorkSite).filter(HrCompanyWorkSite.company_id == cid,
-                                           HrCompanyWorkSite.site_id == site_id).delete(synchronize_session=False)
+        _unlink_site(db, cid, site_id)
     for cid in wanted:
         _link_site(db, cid, site_id, email)
 
@@ -1368,16 +1447,6 @@ def remove_company_work_site(entity_id: str, site_id: str, user: dict = Depends(
     scope = hr.hr_scope(user, db)
     if scope is not None and entity_id not in scope:
         raise HTTPException(404, "Company not found")
-    db.query(HrCompanyWorkSite).filter(HrCompanyWorkSite.company_id == entity_id,
-                                       HrCompanyWorkSite.site_id == site_id).delete(synchronize_session=False)
-    site = db.query(HrWorkSite).filter(HrWorkSite.id == site_id).first()
-    if site and (site.company or "") == entity_id:
-        site.company = ""   # else main.py's link backfill would re-add it on the next boot
-    # This company's people allowed at the site lose it; with none left they
-    # go back to "any company site".
-    for emp in db.query(NexusEmployee).filter(NexusEmployee.company == entity_id).all():
-        ids = allowed_site_ids(emp)
-        if site_id in ids:
-            _set_allowed_sites(emp, [i for i in ids if i != site_id])
+    _unlink_site(db, entity_id, site_id)
     db.commit()
     return {"ok": True}

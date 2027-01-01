@@ -124,6 +124,18 @@ paths:
   `locations` only when there are several. Anything that only exists
   consolidated (the dashboard tabs, the accounting app) takes
   `require_unlimited`.
+- **What the code review of 01/01/2027 settled (Neil: "Fix all these issues in
+  one PR").** Accounting is checked against PRODUCTION (read only), never
+  made-up figures alone (Neil, 01/01/2027). The entity of a LINE is the ledger's:
+  the browser sends one, `accounting_ask.line_is_in` checks it for someone limited,
+  and a push holds a line that is in another entity (`_read_one`). Cash and
+  Profitability never add a parent and its sub-entity (`accounting._tops`). Only
+  the LEDGER's balance says a loan is paid off - the typed `balance` of a ledger
+  loan reads 0.00 on real ones. One principal account, one loan. Today is
+  `company_time.today()` / `pacificToday()`, never `date.today()`. A read that
+  failed is said, never shown as zeros or "none". An Excel total is a formula
+  only where its rows add up to it; hidden rows are one line, Accounts Not Shown.
+  The accounting app's sign-in list follows Launch's own rule.
 - **A loan's prepayment penalty and a line of credit (Neil, 12/28/2026,
   `backend/loan_prepayment.py`, `components/accounting/loanPrepay.js`).** The
   penalty is typed under Edit Loan only (never on the form that adds a loan)
@@ -153,7 +165,8 @@ paths:
 - **What the loans review of 12/31/2026 settled (Neil asked for it).**
   - A save shows from its OWN answer: the PUT returns `loan` (`typed_view`, the
     one wording the review uses too) and `ledger` (did it change what only the
-    ledger can say?). The ledger is read again only when `ledger` is true. A new
+    ledger can say?). The ledger is read again only when `ledger` is true, and a
+    read that began before a save has the save laid over it (`changes`). A new
     typed field goes in `typed_view`, never straight in the review's row.
   - After a loan is written, `_clear_tables_cache` drops the shared copy too
     (`acct_store.forget`); a loan is added through `_add_loan_sync`, once.

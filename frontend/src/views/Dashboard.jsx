@@ -1,7 +1,4 @@
 import { lazy, Suspense } from 'react';
-import { useMsal } from '@azure/msal-react';
-import { AlertTriangle, X } from 'lucide-react';
-import { useNotifications } from '../contexts/NotificationContext';
 import CustomDashboard from '../dashboard/CustomDashboard';
 import { ViewLoading } from '../components/AsyncState';
 import ModuleTabs from '../components/ModuleTabs';
@@ -53,11 +50,8 @@ const Passwords = lazy(() => import('../credvault/CredentialVaultApp'));
 // elsewhere (Pranshu, Sep 3) - baseline (all employees), no access check
 // needed like manager-tier widgets.
 export default function Dashboard({ activeSub, onSubChange }) {
-  const { accounts } = useMsal();
-  const { activeOverdueAlerts, dismissOverdueAlert } = useNotifications();
   const { can, hrScope, myGrantedModules } = useRole();
   const counts = useActionCounts();
-  const fullName = accounts[0]?.name ?? 'there';
   const approvalsWaiting = tabCount(counts, 'dashboard', 'approvals');
   const approvalsSub = String(activeSub || '');
   const showApprovals = approvalsSub === 'approvals' || approvalsSub.startsWith('approvals:') || approvalsWaiting > 0 || can?.('manager') || !!hrScope;
@@ -69,11 +63,6 @@ export default function Dashboard({ activeSub, onSubChange }) {
     : (approvalsSub === 'approvals' || approvalsSub.startsWith('approvals:')) ? 'approvals'
       : (activeSub === 'notes' || String(activeSub || '').startsWith('notes:')) ? 'notes'
         : vaultSub !== null ? PASSWORDS_TAB : 'dashboard';
-
-  // Overdue alerts relevant to this user
-  const myOverdueAlerts = activeOverdueAlerts.filter(a =>
-    a.employeeName?.toLowerCase() === fullName.toLowerCase()
-  );
 
   const tabs = [
     // "Home", not "Dashboard": the bar already names the module (Neil, 11/06/2026).
@@ -101,26 +90,6 @@ export default function Dashboard({ activeSub, onSubChange }) {
           else go();
         }}
       />
-
-      {/* ── Persistent overdue alerts (personal tab only) ── */}
-      {tab === 'dashboard' && myOverdueAlerts.map(alert => (
-        <div key={alert.id} style={{
-          display: 'flex', alignItems: 'center', gap: 12,
-          background: 'hsla(var(--color-red),0.1)', border: '1px solid hsla(var(--color-red),0.3)',
-          borderRadius: 10, padding: '11px 16px', marginBottom: 14,
-          animation: 'fadeIn 0.2s ease',
-        }}>
-          <AlertTriangle size={16} style={{ color: 'hsl(var(--color-red))', flexShrink: 0 }} />
-          <div style={{ flex: 1, fontSize: 13, color: 'hsl(var(--color-red))' }}>
-            <strong>Overdue item:</strong> <strong>{alert.itemName}</strong> was due for return and has not been returned yet. Please return it as soon as possible.
-          </div>
-          <button onClick={() => dismissOverdueAlert(alert.id)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--color-red))', padding: 4, borderRadius: 5, display: 'flex', alignItems: 'center' }}
-            title="Dismiss (acknowledge)">
-            <X size={14} />
-          </button>
-        </div>
-      ))}
 
       {tab === 'links' ? (
         <Suspense fallback={<ViewLoading minHeight="40vh" />}>

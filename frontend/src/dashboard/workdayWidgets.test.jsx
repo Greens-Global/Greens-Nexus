@@ -126,27 +126,31 @@ describe('My Requests', () => {
 });
 
 describe('Due Back Soon', () => {
-  it('computes due from handover + days, flags overdue, includes acceptances, ignores other people’s rows', () => {
-    const handed = (daysAgo) => iso(new Date(NOW.getTime() - daysAgo * 86400000));
+  // The rows as the server sends them (backend/routers/items.py
+  // _checkout_to_dict and _assignment_to_dict): camelCase, with the due date
+  // the server worked out. Made-up snake_case rows hid an always-empty tile.
+  const mine = 'neil@greensglobal.com';
+  const co = (id, itemName, status, dueDate, extra = {}) => ({ id, itemName, status, dueDate, requestedByEmail: mine, days: 3, handedOverAt: dueDate ? '2026-09-17T16:00:00' : null, ...extra });
+  it('reads the server’s due date, flags overdue, includes acceptances, ignores other people’s rows', () => {
     const rows = dueRows([
-      { id: 'a', item_name: 'Drill', status: 'allocated', requested_by_email: 'neil@greensglobal.com', handed_over_at: handed(5), days: 3 },
-      { id: 'b', item_name: 'Ladder', status: 'allocated', requested_by_email: 'neil@greensglobal.com', handed_over_at: handed(1), days: 7 },
-      { id: 'c', item_name: 'Not mine', status: 'allocated', requested_by_email: 'someone@greensglobal.com', handed_over_at: handed(9), days: 1 },
-      { id: 'd', item_name: 'Returned', status: 'returned', requested_by_email: 'neil@greensglobal.com', handed_over_at: handed(9), days: 1 },
-      { id: 'e', item_name: 'Awaiting', status: 'approved', requested_by_email: 'neil@greensglobal.com', handed_over_at: '', days: 2 },
+      co('a', 'Drill', 'allocated', '2026-09-20'),
+      co('b', 'Ladder', 'allocated', '2026-09-28'),
+      co('c', 'Not mine', 'allocated', '2026-09-14', { requestedByEmail: 'someone@greensglobal.com' }),
+      co('d', 'Returned', 'returned', '2026-09-14'),
+      co('e', 'Awaiting', 'approved', ''),
     ], [
-      { id: 'x', item_name: 'Laptop', status: 'pending_acceptance', assignee_email: 'neil@greensglobal.com', assigned_by: 'Charmi' },
-      { id: 'y', item_name: 'Active one', status: 'active', assignee_email: 'neil@greensglobal.com' },
-    ], 'neil@greensglobal.com', NOW);
+      { id: 'x', itemName: 'Laptop', status: 'pending_acceptance', assigneeEmail: mine, assignedBy: 'Charmi' },
+      { id: 'y', itemName: 'Active one', status: 'active', assigneeEmail: mine },
+    ], mine, NOW);
     expect(rows.map(r => r.title)).toEqual(['Laptop', 'Drill', 'Ladder', 'Awaiting']);
-    expect(rows[0].statusLabel).toBe('Accept');
-    expect(rows[1].statusLabel).toBe('Overdue 2 Days');
+    expect(rows[0]).toMatchObject({ statusLabel: 'Accept', meta: 'Assigned by Charmi' });
+    expect(rows[1]).toMatchObject({ statusLabel: 'Overdue 2 Days', meta: 'Return by 09/20/2026' });
     expect(rows[2].statusLabel).toBe('Due in 6 Days');
     expect(rows[3].statusLabel).toBe('Awaiting Handover');
   });
 
   it('renders the overdue count and the empty state', async () => {
-    apiMock.getItemCheckouts.mockResolvedValue([{ id: 'a', item_name: 'Drill', status: 'allocated', requested_by_email: 'neil@greensglobal.com', handed_over_at: iso(new Date(NOW.getTime() - 5 * 86400000)), days: 3 }]);
+    apiMock.getItemCheckouts.mockResolvedValue([co('a', 'Drill', 'allocated', '2026-09-20')]);
     const { unmount } = render(<DueBackWidget />);
     expect(await screen.findByText('Drill')).toBeTruthy();
     expect(screen.getByText('1 overdue')).toBeTruthy();
@@ -219,8 +223,7 @@ describe('errors and hidden rows', () => {
   });
 
   it('Due Back Soon: twelve checkouts show ten and a "+2 more items" that opens Checkouts', async () => {
-    const handed = iso(new Date(NOW.getTime() - 86400000));
-    apiMock.getItemCheckouts.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, item_name: `Tool ${i}`, status: 'allocated', requested_by_email: 'neil@greensglobal.com', handed_over_at: handed, days: i + 2 })));
+    apiMock.getItemCheckouts.mockResolvedValue(Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, itemName: `Tool ${i}`, status: 'allocated', requestedByEmail: 'neil@greensglobal.com', dueDate: `2026-10-${String(i + 1).padStart(2, '0')}` })));
     const seen = [];
     const on = (e) => seen.push([e.detail.view, e.detail.sub]);
     window.addEventListener('nexus:navigate', on);

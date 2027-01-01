@@ -5,7 +5,8 @@ import { defineConfig } from '@playwright/test';
 // built with VITE_E2E=true on :5173). Override with NEXUS_E2E_URL.
 export default defineConfig({
   testDir: './tests',
-  timeout: 60_000,
+  testIgnore: 'pdf-tools.spec.mjs',   // its own job in ci.yml, on every pull request (pdf-tools.config.mjs)
+  timeout: 150_000,                   // two people in two browsers take a minute on a fast machine
   retries: 1,
   workers: 2,
   reporter: [['list'], ['json', { outputFile: 'results.json' }]],
