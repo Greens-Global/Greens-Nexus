@@ -1344,7 +1344,10 @@ def list_notifications(user: dict = Depends(get_current_user), db: Session = Dep
         q = q.filter(models.TaskNotification.for_email == email)
     rows = q.order_by(models.TaskNotification.created_at.desc()).limit(500).all()
     from routers.task_util import admins_row_visible
-    return [notification_to_dict(n) for n in rows
+    import ticket_confidential
+    # Ask HR is never opened through Act As (Neil, 12/29/2026), its bells included.
+    hidden = ticket_confidential.confidential_ids(db) if ticket_confidential.acting(user) else set()
+    return [notification_to_dict(n) for n in rows if (n.request_id or "") not in hidden
             if (n.for_email or "") != "admins" or admins_row_visible(db, user, n)]
 
 

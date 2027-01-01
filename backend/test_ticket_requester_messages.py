@@ -143,6 +143,8 @@ class TeamsMessageTests(_Base):
 
     def test_reassigning_to_the_requester_leaves_only_the_old_assignee(self):
         self._set(status="in_progress", assignee_email=OTHER)
+        self.db.add(models.NexusEmployee(id="e-req", first_name="A", last_name="B", work_email=REQUESTER["email"], status="active", deleted_at=""))
+        self.db.commit()
         _, dms = self._save(AGENT, assignee_email=REQUESTER["email"])
         self.assertEqual([d.agent_email for d in dms], [OTHER])
 

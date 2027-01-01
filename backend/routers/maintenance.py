@@ -24,8 +24,8 @@ workflow event is the desk's own:
     preventive first by due date.
   * POST /maintenance/tickets/{id}/start | /done | /checklist - Start (In
     Progress, mine when nobody holds it), Done (a photo is REQUIRED on a
-    preventive ticket - evidence, like Items), and a checklist tick. Each
-    goes through update_ticket.
+    preventive ticket - evidence, like Items), with the checklist as ticked.
+    Each goes through update_ticket.
   * POST /maintenance/tags - the site tag and its equipment tags for one
     property, for the Items tag sheet (white-label company name).
 
@@ -437,7 +437,7 @@ def _ticket_for(db: Session, user: dict, ticket_id: str):
     t = db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id).first()
     if t is None:
         raise HTTPException(404, "Ticket not found.")
-    auth.assert_company(t.company_id or "", user, db)
+    ticket_roles.assert_company(t.company_id or "", user, db)
     if not (T._has_desk_grant(user, db) or _me(user) in T._ticket_readers(t)):
         raise HTTPException(404, "Ticket not found.")
     return t
@@ -512,7 +512,11 @@ class TickBody(BaseModel):
 @router.post("/tickets/{ticket_id}/checklist")
 def tick(ticket_id: str, body: TickBody, background_tasks: BackgroundTasks,
          user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    t = _ticket_for(db, user, ticket_id)
+    """One step. No screen here calls it (Finish Work sends the whole list);
+    kept for an app outside this repository. Locked: it rewrites one list."""
+    _ticket_for(db, user, ticket_id)
+    t = (db.query(models.TaskTicket).filter(models.TaskTicket.id == ticket_id)
+         .populate_existing().with_for_update().first())
     items = _checklist(t)
     if not any(c["label"] == body.label for c in items):
         raise HTTPException(404, "That step is not on this ticket's checklist.")

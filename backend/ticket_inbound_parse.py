@@ -73,14 +73,20 @@ def outbound_reply_to(cfg: dict, ticket_id: str) -> str:
 # ── Subjects ────────────────────────────────────────────────────────────────
 # Every ticket email's subject starts "Ticket #12 - ..." (ticket_code.ticket_no,
 # ticket_mail_templates._ticket_subject), so a reply's subject carries it too.
-_TAG = re.compile(r"\bticket\s*#\s*(\d{1,9})\b", re.I)
+# Only that whole shape counts: a vendor's "[Dell Support] Ticket #4521" is
+# their number, and read as ours it put their mail on our ticket 4521.
+_OURS = re.compile(r'^(?:urgent - )?ticket #(\d{1,9}) - .+ \(".*"\) - [^"]+$', re.I)
 # Reply / forward noise in the languages Outlook writes it in, repeated.
+_FORWARD = re.compile(r"^\s*(?:fw|fwd|wg|vs|tr|rv)\s*(?:\[\d+\])?\s*:", re.I)
 _NOISE = re.compile(r"^\s*(?:(?:re|fw|fwd|aw|wg|sv|vs|tr|rv|r)\s*(?:\[\d+\])?\s*:\s*)+", re.I)
 
 
 def subject_ticket_code(subject: str) -> str:
-    """The stored code ("000012") a subject's "Ticket #12" names, or ""."""
-    m = _TAG.search(subject or "")
+    """The stored code ("000012") when this is a reply under one of our own
+    ticket emails' subjects, or "" - a forward is a new email."""
+    if _FORWARD.match(subject or ""):
+        return ""
+    m = _OURS.match(re.sub(r"\s+", " ", _NOISE.sub("", subject or "")).strip())
     return normalize(m.group(1)) if m else ""
 
 

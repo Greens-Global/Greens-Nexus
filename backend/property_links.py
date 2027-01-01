@@ -235,14 +235,16 @@ def require_linkable(db, property_id: str, user: dict):
 
 def group_ids(db, prop, user) -> list:
     """The property plus, for a lead property, the parcels THIS caller could
-    open on their own: not deleted, and not private unless they can see
-    private assets. A parcel they would get a 404 on must not leak its name,
+    open on their own: not deleted, not private unless they can see private
+    assets, and inside their property-asset scope rows when they have any
+    (a row names one property - a lead does not bring its parcels along). A parcel they would get a 404 on must not leak its name,
     tickets, notes or spend through its lead property's roll-up."""
     if prop.parent_id:
         return [prop.id]
     kids = db.query(models.PropertyAsset).filter(models.PropertyAsset.parent_id == prop.id).all()
+    allowed = asset_scope(db, user) if kids else None
     return [prop.id] + [k.id for k in kids
-                        if viewable(k, user) and not (k.payload or {}).get("deleted")]
+                        if viewable(k, user) and in_scope(k, allowed) and not (k.payload or {}).get("deleted")]
 
 
 def manager_email(db, prop) -> str:

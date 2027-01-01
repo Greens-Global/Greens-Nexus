@@ -32,8 +32,8 @@ The numbers:
 - First response met %: tickets created in the range with a first-response
   clock (not one its assignee filed for themselves); a reply by the
   deadline is met, no reply with the deadline passed (before any current
-  pause) is missed; resolved without a reply, or not due yet, is left out -
-  the same "none" ticketMeta.js firstResponseState gives them.
+  pause) is missed; no reply but being worked (assigned, In Progress) or
+  resolved, or not due yet, is left out.
 - Reopened: tickets whose status was changed to Reopened inside the range
   (the "status_changed" activity line), counted once each.
 - Aging: open tickets whose clock is running, by SLA clock age (created to
@@ -329,13 +329,13 @@ class _Fact:
 
     def fr_met(self, now: datetime):
         """True / False when the first-response target can be judged, else
-        None: no clock (filed by its own assignee), resolved without a
-        reply, or not due yet."""
-        if self.fr_due is None or not ticket_sla.first_response_applies(self.r):
+        None: no clock (filed by its own assignee), no reply but someone
+        is working it or it is done, or not due yet."""
+        if self.fr_due is None or (self.assignee and self.assignee == (self.r.requester_email or "").strip().lower()):
             return None
         if self.fr_at is not None:
-            return self.fr_at <= self.fr_due
-        if self.done:
+            return self.fr_at <= self.fr_due   # given: judged whatever the ticket is doing now
+        if self.done or not ticket_sla.first_response_applies(self.r):
             return None
         ref = ticket_sla.parse(self.r.sla_paused_at) if self.r.sla_paused_at else now
         return False if self.fr_due < (ref or now) else None
@@ -915,7 +915,7 @@ def recipients_due(db: Session, now: datetime, armed: datetime | None = None) ->
 def _fmt_hours(h) -> str:
     if h is None:
         return "-"
-    return f"{h:z.1f} hrs" if h < 48 else f"{h / 24:z.1f} days"
+    return f"{h:z.1f} hours" if h < 48 else f"{h / 24:z.1f} days"
 
 
 def _fmt_pct(p) -> str:
@@ -933,22 +933,18 @@ def render_email(report: dict, first_name: str, base_url: str, logo_url: str = "
     brand = th.color("#0f3d2e")
     subject = f"Weekly Ticket Report {rng}"
 
-    def tile(label: str, value: str, color: str = "#111827") -> str:
-        return (f"<td width='25%' valign='top' style='padding:6px'>"
-                f"<div style='border:1px solid #e5e7eb;border-radius:10px;padding:12px 10px;text-align:center'>"
-                f"<div style='font-size:20px;font-weight:700;color:{color}'>{escape(value)}</div>"
-                f"<div style='font-size:11.5px;color:#6b7280;margin-top:3px'>{escape(label)}</div></div></td>")
-
-    tiles = [
-        tile("Created", str(k["created"])), tile("Resolved", str(k["resolved"])),
-        tile("Open Now", str(k["openNow"])),
-        tile("Breached Now", str(k["breachedNow"]), "#dc2626" if k["breachedNow"] else "#111827"),
-        tile("SLA Met", _fmt_pct(k["slaMetPct"])), tile("First Response Met", _fmt_pct(k["firstResponseMetPct"])),
-        tile("Median First Response", _fmt_hours(k["firstResponseMedianHours"])),
-        tile("Median Resolution", _fmt_hours(k["resolutionMedianHours"])),
-    ]
-    tiles_html = ("<table width='100%' cellpadding='0' cellspacing='0' style='border-collapse:collapse'>"
-                  f"<tr>{''.join(tiles[:4])}</tr><tr>{''.join(tiles[4:])}</tr></table>")
+    # Numbers as words in a sentence, never boxed tiles (Neil, 11/17/2026).
+    late = (f"<span style='color:#dc2626;font-weight:600'>{k['breachedNow']} past the SLA</span>"
+            if k["breachedNow"] else "none past the SLA")
+    measured = [words for value, words in (
+        (k["slaMetPct"], f"SLA met on {_fmt_pct(k['slaMetPct'])} of resolved tickets"),
+        (k["firstResponseMetPct"], f"first response on time for {_fmt_pct(k['firstResponseMetPct'])}"),
+        (k["firstResponseMedianHours"], f"median first response {_fmt_hours(k['firstResponseMedianHours'])}"),
+        (k["resolutionMedianHours"], f"median resolution {_fmt_hours(k['resolutionMedianHours'])}")) if value is not None]
+    line = "margin:0 0 6px;font-size:14px;line-height:1.6;color:#111827"
+    summary = (f"<p style='{line}'>{k['created']} created, {k['resolved']} resolved, {k['openNow']} open now - {late}.</p>"
+               + (f"<p style='{line}'>{escape(', '.join(measured)[:1].upper() + ', '.join(measured)[1:])}.</p>"
+                  if measured else ""))
 
     th_style = ("padding:7px 8px;border-bottom:1px solid #e5e7eb;font-size:11.5px;color:#6b7280;"
                 "font-weight:700;text-align:left")
@@ -985,22 +981,22 @@ def render_email(report: dict, first_name: str, base_url: str, logo_url: str = "
         sections += section("Recurring Subjects", rec)
 
     hello = f"Hi {first_name}," if first_name else "Hi,"
-    intro = (f"{hello} here is how the service desk did last week ({rng}), for the tickets you can see. "
+    intro = (f"{hello} here is how the service desk did last week, for the tickets you can see. "
              f"Reopened: {k['reopened']}. Backlog change: {k['backlogChange']:+d}.")
     html = f"""<div style="background:#f4f5f7;padding:28px 12px;font-family:'Segoe UI',Arial,Helvetica,sans-serif">
   <table align="center" width="620" cellpadding="0" cellspacing="0" style="max-width:620px;width:100%;background:#ffffff;border-radius:14px;border:1px solid #e5e7eb;border-collapse:separate;overflow:hidden">
     <tr><td style="{th.band()};padding:18px 28px">{th.logo_block(logo_url)}</td></tr>
     <tr><td style="padding:26px 28px 4px">
-      <div style="font-size:11.5px;color:#9ca3af;font-weight:700;letter-spacing:.04em;text-transform:uppercase;margin-bottom:6px">{escape(rng)}</div>
-      <h2 style="margin:0 0 10px;font-size:19px;color:#111827;line-height:1.35">Weekly Ticket Report</h2>
+      <h2 style="margin:0 0 4px;font-size:19px;color:#111827;line-height:1.35">Weekly Ticket Report</h2>
+      <div style="font-size:13px;color:#6b7280;margin-bottom:10px">{escape(rng)}</div>
       <p style="margin:0;font-size:13.5px;line-height:1.6;color:#374151">{escape(intro)}</p>
     </td></tr>
-    <tr><td style="padding:12px 22px 0">{tiles_html}</td></tr>
+    <tr><td style="padding:12px 28px 0">{summary}</td></tr>
     {sections}
     <tr><td style="padding:24px 28px 28px;text-align:center">
       <a href="{escape(url)}" style="display:inline-block;background:{brand};color:#ffffff;text-decoration:none;font-size:13.5px;font-weight:700;padding:11px 28px;border-radius:8px">Open Ticket Reports</a>
     </td></tr>
-    <tr><td style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
+    <tr><td style="border-top:1px solid #e5e7eb;padding:14px 28px;font-size:11.5px;color:#6b7280;line-height:1.5">
       You get this every Monday because you supervise the service desk or turned it on yourself. To stop it, turn off Weekly Email on the Tickets &gt; Reports tab, or <a href="{escape(_stop_url())}" style="color:#6b7280">Stop These Emails</a>.{th.footer_lines()}
     </td></tr>
   </table>

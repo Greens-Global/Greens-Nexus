@@ -209,8 +209,9 @@ class TicketRoleTests(unittest.TestCase):
 
     def test_explicit_a_requester_cannot_write_an_internal_note(self):
         self._mode(R.EXPLICIT)
-        c = self._comment("<p>let me mark this internal</p>", True, REQUESTER)
-        self.assertFalse(c["internal"])
+        with self.assertRaises(HTTPException) as ctx:
+            self._comment("<p>let me mark this internal</p>", True, REQUESTER)
+        self.assertEqual(ctx.exception.status_code, 403)
 
     def test_explicit_desk_settings_need_a_supervisor(self):
         self._mode(R.EXPLICIT)

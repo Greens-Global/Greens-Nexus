@@ -57,6 +57,8 @@ _DEFAULT_SETTINGS = {
         "created": True, "assigned": True, "updated": True,
         "resolved": True, "reopened": True, "approval_required": True,
         "escalated": True,
+        # The decision on a request, to whoever asked for it.
+        "approved": True, "rejected": True,
         # Due-date / overdue reminders to the assignee (ticket_overdue.py).
         # Off by default: they go out from managers' Teams accounts.
         "overdue_reminder": False,
@@ -79,6 +81,9 @@ _DEFAULT_SETTINGS = {
 }
 
 MAX_ATTEMPTS = 5
+# Minutes to wait after each failed attempt - over eight hours in all, so a
+# Graph outage of an afternoon costs nobody their email.
+_RETRY_WAIT_MIN = (5, 30, 120, 360)
 _RETRY_LOOP_SEC = 5 * 60      # how often the retry/auto-close loop wakes up
 _STALE_PENDING_SEC = 5 * 60   # a "pending" row older than this is treated as lost (server restarted mid-send)
 
@@ -139,17 +144,18 @@ def clean(patch: dict) -> dict:
         elif k == "inboundDefaultDepartment":
             if not isinstance(v or {}, dict):
                 raise ValueError("Default departments must be a company-to-department map.")
-            out[k] = {str(c).strip(): str(d or "").strip() for c, d in (v or {}).items()
-                      if str(c or "").strip() and str(d or "").strip()}
+            # A blank stays: it clears that company's (ticket_inbound.clean_settings_patch).
+            out[k] = {str(c).strip(): str(d or "").strip() for c, d in (v or {}).items() if str(c or "").strip()}
     return out
 
 
 def wall_rosters(db: Session, user: dict, patch: dict, current: dict) -> dict:
     """Who new tickets go to, checked against the caller (11/02/2026).
 
-      - agentEmailsByCompany: the caller sets or clears only the companies
-        their wall admits (auth.company_ok); every other company's roster
-        is kept exactly as stored, whatever the patch says about it.
+      - agentEmailsByCompany: merged by company. Only the companies the patch
+        names change (an empty list clears one), and only those the caller's
+        wall admits (auth.company_ok); every other roster stays as stored, so
+        two supervisors saving different companies never undo each other.
       - agentEmails (the every-company fallback desk) and ticketAdminEmail
         (the last-resort recipient) are the whole organization's: a CHANGE
         is a Super Administrator's (PermissionError).
@@ -170,10 +176,14 @@ def wall_rosters(db: Session, user: dict, patch: dict, current: dict) -> dict:
         known.update(lst)
     if "agentEmailsByCompany" in patch:
         scope = auth.company_scope(user, db)
-        out = {c: v for c, v in stored_by.items() if not auth.company_ok(c, scope)}
+        out = dict(stored_by)
         for cid, lst in (patch.get("agentEmailsByCompany") or {}).items():
-            if auth.company_ok(cid, scope) and lst:
+            if not auth.company_ok(cid, scope):
+                continue
+            if lst:
                 out[cid] = lst
+            else:
+                out.pop(cid, None)
         patch["agentEmailsByCompany"] = out
     added = set(patch.get("agentEmails") or []) - known
     for cid, lst in (patch.get("agentEmailsByCompany") or {}).items():
@@ -235,15 +245,18 @@ def _name_of(db: Session, email: str) -> str:
 
 def _is_sendable(db: Session, email: str) -> bool:
     """False for blank/malformed addresses and known inactive/offboarded
-    employees. An email with no NexusEmployee record at all is allowed
-    through (unknown, not "known inactive") - most people who can raise or
-    own a ticket already have a role/employee row, but this must not become
-    a silent block for the ones who don't."""
+    employees, removed ones included. An email with no NexusEmployee record
+    at all is allowed through (unknown, not "known inactive") - most people
+    who can raise or own a ticket already have a role/employee row, but this
+    must not become a silent block for the ones who don't. An address can
+    have several rows (a rehire): one working row is enough."""
     email = (email or "").strip().lower()
     if not email or "@" not in email or " " in email:
         return False
-    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
-    return not (emp and emp.status in ("inactive", "offboarded"))
+    E = models.NexusEmployee
+    rows = (db.query(E.status, E.deleted_at).execution_options(include_deleted=True)
+            .filter(func.lower(E.work_email) == email).all())
+    return not rows or any(not (gone or "") and status not in ("inactive", "offboarded") for status, gone in rows)
 
 
 def _dedupe(emails: list[str]) -> list[str]:
@@ -378,6 +391,8 @@ def _recipients_for(db: Session, t: models.TaskTicket, event_type: str, cfg: dic
     elif event_type == "approval_required":
         # Only the approver - this is their personal action item.
         add((t.approver_email or "").strip().lower(), "approver")
+    elif event_type in ("approved", "rejected"):
+        add(requester, "requester")   # the answer to their request - nobody else's news
     elif event_type == "escalated":
         # The department the ticket is ABOUT, not whoever's working it - see
         # escalate_ticket in routers/tickets.py. No head on file (or no
@@ -486,11 +501,69 @@ def _finish_send(db: Session, row: models.TicketEmailLog, result: dict | None, e
             row.html = ""
     row.updated_at = datetime.now(timezone.utc).isoformat()
     db.commit()
+    if row.status == "failed" and (row.attempts or 0) >= MAX_ATTEMPTS:
+        _tell_undelivered(db, row)
 
 
-def _graph_send(row: models.TicketEmailLog, cfg: dict, subject: str, html: str) -> dict:
+def tell_supervisors(db: Session, cfg: dict, company_id: str, *, key: str, title: str, line: str,
+                     people: list | None = None) -> None:
+    """One main-bell notice a day per supervisor about something the ticket
+    mail could not do - a line per case, never a notice per case. Who: the
+    company desk's supervisors, else the Ticket Administrator, else the
+    administrators; `people` names them instead. Commits; never raises."""
+    try:
+        import ticket_roles
+        from notify_rollup import upsert_rollup
+        if people is None:
+            desk = _agent_recipients(db, cfg, company_id)
+            people = [e for e in desk if ticket_roles.can_manage_desk(_desk_user(db, e), db)]
+            people = people or [e for e in [(cfg.get("ticketAdminEmail") or "").strip().lower()] if _is_sendable(db, e)]
+            people = people or [e for e in _dedupe(_administrators(db)) if _is_sendable(db, e)]
+        day = datetime.now(timezone.utc).date().isoformat()
+        for email in _dedupe(people):
+            upsert_rollup(db, recipient=email, key=f"{key}:{day}", title=title, line=line,
+                          action={"view": "tickets", "label": "View Tickets"}, company=company_id or "")
+        db.commit()
+    except Exception as e:   # noqa: BLE001 - a notice never costs the send loop
+        db.rollback()
+        print(f"[ticket-notify] could not tell a supervisor: {e}")
+
+
+def _tell_undelivered(db: Session, row: models.TicketEmailLog) -> None:
+    """Every attempt failed: a person has to know, the log alone told nobody."""
+    from ticket_code import ticket_no
+    import ticket_confidential
+    t = (db.query(models.TaskTicket).execution_options(include_confidential=True, include_deleted=True)
+         .filter(models.TaskTicket.id == row.ticket_id).first())
+    # An Ask HR ticket is HR's to hear about, and is never named to the desk.
+    people = ticket_confidential.hr_audience(db, t) if t is not None and ticket_confidential.is_confidential(t) else None
+    tell_supervisors(db, get_settings(db), (t.company_id or "") if t is not None else "", key="ticket-mail-failed",
+                     title="Ticket Emails Could Not Be Sent", people=people,
+                     line=f"{ticket_no(row.ticket_code) or 'A ticket'} to {row.recipient}")
+
+
+def _cc_for(db: Session, row: models.TicketEmailLog, t: models.TaskTicket, cfg: dict) -> list:
+    """Default CC for this row: ONE copy per event, on one recipient's email (a
+    desk one when there is one) and never to someone who gets their own. Never
+    on an Ask HR ticket, and never to someone who left."""
+    import ticket_confidential
+    cc = _dedupe(cfg.get("defaultCc") or [])
+    if not cc or ticket_confidential.is_confidential(t):
+        return []
+    L = models.TicketEmailLog
+    same = (db.query(L.id, L.recipient, L.recipient_role, L.created_at)
+            .filter(L.ticket_id == row.ticket_id, L.event_type == row.event_type,
+                    L.event_version == row.event_version).all())
+    if same and min(same, key=lambda r: (r.created_at or "", r.recipient_role == "requester", r.recipient)).id != row.id:
+        return []
+    own = {r.recipient for r in same} | {row.recipient}
+    return [e for e in cc if e not in own and _is_sendable(db, e)]
+
+
+def _graph_send(db: Session, row: models.TicketEmailLog, t: models.TaskTicket, cfg: dict, subject: str,
+                html: str) -> dict:
     from_email = (cfg.get("fromMailbox") or graph_mail.DEFAULT_FROM_EMAIL or "").strip()
-    cc = [e for e in (cfg.get("defaultCc") or []) if e and e.lower() != row.recipient]
+    cc = _cc_for(db, row, t, cfg)
     # Inbound on: the signed per-ticket address, so a reply comes back to this
     # ticket (ticket_inbound_parse.outbound_reply_to); off: replyTo as ever.
     return graph_mail.send_mail(from_email=from_email, to=[row.recipient], cc=cc,
@@ -504,9 +577,10 @@ def _deliver_row(db: Session, row: models.TicketEmailLog, t: models.TaskTicket, 
     if not _claim_send(db, row, expect_status):
         return
     try:
-        _finish_send(db, row, _graph_send(row, cfg, row.subject, row.html or ""))
+        _finish_send(db, row, _graph_send(db, row, t, cfg, row.subject, row.html or ""))
         detail = f"{row.event_type.title()} email sent to {row.recipient} ({row.recipient_role})"
-    except graph_mail.GraphMailError as e:
+    except Exception as e:   # noqa: BLE001 - one recipient's failure never costs the others theirs
+        db.rollback()
         _finish_send(db, row, None, str(e))
         detail = (f"{row.event_type.title()} email to {row.recipient} ({row.recipient_role}) failed - "
                   f"will retry: {row.error[:200]}")
@@ -681,19 +755,23 @@ def requester_hears(event_type: str, actor_email: str, requester_email: str, kw:
     return True
 
 
+def _desk_user(db: Session, email: str) -> dict:
+    """A signed-in user dict built from someone's stored role."""
+    import auth
+    rec = auth._external_record(email) or {}
+    return {"email": email, "level": auth.level_for(email, db), "external": bool(rec.get("external"))}
+
+
 def on_desk(db: Session, email: str) -> bool:
     """Does this person work the ticket queue (ticket_roles.can_work_queue,
     built from their stored role like a signed-in user)? Decides whether a
     link sends them to the Tickets module or to Support."""
-    import auth
     import ticket_roles
     email = (email or "").strip().lower()
     if not email:
         return False
     try:
-        rec = auth._external_record(email) or {}
-        who = {"email": email, "level": auth.level_for(email, db), "external": bool(rec.get("external"))}
-        return ticket_roles.can_work_queue(who, db)
+        return ticket_roles.can_work_queue(_desk_user(db, email), db)
     except Exception:
         return True   # unknown: the old link
 
@@ -748,6 +826,9 @@ def _render(db: Session, t: models.TaskTicket, event_type: str, role: str, ctx: 
     if event_type == "approval_required":
         return tmpl.approval_email(t=ctx, base_url=base, logo_url=logo_url,
                                    for_requester=bool(recipient) and not on_desk(db, recipient))
+    if event_type in ("approved", "rejected"):
+        return tmpl.approval_decision_email(t=ctx, base_url=base, logo_url=logo_url, approved=event_type == "approved",
+                                            reason=t.approval_note or "")
     if event_type == "escalated":
         return tmpl.escalated_email(t=ctx, base_url=base, logo_url=logo_url,
                                     audience="dept_head" if role == "dept_head" else "other")
@@ -755,7 +836,7 @@ def _render(db: Session, t: models.TaskTicket, event_type: str, role: str, ctx: 
 
 
 def notify_ticket_event(ticket_id: str, event_type: str, actor_email: str, **kw) -> None:
-    """event_type ∈ created|assigned|updated|resolved|reopened|approval_required|escalated.
+    """event_type ∈ created|assigned|updated|resolved|reopened|approval_required|approved|rejected|escalated.
     kw: prev_status, update_kind, latest_comment, reopen_reason (all optional,
     only relevant to specific event types - see ticket_mail_templates.py).
     Never raises - this runs in a background task after the ticket mutation's
@@ -898,7 +979,10 @@ def _retry_failed_once(db: Session) -> None:
     rows = (db.query(L).filter(L.status.in_(["failed", *_IN_FLIGHT]))
             .filter((L.attempts < MAX_ATTEMPTS) | (L.status != "failed") | (func.coalesce(L.html, "") != ""))
             .all())
-    for row in rows:
+    for row_id in [r.id for r in rows]:
+        row = db.get(L, row_id)
+        if row is None:
+            continue
         stale = row.status in _IN_FLIGHT
         if stale:
             try:
@@ -907,44 +991,70 @@ def _retry_failed_once(db: Session) -> None:
                 claimed_at = now
             if (now - claimed_at).total_seconds() < _STALE_PENDING_SEC:
                 continue   # a send may genuinely be in flight right now - leave it
-        if (row.attempts or 0) >= MAX_ATTEMPTS:
-            q = db.query(L).filter(L.id == row.id, L.status == row.status)
-            if stale:
-                q = q.filter(L.updated_at == row.updated_at)
-            q.update({"status": "failed", "html": "",
+        elif (row.attempts or 0) < MAX_ATTEMPTS and not _retry_due(row, now):
+            continue
+        try:
+            _retry_row(db, row, stale, now)
+        except Exception as e:   # noqa: BLE001 - one bad row never stops the rest
+            db.rollback()
+            print(f"[ticket-notify] retry {row_id}: {type(e).__name__}: {e}")
+
+
+def _retry_due(row: models.TicketEmailLog, now: datetime) -> bool:
+    """Has the wait after this failed row's last attempt passed (_RETRY_WAIT_MIN)?"""
+    try:
+        last = datetime.fromisoformat((row.updated_at or "").replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    wait = _RETRY_WAIT_MIN[min(max(row.attempts or 0, 1), len(_RETRY_WAIT_MIN)) - 1]
+    return (now - last).total_seconds() >= wait * 60
+
+
+def _retry_row(db: Session, row: models.TicketEmailLog, stale: bool, now: datetime) -> None:
+    """One row of the sweep: give up on it, or one more attempt."""
+    L = models.TicketEmailLog
+    if (row.attempts or 0) >= MAX_ATTEMPTS:
+        q = db.query(L).filter(L.id == row.id, L.status == row.status)
+        if stale:
+            q = q.filter(L.updated_at == row.updated_at)
+        n = q.update({"status": "failed", "html": "",
                       "error": row.error or "Gave up - the last attempt never finished",
                       "updated_at": now.isoformat()}, synchronize_session=False)
-            db.commit()
-            continue
-        # Confidential tickets included: the recipient was chosen at first send.
-        t = (db.query(models.TaskTicket).execution_options(include_confidential=True)
-             .filter(models.TaskTicket.id == row.ticket_id).first())
-        if not t:
-            row.status = "failed"
-            row.error = "Ticket no longer exists"
-            row.html = ""
-            db.commit()
-            continue
-        cfg = get_settings(db)
-        if not _claim_send(db, row, row.status, row.updated_at if stale else None):
-            continue   # another worker took it
-        try:
-            if row.html:
-                # The email exactly as it was first rendered - same content,
-                # same actor, same reply text.
-                subject, html = row.subject, row.html
-            else:
-                subject, html = _rebuild_row(db, t, row, cfg)
-            _finish_send(db, row, _graph_send(row, cfg, row.subject or subject, html))
-            log_activity(db, type="notify_sent", actor_email="system", entity_kind="ticket",
-                         entity_id=t.id, entity_code=t.code, entity_title=t.subject,
-                         detail=f"Retry succeeded - {row.event_type} email sent to {row.recipient}")
-        except graph_mail.GraphMailError as e:
-            _finish_send(db, row, None, str(e))
-            log_activity(db, type="notify_failed", actor_email="system", entity_kind="ticket",
-                         entity_id=t.id, entity_code=t.code, entity_title=t.subject,
-                         detail=f"Retry {row.attempts}/{MAX_ATTEMPTS} failed for {row.recipient}: {row.error[:200]}")
         db.commit()
+        if n and stale:
+            _tell_undelivered(db, row)
+        return
+    # Confidential tickets included: the recipient was chosen at first send.
+    t = (db.query(models.TaskTicket).execution_options(include_confidential=True)
+         .filter(models.TaskTicket.id == row.ticket_id).first())
+    if not t:
+        row.status = "failed"
+        row.error = "Ticket no longer exists"
+        row.html = ""
+        row.attempts = MAX_ATTEMPTS   # nothing left to try
+        db.commit()
+        return
+    cfg = get_settings(db)
+    if not _claim_send(db, row, row.status, row.updated_at if stale else None):
+        return   # another worker took it
+    try:
+        if row.html:
+            # The email exactly as it was first rendered - same content,
+            # same actor, same reply text.
+            subject, html = row.subject, row.html
+        else:
+            subject, html = _rebuild_row(db, t, row, cfg)
+        _finish_send(db, row, _graph_send(db, row, t, cfg, row.subject or subject, html))
+        log_activity(db, type="notify_sent", actor_email="system", entity_kind="ticket",
+                     entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                     detail=f"Retry succeeded - {row.event_type} email sent to {row.recipient}")
+    except Exception as e:   # noqa: BLE001 - a row that cannot be built is a failed attempt too
+        db.rollback()
+        _finish_send(db, row, None, str(e))
+        log_activity(db, type="notify_failed", actor_email="system", entity_kind="ticket",
+                     entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                     detail=f"Retry {row.attempts}/{MAX_ATTEMPTS} failed for {row.recipient}: {row.error[:200]}")
+    db.commit()
 
 
 def _rebuild_row(db: Session, t: models.TaskTicket, row: models.TicketEmailLog, cfg: dict) -> tuple[str, str]:
@@ -988,22 +1098,42 @@ def _auto_close_once(db: Session) -> None:
     # Confidential (Ask HR) tickets auto-close like any other - nothing is sent.
     candidates = (db.query(models.TaskTicket).execution_options(include_confidential=True)
                   .filter(models.TaskTicket.status == "resolved").all())
-    for t in candidates:
-        if not t.resolved_at:
-            continue
+    old = [t for t in candidates if _days_since(t.resolved_at, now) >= days]
+    for tid in [t.id for t in old]:
         try:
-            resolved = datetime.fromisoformat(t.resolved_at.replace("Z", "+00:00"))
-        except ValueError:
-            continue
-        if (now - resolved).total_seconds() < days * 86400:
-            continue
-        import ticket_sla
-        ticket_sla.set_status(t, "closed", now)
-        t.modified_at = now.isoformat()
-        db.commit()
-        log_activity(db, type="auto_closed", actor_email="system", entity_kind="ticket",
-                     entity_id=t.id, entity_code=t.code, entity_title=t.subject,
-                     detail=f"Auto-closed after {days} day(s) in Resolved with no reopen")
+            _auto_close_one(db, tid, days, now)
+        except Exception as e:   # noqa: BLE001 - one bad ticket never stops the rest
+            db.rollback()
+            print(f"[ticket-notify] auto-close {tid}: {type(e).__name__}: {e}")
+
+
+def _days_since(value: str, now: datetime) -> float:
+    """Days from a stored timestamp to `now`; -1 when it cannot be read."""
+    import ticket_sla
+    at = ticket_sla.parse(value)
+    return (now - at).total_seconds() / 86400 if at is not None else -1
+
+
+def _auto_close_one(db: Session, ticket_id: str, days: int, now: datetime) -> None:
+    """Close one ticket resolved `days` ago - unless the requester wrote after
+    that and is still waiting for the desk (Neil, 12/31/2026). The days count
+    from the last public reply when that is later. The row lock is the one a
+    reply takes, so one landing now is seen."""
+    import ticket_sla
+    from routers.tickets import _latest_comments, _needs_reply
+    t = (db.query(models.TaskTicket).execution_options(include_confidential=True)
+         .filter(models.TaskTicket.id == ticket_id).with_for_update().first())
+    last = _latest_comments(db, False, ticket_id=ticket_id).get(ticket_id) if t is not None else None
+    if (t is None or t.status != "resolved" or _needs_reply(t, last)
+            or (last and 0 <= _days_since(last.get("createdAt") or "", now) < days)):
+        db.commit()   # lets the row lock go
+        return
+    ticket_sla.set_status(t, "closed", now)
+    t.modified_at = now.isoformat()
+    log_activity(db, type="auto_closed", actor_email="system", entity_kind="ticket",
+                 entity_id=t.id, entity_code=t.code, entity_title=t.subject,
+                 detail=f"Auto-closed after {days} day{'s' if days != 1 else ''} in Resolved with no reopen")
+    db.commit()
 
 
 def _ticket_scan_once() -> None:
@@ -1017,8 +1147,12 @@ def _ticket_scan_once() -> None:
         return
     db = SessionLocal()
     try:
-        _retry_failed_once(db)
-        _auto_close_once(db)
+        for name, step in (("email retries", _retry_failed_once), ("auto-close", _auto_close_once)):
+            try:
+                step(db)
+            except Exception as e:   # noqa: BLE001 - neither may stop the steps after it
+                db.rollback()
+                print(f"[ticket-notify] {name} failed: {type(e).__name__}: {e}")
         try:
             import ticket_overdue
             ticket_overdue.run(db)
@@ -1052,6 +1186,6 @@ async def ticket_notify_loop() -> None:
     while True:
         try:
             await asyncio.to_thread(_ticket_scan_once)
-        except Exception:
-            pass   # a scan failure must not kill the loop - next tick tries again
+        except Exception as e:   # must not kill the loop - next tick tries again
+            print(f"[ticket-notify] scan failed: {type(e).__name__}: {e}")
         await asyncio.sleep(_RETRY_LOOP_SEC)

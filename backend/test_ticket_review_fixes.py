@@ -437,6 +437,9 @@ class EmailTests(_Base):
         self.assertTrue(rows)
         first = {r.recipient: r.html for r in rows}
         self.assertTrue(all(r.status == "failed" and r.html and r.actor_email == ADMIN1 for r in rows))
+        for r in rows:   # the first wait has passed
+            r.updated_at = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+        self.db.commit()
         sent = []
         with patch("graph_mail.send_mail", side_effect=lambda **kw: sent.append(kw) or {}):
             ticket_notify._retry_failed_once(self.db)
@@ -445,17 +448,18 @@ class EmailTests(_Base):
 
     def test_a_legacy_row_rebuilds_with_the_actor_not_the_recipient(self):
         t = self._ticket()
+        ago = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
         self.db.add(models.TicketEmailLog(id=gen_id(), ticket_id=t.id, ticket_code=t.code, event_type="escalated",
                                           event_version=1, idempotency_key=f"{t.id}:escalated:1:{REQ}",
                                           recipient=REQ, recipient_role="it_admin", subject="URGENT", status="failed",
-                                          attempts=1, actor_email=ADMIN1, html="", created_at=now_iso(),
-                                          updated_at=now_iso()))
+                                          attempts=1, actor_email=ADMIN1, html="", created_at=ago,
+                                          updated_at=ago))
         self.db.add(models.TicketEmailLog(id=gen_id(), ticket_id=t.id, ticket_code=t.code,
                                           event_type="approval_required", event_version=1,
                                           idempotency_key=f"{t.id}:approval_required:1:{APPROVER}",
                                           recipient=APPROVER, recipient_role="approver", subject="Approve",
                                           status="failed", attempts=1, actor_email=ADMIN1, html="",
-                                          created_at=now_iso(), updated_at=now_iso()))
+                                          created_at=ago, updated_at=ago))
         self.db.commit()
         sent = []
         with patch("graph_mail.send_mail", side_effect=lambda **kw: sent.append(kw) or {}):
@@ -553,7 +557,7 @@ class FollowUpReviewTests(_Base):
     def test_the_body_is_cleared_when_attempts_run_out(self):
         t = self.ticket_row(code="000052")
         last = self._log(t, status="failed", attempts=ticket_notify.MAX_ATTEMPTS - 1, html="<p>c</p>",
-                         updated_at=now_iso())
+                         updated_at=(datetime.now(timezone.utc) - timedelta(hours=7)).isoformat())
         old = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
         stuck = self._log(t, status="retrying", attempts=ticket_notify.MAX_ATTEMPTS, html="<p>d</p>", updated_at=old)
         with patch("graph_mail.send_mail", side_effect=graph_mail.GraphMailError("down")):

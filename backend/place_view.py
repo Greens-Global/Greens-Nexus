@@ -109,8 +109,10 @@ class _Reads:
         """property_links.group_ids, from the rows in hand."""
         if prop.parent_id:
             return [prop.id]
-        return [prop.id] + [k.id for k in self.assets().values() if k.parent_id == prop.id
-                            and property_links.viewable(k, self.user) and not (k.payload or {}).get("deleted")]
+        kids = [k for k in self.assets().values() if k.parent_id == prop.id]
+        allowed = self.asset_scope() if kids else None
+        return [prop.id] + [k.id for k in kids if property_links.viewable(k, self.user)
+                            and property_links.in_scope(k, allowed) and not (k.payload or {}).get("deleted")]
 
     def places(self, props) -> None:
         """The properties this answer is about: their tickets and jobs come in

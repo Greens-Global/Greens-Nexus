@@ -414,6 +414,15 @@ class ReplyTests(_Base):
         self.assertEqual(self.row().matched_by, "subject")
         self.assertEqual(self.comments(self.t["id"])[-1].author_email, REQ)
 
+    def test_a_vendors_ticket_number_is_not_ours(self):
+        """A desk agent may comment on any ticket, so a vendor's "Ticket #N"
+        read as ours would publish their mail on an unrelated ticket."""
+        n = int(self.t["code"])
+        for subject in (f"FW: [Dell Support] Ticket #{n} - replacement quote", f"RE: Ticket #{n} - your order",
+                        f'FW: Ticket #{n} - Greens ("Monitor flickers") - Open'):
+            self.assertEqual(self.ingest(_msg(sender=AGENT, subject=subject, body="<p>Quote is $4,200</p>")), "created")
+        self.assertEqual(self.comments(self.t["id"]), [])
+
     def test_a_reply_by_threading_header(self):
         self.db.add(models.TicketEmailLog(id=gen_id(), ticket_id=self.t["id"], ticket_code=self.t["code"],
                                           event_type="created", idempotency_key=gen_id(), recipient=REQ,
@@ -786,8 +795,8 @@ class OutboundAndSettingsTests(_Base):
         r = put({"co1": "dIT", "co2": "dBogus"})                # another company's: ignored
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["inboundDefaultDepartment"], {"co1": "dIT", "co2": "dIT2"})
-        r = put({})                                             # dropping it from the payload does not clear it
-        self.assertEqual(r.json()["inboundDefaultDepartment"], {"co2": "dIT2"})
+        r = put({})                                             # only a named company changes
+        self.assertEqual(r.json()["inboundDefaultDepartment"], {"co1": "dIT", "co2": "dIT2"})
 
     def test_the_switch_and_mailbox_are_global_admins_only(self):
         self.db.add(models.NexusGroup(id="ga", name="Global Admins", is_global_admin=1))
@@ -833,6 +842,99 @@ class OutboundAndSettingsTests(_Base):
         self.assertEqual(mine.json()["total"], 2)
         self.assertEqual(self.as_(ADMIN).get("/task-tickets/inbound/log?outcome=refused").json()["total"], 1)
         self.assertIn(self.as_(REQ).get("/task-tickets/inbound/log").status_code, (401, 403))
+
+# ── Failures on our side ─────────────────────────────────────────────────────
+class FailureTests(_Base):
+    def setUp(self):
+        super().setUp()
+        mail_inbound._held.clear()
+        inbound._unmarked.clear()
+        self.msg = _msg(subject="Printer on fire")
+        self.handled = []
+        for target, kw in (((inbound, "list_unread"), {"side_effect": lambda m: [{"id": self.msg["id"]}]}),
+                           ((inbound, "get_message"), {"side_effect": lambda m, i: self.msg}),
+                           ((mail_inbound, "mark_handled"),
+                            {"side_effect": lambda m, i, tag="": self.handled.append(i)})):
+            p = patch.object(*target, **kw)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def desk_bells(self):
+        self.db.expire_all()
+        return (self.db.query(models.NexusNotification)
+                .filter(models.NexusNotification.ref_id.like("ticket-inbound-failed:%")).all())
+
+    def test_a_failure_is_left_unread_and_filed_by_the_next_pass(self):
+        with patch.object(T, "file_ticket", side_effect=RuntimeError("connection dropped")):
+            counts = inbound.drain_once(self.db)
+        self.assertEqual((counts["failed"], self.handled, self.tickets()), (1, [], []))
+        self.assertTrue(self.row().reason.startswith("Try 1 of 10 - "))
+        self.assertEqual(inbound.drain_once(self.db)["created"], 1)
+        self.assertEqual(self.handled, [self.msg["id"]])
+        self.assertEqual((self.row().outcome, len(self.tickets())), ("created", 1))
+
+    def test_a_reply_that_failed_is_posted_once(self):
+        t = self.file_in_app()
+        self.msg = _msg(to=[parse.reply_address(SUPPORT, t["id"])], body="<p>Still broken</p>")
+        with patch.object(T, "post_ticket_comment", side_effect=RuntimeError("boom")):
+            inbound.drain_once(self.db)
+        inbound.drain_once(self.db)
+        inbound.drain_once(self.db)
+        self.assertEqual(len(self.comments(t["id"])), 1)
+
+    def test_after_the_last_try_the_desk_is_told_and_the_mail_is_filed(self):
+        with patch.object(T, "file_ticket", side_effect=RuntimeError("boom")):
+            for _ in range(inbound.MAX_TRIES):
+                self.assertEqual((self.handled, self.desk_bells()), ([], []))
+                inbound.drain_once(self.db)
+        self.assertEqual(self.handled, [self.msg["id"]])
+        bells = self.desk_bells()
+        self.assertIn(ADMIN, [b.recipient for b in bells])
+        self.assertIn("Printer on fire", bells[0].body)
+        self.assertEqual(self.ingest(self.msg), "duplicate")   # never a fresh round
+
+    def test_an_error_after_the_commit_never_files_it_twice(self):
+        real = T.file_ticket
+
+        def commits_then_fails(*a, **kw):
+            real(*a, **kw)
+            raise RuntimeError("lost the connection after the commit")
+        with patch.object(T, "file_ticket", side_effect=commits_then_fails):
+            self.assertEqual(inbound.drain_once(self.db)["created"], 1)
+        inbound.drain_once(self.db)
+        self.assertEqual(len(self.tickets()), 1)
+
+    def test_mail_that_cannot_be_marked_is_not_ingested_again(self):
+        with patch.object(mail_inbound, "mark_handled", side_effect=RuntimeError("403")):
+            self.assertEqual(inbound.drain_once(self.db)["created"], 1)
+        self.assertEqual(inbound.drain_once(self.db)["duplicate"], 1)
+        self.assertEqual((self.handled, self.row().reason or ""), ([self.msg["id"]], ""))
+
+
+class MailboxTests(unittest.TestCase):
+    def setUp(self):
+        mail_inbound._held.clear()
+        self.addCleanup(mail_inbound._held.clear)
+        p = patch.object(mail_inbound, "_hdrs", return_value={})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_refused_mark_raises_and_holds_the_message(self):
+        import httpx
+        no = httpx.Response(403, text="ErrorAccessDenied", request=httpx.Request("PATCH", "http://x"))
+        with patch("httpx.patch", return_value=no), self.assertRaises(RuntimeError):
+            mail_inbound.mark_handled(SUPPORT, "m1")
+        self.assertIn((SUPPORT, "m1"), mail_inbound._held)
+
+    def test_held_mail_never_fills_the_batch(self):
+        inbox = [{"id": f"stuck{i}"} for i in range(mail_inbound.BATCH)] + [{"id": "new"}]
+        for m in inbox[:-1]:
+            mail_inbound.hold(SUPPORT, m["id"])
+        with patch.object(mail_inbound, "_get", side_effect=lambda url, params: {"value": inbox[:params["$top"]]}):
+            self.assertEqual(mail_inbound.list_unread(SUPPORT), [{"id": "new"}])
+            inbox[:] = [{"id": "new"}]                       # dealt with by hand
+            mail_inbound.list_unread(SUPPORT)
+        self.assertEqual(mail_inbound._held, {})
 
 
 if __name__ == "__main__":

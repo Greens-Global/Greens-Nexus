@@ -458,6 +458,10 @@ class DeskRosterCase(_Harness):
         # Left out of the patch, another company's desk is still kept.
         r = self.client.put(self.URL, json={"agentEmailsByCompany": {}})
         self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(self._setting("ticket_notify_config")["agentEmailsByCompany"], {C1: [EMP1], C2: [EMP2]})
+        # An empty list is what clears a desk - and only one inside the wall.
+        r = self.client.put(self.URL, json={"agentEmailsByCompany": {C1: [], C2: []}})
+        self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self._setting("ticket_notify_config")["agentEmailsByCompany"], {C2: [EMP2]})
 
     def test_the_fallback_desk_and_the_ticket_admin_are_a_super_administrator_s(self):
