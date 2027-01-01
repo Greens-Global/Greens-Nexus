@@ -91,23 +91,29 @@ export default function StatusChangeSheet({ employee, employees = [], onClose, o
         ? { mailboxAction: trustees.length ? 'delegate' : '', delegateTo: trustees, exportRequested, freeUpLicense: false, handoverTo: '', handoverIncludeCompleted: false }
         : null;
       const saved = await api.changeEmployeeStatus(employee.id, { status, reason, effectiveDate, offboarding });
+      // People shows ONE toast, so what did not happen is said last, in one line
+      // that stays (People review, 01/01/2027: the green one used to replace it).
+      const undone = [...(saved.problems || [])];
+      let started = '';
       if (offerChecklist && startChecklistToo) {
         const d = new Date();
         const todayIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         try {
           const cl = await api.startChecklist(employee.id, { kind: 'inactive', anchor_date: effectiveDate || todayIso, exit_type: '' });
-          toastOk(`${cl.kindLabel} checklist started - ${cl.total - cl.done} steps, ${cl.overdue} already due. Open the Checklist tab to work through them.`);
-        } catch (err) { toastErr(`Status saved, but the checklist did not start: ${err?.message || 'unknown error'}`); }
+          started = ` ${cl.kindLabel} checklist started - ${cl.total - cl.done} steps, ${cl.overdue} already due.`;
+        } catch (err) { undone.push(`The checklist did not start: ${err?.message || 'unknown error'}`); }
       }
       onSaved(saved);
       const m = saved.m365;
       const bits = [];
       if (m?.signIn) bits.push(`sign-in ${m.signIn}`);
       if (m?.export) bits.push('mailbox export started - download it from the Documents tab once it is ready');
-      if (m?.error) bits.push(`M365 issue: ${m.error}`);
+      if (m?.error) undone.push(`Microsoft 365: ${m.error}`);
       const auto = bits.length ? ` · ${bits.join(', ')}` : '';
       const manual = psScript ? ' Run the PowerShell to finish mailbox access.' : '';
-      toastOk(`Status set to ${LABEL[status] || status}.${auto}${manual}`);
+      const words = `Status set to ${LABEL[status] || status}.${auto}${started}${manual}`;
+      if (undone.length) toastErr(`${words} Still to do: ${undone.map(u => u.replace(/[.\s]+$/, '')).join('. ')}.`);
+      else toastOk(words);
       return onClose;
     } catch (e) { toastErr(e?.message || 'Could not change status.'); setBusy(false); throw e; }
   }

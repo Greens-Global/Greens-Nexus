@@ -9,7 +9,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Optional
-from database import get_db
+from database import SessionLocal, get_db
 import people_guard
 import person_phones
 import person_secrets
@@ -293,7 +293,8 @@ def _serialize(e: NexusEmployee, db: Session = None, tiers: dict = None, countri
         # Never the National ID itself, only its last four (Neil, 12/29/2026);
         # the whole number goes out through /reveal, each time recorded.
         "personal":       person_secrets.personal_out(e.personal),
-        "compliance":     e.compliance or {},
+        # The document number the same way: a National ID can be the document (01/01/2027).
+        "compliance":     person_secrets.compliance_out(e.compliance),
         "statusLog":      e.status_log or [],
         "notes":          e.notes,
         "m365Id":         e.m365_id,
@@ -467,8 +468,11 @@ def _norm_contractor(c: dict) -> dict:
 
 
 def _norm_compliance(c: dict) -> dict:
-    """PAN (India) is stored uppercased and only in its printed form."""
+    """PAN (India) is stored uppercased and only in its printed form; the
+    document number is stored sealed (person_secrets)."""
     c = dict(c or {})
+    if c.get("docNumber"):
+        c["docNumber"] = person_secrets.seal(c["docNumber"])
     pan = str(c.get("pan") or "").strip().upper()
     if pan and not PAN_RE.match(pan):
         raise HTTPException(400, "PAN must be 5 letters, 4 digits and a letter, e.g. ABCDE1234F")
@@ -587,7 +591,7 @@ def create_employee(body: EmployeeIn, user: dict = Depends(require_hr_write), db
         identity_type=body.identity_type or "internal",
         contractor=_norm_contractor(body.contractor),
         personal=_standard_emergency(person_secrets.personal_in({}, body.personal or {}), lives_in),
-        compliance=_norm_compliance(body.compliance),
+        compliance=_norm_compliance(person_secrets.compliance_in({}, body.compliance or {})),
         notes=body.notes or "",
         on_schedule=0 if body.on_schedule is False else 1,
         created_by=user["email"],
@@ -741,6 +745,8 @@ def move_access_to_email(db: Session, old: str, new: str, emp_id: str) -> bool:
 # Change Status (People review, 12/29/2026).
 STAGED_LEAVES = "This account is staged for testing - use Release & Send Invite (or Remove it)."
 STAGED_ENTERS = "Staged is only for an outside account made for testing in External Users."
+COMES_BACK = ("Use Change Status to bring back someone who left - it turns their Microsoft 365 sign-in "
+              "back on.")
 
 
 def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: dict, *, scope,
@@ -806,10 +812,21 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
         if (row.status or "") == "staged":
             raise HTTPException(409, STAGED_LEAVES)
         raise HTTPException(409, STAGED_ENTERS)
+    # Change Status's own two rules (People review, 01/01/2027): this save used
+    # to go round them. Never the status of someone above your tier, an
+    # Administrator or yourself; and someone who left comes back through Change
+    # Status, which turns their Microsoft 365 sign-in back on.
+    if to_status is not None and to_status != (row.status or ""):
+        people_guard.refuse_above(db, user, row, "change the status of")
+        if (row.status or "") == "offboarded":
+            raise HTTPException(400, COMES_BACK)
     first_name = fields.get("first_name")
     if first_name is not None and not first_name.strip():
         raise HTTPException(400, "first_name cannot be empty")
     _check_identity_fields(db, row, fields, scope)
+    held_email = (row.work_email or "").strip().lower()
+    if held_email and fields.get("work_email") is not None and fields["work_email"].strip().lower() != held_email:
+        people_guard.refuse_email_change(db, user, row)
     # A record block is MERGED, never replaced (People review, 11/11/2026): the
     # screens send only the keys that changed, so a block read when the page
     # opened cannot write back a next invoice number a finalized period moved
@@ -824,6 +841,8 @@ def apply_profile_update(db: Session, row: NexusEmployee, fields: dict, user: di
     if isinstance(fields.get("personal"), dict):
         fields = {**fields, "personal": _standard_emergency(
             person_secrets.personal_in(row.personal, fields["personal"]), lives_in)}
+    if isinstance(fields.get("compliance"), dict):
+        fields = {**fields, "compliance": person_secrets.compliance_in(row.compliance, fields["compliance"])}
     for key in ("contractor", "personal", "compliance"):
         if isinstance(fields.get(key), dict):
             fields = {**fields, key: {**(getattr(row, key, None) or {}), **fields[key]}}
@@ -1201,8 +1220,7 @@ def list_leave(user: dict = Depends(require_hr_read), db: Session = Depends(get_
     scope = hr_scope(user, db)
     q = db.query(HrLeaveRequest)
     if scope is not None:
-        q = (q.join(NexusEmployee, NexusEmployee.id == HrLeaveRequest.employee_id)
-              .filter(NexusEmployee.company.in_(scope)))
+        q = _scoped(q.join(NexusEmployee, NexusEmployee.id == HrLeaveRequest.employee_id), scope)
     rows = q.order_by(HrLeaveRequest.created_at.desc()).all()
     return [_ser_leave(r) for r in rows]
 
@@ -1760,9 +1778,8 @@ def list_self_requests(status: str = "", user: dict = Depends(require_hr_read), 
     scope = hr_scope(user, db)
     q = db.query(HrSelfRequest)
     if scope is not None:
-        q = (q.join(NexusEmployee,
-                    func.lower(NexusEmployee.work_email) == func.lower(HrSelfRequest.employee_email))
-              .filter(NexusEmployee.company.in_(scope)))
+        q = _scoped(q.join(NexusEmployee, func.lower(NexusEmployee.work_email)
+                           == func.lower(HrSelfRequest.employee_email)), scope)
     if status:
         q = q.filter(HrSelfRequest.status == status)
     rows = q.order_by(HrSelfRequest.created_at.desc()).limit(200).all()
@@ -2286,11 +2303,39 @@ def _graph_rename(token: str, m365_id: str, name: str) -> None:
         raise RuntimeError(f"rename failed: {resp.text[:200]}")
 
 
-def _rename_back(m365_id: str, name: str) -> None:
+def open_account_again(emp_id: str) -> None:
+    """A former employee was hired again: what Change Status does for someone
+    coming back (apply_status_change) - their Microsoft 365 sign-in on and their
+    own name on the account. Offboard blocked it, and the hire only renamed it,
+    so they stayed locked out (People review, 01/01/2027). HR is told what did
+    not happen. A thread's whole body, once the hire is saved."""
+    db = SessionLocal()
     try:
-        _graph_rename(_graph_token(), m365_id, name)
-    except Exception as e:   # noqa: BLE001 - never blocks a hire
-        print(f"[hr] {m365_id} not renamed back: {e}")
+        emp = db.query(NexusEmployee).filter(NexusEmployee.id == emp_id).first()
+        if emp is None or emp.status == "offboarded":
+            return
+        import auth
+        auth.invalidate_external_cache(emp.work_email or "")     # Nexus lets them in now, not a minute later
+        if not emp.m365_id or not _entra_writes_enabled():
+            return
+        name, undone = f"{emp.first_name} {emp.last_name or ''}".strip(), []
+        for what, call in (("their sign-in was not turned back on", lambda t: _graph_set_signin(t, emp.m365_id, True)),
+                           ("their account was not renamed", lambda t: _graph_rename(t, emp.m365_id, name))):
+            try:
+                call(_graph_token())
+            except Exception as e:   # noqa: BLE001 - said to HR below
+                undone.append(what)
+                print(f"[hr] rehire {emp_id}: {what}: {str(getattr(e, 'detail', e))[:160]}")
+        if undone:
+            import hr_access
+            for to in hr_access.hr_contacts(db, emp.company or ""):
+                _hr_notify(db, to, "Microsoft 365 Needs a Hand",
+                           f"{name} was hired again, but {' and '.join(undone)} - fix it in the Microsoft "
+                           "admin center before they start.", ref_id=emp.id,
+                           action={"view": "hr", "sub": f"hr-p:{emp.id}"})
+            db.commit()
+    finally:
+        db.close()
 
 
 def left_name(emp: NexusEmployee) -> str:
@@ -2332,6 +2377,9 @@ def finish_shared_mailbox(db: Session, ev) -> bool:
     emp = (db.query(NexusEmployee).execution_options(include_deleted=True)
            .filter(NexusEmployee.id == ev.employee_id).first())
     if emp is None or emp.status != "offboarded" or not emp.m365_id or not _entra_writes_enabled():
+        return False
+    import leaver_cleanup
+    if leaver_cleanup.account_in_use(db, emp):      # someone still works on that account
         return False
     if (xs.exit_of(db, emp) or {}).get("eventId") != ev.id:      # an earlier exit of someone who came back and left again
         return False
@@ -2596,8 +2644,10 @@ def apply_status_change(db: Session, row: NexusEmployee, body: StatusChangeIn, a
     entra = _entra_writes_enabled()
     if wants_m365 and not entra:
         m365 = {"skipped": M365_NOT_FROM_HERE}
-    elif wants_m365 and not row.m365_id and still_here:
-        # The account at the address is the other record's: never linked here.
+    elif wants_m365 and leaver_cleanup.account_in_use(db, row):
+        # The account is the other record's, linked here or not: never blocked,
+        # renamed or released for this one. Asked on a re-run too, not only
+        # while they become Left (People review, 01/01/2027).
         m365 = {"skipped": f"{row.work_email} still works on another record in People - "
                            "Microsoft 365 was not changed."}
     elif wants_m365 and not row.m365_id and row.work_email:

@@ -288,7 +288,11 @@ paths:
   `refuse_above`: status, Account Type, Offboard and a mailbox export are never
   done to someone ABOVE your own tier, never to an Administrator or a Super
   Administrator unless you are a Super Administrator, and never to yourself
-  (Neil: "Keep the mailbox rule" - someone at your own tier is allowed).
+  (Neil: "Keep the mailbox rule" - someone at your own tier is allowed). So is a
+  WORK EMAIL already on file (`refuse_email_change`, 01/01/2027): the tier and the
+  groups follow the address (`move_access_to_email`), so any route that moves them
+  asks first. The profile save keeps Change Status's rules, and someone who left
+  comes back only through Change Status.
   Account Type also needs an Administrator. `refuse_acting`: pay, a person's own
   documents and Ask HR, changes to their own record, Provision and linking a
   Microsoft account are refused under Act As, as Passwords is. The screens show
@@ -296,13 +300,23 @@ paths:
 - **ID and bank numbers (Neil, 12/29/2026, `person_secrets.py`).** The National
   ID and each bank account number are encrypted where they are kept. A screen
   gets the last four only (`nationalIdLast4`, `numberLast4`); the whole number is
-  sent on a press of Show, one at a time, and every Show is recorded. Never send,
+  sent on a press of Show, one at a time, and every Show is recorded. Right to
+  Work's document number is kept the same way (`docNumberLast4`, 01/01/2027: the
+  document can be the National ID). Never send,
   log, bell or email the whole number, never a second reader of the raw column.
 - **The directory sync lists; it never links or deletes (Neil, 12/29/2026).** It
   answers `canLink` and `notPeople`, and a person settles each on that person's
   page. A row linked to a shared mailbox or a room is skipped by every push.
   Every Microsoft 365 write (sign-in, sessions, licenses, names) is behind
-  `_entra_writes_enabled`: dev shares production's tenant.
+  `_entra_writes_enabled`, Provision included: dev shares production's tenant.
+- **An account or a name in two places (People review, 01/01/2027).** A Microsoft
+  account somebody still works on (`leaver_cleanup.account_in_use`) is never
+  blocked, renamed or released for an older record of theirs; a rehire's sign-in
+  is turned back on once the hire is saved (`hr.open_account_again`), and HR is
+  told when it was not. "My record" is `person_lookup.own_record` - the row that
+  works here, never `.first()` on the address. A department's name is text on
+  people, candidates, openings and job roles: `_carry_department` moves them all.
+  A manager's copy of a company is its name (`_team_entity`).
 - **Pay on file locks as one (Neil, 12/29/2026).** The amount, Pay Basis, Pay
   Frequency and Currency change only through Change Pay, on the screen and on the
   route. A salary is said by its period ("$3,000 every two weeks").

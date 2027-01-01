@@ -87,7 +87,13 @@ export default function AccessTab({
   const load = () => api.getEffectiveAccess(email)
     .then((v) => { setLoadErr({ email, v: '' }); setData(v); })
     .catch((e) => setLoadErr({ email, v: e?.message || 'Could not load access.' }));
-  const loadScopes = () => api.getAccessScopes(email).then((s) => setScopes(Array.isArray(s) ? s : [])).catch(() => setScopes([]));
+  // Limits that could not be read are never "Every company" (People review,
+  // 01/01/2027): the section says so, with Retry, and offers nothing to change.
+  const [scopesErr, setScopesErr] = useState('');
+  const loadScopes = () => api.getAccessScopes(email)
+    .then((s) => { setScopesErr(''); setScopes(Array.isArray(s) ? s : []); })
+    .catch((e) => { setScopes([]); setScopesErr(e?.message || 'Could not load the company limits.'); });
+  const limitWords = (list) => (scopesErr ? 'Could not load' : list.length ? `${list.length} only` : 'Every company');
   const loadExt = () => api.getExternalUsers()
     .then((rows) => setExt((rows || []).find((r) => (r.email || '').toLowerCase() === (email || '').toLowerCase()) || null))
     .catch(() => setExt(null));
@@ -164,7 +170,7 @@ export default function AccessTab({
     try { setScopes(await api.deleteAccessScope(email, s.id)); toastOk(`Removed the ${entityName(s.scopeId)} limit.`); }
     catch (e) { toastErr(e?.message || 'Could not remove the limit.'); }
   };
-  const scopeList = (list, pickValue, setPick, moduleId, empty) => (
+  const scopeList = (list, pickValue, setPick, moduleId, empty) => scopesErr ? <ErrorBanner message={scopesErr} onRetry={loadScopes} /> : (
     <>
       {list.length === 0 && <div style={sub}>{empty}</div>}
       {list.map((s) => (
@@ -273,13 +279,13 @@ export default function AccessTab({
 
       {!isExternal ? (
         <>
-          <Head title="People Admin Companies" meta={hrScopes.length ? `${hrScopes.length} only` : 'Every company'} />
+          <Head title="People Admin Companies" meta={limitWords(hrScopes)} />
           <div style={{ ...sub, marginBottom: 6 }}>With none set, an HR grant covers every company. Add companies to limit this person&apos;s People, Time and Leave administration to just those. Directory and task assignment stay company-wide.</div>
           {scopeList(hrScopes, addHrCo, setAddHrCo, 'hr', '')}
         </>
       ) : (
         <>
-          <Head title="Company Access" meta={companyScopes.length ? `${companyScopes.length} only` : 'Every company'} />
+          <Head title="Company Access" meta={limitWords(companyScopes)} />
           <div style={{ ...sub, marginBottom: 6 }}>Limit this {identityType} user to specific companies. With none set, an external user sees nothing; a guest is unrestricted until you add a limit.</div>
           {scopeList(companyScopes, addCo, setAddCo, 'company', '')}
         </>
