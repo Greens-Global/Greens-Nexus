@@ -15,7 +15,7 @@ import os
 import tempfile
 import unittest
 from zoneinfo import ZoneInfo
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from unittest import mock
 
 # A throwaway sqlite of its own (CLAUDE.md: one file per process).

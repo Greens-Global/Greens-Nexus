@@ -1293,7 +1293,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       if (d?.diffMin || d?.callBackMin) rows.push({ type: 'premium', ds, day: d });
       // The day's note line (SwipeClock's pencil line under the day): the
       // manager / employee note, the punch reasons, and the Work Log.
-      rows.push({ type: 'note', ds, band, text: notes.join('  ·  '), recs });
+      rows.push({ type: 'note', ds, band, text: [data?.outMarks?.[ds], ...notes].filter(Boolean).join('  ·  '), recs });
     }
     (reqsByDate[ds] || []).forEach(q => rows.push({ type: 'req', ds, req: q }));
   });
@@ -1450,6 +1450,13 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
     : h.type === 'half_day'
       ? `${h.name || 'Company holiday'} - the office closed for half the day.`
       : `${h.name || 'Company holiday'} - office closed.`);
+  // Marked out (Neil, 12/31/2026: "mark this person as did not show today and
+  // it should show on their time card"): Did Not Show, Sick, Vacation ... on
+  // that day's own line (time_off_marks.py). Plain words, never a tag box.
+  const outMark = (ds) => data?.outMarks?.[ds] || '';
+  const outWords = (ds) => <span style={{ fontWeight: 600, color: outMark(ds) === 'Did Not Show' ? 'var(--dk-red-ink, #b91c1c)' : 'var(--ink)' }}>{outMark(ds)}</span>;
+  // A salaried day already named after its time off says it in its status.
+  const fxNamed = (ds) => !!fxByDate[ds]?.timeOff && ['absent', 'half'].includes(fxByDate[ds]?.status);
   const holidayTag = (h) => <span className="ts-tag ts-tag-hol">{h.type === 'half_day' ? 'Half-Day Holiday' : 'Holiday'}</span>;
   const hReq = (r, inGrid = false) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -1728,6 +1735,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
               <div className="pr-dcard-head">
                 <span className="pr-dcard-date" style={{ color: leave ? 'var(--dk-purple-ink, #7c3aed)' : undefined }}><DateCell ds={ds} /></span>
                 {isFixed && fxPill(fxByDate[ds])}
+                {outMark(ds) && !(isFixed && fxNamed(ds)) && <span style={{ fontSize: 13 }}>{outWords(ds)}</span>}
                 {inline && <span className="pr-dcard-inline-note">{noteCell}</span>}
                 <span style={{ flex: 1 }} />
                 {inline && <WorkLogButton onClick={() => setWorkLogDay(ds)} title={`View the Work Log for ${dow(ds)}`} />}
@@ -2232,7 +2240,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       if (isFixed) return (
         <tr key={i} className={`ts-first ts-quiet${flash}`} data-ts-day={r.ds}>
           <td className="ts-date"><DateCell ds={r.ds} /></td>
-          <td colSpan={6}>{fxByDate[r.ds]?.holidayName || (ahead ? 'Upcoming' : 'No punches')}</td>
+          <td colSpan={6}>{outMark(r.ds) && !fxNamed(r.ds) ? outWords(r.ds) : fxByDate[r.ds]?.holidayName || (ahead ? 'Upcoming' : 'No punches')}</td>
           {fxMid(r.ds)}
           <td />
           {fxEnd(r.ds)}
@@ -2242,7 +2250,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       if (r.holiday) return (
         <tr key={i} className={`ts-first ts-holi${flash}`} data-ts-day={r.ds}>
           <td className="ts-date"><DateCell ds={r.ds} /></td>
-          <td colSpan={cols - (showPay ? 3 : 2)}>{holidayTag(r.holiday)}{holidayWords(r.holiday, false)}</td>
+          <td colSpan={cols - (showPay ? 3 : 2)}>{holidayTag(r.holiday)}{holidayWords(r.holiday, false)}{outMark(r.ds) && <> {outWords(r.ds)}</>}</td>
           {showPay && <td className="r">{r.holiday.pay > 0 ? fmtM(r.holiday.pay) : '-'}</td>}
           <td className="ts-act">{hActs(r)}</td>
         </tr>
@@ -2250,7 +2258,7 @@ export default function PayrollTimecard({ toastOk, toastErr, selfMode = false, i
       return (
         <tr key={i} className={`ts-first ts-quiet${flash}`} data-ts-day={r.ds}>
           <td className="ts-date"><DateCell ds={r.ds} /></td>
-          <td colSpan={cols - 2}>{ahead ? 'Upcoming' : 'No punches'}</td>
+          <td colSpan={cols - 2}>{outMark(r.ds) ? outWords(r.ds) : ahead ? 'Upcoming' : 'No punches'}</td>
           <td className="ts-act">{hActs(r)}</td>
         </tr>
       );

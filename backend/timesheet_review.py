@@ -1950,6 +1950,8 @@ def build_pdf(db: Session, r: TimesheetReview, card: dict | None = None, paper_b
     # signature and Approval History on page 2 (Charmi, Oct 20 2026) -
     # timesheet_pdf. The header names the company the person is set up in.
     ca = needs_break_attestation(db, r)
+    import time_off_marks
+    card = {**card, "outMarks": time_off_marks.by_day(db, r.employee_email, r.period_start, r.period_end)}
     return timesheet_pdf.render(card, {
         "start": r.period_start, "end": r.period_end, "pay_type": r.pay_type,
         "entity": (ent.name if ent else "") or "", "name": display_name(db, r.employee_email),
