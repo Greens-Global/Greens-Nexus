@@ -2,6 +2,7 @@
 // and nothing to sign for the people it does not ask. Made-up wording only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { Changes } from './HandbookHistory';
 import { LOCAL_TZ } from '../../lib/worldClockZones';
 
 const h = (level, text) => ({ type: 'heading', attrs: { level }, content: [{ type: 'text', text }] });
@@ -15,13 +16,20 @@ const BLOCKS = { type: 'doc', content: [
 ] };
 const ask = { required: true, signed: false, signed_at: '', signed_on: '', due: '2027-01-15', overdue_days: 0 };
 const page = (over = {}) => ({ id: 'kb_employee_handbook', title: 'Employee Handbook', summary: 'Revised January 2027', status: 'approved', version: '1.0', require_ack: true, can_edit: false, open_revision: null, blocks: BLOCKS, signoff: ask, ...over });
-const api = vi.hoisted(() => ({ kbPage: vi.fn(), kbSign: vi.fn(), kbPrintUrl: () => '#print' }));
+const api = vi.hoisted(() => ({ kbPage: vi.fn(), kbSign: vi.fn(), kbHandbookHistory: vi.fn(), kbPrintUrl: () => '#print' }));
 vi.mock('../../api', () => ({ api }));
 const { default: HandbookView } = await import('./HandbookView');
 const { ToastProvider } = await import('../components/Toast');
 
+const PAST = [
+  { id: 'v2', version: '1.1', published_at: '2027-01-05T20:00:00Z', change_note: 'Longer breaks', author_name: 'Hana Test', approved_by_name: 'Sue Test', signed_again: false, first: false,
+    changes: [{ section: 'Section 2: Hours', policy: 'Rest Breaks', kind: 'changed', was: '', text: [[['', 'Breaks are '], ['-', 'ten '], ['+', 'fifteen '], ['', 'minutes.']]] }] },
+  { id: 'v1', version: '1.0', published_at: '2027-01-01T20:00:00Z', change_note: '', author_name: 'Hana Test', approved_by_name: '', signed_again: true, first: true, changes: [] },
+];
+
 const show = async (over) => {
   api.kbPage.mockResolvedValue(page(over));
+  api.kbHandbookHistory.mockResolvedValue(PAST);
   render(<ToastProvider><HandbookView me={{ name: 'Ann Test' }} /></ToastProvider>);
   await screen.findByRole('heading', { level: 1, name: 'Employee Handbook' });
 };
@@ -87,6 +95,47 @@ describe('Employee Handbook', () => {
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(window.location.hash).toBe('#rest-breaks');
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('is a general handbook for California, and only those who may print it see Print', async () => {
+    await show();
+    expect(document.querySelector('.hb-sub').textContent).toBe('California');
+    expect(document.querySelector('.hb img')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Print' })).toBeNull();
+    expect(document.querySelector('.hb').classList.contains('hb-prints')).toBe(false);
+    cleanup();
+    await show({ can_print: true });
+    expect(screen.getByRole('link', { name: 'Print' })).toBeTruthy();
+    expect(document.querySelector('.hb').classList.contains('hb-prints')).toBe(true);
+  });
+
+  it('says what changed: under the title, at the policy and in the history', async () => {
+    await show();
+    await screen.findByText(/1 change from the version before: Longer breaks/);
+    const mark = screen.getByRole('button', { name: 'Revised 01/05/2027' });
+    expect(mark.closest('.hb-pol').id).toBe('hb-rest-breaks');
+    fireEvent.click(screen.getByRole('button', { name: 'See What Changed' }));
+    expect(screen.getByText('ten').tagName).toBe('DEL');
+    expect(screen.getByText('fifteen').tagName).toBe('INS');
+    fireEvent.click(within(document.querySelector('.hb-ver')).getByRole('button', { name: 'Rest Breaks' }));
+    expect(window.location.hash).toBe('#rest-breaks');
+  });
+
+  it('marks where the reader is, and opens another section without leaving the page', async () => {
+    await show();
+    const side = within(screen.getByRole('navigation', { name: 'Contents' }));
+    expect(side.queryByRole('link', { name: 'Rest Breaks' })).toBeNull();
+    fireEvent.click(side.getByRole('button', { name: 'What is in Hours' }));
+    fireEvent.click(side.getByRole('link', { name: 'Rest Breaks' }));
+    expect(side.getByRole('link', { name: 'Rest Breaks' }).getAttribute('aria-current')).toBe('location');
+    expect(document.querySelectorAll('.hb-side [aria-current]')).toHaveLength(1);
+    expect(document.querySelector('.hb-at').textContent).toBe('Section 1: Hours - Rest Breaks');
+  });
+
+  it('shows the approver the same list', () => {
+    render(<Changes rows={[{ section: 'Section 2: Pay', policy: 'Advances', kind: 'removed', was: '', text: [[['-', 'No advances.']]] }]} />);
+    expect(screen.getByText('Removed')).toBeTruthy();
+    expect(screen.getByText('No advances.').tagName).toBe('DEL');
   });
 
   it('says who it is for when it is not theirs', async () => {

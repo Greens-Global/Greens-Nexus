@@ -80,6 +80,7 @@ ROUTES = {
     ("POST", "/kb/flags/{fid}/resolve"): "wall",
     ("GET", "/kb/health"): "list",
     ("GET", "/kb/handbook"): "own",                   # where the handbook stands for the caller
+    ("GET", "/kb/handbook/history"): "own",           # what each version changed, for its readers alone
     ("POST", "/kb/handbook"): "own",                  # HR and Super Administrators only (test_kb_handbook.py)
     ("GET", "/kb/home"): "list",
     ("POST", "/kb/import"): "create",

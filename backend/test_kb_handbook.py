@@ -108,7 +108,7 @@ class Handbook(unittest.TestCase):
     def send(self, kind, text, who=HR):
         rev = self.call(who, "POST", f"{P}/revisions", 201)
         self.call(who, "PATCH", f"/kb/revisions/{rev['id']}", blocks=words(text))
-        return self.call(who, "POST", f"/kb/revisions/{rev['id']}/submit", change_kind=kind)["id"]
+        return self.call(who, "POST", f"/kb/revisions/{rev['id']}/submit", change_kind=kind, change_note="New break times")["id"]
 
     def live(self, kind="major", text="Rest breaks are ten minutes."):
         rid = self.send(kind, text)
@@ -326,6 +326,43 @@ class Handbook(unittest.TestCase):
         out = self.call(HR, "GET", f"{P}/signatures")
         self.assertEqual((out["audience_count"], out["signed_count"], out["audience_text"]), (3, 0, "California employees"))
 
+    def test_only_hr_principals_and_super_administrators_print_it(self):
+        self.load()
+        self.live()
+        path = f"/kb/print/{hb.PAGE_ID}"
+        self.call(CAL, "GET", path, 403)
+        self.assertFalse(self.call(CAL, "GET", P)["can_print"])
+        self.call(HR, "GET", path, 403)                      # may edit by an Administrator's tier, holds no People grant
+        with mock.patch("auth._module_level", side_effect=lambda e, m, _db: 2 if (e, m) == (HR, "hr") else 0):
+            self.call(HR, "GET", path)
+            self.call(CAL, "GET", path, 403)
+        self.call(SUPER2, "GET", path)
+        ann = self.db.get(models.NexusEmployee, "hb-Ann")
+        ann.job_title = "Principal"
+        self.db.commit()
+        self.assertTrue(self.call(CAL, "GET", P)["can_print"])
+        self.call(CAL, "GET", path)
+        with mock.patch.dict(main.app.dependency_overrides, {auth.get_current_user: lambda: {
+                "email": SUPER, "role": "owner", "level": 5, "acting_as": True, "real_email": CAL2, "real_level": 1}}):
+            self.assertEqual(self.client.get(path).status_code, 403)
+
+    # ── history ──────────────────────────────────────────────────────────────
+    def test_every_version_is_kept_with_what_it_changed_and_why(self):
+        self.load()
+        self.live()
+        self.live("minor", "Rest breaks are fifteen minutes.")
+        rev = self.call(HR, "POST", f"{P}/revisions", 201)
+        self.call(HR, "PATCH", f"/kb/revisions/{rev['id']}", blocks=words("Rest breaks are twenty minutes."))
+        self.call(HR, "POST", f"/kb/revisions/{rev['id']}/submit", 422, change_kind="minor")   # it has to say what changed
+        self.call(HR, "POST", f"/kb/revisions/{rev['id']}/submit", change_kind="minor", change_note="Longer")
+        self.assertEqual(self.call(SUPER, "GET", f"/kb/revisions/{rev['id']}")["changes"][0]["policy"], "Rest Breaks")
+        new, first = self.call(CAL, "GET", "/kb/handbook/history")   # employees read it too, and never the change still waiting
+        self.assertEqual((first["version"], first["first"], first["changes"]), ("1.0", True, []))
+        self.assertEqual((new["version"], new["change_note"], new["author_name"], new["approved_by_name"]), ("1.1", "New break times", "Hana Test", "Sue Test"))
+        self.assertEqual(new["changes"], [{"section": "Hours", "policy": "Rest Breaks", "kind": "changed", "was": "", "text": [
+            [["", "Rest breaks are "], ["-", "ten "], ["+", "fifteen "], ["", "minutes."]]]}])
+        self.call(MGR, "GET", "/kb/handbook/history", 404)
+
     # ── content ──────────────────────────────────────────────────────────────
     def test_a_long_handbook_is_kept_whole_and_prints_with_its_headings(self):
         long = {"type": "doc", "content": [kb_blocks.heading(f"Policy {i}", 2) if i % 2 else kb_blocks.paragraph("word " * 200) for i in range(400)]
@@ -334,8 +371,9 @@ class Handbook(unittest.TestCase):
         self.db.expire_all()
         d = self.db.get(models.KbDocument, hb.PAGE_ID)
         self.assertTrue(d.content_text.rstrip().endswith("The very last line <b>."))
-        page = self.call(HR, "GET", f"/kb/print/{hb.PAGE_ID}")
-        self.assertIn("/brand/greens-global.png", page)
+        page = self.call(SUPER, "GET", f"/kb/print/{hb.PAGE_ID}")
+        self.assertNotIn("<img", page)                       # no company's logo
+        self.assertIn('<div class="sub">California</div>', page)
         self.assertIn("<h3>Policy 1</h3>", page)
         self.assertIn("The very last line &lt;b&gt;.", page)
 
