@@ -1085,5 +1085,135 @@ class ImportAutomationGapTests(Base):
         self.assertEqual(self.db.query(models.TaskEmailQueue).filter_by(recipient=OUTSIDER["email"]).count(), 0)
 
 
+class CopyTests(Base):
+    """Duplicate from the batch bar (01/01/2027): every ticked task copied in
+    ONE call (`source` "copy"), each where its original is. It used to be a
+    POST /tasks per task, and a subtask came out as a loose main task."""
+
+    def src(self, title, **kw):
+        kw.setdefault("project_id", self.p.id)
+        kw.setdefault("status", "not_started")
+        t = models.Task(id=gen_id(), code=f"T-{title}", title=title, created_at=now_iso(), modified_at=now_iso(),
+                        created_by=OWNER["email"], company_id="co-a", **kw)
+        self.db.add(t)
+        self.db.commit()
+        return t
+
+    def copy(self, *ids, user=EDITOR, bg=None, **kw):
+        body = T.TaskImportBody(source="copy", copy_ids=list(ids), dry_run=False, notify_assignees=True, **kw)
+        return T.import_tasks(body, bg or BackgroundTasks(), user=user, db=self.db)
+
+    def test_a_copy_keeps_what_the_task_is(self):
+        f = models.TaskCustomField(id="f1", name="Notes", type="text", project_ids=[self.p.id])
+        sec = models.TaskSection(id="s1", project_id=self.p.id, name="Design", custom=True, position=1)
+        other = self.project(name="Other")
+        self.db.add_all([f, sec])
+        self.db.commit()
+        src = self.src("Order steel", description="<p>Line <b>two</b></p>", section_id="s1", team_id="tm1",
+                       project_ids=[other.id], assignee_email=ANA, assignee_emails=[ANA, BEN],
+                       follower_emails=[OWNER["email"]], owner_email=OWNER["email"], start_on="2026-12-01",
+                       due_on="2026-12-09", priority="high", tags=["Steel"], estimate_hours=2.5, is_milestone=True,
+                       custom_field_values={"f1": "north gate"}, card_preview="description", status="completed",
+                       completed=True, comment_ids=["c1"], attachment_ids=["a1"],
+                       recurrence={"freq": "weekly", "seriesId": "x"})
+        r = self.copy(src.id)
+        self.assertEqual((r["created"], r["skipped"]), (1, 0))
+        t = self.by_title()["Order steel (copy)"]
+        self.assertEqual((t.project_id, t.project_ids, t.section_id, t.team_id), (self.p.id, [other.id], "s1", "tm1"))
+        self.assertEqual((t.description, t.priority, t.start_on, t.due_on, t.tags),
+                         ("<p>Line <b>two</b></p>", "high", "2026-12-01", "2026-12-09", ["Steel"]))
+        self.assertEqual((sorted(t.assignee_emails), t.owner_email), ([ANA, BEN], OWNER["email"]))
+        self.assertEqual(sorted(t.follower_emails), [EDITOR["email"], OWNER["email"]])
+        self.assertEqual((t.estimate_hours, t.is_milestone, t.custom_field_values), (2.5, True, {"f1": "north gate"}))
+        self.assertEqual((t.status, bool(t.completed), t.card_preview), ("not_started", False, "description"))
+        # A one-off with no history of its own, and its own number.
+        self.assertEqual((t.comment_ids, t.attachment_ids, t.recurrence or {}), ([], [], {}))
+        self.assertTrue(t.code.startswith("TASK-"))
+        self.assertEqual(t.access_level, "restricted")
+        self.assertEqual(t.created_by, EDITOR["email"])
+
+    def test_a_subtasks_copy_stays_under_its_main_task(self):
+        open_p = self.project(name="Open", access_level="org")
+        main = self.src("Main", project_id=open_p.id, access_level="restricted", owner_email=OWNER["email"])
+        sub = self.src("Sub", project_id="", parent_task_id=main.id, access_level="restricted", narrowed_by=main.id,
+                       recurrence={"skip": True})
+        main.subtask_ids = [sub.id]
+        self.db.commit()
+        self.copy(sub.id, user=OWNER)
+        t = self.by_title()["Sub (copy)"]
+        self.assertEqual((t.parent_task_id, t.project_id), (main.id, ""))
+        self.assertEqual((t.access_level, t.narrowed_by), ("restricted", main.id))
+        self.assertEqual(t.recurrence.get("skip"), True)
+        self.assertEqual(self.db.get(models.Task, main.id).subtask_ids, [sub.id, t.id])
+
+    def test_a_private_tasks_copy_is_private(self):
+        open_p = self.project(name="Open", access_level="org")
+        src = self.src("Secret", project_id=open_p.id, access_level="restricted", assignee_email=EDITOR["email"],
+                       assignee_emails=[EDITOR["email"]])
+        self.copy(src.id)
+        self.assertEqual(self.by_title()["Secret (copy)"].access_level, "restricted")
+
+    def test_one_call_one_bell_per_person_and_bounded_statements(self):
+        ids = [self.src(f"W{i}", assignee_email=ANA, assignee_emails=[ANA]).id for i in range(60)]
+        counts = []
+        for batch in (ids[:10], ids[10:]):
+            n = []
+
+            def count(*_a, **_k):
+                n.append(1)
+            event.listen(database.engine, "before_cursor_execute", count)
+            try:
+                self.copy(*batch)
+            finally:
+                event.remove(database.engine, "before_cursor_execute", count)
+            counts.append(len(n))
+        self.assertLess(counts[1], counts[0] + 15, counts)
+        bells = self.db.query(models.TaskNotification).filter(models.TaskNotification.for_email == ANA).all()
+        self.assertEqual(sorted(b.title for b in bells), ["You Were Assigned 10 Tasks", "You Were Assigned 50 Tasks"])
+
+    def test_what_the_caller_may_not_copy_is_skipped_and_said(self):
+        mine = self.src("Mine", assignee_email=EDITOR["email"], assignee_emails=[EDITOR["email"]])
+        hidden = self.src("Hidden", project_id=self.project(name="Closed", member_roles={}).id, access_level="restricted")
+        r = self.copy(mine.id, hidden.id, "nope")
+        self.assertEqual((r["created"], r["skipped"]), (1, 2))
+        self.assertNotIn("Hidden", str(r))
+        self.assertEqual(self.code(lambda: self.copy(mine.id, user=VIEWER)), 422)
+        self.assertEqual(len(self.tasks()), 3)
+
+    def test_nothing_is_copied_into_a_deleted_place(self):
+        main = self.src("Main")
+        sub = self.src("Sub", project_id="", parent_task_id=main.id, assignee_email=EDITOR["email"],
+                       assignee_emails=[EDITOR["email"]])
+        gone = self.src("Gone", project_id=self.project(name="Old").id, assignee_email=EDITOR["email"],
+                        assignee_emails=[EDITOR["email"]])
+        main.deleted_at = now_iso()
+        self.db.get(models.TaskProject, gone.project_id).deleted_at = now_iso()
+        self.db.commit()
+        self.assertEqual(self.code(lambda: self.copy(sub.id, gone.id)), 422)
+        self.assertEqual(len(self.tasks()), 2)
+
+    def test_a_required_field_the_original_lacks_is_said(self):
+        src = self.src("Old")
+        self.db.add(models.TaskCustomField(id="f2", name="Entity", type="text", project_ids=[self.p.id],
+                                           required_project_ids=[self.p.id]))
+        self.db.commit()
+        with self.assertRaises(HTTPException) as e:
+            self.copy(src.id)
+        self.assertIn("Entity is required", e.exception.detail)
+
+    def test_people_who_left_are_left_off_and_named(self):
+        src = self.src("Hand over", assignee_email="leaver@greensglobal.com",
+                       assignee_emails=["leaver@greensglobal.com", ANA])
+        r = self.copy(src.id)
+        self.assertEqual([d["email"] for d in r["droppedPeople"]], ["leaver@greensglobal.com"])
+        self.assertEqual(self.by_title()["Hand over (copy)"].assignee_emails, [ANA])
+
+    def test_the_same_press_sent_twice_copies_once(self):
+        src = self.src("Once")
+        self.copy(src.id, import_id="k1")
+        self.assertEqual(self.code(lambda: self.copy(src.id, import_id="k1")), 409)
+        self.assertEqual(len(self.tasks()), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

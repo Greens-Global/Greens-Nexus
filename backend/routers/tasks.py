@@ -9,6 +9,7 @@ Reference implementation: routers/items.py.
 """
 import calendar
 import logging
+import math
 import io
 import json
 import re
@@ -18,7 +19,7 @@ from urllib.parse import parse_qsl, quote, unquote, urlparse, urlsplit, urlunspl
 
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import String, and_, cast, false, func, or_
+from sqlalchemy import String, and_, case, cast, false, func, or_
 from sqlalchemy.exc import IntegrityError, InvalidRequestError
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
@@ -4681,6 +4682,61 @@ class BulkDates(BaseModel):
     on: str = ""
 
 
+class TaskPosition(BaseModel):
+    id: str
+    position: float
+
+
+class TaskOrder(BaseModel):
+    positions: list[TaskPosition] = []
+
+
+_MAX_ORDER = 2000
+
+
+@router.put("/order")
+def order_tasks(body: TaskOrder, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """New places in the manual order for several tasks at once (01/01/2027):
+    a task dropped between two that share a position needs the ones beside it
+    spaced out first (lib.js placedPositions). Each is checked as a PATCH of
+    its position is; one the caller may not change keeps its place and the
+    rest still move. One UPDATE for the lot."""
+    want = {p.id: p.position for p in body.positions if p.id}
+    if len(want) > _MAX_ORDER or not all(math.isfinite(v) for v in want.values()):
+        raise HTTPException(422, "That order cannot be saved.")
+    _lock_task_rows(db, want)
+    import auth
+    scope = auth.company_scope(user, db)
+    rows = wall_tasks(db, user, db.query(models.Task).filter(models.Task.id.in_(list(want))).all(), scope=scope)
+    inside: dict = {}   # project id -> is the caller an editor of it (worked out once each)
+    seen: dict = {}
+
+    def may_move(t) -> bool:
+        pid = t.project_id or ""
+        if pid and not user.get("external"):
+            if pid not in inside:
+                try:
+                    require_project_role(db, user, project_for_task(db, t), "editor")
+                    inside[pid] = True
+                except HTTPException:
+                    inside[pid] = False
+            if inside[pid]:
+                return True
+        try:
+            require_task_role(db, user, t, "editor", scope=scope, visible_cache=seen)
+            return True
+        except HTTPException:
+            return False
+    moved = {t.id: want[t.id] for t in rows if (t.position or 0.0) != want[t.id] and may_move(t)}
+    if moved:
+        db.query(models.Task).filter(models.Task.id.in_(list(moved))).update(
+            {models.Task.position: case(moved, value=models.Task.id, else_=models.Task.position),
+             models.Task.modified_at: now_iso()}, synchronize_session=False)
+        db.commit()
+        fire_task_event("", "bulk")
+    return {"moved": len(moved)}
+
+
 class BulkUpdate(BaseModel):
     ids: list[str]
     patch: dict[str, Any] = {}
@@ -8048,6 +8104,9 @@ class TaskImportBody(BaseModel):
     section_id: Optional[str] = ""          # default section for rows that name none
     file_name: Optional[str] = ""           # for the project's "imported N tasks from ..." entry
     source: Optional[str] = "file"          # "paste" / "typed" (the add rows, Add Several): "added N tasks"
+    # source "copy" (Duplicate in the batch bar, 01/01/2027): the tasks to copy,
+    # read by the server itself - `rows` and `project_id` are not used.
+    copy_ids: list[str] = []
     dry_run: bool = True                    # report only; nothing is written
     notify_assignees: bool = False          # one bell + one batched email per person, or nothing
     create_sections: bool = False           # make the Section values the project lacks

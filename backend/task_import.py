@@ -5,6 +5,10 @@ once", never a second create path. With no `project_id` the rows are
 personal tasks (no project, no sections, no required fields - what
 create_task makes with no project), and no project activity row is written.
 
+`source` "copy" (01/01/2027) is Duplicate in the batch bar: the tasks named
+in `copy_ids` are read here (_copy_rows) and each copy is made where its
+original is - its project, section and main task - under create_task's checks.
+
 POST /tasks/import (routers/tasks.py). The browser reads the file, the person
 maps its columns to task fields, and the rows arrive here as raw cell values
 keyed by field. Everything is decided HERE - the browser's preview is this
@@ -86,6 +90,7 @@ import models
 import task_automation
 import task_due
 import task_labels
+import task_schedule
 from database import SessionLocal
 from workflows.emit import batched as wf_batched, buffered as wf_buffered, write_buffered as wf_write_buffered
 from routers.task_config import (
@@ -93,16 +98,16 @@ from routers.task_config import (
     normalize_field_options,
 )
 from routers.task_util import (
-    config_admits, fire_task_event, gen_id, is_manager, log_activity, note_dropped_people,
-    now_iso, person_problem, require_project_access, set_task_assignees, task_assignees, task_notify,
-    visible_project_ids,
+    ParentSight, config_admits, fire_task_event, gen_id, is_manager, log_activity, note_dropped_people,
+    now_iso, person_problem, project_for_task, require_project_access, require_project_role,
+    set_task_assignees, task_assignees, task_notify, task_visible_to, visible_project_ids, wall_tasks,
 )
 
 log = logging.getLogger(__name__)
 
 MAX_ROWS = 2000
 # Where a batch of rows comes from (routers/tasks.TaskImportBody.source).
-SOURCES = ("file", "paste", "typed")
+SOURCES = ("file", "paste", "typed", "copy")
 MAX_TITLE = 500
 MAX_TEXT = 20000
 MAX_TAGS = 30
@@ -296,12 +301,16 @@ class _Context:
         # runs against None (managers clear it, anyone else needs the editor
         # rank project_role_for gives them with no project), the access
         # level is org, there are no sections and no required fields.
+        # Copies can be of tasks in several projects; each is checked against
+        # its own (_copy_rows).
+        copying = (getattr(body, "source", "") or "").strip().lower() == "copy"
         project = (db.query(models.TaskProject).filter(models.TaskProject.id == (body.project_id or "")).first()
-                   if body.project_id else None)
-        if body.project_id and project is None:
+                   if body.project_id and not copying else None)
+        if body.project_id and not copying and project is None:
             raise HTTPException(404, "Project not found")
         # The bar for creating a task in a project, company wall first.
-        require_project_access(db, user, project, "editor")
+        if not copying:
+            require_project_access(db, user, project, "editor")
         if project is not None:
             # project_role_for hands an external editor on any org-wide project,
             # which externals never see - they import only into one they can.
@@ -322,7 +331,9 @@ class _Context:
         # "in this project" when there is one; a personal list has no project
         # to point at.
         self.here = " in this project" if project is not None else ""
-        rows = body.rows or []
+        rows = (body.copy_ids if copying else body.rows) or []
+        if copying and not rows:
+            raise HTTPException(422, "Pick the tasks to duplicate.")
         if not rows:
             raise HTTPException(422, f"The {self.noun} has no rows to {self.verb}.")
         if len(rows) > MAX_ROWS:
@@ -378,11 +389,18 @@ class _Context:
         self.create_sections = bool(body.create_sections) and project is not None
         self.new_sections: dict = {}     # norm name -> display name, in first-seen order
         self.new_options: dict = {}      # field id -> {norm label: label}
+        self._projects: dict = {}        # project_of
 
     @property
     def verb(self) -> str:
-        """"import" for a file, "add" for a pasted or typed list."""
-        return "import" if self.source == "file" else "add"
+        """"import" for a file, "add" for a pasted or typed list, "duplicate" for copies."""
+        return {"file": "import", "copy": "duplicate"}.get(self.source, "add")
+
+    def project_of(self, pid: str):
+        """A live project by id, read once (copies)."""
+        if pid not in self._projects:
+            self._projects[pid] = self.db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
+        return self._projects[pid]
 
     def may_add_option(self, f) -> bool:
         """A field's options are its definition: a manager's to change, and
@@ -398,7 +416,7 @@ class _Context:
 class _Row:
     __slots__ = ("n", "index", "title", "description", "assignees", "dropped", "due", "start", "priority",
                  "status", "tags", "section_id", "section_new", "section_name", "parent_raw", "parent",
-                 "values", "new_opts", "errors", "warnings", "depth", "task", "task_id")
+                 "values", "new_opts", "errors", "warnings", "depth", "task", "task_id", "copy")
 
     def __init__(self, n: int, index: int):
         self.n, self.index = n, index
@@ -412,6 +430,7 @@ class _Row:
         self.errors, self.warnings = [], []
         self.depth = 0
         self.task = None
+        self.copy = None    # a copy's own fields, access level and main task (_copy_rows)
         self.task_id = ""   # kept apart from `task`: reading the row after the commit re-SELECTs it
 
 
@@ -523,6 +542,107 @@ def _parse_row(ctx: _Context, raw: dict, index: int) -> _Row:
             continue
         _parse_field(ctx, r, f, value)
     return r
+
+
+def _copy_rows(ctx: _Context, ids) -> list[_Row]:
+    """One row per task to copy (Duplicate in the batch bar). What a copy
+    keeps is what the task sheet's Duplicate keeps (lib.js duplicateTaskData):
+    what the task IS, in its own place - never its comments, files, history,
+    time or repeat rule. The checks are create_task's for a task made there by
+    hand; one that fails them is a row error and the others are still copied."""
+    from routers.tasks import _require_destination_projects
+    db, user = ctx.db, ctx.user
+    ids = [str(i) for i in dict.fromkeys(ids) if i]
+    found = {t.id: t for t in db.query(models.Task).filter(models.Task.id.in_(ids)).all()}
+    mains = {t.parent_task_id for t in found.values() if t.parent_task_id}
+    mains = {t.id: t for t in db.query(models.Task).filter(models.Task.id.in_(mains)).all()} if mains else {}
+    inside = {t.id for t in wall_tasks(db, user, [*found.values(), *mains.values()], scope=ctx.scope)}
+    visible = None if is_manager(user) else visible_project_ids(db, user)
+    parents = None if is_manager(user) else ParentSight(db, list(found.values()), user=user)
+    homes: dict = {}     # main task id -> its project
+    refused: dict = {}   # project id -> why nothing may be added to it ("" = it may)
+
+    def may_see(t) -> bool:
+        return t.id in inside and task_visible_to(db, user, t, visible, parents)
+
+    def why_not(check, key) -> str:
+        if key not in refused:
+            try:
+                check()
+                refused[key] = ""
+            except HTTPException as e:
+                refused[key] = str(e.detail)
+        return refused[key]
+
+    out = []
+    for i, tid in enumerate(ids):
+        t, r = found.get(tid), _Row(i + 1, i)
+        out.append(r)
+        if t is None or not may_see(t):
+            r.errors.append("Task not found.")
+            continue
+        main = mains.get(t.parent_task_id) if t.parent_task_id else None
+        r.title = f"{t.title or ''} (copy)"
+        if t.parent_task_id and (main is None or not may_see(main)):
+            r.errors.append("Its main task is not there to copy it under.")
+            continue
+        project = ctx.project_of(t.project_id) if t.project_id else None
+        if t.project_id and project is None:
+            r.errors.append("Its project is not there to copy it into.")
+            continue
+        if project is None and main is not None:
+            if main.id not in homes:
+                homes[main.id] = project_for_task(db, main)
+            project = homes[main.id]
+        if user.get("external") and main is not None and not t.project_id:
+            # As create_task: a guest's way in is the task they are on.
+            why = why_not(lambda p=project: require_project_role(db, user, p, "editor"), ("main", main.id))
+        else:
+            why = why_not(lambda p=project: require_project_access(db, user, p, "editor"), project.id if project else "")
+        for pid in t.project_ids or []:
+            why = why or why_not(lambda p=pid: _require_destination_projects(db, user, [p]), ("also", pid))
+        if why:
+            r.errors.append(why)
+            continue
+        if t.project_id and main is None:
+            missing = missing_required_fields(
+                db, t.project_id, coerce_custom_field_values(db, t.custom_field_values, defs=ctx.defs),
+                task_company=ctx.company_id, fields=ctx.all_fields)
+            if missing:
+                r.errors.append(f"{', '.join(f.name for f in missing)} {'is' if len(missing) == 1 else 'are'} "
+                                "required in this project.")
+                continue
+        # A finished, missed or repeating task's copy starts over.
+        r.status = "not_started" if (t.completed or t.status in ("recurring", "missed", "completed")) else (
+            t.status or "not_started")
+        r.description, r.priority = t.description or "", t.priority or "medium"
+        r.due, r.start, r.tags = t.due_on or "", t.start_on or "", list(t.tags or [])
+        r.section_id, r.values = t.section_id or "", dict(t.custom_field_values or {})
+        keep: dict = {}
+        for key, emails in (("assignees", task_assignees(t)), ("followers", t.follower_emails or [])):
+            keep[key] = []
+            for who in emails:
+                email, why = ctx.people.resolve(who)
+                if email:
+                    keep[key].append(email)
+                elif who and who not in [d["email"] for d in r.dropped]:
+                    r.dropped.append({"email": who, "reason": why})
+        r.assignees = keep["assignees"]
+        # Never wider than what it was copied from. One that is private only
+        # because of its main task leaves it to that, as a new subtask does.
+        own = (t.access_level or "org") != "org" and not (t.narrowed_by and t.narrowed_by == t.parent_task_id)
+        r.copy = {
+            "main": main,
+            "level": t.access_level if own else ((project.access_level if project is not None else "") or "org"),
+            "data": {"project_id": t.project_id or "", "project_ids": list(t.project_ids or []),
+                     "team_id": t.team_id or "", "section_id": t.section_id or "", "type": t.type or "task",
+                     "parent_task_id": t.parent_task_id or "", "owner_email": t.owner_email or "",
+                     "follower_emails": keep["followers"], "estimate_hours": t.estimate_hours,
+                     "is_milestone": bool(t.is_milestone), "card_preview": t.card_preview or "",
+                     # A subtask left out of the next occurrence stays left out.
+                     "recurrence": {"skip": True} if t.parent_task_id and (t.recurrence or {}).get("skip") else None},
+        }
+    return out
 
 
 def _parse_field(ctx: _Context, r: _Row, f, value) -> None:
@@ -707,7 +827,10 @@ def run_import(db: Session, user: dict, body, defer=None) -> dict:
     """Dry run (`body.dry_run`) or the real thing. `defer` is the request's
     BackgroundTasks.add_task, for the batched assignment emails."""
     ctx = _Context(db, user, body)
-    rows = [_parse_row(ctx, raw if isinstance(raw, dict) else {}, i) for i, raw in enumerate(body.rows)]
+    if ctx.source == "copy":
+        rows = _copy_rows(ctx, body.copy_ids)
+    else:
+        rows = [_parse_row(ctx, raw if isinstance(raw, dict) else {}, i) for i, raw in enumerate(body.rows)]
     _resolve_parents(rows, by_row_first=ctx.source != "file")
     _check_required(ctx, rows)
     _skip_orphans(rows)
@@ -747,8 +870,13 @@ def run_import(db: Session, user: dict, body, defer=None) -> dict:
     else:
         repeat = "This list was already added. Check your tasks before adding it again."
         failed = f"The {ctx.verb} failed. Check your tasks before trying again."
+    if ctx.source == "copy":
+        repeat = "These copies were already made. Check your tasks before duplicating them again."
+        failed = "The tasks could not be duplicated. Check your tasks before trying again."
     if import_key and db.get(models.TaskActivity, import_key) is not None:
         raise HTTPException(409, repeat)
+    if not good and ctx.source == "copy":
+        raise HTTPException(422, f"Nothing was duplicated. {bad[0].title or 'A task'}: {bad[0].errors[0]}")
     if not good:
         raise HTTPException(422, f"Every row has an error, so nothing was {ctx.verb}ed. Fix the {ctx.noun} and try again.")
     try:
@@ -770,6 +898,8 @@ def run_import(db: Session, user: dict, body, defer=None) -> dict:
         db.rollback()
         log.exception("task import failed")
         raise HTTPException(500, failed)
+    if made["announce"]:
+        made["announce"](defer)
     notify = bool(body.notify_assignees)
     # What the 'created' rules asked for once the rows exist (see the
     # docstring): rule emails only when notifying, comments silently, and a
@@ -786,18 +916,24 @@ def run_import(db: Session, user: dict, body, defer=None) -> dict:
             log.exception("import assignment bells failed")
         if defer is not None:
             defer(_queue_assignment_mail, ctx.actor, assigned)
-    if notify and ctx.project is not None and ctx.project.follower_emails:
+    # Copies can land in several projects: each one's followers hear once.
+    projects = ([ctx.project] if ctx.project is not None
+                else [ctx.project_of(pid) for pid in sorted({r.copy["data"]["project_id"] for r in good if r.copy})])
+    for project in projects if notify else ():
+        if project is None or not project.follower_emails:
+            continue
+        here = [r for r in good if not r.copy or r.copy["data"]["project_id"] == project.id]
         # The project's followers: one grouped notice for the whole import.
         # About one imported top-level task (an open one when there is one:
         # a batched follower email about a completed task is dropped).
-        top = [r.task_id for r in sorted(good, key=lambda r: ((r.status or "") == "completed", r.index))
+        top = [r.task_id for r in sorted(here, key=lambda r: ((r.status or "") == "completed", r.index))
                if r.parent is None]
         if top:
             import task_notify as _mail   # the module (task_notify here is the bell helper)
             # Whoever already got the import's assignment notice is not told
             # twice (the regular follower events skip assignees the same way).
             (defer or (lambda fn, *a, **k: fn(*a, **k)))(
-                _mail.notify_project_import, ctx.project.id, top[0], ctx.actor, len(good),
+                _mail.notify_project_import, project.id, top[0], ctx.actor, len(here),
                 skip=sorted(assigned))
     fire_task_event("", "bulk")
     return {
@@ -863,7 +999,8 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
             import_key: str = "") -> dict:
     """Everything in one transaction; the caller rolls back on any raise."""
     from routers.tasks import (TaskCreate, _new_task_row, _follow_as_actor, validate_task_payload,
-                               _apply_completion, _resolve_completed)
+                               _apply_completion, _resolve_completed, _auto_gates, _announce_auto_moves,
+                               _lock_task_rows, _narrow_to_parent)
     import code_sequence
     db, user, actor, now = ctx.db, ctx.user, ctx.actor, now_iso()
     project = ctx.project
@@ -911,9 +1048,15 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
     placeholders = _Placeholders()
     assigned: dict = {}
     autos = []
+    # A copied subtask joins its main task's list: those rows are locked first
+    # and read again under the lock, as create_task does for one subtask.
+    mains = {r.copy["main"].id: r.copy["main"] for r in order if r.copy and r.copy["main"] is not None}
+    if mains:
+        _lock_task_rows(db, list(mains))
+        (db.query(models.Task).filter(models.Task.id.in_(list(mains))).populate_existing().all())
     for i, r in enumerate(order):
         tid = gen_id()
-        parent = r.parent.task if r.parent is not None else None
+        parent = r.copy["main"] if r.copy else (r.parent.task if r.parent is not None else None)
         data = {
             "title": r.title, "description": r.description, "type": "task",
             "status": r.status, "priority": r.priority,
@@ -926,6 +1069,10 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
             "assignee_emails": list(r.assignees), "follower_emails": [],
             "custom_field_values": dict(r.values),
         }
+        level = ctx.access_level
+        if r.copy:
+            data.update(r.copy["data"])
+            level = _narrow_to_parent(r.copy["level"], parent)
         # Same normalization a typed create gets (status is matched above,
         # against this project's own statuses).
         checked = {k: v for k, v in data.items() if k not in ("status", "parent_task_id")}
@@ -935,7 +1082,9 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
             raise HTTPException(422, f"Row {r.n}: {e.detail}")
         data.update({k: checked[k] for k in ("tags", "assignee_emails", "follower_emails")})
         t = _new_task_row(db, TaskCreate(**data), tid=tid, code=placeholders.code(i), company_id=ctx.company_id,
-                          access_level=ctx.access_level, user=user, now=now, field_defs=ctx.defs)
+                          access_level=level, user=user, now=now, field_defs=ctx.defs)
+        if r.copy and level != r.copy["level"]:
+            t.narrowed_by = parent.id   # private because of its main task (_create_task)
         set_task_assignees(t, data["assignee_emails"])
         _follow_as_actor(t, actor)
         task_due.init_due(t, actor)
@@ -977,7 +1126,9 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
     # instead (entity_kind "person"): it hangs off no activity_ids list, and
     # the Activity Log reads it as "<actor> added N tasks".
     count = f"{len(order)} task{'' if len(order) == 1 else 's'}"
-    if ctx.source in ("paste", "typed"):
+    if ctx.source == "copy":
+        detail = f"duplicated {count}"
+    elif ctx.source in ("paste", "typed"):
         detail = f"added {count}"
     else:
         name = (body.file_name or "").strip()[:200] or "a file"
@@ -996,12 +1147,20 @@ def _create(ctx: _Context, body, good: list[_Row], used_sections: set, used_opti
     # The codes, last of all: the counter's row lock is held from here to
     # the commit just below, not while the rows above were built.
     placeholders.swap(db, code_sequence.next_task_codes(db, len(order)))
+    # A main task that is scheduled automatically takes its dates from its
+    # subtasks, the new copies included (create_task). After the swap: this
+    # flushes.
+    moves = []
+    for main in mains.values():
+        if task_schedule.is_auto(main):
+            moves += task_schedule.reschedule_successors(db, main, actor=actor, can_edit=_auto_gates(db, user)[0])
     wf_write_buffered(db)
     # Ids taken before the commit expires the rows (each read after it would
     # re-SELECT its row).
     assigned_ids = {who: [t.id for t in tasks] for who, tasks in assigned.items()}
     db.commit()
-    return {"assigned": assigned_ids, "autos": autos}
+    return {"assigned": assigned_ids, "autos": autos,
+            "announce": (lambda defer: _announce_auto_moves(moves, actor, defer)) if moves else None}
 
 
 def _ring_assignment_bells(db: Session, project, assigned: dict) -> None:
