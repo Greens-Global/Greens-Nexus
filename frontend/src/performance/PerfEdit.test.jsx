@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // Performance, changed after the fact (Neil, 12/22/2026): action items, talking
 // points, progress updates and wins are edited where they are read; and Done on
 // a goal or a 1:1 never throws typed work away without asking.
 const m = vi.hoisted(() => ({
   perfGoal: vi.fn(), perfCheckinUpdate: vi.fn(), perfOneOnOne: vi.fn(), perfActionUpdate: vi.fn(), perfActionRemove: vi.fn(),
-  perfAgendaUpdate: vi.fn(), perfOneOnOneMove: vi.fn(), getPeopleDirectory: vi.fn(),
+  perfAgendaUpdate: vi.fn(), perfMeetingUpdate: vi.fn(), perfGoalCheckin: vi.fn(), perfOneOnOneMove: vi.fn(), getPeopleDirectory: vi.fn(),
 }));
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => m[k] || (() => Promise.resolve({})) }), getActAsSessionId: () => '' }));
 
@@ -58,6 +58,16 @@ describe('a goal', () => {
     const onClose = await open();
     press(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a note with the number cleared leaves the goal where it stands', async () => {
+    m.perfGoalCheckin.mockResolvedValue(GOAL);
+    await open();
+    type(screen.getByRole('spinbutton'), '');
+    expect(screen.getByRole('button', { name: 'Save Update' }).disabled).toBe(true);
+    type(screen.getByPlaceholderText('What moved, what is in the way?'), 'Waiting on IT');
+    fireEvent.click(screen.getByRole('button', { name: 'Save Update' }));
+    await waitFor(() => expect(m.perfGoalCheckin).toHaveBeenCalledWith('g1', { note: 'Waiting on IT' }));
   });
 
   it('Edit takes the place of a typed note only after asking', async () => {
@@ -131,6 +141,41 @@ describe('a 1:1', () => {
     type(screen.getByLabelText('Talking Point'), 'Promotion');
     fireEvent.click(within(screen.getByRole('form', { name: 'Edit Promtion' })).getByRole('button', { name: /^Save/ }));
     await waitFor(() => expect(m.perfAgendaUpdate).toHaveBeenCalledWith('p1', { text: 'Promotion' }));
+  });
+
+  it('the other person\'s notes come in, and are never replaced by an untouched box', async () => {
+    const theirs = series();
+    theirs.meetings[0] = { ...theirs.meetings[0], sharedNotes: 'From Max', notesAt: '2099-01-01' };
+    m.perfAgendaUpdate.mockResolvedValue(theirs);
+    m.perfMeetingUpdate.mockResolvedValue(theirs);
+    await open();
+    const rewordPoint = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Promtion' }));
+      type(screen.getByLabelText('Talking Point'), 'Promotion');
+      fireEvent.click(within(screen.getByRole('form', { name: 'Edit Promtion' })).getByRole('button', { name: /^Save/ }));
+      await waitFor(() => expect(m.perfAgendaUpdate).toHaveBeenCalled());
+    };
+    await rewordPoint();
+    await waitFor(() => expect(screen.getByLabelText('Shared Notes').value).toBe('From Max'));
+    press(screen.getByRole('button', { name: /Mark as Done/ }));
+    await waitFor(() => expect(m.perfMeetingUpdate).toHaveBeenCalledWith('m1', { status: 'done' }));
+  });
+
+  it('notes typed over an older save say so to the server', async () => {
+    const theirs = series();
+    theirs.meetings[0] = { ...theirs.meetings[0], sharedNotes: 'From Max', notesAt: '2099-01-01' };
+    m.perfAgendaUpdate.mockResolvedValue(theirs);
+    m.perfMeetingUpdate.mockResolvedValue(theirs);
+    await open();
+    type(screen.getByLabelText('Shared Notes'), 'Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Promtion' }));
+    type(screen.getByLabelText('Talking Point'), 'Promotion');
+    fireEvent.click(within(screen.getByRole('form', { name: 'Edit Promtion' })).getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(m.perfAgendaUpdate).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.getByLabelText('Shared Notes').value).toBe('Mine');
+    press(screen.getByRole('button', { name: 'Save Notes' }));
+    await waitFor(() => expect(m.perfMeetingUpdate).toHaveBeenCalledWith('m1', { shared_notes: 'Mine', notes_at: '' }));
   });
 
   it('Done, and another meeting, both ask about notes that are not saved', async () => {

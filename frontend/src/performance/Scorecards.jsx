@@ -229,7 +229,7 @@ export function ScorecardSettings({ company = '', toastOk, toastErr }) {
         <span>Each role picks the KPIs it is scored on and how much each counts. Nexus KPIs are measured from what Nexus already records; manual ones are rated by the manager with a reason and may carry at most {data.manualMax}% of the weight. Copy From fills a role from another role or a shared set. Rules change only from the first of a month, so a score is always explained by the rules that applied.</span>
       </p>
       {data.roles.length === 0 && <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>No job roles yet - add them under People &gt; Roles.</p>}
-      {data.roles.map((r) => <RoleCard key={r.id} role={r} roles={data.roles} shared={data.shared} nextMonth={data.nextMonth} company={company} onSave={saveRole} {...common} />)}
+      {data.roles.map((r) => <RoleCard key={r.id} role={r} roles={data.roles} shared={data.shared} nextMonth={data.nextMonth} company={company} onSave={saveRole} {...common} canEdit={common.canEdit && r.canEdit !== false} />)}
 
       <div className="nx-set-pad" style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }} data-shared-sets="">
         <span style={{ fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}><Copy size={14} /> Shared Sets</span>
