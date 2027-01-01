@@ -88,6 +88,8 @@ function TaskChecklist({ task, people = [], canEdit = true, canConvert = false, 
   // box is emptied the moment a line is entered, so a failed save used to
   // lose them - a pasted list most of all.
   const [unsaved, setUnsaved] = useState(null);
+  // A new name the server did not take, kept the same way: { item, words, why }.
+  const [notRenamed, setNotRenamed] = useState(null);
   const taskId = task?.id;
 
   const revision = `${task?.checklistTotal}:${task?.checklistDone}`;
@@ -182,10 +184,22 @@ function TaskChecklist({ task, people = [], canEdit = true, canConvert = false, 
     } catch (e) { fail(e); } finally { setOrder(null); }
   };
 
+  const rename = async (item, words) => {
+    setNotRenamed(null);
+    stage(item.id, { title: words });
+    try {
+      const res = await api.updateTaskChecklistItem(item.id, { title: words });
+      setItems((prev) => prev.map((i) => (i.id === item.id ? res.item : i)));
+      takeTask(res);
+    } catch (e) {
+      setNotRenamed({ item, words, why: e?.message || '' });
+      if (e?.isNetworkError || e?.status >= 500) reload();
+    } finally { finish(item.id); }
+  };
   const commitRename = (item) => {
     const v = editText.trim();
     setEditingId(null);
-    if (v && v !== item.title) update(item, { title: v });
+    if (v && v !== item.title) rename(item, v);
   };
 
   if (!items) return retryNotice || <div style={{ fontSize: 13, color: NX.faint, padding: '4px 0' }}>Loading checklist…</div>;
@@ -251,6 +265,12 @@ function TaskChecklist({ task, people = [], canEdit = true, canConvert = false, 
       )}
       {!readFailed && !canEdit && items.length === 0 && <div style={{ fontSize: 13, color: NX.faint }}>No checklist on this task.</div>}
       {error && <div style={{ fontSize: 12, color: NX.redInk, marginTop: 6 }}>{error}</div>}
+      {notRenamed && (
+        <div role="alert" data-testid="checklist-not-renamed" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
+          <span>"{notRenamed.item.title}" was not changed to "{notRenamed.words}".{notRenamed.why ? ` ${notRenamed.why}` : ''}</span>
+          <button type="button" onClick={() => rename(notRenamed.item, notRenamed.words)} style={{ ...btn('outline'), padding: '3px 8px', fontSize: 12 }}>Try Again</button>
+        </div>
+      )}
       {unsaved && (
         <div role="alert" data-testid="checklist-unsaved" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, fontSize: 12, color: NX.redInk, marginTop: 6 }}>
           <span>

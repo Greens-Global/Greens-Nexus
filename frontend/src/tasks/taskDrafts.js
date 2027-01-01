@@ -18,7 +18,7 @@
 // A ticket's unsent reply is kept here too (tickets/ticketDrafts.js, kind
 // 'ticketReply'): same store, same week, one draft per ticket and person.
 import { useCallback, useSyncExternalStore } from 'react';
-import { isEmptyDoc } from './RichDescription';
+import { isBlankDoc } from './lib';
 
 const STORE_KEY = 'nexus.taskDrafts';
 export const TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -42,6 +42,10 @@ function save() {
     for (const [k, d] of Object.entries(drafts)) {
       if (!hasWords(d)) continue;
       const { files: _files, ...rest } = d;
+      // Nor a picture still held inline: megabytes, written again on every key.
+      // An edit keeps its own - without them, saving it would take them off.
+      if (rest.text && rest.kind !== 'edit') rest.text = rest.text.replace(/<img\b[^>]*\bsrc="data:[^"]*"[^>]*>/gi, '');
+      if (!hasWords(rest)) continue;
       delete rest.mem;
       out[k] = rest;
     }
@@ -65,7 +69,7 @@ export function hasWords(d) {
   if (d.files?.length) return true;
   const t = d.text || '';
   if (d.kind === 'checklist' || d.kind === 'subtask') return !!t.trim();
-  if (isEmptyDoc(t)) return false;
+  if (isBlankDoc(t)) return false;
   // An edit that still reads as the saved comment is nothing to lose.
   return !(d.kind === 'edit' && d.original != null && t === d.original);
 }

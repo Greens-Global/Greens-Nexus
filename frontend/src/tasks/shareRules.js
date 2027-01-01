@@ -7,7 +7,7 @@
 // along both ways - tasks._cascade_level). Since Oct 23 2026 the person
 // opening it may keep them private instead, and a subtask private only
 // because of its parent may be kept private on its own (Keep Private).
-import { taskRoleFor, roleAtLeast } from './lib';
+import { taskRoleFor, roleAtLeast, taskAssignees, taskProjectIds } from './lib';
 
 // Keep Private cuts people out, so it takes the bar for opening a task up
 // (the server's tasks._may_open_up): a manager, the task's owner or creator,
@@ -24,6 +24,40 @@ export function mayOpenUp(task, { projects = [], teams = [], taskById = null, em
   if (!cur?.projectId) return false;
   const role = taskRoleFor(task, { projects, teams, taskById, email, countAssignee: false });
   return !!role && roleAtLeast(role, 'editor');
+}
+
+/** Who can open `task`, by the server's rule (task_util.task_visible_to):
+ *    'company' - open to everyone: its own level, or a project open to everyone
+ *    'me'      - `email` is the only person on it
+ *    'people'  - private, to the people on it
+ *    'project' - private, to the people on it and in its project
+ *  A subtask private only because of its main task (narrowedBy) is open to
+ *  whoever can open that one. Managers open every task and are not counted.
+ *  What this browser cannot see (a project or a main task not in its lists)
+ *  is never read as "only me". */
+export function taskSight(task, { projects = [], taskById = {}, email = '' } = {}) {
+  if ((task.accessLevel || 'org') === 'org') return 'company';
+  const me = (email || '').toLowerCase();
+  const people = new Set();
+  let withProject = false;
+  let cur = task;
+  for (let depth = 0; cur && depth < 20; depth++) {
+    for (const e of [...taskAssignees(cur), cur.ownerId, cur.createdBy, ...(cur.followerIds || [])]) if (e) people.add(e.toLowerCase());
+    // A subtask with no project of its own is in its main task's.
+    let top = cur;
+    for (let d = 0; top && !top.projectId && top.parentTaskId && d < 20; d++) top = taskById[top.parentTaskId];
+    for (const id of new Set([top?.projectId, ...taskProjectIds(cur)].filter(Boolean))) {
+      withProject = true;
+      const p = projects.find((x) => x.id === id);
+      if (p && (p.accessLevel || 'org') === 'org') return 'company';
+    }
+    if (!cur.parentTaskId || cur.narrowedBy !== cur.parentTaskId) break;
+    cur = taskById[cur.parentTaskId];
+    if (!cur) return 'people';
+    if ((cur.accessLevel || 'org') === 'org') break;   // an open main task opens no private subtask
+  }
+  if (withProject) return 'project';
+  return people.size === 1 && people.has(me) ? 'me' : 'people';
 }
 
 export function shareRules(task, tasks = [], taskById = {}) {

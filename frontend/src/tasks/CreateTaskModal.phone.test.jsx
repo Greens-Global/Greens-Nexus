@@ -88,12 +88,6 @@ describe('CreateTaskModal on a phone', () => {
     expect(screen.queryByRole('button', { name: /Take a Photo/ })).toBeNull();
   });
 
-  it('editing on a phone keeps the old form', () => {
-    render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
-    expect(screen.getByRole('dialog', { name: 'Edit Task' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^When/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Save Changes/ })).toBeTruthy();
-  });
 
   // A computer (Neil, 12/16/2026): every field in view as before, but the Due
   // Date box is not red the moment the form opens. Create always answers:

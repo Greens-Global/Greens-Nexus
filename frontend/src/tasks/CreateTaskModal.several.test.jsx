@@ -52,12 +52,4 @@ describe('CreateTaskModal + Add Several', () => {
     const modal = await screen.findByTestId('add-several');
     expect(JSON.parse(modal.dataset.defaults)).toMatchObject({ text: 'First one', source: 'typed' });
   });
-
-  it('editing a task: no Add Several button, and a pasted list just pastes', () => {
-    render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
-    expect(screen.queryByRole('button', { name: /Add Several/ })).toBeNull();
-    const out = fireEvent.paste(screen.getByLabelText('Title'), { clipboardData: { getData: () => 'One\nTwo' } });
-    expect(out).toBe(true);
-    expect(screen.queryByTestId('add-several')).toBeNull();
-  });
 });

@@ -203,6 +203,25 @@ export function personScoped(tasks, f) {
   return flat ? (tasks || []).filter((t) => !isSection(t)) : topLevel(tasks);
 }
 
+// What a search looks in: the title, the code, the labels and the description's
+// WORDS - never its markup, where a picture's address made "storage" match
+// every task with a screenshot. Worked out once per task row (a changed task is
+// a new row), so a keystroke over the whole workspace strips nothing.
+const ENTITY = { '&nbsp;': ' ', '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const wordsOf = (html) => String(html || '')
+  .replace(/<(?:br|hr|img|\/?(?:p|div|li|ul|ol|h[1-6]|blockquote|pre|table|tr|t[dh]))\b[^>]*>/gi, ' ')
+  .replace(/<\/?[a-z][^>]*>/gi, '')
+  .replace(/&(?:nbsp|amp|lt|gt|quot|#39);/g, (e) => ENTITY[e]);
+const searchable = new WeakMap();   // task row -> its words, lowercased
+function searchText(task) {
+  let words = searchable.get(task);
+  if (words === undefined) {
+    words = [task.title, task.code, wordsOf(task.description), ...(task.tags || [])].join(' ').toLowerCase();
+    searchable.set(task, words);
+  }
+  return words;
+}
+
 // `formulaMatch(task, fieldId, wanted)` (optional): how a FORMULA column's
 // filter is answered - its value is computed (tasks/formula.js), not stored,
 // so only the caller holding the formula engine can say. It returns
@@ -248,9 +267,7 @@ export function matchesFilter(task, f = EMPTY_FILTER, taskById = null, formulaMa
   }
   if (!dueMatches(task, f.due || 'any', f.dueFrom, f.dueTo)) return false;
   if (f.search) {
-    const q = f.search.toLowerCase();
-    const hay = [task.title, task.code, task.description, ...(task.tags || [])].join(' ').toLowerCase();
-    if (!hay.includes(q)) return false;
+    if (!searchText(task).includes(f.search.toLowerCase())) return false;
   }
   return true;
 }
@@ -634,6 +651,15 @@ export function duplicateTaskData(t, overrides = {}) {
 /** Every project a task is in: its own, then any it is "also in". */
 export const taskProjectIdsOf = (task) =>
   [...new Set([task?.projectId, ...(task?.projectIds || [])].filter(Boolean))];
+
+/** The change that gives `task` the repeat rule `rec`. A rule makes an open
+ *  task Recurring, and taking it off puts a Recurring one back to Not Started.
+ *  A finished or missed one sends the rule alone: any status but Completed
+ *  reads as reopening it (the server's _resolve_completed). */
+export const recurrencePatch = (task, rec) => (task.completed ? { recurrence: rec } : {
+  recurrence: rec,
+  status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
+});
 
 /** The custom fields a task shows (Oct 13 2026): every field that is a column
  *  in ANY project the task is in - Property on IT Support shows on an IT
@@ -1283,6 +1309,11 @@ export async function externalizeInlineImages(html, upload) {
   return out;
 }
 
+/** A comment's pictures still held inline (pasted into a reply or an edit),
+ *  stored as files, the comment pointing at them - never megabytes of picture
+ *  in its text. One that could not be stored stays inline. */
+export const storeInlineImages = (html) => externalizeInlineImages(html, async (file) => ({ url: await storeTaskFile(file) }));
+
 export async function uploadTaskAttachment(taskId, file, extra = {}, onProgress) {
   const size = `${Math.max(1, Math.round(file.size / 1024))} KB`;
   const kind = attachmentKindOf(file);
@@ -1345,6 +1376,14 @@ export async function uploadFilesToTask(taskId, files) {
   return failed;
 }
 
+/** What to tell someone whose task was made but some of its subtasks were
+ *  not: each one named ([{ title, error }]), so it can be added again. */
+export function notAddedText(failed) {
+  const names = failed.map((x) => `"${x.title}"`).join(', ');
+  const why = failed.find((x) => x.error)?.error;
+  return `The task was created, but ${failed.length === 1 ? 'this subtask was' : `${failed.length} subtasks were`} not added: ${names}.${why ? ` ${why}` : ''} Open the task and add ${failed.length === 1 ? 'it' : 'them'} again under Subtasks.`;
+}
+
 /** What to tell someone whose task saved but some files did not attach. */
 export function notAttachedText(failed, verb = 'created') {
   const names = failed.map((x) => `"${x.name}"`).join(', ');
@@ -1405,6 +1444,10 @@ export function taskIdFromUrl() {
  * with no words is a document, so this is stricter than RichDescription's
  * isEmptyDoc. An unchanged description must not save (11/17/2026). */
 const blankDoc = (html) => /^(?:<p>\s*<\/p>)*$/.test(String(html || ''));
+/** Nothing in it at all: no words and no picture. What a comment box goes by -
+ *  a screenshot says something without a word (isEmptyDoc reads words only). */
+export const isBlankDoc = (html) => !/<img\b[^>]*?\ssrc\s*=\s*["']?[^"'\s>]/i.test(String(html || ''))
+  && !String(html || '').replace(/<[^>]*>/g, '').trim();
 export const sameDoc = (a, b) => String(a || '') === String(b || '') || (blankDoc(a) && blankDoc(b));
 
 /** Take ?task= off the address once a view has read it (11/17/2026). Left

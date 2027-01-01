@@ -15,14 +15,36 @@ import { loadTaskData, loadOlderTasks, withRecent, withOlder, taskSnapshot, reme
 
 import { noteStatusChanges } from './recentChanges';
 import { applyFieldUpdate } from './formula';
-import { moveUndoBody } from './lib';
+import { isBlankDoc, moveUndoBody, storeInlineImages } from './lib';
 import { dialog } from '../ui/dialog';
 
+// The task list in two layers: `base` is what the server last said, `edits`
+// the saves still on their way ({ n, id, patch }, oldest first), and `tasks` -
+// what every screen reads - is the edits laid over the base. So no server row
+// that lands meanwhile (an earlier save's answer, a refetch, a bulk change)
+// can take back a field whose save has not answered, and a refused save goes
+// back by leaving the list of edits: nothing else moves.
+const layEdits = (base, edits) => {
+  if (!edits.length) return base;
+  const over = new Map();
+  for (const e of edits) over.set(e.id, { ...over.get(e.id), ...e.patch });
+  return base.map((t) => (over.has(t.id) ? { ...t, ...over.get(t.id) } : t));
+};
+const startTasks = (base) => ({ base, edits: [], tasks: base });
+// A function or an array is a write to the base; { edit } adds a save on its
+// way; { done } takes it out, with the base write that goes with it (`set`).
 function tasksReducer(prev, v) {
-  const next = typeof v === 'function' ? v(prev) : v;
-  noteStatusChanges(prev, next);
-  return next;
+  const act = typeof v === 'function' || Array.isArray(v) ? { set: v } : v;
+  const base = act.set === undefined ? prev.base : typeof act.set === 'function' ? act.set(prev.base) : act.set;
+  let edits = prev.edits;
+  if (act.edit) edits = [...edits, act.edit];
+  if (act.done) edits = edits.filter((e) => e.n !== act.done);
+  if (base === prev.base && edits === prev.edits) return prev;
+  const tasks = layEdits(base, edits);
+  noteStatusChanges(prev.tasks, tasks);
+  return { base, edits, tasks };
 }
+const sameRow = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 const Ctx = createContext(null);
 
@@ -140,13 +162,21 @@ export function TasksProvider({ children }) {
   // its new column / group can still glow. A reducer so it runs before any
   // row renders the new list; the note is idempotent, so StrictMode's double
   // call is harmless. `setTasks` keeps useState's (value | updater) contract.
-  const [tasks, setTasks] = useReducer(tasksReducer, seed?.tasks?.tasks || []);
+  const [taskState, setTasks] = useReducer(tasksReducer, seed?.tasks?.tasks || [], startTasks);
+  const { tasks, base: serverTasks } = taskState;
   // The latest task list for the loads and the actions below, which need a row
   // as it was BEFORE an optimistic change without re-creating themselves on
   // every tasks change (updateTask's identity is a dependency all over the
   // module).
   const tasksRef = useRef(tasks);
-  useEffect(() => { tasksRef.current = tasks; }, [tasks]);
+  const baseRef = useRef(serverTasks);   // the same list without the edits still on their way
+  useEffect(() => { tasksRef.current = tasks; baseRef.current = serverTasks; }, [tasks, serverTasks]);
+  // When a write of this browser's last touched a row. A read that was sent
+  // before that may not hold it, so it never replaces that row (refetchTasks).
+  const clock = useRef(0);
+  const touched = useRef(new Map());
+  const touch = useCallback((ids) => { clock.current += 1; for (const id of ids) touched.current.set(id, clock.current); }, []);
+  const touchedSince = useCallback((id, at) => (touched.current.get(id) || 0) > at, []);
   const [projects, setProjects] = useState(seed?.projects || []);
   const [portfolios, setPortfolios] = useState(seed?.portfolios || []);
   const [teams, setTeams] = useState(seed?.teams || []);
@@ -241,26 +271,38 @@ export function TasksProvider({ children }) {
       // covers this ask (landTasks reads the delta after it); one that failed
       // is asked for again, its recent part only.
       if (wireRef.current.loads) { wireRef.current.asked = true; return; }
-      const held = tasksRef.current;
+      const held = baseRef.current;
       const v = await api.getTasksDelta('', 'recent');
       setTasks((prev) => withRecent(prev, v?.tasks || [], held));
       sinceRef.current = sinceRef.current || v?.serverTime || '';
       return;
     }
+    const sent = clock.current;
     const { tasks: changed, deletedIds, serverTime } = await api.getTasksDelta(sinceRef.current);
+    // A row saved, made or deleted here while this read was on the wire keeps
+    // what is held, and the cursor stays back so the next read covers it.
+    const ours = new Set([...(changed || []).map((t) => t.id), ...(deletedIds || [])].filter((id) => touchedSince(id, sent)));
     setTasks((prev) => {
       const byId = new Map(prev.map((x) => [x.id, x]));
-      for (const t of changed || []) byId.set(t.id, t);
+      // Nothing new (most polls, and the rows of the 30 second overlap): the
+      // same list, so no screen redraws.
+      let moved = false;
+      for (const t of changed || []) {
+        const old = byId.get(t.id);
+        if (ours.has(t.id) || (old && sameRow(old, t))) continue;
+        byId.set(t.id, t);
+        moved = true;
+      }
       // A row the server returns as changed is live, whatever tombstone came
       // with it: a task deleted and then restored (Undo, the Recycle Bin)
       // still has its delete-log entry, and dropping it here would make the
       // restored task vanish until a reload (Oct 21 2026).
       const live = new Set((changed || []).map((t) => t.id));
-      for (const id of deletedIds || []) if (!live.has(id)) byId.delete(id);
-      return [...byId.values()];
+      for (const id of deletedIds || []) if (!live.has(id) && !ours.has(id) && byId.delete(id)) moved = true;
+      return moved ? [...byId.values()] : prev;
     });
-    sinceRef.current = serverTime;
-  }, []);
+    if (!ours.size) sinceRef.current = serverTime;
+  }, [touchedSince]);
   // A full load landing. Rows edited, added or deleted here while it was on
   // the wire keep what the screen shows. They are only known good as of the
   // cursor from before, so the EARLIER of the two is kept and the delta is
@@ -283,7 +325,7 @@ export function TasksProvider({ children }) {
   const olderMissing = useRef(false);
   const loadOlder = useCallback(async () => {
     olderMissing.current = false;
-    const held = tasksRef.current;
+    const held = baseRef.current;
     const older = await loadOlderTasks();
     if (!older) { olderMissing.current = true; return; }
     if (older.length) setTasks((prev) => withOlder(prev, older, held));
@@ -291,7 +333,7 @@ export function TasksProvider({ children }) {
   }, []);
 
   const loadCore = useCallback(async () => {
-    if (!wireRef.current.loads) wireRef.current.held = tasksRef.current;
+    if (!wireRef.current.loads) wireRef.current.held = baseRef.current;
     wireRef.current.loads += 1;
     let firstPaintLeft = FIRST_PAINT.length;
     let firstPaintFailed = false;
@@ -554,9 +596,26 @@ export function TasksProvider({ children }) {
   const projectName = useCallback((id) => projectById(id)?.name || '', [projectById]);
   const teamName = useCallback((id) => teamById(id)?.name || '', [teamById]);
 
+  // Puts a row (or part of one) the server answered with in place.
   const patchLocalTask = useCallback((id, patch) => {
+    touch([id]);
     setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
-  }, []);
+  }, [touch]);
+  // Whole rows a write answered with. One that another write of ours touched
+  // while this one was out may be the older of the two: the delta settles it.
+  const landRows = useCallback((rows, sent) => {
+    const map = new Map((rows || []).map((r) => [r.id, r]));
+    if (!map.size) return;
+    const crossed = [...map.keys()].some((id) => touchedSince(id, sent));
+    touch(map.keys());
+    setTasks((prev) => prev.map((t) => map.get(t.id) || t));
+    if (crossed) refetchTasks().catch(() => {});
+  }, [touch, touchedSince, refetchTasks]);
+  // A new row goes first - once: a refetch may have brought it already.
+  const addRow = useCallback((row) => {
+    touch([row.id]);
+    setTasks((prev) => [row, ...prev.filter((t) => t.id !== row.id)]);
+  }, [touch]);
 
   // A later due date can come back held for approval (Oct 13 2026, backend
   // task_due.needs_approval): the task keeps its date, so say what happened -
@@ -600,9 +659,9 @@ export function TasksProvider({ children }) {
   // ── Task actions ─────────────────────────────────────────────────────────
   const createTask = useCallback(async (data) => {
     const created = takeDropped(await api.createTask(toBody(data)));
-    setTasks((prev) => [created, ...prev]);
+    addRow(created);
     return created;
-  }, [takeDropped]);
+  }, [takeDropped, addRow]);
 
   // What a failed save says - for EVERY failure (11/17/2026). A refusal (the
   // server answered: a status) keeps its alert. A save that never reached
@@ -616,35 +675,38 @@ export function TasksProvider({ children }) {
     else offerRef.current?.(`Not saved. ${e?.message || 'Try again.'}`, null);
   }, []);
 
+  // One task's saves go out one at a time, in the order they were made: sent
+  // together, the server could take the older of two changes to one field last.
+  const lanes = useRef(new Map());   // task id -> the save everything after it waits for
+  const editSeq = useRef(0);
   // `quiet`: the caller says what went wrong itself (Move To's dialog), so
   // no alert here as well.
   const updateTask = useCallback(async (id, patch, { quiet = false } = {}) => {
-    // Snapshot the fields this patch touches, so a refused save can put them
-    // back. The delta refetch alone cannot: it only returns rows that CHANGED
-    // on the server, and a refused row did not - the optimistic value stuck.
-    const before = tasksRef.current.find((t) => t.id === id);
-    const keys = Object.keys(patch || {});
-    patchLocalTask(id, patch);                     // optimistic
+    const n = editSeq.current += 1;
+    setTasks({ edit: { n, id, patch } });          // optimistic
+    const ahead = lanes.current.get(id);
+    let sent = clock.current;
+    const send = () => { sent = clock.current; return api.updateTask(id, toBody(patch)); };
+    const answer = ahead ? ahead.then(send) : Promise.resolve(send());
+    const lane = answer.then(() => {}, () => {});
+    lanes.current.set(id, lane);
+    lane.then(() => { if (lanes.current.get(id) === lane) lanes.current.delete(id); });
     try {
       // `moved` (11/08/2026): the tasks automatic scheduling placed again
       // with this edit, each with its row - put in place here, and said.
-      const { moved, ...saved } = (await api.updateTask(id, toBody(patch))) || {};
-      setTasks((prev) => prev.map((t) => (t.id === id ? saved : t)));
-      for (const m of moved || []) if (m?.task?.id) patchLocalTask(m.task.id, m.task);
+      const { moved, ...saved } = (await answer) || {};
+      const crossed = touchedSince(id, sent);
+      touch([id]);
+      setTasks({ done: n, set: (prev) => prev.map((t) => (t.id === id ? saved : t)) });
+      if (crossed) refetchTasks().catch(() => {});
+      landRows((moved || []).map((m) => m?.task).filter((t) => t?.id), sent);
       if (moved?.length) offerRef.current?.(`${moved.length} task${moved.length === 1 ? '' : 's'} moved to follow this change`, null);
       announceHeld([saved], patch);
       return saved;
     } catch (e) {
-      if (before) {
-        // Only a field still showing THIS change goes back - a later edit to
-        // the same field (or a fresher server copy) is left alone.
-        setTasks((prev) => prev.map((t) => {
-          if (t.id !== id) return t;
-          const back = {};
-          for (const k of keys) if (t[k] === patch[k]) back[k] = before[k];
-          return { ...t, ...back };
-        }));
-      }
+      // Only THIS change goes back - to what the server holds now, under any
+      // later edit still on its way.
+      setTasks({ done: n });
       refetchTasks().catch(() => {});
       // Surfaces things like a dependency-gate rejection (blocked by an
       // unfinished FS/SS/FF/SF task) - the optimistic change above was just
@@ -652,7 +714,7 @@ export function TasksProvider({ children }) {
       if (!quiet) sayNotSaved(e, 'Could not update this task.');
       throw e;
     }
-  }, [patchLocalTask, refetchTasks, announceHeld, sayNotSaved]);
+  }, [landRows, touch, touchedSince, refetchTasks, announceHeld, sayNotSaved]);
 
   // Undo toast - one at a time; label + a run() that reverses the action.
   // A null run() is a plain notice (no Undo button) in the same spot.
@@ -739,12 +801,13 @@ export function TasksProvider({ children }) {
   // delete - the delta refetch never returns a row the server did not change.
   const putBack = useCallback((rows) => {
     if (!rows.length) return;
+    touch(rows.map((r) => r?.id));
     setTasks((prev) => {
       const have = new Set(prev.map((t) => t.id));
       const missing = rows.filter((r) => r && !have.has(r.id));
       return missing.length ? [...missing, ...prev] : prev;
     });
-  }, []);
+  }, [touch]);
 
   // Undo of a delete. DELETE /tasks/{id} moves the task to Trash (task_trash.py),
   // so undo RESTORES it - same id, comments, attachments, history and the
@@ -756,6 +819,7 @@ export function TasksProvider({ children }) {
     const rows = results.filter((r) => r.status === 'fulfilled' && r.value?.id).map((r) => r.value);
     if (rows.length) {
       const map = Object.fromEntries(rows.map((r) => [r.id, r]));
+      touch(rows.map((r) => r.id));
       setTasks((prev) => [...rows, ...prev.filter((t) => !map[t.id])]);
     }
     refetchTasks().catch(() => {});
@@ -767,10 +831,11 @@ export function TasksProvider({ children }) {
         : `Could not restore ${failed.length} of ${ids.length} tasks. ${why}`);
     }
     return { restored: rows.length, failed: failed.length };
-  }, [refetchTasks]);
+  }, [refetchTasks, touch]);
 
   const deleteTask = useCallback(async (id) => {
-    const gone = tasksRef.current.find((t) => t.id === id);
+    const gone = baseRef.current.find((t) => t.id === id);
+    touch([id]);
     setTasks((prev) => prev.filter((t) => t.id !== id));   // optimistic
     try {
       await api.deleteTask(id);
@@ -779,8 +844,9 @@ export function TasksProvider({ children }) {
       refetchTasks().catch(() => {});
       throw e;
     }
+    touch([id]);
     if (gone) offerUndo(`Deleted "${(gone.title || '').slice(0, 40)}"`, () => { restoreTasks([id]).catch(() => {}); });
-  }, [refetchTasks, offerUndo, putBack, restoreTasks]);
+  }, [refetchTasks, offerUndo, putBack, restoreTasks, touch]);
 
   // Several tasks in one go (bulk bar, Data Quality): one batch, ONE toast,
   // and its Undo restores every one that was deleted. A refused delete puts
@@ -793,7 +859,7 @@ export function TasksProvider({ children }) {
   const deleteTasks = useCallback(async (ids) => {
     const list = [...new Set(ids)];
     if (!list.length) return { deleted: 0, failed: 0, error: null };
-    const gone = Object.fromEntries(tasksRef.current.filter((t) => list.includes(t.id)).map((t) => [t.id, t]));
+    const gone = Object.fromEntries(baseRef.current.filter((t) => list.includes(t.id)).map((t) => [t.id, t]));
     const drop = new Set(list);
     const parentOf = new Map(tasksRef.current.map((t) => [t.id, t.parentTaskId]));
     const topOf = (id, ids) => {   // the highest task in `ids` this one sits under, or itself
@@ -802,6 +868,7 @@ export function TasksProvider({ children }) {
       for (let p = parentOf.get(id); p && !seen.has(p); p = parentOf.get(p)) { seen.add(p); if (ids.has(p)) top = p; }
       return top;
     };
+    touch(list);
     setTasks((prev) => prev.filter((t) => !drop.has(t.id)));   // optimistic
     const sent = [];               // the DELETEs that landed - what Undo restores
     const refused = new Map();     // id -> why
@@ -813,6 +880,7 @@ export function TasksProvider({ children }) {
       left = left.filter((id) => !refused.has(id) && refused.has(topOf(id, ids)));
     }
     const deletedIds = list.filter((id) => !refused.has(id));
+    touch(deletedIds);
     const failedIds = list.filter((id) => refused.has(id));
     if (failedIds.length) {
       putBack(failedIds.map((id) => gone[id]).filter(Boolean));
@@ -826,20 +894,20 @@ export function TasksProvider({ children }) {
     }
     const error = failedIds.length ? refused.get(failedIds[0]) : null;
     return { deleted: deletedIds.length, failed: failedIds.length, error };
-  }, [refetchTasks, offerUndo, putBack, restoreTasks]);
+  }, [refetchTasks, offerUndo, putBack, restoreTasks, touch]);
 
   const bulkUpdate = useCallback(async (ids, patch) => {
     try {
+      const sent = clock.current;
       const rows = await api.bulkUpdateTasks(ids, toBody(patch));
-      const map = Object.fromEntries(rows.map((r) => [r.id, r]));
-      setTasks((prev) => prev.map((t) => map[t.id] || t));
+      landRows(rows, sent);
       announceHeld(rows, patch);
       return rows;
     } catch (e) {
       sayNotSaved(e, 'Could not update these tasks.');
       throw e;
     }
-  }, [announceHeld, sayNotSaved]);
+  }, [announceHeld, sayNotSaved, landRows]);
 
   // Undo of a due-date move (the Calendar drag, Oct 22 2026): the server
   // takes the move out - no extension for the trip back, no second bell.
@@ -860,29 +928,29 @@ export function TasksProvider({ children }) {
   // rows it answers with land in the store. Answers the server's counts.
   const bulkDates = useCallback(async (ids, dates) => {
     try {
+      const sent = clock.current;
       const r = await api.bulkTaskDates(ids, dates);
-      const map = Object.fromEntries((r?.tasks || []).map((t) => [t.id, t]));
-      setTasks((prev) => prev.map((t) => map[t.id] || t));
+      landRows(r?.tasks, sent);
       return r;
     } catch (e) {
       sayNotSaved(e, 'Could not change the dates.');
       throw e;
     }
-  }, [sayNotSaved]);
+  }, [sayNotSaved, landRows]);
 
   // The batch bar's Add Label / Remove Label (Oct 22 2026): merged into each
   // task's own labels on the server, under its row locks - the answer lands.
   const bulkLabels = useCallback(async (ids, change) => {
     try {
+      const sent = clock.current;
       const rows = await api.bulkTaskLabels(ids, change);
-      const map = Object.fromEntries((rows || []).map((r) => [r.id, r]));
-      setTasks((prev) => prev.map((t) => map[t.id] || t));
+      landRows(rows, sent);
       return rows;
     } catch (e) {
       sayNotSaved(e, 'Could not change the labels.');
       throw e;
     }
-  }, [sayNotSaved]);
+  }, [sayNotSaved, landRows]);
 
   // Comments (loaded on demand, cached)
   // A failed read rejects: [] would say the task has no comments.
@@ -901,7 +969,9 @@ export function TasksProvider({ children }) {
   // `extra`: { parent_id } for a reply in a thread, { assignee_email } to make
   // the comment an action item (Oct 2026).
   const addComment = useCallback(async (taskId, body, extra = {}) => {
-    const c = await api.addTaskComment(taskId, { body, ...extra });
+    // Files alone: no words, not an empty paragraph the emails would quote.
+    const words = isBlankDoc(body) ? '' : await storeInlineImages(body);
+    const c = await api.addTaskComment(taskId, { body: words, ...extra });
     commentCache.current[taskId] = [...(commentCache.current[taskId] || []), c];
     refetchTasks().catch(() => {});
     return c;
@@ -1071,7 +1141,7 @@ export function TasksProvider({ children }) {
       // here too, wherever the server puts the list.
       const top = takeDropped(await api.createTaskFromTicket(id));
       const r = { ...top, task: takeDropped(top.task) };
-      setTasks((p) => [r.task, ...p.filter((x) => x.id !== r.task.id)]);
+      addRow(r.task);
       setTickets((p) => p.map((x) => (x.id === id ? r.ticket : x)));
       return r;
     },
@@ -1092,7 +1162,7 @@ export function TasksProvider({ children }) {
     // The main task comes back; its subtasks arrive with the refetch.
     startFromTemplate: async (id, data) => {
       const r = takeDropped(await api.useTaskTemplate(id, toBody(data)));
-      setTasks((p) => [r, ...p.filter((x) => x.id !== r.id)]);
+      addRow(r);
       refetchTasks().catch(() => {});
       return r;
     },
@@ -1213,7 +1283,7 @@ export function TasksProvider({ children }) {
     convertChecklistItem: async (itemId) => {
       const r = await api.convertTaskChecklistItem(itemId);
       const sub = takeDropped(r?.subtask);
-      if (sub?.id) setTasks((prev) => [sub, ...prev.filter((x) => x.id !== sub.id)]);
+      if (sub?.id) addRow(sub);
       if (r?.task?.id) patchLocalTask(r.task.id, r.task);
       return { subtask: sub, task: r?.task };
     },

@@ -18,7 +18,7 @@ import DictateButton from '../../components/DictateButton';
 import MoveTaskModal from '../MoveTaskModal';
 import { MyDayMenuItem } from '../MyDayToggle';
 import { useCanEditTask } from '../canEditTask';
-import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields } from '../lib';
+import { groupTasks, matchesFilter, sortTasks, topLevel, groupAddDefaults, fieldsForProject, teamInProject, teamColumnApplies, rootParent, effectiveProjectId, cfKey, taskAssignees, requiredFieldsFor, projectTracksTime, anyTaskTracksTime, todayISO, withTaskFields, recurrencePatch } from '../lib';
 import { formatMonthDay } from '../../lib/datetime';
 import { NX, FONT, btn, input as inputStyle, PRIORITY_META, PRIORITY_ORDER, STATUS_META, STATUS_ORDER, colorForKey, isMissed, MISSED_TITLE } from '../theme';
 import { useTableColumns, useTableSetting, ColResizer, nextSort, ResetColumnsButton } from '../tableCols';
@@ -537,7 +537,7 @@ function TaskRow({ t, cols, customFields = [], store, people, selected, toggleSe
             repeat={repeatOption({
               value: t.recurrence, seedDate: t.dueOn, subtask: !!t.parentTaskId,
               mainRule: t.parentTaskId ? store.taskById?.[t.parentTaskId]?.recurrence || null : null,
-              onChange: (r) => store.updateTask(t.id, { recurrence: r, status: r?.freq ? 'recurring' : (t.status === 'recurring' ? 'not_started' : t.status) }),
+              onChange: (r) => store.updateTask(t.id, recurrencePatch(t, r)),
             })} />
           <DueBadge task={t} nameOf={store.nameOf} compact />
         </div>
