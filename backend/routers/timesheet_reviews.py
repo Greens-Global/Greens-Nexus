@@ -14,7 +14,7 @@ from auth import get_current_user
 from database import get_db
 from models import TimesheetReview
 from routers.esign import _client_meta
-from routers.timeclock import _visible_emails, _with_delegations, require_approval_read, require_approval_write, require_team_write
+from routers.timeclock import _lock_time_sheet, _visible_emails, _with_delegations, require_approval_read, require_approval_write, require_team_write
 
 router = APIRouter(prefix="/timesheet-review", tags=["Timesheet review"],
                    dependencies=[Depends(get_current_user)])
@@ -78,6 +78,8 @@ class CloseEarlyIn(BaseModel):
 def _review(db: Session, rid: str) -> TimesheetReview:
     # Row-locked: the manager and the Backup Manager clicking Approve at the
     # same moment must not send two envelopes (CLAUDE.md - with_for_update).
+    # The person first, then the row - the one lock order (timeclock._lock_time_sheet).
+    _lock_time_sheet(db, db.query(TimesheetReview.employee_email).filter(TimesheetReview.id == rid).scalar() or "")
     r = db.query(TimesheetReview).filter(TimesheetReview.id == rid).with_for_update().first()
     if not r:
         raise HTTPException(404, "Time sheet review not found")

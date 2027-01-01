@@ -392,8 +392,8 @@ def split_figures(card: dict, start: str, end: str) -> dict:
 
 
 def _pinned_differs(db: Session, em: str, final, card: dict, start: str, end: str) -> bool:
-    """True when `final` (the period's finalization row) froze a rate or OT
-    rule the long card did not price [start, end] with."""
+    """True when `final` (the period's finalization row) froze a rate, an OT
+    rule or a company time rule the long card did not price [start, end] with."""
     if not final or not final.note:
         return False
     try:
@@ -404,6 +404,11 @@ def _pinned_differs(db: Session, em: str, final, card: dict, start: str, end: st
         return False
     rate = float(snap.get("rate") or 0)
     if (snap.get("rule") or card.get("overtimeRule")) != card.get("overtimeRule"):
+        return True
+    kept = snap.get("timeRules")
+    if isinstance(kept, dict) and any(
+            any((card.get(shown) or {}).get(k) != v for k, v in (kept.get(rule) or {}).items())
+            for rule, shown in (("rounding", "rounding"), ("autoLunch", "autoLunch"), ("breaks", "breakPolicy"))):
         return True
     for d in card.get("days") or []:
         if not (start <= d["date"] <= end):

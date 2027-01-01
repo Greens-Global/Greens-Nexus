@@ -215,6 +215,15 @@ def fix_reading(db: Session, row: dict, cache: dict | None = None) -> str:
 def fix_readings(db: Session, rows: list) -> list:
     """Adds `scheduleNote` to each pending punch fix row, in place."""
     cache: dict = {}
+    try:      # everyone's shifts in a few reads; one that cannot be read falls back to its own below
+        import shift_expect
+        want: dict = {}
+        for r in rows:
+            if r.get("status") == "pending" and r.get("action") == "add" and r.get("punchKind") in ("in", "out") and r.get("localDate"):
+                want.setdefault((r.get("employeeEmail") or "").strip().lower(), set()).add(date.fromisoformat(r["localDate"]))
+        cache = {(em, dd): s for em, days in shift_expect.expected_shifts_many(db, want).items() for dd, s in days.items()}
+    except Exception as e:   # noqa: BLE001
+        print(f"[timesheet_outcome] shifts not read together: {e}")
     for r in rows:
         if r.get("status") != "pending":
             continue

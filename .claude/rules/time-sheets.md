@@ -256,3 +256,19 @@ paths:
   a punch fix counts on Approvals' badge only. Never a second list of them.
   WAITING ON A SIGNATURE is one line, closed by default (Neil, same day); closed,
   it still says in red how many are past the wait.
+
+- **A shift belongs to the day it STARTED, across a period line too (the Workday
+  review, 12/31/2026, `test_time_core_review.py`).** `timeclock._own_punches` /
+  `_period_punches` are the ONE way to read a period's punches: the 2:30 AM
+  clock-out of a 11/30 shift is November's, never a lone clock-out on December
+  1. Never read `[start, end]` or `[start, end + 1]` straight from
+  `_live_punches` for hours, exceptions or counts. A route that changes a punch
+  asks the finalized and review guards about `_time_days` (its own date AND its
+  shift's) through `_guard_time_days`, after `_lock_time_sheet` - the one lock
+  order: the person, their envelope, then the review / request / punch rows;
+  Nexus Sign's callbacks never ask for the person. Finalize keeps the company's
+  rounding, auto-lunch and paid breaks (`timeRules` in the snapshot). Only HR's
+  Unlock opens a finalized period - never `revoke_approval`. Re-lock also
+  compares the hours and the pay without bonuses (`pay_figures`). An early close
+  ends whenever the review goes back to the manager. A punch saved offline that
+  the sheet refuses becomes a punch fix request, never lost.
