@@ -256,8 +256,9 @@ class YearEndTests(unittest.TestCase):
         self.assertEqual(self.client.get("/leave-balances/year-end/settings").json()["vacationMode"], "reset")
         r = self.client.put(f"/leave-balances/year-end/settings?company={CO}", json={"vacationCap": "x"})
         self.assertEqual(r.status_code, 422)
-        # Apply settles the year that ended (today's real date: 12/31 of
-        # last year is before the start date, so nothing is written yet).
+        # Apply settles the year that has ended, once: pressed again, nothing is
+        # owed. (What it writes the first time depends on the real date.)
+        self.assertEqual(self.client.post("/leave-balances/year-end/apply", json={"company": CO}).status_code, 200)
         r = self.client.post("/leave-balances/year-end/apply", json={"company": CO})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["rows"], 0)

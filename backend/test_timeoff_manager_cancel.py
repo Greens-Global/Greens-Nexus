@@ -14,6 +14,7 @@
 import os
 import tempfile
 import unittest
+from zoneinfo import ZoneInfo
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
@@ -37,7 +38,7 @@ EMP = "tc.emp@greensglobal.com"      # reports to MGR
 MGR = "tc.mgr@greensglobal.com"      # manager (level 3)
 OTHER = "tc.other@greensglobal.com"  # a manager of another team
 CO = "co-tc"
-TODAY = datetime.now(timezone.utc).date()   # EMP never punched: their today is UTC's
+TODAY = datetime.now(ZoneInfo("America/Los_Angeles")).date()   # EMP never punched: the company's day, not UTC's
 
 
 def iso(d: date) -> str:
