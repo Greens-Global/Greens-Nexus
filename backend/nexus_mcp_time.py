@@ -472,7 +472,8 @@ def time_sheet_fix(args, user, db, bg, go: bool, state: str = "", app: str = "")
             raise HTTPException(422, "That time has not happened yet.")
     now = _print(db, em, min(d, was.date()), max(d, was.date()))
     _same(go, state, now)
-    reopens = _open_days(db, em, {row.local_date, d.isoformat()}, u["email"])
+    reopens = _open_days(db, em, {d.isoformat(), *tc._time_days(db, em, row.at, row.local_date, row.tz_offset_min or 0),
+                                 *(tc._time_days(db, em, at, d.isoformat(), row.tz_offset_min or 0) if at else ())}, u["email"])
     if at:
         tc._guard_punch_order(db, em, kind=row.kind, at=at, punch_id=row.id, local_date=d.isoformat())
     _check(db, u)

@@ -78,6 +78,7 @@ import payroll_codes
 import pay_premiums
 import india_contractor_pay
 import workflows
+import time_off_marks
 from shift_day import shift_day as _shift_day, shift_bounds_by_day as _shift_bounds_by_day
 import shift_log
 import scheduled_punch_out
@@ -13942,6 +13943,7 @@ def payroll_timecard(email: str, start: str, end: str, custom: bool = False,
             for _d in card.get("days") or []:
                 _d.pop("meal", None)
         card["notes"] = _timecard_notes(db, em, start, end, own=own)
+        card["outMarks"] = time_off_marks.by_day(db, em, start, end)   # Did Not Show, Sick ...
         card["zoneKey"] = _employee_zone_key(db, em)
         return _no_pay(db, user, card)
     if _pay_type(db, em) == "fixed":
@@ -13951,6 +13953,7 @@ def payroll_timecard(email: str, start: str, end: str, custom: bool = False,
         card["review"] = _review_state(db, em, card["periodStart"], user, team=True, card=card)
         # The Notes column is on the monthly card too (Sep 29).
         card["notes"] = _timecard_notes(db, em, card["periodStart"], card["periodEnd"], own=own)
+        card["outMarks"] = time_off_marks.by_day(db, em, card["periodStart"], card["periodEnd"])   # Did Not Show, Sick ...
         card["zoneKey"] = _employee_zone_key(db, em)   # India staff open in India time (Oct 20)
         card.update(_invoice_keys(db, em, card["periodStart"], card["periodEnd"], user))
         if card.get("indiaPolicy"):
@@ -13969,6 +13972,7 @@ def payroll_timecard(email: str, start: str, end: str, custom: bool = False,
     card.update(_signoff_state(db, em, start, end))
     card["review"] = _review_state(db, em, start, user, team=True, card=card)
     card["notes"] = _timecard_notes(db, em, start, end, own=own)
+    card["outMarks"] = time_off_marks.by_day(db, em, start, end)   # Did Not Show, Sick ...
     # The zone the card opens in for this employee (Visesh, Oct 20 2026):
     # India-based staff read in India time, US staff in California time,
     # unless the viewer picked the other one (lib/displayTz.js).
@@ -14264,6 +14268,7 @@ def my_payroll(start: str = "", user: dict = Depends(get_current_user), db: Sess
         card["review"] = _review_state(db, user["email"], card["periodStart"], user, team=False, card=card)
         # Only the employee's OWN notes - never the manager/HR note (Oct 12).
         card["notes"] = _timecard_notes(db, user["email"], card["periodStart"], card["periodEnd"], own=True)
+        card["outMarks"] = time_off_marks.by_day(db, user["email"], card["periodStart"], card["periodEnd"])   # Did Not Show, Sick ...
         card["zoneKey"] = _employee_zone_key(db, user["email"])
         card.update(_invoice_keys(db, user["email"], card["periodStart"], card["periodEnd"]))
         if card.get("indiaPolicy"):
@@ -14286,6 +14291,7 @@ def my_payroll(start: str = "", user: dict = Depends(get_current_user), db: Sess
     card["periodStart"], card["periodEnd"] = p_start, p_end
     card["periodDays"] = _PAYPERIOD_DAYS
     card["notes"] = _timecard_notes(db, user["email"], p_start, p_end, own=True)
+    card["outMarks"] = time_off_marks.by_day(db, user["email"], p_start, p_end)   # Did Not Show, Sick ...
     card["zoneKey"] = _employee_zone_key(db, user["email"])
     card.update(_invoice_keys(db, user["email"], p_start, p_end))
     card["name"] = _display_name(db, user["email"])   # the Time Sheet's header (Neil, 11/10/2026)
@@ -15589,7 +15595,7 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
     if e < s:
         raise HTTPException(400, "End date is before the start date")
     st, et = _timeoff_times(body)
-    _lock_person(db, user["email"])   # a repeated send waits, then finds the first one
+    _lock_time_sheet(db, user["email"])   # a repeated send waits, then finds the first one
     _check_timeoff_overlap(db, user["email"], body.start_date, body.end_date, st, et)
     now = _now_iso()
     row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=user["email"], type=body.type,
@@ -15686,7 +15692,6 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
         raise HTTPException(400, "Bereavement and Reproductive Loss leave is filed through Time Off - "
                                  "it needs the relative and the date of the loss.")
     # Did Not Show is a Mark Out reason only (time_off_marks.py): never a request, never a day ahead.
-    import time_off_marks
     no_show = time_off_marks.is_no_show(body.type)
     if no_show and not body.mark_out:
         raise HTTPException(400, "Did Not Show is for Mark Out only.")
@@ -15715,7 +15720,7 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     if no_show and body.end_date > _employee_today(db, target):
         raise HTTPException(400, "Did Not Show is for a day that is here or has passed.")
     st, et = _timeoff_times(body)
-    _lock_person(db, target)
+    _lock_time_sheet(db, target)
     _check_timeoff_overlap(db, target, body.start_date, body.end_date, st, et)
     now = _now_iso()
     if body.mark_out:
@@ -16932,7 +16937,7 @@ def add_time(body: AddTimeIn, user: dict = Depends(require_team_write), db: Sess
     if len(body.days) > _ADD_TIME_MAX_DAYS:
         raise HTTPException(400, f"Add at most {_ADD_TIME_MAX_DAYS} days at a time.")
     if not body.dry_run:
-        _lock_person(db, em)   # judge and write against committed punches only
+        _lock_time_sheet(db, em)   # judge and write against committed punches only
     plan = _add_time_plan(db, em, body, user["email"])
     doing = [r for r in plan if r["action"] != "skip"]
     total = sum(r["minutes"] for r in doing)
@@ -16945,7 +16950,7 @@ def add_time(body: AddTimeIn, user: dict = Depends(require_team_write), db: Sess
     now = _now_iso()
     cat = (body.category or "").strip()[:80]
     # For real this time (the plan only asked): an approved or signing card reopens.
-    for ld in sorted({ld for r in doing for _, _, ld in r["writes"]}):
+    for ld in sorted({d for r in doing for d in (r["date"], *(ld for _, _, ld in r["writes"]))}):
         _guard_review(db, em, ld, user["email"])
     _sick = {r["date"][:4]: (r["date"], _open_sick(db, em, r["date"])) for r in doing}
     for r in doing:
@@ -17660,7 +17665,7 @@ def duplicate_day(body: DuplicateDayIn, user: dict = Depends(require_team_write)
         raise HTTPException(400, "Say why this time is being added - the employee reads it on every day.")
     doc_path = _record_doc_ok(em, body.source_doc_path)
     if not body.dry_run:
-        _lock_person(db, em)   # judge and write against committed punches only
+        _lock_time_sheet(db, em)   # judge and write against committed punches only
     source, shifts, plan = _dup_plan(db, em, body, user["email"])
     doing = [r for r in plan if r.get("_writes") is not None]
     total = sum(r["minutes"] for r in doing)
@@ -17751,7 +17756,7 @@ def duplicate_day_undo(batch_id: str, user: dict = Depends(require_team_write), 
     if not rows and not gone:
         raise HTTPException(404, "Nothing left to undo for this batch.")
     em = _record_who(db, user, (rows or gone)[0].employee_email)
-    _lock_person(db, em)
+    _lock_time_sheet(db, em)
     days = sorted({r.local_date for r in rows} | {r.local_date for r in gone})
     # Release review, Oct 27 2026: a day changed after this batch (another
     # batch replaced its punches, or new punches were added there) is never
