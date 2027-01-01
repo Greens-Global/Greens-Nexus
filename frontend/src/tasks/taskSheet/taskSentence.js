@@ -5,7 +5,7 @@
 // stands on the line above the title.
 //
 //   "You have this, due today, Urgent."
-//   "Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only the people on it can see it."
+//   "Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only the people on it and managers can see it."
 //
 // Returns parts so the screen can color the late words red; `text` is the
 // whole sentence for tests and screen readers.
@@ -60,8 +60,8 @@ export function taskSentence(task, { myEmail = '', nameOf = (e) => e, statusMeta
 
   // Who can see it, when it is private (shareRules.taskSight). Open to the
   // company, or to its project, goes without saying.
-  if (sight === 'me') push('only you can see it');
-  else if (sight === 'people') push('only the people on it can see it');
+  if (sight === 'me') push('only you and managers can see it');
+  else if (sight === 'people') push('only the people on it and managers can see it');
 
   const text = parts.map((p) => p.text).join(', ');
   return { parts, text: text ? `${text}.` : '' };

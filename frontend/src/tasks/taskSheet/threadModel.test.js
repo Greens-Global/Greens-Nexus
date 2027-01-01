@@ -34,7 +34,7 @@ describe('taskSentence', () => {
     expect(taskSentence({ ...base, dueOn: '2026-12-10', priority: 'urgent' }, opts).text).toBe('You have this, due today, Urgent.');
     expect(taskSentence({ ...base, assigneeIds: ['pri@x.com'], dueOn: '2026-12-07', status: 'in_progress' },
       { ...opts, statusMeta: { in_progress: { label: 'In Progress' } }, sight: 'people' }).text)
-      .toBe('Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only the people on it can see it.');
+      .toBe('Priya Shah has this, 3 days late (due 12/07/2026), In Progress, only the people on it and managers can see it.');
     expect(taskSentence({ ...base, assigneeIds: [], projectId: '' }, opts).text).toBe('Nobody has this yet, no due date.');
   });
   it('names the people and counts the days to a date this week', () => {

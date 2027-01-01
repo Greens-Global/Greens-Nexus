@@ -40,6 +40,6 @@ it('the sentence claims privacy only for a private task', () => {
   const say = (s) => taskSentence(t(), { myEmail: ME, sight: s }).text;
   expect(say('company')).toBe('You have this, no due date.');
   expect(say('project')).toBe('You have this, no due date.');
-  expect(say('people')).toBe('You have this, no due date, only the people on it can see it.');
-  expect(say('me')).toBe('You have this, no due date, only you can see it.');
+  expect(say('people')).toBe('You have this, no due date, only the people on it and managers can see it.');
+  expect(say('me')).toBe('You have this, no due date, only you and managers can see it.');
 });
