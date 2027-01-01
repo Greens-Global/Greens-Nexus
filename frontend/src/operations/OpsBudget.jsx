@@ -19,6 +19,7 @@ import { Head } from './Headline';
 import { DASH, byKey, fmtValue, monthOptions, monthText, pill } from './opsBudgetFormat';
 import OpsBudgetUpload from './OpsBudgetUpload';
 import HbHistoryPanel from './HbHistoryPanel';
+import OpsFilterBar, { MonthStepper, Seg } from './OpsFilterBar';
 import './opsBudget.css';
 
 const PREFS_KEY = 'nexus.ops.budget';
@@ -45,16 +46,6 @@ export function VarPill({ unit, variance, suffix = '' }) {
     <span className={`ob-pill ob-pill-${p.tone}`} title={word ? `${p.text}${suffix} (${word})` : undefined}>
       <Arrow dir={p.arrow} />{p.text}{suffix}
     </span>
-  );
-}
-
-function Seg({ options, value, onChange, label }) {
-  return (
-    <div className="ob-seg" role="group" aria-label={label}>
-      {options.map(([k, text]) => (
-        <button key={k} type="button" aria-pressed={value === k} onClick={() => onChange(k)}>{text}</button>
-      ))}
-    </div>
   );
 }
 
@@ -414,25 +405,14 @@ export default function OpsBudget({ cubbyFacilityId = '', onFacility, barEnd = n
   return (
     <div className="ob-root ops-root">
       {/* The one filter line, as on every Operations tab; no title (12/09/2026). */}
-      <div className="ops-bar-top">
-        <div className="ops-bar-left">
-          <label className="ops-period"><span>Facility</span>
-            <select value={facility?.id || ''} onChange={(e) => pickFacility(e.target.value)}>
-              {facilities.map((f) => <option key={f.id} value={f.id}>{f.shortName || f.name}</option>)}
-            </select>
-          </label>
-          <label className="ops-period"><span className="sr-only">Month</span>
-            <select value={month || ''} onChange={(e) => setPrefs({ month: e.target.value })}>
-              {months.map((mo) => <option key={mo} value={mo}>{monthText(mo)}</option>)}
-            </select>
-          </label>
+      <OpsFilterBar
+        lead={<>
+          <MonthStepper months={months.map((mo) => [mo, monthText(mo)])} value={month || ''} onChange={(mo) => setPrefs({ month: mo })} />
           <Seg label="Period" value={period} onChange={(v) => setPrefs({ period: v })} options={[['month', 'Month'], ['ytd', 'Year to Date']]} />
-          <Seg label="Segment" value={segment} onChange={(v) => setPrefs({ segment: v })} options={[['self_storage', 'Self-Storage'], ['vehicle', 'Vehicle Storage']]} />
-        </div>
-        <div className="ops-bar-right">
-          {barEnd}
-        </div>
-      </div>
+        </>}
+        facilities={facilities.map((f) => ({ ...f, shortName: f.shortName || f.name }))} one={facility?.id || ''} onOne={pickFacility}
+        own={<Seg label="Segment" value={segment} onChange={(v) => setPrefs({ segment: v })} options={[['self_storage', 'Self-Storage'], ['vehicle', 'Vehicle Storage']]} />}
+        trailing={barEnd} />
 
       {rep.status === 'loading' && <SkeletonBlocks count={5} height={140} />}
       {rep.status === 'error' && !r && <ErrorBanner message="Couldn't load the Ops Budget figures." onRetry={loadReport} />}

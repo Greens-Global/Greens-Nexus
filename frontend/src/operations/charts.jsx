@@ -112,7 +112,8 @@ export function MovesChart({ history }) {
 }
 
 // Past-due dollars by how old the balance is. Darker = older = harder to collect.
-export function AgingChart({ buckets, onPick }) {
+// `picked`: the ages the page is narrowed to; the other bars fade.
+export function AgingChart({ buckets, onPick, picked = [] }) {
   const data = AGING.map((a, i) => ({ key: a.key, label: a.label, amount: buckets[a.key] || 0, color: AGE_COLORS[i] }));
   const total = data.reduce((a, d) => a + d.amount, 0);
   return (
@@ -127,7 +128,7 @@ export function AgingChart({ buckets, onPick }) {
         ]} />} />
         <Bar dataKey="amount" radius={[4, 4, 0, 0]} isAnimationActive={false}
           {...(onPick ? { onClick: (d) => onPick((d?.payload || d)?.key), cursor: 'pointer' } : {})}>
-          {data.map((d) => <Cell key={d.label} fill={d.color} />)}
+          {data.map((d) => <Cell key={d.label} fill={d.color} fillOpacity={picked.length && !picked.includes(d.key) ? 0.3 : 1} />)}
           <LabelList dataKey="amount" position="top" formatter={(v) => (v ? money(v, { compact: true }) : '')} style={{ fontSize: 12, fill: 'var(--ink)', fontWeight: 600 }} />
         </Bar>
       </BarChart>

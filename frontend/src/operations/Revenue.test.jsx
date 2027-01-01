@@ -1,3 +1,4 @@
+import { openFilter } from './testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
@@ -77,6 +78,7 @@ describe('ECRI Management', () => {
     expect(under[0].style.color).toBe('var(--bad-fg)');
     expect(screen.getByText('$50.00 Past Due')).toBeTruthy();
     expect(screen.getByText('05/01/2026')).toBeTruthy();
+    openFilter('Under Standard by');
     fireEvent.change(screen.getByLabelText('Under standard rate by more than percent'), { target: { value: '10' } });
     expect(screen.queryByText('Tenant a2')).toBeNull();
   });

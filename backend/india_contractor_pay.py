@@ -357,16 +357,21 @@ def claim_dict(r) -> dict:
             "decidedAt": r.decided_at or "", "createdAt": r.created_at or "", "updatedAt": r.updated_at or ""}
 
 
-def _balance_halves(db: Session, em: str, needed: bool, day: str) -> tuple:
+def _balance_halves(db: Session, em: str, needed: bool, end: str) -> tuple:
     """({bucket: half days available}, hours per day) from leave_balances -
-    nothing at all until HR's cutover makes balances live. Sick time is the
-    year's that `day` (the month being priced) falls in: December worked out in
-    January draws on December's hours (12/31/2026)."""
+    nothing at all until HR's cutover makes balances live. A month of a year
+    that has ended (`end`: its last day) draws on THAT year's balance, before
+    its year end settled it: December's card is finalized in January."""
     if not needed:
         return {"vacation": 0, "sick": 0}, 8.0
     import leave_balances
+    import leave_year_end
     try:
         b = leave_balances.balances(db, em)
+        if b.get("live") and int(end[:4]) < leave_balances._today(db, em).year:
+            last = date(int(end[:4]), 12, 31)
+            b = {**b, **{k: leave_balances.balances(db, em, today=last, exclude_ref=leave_year_end.ref_for(k, last.isoformat())).get(k)
+                         for k in ("vacation", "sick")}}
     except Exception as e:   # noqa: BLE001 - a balance problem must not break the card
         print(f"[india-contractor] balance read failed for {em}: {type(e).__name__}: {e}")
         return {"vacation": 0, "sick": 0}, 8.0
@@ -377,8 +382,6 @@ def _balance_halves(db: Session, em: str, needed: bool, day: str) -> tuple:
     out = {}
     for bucket in ("vacation", "sick"):
         avail = float((b.get(bucket) or {}).get("available") or 0)
-        if bucket == "sick":
-            avail = leave_balances.available(db, em, "sick", day) or 0.0
         out[bucket] = max(0, int((avail + 1e-6) // half))
     return out, hpd
 

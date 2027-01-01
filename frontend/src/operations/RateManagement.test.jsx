@@ -1,3 +1,4 @@
+import { tickFilter } from './testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
@@ -118,10 +119,11 @@ describe('CMA Overview', () => {
     expect(screen.queryByRole('button', { name: 'Refresh Websites' })).toBeNull();
   });
 
-  it('filters Self-Storage and Vehicle Storage with pills', async () => {
+  it('filters Self-Storage and Vehicle Storage from the Filters button', async () => {
     apiMock.getOpsRates.mockResolvedValue(VIEW());
     render(<RateManagement facility={FAC} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Vehicle Storage' }));
+    await screen.findByText('Subtotal Self-Storage');
+    tickFilter('Unit Type', 'Vehicle Storage');
     expect(screen.queryByText('Subtotal Self-Storage')).toBeNull();
     expect(screen.getByText('Subtotal Vehicle Storage')).toBeTruthy();
   });

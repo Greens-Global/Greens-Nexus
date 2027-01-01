@@ -349,7 +349,8 @@ class LeasingApiTests(unittest.TestCase):
         _as(VIEWER)
         out = self.client.get("/leasing/rent-roll").json()
         row = [r for r in out["rows"] if r["lease"]["region"] == TAG][0]
-        self.assertEqual((row["months"][0]["expected"], row["months"][0]["received"], row["months"][0]["status"]), (3200.0, 3000.0, "short"))
+        self.assertEqual((row["months"][0]["expected"], row["months"][0]["received"], row["months"][0]["status"]),
+                         (3200.0, 3000.0, "due" if date.today().month == 1 else "short"))     # January is still open in January
         calls = [p for (path, p) in self.asked if path.endswith("/reports/buckets") and p.get("customer") == "C00498"]
         self.assertEqual(calls, [{"from": f"{date.today().year}-01-01", "to": f"{date.today().year}-12-31", "by": "month", "location": "15000", "customer": "C00498"}])
         self.assertEqual([p for (path, p) in self.asked if path.endswith("by-customer") and "C00498" in p["customers"]], [])

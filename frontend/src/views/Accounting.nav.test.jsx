@@ -214,13 +214,18 @@ describe('Accounting navigation', () => {
     expect(screen.getByRole('menu', { name: 'Income Statement' })).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'Income Statement' })).toBeNull());
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Ledger & Banking' }));
+    // 12/31/2026: a row with a flyout waits for the same short grace before it takes over.
+    await screen.findByRole('menu', { name: 'Ledger & Banking' });
     expect(screen.queryByRole('menu', { name: 'Financial Statements' })).toBeNull();
     expect(menuLabels('Ledger & Banking')).toEqual(['General Ledger', 'Spend by Vendor', 'Bank Activity', 'Credit Card Activity', 'Manual Journal Entries']);
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Budget vs. Actual' }));
+    await screen.findByRole('menu', { name: 'Budget vs. Actual' });
     expect(menuLabels('Budget vs. Actual')).toEqual(['Year to Date', 'Month to Date']);
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Review' }));
+    await screen.findByRole('menu', { name: 'Review' });
     expect(menuLabels('Review')).toEqual(['Flux Analysis', 'Profitability']);
     fireEvent.mouseEnter(screen.getByRole('menuitem', { name: 'Payroll' }));
+    await screen.findByRole('menu', { name: 'Payroll' });
     expect(menuLabels('Payroll')).toEqual(['Compensation', 'Payroll Summary']);
     fireEvent.click(screen.getByRole('button', { name: /^Trackers/ }));
     expect(menuLabels('Trackers')).toEqual(['Recurring Overview', 'Income Roll', 'Expense Roll', 'Management Fees', 'Ask My Accountant', 'Budgets']);

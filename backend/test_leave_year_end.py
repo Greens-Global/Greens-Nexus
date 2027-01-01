@@ -12,6 +12,7 @@ Binds its own throwaway SQLite. Run ONE file per process:
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -256,10 +257,10 @@ class YearEndTests(unittest.TestCase):
         self.assertEqual(self.client.get("/leave-balances/year-end/settings").json()["vacationMode"], "reset")
         r = self.client.put(f"/leave-balances/year-end/settings?company={CO}", json={"vacationCap": "x"})
         self.assertEqual(r.status_code, 422)
-        # Apply settles the year that has ended, once: pressed again, nothing is
-        # owed. (What it writes the first time depends on the real date.)
-        self.assertEqual(self.client.post("/leave-balances/year-end/apply", json={"company": CO}).status_code, 200)
-        r = self.client.post("/leave-balances/year-end/apply", json={"company": CO})
+        # Apply settles the year that ended (on 10/19/2026: 12/31/2025 is
+        # before the start date, so nothing is written yet).
+        with mock.patch.object(lb, "_today", return_value=date(2026, 10, 19)):
+            r = self.client.post("/leave-balances/year-end/apply", json={"company": CO})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(r.json()["rows"], 0)
         r = self.client.put(f"/leave-balances/year-end/settings?company={CO}", json={"reset": True})

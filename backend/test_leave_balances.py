@@ -7,6 +7,7 @@ Binds its own throwaway SQLite. Run ONE file per process:
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, datetime, timedelta
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -227,8 +228,9 @@ class LeaveBalanceTests(unittest.TestCase):
         self.assertIn("bereavement", extras)
         self.assertIn("floating_holiday", extras)
         self.assertEqual(extras["bereavement"]["available"], 16.0)
-        self.assertEqual(lb.available(self.db, A, "bereavement"), 16.0)
-        self.assertEqual(lb.available(self.db, A, "floating_holiday"), 8.0)
+        with mock.patch.object(lb, "_today", return_value=TODAY):      # these start over each January 1
+            self.assertEqual(lb.available(self.db, A, "bereavement"), 16.0)
+            self.assertEqual(lb.available(self.db, A, "floating_holiday"), 8.0)
         with self.assertRaises(ValueError):
             lb.add_entry(self.db, A, "wat_is_this", 1, "adjust", "2026-10-01")
 

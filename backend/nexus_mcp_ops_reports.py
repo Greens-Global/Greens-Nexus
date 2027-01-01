@@ -386,7 +386,7 @@ def ops_rates(args: dict, user: dict, db: Session) -> dict:
     import cubby
     from routers import facility_ops
     sc = _scope(args, user, db)
-    nexus = "Operations > Revenue Management > Rate Management > CMA Overview"
+    nexus = "Operations > Revenue Management > Rate Management > Rates > CMA Overview"
     fid = next(iter(sc["names"]), "")
     try:      # the facility as the Operations screens hold it (facility_ops._facility reads the same summary)
         fac = next((f for f in cubby.summary()["facilities"] if f["id"] == fid), None) if fid else None

@@ -36,7 +36,8 @@ a flyout may hold its own); an item may carry `pageLabel`, its full name
 where it stands alone, when its flyout name is short; a
 tab may name a `landing` item that a click on the group opens (Dashboard ->
 Overview); and `compactGroups` keeps the picked item's name OUT of the bar,
-so choosing a page never widens it.
+so choosing a page never widens it. `columns` (Operations' Revenue Management, 12/31/2026)
+draws a group's own groups side by side under plain headings instead of as flyouts.
 
 On desktop the strip renders in the module bar (ModuleBar below, drawn by the
 shell under the top header). Below 900px the bar's tabs are hidden, so
@@ -162,9 +163,9 @@ function HeaderStrip({ entry, measured = false }) {
     // People's dropdown tabs keep only their own label in the bar (11/03/2026);
     // the others name their picked item as they do in the plain strip.
     const compact = !!(entry.overflow || entry.compactGroups);
-    const renderTab = ({ key, label, Icon, badge, items, landing, tone, count, countTone }, probe) => {
+    const renderTab = ({ key, label, Icon, badge, items, landing, tone, count, countTone, columns }, probe) => {
       if (items && !probe) {
-        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge, count, countTone }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
+        return <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, badge, count, countTone, columns }} active={entry.active} className="hdr-tab" compact={compact} onSelect={pick} />;
       }
       // The probe measures what the group button will show, picked item included.
       const cur = items && !compact ? findItem(items, entry.active) : null;
@@ -281,8 +282,8 @@ export default function ModuleTabs({ tabs, active, onChange, mobileInline = true
   return (
     <div ref={stripRef} className={`scroll-tabs module-tabs-inline${inline ? ' module-tabs-inline--always' : ''}`}>
       <TabInk key={signature} active={active} variant="line" />
-      {tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone }) => (items ? (
-        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
+      {tabs.map(({ key, label, Icon, badge, items, landing, tone, count, countTone, columns }) => (items ? (
+        <TabGroupButton key={key} tab={{ key, label, Icon, items, landing, count, countTone, columns }} active={active} onSelect={(k) => onChange?.(k)} className="module-tab-inline-btn" iconSize={16} compact={compactGroups} />
       ) : (
         <button
           key={key}
@@ -320,7 +321,7 @@ const findItem = (items, active) => {
 
 // The lifted menu shadow every header / module-bar menu shares (style.css --shadow-menu, 11/16/2026).
 const MENU_STYLE = { background: 'var(--bg-card, #fff)', border: '1px solid transparent', borderRadius: 10, boxShadow: 'var(--shadow-menu)', padding: 4, display: 'grid', gap: 1 };
-const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
+const rowStyle = (sel, on = sel) => ({ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '8px 12px', border: 'none', borderRadius: 7, background: on ? 'var(--wk-brand-tint, #e8ecfd)' : 'none', color: on ? 'var(--wk-brand-ink, #2b45e1)' : 'var(--text-primary)', font: 'inherit', fontSize: 13, fontWeight: on ? 700 : 500, textAlign: 'left', cursor: 'pointer', whiteSpace: 'nowrap' });
 
 // A dropdown worked from the keyboard (11/17/2026: Enter opened the menu and
 // left focus on the tab, with no way into the rows). Opened with Enter, Space
@@ -349,13 +350,25 @@ function rowKeys(e) {
 // header strip scrolls sideways, and a scroller would clip a menu drawn
 // inside it. Used by the header strip (TopHeader) and the phone strip above,
 // each passing its own button class so it looks like its neighbors.
+//
+// With one menu open, pointing at the next tab moves to its menu (12/31/2026),
+// as a menu bar does; `openTab` is the one that is open. A click on a tab whose
+// menu the pointer just opened keeps it open - it used to be a second click.
+let openTab = null;
 export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16, compact = false }) {
   const [open, setOpen] = useState(false);
   const btn = useRef(null);
   const menuId = useId();
   const keys = useRef(false);
+  const pointed = useRef(false);
   useEffect(() => { if (open && keys.current) firstRow(menuId)?.focus(); }, [open, menuId]);
-  const { label, Icon, items, landing } = tab;
+  useEffect(() => {
+    if (!open) return undefined;
+    const me = { close: () => setOpen(false) };
+    openTab = me;
+    return () => { if (openTab === me) openTab = null; };
+  }, [open]);
+  const { label, Icon, items, landing } = tab;   // tab.columns: its groups stand side by side, every page one click away
   const on = tabIsActive(tab, active);
   const current = compact ? null : findItem(items, active);
   const pick = (key) => { setOpen(false); if (keys.current) btn.current?.focus(); onSelect?.(key); };
@@ -364,15 +377,24 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
       <button ref={btn} type="button" className={`${className}${on ? ' active' : ''}`} aria-haspopup="menu" aria-expanded={open}
         aria-current={on ? 'page' : undefined}
         onPointerDown={() => { keys.current = false; }}
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'touch' || open || !openTab) return;
+          openTab.close();
+          keys.current = false; pointed.current = true;
+          setOpen(true);
+        }}
+        onPointerLeave={() => { pointed.current = false; }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') keys.current = true;
+          if (e.key === 'Enter' || e.key === ' ') { keys.current = true; pointed.current = false; }
           else if (e.key === 'ArrowDown') { e.preventDefault(); keys.current = true; if (open) firstRow(menuId)?.focus(); else setOpen(true); }
         }}
         onClick={() => {
           // A group with a landing item opens it on the first click (Oct 22,
           // Neil: Dashboard comes up on Overview); the menu still opens.
           if (landing && !on) onSelect?.(landing);
-          setOpen((v) => !v);
+          const keep = pointed.current;
+          pointed.current = false;
+          setOpen((v) => keep || !v);
         }}>
         {Icon && <Icon size={iconSize} strokeWidth={2} />}
         <span>{label}</span>
@@ -384,7 +406,18 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
       </button>
       <AnchoredMenu anchorRef={btn} open={open} onClose={() => setOpen(false)} minWidth={200} aria-label={label} style={MENU_STYLE}
         id={menuId} onKeyDown={(e) => { if (e.key === 'Tab') { btn.current?.focus(); setOpen(false); } else rowKeys(e); }}>
-        <MenuRows items={items} active={active} onPick={pick} />
+        {tab.columns ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, padding: 8 }}>
+            {items.map((g) => (
+              <div key={g.key} role="group" aria-label={g.items ? g.label : 'More'} style={{ minWidth: 200 }}>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-primary)', padding: '4px 12px 6px' }}>{g.items ? g.label : 'More'}</div>
+                <div style={{ display: 'grid', gridTemplateRows: `repeat(${Math.min(6, (g.items || [g]).length)}, auto)`, gridAutoFlow: 'column', columnGap: 4 }}>
+                  <MenuRows items={g.items || [g]} active={active} onPick={pick} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : <MenuRows items={items} active={active} onPick={pick} />}
       </AnchoredMenu>
     </>
   );
@@ -395,23 +428,26 @@ export function TabGroupButton({ tab, active, onSelect, className, iconSize = 16
 // any other row closes it (Oct 22, Neil: "an arrow here and it pops out and
 // you get a secondary menu on the side").
 //
-// A plain row closes an open flyout after a short grace (12/10/2026, the
-// Income Statement's flyout inside Financial Statements): the way to a lower
-// row of a flyout crosses the rows under its own, and closing on the first
-// one lost the flyout halfway there. Reaching the flyout in time keeps it.
+// Any other row - plain, or with a flyout of its own - takes over only once the
+// pointer rests on it (12/10/2026, and 12/31/2026 for rows with a flyout): the
+// way to a lower row of a flyout crosses the rows under its own, and the first
+// one crossed used to swap the flyout away. Moving on toward the flyout starts
+// the wait again, so a slow hand gets there too; a click never waits.
 const FLYOUT_GRACE_MS = 250;
 function MenuRows({ items, active, onPick }) {
   const [flyout, setFlyout] = useState(null);
-  const closing = useRef(null);
-  const keep = () => { clearTimeout(closing.current); closing.current = null; };
+  const waiting = useRef(null);
+  const keep = () => { clearTimeout(waiting.current?.id); waiting.current = null; };
   useEffect(() => keep, []);
-  const closeSoon = () => { keep(); closing.current = setTimeout(() => { closing.current = null; setFlyout(null); }, FLYOUT_GRACE_MS); };
+  const soon = (to) => { keep(); waiting.current = { to, id: setTimeout(() => { waiting.current = null; setFlyout(to); }, FLYOUT_GRACE_MS) }; };
+  const point = (to) => { if (flyout && flyout !== to) soon(to); else { keep(); setFlyout(to); } };
+  const toward = (e) => { if (waiting.current && e.movementX > 0) soon(waiting.current.to); };
   return items.map((it) => (it.items ? (
     <FlyoutRow key={it.key} item={it} active={active} onPick={onPick} open={flyout === it.key} onKeep={keep}
-      onOpen={() => { keep(); setFlyout(it.key); }} onClose={() => { keep(); setFlyout((k) => (k === it.key ? null : k)); }} />
+      onPoint={() => point(it.key)} onToward={toward} onOpen={() => { keep(); setFlyout(it.key); }} onClose={() => { keep(); setFlyout((k) => (k === it.key ? null : k)); }} />
   ) : (
     <button key={it.key} type="button" role="menuitem" aria-current={it.key === active ? 'page' : undefined}
-      onMouseEnter={() => { pointAt(it.key); if (flyout) closeSoon(); }} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
+      onMouseEnter={() => { pointAt(it.key); if (flyout) soon(null); }} onMouseMove={toward} onClick={() => onPick(it.key)} style={rowStyle(it.key === active)}>
       {it.Icon ? <it.Icon size={15} /> : null}
       <span style={{ flex: 1 }}>{it.label}</span>
       {/* hint: a muted code after the name (Accounting's journals, 11/11/2026). */}
@@ -425,7 +461,7 @@ function MenuRows({ items, active, onPick }) {
 /** Somebody points at a tab: a module that can read ahead listens (Accounting, lib/ledgerKeep.js). */
 const pointAt = (key) => window.dispatchEvent(new CustomEvent('nexus:tab-point', { detail: { key } }));
 
-function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep }) {
+function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep, onPoint, onToward }) {
   const row = useRef(null);
   const menuId = useId();
   const keys = useRef(false);
@@ -434,8 +470,8 @@ function FlyoutRow({ item, active, onPick, open, onOpen, onClose, onKeep }) {
   return (
     <>
       <button ref={row} type="button" role="menuitem" aria-haspopup="menu" aria-expanded={open}
-        onMouseEnter={() => { keys.current = false; onOpen(); }} onPointerDown={() => { keys.current = false; }}
-        onClick={() => (open ? onClose() : onOpen())}
+        onMouseEnter={() => { keys.current = false; onPoint(); }} onMouseMove={onToward} onPointerDown={() => { keys.current = false; }}
+        onClick={() => { if (open && keys.current) firstRow(menuId)?.focus(); onOpen(); }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') keys.current = true;
           else if (e.key === 'ArrowRight') { e.preventDefault(); keys.current = true; if (open) firstRow(menuId)?.focus(); else onOpen(); }

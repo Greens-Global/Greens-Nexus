@@ -14,7 +14,7 @@ describe('Operations styles', () => {
   it('has a rule for every class the shared pieces use', () => {
     const used = new Set();
     for (const f of ['views/FacilityOperations.jsx', 'operations/Headline.jsx', 'operations/OpsGrid.jsx', 'operations/OpsTabs.jsx', 'operations/ColumnsMenu.jsx',
-      'operations/DashFilterBar.jsx', 'operations/PropertyPicker.jsx', 'operations/FacilityPicker.jsx', 'operations/Lookup.jsx', 'operations/DrillPanel.jsx']) {
+      'operations/DashFilterBar.jsx', 'operations/OpsFilterBar.jsx', 'operations/PropertyPicker.jsx', 'operations/FacilityPicker.jsx', 'operations/Lookup.jsx', 'operations/DrillPanel.jsx']) {
       for (const [, names] of read(f).matchAll(/className=(?:"|\{`)([^"`]*)/g)) (names.match(/\bops-[a-z0-9-]+(?![\w$-]*\$)/g) || []).forEach((n) => used.add(n));
     }
     expect(used.size).toBeGreaterThan(50);

@@ -16,10 +16,7 @@
 .ob-body[aria-busy="true"] { opacity: .7; transition: opacity .15s; }
 .ob-num, .ob-table td.num, .ob-keys td.num { font-variant-numeric: tabular-nums; }
 
-.ob-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--card); }
-.ob-seg button { border: none; background: none; border-radius: 999px; padding: 6px 14px; font: 500 13px/1 'Inter', sans-serif; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.ob-seg button[aria-pressed="true"] { background: var(--ink); color: var(--card); font-weight: 600; }
-.ob-seg button:focus-visible, .ob-toggle:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
+.ob-toggle:focus-visible { outline: 2px solid var(--ops-s1); outline-offset: 2px; }
 
 /* A variance: colored words with an arrow, never a pill (Neil, 11/17/2026). */
 .ob-pill { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
