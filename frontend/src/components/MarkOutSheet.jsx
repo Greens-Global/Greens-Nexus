@@ -11,6 +11,10 @@
 // It never pays (Neil, 12/13/2026: "Time off should never pay itself out
 // without manually putting it in") - the sheet says so.
 //
+// Did Not Show (Neil, 12/31/2026): they never came and nobody knows why. It is
+// on their Time Sheet like any Mark Out, but attendance still counts a no-show;
+// today or a day that has passed, always the whole day.
+//
 // The schedule, My Team's On Leave, the no-show scan and the Daily Briefing
 // already read approved time off, so a person marked out stops reading as
 // Late or as a no-show.
@@ -23,6 +27,7 @@ import LoadingButton from '../ui/LoadingButton';
 import { formatDate, formatTime } from '../lib/datetime';
 import { timeOffLabel } from './shiftScheduleLib';
 
+export const DID_NOT_SHOW = 'Did Not Show';
 const pad = (n) => String(n).padStart(2, '0');
 export const isoDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return isoDay(new Date(y, m - 1, d + n)); };
@@ -38,6 +43,10 @@ const hhmmToIso = (day, hhmm) => `${day}T${hhmm}:00`;
 // The sentence under the form - what pressing Mark Out does, in words.
 export function markOutSentence({ name, type, start, end, partial, from, to }) {
   const who = firstName(name);
+  if (type === DID_NOT_SHOW) {
+    const day = start === end ? formatDate(start) : `${formatDate(start)} through ${formatDate(end)}`;
+    return `${who} is marked Did Not Show ${day}. It shows on ${who}'s Time Sheet, ${who} gets a notification, and attendance counts a no-show. Nothing is paid.`;
+  }
   const why = String(timeOffLabel(type) || 'time off').toLowerCase();
   const when = start === end
     ? (partial ? `${formatDate(start)} from ${formatTime(hhmmToIso(start, from))} to ${formatTime(hhmmToIso(start, to))}` : formatDate(start))
@@ -92,15 +101,17 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
   };
   // Some hours are on one day only.
   const oneDay = f.start === f.end;
+  const noShow = f.type === DID_NOT_SHOW;
   const problem = !email ? 'Pick who is out.'
     : !f.start || !f.end ? 'Pick the days.'
       : f.end < f.start ? 'The last day is before the first.'
         : f.partial && !oneDay ? 'Some hours have to be on one day.'
+          : noShow && f.end > today ? 'Did Not Show is for today or a day that has passed.'
           : f.partial && f.to <= f.from ? 'The end time has to be after the start time.' : '';
 
   const builtIn = (types?.builtIn || ['sick', 'vacation', 'personal', 'other']).filter((t) => t !== 'unpaid');
   const typeOpts = [...builtIn.map((t) => [t, timeOffLabel(t)]), ...(types?.custom || []).map((t) => [t, t])];
-  const main = typeOpts.slice(0, 4);
+  const main = [...typeOpts.slice(0, 4), [DID_NOT_SHOW, DID_NOT_SHOW]];
   const more = typeOpts.slice(4);
 
   async function save() {
@@ -132,7 +143,7 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
           </label>
         )}
         <div><div style={LBL}>Why</div>
-          <Choice label="Why" options={main} value={main.some(([k]) => k === f.type) ? f.type : ''} onChange={(type) => set({ type })} />
+          <Choice label="Why" options={main} value={main.some(([k]) => k === f.type) ? f.type : ''} onChange={(type) => set({ type, ...(type === DID_NOT_SHOW ? { partial: false } : {}) })} />
           {more.length > 0 && (
             <select className="form-input" aria-label="Another reason" value={more.some(([k]) => k === f.type) ? f.type : ''}
               onChange={(e) => e.target.value && set({ type: e.target.value })} style={{ marginTop: 8, maxWidth: 260 }}>
@@ -153,7 +164,7 @@ export default function MarkOutSheet({ person, people = [], initial = {}, onClos
             </div>
           )}
         </div>
-        {oneDay && (
+        {oneDay && !noShow && (
           <div><div style={LBL}>How Long</div>
             <Choice label="How long" value={f.partial ? 'hours' : 'day'} onChange={(k) => set({ partial: k === 'hours' })}
               options={[['day', 'All Day'], ['hours', 'Some Hours']]} />

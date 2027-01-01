@@ -625,13 +625,15 @@ def _context(db: Session, people: list, ws: date, cfg: dict) -> dict:
         if a.shift_id:
             ctx["assigned"][a.employee_email.lower()] = a.shift_id
     ctx["presets"] = {p.id: p for p in db.query(models.Shift).all()}
+    from time_off_marks import is_no_show
     for r in (db.query(models.TimeOffRequest)
               .filter(func.lower(models.TimeOffRequest.employee_email).in_(emails),
                       models.TimeOffRequest.status == "approved",
                       models.TimeOffRequest.start_date <= end,
                       or_(models.TimeOffRequest.end_date >= start,
                           models.TimeOffRequest.end_date == "", models.TimeOffRequest.end_date.is_(None))).all()):
-        ctx["time_off"].setdefault(r.employee_email.lower(), []).append(r)
+        if not is_no_show(r.type):            # a marked no-show excuses nothing
+            ctx["time_off"].setdefault(r.employee_email.lower(), []).append(r)
     # One day either side: a shift that started the day before the week ends
     # inside it (and is NOT ours), one that starts on the last day may end after it.
     p_start, p_end = (ws - timedelta(days=1)).isoformat(), (ws + timedelta(days=7)).isoformat()

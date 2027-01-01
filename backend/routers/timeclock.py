@@ -15433,7 +15433,14 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     if protected and body.mark_out:
         raise HTTPException(400, "Bereavement and Reproductive Loss leave is filed through Time Off - "
                                  "it needs the relative and the date of the loss.")
-    if not protected:
+    # Did Not Show is a Mark Out reason only (time_off_marks.py): never a request, never a day ahead.
+    import time_off_marks
+    no_show = time_off_marks.is_no_show(body.type)
+    if no_show and not body.mark_out:
+        raise HTTPException(400, "Did Not Show is for Mark Out only.")
+    if no_show:
+        body.type = time_off_marks.DID_NOT_SHOW
+    elif not protected:
         _check_timeoff_type(db, body.type, body.employee_email)
     try:
         s = datetime.strptime(body.start_date, "%Y-%m-%d")
@@ -15453,6 +15460,8 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
         raise HTTPException(403, "You can only file requests for your own team.")
     if body.mark_out and target == (user.get("email") or "").strip().lower():
         raise HTTPException(403, "You can't mark yourself out - your manager or HR does that.")
+    if no_show and body.end_date > _employee_today(db, target):
+        raise HTTPException(400, "Did Not Show is for a day that is here or has passed.")
     st, et = _timeoff_times(body)
     _check_timeoff_overlap(db, target, body.start_date, body.end_date, st, et)
     now = _now_iso()

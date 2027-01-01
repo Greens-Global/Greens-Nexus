@@ -119,7 +119,9 @@ def test_tools_say_they_write_and_the_list_is_the_list():
                               # Round four: a purchase request, by the Workday form's own route.
                               "request_purchase",
                               # Vendor and customer changes, always for a person to approve (Neil, 12/29/2026).
-                              "propose_record_changes"}
+                              "propose_record_changes",
+                              # Who is out, and a manager's Time Sheet corrections (Neil, 12/31/2026).
+                              "mark_out", "undo_mark_out", "time_sheet_add", "time_sheet_fix", "time_sheet_breaks"}
     assert set(W.BY_NAME) == set(W._LEVEL1) | set(W._CONFIRMED) | set(W.S.DRAFTS)
     # What reaches people is never a draft tool: sharing, a note, a reminder and a decision all take the code.
     assert {"schedule_share", "schedule_day_note", "schedule_nudge", "decide_time_off", "schedule_discard_changes",
