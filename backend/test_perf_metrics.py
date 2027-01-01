@@ -106,12 +106,14 @@ class MetricsCase(unittest.TestCase):
           first_response_due_at=_iso("2026-10-04", 17), first_response_at=_iso("2026-10-05", 10))   # missed
         t("k3", "2026-10-10", status="open", first_response_due_at=_iso("2026-10-10", 17),
           first_response_at=_iso("2026-10-10", 11))                                                 # met, open
+        # Resolved at 6:00 PM Pacific on the range's last day - the day after by its UTC date.
+        t("k5", "2026-09-20", status="resolved", resolved_at="2026-10-30T01:00:00Z")
         # A confidential HR desk ticket is invisible to every query - never a metric.
         t("k4", "2026-10-11", status="resolved", resolved_at=_iso("2026-10-12"), confidential_desk="hr",
           first_response_due_at=_iso("2026-10-11", 17), first_response_at=_iso("2026-10-11", 10))
         self.db.commit()
         c = self.card()
-        self.assertEqual(c["tickets_resolved"]["value"], 2)
+        self.assertEqual(c["tickets_resolved"]["value"], 3)
         self.assertEqual((c["ticket_sla"]["value"], c["ticket_sla"]["detail"]), (66.7, "2 of 3 on target"))
 
     def sheet(self, pid, end, *, status="completed", agreed="", signed="", rounds=None):

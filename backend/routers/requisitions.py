@@ -71,8 +71,10 @@ class RequisitionCreate(BaseModel):
     property_asset_id: str = ""
 
 
+# The names the browser sends (manager_name, by_name) are accepted and never
+# read: who did it is the signed-in account (_actor_name).
 class RequisitionApprove(BaseModel):
-    manager_name: str
+    manager_name: str = ""
     # Who will purchase & fulfill this - picked by the manager at approval
     # (mirrors the checkout allocator flow). Optional for backward compat.
     allocator_email: str = ""
@@ -80,17 +82,17 @@ class RequisitionApprove(BaseModel):
 
 
 class RequisitionReject(BaseModel):
-    manager_name: str
+    manager_name: str = ""
     rejection_reason: str
 
 
 class RequisitionOrder(BaseModel):
-    by_name: str
+    by_name: str = ""
     note: str = ""           # vendor / expected arrival - shown to the requester
 
 
 class RequisitionFulfill(BaseModel):
-    by_name: str
+    by_name: str = ""
     note: str = ""
     item_id: str = ""        # items.id when the purchase was added to inventory
 
@@ -137,6 +139,21 @@ class HardwareAssetCreate(BaseModel):
 def _manager_of(db: Session, email: str) -> str:
     e = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == (email or "").lower()).first()
     return ((e.manager_email if e else "") or "").strip().lower()
+
+
+def _actor_name(db: Session, user: dict) -> str:
+    e = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == (user["email"] or "").lower()).first()
+    name = f"{e.first_name or ''} {e.last_name or ''}".strip() if e else ""
+    return name or _email_to_name(user["email"])
+
+
+def _refuse_own_request(req, user: dict) -> None:
+    """Nobody decides a purchase they asked for or sent in, a principal's
+    included (as on reimbursements), nor through Act As."""
+    theirs = {(req.employee_email or "").lower(), (req.submitted_by_email or "").lower()} - {""}
+    if theirs & {(user.get(k) or "").lower() for k in ("email", "real_email")}:
+        raise HTTPException(403, "You can't decide your own purchase request - another manager does.")
+
 
 @router.get("/requisitions")
 def list_requisitions(
@@ -225,6 +242,13 @@ def create_requisition(
     # so honour a client-supplied email; default to the verified submitter.
     payload["employee_email"] = (data.employee_email or submitter_email).lower().strip()
     on_behalf = bool(payload["employee_email"]) and payload["employee_email"] != submitter_email
+    # Nobody decides their own (_refuse_own_request), so it is never sent to them to decide either.
+    own = {submitter_email, payload["employee_email"]} - {""}
+    approver = (data.approver_email or "").lower().strip()
+    if approver in own:
+        raise HTTPException(400, "Pick another manager to approve this - nobody approves a request they made or that is for them.")
+    approver = approver or next((m for m in (_manager_of(db, payload["employee_email"] or submitter_email),
+                                             _manager_of(db, submitter_email)) if m and m not in own), "")
     import auth
     req = models.Requisition(
         **payload, id=server_id, status="pending_manager",
@@ -245,7 +269,7 @@ def create_requisition(
         # The chosen approver, else the requester's own manager (Neil, Oct 14
         # 2026: no more "all managers" broadcast when none was picked). With
         # neither on file it still goes to all managers - someone must decide.
-        recipient=((data.approver_email or "").lower().strip() or _manager_of(db, payload["employee_email"] or submitter_email)),
+        recipient=approver,
         title="New Purchase Requisition",
         body=f"{data.employee_name} ({data.employee_dept}) requested {data.quantity}× {data.item}."
              + (f" Submitted by {submitter_name}." if on_behalf else "")
@@ -339,14 +363,16 @@ def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depe
     req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
     if not req:
         raise HTTPException(404, "Requisition not found")
+    _refuse_own_request(req, user)
     _check_transition(req, "manager_approved")
+    who = _actor_name(db, user)
     req.status = "manager_approved"
-    req.manager_name = body.manager_name
+    req.manager_name = who
     req.manager_approval_date = _ts()
     req.allocator_email = (body.allocator_email or "").lower().strip()
     req.allocator_name  = (body.allocator_name or "").strip()
     req.updated_at = _ts()
-    db.add(models.ApprovalHistory(requisition_id=req_id, action="Approved", action_by=body.manager_name, action_role="Manager",
+    db.add(models.ApprovalHistory(requisition_id=req_id, action="Approved", action_by=who, action_role="Manager",
                                   comment=(f"Fulfillment: {req.allocator_name}" if req.allocator_name else ""), created_at=_ts()))
     _action_req_notification(db, req_id)
     if req.employee_email:
@@ -354,7 +380,7 @@ def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depe
             type="req_approved",
             recipient=req.employee_email,
             title=f"Requisition Approved: {req.item}",
-            body=f"Your purchase request for {req.quantity}× {req.item} was approved by {body.manager_name}."
+            body=f"Your purchase request for {req.quantity}× {req.item} was approved by {who}."
                  + (f"\n{req.allocator_name} will purchase it for you." if req.allocator_name else ""),
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
@@ -365,7 +391,7 @@ def approve_requisition(req_id: str, body: RequisitionApprove, user: dict = Depe
             type="req_fulfill",
             recipient=req.allocator_email,
             title=f"Purchase to Fulfill: {req.quantity}× {req.item}",
-            body=f"{body.manager_name} approved {req.employee_name}'s request and assigned the purchase to you."
+            body=f"{who} approved {req.employee_name}'s request and assigned the purchase to you."
                  + (f"\nReason: {req.reason}" if (req.reason or "").strip() else ""),
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
@@ -392,16 +418,17 @@ def mark_ordered(req_id: str, body: RequisitionOrder, user: dict = Depends(requi
         raise HTTPException(404, "Requisition not found")
     _check_transition(req, "ordered")
     _require_fulfiller(req, user)
+    who = _actor_name(db, user)
     req.status = "ordered"
     req.ordered_at = _ts()
     req.updated_at = _ts()
-    db.add(models.ApprovalHistory(requisition_id=req_id, action="Ordered", action_by=body.by_name, action_role="Fulfiller", comment=body.note or "", created_at=_ts()))
+    db.add(models.ApprovalHistory(requisition_id=req_id, action="Ordered", action_by=who, action_role="Fulfiller", comment=body.note or "", created_at=_ts()))
     if req.employee_email:
         _req_notify(db,
             type="req_update",
             recipient=req.employee_email,
             title=f"Ordered: {req.item}",
-            body=f"{body.by_name} has placed the order for your {req.quantity}× {req.item}."
+            body=f"{who} has placed the order for your {req.quantity}× {req.item}."
                  + (f"\n{body.note}" if (body.note or "").strip() else ""),
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
@@ -417,12 +444,13 @@ def fulfill_requisition(req_id: str, body: RequisitionFulfill, user: dict = Depe
         raise HTTPException(404, "Requisition not found")
     _check_transition(req, "fulfilled")
     _require_fulfiller(req, user)
+    who = _actor_name(db, user)
     req.status = "fulfilled"
     req.fulfilled_at = _ts()
     req.fulfillment_note = (body.note or "").strip()
     req.fulfilled_item_id = (body.item_id or "").strip()
     req.updated_at = _ts()
-    db.add(models.ApprovalHistory(requisition_id=req_id, action="Fulfilled", action_by=body.by_name, action_role="Fulfiller",
+    db.add(models.ApprovalHistory(requisition_id=req_id, action="Fulfilled", action_by=who, action_role="Fulfiller",
                                   comment=(body.note or "") + (" · added to inventory" if body.item_id else ""), created_at=_ts()))
     # Clear the allocator's req_fulfill work item from the bell
     notif = db.query(models.NexusNotification).filter(
@@ -439,7 +467,7 @@ def fulfill_requisition(req_id: str, body: RequisitionFulfill, user: dict = Depe
             title=f"Ready for You: {req.item}",
             body=f"Your {req.quantity}× {req.item} has been purchased{' and added to inventory' if body.item_id else ''}."
                  + (f"\n{req.fulfillment_note}" if req.fulfillment_note else "")
-                 + f"\nCoordinate with {body.by_name} to receive it.",
+                 + f"\nCoordinate with {who} to receive it.",
             ref_id=req_id, item_name=req.item, requested_by=req.employee_name,
         )
     db.commit()
@@ -452,12 +480,14 @@ def reject_requisition(req_id: str, body: RequisitionReject, user: dict = Depend
     req = db.query(models.Requisition).filter(models.Requisition.id == req_id).first()
     if not req:
         raise HTTPException(404, "Requisition not found")
+    _refuse_own_request(req, user)
     _check_transition(req, "rejected")
+    who = _actor_name(db, user)
     req.status = "rejected"
-    req.manager_name = body.manager_name
+    req.manager_name = who
     req.rejection_reason = body.rejection_reason
     req.updated_at = _ts()
-    db.add(models.ApprovalHistory(requisition_id=req_id, action="Rejected", action_by=body.manager_name, action_role="Manager", comment=body.rejection_reason, created_at=_ts()))
+    db.add(models.ApprovalHistory(requisition_id=req_id, action="Rejected", action_by=who, action_role="Manager", comment=body.rejection_reason, created_at=_ts()))
     _action_req_notification(db, req_id)
     if req.employee_email:
         _req_notify(db,

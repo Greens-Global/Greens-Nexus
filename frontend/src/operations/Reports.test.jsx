@@ -1,3 +1,4 @@
+import { tickFilter } from './testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { cellText, csvValue, sortRows } from './reportFormat';
@@ -161,9 +162,9 @@ describe('Operations > Reports', () => {
     expect(screen.queryByRole('button', { name: 'Rent Roll' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Move-In / Move-Out Detail' })).toBeTruthy();
     fireEvent.change(search, { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'Rent and Occupancy' } });
+    tickFilter('Category', 'Rent and Occupancy');
     expect(screen.getByText('1 report')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
     const names = () => [...document.querySelectorAll('.ops-lib-name')].map((b) => b.textContent);
     expect(names()[0]).toBe('Inventory Activity');
     fireEvent.click(screen.getByRole('button', { name: 'Add Rent Roll to Favorites' }));

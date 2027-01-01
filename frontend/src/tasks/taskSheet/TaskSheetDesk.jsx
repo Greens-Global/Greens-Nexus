@@ -124,6 +124,7 @@ export default function TaskSheetDesk(props) {
   const [notReached, setNotReached] = useFailureLine(task.id);
   const sayNotReached = (c) => setNotReached(notReachedText(c?.notReached));
   const handlers = useCommentHandlers(task, addComment, reloadComments, { canComment, canPin: canEditProject, onPosted: sayNotReached });
+  const where = task.projectId ? projectName(task.projectId) : '';
   const sentence = taskSentence(task, { myEmail, nameOf, projectName, statusMeta, sight });
   const hasApproval = !!task.approvalStatus && task.approvalStatus !== 'none';
   const backTitle = trail.length && taskById[trail[trail.length - 1]] ? `Back to ${taskById[trail[trail.length - 1]].title}` : 'Close';
@@ -153,57 +154,56 @@ export default function TaskSheetDesk(props) {
   return (
     <div className="tsk" data-testid="task-sheet-desk">
       <div className="tsk-head">
-        <div className="tsk-meta">
-          <span className="tsk-meta-words">{task.projectId ? projectName(task.projectId) : ''}</span>
-          <button type="button" onClick={onMarkComplete} disabled={!canEdit}
-            title={!canEdit ? VIEW_ONLY_TITLE : missed ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
-            style={{ ...outline, color: missed ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
-            {missed ? <XCircle size={15} /> : task.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
-            {missed ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete'}
-          </button>
-          {/* Discuss in Teams (Neil, 12/05/2026), left of Share: one Teams
-              chat with the task's people. Both are icons, as on the ticket. */}
-          <DiscussInTeams {...teamsChatOf} iconOnly iconSize={17} className="tsk-ico" />
-          {canEdit && <button type="button" onClick={onShare} title="Share" aria-label="Share" className="tsk-ico"><Share2 size={17} /></button>}
-          <Pop width={230} trigger={(t) => (
-            <button type="button" onClick={t} title="More Actions" aria-label="More Actions" className="tsk-ico"><MoreHorizontal size={18} /></button>
-          )}>
-            {(close) => (
-              <>
-                <MyDayRow task={task} close={close} />
-                <MenuItem icon={<Link2 size={14} />} onClick={() => { close(); copyLink(); }}>Copy Task Link</MenuItem>
-                <MenuItem icon={expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />} onClick={() => { close(); onToggleExpand(); }}>
-                  {expanded ? 'Collapse' : 'Expand'}
-                </MenuItem>
-                {canEdit && <Sep />}
-                {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); onDuplicate(); }}>Duplicate Task</MenuItem>}
-                {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); onMove(); }}>Move To...</MenuItem>}
-                {/* Filed as a task when it is really a request for a team
-                    (Neil, 10/05: "employees ... may still do it as a task"). */}
-                <MenuItem icon={<Ticket size={14} />} onClick={() => { close(); onConvert(); }}>Convert to Ticket</MenuItem>
-                {canEdit && <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => { close(); onSaveTemplate(); }}>Save as Template</MenuItem>}
-                {canEdit && (
-                  <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { close(); patch({ isMilestone: !task.isMilestone }); }}>
-                    {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
-                  </MenuItem>
-                )}
-                {canEdit && <Sep />}
-                {canEdit && (
-                  <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { close(); onDelete(); }}>
-                    {task.parentTaskId ? 'Delete Subtask' : 'Delete Task'}
-                  </MenuItem>
-                )}
-              </>
-            )}
-          </Pop>
-          <button type="button" onClick={onBack} title={backTitle} aria-label={backTitle} className="tsk-ico"><X size={19} /></button>
-        </div>
         <div className="tsk-titlerow nx-hist-row">
           {parent && (
             <button type="button" onClick={onOpenParent} title={`Back to ${parent.title}`} aria-label="Back to main task" style={{ ...btn('ghost'), padding: 4, color: NX.faint, marginTop: 4 }}><ArrowLeft size={18} /></button>
           )}
           <TitleBox key={activeId} task={task} readOnly={readOnly} onCommit={(v) => patch({ title: v })} />
           <span style={{ display: 'inline-flex', flexShrink: 0, marginTop: 8 }}><FieldHistoryButton field="title" label="Title" /></span>
+          <div className="tsk-acts">
+            <button type="button" onClick={onMarkComplete} disabled={!canEdit}
+              title={!canEdit ? VIEW_ONLY_TITLE : missed ? MISSED_TITLE : task.completed ? 'Completed' : 'Mark Complete'}
+              style={{ ...outline, color: missed ? NX.dim : task.completed ? NX.green : NX.dim, ...(!canEdit ? { cursor: 'default', opacity: 0.6 } : null) }}>
+              {missed ? <XCircle size={15} /> : task.completed ? <CheckCircle2 size={15} style={{ color: NX.green }} /> : <Circle size={15} />}
+              {missed ? 'Missed' : task.completed ? 'Completed' : 'Mark Complete'}
+            </button>
+            {/* Discuss in Teams (Neil, 12/05/2026), left of Share: one Teams
+                chat with the task's people. Both are icons, as on the ticket. */}
+            <DiscussInTeams {...teamsChatOf} iconOnly iconSize={17} className="tsk-ico" />
+            {canEdit && <button type="button" onClick={onShare} title="Share" aria-label="Share" className="tsk-ico"><Share2 size={17} /></button>}
+            <Pop width={230} trigger={(t) => (
+              <button type="button" onClick={t} title="More Actions" aria-label="More Actions" className="tsk-ico"><MoreHorizontal size={18} /></button>
+            )}>
+              {(close) => (
+                <>
+                  <MyDayRow task={task} close={close} />
+                  <MenuItem icon={<Link2 size={14} />} onClick={() => { close(); copyLink(); }}>Copy Task Link</MenuItem>
+                  <MenuItem icon={expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />} onClick={() => { close(); onToggleExpand(); }}>
+                    {expanded ? 'Collapse' : 'Expand'}
+                  </MenuItem>
+                  {canEdit && <Sep />}
+                  {canEdit && <MenuItem icon={<Copy size={14} />} onClick={() => { close(); onDuplicate(); }}>Duplicate Task</MenuItem>}
+                  {canEdit && !task.hrChecklist && <MenuItem icon={<MoveRight size={14} />} onClick={() => { close(); onMove(); }}>Move To...</MenuItem>}
+                  {/* Filed as a task when it is really a request for a team
+                      (Neil, 10/05: "employees ... may still do it as a task"). */}
+                  <MenuItem icon={<Ticket size={14} />} onClick={() => { close(); onConvert(); }}>Convert to Ticket</MenuItem>
+                  {canEdit && <MenuItem icon={<LayoutTemplate size={14} />} onClick={() => { close(); onSaveTemplate(); }}>Save as Template</MenuItem>}
+                  {canEdit && (
+                    <MenuItem icon={<Diamond size={14} style={{ color: task.isMilestone ? NX.purpleInk : undefined }} />} onClick={() => { close(); patch({ isMilestone: !task.isMilestone }); }}>
+                      {task.isMilestone ? 'Unmark Milestone' : 'Mark as Milestone'}
+                    </MenuItem>
+                  )}
+                  {canEdit && <Sep />}
+                  {canEdit && (
+                    <MenuItem danger icon={<Trash2 size={14} />} onClick={() => { close(); onDelete(); }}>
+                      {task.parentTaskId ? 'Delete Subtask' : 'Delete Task'}
+                    </MenuItem>
+                  )}
+                </>
+              )}
+            </Pop>
+            <button type="button" onClick={onBack} title={backTitle} aria-label={backTitle} className="tsk-ico"><X size={19} /></button>
+          </div>
         </div>
         {/* Whose subtask this is, under the title (Sagar, Oct 13 2026) -
             and the way back to it. */}
@@ -220,7 +220,8 @@ export default function TaskSheetDesk(props) {
           </div>
         )}
         <div className="tsk-line">
-          <p className="tsk-sentence" data-testid="task-sentence" aria-label={sentence.text}>
+          <p className="tsk-sentence" data-testid="task-sentence" aria-label={[where, sentence.text].filter(Boolean).join(' · ')}>
+            {where && `${where} · `}
             {sentence.parts.map((p, i) => (
               <span key={i}>
                 <span style={TONE[p.tone] || undefined}>{i === 0 ? p.text.charAt(0).toUpperCase() + p.text.slice(1) : p.text}</span>
@@ -329,7 +330,7 @@ export default function TaskSheetDesk(props) {
                 handlers={handlers} focusComment={focusComment} view={view} readFailed={readFailed} onRetry={reloadComments} />
             </div>
           </div>
-          <TaskComposer ref={composerRef} task={task} nameOf={nameOf} addComment={addComment} canComment={canComment}
+          <TaskComposer ref={composerRef} task={task} addComment={addComment} canComment={canComment}
             reloadAttachments={reloadAttachments} notReached={notReached}
             onPosted={(c) => {
               sayNotReached(c);

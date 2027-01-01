@@ -1,3 +1,4 @@
+import { tickFilter } from './testFilters';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 
@@ -73,12 +74,10 @@ describe('Pricing Insights', () => {
     expect(screen.getByTestId('pi-loading')).toBeTruthy();                       // skeleton, never blank
     expect(await screen.findByText('10x10 CC Below Market at 95% Full')).toBeTruthy();
     expect(apiMock.getOpsInsights).toHaveBeenCalledWith('');
-    expect(screen.getByLabelText('Kind').tagName).toBe('SELECT');
-    expect(screen.getByLabelText('Severity').tagName).toBe('SELECT');
     expect(screen.getByLabelText('Section').tagName).toBe('SELECT');
     expect(screen.queryByRole('tab')).toBeNull();                                 // no pill rows
 
-    fireEvent.change(screen.getByLabelText('Severity'), { target: { value: 'medium' } });
+    tickFilter('Severity', 'Medium');
     const list = screen.getByTestId('insight-list');
     expect(within(list).queryByText('10x10 CC Below Market at 95% Full')).toBeNull();
     expect(within(list).getByText('3 Tenants Below Street for 12+ Months')).toBeTruthy();
@@ -104,7 +103,7 @@ describe('Pricing Insights', () => {
     const table = screen.getByTestId('pi-standard');
     expect(within(table).getAllByText('$199').length).toBeGreaterThan(0);
     expect(within(table).getAllByText('5% Teacher').length).toBe(2);
-    fireEvent.change(screen.getByLabelText('Show'), { target: { value: 'move-in-spike' } });
+    tickFilter('Show', /^Move-In Spike/);
     expect(within(screen.getByTestId('pi-standard')).queryByText("5' x 5'")).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Section'), { target: { value: 'competitive' } });

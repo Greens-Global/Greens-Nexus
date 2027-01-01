@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, timedelta
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -468,6 +469,20 @@ class CardTests(Base):
                       .filter(models.LeaveLedgerEntry.employee_email == CON, models.LeaveLedgerEntry.kind == "used").all())
         self.assertEqual(used, [("sick", -8.0), ("vacation", -16.0)])
 
+    def test_a_closed_years_card_draws_on_that_years_balance(self):
+        # New Year review, 01/01/2027: December's card is finalized in January. Its sick
+        # day is paid from the year it fell in, not from the year that has just begun.
+        self.db.query(models.TimeOffRequest).delete()
+        self._request("r-sick-old", "sick", "2026-09-10")
+        leave_balances.set_cutover(self.db, "2026-08-01", "test", CO)
+        self.db.commit()
+        leave_balances.set_opening(self.db, CON, 0.0, 8.0, "test")
+        self.db.commit()
+        for today in (date(2026, 10, 1), date(2027, 1, 4)):
+            with mock.patch.object(leave_balances, "_today", return_value=today):
+                d = self.day(self.card(), "2026-09-10")
+            self.assertEqual((d["credit"], d["deduct"], d["leaveUsedMin"]), ("full", 0.0, 480), today)
+
     def test_a_day_paid_by_leave_never_also_feeds_the_pool(self):
         # Release review, Oct 27 2026: the pool reads the day's FINAL credit
         # (hours + paid leave), so hours the leave covered are not pooled too.
@@ -507,6 +522,28 @@ class CardTests(Base):
         self.db.commit()
         d = self.day(self.card(), "2026-09-09")
         self.assertEqual((d["credit"], d["deduct"], d["leaveBucket"]), ("full", 0.0, "vacation"))
+
+    def test_leave_that_changes_pay_reopens_the_approved_time_sheet(self):
+        from unittest import mock
+        self.db.query(models.TimeOffRequest).delete()
+        self.db.add(models.TimesheetReview(id="rv", employee_email=CON, period_start=MS, period_end="2026-09-30",
+                                           pay_type="fixed", status="approved", manager_email="boss@greensglobal.com", rounds=[]))
+        self._request("r-vac", "vacation", "2026-09-09")
+        self._request("r-per", "personal", "2026-09-10")
+        self._request("r-us", "vacation", "2026-09-09")
+        self.db.commit()
+        self.db.query(models.TimeOffRequest).filter_by(id="r-us").update({"employee_email": CON_US})
+        self.db.query(models.TimeOffRequest).update({"status": "pending"})
+        self.db.commit()
+        boss = {"email": "boss@greensglobal.com", "level": 4}
+        status = lambda: self.db.query(models.TimesheetReview.status).filter_by(id="rv").scalar()   # noqa: E731
+        with mock.patch.object(tc, "_visible_emails", return_value=None):
+            for rid, want in (("r-per", "approved"), ("r-vac", "with_manager")):
+                tc.decide_timeoff(rid, tc.TimeOffDecision(status="approved"), user=boss, db=self.db)
+                self.assertEqual(status(), want)
+            with mock.patch.object(tc, "_guard_review") as guard:      # a US contractor's leave pays nothing
+                tc.decide_timeoff("r-us", tc.TimeOffDecision(status="approved"), user=boss, db=self.db)
+                guard.assert_not_called()
 
     def test_requests_change_nothing_outside_the_policy(self):
         # Out of scope (a full-time India employee): requests are not paid leave here.

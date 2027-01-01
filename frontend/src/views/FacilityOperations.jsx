@@ -8,11 +8,10 @@
 // Cubby, and each tenant row links there. Full Screen (Neil, 10/31/2026)
 // folds the left navigation away for the wide tables and maps.
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutDashboard, HandCoins, Warehouse, ListChecks, Scale, FileSpreadsheet, RefreshCw, TrendingUp, Gauge, Map as MapIcon, Lightbulb, Users, LineChart, Tags, ArrowUpRight, ShieldAlert, Percent, Target, CalendarClock, Wrench, Download, MapPinned, Contact } from 'lucide-react';
+import { LayoutDashboard, HandCoins, Warehouse, ListChecks, Scale, FileSpreadsheet, RefreshCw, TrendingUp, Gauge, Map as MapIcon, Lightbulb, Users, LineChart, Tags, ArrowUpRight, Target, CalendarClock, Wrench, Download, MapPinned, Contact } from 'lucide-react';
 import ModuleTabs from '../components/ModuleTabs';
 import { ErrorBanner, LoadingState } from '../components/AsyncState';
 import { api } from '../api';
-import { formatDate } from '../lib/datetime';
 import { combine, PERIODS, periodRange } from '../operations/model';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { Overview, Collections, Units, Worklist } from '../operations/OpsTabs';
@@ -25,10 +24,12 @@ import Portfolio from '../operations/Portfolio';
 import Tenants from '../operations/Tenants';
 import ThirdPartyPanel from '../operations/ThirdPartyPanel';
 import { isThirdParty } from '../operations/thirdParty';
-import FacilityPicker from '../operations/FacilityPicker';
-import { CUSTOM, CustomizeDashboard, DashFilterBar } from '../operations/DashFilterBar';
+import { CUSTOM, CustomizeDashboard } from '../operations/DashFilterBar';
+import OpsFilterBar, { OpsBarSlot, Seg } from '../operations/OpsFilterBar';
+import SavedViews from '../operations/SavedViews';
+import { activeCount, narrow, PAGE_DEFAULTS } from '../operations/pageFilters';
 import { DEFAULT_CARDS } from '../operations/OpsTabs';
-import { useOpsDashboard } from '../operations/opsPrefs';
+import { useOpsDashboard, useSavedViews } from '../operations/opsPrefs';
 import { readFacility, rememberFacility, takeHandoff } from '../operations/facilityChoice';
 import FacilityPlaceLine from '../operations/FacilityPlaceLine';
 import { placeAttention, useFacilityPlaces } from '../operations/facilityPlaces';
@@ -80,27 +81,20 @@ const TABS = [
   ] },
   // Revenue Management (Oct 28 2026 call with Neil, B15): one menu where
   // "Pricing" and "ECRI Management" were two. Rate Management holds every
-  // page that was under Pricing (none removed yet - which stay is P9) and ECRI
+  // page that was under Pricing, as five pages since 12/31/2026 (PAGE_VIEWS), and ECRI
   // Management the rent changes for existing tenants. The item keys did not
   // change, so bookmarks and notification links still land; the old menu keys
   // open their first page (MENU_ALIASES).
-  { key: 'revenue-management', label: 'Revenue Management', Icon: TrendingUp, items: [
+  { key: 'revenue-management', label: 'Revenue Management', Icon: TrendingUp, columns: true, items: [
     // Ranked insights from Cubby's pricing, the rent roll and the market (Visesh,
     // Oct 20) - one menu item per section. Rate Management as Miranda's CMA (Oct 21).
     { key: 'pricing-menu', label: 'Rate Management', Icon: Scale, items: [
       // The CMA as one input page (B17): every unit type, every competitor's rate and promotion.
       { key: 'market-cma',          label: 'CMA',                 Icon: Scale },
-      { key: 'market',              label: 'CMA Overview',        Icon: Scale },
-      { key: 'market-comps',        label: 'Comp Set & Manual Entry', Icon: Users },
-      { key: 'market-history',      label: 'Rate History',        Icon: LineChart },
+      { key: 'market',              label: 'Rates',               Icon: Tags },
+      { key: 'market-history',      label: 'History',             Icon: LineChart },
       { key: 'market-review',       label: 'Review & Push',       Icon: ArrowUpRight },
-      { key: 'pricing',             label: 'Pricing Insights',    Icon: Lightbulb },
-      { key: 'pricing-competitive', label: 'Competitive Pricing', Icon: Users },
-      { key: 'pricing-trends',      label: 'Trends',              Icon: LineChart },
-      { key: 'pricing-standard',    label: 'Standard Rates',      Icon: Tags },
-      { key: 'pricing-ecri',        label: 'ECRI',                Icon: ArrowUpRight },
-      { key: 'pricing-risk',        label: 'Revenue at Risk',     Icon: ShieldAlert },
-      { key: 'pricing-discounts',   label: 'Discounts',           Icon: Percent },
+      { key: 'pricing',             label: 'Insights',            Icon: Lightbulb },
     ] },
     // Rent changes for existing tenants (Neil, Oct 20) - managers and admins, or an Operations Full grant.
     // "ECRI Management", Cubby's word for it (Miranda, Oct 21: "0 confusion"); the keys stay.
@@ -108,6 +102,8 @@ const TABS = [
       { key: 'revenue',            label: 'Tenants',      Icon: Users },
       { key: 'revenue-strategies', label: 'Strategies',   Icon: Target },
       { key: 'revenue-batches',    label: 'Rent Changes', Icon: TrendingUp },
+      // About existing tenants, so it stands here; everyone in Operations reads it, as before.
+      { key: 'pricing-ecri',       label: 'ECRI',         Icon: ArrowUpRight },
     ] },
   ] },
   { key: 'reports-menu', label: 'Reports', Icon: FileSpreadsheet, items: [
@@ -117,6 +113,15 @@ const TABS = [
     { key: 'reports-exports',   label: 'Quick Exports',  Icon: Download },
   ] },
 ];
+// Rate Management's 12 pages as five (Neil, 12/31/2026, docs/reviews/Rate-Management-Pages.md):
+// a page's views stand side by side in the filter bar. Every old key still opens its own view.
+const PAGE_VIEWS = {
+  'market-cma': [['market-cma', 'CMA'], ['pricing-competitive', 'Competitive Pricing'], ['market-comps', 'Comp Set & Manual Entry']],
+  market: [['market', 'CMA Overview'], ['pricing-standard', 'Standard Rates']],
+  'market-history': [['market-history', 'Rate History'], ['pricing-trends', 'Trends']],
+  pricing: [['pricing', 'Pricing Insights'], ['pricing-risk', 'Revenue at Risk'], ['pricing-discounts', 'Discounts']],
+};
+const PAGE_OF = Object.fromEntries(Object.entries(PAGE_VIEWS).flatMap(([page, views]) => views.map(([k]) => [k, page])));
 // A bar key -> the screen it opens and the view inside it.
 const SCREEN_VIEWS = {
   pricing: { prefix: 'pricing', first: 'overview' },
@@ -132,12 +137,12 @@ const screenOf = (key) => {
   return { screen: key, view: '' };
 };
 // Menu items only managers (and the Operations Full grant) see.
-const MANAGER_ITEMS = new Set(['customer-map']);
+const MANAGER_ITEMS = new Set(['customer-map', 'revenue', 'revenue-strategies', 'revenue-batches']);
 // Leaves out the keys at any depth (a section inside Revenue Management too);
 // a menu left with nothing in it goes as well.
 const without = (tabs, keys) => tabs.filter((t) => !keys.has(t.key)).map((t) => (t.items ? { ...t, items: without(t.items, keys) } : t))
   .filter((t) => !t.items || t.items.length);
-const STAFF_TABS = without(TABS, new Set([...MANAGER_ITEMS, 'revenue-menu']));
+const STAFF_TABS = without(TABS, MANAGER_ITEMS);
 // Tenants is in the bar only once /facility-ops/access/me says Tenant Details.
 const TENANT_ITEMS = new Set(['tenants']);
 const TABS_NO_TENANTS = without(TABS, TENANT_ITEMS);
@@ -153,6 +158,13 @@ const REVIEW_ITEM = { key: 'rate-review', label: 'Pricing Review', Icon: Scale }
 const withReview = (tabs) => tabs.map((t) => (t.key === 'revenue-management' ? { ...t, items: [...t.items, REVIEW_ITEM] } : t));
 const NO_PERIOD = new Set([...ONE_FACILITY, 'pricing', 'customer-map', 'tenants']);
 const leafKeys = (tabs) => tabs.flatMap((t) => (t.items ? leafKeys(t.items) : [t.key]));
+/** What a page is called: its view's own name, else its name in the menu. */
+const pageNameOf = (tabs, key) => {
+  const view = PAGE_VIEWS[PAGE_OF[key]]?.find(([k]) => k === key);
+  if (view) return view[1];
+  const find = (items) => items.reduce((hit, t) => hit || (t.key === key ? t.label : find(t.items || [])), '');
+  return find(tabs);
+};
 // A menu's own key (any depth) -> the first page in it.
 const firstLeaf = (t) => (t.items ? firstLeaf(t.items[0]) : t.key);
 const findMenu = (tabs, key) => {
@@ -264,7 +276,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const tabs = useMemo(() => (reviewOn ? withReview(baseTabs) : baseTabs), [reviewOn, baseTabs]);
   // A menu's own key opens its first item; the old mock tab ids (fms,
   // reputation, site-staff) and anything else unknown open the Overview.
-  const leaves = leafKeys(tabs);
+  const leaves = useMemo(() => leafKeys(tabs).flatMap((k) => PAGE_VIEWS[k]?.map(([v]) => v) || [k]), [tabs]);
   const group = findMenu(tabs, activeSub);
   const wanted = group ? firstLeaf(group) : activeSub;
   // A link straight to Tenants (the phone menu, search, a bookmark) lands on
@@ -328,6 +340,7 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   // same places and days. [] = every property. (It was the Dashboard's own
   // filter bar, B1, with a separate State and Facility pick on the other tabs.)
   const [dash, patchDash] = useOpsDashboard();
+  const [savedViews, changeViews] = useSavedViews();
   const isDash = screen === 'overview';
   const dashIds = useMemo(() => (Array.isArray(dash.ids) ? dash.ids.filter((id) => everyFacility.some((f) => f.id === id)) : []),
     [dash.ids, everyFacility]);
@@ -366,21 +379,44 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
   const dashCards = Array.isArray(dash.cards) ? dash.cards : DEFAULT_CARDS;
   const shownScope = useMemo(() => (oneTab ? everyFacility.filter((f) => f.id === shown) : dashScope), [oneTab, everyFacility, shown, dashScope]);
   const single = shownScope.length === 1 ? shownScope[0] : null;
-  const data = useMemo(() => combine(shownScope), [shownScope]);
+  const whole = useMemo(() => combine(shownScope), [shownScope]);
+  // Each page's own filters, kept while you move between the tabs and cleared when Operations closes.
+  const [barSlot, setBarSlot] = useState(null);
+  const [pageFilters, setPageFilters] = useState(PAGE_DEFAULTS);
+  const filters = pageFilters[sub] || {};
+  const setFilters = useCallback((page, picks) => setPageFilters((s) => ({ ...s, [page]: picks })), []);
+  const data = useMemo(() => narrow(screen, whole, pageFilters[sub]), [screen, sub, whole, pageFilters]);
+  const bar = useMemo(() => ({ slot: barSlot, page: sub, all: pageFilters, set: setFilters }), [barSlot, sub, pageFilters, setFilters]);
+  const views = useMemo(() => savedViews.filter((v) => leaves.includes(v?.sub)), [savedViews, leaves]);
+  const openView = (v) => {
+    setFocus(null);
+    if (v.one) keepPicked(v.one);
+    patchDash({ ids: v.ids || [], period: v.period, from: v.from, to: v.to });
+    setFilters(v.sub, v.filters || {});
+    if (v.sub !== sub) onSubChange?.(v.sub);
+  };
   const many = shownScope.length > 1;
   // The same places in the rest of Nexus (One Place, merge 3): one read for the
   // facilities on screen - the line under the filters and Needs Attention's extra rows.
   const placeIds = useMemo(() => shownScope.filter((f) => !isThirdParty(f)).map((f) => f.id), [shownScope]);
   const places = useFacilityPlaces(placeIds);
   const placeRows = useMemo(() => placeAttention(shownScope, places), [shownScope, places]);
+  const asOf = (everyFacility.find((f) => !isThirdParty(f)) || everyFacility[0])?.asOf;
+  // The first day with daily figures: Cubby's, or the operator's own when no Cubby store is shown.
+  const firstDay = ((shownScope.find((f) => !isThirdParty(f)) || shownScope[0])?.moves?.daily || [])[0]?.date;
   const range = useMemo(() => {
-    const asOf = (everyFacility.find((f) => !isThirdParty(f)) || everyFacility[0])?.asOf;
     if (customOk) return { key: CUSTOM, label: 'Custom Range', from: dash.from, to: dash.to };
     return periodRange(dashPeriod === CUSTOM ? 'this-month' : dashPeriod, asOf);
-  }, [everyFacility, customOk, dash.from, dash.to, dashPeriod]);
+  }, [asOf, customOk, dash.from, dash.to, dashPeriod]);
 
-  const go = (tab, section, filter = null) => {
-    setFocus({ section, filter, n: Date.now() });
+  // A figure or a chart's bar that opens a list. `picks` go into the page's own Filters, so the
+  // bar says what is narrowed. Coming from another page the list covers just what the figure
+  // counted; on the same page the other filters stay.
+  const go = (tab, section, picks = null) => {
+    setFocus({ section, n: Date.now() });
+    setPageFilters((s) => ({ ...s, [tab]: tab !== sub ? picks || PAGE_DEFAULTS[tab] || {}
+      // A Facility Tasks list that the List filter hides is asked for by name: show it.
+      : { ...s[tab], ...(tab === 'worklist' ? { list: [] } : null), ...picks } }));
     if (tab !== sub) onSubChange?.(tab);
   };
   const jump = (tab, shortName, section) => {
@@ -407,12 +443,12 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
 
   return (
     <div style={{ animation: 'fadeIn var(--transition-normal) ease-in-out' }}>
-      <ModuleTabs tabs={tabs} active={sub} onChange={onSubChange} />
+      <ModuleTabs tabs={tabs} active={PAGE_OF[sub] || sub} onChange={onSubChange} />
 
       {notice && <p className="ops-note" role="status" style={{ margin: '0 0 12px' }}>{notice}</p>}
 
       {screen === 'budget' && (
-        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget cubbyFacilityId={shown} onFacility={pickShown} barEnd={barEnd()} /></Suspense>
+        <Suspense fallback={<LoadingState size="section" label="Loading the Ops Budget" minHeight={320} />}><OpsBudget cubbyFacilityId={shown} onFacility={pickShown} barEnd={<><Lookup />{barEnd()}</>} /></Suspense>
       )}
 
       {screen !== 'budget' && state.status === 'loading' && <LoadingState size="view" label="Reading the facilities from Cubby" minHeight={320} onRetry={() => load()} />}
@@ -437,25 +473,24 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
         </p>
       )}
 
-      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio ids={dashIds} onIds={(ids) => patchDash({ ids })} barEnd={barEnd()} />}
+      {state.status === 'ready' && everyFacility.length > 0 && screen === 'portfolio' && <Portfolio ids={dashIds} onIds={(ids) => patchDash({ ids })} barEnd={<><Lookup />{barEnd()}</>} />}
 
       {state.status === 'ready' && everyFacility.length > 0 && screen !== 'portfolio' && screen !== 'budget' && (
         <div className="ops-root">
           {/* One line: what the page covers on the left; finding, Customize, when it was read and the view on the right. */}
-          <div className="ops-bar-top">
-            <div className="ops-bar-left">
-              {oneTab
-                ? <FacilityPicker facilities={everyFacility} value={shown} onChange={pickShown} allowAll={false} />
-                : <DashFilterBar facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} showPeriod={!NO_PERIOD.has(screen)}
-                    period={dashPeriod} onPeriod={(p) => patchDash({ period: p })} from={dash.from} to={dash.to}
-                    onRange={(from, to) => patchDash({ from, to })} />}
-              {!NO_PERIOD.has(screen) && dashPeriod !== CUSTOM && <span className="ops-range-words">{formatDate(range.from)} - {formatDate(range.to)}</span>}
-            </div>
-            <div className="ops-bar-right">
+          <OpsFilterBar page={screen} data={whole} filters={filters} onFilters={(f) => setFilters(sub, f)}
+            facilities={everyFacility} ids={dashIds} onIds={(ids) => patchDash({ ids })} one={oneTab ? shown : null} onOne={pickShown}
+            showPeriod={!NO_PERIOD.has(screen)} range={range} period={dashPeriod} from={dash.from} to={dash.to} first={firstDay} last={asOf} onPeriod={patchDash}
+            slotRef={setBarSlot}
+            own={PAGE_VIEWS[PAGE_OF[sub]] && <Seg label="Show" options={PAGE_VIEWS[PAGE_OF[sub]]} value={sub} onChange={(k) => onSubChange?.(k)} />}
+            trailing={<>
+              <SavedViews views={views} pageName={(k) => pageNameOf(tabs, k)} onOpen={openView}
+                now={() => ({ sub, filters, ids: dashIds, one: oneTab ? shown : '', period: dashPeriod, from: dash.from || '', to: dash.to || '' })}
+                onChange={changeViews} />
               {(screen !== 'site-map' || !mapSearch) && screen !== 'tenants' && <Lookup />}
               {barEnd(isDash && <CustomizeDashboard cards={dashCards} onCards={(cards) => patchDash({ cards })} />)}
-            </div>
-          </div>
+            </>} />
+          <OpsBarSlot.Provider value={bar}>
           {!NO_PERIOD.has(screen) && dashPeriod === CUSTOM && !customOk && (
             <p className="ops-note" role="status">Pick both days of the custom range; until then the figures cover this month.</p>
           )}
@@ -466,11 +501,12 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
               onPick={pickOne}
               tpm={dashScope.some(isThirdParty) ? <ThirdPartyPanel facilities={dashScope.filter(isThirdParty)} canUpload={canSeeKeyHint} onSaved={loadThirdParty} /> : null} />
           )}
-          {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go} />}
+          {screen === 'collections' && <Collections data={data} scope={dashScope} trend={state.data.trend} many={many} range={range} focus={focus} go={go}
+            ages={filters.age} filtered={activeCount(filters) > 0} />}
           {screen === 'units' && <Units data={data} many={many} focus={focus} go={go}
             />}
-          {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} />}
-          {screen === 'tenants' && seesTenants && <Tenants facility={single} many={many}
+          {screen === 'worklist' && <Worklist data={data} many={many} focus={focus} go={go} lists={filters.list} />}
+          {screen === 'tenants' && seesTenants && <Tenants facility={single} many={many} which={filters.which?.length === 1 ? filters.which[0] : 'all'}
             within={dashIds.length > 1 ? dashScope.filter((f) => !isThirdParty(f)).map((f) => f.id) : null} />}
           {screen === 'tenants' && tenantAccess === 'no' && <p className="ops-note" style={{ margin: 0 }}>You do not have access to tenant details.</p>}
           {screen === 'tenants' && tenantAccess === 'loading' && <LoadingState size="section" label="Checking your access" minHeight={160} />}
@@ -500,9 +536,10 @@ export default function FacilityOperations({ activeSub, onSubChange }) {
           )}
           {screen === 'pricing' && (
             <Suspense fallback={<LoadingState size="section" label="Loading pricing insights" minHeight={320} />}>
-              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={onSubChange} section={view} onSection={onView('pricing')} />
+              <PricingInsights facility={single && !isThirdParty(single) ? single : null} onPick={pickOne} onGo={(tab) => go(tab, null)} section={view} onSection={onView('pricing')} />
             </Suspense>
           )}
+          </OpsBarSlot.Provider>
         </div>
       )}
     </div>

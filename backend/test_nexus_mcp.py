@@ -172,7 +172,8 @@ def test_one_tool_writes_and_the_list_is_the_list():
         "my_items", "find_items", "my_purchase_requests", "my_reimbursements",
         "intacct_records",          # vendor, customer, item, class and department records (Neil, 12/29/2026)
         # The two ChatGPT's deep research and company knowledge look for by name (Neil, 12/28/2026).
-        "search", "fetch"}
+        "search", "fetch",
+        "time_sheet"}               # one's own Time Sheet, or one of one's people's (Neil, 12/31/2026)
     # ONE write, Neil's decision of 12/09/2026: a draft package reading. Another needs his word first.
     assert [t["name"] for t in T.TOOLS if not t["annotations"]["readOnlyHint"]] == ["underwriting_file_reading"]
     assert not any(t["annotations"]["destructiveHint"] for t in T.TOOLS)

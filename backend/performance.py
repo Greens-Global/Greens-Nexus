@@ -206,6 +206,13 @@ def principal(db: Session, email: str) -> bool:
     return db.info[key]
 
 
+def is_self(user: dict, email: str) -> bool:
+    """The caller's own record. Under Act As the caller is two people, the one
+    acted as and the real one, so acting as someone is no way round a rule
+    about your own (own_pay.py's reading)."""
+    return _low(email) in {_low(user.get(k)) for k in ("email", "real_email")} - {""}
+
+
 def over(db: Session, viewer: str, email: str) -> bool:
     """May `viewer` lead `email` here - set a goal or a KPI, hold a 1:1, start
     a plan: anyone above them in the line, or a principal for anyone on staff."""

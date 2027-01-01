@@ -127,11 +127,8 @@ import { openPersonProfile } from '../../lib/personNav';
 import { resetAccountingPrefs } from './prefs';
 import { acct, totals } from './compensationTestKit';
 
-// The sample is 2026's, and "this year" is read off the clock: on 01/01/2027
-// these went red by themselves. Only the date is pinned, never the timers.
-vi.useFakeTimers({ toFake: ['Date'] });
-vi.setSystemTime(new Date(2026, 11, 15, 12));
-
+// The figures here are 2026's: the day is fixed, so a new year changes nothing.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-17T12:00:00')); });
 beforeEach(() => {
   vi.clearAllMocks();
   resetAccountingPrefs();

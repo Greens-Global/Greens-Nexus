@@ -32,9 +32,9 @@ paths:
   line; an empty list is one line; a long table keeps its headings in place.
   Green is rented and ours, gray is vacant, last year or going out. A store
   another operator runs with no report is never shown as zeros and never
-  counted (autopay, the past-due line). Decided and still to build: Rate
-  Management's 12 pages become about 5 once Miranda has checked the list
-  (`docs/reviews/Rate-Management-Pages.md`; old keys keep landing).
+  counted (autopay, the past-due line). Rate Management is five pages (Neil,
+  12/31/2026, `PAGE_VIEWS`, `docs/reviews/Rate-Management-Pages.md`): each old
+  page is a view of one, side by side in the bar, and its key still lands.
 - **A facility access rule limits everything in Operations (Neil, 12/27/2026,
   `ops_access.py`, `test_ops_access_everywhere.py`).** A rule that names
   facilities limits the figures, reports, exports, emailed files, rates and
@@ -130,3 +130,20 @@ paths:
   before sending failed stays Approved, says nothing was sent and waits for
   a person to press Push Now - the hourly queue never sends it (Neil,
   12/09/2026: "Keep it that way and make sure it cannot fail").
+- **One filter bar on every page (Neil, 12/31/2026: "a really great filter bar
+  like in accounting ... in a common way per page", `operations/OpsFilterBar.jsx`).**
+  Accounting's ControlBar in one order: the period (or month) with arrows, the
+  properties, ONE Filters button, what is picked in words, Clear Filters, then
+  Find, Synced, Refresh and the view. A page never draws a filter of its own: it
+  adds a line to `operations/pageFilters.js` (its data narrowed in `narrow`, so the
+  sentence, charts and lists agree), or, when it keeps its own state, renders
+  `PageFilters` with `usePageFilters`, which draws in the bar. A chart's bar or a
+  figure sets those same Filters (`go`), never a second narrowing of a table. Views
+  (`SavedViews.jsx`) keeps page, filters, properties and period in the person's
+  profile. Page filters reset when Operations closes;
+  the properties and the period are kept (Neil: yes to both).
+  Saved views have their own profile key (`ops-views`, read again before every
+  write); at 40 a new one is refused, never an old one dropped. The period
+  arrows stop at the first and last day with daily figures. Stores another
+  operator runs send past due by age with no tenants: `narrow` keeps that money
+  under an age, and the page says what a tenant filter leaves out.

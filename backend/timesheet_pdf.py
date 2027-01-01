@@ -311,6 +311,8 @@ def hourly_rows(card: dict, ctx: dict) -> Table:
                                                        if d.get("holidayPay") else "office closed."),
                           _LEFT, color=BLUE, bold=True),
                        BAND if band else None)
+            if (card.get("outMarks") or {}).get(ds):         # marked out: Did Not Show, Sick ... (time_off_marks.py)
+                g.line(_p(card["outMarks"][ds], _LEFT, bold=True), BAND if band else None)
             continue
         first_row = len(g.rows)
         first_work_row = None

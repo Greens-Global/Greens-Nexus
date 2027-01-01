@@ -357,14 +357,21 @@ def claim_dict(r) -> dict:
             "decidedAt": r.decided_at or "", "createdAt": r.created_at or "", "updatedAt": r.updated_at or ""}
 
 
-def _balance_halves(db: Session, em: str, needed: bool) -> tuple:
+def _balance_halves(db: Session, em: str, needed: bool, end: str) -> tuple:
     """({bucket: half days available}, hours per day) from leave_balances -
-    nothing at all until HR's cutover makes balances live."""
+    nothing at all until HR's cutover makes balances live. A month of a year
+    that has ended (`end`: its last day) draws on THAT year's balance, before
+    its year end settled it: December's card is finalized in January."""
     if not needed:
         return {"vacation": 0, "sick": 0}, 8.0
     import leave_balances
+    import leave_year_end
     try:
         b = leave_balances.balances(db, em)
+        if b.get("live") and int(end[:4]) < leave_balances._today(db, em).year:
+            last = date(int(end[:4]), 12, 31)
+            b = {**b, **{k: leave_balances.balances(db, em, today=last, exclude_ref=leave_year_end.ref_for(k, last.isoformat())).get(k)
+                         for k in ("vacation", "sick")}}
     except Exception as e:   # noqa: BLE001 - a balance problem must not break the card
         print(f"[india-contractor] balance read failed for {em}: {type(e).__name__}: {e}")
         return {"vacation": 0, "sick": 0}, 8.0
@@ -396,7 +403,7 @@ def price_month(db: Session, em: str, *, first: date, days_in_month: int, today:
     need_balance = any(dd.weekday() < 5 and not holidays.get(dd.isoformat())
                        and (leave_by_day.get(dd.isoformat()) in PAID_LEAVE or dd.isoformat() in requested)
                        for dd in dates)
-    halves_left, hpd = _balance_halves(db, em, need_balance)
+    halves_left, hpd = _balance_halves(db, em, need_balance, end)
     inputs, leave_meta = [], {}
     for dd in dates:
         ds = dd.isoformat()

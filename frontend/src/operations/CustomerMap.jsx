@@ -18,6 +18,7 @@ import { createHeat, drawCompetitors, drawDots, drawFacilities, drawHexes } from
 import {
   COLOR_BY, STATE_NAMES, bandLabel, bucketLabel, decodePoints, legendFor, tradeBounds,
 } from './tradeArea';
+import { PageFilters, usePageFilters } from './OpsFilterBar';
 import './customerMap.css';
 
 const RING_MILES = [1, 2, 3, 5, 10, 50];
@@ -27,7 +28,7 @@ const PREFS_KEY = 'nexus.ops.customerMap.prefs';
 const VIEWS = [['heat', 'Heat Map'], ['hex', 'Hex Grid'], ['dots', 'Dots']];
 const KIND_OPTIONS = [['all', 'All'], ['storage', 'Self-Storage'], ['vehicle', 'Vehicle/RV']];
 const SINCE_OPTIONS = [['all', 'All'], ['90', 'New in Last 90 Days'], ['365', 'New in Last 12 Months']];
-const DEFAULT_PREFS = { view: 'heat', colorBy: 'kind', kind: 'all', since: 'all', band: 'all', competitors: true };
+const DEFAULT_PREFS = { view: 'heat', colorBy: 'kind', competitors: true };
 
 const n = (v) => Number(v || 0).toLocaleString('en-US');
 const pct = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : '-');
@@ -49,9 +50,6 @@ function readPrefs() {
       const p = { ...DEFAULT_PREFS, ...saved };
       if (!VIEWS.some(([k]) => k === p.view)) p.view = DEFAULT_PREFS.view;
       if (!COLOR_BY.some((c) => c.key === p.colorBy)) p.colorBy = DEFAULT_PREFS.colorBy;
-      if (!KIND_OPTIONS.some(([k]) => k === p.kind)) p.kind = 'all';
-      if (!SINCE_OPTIONS.some(([k]) => k === p.since)) p.since = 'all';
-      if (!['all', '0', '1', '2', '3'].includes(String(p.band))) p.band = 'all';
       return p;
     }
   } catch { /* not remembered */ }
@@ -356,7 +354,9 @@ function CustomerMapBody({ facilityId, state }) {
     return next;
   });
 
-  const { kind, since, band } = prefs;
+  // Filters start fresh each visit like every page's; only how the map is drawn is remembered on this device.
+  const [picks, setPicks] = usePageFilters();
+  const [kind, since, band] = ['kind', 'since', 'band'].map((k) => picks[k]?.[0] || 'all');
   const base = `${facilityId}|${state}`;
   const key = `${base}|${kind}|${since}|${band}`;
   // The answer for `key`. Another filter's answer for the same facility stays
@@ -410,10 +410,12 @@ function CustomerMapBody({ facilityId, state }) {
         {prefs.view === 'dots' && (
           <Pick label="Color By" value={prefs.colorBy} options={COLOR_BY.map((c) => [c.key, c.label])} onChange={(colorBy) => setPrefs({ colorBy })} />
         )}
-        <Pick label="Unit Kind" value={kind} options={KIND_OPTIONS} onChange={(v) => setPrefs({ kind: v })} />
-        <Pick label="Customers" value={since} options={SINCE_OPTIONS} onChange={(v) => setPrefs({ since: v })} />
-        {bandOptions.length > 1 && <Pick label="Rent Band" value={band} options={bandOptions} onChange={(v) => setPrefs({ band: v })} />}
-        {filtered && <button type="button" className="cm-link" onClick={() => setPrefs({ kind: 'all', since: 'all', band: 'all' })}>Clear Filters</button>}
+        <PageFilters value={picks} onChange={setPicks}
+          defs={[
+            { key: 'kind', label: 'Unit Kind', one: true, options: () => KIND_OPTIONS.slice(1) },
+            { key: 'since', label: 'Customers', one: true, options: () => SINCE_OPTIONS.slice(1) },
+            ...(bandOptions.length > 1 ? [{ key: 'band', label: 'Rent Band', one: true, options: () => bandOptions.slice(1) }] : []),
+          ]} />
         {res.refreshing && <span className="cm-updating" role="status">Updating...</span>}
       </div>
       <div className="cm-toolbar">

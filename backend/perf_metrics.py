@@ -268,13 +268,17 @@ def _tickets(db: Session, emails: list, start: str, end: str, today: str) -> dic
         if em in by:
             by[em].append(_Fact(r, now))
 
-    def day(dt) -> str:
-        return dt.date().isoformat() if dt is not None else ""
+    def day(dt, tz) -> str:      # the person's own day, as their tasks are counted
+        return dt.astimezone(zone(tz)).date().isoformat() if dt is not None else ""
 
+    import item_due
+    from performance import zone
+    zones = item_due.Zones(db).expect(emails)
     res = {}
     for em, facts in by.items():
-        resolved = [f for f in facts if f.resolved is not None and start <= day(f.resolved) <= end]
-        created = [f for f in facts if start <= day(f.created) <= end]
+        tz = zones.get(em) if facts else ""
+        resolved = [f for f in facts if f.resolved is not None and start <= day(f.resolved, tz) <= end]
+        created = [f for f in facts if start <= day(f.created, tz) <= end]
         if not resolved and not created:
             res[em] = {"tickets_resolved": _out("tickets_resolved"), "ticket_sla": _out("ticket_sla")}
             continue

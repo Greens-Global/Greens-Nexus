@@ -28,7 +28,6 @@ import { formatPhone, telHref } from '../lib/phone';
 
 const PAGE = 50;
 const WAIT_MS = 250;
-const WHICH = [['current', 'Current'], ['former', 'Former'], ['all', 'All']];
 
 // "at 2:15 PM" today, "on 11/16/2026, 2:15 PM" any other day.
 function atWords(iso, now = new Date()) {
@@ -44,11 +43,10 @@ const muted = { color: 'var(--muted)', fontSize: FS.label };
 // may see); `within` is the page's State choice as facility ids (null = no
 // State picked); `many` says more than one facility is in view, so each row
 // names its own.
-export default function Tenants({ facility = null, within = null, many = false }) {
+export default function Tenants({ facility = null, within = null, many = false, which = 'current' }) {
   const isMobile = useIsMobile();
   const [q, setQ] = useState('');
   const [term, setTerm] = useState('');
-  const [which, setWhich] = useState('current');
   const [openId, setOpenId] = useState('');
   const [tries, setTries] = useState(0);
   const facilityId = facility?.id || '';
@@ -109,17 +107,6 @@ export default function Tenants({ facility = null, within = null, many = false }
             placeholder="Search name, unit, phone, email, plate or gate code" aria-label="Search tenants by name, unit, phone, email, plate or gate code" />
           {q && <button type="button" className="ops-x" onClick={() => setQ('')} aria-label="Clear search"><X size={14} aria-hidden="true" /></button>}
         </label>
-        <div className="scroll-tabs" role="group" aria-label="Which tenants" style={{ display: 'flex', gap: 2 }}>
-          {WHICH.map(([value, label]) => {
-            const on = which === value;
-            return (
-              <button key={value} type="button" aria-pressed={on} onClick={() => setWhich(value)}
-                style={{ padding: '7px 12px', border: 'none', background: 'none', cursor: 'pointer', font: 'inherit', fontSize: FS.body,
-                  fontWeight: on ? 700 : 500, color: on ? 'var(--ink)' : 'var(--muted)', whiteSpace: 'nowrap',
-                  borderBottom: `2px solid ${on ? 'var(--ink)' : 'transparent'}` }}>{label}</button>
-            );
-          })}
-        </div>
       </div>
 
       {status === 'loading' && (

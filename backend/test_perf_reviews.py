@@ -351,6 +351,39 @@ class ReviewFixTests(ReviewCase):
             self.assertNotIn("goalScores", mine)
         self.assertEqual(self.get(rid, HR)["goals"][0]["score"], "not")
 
+    def test_hr_s_own_rating_waits_until_it_is_shared(self):
+        c = self.cycle()
+        self.db.expire_all()
+        r = self.db.query(models.PerfReview).filter_by(cycle_id=c["id"], employee_email=HR).one()
+        r.stage, r.rating, r.promotion_ready = "ready", "below", True
+        self.db.commit()
+        row = lambda who: next(p for p in api.cycle_dashboard(c["id"], who, self.db)["reviews"] if p["employeeEmail"] == HR)  # noqa: E731
+        seen = api.cycle_dashboard(c["id"], U(HR), self.db)
+        self.assertEqual((row(U(HR))["stage"], row(U(HR))["rating"], row(U(HR))["ratingLabel"], seen["counts"]["ratings"]["below"]), ("ready", "", "", 0))
+        self.assertEqual(api.calibration(c["id"], U(HR), self.db)["people"], [])
+        self.assertEqual(row(U(BOSS, 5))["rating"], "below")
+        self.db.query(models.PerfReview).filter_by(id=r.id).update({"stage": "shared"})
+        self.db.commit()
+        self.db.expire_all()
+        self.assertEqual(row(U(HR))["rating"], "below")
+
+    def test_hr_s_change_reaches_the_pdf_and_a_resubmit_starts_over(self):
+        c, rid = self.to_ready()
+        r = self.db.get(models.PerfReview, rid)
+        r.goals_snapshot = [{"id": "g1", "title": "Ship", "score": "not"}]
+        self.db.commit()
+        with mock.patch.object(pr, "goals_for", return_value=[{"id": "g1", "title": "Ship"}]):
+            api.save_manager(rid, api.ManagerIn(goal_scores={"g1": "met"}), U(HR), self.db)
+        api.calibrate_review(rid, api.CalibrateIn(rating="exceeds", note="In line with the team"), U(HR), self.db)
+        self.db.expire_all()
+        r = self.db.get(models.PerfReview, rid)
+        self.assertEqual((r.goals_snapshot[0]["score"], r.calibrated_from), ("met", "meets"))
+        api.return_review(rid, api.NoteIn(note="Look again"), U(HR), self.db)
+        api.save_manager(rid, api.ManagerIn(rating="below", submit=True), U(MGR), self.db)
+        self.db.expire_all()
+        r = self.db.get(models.PerfReview, rid)
+        self.assertEqual((r.rating, r.calibrated_from, r.calibrated_by, r.calibrated_at), ("below", "", "", ""))
+
     def test_hr_never_reads_a_self_review_draft(self):
         c, rid = self.launched()
         api.save_self(rid, api.SelfIn(answers=self.answers("My private draft")), U(EMP), self.db)

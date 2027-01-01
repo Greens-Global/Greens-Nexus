@@ -734,14 +734,14 @@ def _punch_fixes(db: Session, user: dict, ctx: dict) -> list:
                  f"{_clock(p['at'], offset_min=off)} to {_clock(p['pendingAt'], offset_min=off)}")
         if p.get("fixText"):
             title = f"Break Change - {_us_day(p.get('localDate') or '')} {p['fixText']}"
-        out.append(row("punch_edit", p["id"], person_email=p["email"], person_name=p.get("employeeName") or "",
+        out.append({"pendingAt": p["pendingAt"] or "", **row("punch_edit", p["id"], person_email=p["email"], person_name=p.get("employeeName") or "",
                        title=title, detail=_short(p.get("editReason") or ""), created_at=p.get("editedAt"),
                        actions=(A_APPROVE, A_REJECT), link=_time_sheet_link(db, ctx, p["email"], p.get("localDate") or ""),
                        for_name=p.get("forName") or "",
                        facts=(("Day", _us_day(p.get("localDate") or "")),
                               ("Punch", _KIND_WORD.get(p["kind"], p["kind"])),
                               ("From", _clock(p["at"], offset_min=off)), ("To", _clock(p["pendingAt"], offset_min=off)),
-                              ("Reason", p.get("editReason") or ""))))
+                              ("Reason", p.get("editReason") or "")))})   # pendingAt: the time this row showed
     return out
 
 
