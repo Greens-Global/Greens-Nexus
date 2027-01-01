@@ -133,6 +133,22 @@ describe('a 1:1', () => {
     expect(screen.getByLabelText('Action Item').value).toBe('Something else');
   });
 
+  it('the manager has Private Notes; someone acting as them has no box, and saves none', async () => {
+    const mgr = series({ side: 'manager' });
+    mgr.meetings[0] = { ...mgr.meetings[0], privateNotes: 'Mine alone' };
+    m.perfOneOnOne.mockResolvedValue(mgr);
+    const { unmount } = render(<OneOnOneModal seriesId="s1" onClose={() => {}} />);
+    expect((await screen.findByLabelText('Private Notes')).value).toBe('Mine alone');
+    unmount();
+    m.perfOneOnOne.mockResolvedValue(series({ side: 'manager' }));       // Act As: the server leaves the key out
+    m.perfMeetingUpdate.mockResolvedValue(series({ side: 'manager' }));
+    await open();
+    expect(screen.queryByText(/Private Notes/)).toBeNull();
+    type(screen.getByLabelText('Shared Notes'), 'Both see this');
+    press(screen.getByRole('button', { name: 'Save Notes' }));
+    await waitFor(() => expect(m.perfMeetingUpdate).toHaveBeenCalledWith('m1', { shared_notes: 'Both see this', notes_at: '' }));
+  });
+
   it('a talking point is reworded by whoever added it', async () => {
     m.perfAgendaUpdate.mockResolvedValue(series());
     await open();

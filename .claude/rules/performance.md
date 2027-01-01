@@ -114,7 +114,10 @@ paths:
   every company shares has one scorecard and one bonus plan, so only HR for
   every company changes them (`perf_scorecards.require_shared_role`, the KPI
   rule). Whatever changes a bonus run takes `perf_bonus._hold` first - it is
-  paid once. Base pay never counts a bonus, and a salary is priced day by day
+  paid once. Nobody approves or pays a run with their own bonus on it, HR
+  included and not through Act As (`perf_bonus._refuse_own`); and Act As never
+  reads or writes a manager's private 1:1 notes (Neil, 12/31/2026: "Stop it",
+  "Hide them"). Base pay never counts a bonus, and a salary is priced day by day
   from the pay history and the start date with the Time Sheet's own rate
   helpers. A run's budget and notes go only where its money goes. A day or a
   month here is `perf_metrics.local_today()` / `performance.local_day` (a

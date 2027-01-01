@@ -358,10 +358,12 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
   const [busy, setBusy] = useState(false);
   const [moving, setMoving] = useState(false);
   const isManager = series.side === 'manager';
+  // Left out while someone is acting as the manager (Act As).
+  const hasPrivate = isManager && 'privateNotes' in meeting;
   const live = !!series.current;
   const sharedDirty = shared !== base.text;
-  const dirty = sharedDirty || (isManager && priv !== (meeting.privateNotes || ''));
-  const notes = () => ({ ...(sharedDirty ? { shared_notes: shared } : {}), ...(isManager ? { private_notes: priv } : {}) });
+  const dirty = sharedDirty || (hasPrivate && priv !== (meeting.privateNotes || ''));
+  const notes = () => ({ ...(sharedDirty ? { shared_notes: shared } : {}), ...(hasPrivate ? { private_notes: priv } : {}) });
   async function patch(data, ok) {
     setBusy(true);
     try { onChange(await api.perfMeetingUpdate(meeting.id, { ...data, ...('shared_notes' in data ? { notes_at: base.at } : {}) })); if (ok) toastOk?.(ok); }
@@ -388,7 +390,7 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
         </span>
         <textarea ref={sharedRef} aria-label="Shared Notes" className="form-input" value={shared} readOnly={!live} onChange={e => setShared(e.target.value)} placeholder="Notes you both see" style={{ fontFamily: 'inherit' }} />
       </div>
-      {isManager && (
+      {hasPrivate && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
           <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <span style={{ ...LBL, display: 'inline-flex', alignItems: 'center', gap: 5 }}><Lock size={12} /> Private Notes - Only You See These</span>

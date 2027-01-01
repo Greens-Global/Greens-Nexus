@@ -106,6 +106,11 @@ def list_runs(company: str = "", user: dict = Depends(get_current_user), db: Ses
     return [pb.run_out(db, r, True, with_lines=False) for r in rows]
 
 
+def _out(db: Session, user: dict, run) -> dict:
+    """HR's view of a run, and whether the caller's own bonus is on it."""
+    return {**pb.run_out(db, run, True), "ownBonus": pb.own_bonus(db, user, run)}
+
+
 class RunIn(BaseModel):
     company: str = ""
     period: str = ""
@@ -118,7 +123,7 @@ def start_run(body: RunIn, user: dict = Depends(get_current_user), db: Session =
     _require_hr(db, user, cid)
     run = pb.start_run(db, user, cid, body.period)
     db.commit()
-    return pb.run_out(db, run, True)
+    return _out(db, user, run)
 
 
 def _run(db: Session, user: dict, rid: str):
@@ -131,7 +136,7 @@ def _run(db: Session, user: dict, rid: str):
 @router.get("/runs/{rid}")
 def get_run(rid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _me(user)
-    return pb.run_out(db, _run(db, user, rid), True)
+    return _out(db, user, _run(db, user, rid))
 
 
 class RunPatch(BaseModel):
@@ -146,7 +151,7 @@ def update_run(rid: str, body: RunPatch, user: dict = Depends(get_current_user),
     run = _run(db, user, rid)
     pb.set_budget(db, run, "" if body.clearBudget else body.budget, body.notes)
     db.commit()
-    return pb.run_out(db, run, True)
+    return _out(db, user, run)
 
 
 class ReviewedIn(BaseModel):
@@ -190,7 +195,7 @@ def approve_run(rid: str, user: dict = Depends(get_current_user), db: Session = 
     run = _run(db, user, rid)
     pb.approve(db, user, run)
     db.commit()
-    return pb.run_out(db, run, True)
+    return _out(db, user, run)
 
 
 @router.post("/runs/{rid}/pay")
@@ -199,7 +204,7 @@ def pay_run(rid: str, user: dict = Depends(get_current_user), db: Session = Depe
     run = _run(db, user, rid)
     n = pb.pay(db, user, run)
     db.commit()
-    return {**pb.run_out(db, run, True), "paidLines": n}
+    return {**_out(db, user, run), "paidLines": n}
 
 
 @router.post("/runs/{rid}/cancel")
