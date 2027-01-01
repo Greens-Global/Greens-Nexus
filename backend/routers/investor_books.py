@@ -40,6 +40,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -355,9 +356,14 @@ async def deal_books(ctx: dict = Depends(_deal_ctx)):
 
 @router.get("/funds-books")
 async def deals_books(ctx: dict = Depends(_deals_ctx)):
-    """{allowed, deals: {fundId: {entity, partnerCapital, bookEquity, cash}}}
+    """{allowed, deals: {fundId: {entity, partnerCapital, bookEquity, cash}}, totals}
     for every linked deal the caller may read - one cached read per entity.
-    A deal whose books cannot be read carries `error` instead."""
+    A deal whose books cannot be read carries `error` instead.
+
+    `totals` = {deals, partnerCapital, bookEquity, cash, missing: [deal name],
+    within}: added here, over the TOP entities only (01/01/2027) - an entity's
+    figures include its sub-entities', so a deal that is a sub-entity of
+    another deal's entity (`within` of them) was counted twice."""
     if ctx["why"]:
         return _off(ctx["why"])
     reach = await _reach(ctx["allowed"])
@@ -369,11 +375,22 @@ async def deals_books(ctx: dict = Depends(_deals_ctx)):
             bs = await _entity_total(code, today)
         except HTTPException as e:
             return {"entity": code, "error": str(e.detail)}
+        except httpx.HTTPError:      # one entity that timed out never takes the others down
+            return {"entity": code, "error": "The accounting app did not answer."}
         p = ib.property_figures(bs, [])
         return {"entity": code, "partnerCapital": ib.r2(sum(ib.balances(bs).values())),
                 "bookEquity": p["bookEquity"], "cash": p["cash"]}
     figures = await asyncio.gather(*(one(code) for code, _ in deals))
-    return {"allowed": True, "asOf": today, "deals": {fid: fig for (_, fid), fig in zip(deals, figures)}}
+    read = {f["entity"]: f for f in figures if not f.get("error")}
+    totals = None
+    try:
+        tops = await acct._tops(list(read))
+        totals = {"deals": len(read), "within": len(read) - len(tops),
+                  "missing": sorted(ctx["deals"][f["entity"]][1] or f["entity"] for f in figures if f.get("error")),
+                  **{k: ib.r2(sum(read[c][k] for c in tops)) for k in ("partnerCapital", "bookEquity", "cash")}}
+    except (HTTPException, httpx.HTTPError):
+        pass                         # which entity holds which could not be read: no total rather than a wrong one
+    return {"allowed": True, "asOf": today, "deals": {fid: fig for (_, fid), fig in zip(deals, figures)}, "totals": totals}
 
 
 def _positions_ctx(investor_id: str, ctx: dict = Depends(_view_ctx)) -> dict:

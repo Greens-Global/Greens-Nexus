@@ -515,7 +515,7 @@ export default function Accounting({ activeSub, onSubChange }) {
   // Balance Sheet, Loans or MRE no longer wait behind it. Its figures stay in
   // the query cache, so coming back to the Dashboard shows them at once.
   const withDash = (body) => (DASH_PROVIDER_SUBS.includes(sub) ? (
-    <DashProvider>
+    <DashProvider canEdit={canEdit}>
       {/* The dashboard's "open the report" links mean the statements (they predate the Report Center). */}
       <DashNav.Provider value={Object.assign((to) => onSubChange?.(to === 'reports' ? STATEMENTS_SUB : to), { can: (to) => reachable(ALIAS[to] || to) })}>{body}</DashNav.Provider>
     </DashProvider>

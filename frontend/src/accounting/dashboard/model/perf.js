@@ -1,8 +1,8 @@
 // Performance page math: headline tiles against budget and prior year,
 // material variances with a plain-English line each, and year-to-date
 // budget variance. Signed amounts make "favorable" one rule: actual - budget >= 0.
-import { incomeStatementRange, incomeStatementWindow, isRevenue, sumLines } from "./ledger";
-import { shiftKey } from "./months";
+import { incomeStatementRange, incomeStatementWindow, isRevenue, priorRange, sumLines } from "./ledger";
+import { monthsBetween, shiftKey } from "./months";
 import { money, pct } from "./money";
 const rel = (a, b) => (b == null || !b ? null : (a - b) / Math.abs(b));
 /** Same months a year earlier, when the loaded window has them. */
@@ -37,12 +37,20 @@ export function perfTiles(L, period, from = period) {
 }
 export const MATERIAL_ABS = 5000;
 export const MATERIAL_PCT = 0.05;
-/** Every line's variance to budget, ranked by size, with the sentence the page shows. */
-export function variances(L, period, from = period) {
+/**
+ * Every line's variance to budget, ranked by size, with the sentence the page
+ * shows. An account with activity LAST year and none now is a line too (zero
+ * now), so the Last Year column adds up to last year's statement.
+ */
+export function variances(L, period, from = period, fmt = money) {
     const cur = incomeStatementWindow(L, from, period);
     const pyLines = lastYear(L, from, period);
     const py = pyLines ? new Map(pyLines.map((l) => [l.id, l.actual])) : null;
-    return cur
+    const have = new Set(cur.map((l) => l.id));
+    const before = priorRange(from, period);
+    const priorOf = (id) => monthsBetween(before.from, before.to).reduce((t, k) => t + (L.pl.get(id)?.get(k) ?? 0), 0);
+    const gone = (pyLines ?? []).filter((l) => !have.has(l.id)).map((l) => ({ ...l, actual: 0, budget: 0, prior: priorOf(l.id) }));
+    return [...cur, ...gone]
         .map((l) => {
         // A line with no budget has nothing to vary from: it ranks last and is never "material".
         const hasBudget = Math.abs(l.budget) >= 0.005;
@@ -51,11 +59,11 @@ export function variances(L, period, from = period) {
         const good = v >= 0;
         const material = hasBudget && (Math.abs(v) >= MATERIAL_ABS || Math.abs(p) >= MATERIAL_PCT);
         const pyv = py ? (py.get(l.id) ?? null) : null;
-        return { ...l, v, p, good, material, py: pyv, text: hasBudget ? say(l, v, p, pyv) : "" };
+        return { ...l, v, p, good, material, py: pyv, text: hasBudget ? say(l, v, p, pyv, fmt) : "" };
     })
         .sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
 }
-function say(l, v, p, py) {
+function say(l, v, p, py, fmt) {
     const rev = isRevenue(l.account);
     const dir = rev ? (v >= 0 ? "above" : "below") : v >= 0 ? "under" : "over";
     const yoy = py == null ? null : (l.actual - py) / (Math.abs(py) || 1);
@@ -64,7 +72,7 @@ function say(l, v, p, py) {
         : Math.abs(yoy) > 0.05
             ? ` and ${pct(rev ? yoy : -yoy)} vs last year - a trend rather than a one-off`
             : ", in line with last year - worth checking the budget assumption";
-    return `${money(Math.abs(v), { compact: true })} (${pct(p)}) ${dir} budget${drv}.`;
+    return `${fmt(Math.abs(v), { compact: true })} (${pct(p)}) ${dir} budget${drv}.`;
 }
 export function ytdVariance(L, period) {
     const from = `${period.slice(0, 4)}-01`;

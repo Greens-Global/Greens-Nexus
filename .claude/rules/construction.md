@@ -194,3 +194,11 @@ paths:
   Close Out lists what is still open and closes again after a reopen; a
   sign-off can be voided and expires in 30 days. Outside uploads check the
   token before the body and the file's first bytes.
+- **The dashboard after the code review of 01/01/2027 (Neil: fix them all).** At
+  Risk always says why in the needs list (`health.slow`, `missedMilestones`) -
+  never beside "Nothing needs a look". A reports-only job is never judged: no
+  health, needs or on-site words, only that they get its weekly report. Reviewing
+  is not a tier: the queue and the money flags follow what the server says the
+  person may do (`pendingReview`, `canEdit`); starting a job is a Manager's, so the
+  button shows only to one. Complete and archived jobs are offered under the list
+  ("Show N finished jobs"). People on site are counted on the server, before names.

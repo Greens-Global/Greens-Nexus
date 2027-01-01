@@ -1,5 +1,5 @@
 import { CASH_CATS } from '../../../accounting/dashboard/model/cash-plan';
-import {
+import { signedBudget,
   balancesAt, cashAt, incomeStatement, isCapitalAsset, isConstruction, isDepreciation, isDistribution,
   isInsurance, isInterest, isPayroll, isPl, isRevenue, isTax, isWorkingCapitalAsset, plGroup,
 } from '../../../accounting/dashboard/model/ledger';
@@ -38,7 +38,8 @@ export const CATEGORY_LINES = {
   con: (l) => isRevenue(l.account) && isConstruction(l.account),
   pay: (l) => isCost(l.account) && isPayroll(l.account),
   vend: (l) => isCost(l.account) && l.group !== 'Other' && !isPayroll(l.account) && !isTax(l.account) && !isInsurance(l.account) && !isDepreciation(l.account) && !isInterest(l.account),
-  tax: (l) => isCost(l.account) && (isTax(l.account) || isInsurance(l.account)),
+  // Payroll taxes are payroll: a line stands in one category.
+  tax: (l) => isCost(l.account) && !isPayroll(l.account) && (isTax(l.account) || isInsurance(l.account)),
 };
 /** The fixed monthly obligations' ledger lines (cash-plan.js `fixedMonthly`). */
 export const FIXED_LINES = (l) => isCost(l.account) && (isPayroll(l.account) || isTax(l.account) || isInsurance(l.account) || isInterest(l.account));
@@ -530,10 +531,11 @@ export function budgetCellExplain(ctx, f, i, id) {
       if (r.month !== k) continue;
       const a = ctx.L.accounts.get(r.account_id);
       if (!a || !isPl(a)) continue;
-      const line = { id: a.id, gl: a.gl, name: a.name, account: a, group: plGroup(a), actual: r.amount };
-      if (!CATEGORY_LINES[id](line) || Math.abs(r.amount) < 0.005) continue;
+      const amount = signedBudget(a, r.amount);      // entered unsigned; read as the forecast reads it
+      const line = { id: a.id, gl: a.gl, name: a.name, account: a, group: plGroup(a), actual: amount };
+      if (!CATEGORY_LINES[id](line) || Math.abs(amount) < 0.005) continue;
       const hit = rows.find((x) => x.key === a.id);
-      if (hit) hit.amount += r.amount; else rows.push({ key: a.id, gl: a.gl, label: acctLabel(a), amount: r.amount, open: { kind: 'go', sub: 'budget', label: 'Trackers > Budgets' } });
+      if (hit) hit.amount += amount; else rows.push({ key: a.id, gl: a.gl, label: acctLabel(a), amount, open: { kind: 'go', sub: 'budget', label: 'Trackers > Budgets' } });
     }
     rows.sort(byGl);
     return { key: `bud:${id}:${k}`, title: title(titleCase(CAT[id].label)), lead: `${BUDGET_LEAD[id]} A budget, not posted: each amount is kept under Trackers > Budgets.`, sections: [{ rows, total: { label: CAT[id].label, amount: f[id][i] } }], notes: rows.length ? [] : ['No budget lines for these accounts this month.'] };

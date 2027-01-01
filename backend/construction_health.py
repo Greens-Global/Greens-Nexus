@@ -82,6 +82,7 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
     exp = expected_progress(project, today)
     behind = exp is not None and (project.percent_complete or 0) / 100.0 < exp
     reasons = []
+    slow, missed = "", []
     if complete:
         state = "complete"
     elif finish and finish < today:
@@ -93,9 +94,11 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
         if missed:
             reasons.append(f"{len(missed)} milestone{'s' if len(missed) != 1 else ''} missed")
         if exp is not None and exp * 100 - (project.percent_complete or 0) >= BEHIND_POINTS:
-            reasons.append(f"{round(project.percent_complete or 0)}% done where the schedule expects {round(exp * 100)}%")
+            slow = f"{round(project.percent_complete or 0)}% done where the schedule expects {round(exp * 100)}%"
         elif soon and behind:
-            reasons.append("the next milestone is close and progress is behind schedule")
+            slow = "the next milestone is close and progress is behind schedule"
+        if slow:
+            reasons.append(slow)
         if overdue_rfis:
             reasons.append(f"{len(overdue_rfis)} RFI{'s' if len(overdue_rfis) != 1 else ''} overdue")
         state = "at_risk" if reasons else "on_track"
@@ -106,6 +109,10 @@ def health(project, *, milestones=(), rfis=(), last_log_date: str = "", today: d
         "state": state,
         "noProperty": not complete and not property_ok,
         "reasons": reasons,
+        # Why it is At Risk, for the needs list (01/01/2027): a job read "At
+        # Risk" beside "Nothing needs a look".
+        "slow": slow,
+        "missedMilestones": len(missed),
         "nextMilestone": ({"id": nxt.id, "name": nxt.name or "", "targetDate": nxt.target_date,
                            "days": (_day(nxt.target_date) - today).days} if nxt else None),
         "overdueRfis": len(overdue_rfis),

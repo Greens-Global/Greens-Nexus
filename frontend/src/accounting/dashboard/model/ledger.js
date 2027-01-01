@@ -27,6 +27,8 @@ export const isCapitalAsset = re(/construction in progress|\bcip\b|improvement|b
 export const isWorkingCapitalAsset = re(/receivable|prepaid|deposit|escrow|inventory|due from|advance/i);
 export const isDistribution = re(/distribut|\bdraw|dividend|withdrawal/i);
 export const isCurrentYearEarnings = re(/current year|net income|retained/i);
+/** A budget is entered unsigned: income for a revenue account, a cost for anything else. THE one sign rule (actuals are signed the same way). */
+export const signedBudget = (a, amount) => (a && !isRevenue(a) ? -Math.abs(amount) : Math.abs(amount));
 export function buildLedger(data, budget = []) {
     const accounts = new Map(data.accounts.map((a) => [a.id, a]));
     const pl = new Map();
@@ -50,8 +52,7 @@ export function buildLedger(data, budget = []) {
     const bud = new Map();
     for (const b of budget) {
         const a = accounts.get(b.account_id);
-        // Budgets are entered unsigned; a revenue budget is income, anything else a cost.
-        const signed = a && !isRevenue(a) ? -Math.abs(b.amount) : Math.abs(b.amount);
+        const signed = signedBudget(a, b.amount);
         const m = bud.get(b.account_id) ?? new Map();
         m.set(b.month, (m.get(b.month) ?? 0) + signed);
         bud.set(b.account_id, m);

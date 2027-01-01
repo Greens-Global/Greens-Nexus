@@ -31,7 +31,7 @@ function useEntityStatement() {
 }
 
 export function RevExpWidget() {
-  const { loading } = useDash();
+  const { m, loading } = useDash();
   const trend = useTrend();
   const statement = useStatementOpen();
   const [explain, panel] = useLazyExplain();
@@ -42,7 +42,7 @@ export function RevExpWidget() {
     <div>
       {panel}
       {/* A month opens its revenue and expenses. */}
-      <Bars onPick={(i) => explain((c) => monthExplain(c, data[i].month, statement))} data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
+      <Bars fmt={m} onPick={(i) => explain((c) => monthExplain(c, data[i].month, statement))} data={data} series={[{ key: 'revenue', label: 'Revenue', color: 'var(--wk-brand-ink, #2b45e1)' }, { key: 'expense', label: 'Expense', color: SERIES_2 }]} height={170} />
       <div style={{ marginTop: 8, display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="var(--wk-brand, #2b45e1)" />Revenue</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color={SERIES_2} />Expense</span></div>
     </div>
   );
@@ -79,15 +79,15 @@ export function NoiPropWidget() {
 }
 
 export function VarianceWidget() {
-  const { m, loading, fromKey, period } = useDash();
+  const { m, loading, fromKey, period, budgetDown } = useDash();
   const perf = usePerf();
   const [drill, lines] = useLineDrill();
   const [explain, panel] = useLazyExplain();
   const span = { from: fromKey, to: period };
   const cols = useDashCols('variance');
-  if (loading || !perf) return <LoadingBox />;
+  if (loading || !perf || budgetDown) return <LoadingBox failed={budgetDown} />;
   const rows = perf.variances.filter((v) => v.budget).slice(0, 6);
-  if (!rows.length) return <EmptyBox title="No budget for this month" body="Post a budget journal in Nexus Accounting covering this month to see variances." />;
+  if (!rows.length) return <EmptyBox title="No budget for this month" body="Enter this month's budget to see what is over and under it." setUp={['budget', 'Trackers > Budgets']} />;
   return (
     <div className="req-table-wrapper">
       {lines}
@@ -110,7 +110,7 @@ export function VarianceWidget() {
 }
 
 export function YtdVarianceWidget() {
-  const { m, loading, period } = useDash();
+  const { m, loading, period, budgetDown } = useDash();
   const perf = usePerf();
   const openStatement = useStatementOpen();
   const [explain, panel] = useLazyExplain();
@@ -151,7 +151,7 @@ export function YtdVarianceWidget() {
             ))}
           </div>
         </div>
-      ) : <Footnote>No budget journal covers this year yet, so only actuals are shown.</Footnote>}
+      ) : <Footnote>{budgetDown ? 'The budget could not be read, so only actuals are shown.' : 'No budget covers this year yet, so only actuals are shown.'}</Footnote>}
     </div>
   );
 }
@@ -254,13 +254,13 @@ function Breakdown({ kind }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 24 }}>
-        <Donut rows={slices} total={d.tot} label={inc ? 'Total income' : 'Total expenses'}
+        <Donut fmt={m} rows={slices} total={d.tot} label={inc ? 'Total income' : 'Total expenses'}
           sub={d.ch == null ? undefined : `${d.ch >= 0 ? '▲' : '▼'} ${pctTxt(Math.abs(d.ch))} vs ${d.pk ? monthLabel(d.pk) : 'prior'}`} subColor={toneColor(chGood)} />
         <div style={{ minWidth: 0, flex: 1 }}>
           {inc ? (
             <>
               <Label>Six-Month Trend</Label>
-              <Bars data={d.trend} series={[...d.lead.map((t) => ({ key: t.id, label: t.name, color: t.color })), { key: 'other', label: otherName, color: OTHER_COLOR }]} stacked height={150} />
+              <Bars fmt={m} data={d.trend} series={[...d.lead.map((t) => ({ key: t.id, label: t.name, color: t.color })), { key: 'other', label: otherName, color: OTHER_COLOR }]} stacked height={150} />
             </>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>

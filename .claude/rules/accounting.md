@@ -253,3 +253,23 @@ paths:
   `ledger={false}`. The dashboard says "Not synced from Intacct since", on a line of its own, when the
   last sync failed or is over 90 minutes old. The browser keeps a person's
   last reports in memory only, per account and Act As session.
+- **What the dashboards' code review of 01/01/2027 settled (Neil: fix them all;
+  the same day for Construction and Investor Relations).**
+  - Every dashboard write needs Editor, on the server and on the screen; a viewer
+    reads, and nothing is seeded or rebuilt on their visit.
+  - The budget beside a figure is the SAME entities' budget (`scope` on the budget
+    read, from `fin_budgets`, the one Trackers > Budgets keeps). An answer that
+    names no scope is never shown under one entity. Entered unsigned, signed by
+    ONE rule (`signedBudget`).
+  - The dashboard opens on the last closed month; only an OLDER month a person
+    picked is kept (`openingRange`).
+  - A covenant is judged on the DSCR Financing > Loans works out
+    (`useLoanCoverage`, `GET /accounting/loans/review`), never on a typed one
+    nobody types. A check that could not run is said in Needs Attention.
+  - A day is Pacific here too: `pacificDate()` for the model's `today`, and the day
+    a task was ticked. A close is recorded on the day its LAST task was done.
+  - A balance sheet explanation belongs to the scope it was written under; a
+    suggestion is saved only once somebody takes it. Typed words are kept while
+    another tab is open (`keptState.js`, memory only, per person and Act As).
+  - Reference Data: a NEW row saves with its Save button; on a saved row one save
+    runs at a time and a fresh copy never takes a field being typed.

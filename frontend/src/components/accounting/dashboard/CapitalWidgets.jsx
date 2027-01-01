@@ -3,9 +3,9 @@ import { fmtLong, MONTH_SHORT } from '../../../accounting/dashboard/model/months
 import { pctTxt } from '../../../accounting/dashboard/model/money';
 import { WarnMark } from '../warnMark';
 import { BAD, Chip, Dot, EmptyBox, Footnote, GroupRow, LoadingBox, Meter, num, Tile, toneColor, WARN } from './Bits';
-import { ColoredBars } from './Charts';
+import { Bars } from './Charts';
 import { useDash } from './DashContext';
-import { useLoans, usePartners, useValuation } from './hooks';
+import { useLoanCoverage, useLoans, usePartners, useValuation } from './hooks';
 import { ExplainFigure, useExplain } from './CashExplain';
 import { debtExplain, debtServiceExplain } from './cashExplanations';
 import {
@@ -20,9 +20,13 @@ import { EdgeTable } from '../columnEdges';
 const matLabel = (iso) => (iso ? `${MONTH_SHORT[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}` : '-');
 const tiles = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 };
 
+// Why a loan with a minimum shows no coverage: on its way, not read, or nothing to work it out from.
+const coverWords = (l, cover) => (cover.loading ? 'Working it out' : cover.down ? 'Could not load' : `No NOI / ${l.covenant_min.toFixed(2)}x min`);
+
 export function DebtWidget() {
   const { m, ix, period } = useDash();
   const { loans, isLoading, failed } = useLoans();
+  const cover = useLoanCoverage();
   const [explain, explainPanel] = useExplain();
   if (isLoading) return <LoadingBox failed={failed} />;
   if (!loans.length) return <EmptyBox title="No loans for this scope" body="Record mortgages and credit lines under Financing > Loans." setUp={['loans', 'Financing > Loans']} />;
@@ -41,7 +45,7 @@ export function DebtWidget() {
                 <td style={num}><ExplainFigure label={`${l.lender} balance`} onOpen={() => openLoan(l)}>{m(l.balance, { compact: true })}</ExplainFigure></td>
                 <td style={num}>{l.rate_pct ? `${l.rate_pct.toFixed(2)}%` : <span style={{ color: 'var(--text-muted)' }}>Not Set</span>}</td>
                 <td style={{ fontSize: 13 }}>{matLabel(l.maturity)}{maturingSoon(l, period) ? <Chip tone="wait" style={{ marginLeft: 8 }}>Within {MATURITY_SOON_MONTHS} Mo</Chip> : null}</td>
-                <td>{cov === 'n/a' ? <span style={{ color: 'var(--text-muted)' }}>-</span> : <Chip tone={cov === 'Below' ? 'bad' : cov === 'Near' ? 'wait' : 'ok'}>{l.dscr?.toFixed(2)}x / {l.covenant_min?.toFixed(2)}x min</Chip>}</td>
+                <td>{cov === 'n/a' ? <span style={{ color: 'var(--text-muted)' }}>{l.covenant_min ? coverWords(l, cover) : '-'}</span> : <Chip tone={cov === 'Below' ? 'bad' : cov === 'Near' ? 'wait' : 'ok'}>{l.dscr?.toFixed(2)}x / {l.covenant_min?.toFixed(2)}x min</Chip>}</td>
               </tr>
             );
           })}
@@ -115,9 +119,9 @@ export function ValuationWidget() {
         <Tile label="Implied Value" value={fig('Implied value', (c) => impliedValueExplain(c, v, ents), m(v.value, { compact: true }))} sub={`${pctTxt(v.blendedCap, 2)} blended cap`} />
         <Tile label="Debt" value={fig('Debt', (c) => debtExplain(c), m(v.debt, { compact: true }))} />
         <Tile label="Equity" value={fig('Equity', (c) => equityExplain(c, v, ents), m(v.equity, { compact: true }))} subColor={toneColor(v.equity >= 0)} />
-        <Tile label="Loan to Value" value={fig('Loan to value', (c) => ltvExplain(c, v, ents), pctTxt(v.ltv, 0))} sub={<Chip tone={v.ltvTone === 'High' ? 'bad' : v.ltvTone === 'Moderate' ? 'wait' : 'ok'}>{v.ltvTone}</Chip>} />
+        <Tile label="Loan to Value" value={fig('Loan to value', (c) => ltvExplain(c, v, ents), v.ltv == null ? '-' : pctTxt(v.ltv, 0))} sub={v.ltvTone ? <Chip tone={v.ltvTone === 'High' ? 'bad' : v.ltvTone === 'Moderate' ? 'wait' : 'ok'}>{v.ltvTone}</Chip> : 'no implied value'} />
       </div>
-      <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN :'var(--wk-brand-ink, #2b45e1)' }]} />
+      {v.ltv == null ? null : <Meter segments={[{ share: v.ltv, color: v.ltv > 0.7 ? BAD : v.ltv > 0.6 ? WARN : 'var(--wk-brand-ink, #2b45e1)' }]} />}
       <div className="req-table-wrapper">
         <EdgeTable edges="capital-widgets-3" className="req-table" style={{ fontVariantNumeric: 'tabular-nums' }}>
           <thead><tr><th>Asset Class</th><th style={num}>T12 NOI</th><th style={num}>Cap Rate</th><th style={num}>Value</th></tr></thead>
@@ -166,7 +170,7 @@ export function MaturityWidget() {
         <Tile label={`Maturing within ${MATURITY_SOON_MONTHS} mo`} value={<ExplainFigure label={`Maturing within ${MATURITY_SOON_MONTHS} months`} onOpen={() => explain((c) => maturingSoonExplain(c, MATURITY_SOON_MONTHS))}>{compact(soon)}</ExplainFigure>} />
       </div>
       {undated ? <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Maturity date not set on {undated} of {loans.length} loan{loans.length === 1 ? '' : 's'}{years.length ? ' - they are not in the chart.' : ', so there is nothing to chart yet.'} Set it under Financing &gt; Loans.</div> : null}
-      {years.length ? <ColoredBars data={years.map((y) => ({ label: String(y.year), value: y.balance, color: y.soon ? WARN : '#0998c3' }))} height={150} valueLabel={compact} /> : null}
+      {years.length ? <Bars fmt={m} stacked height={150} data={years.map((y) => ({ label: String(y.year), soon: y.soonBalance, later: y.balance - y.soonBalance }))} series={[{ key: 'soon', label: `Maturing within ${MATURITY_SOON_MONTHS} months`, color: WARN }, { key: 'later', label: 'Later maturities', color: '#0998c3' }]} /> : null}
       <div style={{ display: 'flex', gap: 16, fontSize: 11, color: 'var(--text-muted)' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: WARN }}><WarnMark size={11} />Maturing within {MATURITY_SOON_MONTHS} months</span><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Dot color="#0998c3" />Later maturities</span></div>
       <Footnote>Refinance conversations typically start 12 to 18 months before maturity.</Footnote>
       {explainPanel}

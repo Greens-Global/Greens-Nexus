@@ -28,3 +28,10 @@ paths:
   and membership, live, on the deals the portal already shows them - no
   Accounting grant, never another member's accounts. Remove Sample Data
   (Dashboard) deletes only what the demo seed made.
+- **The dashboard after the code review of 01/01/2027 (Neil: fix them all).**
+  Unfunded is worked out one commitment at a time. The live Intacct totals are
+  added on the server over the TOP entities only (`totals`, `accounting._tops`), and
+  say which deals could not be read. A total loss is -100% in Avg IRR. An issued
+  distribution is never called distributed. Active Investors = capital paid in, or
+  their own equity accounts in Intacct. The sample data buttons show only to
+  someone `require_ir_admin` admits (`canManageSample`).
