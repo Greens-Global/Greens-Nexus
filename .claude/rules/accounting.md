@@ -182,6 +182,9 @@ paths:
   period is a new read: skeleton rows (or that period's kept copy), never the
   last period's figures dimmed. In EVERY Accounting multi-select the ticked ones
   stand over the list with Clear All (`OptionList` in `reportControls.jsx`).
+  A vendor's lines are a movement read, two at a time and in halves when the
+  ledger stops one (`_vendor_lines`), never a trial balance: that adds up the
+  vendor's whole past and eight together passed the 8 second limit.
 - **A loan reads borrower first (Neil, 12/31/2026: "it should say the borrower
   first ... then the assets that are collateralized and then the lender and the
   loan number"; `LoanSheet.jsx`, `backend/loan_collateral.py`).** The list too:
