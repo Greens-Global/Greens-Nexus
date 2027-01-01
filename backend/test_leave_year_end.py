@@ -237,7 +237,7 @@ class YearEndTests(unittest.TestCase):
         d = r.json()
         omar = next(p for p in d["people"] if p["email"] == O)
         self.assertTrue(omar["buckets"]["vacation"]["projected"])
-        self.assertEqual(omar["buckets"]["vacation"]["closesOn"], f"{date.today().year}-12-31")
+        self.assertEqual(omar["buckets"]["vacation"]["closesOn"], f"{lb._today(self.db, O).year}-12-31")
         alice = next(p for p in d["people"] if p["email"] == A)
         self.assertTrue(alice["buckets"]["vacation"]["exempt"])
         self.assertEqual(d["settings"]["vacationMode"], "reset")
