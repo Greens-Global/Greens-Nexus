@@ -157,8 +157,11 @@ paths:
   (`punch_section_id`, `verified_status_id`), never by name; Verified is set
   and taken back only by someone who may review the job, from any door
   (`construction_tasks.guard_task_change`); the Punch section cannot be
-  renamed, deleted or emptied; a job's project is never binned (a binned one
-  is restored); the job's name, dates, archive and people carry to its
+  renamed, deleted or emptied (Neil, 01/01/2027: the crew may delete an item
+  they added themselves until it is verified; a Verified one, or somebody
+  else's, only a job reviewer - `guard_task_delete`; nothing is made or moved
+  into it already Done or Verified - `guard_new_task`); a job's project is
+  never binned (a binned one is restored); the job's name, dates, archive and people carry to its
   project and meeting notes; Done taken back needs a new photo.
   MONEY: budget lines, commitments, labor codes, draws and change orders
   follow `_may_see_cost` alone (`cost_gate`); what is READ FROM THE BOOKS

@@ -142,7 +142,9 @@ def task_notify(db: Session, *, kind: str, for_email: str, title: str, body: str
     recipients = (company_admin_emails(db, admins_subject_company(db, task_id, department_id))
                   if target == "admins" else [target])
     action = dict(nexus_action) if nexus_action else None
-    if action and task_id and not action.get("taskId"):
+    # Not on a link to Approvals: that is for somebody who may answer the
+    # question and not open the task (task_due.ask_action).
+    if action and task_id and not action.get("taskId") and action.get("view") != "approvals":
         action["taskId"] = task_id
     if action and ticket_id and not action.get("ticketId"):
         action["ticketId"] = ticket_id
@@ -737,9 +739,10 @@ def row_company(db: Session, row, emp: dict | None = None) -> str:
     if c:
         return c
     import auth
+    import request_memo
     for who in ((getattr(row, "owner_email", "") or ""), (getattr(row, "created_by", "") or "")):
         if who.strip():
-            c2 = auth.company_of(who, db)
+            c2 = request_memo.get(db, f"company_of:{who.strip().lower()}", lambda w=who: auth.company_of(w, db))
             if c2:
                 return c2
     return ""
@@ -1073,7 +1076,9 @@ def person_problem(db: Session, task, email: str, user=None, emp_map: dict | Non
     who = (email or "").strip().lower()
     if not who:
         return ""
-    emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == who).first()
+    import request_memo   # a batch asks about the same few people on every row
+    emp = request_memo.get(db, f"task_person:{who}", lambda: db.query(NexusEmployee).filter(
+        func.lower(NexusEmployee.work_email) == who).first())
     if emp is None:
         return "is not in the Nexus directory"
     if (emp.status or "") == "offboarded":

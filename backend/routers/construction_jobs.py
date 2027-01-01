@@ -286,11 +286,20 @@ def add_punch_item(job_id: str, body: PunchIn, background_tasks: BackgroundTasks
                 raise HTTPException(409, "That id is taken.")
             return _task_row(was, _names(db, was.assignee_emails or []))
     people = sorted(_emails(body.assignee_emails or []))
-    made = tasks_router._create_task(
-        tasks_router.TaskCreate(id=tid or None, title=title, description=body.description or "",
-                                project_id=tp.id, section_id=sec.id, assignee_emails=people,
-                                due_on=(body.due_on or "")[:10]),
-        background_tasks, user, db, check_people=True)
+    try:
+        made = tasks_router._create_task(
+            tasks_router.TaskCreate(id=tid or None, title=title, description=body.description or "",
+                                    project_id=tp.id, section_id=sec.id, assignee_emails=people,
+                                    due_on=(body.due_on or "")[:10]),
+            background_tasks, user, db, check_people=True)
+    except HTTPException as e:
+        # The phone's own resend, racing the first try: it answers with the
+        # item, as above - a 409 would ask the crew to settle a conflict.
+        was = (db.query(models.Task).filter(models.Task.id == tid, models.Task.project_id == tp.id).first()
+               if e.status_code == 409 and tid else None)
+        if was is None:
+            raise
+        return _task_row(was, _names(db, was.assignee_emails or []))
     t = db.query(models.Task).filter(models.Task.id == made["id"]).first()
     spot = (body.location_text or "").strip()[:200]
     if spot:

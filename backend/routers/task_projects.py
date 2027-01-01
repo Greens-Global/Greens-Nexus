@@ -784,6 +784,7 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     # second project beside the one in the bin.
     import construction_tasks
     construction_tasks.guard_project_delete(db, p)
+    p = _lock_project(db, project_id)   # a task being made in it lands first, or is refused (_create_task)
 
     # Soft delete (Sept 2026). The project, and its tasks with it - the hard
     # delete took them, and a project restored empty is not a restore.
@@ -802,8 +803,13 @@ def delete_project(project_id: str, user: dict = Depends(get_current_user),
     # Their subtasks too, however deep (Oct 21 2026): a subtask's own
     # project_id is blank - it reaches the project through its parent - so the
     # filter above never found one, and they stayed live under binned parents.
-    from routers.tasks import _live_descendants   # lazy, like this file's other routers.tasks imports
-    for t in in_project + _live_descendants(db, [x.id for x in in_project]):
+    from routers.tasks import _linked_outside, _live_descendants, _lock_task_rows, _release_links   # lazy, like this file's other routers.tasks imports
+    going = in_project + _live_descendants(db, [x.id for x in in_project])
+    gone = {x.id for x in going}
+    naming = _linked_outside(db, gone) if gone else []
+    _lock_task_rows(db, naming)
+    _release_links(db, naming, gone)   # as a task's own delete does
+    for t in going:
         t.deleted_at = now
         t.deleted_by = user["email"]
         t.deleted_with = project_id
@@ -3181,13 +3187,16 @@ def restore_from_recycle_bin(kind: str, item_id: str, user: dict = Depends(get_c
         # Exactly the tasks that went down with this project - not everything
         # binned in it, which would resurrect tasks somebody deleted on purpose
         # beforehand.
-        for t in (db.query(models.Task).execution_options(include_deleted=True)
-                  .filter(models.Task.deleted_with == item_id).all()):
+        from routers.tasks import relink_dependencies
+        back = (db.query(models.Task).execution_options(include_deleted=True)
+                .filter(models.Task.deleted_with == item_id).all())
+        for t in back:
             t.deleted_at = ""
             t.deleted_by = ""
             t.deleted_with = ""
             t.modified_at = now
             restored += 1
+        relink_dependencies(db, back, now)
     db.commit()
     return {"kind": kind, "id": item_id, "restored": restored}
 

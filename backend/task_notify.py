@@ -193,7 +193,9 @@ def _is_sendable(db: Session, email: str) -> bool:
         return False
     if email == "asana-sync":   # synced tasks stamp this as created_by - never a real mailbox
         return False
-    emp = db.query(models.NexusEmployee).filter(models.NexusEmployee.work_email == email).first()
+    import request_memo   # a batch asks about the same few people for every task
+    emp = request_memo.get(db, f"mail_person:{email}", lambda: db.query(models.NexusEmployee).filter(
+        models.NexusEmployee.work_email == email).first())
     # Inactive / offboarded, and (Oct 22 2026) an external or guest whose
     # access was deactivated or has expired - they can no longer sign in to
     # act on the email, and their sight of the task ended with their access.
@@ -1061,14 +1063,15 @@ _PAYLOAD_KEYS = ("update_kind", "comment_body", "new_follower", "due_entry_at",
 
 
 def _enqueue(db: Session, *, recipient: str, role: str, task_id: str, event_type: str,
-             actor_email: str, payload: dict, urgent: bool = False) -> None:
+             actor_email: str, payload: dict, urgent: bool = False, commit: bool = True) -> None:
     now = datetime.now(timezone.utc).isoformat()
     db.add(models.TaskEmailQueue(
         id=str(uuid.uuid4()), recipient=recipient, role=role, task_id=task_id,
         event_type=event_type, actor_email=(actor_email or "").lower(),
         payload={k: payload[k] for k in _PAYLOAD_KEYS if payload.get(k)},
         urgent=urgent, status="pending", created_at=now, updated_at=now))
-    db.commit()
+    if commit:
+        db.commit()
 
 
 def queue_bulk_assignments(db: Session, actor_email: str, assigned: dict, send_now_if_instant: bool = False) -> None:
@@ -1099,18 +1102,65 @@ def queue_bulk_assignments(db: Session, actor_email: str, assigned: dict, send_n
             for t in tasks:
                 if prefs_mod.wants_event(p, "assigned", t):
                     _enqueue(db, recipient=who, role="assignee", task_id=t.id, event_type="assigned",
-                             actor_email=actor_email, payload={}, urgent=_is_time_critical(t))
+                             actor_email=actor_email, payload={}, urgent=_is_time_critical(t), commit=False)
                     if who not in queued:
                         queued.append(who)
+        db.commit()
         if instant:
-            now = datetime.now(timezone.utc)
-            for who in queued:
-                try:
-                    _flush_recipient(db, who, cfg, now)
-                except Exception:
-                    db.rollback()
+            _flush_now(db, queued, cfg)
     except Exception:
         db.rollback()
+
+
+def _flush_now(db: Session, people: list, cfg: dict) -> None:
+    """The company batches nothing: each person's rows go out at once, as one email."""
+    now = datetime.now(timezone.utc)
+    for who in people:
+        try:
+            _flush_recipient(db, who, cfg, now)
+        except Exception:
+            db.rollback()
+
+
+def notify_bulk_completed(task_ids: list, actor_email: str) -> None:
+    """Tasks completed together (Neil, 01/01/2027): each person gets ONE
+    grouped email for the lot - nobody was told before, though completing one
+    task alone always told them. The same people as a single completion
+    (_recipients_for, the project's followers included - never whoever did
+    it), their own settings and mutes, and the Cubby rules; the rows go
+    through the queue, where flush_batches writes the one email. A
+    time-critical task sends the batch on the next tick, as a bulk assignment
+    does. Never raises."""
+    db = SessionLocal()
+    try:
+        cfg = get_settings(db)
+        if not cfg["enabledEvents"].get("completed", True):
+            return
+        prefs, people, queued = {}, {}, []
+        for i in range(0, len(task_ids), 500):
+            for t in db.query(models.Task).filter(models.Task.id.in_(task_ids[i:i + 500])).all():
+                follow = project_follow.event_recipients(db, t, "completed", actor_email, {}, cache=people)
+                for who, role in _recipients_for(db, t, "completed", actor_email, cfg,
+                                                 {"project_followers": list(follow)}):
+                    if who not in prefs:
+                        prefs[who] = prefs_mod.load(db, who)
+                    p = prefs[who]
+                    if (not prefs_mod.wants_event(p, "completed", t) or _briefing_only(db, t, "completed", who, role)
+                            or (role == "project_follower" and not p.get("followedProjects", True))):
+                        continue
+                    _enqueue(db, recipient=who, role=role, task_id=t.id, event_type="completed",
+                             actor_email=actor_email, payload={}, commit=False,
+                             urgent=role != "project_follower" and _is_time_critical(t))
+                    if who not in queued:
+                        queued.append(who)
+        db.commit()
+        if not batch_window_minutes(cfg):
+            _flush_now(db, queued, cfg)
+    except Exception as e:
+        db.rollback()
+        _log_notify_error(db, task_ids[0] if task_ids else "", f"Notification pipeline error (bulk completed): {e}")
+    finally:
+        db.close()
 
 
 def _drop_reason(db: Session, q, t, p: dict, follow: dict | None = None) -> str:

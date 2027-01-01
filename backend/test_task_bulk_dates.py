@@ -775,5 +775,140 @@ class FieldHistoryAcrossFeaturesTests(Base):
         self.assertEqual(due[0]["actorId"], SAGAR["email"])
 
 
+class DateAnswersKeepTheSeries(Base):
+    """01/01/2027, the Tasks review: proposing, countering and approving a
+    date asked nothing of the series, so an answer could stop it."""
+    series = SeriesOrderTests.series
+
+    def ask(self, t, due, agreement="proposed", **prop):
+        t.due_agreement = agreement
+        t.due_proposal = {"dueOn": due, "by": SAGAR["email"], "at": now_iso(), "note": "", **prop}
+        self.db.commit()
+
+    def test_propose_counter_and_accept_are_judged_like_an_edit(self):
+        _, cur = self.series()
+        cur.due_agreement, cur.created_by = "pending", BOSS["email"]
+        self.db.commit()
+        self.assertEqual(self.code(lambda: T.propose_due(T.DueProposal(due_on="2026-10-12"), cur.id, user=SAGAR, db=self.db)), 422)
+        T.propose_due(T.DueProposal(due_on="2026-10-21"), cur.id, user=SAGAR, db=self.db)
+        self.assertEqual(self.code(lambda: T.respond_due(T.DueAnswer(counter_on="2026-10-05"), cur.id, user=BOSS, db=self.db)), 422)
+        self.ask(self.fresh(cur), "2026-10-11")       # an ask stored before the check
+        self.assertEqual(self.code(lambda: T.respond_due(T.DueAnswer(accept=True), cur.id, user=BOSS, db=self.db)), 422)
+        self.assertEqual(self.fresh(cur).due_on, "2026-10-19")
+        T.respond_due(T.DueAnswer(accept=False), cur.id, user=BOSS, db=self.db)      # a no is always possible
+        self.assertEqual(self.fresh(cur).due_agreement, "pending")
+
+    def test_an_approval_cannot_pass_the_next_occurrence(self):
+        prev, cur = self.series()
+        self.ask(prev, "2026-10-26", "extension_requested", kind="extension", number=3, approvers=[MANAGER["email"]])
+        self.assertEqual(self.code(lambda: T.respond_due(T.DueAnswer(accept=True), prev.id, user=MANAGER, db=self.db)), 422)
+        self.assertEqual(self.fresh(prev).due_on, "2026-10-12")
+
+    def test_an_ask_goes_when_its_occurrence_closes_as_missed(self):
+        for agreement, left in (("extension_requested", "accepted"), ("proposed", "pending")):
+            self.db.query(models.NexusNotification).delete()
+            self.db.query(models.Task).delete()
+            self.db.commit()
+            _, cur = self.series()
+            cur.created_by = BOSS["email"]
+            self.ask(cur, "2026-11-02", agreement, kind="extension" if agreement != "proposed" else "", number=3,
+                     approvers=[BOSS["email"]])
+            self.db.add(models.NexusNotification(id=gen_id(), type="task_task_due_extension_requested", recipient=BOSS["email"],
+                                                 title="Extension Needs Your Approval", body="", ref_id=cur.id, created_at=now_iso()))
+            self.db.commit()
+            made = T.spawn_scheduled_occurrences(self.db, "2026-10-27")
+            self.assertEqual(len(made), 1)
+            old = self.fresh(cur)
+            self.assertEqual((old.status, old.due_proposal, old.due_agreement), ("missed", None, left))
+            self.assertEqual(self.code(lambda: T.respond_due(T.DueAnswer(accept=True), cur.id, user=BOSS, db=self.db)), 409)
+            bells = {(n.recipient, n.title, bool(n.actioned)) for n in self.db.query(models.NexusNotification).all()}
+            self.assertIn((SAGAR["email"], "Due Date Request Closed", False), bells)
+            self.assertIn((BOSS["email"], "Extension Needs Your Approval", True), bells)
+            self.assertEqual(len(T.spawn_scheduled_occurrences(self.db, "2026-11-10")), 1, "the series goes on")
+
+
+class BulkFieldsTests(Base):
+    """01/01/2027, the Tasks review."""
+    def test_a_field_saved_meanwhile_is_kept(self):
+        for f in ("f1", "f2"):
+            if self.db.get(models.TaskCustomField, f) is None:
+                self.db.add(models.TaskCustomField(id=f, name=f, type="text", options=[], applies_to="task"))
+        self.db.commit()
+        t = self.task(custom_field_values={"f1": "old"})
+        real, once = T._require_people, [1]
+
+        def meanwhile(*a, **k):
+            # A colleague's save commits while this batch is being checked.
+            if once:
+                once.pop()
+                other = database.SessionLocal()
+                T.update_task(t.id, T.TaskUpdate(custom_field_values={"f2": "typed by Ana"}), BackgroundTasks(), user=MANAGER, db=other)
+                other.close()
+            return real(*a, **k)
+        with mock.patch.object(T, "_require_people", meanwhile):
+            T.bulk_update(T.BulkUpdate(ids=[t.id], patch={"custom_field_values": {"f1": "new"}}), user=MANAGER, db=self.db)
+        self.assertEqual(self.fresh(t).custom_field_values, {"f1": "new", "f2": "typed by Ana"})
+
+    def test_wrong_types_are_refused_and_nothing_is_written(self):
+        t = self.task(priority="medium", tags=["a"])
+        for patch in ({"status": ["x"]}, {"status": None}, {"priority": None}, {"tags": "abc"}, {"tags": None},
+                      {"is_milestone": "maybe"}, {"is_milestone": None}, {"completed": None}, {"due_on": 20261004},
+                      {"assignee_emails": "sagar@greensglobal.com"}, {"custom_field_values": ["x"]}, {"project_id": 5},
+                      {"section_id": "no-such-section"}):
+            call = lambda p=patch: T.bulk_update(T.BulkUpdate(ids=[t.id], patch=p), user=MANAGER, db=self.db)  # noqa: E731
+            self.assertEqual(self.code(call), 422, patch)
+        t = self.fresh(t)
+        self.assertEqual((t.status, t.priority, t.tags, t.section_id or ""), ("not_started", "medium", ["a"], ""))
+
+    def test_dates_are_stored_clean_from_every_door(self):
+        t = self.task()
+        for sent in ("2026-10-04T09:30:00Z", "20261004"):
+            T.bulk_update(T.BulkUpdate(ids=[t.id], patch={"due_on": sent, "start_on": sent}), user=MANAGER, db=self.db)
+            self.assertEqual((self.fresh(t).due_on, self.fresh(t).start_on), ("2026-10-04", "2026-10-04"))
+            T.update_task(t.id, T.TaskUpdate(due_on=""), BackgroundTasks(), user=MANAGER, db=self.db)
+            T.update_task(t.id, T.TaskUpdate(due_on=sent), BackgroundTasks(), user=MANAGER, db=self.db)
+            self.assertEqual(self.fresh(t).due_on, "2026-10-04")
+        T.bulk_update(T.BulkUpdate(ids=[t.id], patch={"due_on": None}), user=MANAGER, db=self.db)
+        self.assertEqual(self.fresh(t).due_on or "", "")
+
+    def test_a_section_is_one_of_the_tasks_own_projects(self):
+        for p in ("p1", "p2"):
+            self.db.add(models.TaskProject(id=p, name=p, access_level="org"))
+            self.db.add(models.TaskSection(id=f"s-{p}", project_id=p, name="S", custom=True))
+        self.db.commit()
+        t, also = self.task(project_id="p1"), self.task(project_id="p2", project_ids=["p1"])
+        put = lambda ids, sid: T.bulk_update(T.BulkUpdate(ids=ids, patch={"section_id": sid}), user=MANAGER, db=self.db)  # noqa: E731
+        one = lambda x, sid: T.update_task(x.id, T.TaskUpdate(section_id=sid), BackgroundTasks(), user=MANAGER, db=self.db)  # noqa: E731
+        self.assertEqual(self.code(lambda: put([t.id], "s-p2")), 422)
+        self.assertEqual(self.code(lambda: one(t, "s-p2")), 422)
+        put([t.id, also.id], "s-p1")                      # its own project, or one it is also in
+        one(t, "")
+        one(t, "s-p1")
+        self.assertEqual((self.fresh(t).section_id, self.fresh(also).section_id), ("s-p1", "s-p1"))
+        for m in (models.TaskSection, models.TaskProject):
+            self.db.query(m).delete()
+        self.db.commit()
+
+    def test_a_batch_costs_a_handful_of_statements_whatever_its_size(self):
+        from sqlalchemy import event
+        seen = []
+        event.listen(database.engine, "before_cursor_execute", lambda *a: seen.append(a[2]))
+
+        def cost(n, **body):
+            ids = [self.task(due_on="2026-10-10", assignee_emails=[BOSS["email"]], assignee_email=BOSS["email"]).id
+                   for _ in range(n)]
+            self.db.close()
+            seen.clear()
+            T.bulk_update(T.BulkUpdate(ids=ids, **body), user=MANAGER, db=self.db)
+            return len(seen)
+        for name, body in (("priority", {"patch": {"priority": "high"}}),
+                           ("assign", {"patch": {"assignee_emails": [SAGAR["email"]]}}),
+                           ("shift", {"dates": T.BulkDates(op="shift", days=2)}),
+                           ("field", {"patch": {"custom_field_values": {"f1": "x"}}})):
+            few, many = cost(4, **body), cost(24, **body)
+            print(f"[statements] {name}: 4 tasks {few}, 24 tasks {many}")
+            self.assertLessEqual(many - few, 4, name)
+
+
 if __name__ == "__main__":
     unittest.main()

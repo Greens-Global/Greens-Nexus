@@ -457,5 +457,127 @@ class PersonRecordTests(unittest.TestCase):
         self.assertEqual(r["flags"], ["1 open task extended 3+ times"])
 
 
+class PrivateTaskApproverTests(DueCase):
+    """Neil, 01/01/2027: an approver who cannot open a private task may answer
+    that one date question, without opening the task."""
+    SUP = {"email": "sup@greensglobal.com", "level": 2}
+    NOSY = {"email": "nosy@greensglobal.com", "level": 2}
+
+    def setUp(self):
+        super().setUp()
+        emp = self.db.query(models.NexusEmployee).filter_by(work_email=SAGAR["email"]).first()
+        emp.manager_email = self.SUP["email"]
+        for who in (self.SUP, self.NOSY):
+            self.db.add(models.NexusEmployee(id=gen_id(), work_email=who["email"], first_name="S", status="active"))
+        self.db.commit()
+        self.t = self._create(user=SAGAR, title="Private plan", due_on="2026-09-20", access_level="restricted",
+                              description="secret")
+        for d in ("2026-09-21", "2026-09-22", "2026-09-23"):
+            self._patch(self.t, due_on=d, start_on="2026-09-20")
+        self.assertEqual(self.t.due_agreement, task_due.REQUESTED)
+
+    def test_the_named_approver_answers_and_is_shown_nothing_else(self):
+        out = respond_due(DueAnswer(accept=True), self.t.id, user=self.SUP, db=self.db)
+        self.assertEqual(out, {"id": self.t.id, "title": "Private plan", "dueOn": "2026-09-23", "answered": True})
+        self.db.refresh(self.t)
+        self.assertEqual((self.t.due_on, self.t.due_agreement), ("2026-09-23", "accepted"))
+        with self.assertRaises(HTTPException) as e:       # once: nothing is left to answer
+            respond_due(DueAnswer(accept=False), self.t.id, user=self.SUP, db=self.db)
+        self.assertEqual(e.exception.status_code, 404)
+
+    def test_a_no_keeps_the_date(self):
+        respond_due(DueAnswer(accept=False, note="Please keep it"), self.t.id, user=self.SUP, db=self.db)
+        self.db.refresh(self.t)
+        self.assertEqual((self.t.due_on, self.t.due_agreement), ("2026-09-22", "accepted"))
+
+    def test_nobody_else_and_nothing_else(self):
+        from routers.tasks import withdraw_due, list_comments
+        for call in (lambda: respond_due(DueAnswer(accept=True), self.t.id, user=self.NOSY, db=self.db),
+                     lambda: withdraw_due(self.t.id, user=self.SUP, db=self.db),
+                     lambda: list_comments(self.t.id, user=self.SUP, db=self.db),
+                     lambda: update_task(self.t.id, TaskUpdate(title="x"), BackgroundTasks(), user=self.SUP, db=self.db)):
+            with self.assertRaises(HTTPException) as e:
+                call()
+            self.assertEqual(e.exception.status_code, 404)
+            self.db.rollback()
+        self.db.refresh(self.t)
+        self.assertEqual(self.t.due_on, "2026-09-22")
+
+    def test_their_bell_opens_approvals_and_says_only_the_dates(self):
+        n = self.db.query(models.NexusNotification).filter_by(recipient=self.SUP["email"]).one()
+        self.assertEqual(n.body, "Private plan - 09/22/2026 \u2192 09/23/2026")
+        import json
+        self.assertEqual(json.loads(n.action), {"view": "approvals", "label": "Review"})
+
+    def test_a_decider_who_cannot_open_it_may_suggest_a_date(self):
+        self.t.due_agreement = "proposed"
+        self.t.created_by = self.t.owner_email = "gone@greensglobal.com"
+        self.t.due_proposal = {"dueOn": "2026-09-30", "by": SAGAR["email"], "at": "2026-09-20T00:00:00+00:00",
+                               "approvers": [self.SUP["email"]]}
+        self.db.add(models.NexusEmployee(id=gen_id(), work_email="gone@greensglobal.com", first_name="G", status="offboarded"))
+        self.db.commit()
+        out = respond_due(DueAnswer(counter_on="2026-09-25"), self.t.id, user=self.SUP, db=self.db)
+        self.assertEqual(out["dueOn"], "2026-09-25")
+
+
+class TwoAtOnceTests(DueCase):
+    """01/01/2027, the Tasks review: two people acting on one date at once.
+    SQLite has no row locks, so the other save lands while this one is asking
+    for the lock - what Postgres does to the one that waits."""
+    def meanwhile(self, act):
+        from unittest import mock
+        from routers import tasks as T
+        real, once = T._lock_task_rows, [1]
+
+        def lock(db, ids, **kw):
+            if once:
+                once.pop()
+                other = database.SessionLocal()
+                try:
+                    act(other)
+                finally:
+                    other.close()
+            return real(db, ids, **kw)
+        return mock.patch.object(T, "_lock_task_rows", lock)
+
+    def held(self):
+        t = self._create(user=BOSS, due_on="2026-09-20")
+        t.due_agreement, t.due_extension_count = "accepted", 2
+        self.db.commit()
+        return self._patch(t, due_on="2026-09-23")
+
+    def test_one_answer_wins(self):
+        t = self.held()
+        self.assertEqual(t.due_agreement, task_due.REQUESTED)
+        with self.meanwhile(lambda db: respond_due(DueAnswer(accept=True), t.id, user=BOSS, db=db)):
+            with self.assertRaises(HTTPException) as e:
+                respond_due(DueAnswer(accept=False), t.id, user=MANAGER, db=self.db)
+        self.assertEqual(e.exception.status_code, 409)
+        self.db.rollback()
+        titles = [n.title for n in self.db.query(models.TaskNotification).filter_by(kind="task_due_answered").all()]
+        self.assertEqual(titles, ["Extension Approved"])
+
+    def test_a_withdrawn_ask_is_not_approved_and_a_date_is_answered_once(self):
+        from routers.tasks import withdraw_due
+        t = self.held()
+        with self.meanwhile(lambda db: withdraw_due(t.id, user=SAGAR, db=db)):
+            with self.assertRaises(HTTPException) as e:
+                respond_due(DueAnswer(accept=True), t.id, user=MANAGER, db=self.db)
+        self.assertEqual(e.exception.status_code, 409)
+        p = self._create(due_on="2026-09-25")
+        with self.meanwhile(lambda db: confirm_due(p.id, user=SAGAR, db=db)):
+            with self.assertRaises(HTTPException) as e:
+                propose_due(DueProposal(due_on="2026-10-02"), p.id, user=SAGAR, db=self.db)
+        self.assertEqual(e.exception.status_code, 409)
+
+    def test_two_moves_keep_both_lines(self):
+        t = self._create(user=SAGAR, due_on="2026-09-20")
+        move = lambda db: update_task(t.id, TaskUpdate(due_on="2026-09-22"), BackgroundTasks(), user=MANAGER, db=db)  # noqa: E731
+        with self.meanwhile(move):
+            self._patch(t, due_on="2026-09-24")
+        self.assertEqual([(h["from"], h["to"]) for h in t.due_history],
+                         [("", "2026-09-20"), ("2026-09-20", "2026-09-22"), ("2026-09-22", "2026-09-24")])
+
+
 if __name__ == "__main__":
     unittest.main()
