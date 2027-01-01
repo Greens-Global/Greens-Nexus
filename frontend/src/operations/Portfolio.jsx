@@ -17,7 +17,7 @@ import { Modal } from '../tasks/components';
 import { formatDate } from '../lib/datetime';
 import { count, money } from './model';
 import { monthChoices, net, pctText, signed } from './portfolioModel';
-import PropertyPicker from './PropertyPicker';
+import OpsFilterBar, { MonthStepper } from './OpsFilterBar';
 import { Legend } from './charts';
 import { Head, Headline } from './Headline';
 import './portfolio.css';
@@ -214,19 +214,9 @@ export default function Portfolio({ ids = NONE, onIds, barEnd = null }) {
 
   return (
     <div className="ops-root pf-root" aria-busy={state.status === 'loading'}>
-      <div className="ops-bar-top">
-        <div className="ops-bar-left">
-        <PropertyPicker properties={d.properties} ids={ids} onChange={(next) => onIds?.(next)} note="Every Operations tab follows this choice." />
-        <label className="ops-period">
-          <span className="sr-only">Month</span>
-          <select value={month || d.month} onChange={(e) => setMonth(e.target.value)}>
-            {monthChoices(d.asOf).map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
-          </select>
-        </label>
-        <span className="ops-range-words">Through {formatDate(d.through)}</span>
-        </div>
-        <div className="ops-bar-right">{barEnd}</div>
-      </div>
+      <OpsFilterBar lead={<MonthStepper months={monthChoices(d.asOf).map((m) => [m.key, m.label])} value={month || d.month} onChange={setMonth} />}
+        properties={d.properties} ids={ids} onIds={(next) => onIds?.(next)}
+        own={<span className="ops-range-words">Through {formatDate(d.through)}</span>} trailing={barEnd} />
       {state.error && <ErrorBanner message="Couldn't load these figures. The ones below are the last that loaded." onRetry={load} />}
 
       {nothing ? (

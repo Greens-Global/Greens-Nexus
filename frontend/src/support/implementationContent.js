@@ -599,7 +599,7 @@ export const IMPL_PHASES = [
       ]},
       { title: 'Operations (Cubby)', where: 'Operations', view: 'operations', items: [
         'The Nexus team sets the Cubby API key on the server; until then Operations says Cubby is not connected. Nexus copies Cubby every 15 minutes and only reads it.',
-        'Give the Operations grant to facility managers, then add each facility’s competitors in Pricing > Comp Set & Manual Entry so the suggested rates on CMA Overview have data.',
+        'Give the Operations grant to facility managers, then add each facility’s competitors in Rate Management > CMA > Comp Set & Manual Entry so the suggested rates under Rates have data.',
         'Push to Cubby (Settings > Operations) stays off until the client wants Nexus to send rates and rent changes to Cubby.',
       ]},
       { title: 'Dashboard Links', where: 'Dashboard > Links > Manage Links', view: 'dashboard', items: [

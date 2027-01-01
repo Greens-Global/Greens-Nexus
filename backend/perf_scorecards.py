@@ -213,11 +213,11 @@ def in_force(rows: list, on: date):
 
 
 def active_for(db, role_id: str, on: date | None = None):
-    return in_force(versions(db, role_id), on or date.today())
+    return in_force(versions(db, role_id), on or perf_metrics.local_today())
 
 
 def upcoming_for(db, role_id: str, on: date | None = None):
-    on = on or date.today()
+    on = on or perf_metrics.local_today()
     ms = month_start(on)
     for v in versions(db, role_id):
         if v.status != "retired" and v.effective_from > ms:
@@ -255,7 +255,7 @@ def save(db, user: dict, company_id: str, role_id: str, items: list, notes: str 
     month's version; a version not yet started is edited in place; nothing yet
     starts this month. Returns the version that holds the rows."""
     role = _role(db, company_id, role_id)
-    today = today or date.today()
+    today = today or perf_metrics.local_today()
     rows = clean_items(db, company_id, items)
     me = (user.get("email") or "").lower()
     current, upcoming = active_for(db, role.id, today), upcoming_for(db, role.id, today)
@@ -285,7 +285,7 @@ def save(db, user: dict, company_id: str, role_id: str, items: list, notes: str 
 
 
 def retire(db, sc, today: date | None = None) -> None:
-    today = today or date.today()
+    today = today or perf_metrics.local_today()
     if sc.kind == SHARED or sc.effective_from > month_start(today):
         db.query(models.PerfScorecardKpi).filter(models.PerfScorecardKpi.scorecard_id == sc.id).delete()
         db.delete(sc)

@@ -14,6 +14,7 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, timedelta
 
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -467,6 +468,20 @@ class CardTests(Base):
         used = sorted((e.bucket, round(e.hours, 2)) for e in self.db.query(models.LeaveLedgerEntry)
                       .filter(models.LeaveLedgerEntry.employee_email == CON, models.LeaveLedgerEntry.kind == "used").all())
         self.assertEqual(used, [("sick", -8.0), ("vacation", -16.0)])
+
+    def test_a_closed_years_card_draws_on_that_years_balance(self):
+        # New Year review, 01/01/2027: December's card is finalized in January. Its sick
+        # day is paid from the year it fell in, not from the year that has just begun.
+        self.db.query(models.TimeOffRequest).delete()
+        self._request("r-sick-old", "sick", "2026-09-10")
+        leave_balances.set_cutover(self.db, "2026-08-01", "test", CO)
+        self.db.commit()
+        leave_balances.set_opening(self.db, CON, 0.0, 8.0, "test")
+        self.db.commit()
+        for today in (date(2026, 10, 1), date(2027, 1, 4)):
+            with mock.patch.object(leave_balances, "_today", return_value=today):
+                d = self.day(self.card(), "2026-09-10")
+            self.assertEqual((d["credit"], d["deduct"], d["leaveUsedMin"]), ("full", 0.0, 480), today)
 
     def test_a_day_paid_by_leave_never_also_feeds_the_pool(self):
         # Release review, Oct 27 2026: the pool reads the day's FINAL credit

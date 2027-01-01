@@ -5,14 +5,18 @@
 //                  added preset columns (columnControls.js), by table key
 //   ops-reports  - the Reports Center: memorized reports (B11) and the reports
 //                  pinned under Monthly Required (B12)
-//   ops-dash     - the Dashboard: the person's cards and filter bar (B1, B2)
-// Three table keys in all: the profile document allows 40 tables per person,
+//   ops-dash     - the person's cards (B2), the bar's properties and period
+//   ops-views    - Saved Views, apart from ops-dash: a tab left open writes its
+//                  whole ops-dash back on every period change
+// Four table keys in all: the profile document allows 40 tables per person,
 // so a table key per report would crowd out the rest of Nexus.
 import { useCallback, useMemo } from 'react';
+import { api } from '../api';
 import { useTableValue } from '../tasks/tableCols';
 import { blankShape, cleanShape } from './columnControls';
 
 const EMPTY = Object.freeze({});
+const NO_VIEWS = Object.freeze([]);
 const MAX_MEMORIZED = 60;
 
 /** [shape, setShape] for one table. `setShape` takes a shape or an updater. */
@@ -79,6 +83,19 @@ export function useOpsDashboard() {
   const [doc, setDoc] = useTableValue('ops-dash', 'data', EMPTY);
   const patch = useCallback((changes) => setDoc((cur) => ({ ...(cur || {}), ...changes })), [setDoc]);
   return [doc || EMPTY, patch];
+}
+
+/** Saved Views: [list, change]. `change(fn)` reads the stored list again first,
+ *  so a view saved in another tab or on another computer is never written over. */
+export function useSavedViews() {
+  const [doc, setDoc] = useTableValue('ops-views', 'data', EMPTY);
+  const change = useCallback(async (fn) => {
+    const stored = (await api.getTaskTablePrefs())?.prefs?.['ops-views']?.data?.views;
+    const next = fn(Array.isArray(stored) ? stored : []);
+    if (next) await setDoc({ views: next });
+    return next;
+  }, [setDoc]);
+  return [Array.isArray(doc?.views) ? doc.views : NO_VIEWS, change];
 }
 
 /** Read any table's shape by key (the report list's Download and Schedule,

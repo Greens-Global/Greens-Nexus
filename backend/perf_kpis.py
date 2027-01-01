@@ -37,7 +37,7 @@ and `attainment` is read from it.
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 
 from fastapi import HTTPException
@@ -613,9 +613,13 @@ def missing_entries(db, emails: list, period: str) -> list:
     lib = _library(db, keys)
     R = models.PerfKpiRating
     have = {(r.email, r.kpi_key) for r in db.query(R).filter(R.period == period, R.kpi_key.in_(sorted(keys))).all()}
+    def given(t) -> str:      # the company's month, not the server's (UTC)
+        at = (t.created_at or "").replace("Z", "+00:00")
+        return datetime.fromisoformat(at).astimezone(perf.zone(perf.DEFAULT_TZ)).strftime("%Y-%m") if "T" in at else at[:7]
+
     for em, rows in got.items():
         for t in rows:
-            if is_manual(t.kpi_key) and (em, t.kpi_key) not in have and (t.created_at or "")[:7] <= period and t.kpi_key in lib:
+            if is_manual(t.kpi_key) and (em, t.kpi_key) not in have and given(t) <= period and t.kpi_key in lib:
                 out.append({"email": em, "name": perf.name_of(db, em), "kpi": t.kpi_key, "kpiName": lib[t.kpi_key].name, "month": period})
     return out
 
