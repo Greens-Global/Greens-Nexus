@@ -11,6 +11,7 @@ const roles = [
   { id: 'r-ops', name: 'Educator', tier: 'employee', company_id: '', department: 'Operations', members: [], member_count: 0, allowed_modules: [] },
   { id: 'r-acme', name: 'Acme Accountant', tier: 'employee', company_id: 'acme', members: [], member_count: 0, allowed_modules: [] },
 ];
+let level = 5;
 vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: [] }) }));
 vi.mock('../api', () => ({
   api: new Proxy({}, {
@@ -21,13 +22,13 @@ vi.mock('../api', () => ({
 }));
 vi.mock('../contexts/RoleContext', async (importOriginal) => {
   const real = await importOriginal();
-  return { ...real, useRole: () => ({ can: () => true, myRole: 'owner', myEmail: 'me@example.com' }) };
+  return { ...real, useRole: () => ({ can: t => (real.ROLES[t]?.level ?? 1) <= level, myLevel: level, myRole: 'owner', myEmail: 'me@example.com' }) };
 });
 
 const { default: RolesAccess, PENDING_ACCESS_TAB } = await import('./RolesAccess');
 const { setPendingOpen } = await import('../lib/pendingOpen');
 
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); level = 5; });
 
 describe('Access > Shared Roles', () => {
   it('sits between Groups and Audit, and lists shared roles only', async () => {
@@ -69,6 +70,29 @@ describe('Access > Shared Roles', () => {
     expect(screen.getByRole('heading', { name: 'Tester' })).toBeInTheDocument();
     expect(screen.getByLabelText('Role 3 of 3')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Next Role' })).toBeDisabled();
+  });
+
+  // The server refuses an Administrator any change to a shared role.
+  it('an Administrator reads a shared role and gives it out, without the buttons that are refused', async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const open = async () => {
+      render(<RolesAccess embedded />);
+      fireEvent.click(screen.getByRole('button', { name: /Shared Roles/ }));
+      fireEvent.click(await screen.findByText('Tester'));
+    };
+    await open();
+    for (const t of ['Edit role', 'Delete role']) expect(screen.getByTitle(t)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Documents' })).toBeInTheDocument();
+    cleanup();
+    level = 4;
+    await open();
+    expect(screen.queryByRole('button', { name: /New Shared Role/ })).toBeNull();
+    for (const t of ['Edit role', 'Delete role']) expect(screen.queryByTitle(t)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Documents' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Default approver:/ })).toBeDisabled();
+    expect(screen.getByText(/Only a Super Administrator can change one/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Assign a person/ })).toBeInTheDocument();
   });
 
   it('opens straight on Shared Roles from the Company Settings link', async () => {

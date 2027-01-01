@@ -21,6 +21,10 @@ Access Group / job role) and by person, including which facilities each sees:
       Administrator sees a phone number until a rule says so. Their
       facilities stay unlimited (None), as Operations has always shown them.
 
+  details_reach(user, db)   the same, its facilities narrowed to the rules that
+                     turn tenant details on - what a screen with contact
+                     details or gate codes asks.
+
   may_manage(user, db)   who edits the rules: Administrator and above, or an
                      Operations grant at Full - the same rule as the Push to
                      Cubby switch (routers/ops_settings.py).
@@ -79,13 +83,28 @@ def reach(user: dict, db) -> dict:
     rows = rules_for(user.get("email", ""), db)
     if not rows:
         return {"facilities": None, "tenant_details": False}
-    every, ids = False, set()
+    return {"facilities": _union(rows), "tenant_details": any(bool(r.tenant_details) for r in rows)}
+
+
+def _union(rows: list) -> set | None:
+    """Every facility the rules name between them; None = every facility."""
+    ids: set = set()
     for r in rows:
         if r.facility_ids == []:
-            every = True
-        elif isinstance(r.facility_ids, list):   # anything else (a hand-edited row) grants no facility
+            return None
+        if isinstance(r.facility_ids, list):   # anything else (a hand-edited row) grants no facility
             ids |= {str(f) for f in r.facility_ids if f}
-    return {"facilities": None if every else ids, "tenant_details": any(bool(r.tenant_details) for r in rows)}
+    return ids
+
+
+def details_reach(user: dict, db) -> dict:
+    """reach() for a screen that shows tenant details: its `facilities` are
+    only those of the rules that turn Tenant Details on, so a rule without
+    them never widens where a phone number or gate code shows."""
+    got = reach(user, db)
+    if int(user.get("level", 0) or 0) >= auth._LEVELS["administrator"] or not got["tenant_details"]:
+        return got
+    return {**got, "facilities": _union([r for r in rules_for(user.get("email", ""), db) if r.tenant_details])}
 
 
 def may_manage(user: dict, db) -> bool:

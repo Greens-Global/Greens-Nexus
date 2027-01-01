@@ -304,6 +304,8 @@ def save_packet(body: PacketSettingIn, user: dict = Depends(require_hr_write), d
     wt = (body.worker_type or "any").strip()
     role_ids = _clean_role_ids(db, entity_id, body.role_ids)
     row = db.query(HrPacketSetting).filter(HrPacketSetting.id == body.id).with_for_update().first() if body.id else None
+    if row is not None:            # the company the packet IS, not only the one the form names
+        _setting_in_scope(row.entity_id or "", hr_scope(user, db), write=True)
     if row is not None and hle.is_documents(row):
         raise HTTPException(400, "This packet is built from Documents - edit it there.")
     if row is None and not role_ids:

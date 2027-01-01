@@ -101,8 +101,35 @@ def save_config(db: Session, cfg: dict, by: str, today: str) -> list:
     new = clean(cfg)
     if new["effectiveDate"] <= today:
         raise ValueError("Pick a date after today. A policy already in force is not changed - save a new one with its own date.")
-    rows = [r for r in configs(db) if r["effectiveDate"] != new["effectiveDate"]] + [new]
+    rows = [r for r in _locked_configs(db) if r["effectiveDate"] != new["effectiveDate"]] + [new]
     rows.sort(key=lambda r: r["effectiveDate"])
+    lb._put_setting(db, KEY, json.dumps(rows), by)
+    return rows
+
+
+def _locked_configs(db: Session) -> list:
+    """configs, read under the row lock: what a save changes."""
+    import request_memo
+    import scoped_settings
+    scoped_settings.lock_row(db, KEY)
+    request_memo.clear(db)
+    return configs(db)
+
+
+def ahead(db: Session, today: str) -> list:
+    """The start dates still to come - the policies that can be withdrawn."""
+    return [r["effectiveDate"] for r in configs(db) if r["effectiveDate"] > today]
+
+
+def withdraw_config(db: Session, day: str, by: str, today: str) -> list:
+    """Take back a policy that has not started. Nothing was earned under it,
+    so no ledger row is touched; one in force is never withdrawn."""
+    rows = _locked_configs(db)
+    if not any(r["effectiveDate"] == day for r in rows):
+        raise ValueError("That policy is not saved any more.")
+    if day <= today:
+        raise ValueError("This policy is already in force, so it cannot be withdrawn. Save a new one with its own date.")
+    rows = [r for r in rows if r["effectiveDate"] != day]
     lb._put_setting(db, KEY, json.dumps(rows), by)
     return rows
 

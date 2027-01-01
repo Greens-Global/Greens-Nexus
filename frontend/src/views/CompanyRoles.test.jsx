@@ -9,7 +9,8 @@ const ROLES_FIXTURE = [
   { id: 'r-lead', name: 'Site Lead', tier: 'supervisor', department: 'Field', company_id: 'co-a',
     members: ['amy@greensglobal.com'], member_count: 1, allowed_modules: [{ id: 'tasks', level: 'editor' }] },
   { id: 'r-crew', name: 'Crew Member', tier: 'employee', department: '', company_id: '',
-    members: ['amy@greensglobal.com', 'beth@greensglobal.com'], member_count: 2, allowed_modules: [] },
+    members: ['amy@greensglobal.com', 'beth@greensglobal.com'], member_count: 2,
+    allowed_modules: [{ id: 'tasks', level: 'viewer' }, { id: 'pfs', level: 'viewer' }, { id: 'hr_comp', level: 'viewer' }] },
   { id: 'r-office', name: 'Office Admin', tier: 'employee', department: '', company_id: '',
     members: ['amy@greensglobal.com'], member_count: 1, allowed_modules: [] },
 ];
@@ -29,9 +30,15 @@ vi.mock('../api', () => ({
       { kind: 'onboarding', kindLabel: 'Onboarding', entityId: '', inherited: false, updatedAt: 'x',
         items: [{ key: 'SL-1', phase: 'Site Lead Steps', title: 'Site Safety Walkthrough', owner: 'manager', anchor: 'S', offset: 5, bd: false, applies: {}, signal: '', hint: '' }] },
     ] })),
+    createJobRole: vi.fn(() => Promise.resolve({})),
     unassignJobRole: vi.fn(() => Promise.resolve({})),
   },
 }));
+let level = 5;
+vi.mock('../contexts/RoleContext', async (importOriginal) => {
+  const real = await importOriginal();
+  return { ...real, useRole: () => ({ can: t => (real.ROLES[t]?.level ?? 1) <= level, myLevel: level, canAccessModule: () => true }) };
+});
 vi.mock('../ui/dialog', () => ({ dialog: { prompt: vi.fn(() => Promise.resolve('Left the field team')), confirm: vi.fn() } }));
 vi.mock('../lib/queries', () => ({ usePeopleDirectory: () => ({ data: DIRECTORY }), useEntities: () => ({ data: [] }) }));
 vi.mock('../lib/useNameResolver', () => ({ useNameResolver: () => email => email }));
@@ -39,7 +46,7 @@ vi.mock('../lib/useNameResolver', () => ({ useNameResolver: () => email => email
 const CompanyRoles = (await import('./CompanyRoles')).default;
 const { api } = await import('../api');
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.clearAllMocks(); level = 5; });
 
 const renderTab = () => render(
   <CompanyRoles entity={{ id: 'co-a', name: 'Alpha Co' }} toastOk={() => {}} toastErr={() => {}} />);
@@ -70,6 +77,22 @@ describe('CompanyRoles', () => {
 
     const local = within(screen.getByTestId('shared-role-r-office'));
     expect(local.getByRole('button', { name: /Move to This Company/ })).toBeEnabled();
+  });
+
+  // Settings review, 01/01/2027: the server refuses an Administrator any change
+  // to a shared role, and a copy carrying a grant only a Super Administrator gives.
+  it('offers an Administrator only what the server allows on a shared role', async () => {
+    level = 4;
+    renderTab();
+    const row = within(await screen.findByTestId('shared-role-r-crew'));
+    for (const name of ['Edit Crew Member', /Job Description/, /Move to This Company/]) expect(row.queryByRole('button', { name })).toBeNull();
+    expect(row.getByRole('button', { name: /Checklists/ })).toBeInTheDocument();
+    expect(screen.getByText(/Only a Super Administrator can change one/)).toBeInTheDocument();
+    fireEvent.click(row.getByRole('button', { name: /Duplicate for This Company/ }));
+    api.createJobRole.mockResolvedValueOnce({ id: 'r-new', name: 'Crew Member' });
+    fireEvent.click(screen.getByRole('button', { name: /Save Job Role/ }));
+    await vi.waitFor(() => expect(api.createJobRole).toHaveBeenCalled());
+    expect(api.createJobRole.mock.calls[0][0].allowed_modules).toEqual([{ id: 'tasks', level: 'viewer' }]);
   });
 
   it("a role's Checklists tab shows its extra steps, and the role card counts them", async () => {

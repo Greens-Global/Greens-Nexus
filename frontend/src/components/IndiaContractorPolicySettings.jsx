@@ -30,18 +30,21 @@ export default function IndiaContractorPolicySettings({ toastOk, toastErr, compa
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (data && company) onOverride?.(!!data.hasOverride); }, [data, company, onOverride]);
   const dirty = !!data && start !== (data.startDate || '');
-  useGroupDirty(dirty);
 
-  const save = async (body, msg) => {
+  // `keepStart`: the switch saves only itself - a date picked beside it stays a draft.
+  const save = async (body, msg, keepStart = false) => {
     setBusy(true);
     try {
       const d = await api.timeIndiaPolicySet(body, company);
       setData(d);
-      setStart(d?.startDate || '');
+      if (!keepStart || !dirty) setStart(d?.startDate || '');
       toastOk?.(msg);
-    } catch (e) { toastErr?.(e?.message || 'Could not save the India Contractor Policy.'); }
-    setBusy(false);
+      return true;
+    } catch (e) { toastErr?.(e?.message || 'Could not save the India Contractor Policy.'); return false; }
+    finally { setBusy(false); }
   };
+  const saveStart = async () => (start ? save({ mode: data.mode, startDate: start }, 'Policy Starts saved.') : false);
+  useGroupDirty(dirty, saveStart);
 
   if (err) {
     return (
@@ -59,7 +62,7 @@ export default function IndiaContractorPolicySettings({ toastOk, toastErr, compa
       {company ? (
         <SwitchRow id="india-contractor-policy-on" title="India Contractor Policy" checked={!!data.enabled} disabled={busy}
           desc={`Contractors on monthly pay who work in India: credits by hours (full day at 8, half at 4), the month-end reconciliation that recovers missing days from extra hours, and Extra Time at 1.35x for hours they claim with a note. Replaces the automatic weekend pay for them. ${byDefault ? (india || !data.companyCountry ? 'On by default for this company.' : 'Off by default - this company is not in India.') : 'Set for this company.'}`}
-          onChange={(on) => save({ mode: on ? 'on' : 'off', startDate: data.startDate }, on ? 'India Contractor Policy turned on.' : 'India Contractor Policy turned off.')} />
+          onChange={(on) => save({ mode: on ? 'on' : 'off', startDate: data.startDate }, on ? 'India Contractor Policy turned on.' : 'India Contractor Policy turned off.', true)} />
       ) : (
         // At Every company there is no switch to show - the group's own title
         // already names the policy, so this is one line of description.
@@ -81,7 +84,7 @@ export default function IndiaContractorPolicySettings({ toastOk, toastErr, compa
         )}>
         {(dirty || (company && data.hasOverride)) && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {dirty && <button className="primary-btn" disabled={busy || !start} onClick={() => save({ mode: data.mode, startDate: start }, 'Policy Starts saved.')}>Save</button>}
+            {dirty && <button className="primary-btn" disabled={busy || !start} onClick={saveStart}>Save</button>}
             {dirty && <button className="secondary-btn" disabled={busy} onClick={() => setStart(data.startDate || '')}>Discard</button>}
             {company && data.hasOverride && !dirty && (
               <button type="button" className="nx-set-inline-link" disabled={busy}

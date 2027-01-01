@@ -51,17 +51,24 @@ export default function WeatherSettingsPanel({ toastOk, toastErr, company = '' }
   const dirty = !!form && baseline.current !== null && JSON.stringify(form) !== baseline.current;
 
   async function save() {
-    if (!form) return;
+    if (!form) return false;
     setBusy(true);
     try {
-      const r = await api.weatherWatchSettingsSave(form);
+      // Only what changed (01/01/2027): the whole form put back every other
+      // company's switch and threshold as they stood when it was opened.
+      const was = JSON.parse(baseline.current);
+      const patch = Object.fromEntries(Object.entries(form).filter(([k, v]) => k !== 'companies' && v !== was[k]));
+      const flipped = Object.entries(form.companies).filter(([id, on]) => on !== was.companies[id]);
+      if (flipped.length) patch.companies = Object.fromEntries(flipped);
+      const r = await api.weatherWatchSettingsSave(patch);
       setData(r);
       const f = { ...r.config, companies: Object.fromEntries((r.companies || []).map((c) => [c.id, !!c.enabled])) };
       setForm(f);
       baseline.current = JSON.stringify(f);
       toastOk?.('Weather alert settings saved.');
-    } catch (e) { toastErr?.(e?.message || 'Could not save the weather settings.'); }
-    setBusy(false);
+      return true;
+    } catch (e) { toastErr?.(e?.message || 'Could not save the weather settings.'); return false; }
+    finally { setBusy(false); }
   }
   async function checkNow() {
     setChecking(true);
@@ -77,7 +84,7 @@ export default function WeatherSettingsPanel({ toastOk, toastErr, company = '' }
     } catch (e) { toastErr?.(e?.message || 'The check could not run.'); }
     setChecking(false);
   }
-  useGroupDirty(dirty);
+  useGroupDirty(dirty, save);
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const num = (k) => (e) => set(k, e.target.value === '' ? '' : Number(e.target.value));
 

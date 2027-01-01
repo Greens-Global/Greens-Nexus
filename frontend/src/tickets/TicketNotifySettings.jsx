@@ -38,6 +38,8 @@ const STATUS_META = {
 
 // The typed fields - the draft half of the panel - as the server holds them.
 const TYPED = ['fromMailbox', 'ticketAdminEmail', 'defaultCc', 'replyTo', 'logoUrl', 'autoCloseDays', 'inboundMailbox'];
+// Every company's (Neil, 11/02/2026) - the server refuses a change to these from anyone but a Super Administrator.
+const SUPER_ONLY = ['fromMailbox', 'ticketAdminEmail', 'defaultCc', 'replyTo', 'inboundMailbox'];
 function typedOf(c) {
   if (!c) return null;
   return {
@@ -77,7 +79,7 @@ function Field({ label, hint, children }) {
 
 export default function TicketNotifySettings() {
   const { myLevel, isGlobalAdmin } = useRole();
-  // The sending mailbox, Default CC and reply-to apply to every company
+  // The mailboxes, Ticket Administrator, Default CC and reply-to apply to every company
   // (Neil, 11/02/2026): a Super Administrator's to change - the server
   // refuses a change from anyone else.
   const locked = !isGlobalAdmin;
@@ -102,7 +104,7 @@ export default function TicketNotifySettings() {
     // as the server has them.
     const body = {};
     // The mail plumbing is a Super Administrator's alone (11/02/2026): never sent by anyone else.
-    for (const k of TYPED) if (draft[k] !== savedTyped[k] && !(locked && ['fromMailbox', 'defaultCc', 'replyTo'].includes(k))) body[k] = wire(k, draft[k]);
+    for (const k of TYPED) if (draft[k] !== savedTyped[k] && !(locked && SUPER_ONLY.includes(k))) body[k] = wire(k, draft[k]);
     setSaving(true); setErr('');
     try {
       setCfg(await api.updateTicketNotifySettings(body));
@@ -178,7 +180,7 @@ export default function TicketNotifySettings() {
             <div style={{ ...card, padding: 18 }}>
               {locked && (
                 <div style={{ fontSize: 12, color: NX.faint, marginBottom: 12 }}>
-                  The sending mailbox, Default CC and reply-to address apply to every company - only a Super Administrator can change them.
+                  The sending mailbox, Ticket Administrator, Default CC, reply-to address and Email to Ticket apply to every company - only a Super Administrator can change them.
                 </div>
               )}
               <Field label="Shared Mailbox (Sender)" hint="Leave blank to send from the default Nexus mailbox.">
@@ -186,7 +188,7 @@ export default function TicketNotifySettings() {
                   placeholder="support@companydomain.com" style={inputStyle} />
               </Field>
               <Field label="Ticket Administrator" hint="Last resort, emailed only when no agent is available to notify.">
-                <input value={draft.ticketAdminEmail} onChange={(e) => set('ticketAdminEmail', e.target.value)}
+                <input value={draft.ticketAdminEmail} onChange={(e) => set('ticketAdminEmail', e.target.value)} readOnly={locked}
                   placeholder="ticket-admin@companydomain.com" style={inputStyle} />
               </Field>
               <Field label="Default CC" hint="Comma-separated. One copy of each ticket notification, never on an Ask HR ticket.">
@@ -202,7 +204,7 @@ export default function TicketNotifySettings() {
                 <input type="number" min={0} value={draft.autoCloseDays} onChange={(e) => set('autoCloseDays', e.target.value)}
                   style={{ ...inputStyle, width: 120 }} />
               </Field>
-              <TicketInboundSettings cfg={{ ...cfg, inboundMailbox: draft.inboundMailbox }} set={setInbound} />
+              <TicketInboundSettings cfg={{ ...cfg, inboundMailbox: draft.inboundMailbox }} set={setInbound} locked={locked} />
             </div>
 
             <div style={{ ...card, padding: 18 }}>

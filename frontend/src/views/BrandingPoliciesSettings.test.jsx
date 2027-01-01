@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
+import { GroupDirtyContext } from '../lib/groupDirty';
 
 // Settings > Branding & Email (and Security, which holds the Sign-In Policy
 // since Oct 23): the subjects render for administrators only, each panel
@@ -89,6 +90,18 @@ describe('Branding & Email subject', () => {
 });
 
 describe('BrandColorPanel', () => {
+  // The default green over a failed load was savable over the company's color.
+  it('a failed load is an error with Retry, never the default to save', async () => {
+    mockApi.getBrandingConfig.mockImplementationOnce(() => Promise.reject(new Error('down')));
+    mockApi.getBrandingConfig.mockImplementationOnce(() => Promise.resolve({ accent: 'custom', customHex: '#123456', opacity: 90 }));
+    render(<BrandColorPanel toastOk={() => {}} toastErr={() => {}} />);
+    expect(await screen.findByText(/couldn't be loaded/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Save/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect((await screen.findByLabelText('Hex')).value).toBe('#123456');
+  });
+
   it('saves the picked preset and applies it', async () => {
     const { setBrandAccent } = await import('../lib/brandAccent');
     render(<BrandColorPanel toastOk={() => {}} toastErr={() => {}} />);
@@ -197,6 +210,33 @@ describe('SignInPolicyPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save Draft/ }));
     await waitFor(() => expect(mockApi.policySaveDraft).toHaveBeenCalledWith({ title: PUBLISHED.title, body: '## Rules\n- Be kind' }));
     expect(mockApi.policyPublish).not.toHaveBeenCalled();
+  });
+
+  it('says it holds unsaved text, and Save and Leave saves the draft', async () => {
+    const report = vi.fn();
+    render(<GroupDirtyContext.Provider value={report}><SignInPolicyPanel toastOk={() => {}} toastErr={() => {}} /></GroupDirtyContext.Provider>);
+    const body = await screen.findByLabelText('Policy Text');
+    expect(report.mock.lastCall[0]).toBe(false);
+    fireEvent.change(body, { target: { value: 'Typed' } });
+    const [dirty, , save] = report.mock.lastCall;
+    expect(dirty).toBe(true);
+    mockApi.policySaveDraft.mockImplementationOnce(() => Promise.reject(new Error('no')));
+    await act(async () => { expect(await save()).toBe(false); });
+    expect(body.value).toBe('Typed');
+    await act(async () => { expect(await save()).toBe(true); });
+    expect(mockApi.policySaveDraft).toHaveBeenLastCalledWith({ title: PUBLISHED.title, body: 'Typed' });
+    expect(report.mock.lastCall[0]).toBe(false);
+  });
+
+  // Neil, 01/01/2027: every company accepts this one policy.
+  it('is read only for an Administrator who is not a Super Administrator', async () => {
+    mockApi.policyConfig.mockImplementationOnce(() => Promise.resolve({ published: PUBLISHED, draft: { title: 'T', body: 'B' }, canEdit: false }));
+    render(<SignInPolicyPanel toastOk={() => {}} toastErr={() => {}} />);
+    expect(await screen.findByText(/Only a Super Administrator can change this policy/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Policy Text')).toHaveAttribute('readonly');
+    for (const name of [/Save Draft/, /Discard Draft/, /Publish New Version/]) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.getByRole('button', { name: /Preview/ })).toBeInTheDocument();
+    expect(await screen.findByText('Zed Roe')).toBeInTheDocument();
   });
 
   it('confirms before publishing a new version', async () => {

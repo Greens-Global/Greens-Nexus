@@ -189,7 +189,7 @@ export const IMPL_PHASES = [
         'Email Appearance: logo, title, accent, footer text and company address line. Check the Preview, then save.',
       ]},
       { title: 'Publish the Sign-In Policy', where: 'Settings > Security > Sign-In Policy', view: 'admin-console', sub: 'security:signin-policy', items: [
-        'Edit the Policy Text, Save Draft, have it approved, then click Publish and Ask Everyone.',
+        'A Super Administrator edits the Policy Text, saves a draft, has it approved, then clicks Publish and Ask Everyone.',
       ]},
       { title: 'Sessions and Guest Sign-In', where: 'Settings > Security > Sign-In & Sessions', view: 'admin-console', sub: 'security:sign-in-sessions', items: [
         'Set the Web Session Idle Limit, Act As Session Length and the Passwords unlock times.',

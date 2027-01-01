@@ -4,6 +4,7 @@
 // the rule; managers change the words here, inline - no popup.
 import { useState } from 'react';
 import { api } from '../api';
+import { useGroupDirty } from '../lib/groupDirty';
 
 const words = (list) => (list || []).join(', ');
 const parse = (text) => String(text || '').split(',').map((w) => w.trim()).filter(Boolean);
@@ -17,14 +18,17 @@ export default function UnitClasses({ rules, canEdit, onSaved }) {
   const [nonstandard, setNonstandard] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const dirty = editing && (mailbox !== words(rules?.mailbox) || excluded !== words(rules?.excluded)
+    || nonstandard !== words(rules?.nonstandard));
+  useGroupDirty(dirty, () => save());
   if (!rules) return null;
 
   const start = () => {
     setMailbox(words(rules.mailbox)); setExcluded(words(rules.excluded)); setNonstandard(words(rules.nonstandard));
     setError(''); setEditing(true);
   };
-  const save = async (e) => {
-    e.preventDefault();
+  async function save(e) {
+    e?.preventDefault();
     setBusy(true);
     setError('');
     try {
@@ -33,12 +37,14 @@ export default function UnitClasses({ rules, canEdit, onSaved }) {
         ...(rules.nonstandard ? { nonstandard: parse(nonstandard) } : {}) });
       setEditing(false);
       onSaved?.();
+      return true;
     } catch (err) {
       setError(err?.message || "Couldn't save the unit type words.");
+      return false;
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   return (
     <div className="ops-sec" id="ops-unit-classes">

@@ -13,7 +13,7 @@ import { WorkforceViewBar, ViewNotice } from './workforce/WorkforceViews';
 import { WorkforceViewProvider, useWorkforceView, useWorkforceViews } from './workforce/viewContext';
 import Scorecard from './workforce/Scorecard';
 import { useRole } from '../contexts/RoleContext';
-import { Spinner, LoadingState } from './AsyncState';
+import { Spinner, LoadingState, ErrorBanner, SkeletonBlocks } from './AsyncState';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import PageTrail from '../components/PageTrail';
 import { dialog } from '../ui/dialog';
@@ -21,6 +21,9 @@ import { HOLD_RECORD_MS } from '../ui/HoldButton';
 import { formatTime } from '../lib/datetime';
 import ComputerUsedBy from './workforce/ComputerUsedBy';
 import { DateInput } from '../ui/DateInput';
+import SaveRow from './SaveRow';
+import { useDraft } from '../lib/useDraft';
+import { useGroupDirty } from '../lib/groupDirty';
 
 // Human "last seen" from a seconds delta.
 function relSeen(secs) {
@@ -531,55 +534,58 @@ const MON_SUBTABS = [
 // Policy" tab (Pranshu, Sep 19: "all companies have their different
 // workforce analytics policy" - moved from one shared Admin Settings section
 // into Settings -> Company Setup -> a company's own tab, beside Overview).
-export function MonitoringPolicy({ companyId }) {
-  const [policy, setPolicy] = useState(null);
-  const [policyMsg, setPolicyMsg] = useState(null);   // {ok, text}
-  const [savingPolicy, setSavingPolicy] = useState(false);
-  useEffect(() => {
-    setPolicy(null);
-    api.timeCompanyMonitoringPolicy(companyId).then(setPolicy).catch(() => setPolicy(null));
-  }, [companyId]);
+const POLICY_FIELDS = { enabled: 'enabled', intervalMinutes: 'interval_minutes', randomize: 'randomize', trackScreens: 'track_screens',
+  trackWindows: 'track_windows', trackInput: 'track_input', trackSites: 'track_sites', idlePromptMin: 'idle_prompt_min',
+  idleAlertMin: 'idle_alert_min', unusualAlertMin: 'unusual_alert_min' };
 
+export function MonitoringPolicy({ companyId }) {
+  const [saved, setSaved] = useState(null);
+  const { draft: policy, patch, dirty, reset } = useDraft(saved);
+  const [loadErr, setLoadErr] = useState('');
+  const [saveErr, setSaveErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    setSaved(null); setLoadErr('');
+    api.timeCompanyMonitoringPolicy(companyId).then(p => { if (live) setSaved(p); })
+      .catch(e => { if (live) setLoadErr(e?.message || 'Could not load the policy.'); });
+    return () => { live = false; };
+  }, [companyId, attempt]);
+
+  // Only what changed goes up. A minutes box left blank is not a zero (0
+  // turns an alert off): it has to be filled in first.
+  const blank = !!policy && Object.keys(POLICY_FIELDS).some(k => policy[k] === '');
   async function savePolicy() {
-    if (!policy || savingPolicy) return;
-    setSavingPolicy(true); setPolicyMsg(null);
+    if (!policy || busy || blank) return false;
+    setBusy(true); setSaveErr('');
     try {
-      const saved = await api.timeSetCompanyMonitoringPolicy(companyId, {
-        enabled:         !!policy.enabled,
-        interval_minutes: Math.min(60, Math.max(1, Number(policy.intervalMinutes) || 5)),
-        randomize:       !!policy.randomize,
-        track_screens:   !!policy.trackScreens,
-        track_windows:   !!policy.trackWindows,
-        track_input:     !!policy.trackInput,
-        track_sites:     !!policy.trackSites,
-        idle_prompt_min:   Number(policy.idlePromptMin) || 0,
-        idle_alert_min:    Number(policy.idleAlertMin) || 0,
-        unusual_alert_min: Number(policy.unusualAlertMin) || 0,
-      });
-      setPolicy(saved);
-      setPolicyMsg({ ok: true, text: 'Monitoring policy saved.' });
+      const body = Object.fromEntries(Object.entries(POLICY_FIELDS).filter(([k]) => String(policy[k]) !== String(saved[k]))
+        .map(([k, field]) => [field, typeof saved[k] === 'boolean' ? !!policy[k] : Number(policy[k])]));
+      const next = await api.timeSetCompanyMonitoringPolicy(companyId, body);
+      reset();
+      setSaved(next);
+      return true;
     } catch (e) {
-      setPolicyMsg({ ok: false, text: e?.message || 'Could not save the policy.' });
-    }
-    setSavingPolicy(false);
+      setSaveErr(e?.message || 'Could not save the policy.');
+      return false;
+    } finally { setBusy(false); }
   }
+  useGroupDirty(dirty, savePolicy);
 
   return (
     <div>
       <p style={{ margin: '0 0 14px', fontSize: 12, color: 'var(--muted)', lineHeight: 1.55 }}>
         Sets what Nexus records while this company's people are clocked in, through the desktop agent on company
         computers or the browser's screen share. Employees see this notice and acknowledge it the first time they clock in
-        each day. Changes take effect the next time someone starts a session.
+        each day.
       </p>
-      {policy === null ? (
-        <div style={{ fontSize: 13, color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-          <Spinner size={14} /> Loading policy…
-        </div>
-      ) : (<>
+      {loadErr ? <ErrorBanner message={loadErr} onRetry={() => setAttempt(n => n + 1)} />
+        : !policy ? <SkeletonBlocks count={4} height={36} /> : (<>
         <div style={{ display: 'grid', gap: 10 }}>
           {MON_TOGGLES.map(([key, label, help]) => (
             <div key={key} style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-              <PolicySwitch on={!!policy[key]} onToggle={() => setPolicy(p => ({ ...p, [key]: !p[key] }))} />
+              <PolicySwitch on={!!policy[key]} onToggle={() => patch({ [key]: !policy[key] })} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 700 }}>{label}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.5 }}>{help}</div>
@@ -593,7 +599,7 @@ export function MonitoringPolicy({ companyId }) {
             </div>
             <input className="form-input" type="number" min={1} max={60}
               value={policy.intervalMinutes ?? 5}
-              onChange={e => setPolicy(p => ({ ...p, intervalMinutes: e.target.value }))}
+              aria-label="Capture interval" onChange={e => patch({ intervalMinutes: e.target.value })}
               style={{ width: 88, fontSize: 13, textAlign: 'center', flexShrink: 0 }} />
             <span style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>min</span>
           </div>
@@ -605,21 +611,15 @@ export function MonitoringPolicy({ companyId }) {
               </div>
               <input className="form-input" type="number" min={0} max={480} aria-label={label}
                 value={policy[key] ?? dflt}
-                onChange={e => setPolicy(p => ({ ...p, [key]: e.target.value }))}
+                onChange={e => patch({ [key]: e.target.value })}
                 style={{ width: 88, fontSize: 13, textAlign: 'center', flexShrink: 0 }} />
               <span style={{ fontSize: 12, color: 'var(--muted)', flexShrink: 0 }}>min</span>
             </div>
           ))}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 16 }}>
-          <button className="primary-btn" onClick={savePolicy} disabled={savingPolicy}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-            {savingPolicy ? <Spinner size={13} /> : <Check size={13} />} Save policy
-          </button>
-          {policyMsg && (
-            <span style={{ fontSize: 12, fontWeight: 600, color: policyMsg.ok ? 'hsl(var(--color-green))' : 'var(--dk-red-ink, #b91c1c)' }}>{policyMsg.text}</span>
-          )}
-        </div>
+        {saveErr && <div role="alert" style={{ fontSize: 13, color: 'hsl(var(--color-red))', marginTop: 12 }}>{saveErr}</div>}
+        <SaveRow dirty={dirty} busy={busy} onSave={savePolicy} onDiscard={reset} saveDisabled={blank}
+          note="Changes take effect the next time someone starts a session." />
       </>)}
     </div>
   );

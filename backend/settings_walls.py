@@ -14,6 +14,7 @@ Three rules every Settings save route shares, so each says them in one line:
   - require_super_admin_for_org: a record every company shares (Brand
     Color, Email Appearance, the ticket Property Rules, the California
     minimum wage, the interview questionnaires, the leave policies, the
+    Sign-In Policy (Neil, 01/01/2027), the
     signature sender overrides) is changed by a Super Administrator only
     (Neil, 11/02/2026) - an Administrator or any lower tier, walled or not,
     whatever grants they hold, is refused and edits only their own

@@ -155,16 +155,15 @@ def save_config(db, payload, user: dict) -> dict:
     """Validate, store, audit-log and commit. Raises ReminderConfigError."""
     import cache
     import models
-    before = _load(db)["config"]
-    cfg = validate(payload, base=before)
+    import scoped_settings
+    before: dict = {}
+
+    def build(stored: dict) -> dict:
+        # From what is stored now, under the row lock: two saves at once keep both changes.
+        before.update(_merge(stored))
+        return validate(payload, base=stored)
+    cfg = scoped_settings.merge_save(db, _SETTINGS_KEY, build, user["email"])
     now = datetime.now(timezone.utc).isoformat()
-    row = db.query(models.NexusSetting).filter(models.NexusSetting.key == _SETTINGS_KEY).first()
-    if not row:
-        row = models.NexusSetting(key=_SETTINGS_KEY)
-        db.add(row)
-    row.value = json.dumps(cfg)
-    row.updated_by = user["email"]
-    row.updated_at = now
     changed = {k: {"from": before[k], "to": cfg[k]} for k in cfg if before.get(k) != cfg[k]}
     db.add(models.AuditLog(
         timestamp=now, user_email=user["email"], user_role=user.get("role", ""),

@@ -828,14 +828,18 @@ def reset_template(kind: str, entity_id: str = "", user: dict = Depends(require_
 # --- Where checklist tasks go (Neil, Oct 22; Pranshu: "what if I want to
 # change the task location for the checklist in future?") -------------------
 
+def _may_place_in(db: Session, project, entity_id: str, scope) -> bool:
+    """May HR with this reach put a company's checklists in this project?"""
+    from routers.task_util import row_company
+    return scope is None or row_company(db, project) in ("", entity_id, *scope)
+
+
 def _place_out(db: Session, entity_id: str, scope=None) -> dict:
     import models
-    from routers.task_util import row_company
     # Any project of a company HR covers - the group's HR project usually
     # belongs to the parent company, not the one hiring.
     projects = [p for p in db.query(models.TaskProject).filter(models.TaskProject.archived.isnot(True))
-                .order_by(models.TaskProject.name).all()
-                if scope is None or row_company(db, p) in ("", entity_id, *scope)]
+                .order_by(models.TaskProject.name).all() if _may_place_in(db, p, entity_id, scope)]
     secs = {}
     if projects:
         for s in (db.query(models.TaskSection).filter(models.TaskSection.project_id.in_([p.id for p in projects]))
@@ -888,6 +892,7 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
     if not entity_id:
         raise HTTPException(400, "Pick a company")
     entity_id = _entity_for_settings(db, entity_id, user)
+    scope, was = hr_scope(user, db), hc._setting_json(db, hc.PLACE_KEY + entity_id)
     clean = {}
     for k, v in (body.place or {}).items():
         if k not in hc.PLACE_KINDS:
@@ -896,7 +901,10 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
         pid, sec = str(v.get("projectId") or "").strip(), str(v.get("sectionId") or "").strip()
         if not pid:
             continue
-        if db.query(models.TaskProject.id).filter(models.TaskProject.id == pid).first() is None:
+        project = db.query(models.TaskProject).filter(models.TaskProject.id == pid).first()
+        # One outside their companies reads as not there; one already picked may be sent back.
+        if project is None or not (pid == (was.get(k) or {}).get("projectId")
+                                   or _may_place_in(db, project, entity_id, scope)):
             raise HTTPException(400, "That project does not exist")
         if sec and db.query(models.TaskSection.id).filter(models.TaskSection.id == sec,
                                                           models.TaskSection.project_id == pid).first() is None:

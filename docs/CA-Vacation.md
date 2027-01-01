@@ -8,6 +8,11 @@ employees only". Code: `backend/ca_vacation.py`. Tests: `backend/test_ca_vacatio
 Administrator only, always a future date). Turning it on in production needs
 Neil's written approval.
 
+A policy whose start date is still ahead can be withdrawn
+(`DELETE /leave-balances/ca-vacation/<date>`, the same gate; Withdraw in
+Settings). Saving another date adds a second policy, it does not move the
+first. One in force is never changed or withdrawn.
+
 ## Who
 
 California employees regularly scheduled 40 hours a week, with a hire date, a balance start date and a

@@ -25,7 +25,8 @@ describe('records every company shares', () => {
   it('shows the minimum wage read only to anyone but a Super Administrator', async () => {
     render(<MinWageForm />);
     expect(await screen.findByText('Only a Super Administrator can change this.')).toBeTruthy();
-    expect(screen.getByLabelText('Minimum Wage').readOnly).toBe(true);
+    expect(screen.queryByLabelText('Minimum Wage')).toBeNull();      // the amounts are listed, with no box to type in
+    expect(screen.getByText(/^\$\d+\.\d\d\/hr$/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 

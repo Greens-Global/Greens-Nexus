@@ -70,6 +70,14 @@ def _guard_walled(user: dict, db: Session, email: str, scope_type: str = "",
             raise HTTPException(404, "Not found")
 
 
+def _guard_pfs(user: dict, module_id: str) -> None:
+    """A `pfs` row names the Personal Financial Statement files a person may
+    see (pfs_access.file_limits); taking the last one away opens them all. A
+    Super Administrator's alone, as on PUT /pfs-access/people."""
+    if (module_id or "").strip().lower() == "pfs" and user["level"] < auth._LEVELS["owner"]:
+        raise HTTPException(403, "Only a Super Administrator changes which Personal Financial Statements a person can see")
+
+
 @router.get("/{email}")
 def list_scopes(email: str, user: dict = Depends(require_administrator), db: Session = Depends(get_db)):
     auth.assert_person_in_scope(email.lower(), user, db)
@@ -93,6 +101,7 @@ def add_scope(email: str, body: ScopeIn, user: dict = Depends(require_administra
     if body.scope_type not in _SCOPE_TYPES:
         raise HTTPException(400, f"scope_type must be one of {_SCOPE_TYPES}")
     _guard_walled(user, db, email, body.scope_type, body.module_id.strip(), body.scope_id)
+    _guard_pfs(user, body.module_id)
     # Idempotent: don't stack duplicate (module, scope) rows for the same person.
     existing = (db.query(NexusAccessScope)
                 .filter(NexusAccessScope.email == email,
@@ -118,6 +127,7 @@ def remove_scope(email: str, scope_id: str, user: dict = Depends(require_adminis
         # Removing a limit WIDENS what the person sees, so it passes the same
         # wall as adding one (an entity row is a Super Administrator's alone).
         _guard_walled(user, db, email, row.scope_type, row.module_id, row.scope_id)
+        _guard_pfs(user, row.module_id)
         db.delete(row); db.commit()
     rows = db.query(NexusAccessScope).filter(NexusAccessScope.email == email.lower()).all()
     return [_serialize(s) for s in rows]

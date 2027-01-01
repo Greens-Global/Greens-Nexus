@@ -22,7 +22,8 @@ vi.mock('../api', () => ({
     ])),
   },
 }));
-vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ myLevel: 4 }) }));
+const role = { myLevel: 4, isGlobalAdmin: true };
+vi.mock('../contexts/RoleContext', () => ({ useRole: () => role }));
 vi.mock('../tasks/components', () => ({
   usePeople: () => [],
   PersonMultiSelect: ({ value, onChange }) => (
@@ -34,7 +35,7 @@ vi.mock('../tasks/components', () => ({
 const { api } = await import('../api');
 const TicketDeskSettings = (await import('./TicketDeskSettings')).default;
 
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); role.isGlobalAdmin = true; });
 
 describe('TicketDeskSettings', () => {
   it('lists every desk with where its tickets go, and shows one at a time', async () => {
@@ -50,6 +51,15 @@ describe('TicketDeskSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /Beta/ }));
     expect(screen.getByText('Finance')).toBeInTheDocument();   // departments open in the detail pane
     expect(screen.getByText('Agents: 0')).toBeInTheDocument();
+  });
+
+  it('shows Default Agents read only to anyone but a Super Administrator; a company desk stays theirs', async () => {
+    role.isGlobalAdmin = false;
+    render(<TicketDeskSettings />);
+    expect(await screen.findByText(/only a Super Administrator can change them/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Agents:/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Acme/ }));
+    expect(screen.getByText('Agents: 1')).toBeInTheDocument();
   });
 
   // One save pattern (Oct 23 2026): a roster is a chip list - it saves the

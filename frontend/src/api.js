@@ -1507,7 +1507,8 @@ export const api = {
   // Sender template overrides - global, not per-company (Sep 22: an override
   // email can belong to any company or none at all).
   getSignatureSenderOverrides: () => req('/hr/signature-sender-overrides'),
-  saveSignatureSenderOverrides: (overrides) => req('/hr/signature-sender-overrides', { method: 'PUT', body: JSON.stringify({ overrides }) }),
+  // Only what changed: { changed: [groups], removed: [ids] } - the rest stays as the server has it.
+  patchSignatureSenderOverrides: (body) => req('/hr/signature-sender-overrides', { method: 'PUT', body: JSON.stringify(body) }),
   previewSenderOverride: (data) => req('/hr/signature-sender-overrides/preview', { method: 'POST', body: JSON.stringify(data) }),
   uploadSenderOverrideLogo: (form) => req('/hr/signature-sender-overrides/logo', { method: 'POST', body: form, timeoutMs: 90_000 }),
   getGroupManager: ()        => req('/hr/group-manager'),
@@ -2688,7 +2689,6 @@ export const api = {
   // Marketing location groups (Neil, 12/04/2026): which places each department sees.
   getMyMarketingGroups: () => req('/marketing/groups/mine'),
   getMarketingGroups: () => req('/marketing/groups'),
-  saveMarketingGroups: (groups) => req('/marketing/groups', { method: 'PUT', body: JSON.stringify({ groups }) }),
   // What's New automatic drafting: last run, last error, next run (changelog_auto.py).
   getTaskChangelogAutoStatus: () => req('/task-changelog/auto-status'),
   // Accounting > Loans & Financing (Charmi, Oct 7): remove a loan (a ledger
@@ -4663,3 +4663,12 @@ api.checkEntryEdit = (id) => entryEdit(id, '/check', {}, { timeoutMs: 120_000 })
 api.entryEditHistory = (id) => req(`/accounting/entry-editor/${encodeURIComponent(id)}/history`);
 api.putBackEntryEdit = (id, rev, versionId) => entryEdit(id, '/put-back', { rev, versionId });
 api.vendorHabits = ({ vendor, location = '', side = 1, date = '', entryNo = '' }) => req(`/accounting/entry-editor/habits?${new URLSearchParams({ vendor, location, side, date, entryNo })}`);
+// A dated California minimum wage, and a California Vacation policy not in force yet, taken back (01/01/2027).
+api.caReviewRemoveWage = (day) => req(`/ca-review/settings/min-wage/${encodeURIComponent(day)}`, { method: 'DELETE' });
+api.caVacationWithdraw = (day) => req(`/leave-balances/ca-vacation/${encodeURIComponent(day)}`, { method: 'DELETE' });
+
+// Settings > Marketing > Location Groups: the whole list, with the ids this
+// screen changed and removed - a group it never saw is kept.
+api.saveMarketingGroupChanges = (groups, { changed, deleted }) => req('/marketing/groups', { method: 'PUT', body: JSON.stringify({ groups, changed, deleted }) });
+// The item types as they are now (getItemTypes may be a minute old).
+api.getItemTypesNow = () => req('/items/types');

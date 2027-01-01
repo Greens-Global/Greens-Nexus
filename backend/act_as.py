@@ -104,28 +104,37 @@ def resolve_target(session_id: str, real_email: str, db: Session) -> Optional[di
     (not just session_id): a session only ever proves ownership together with
     the caller's own verified identity, so a cache keyed on session_id alone
     would let a second caller who guesses/reuses the id skip that check
-    entirely on a cache hit within the TTL window."""
-    if not session_id:
+    entirely on a cache hit within the TTL window.
+
+    Both people are asked about again, not only at the start (01/01/2027): a
+    real person who has left is over at once, and so is a session whose
+    target is no longer strictly below them - a target promoted half way
+    would otherwise hand the actor the new tier."""
+    if not session_id or auth.has_left(real_email):
         return None
     cache_key = f"{session_id}:{real_email.lower()}"
     cached = _session_cache.get(cache_key)
     if cached and time.time() - cached[1] < _SESSION_CACHE_TTL:
         # Kept only for as long as the session itself: never a few seconds past its end.
-        return cached[0] if cached[2] > _iso(_now()) else None
+        # A copy, never the kept dict: auth.module_owner_acts_as raises the level
+        # on a request's own user, and that lift must not reach the next request.
+        return dict(cached[0]) if cached[0] and cached[2] > _iso(_now()) else None
 
     row = db.query(ActAsSession).filter(ActAsSession.id == session_id).first()
-    result = None
+    result, role = None, None
     if row and not row.ended_at and row.real_email == real_email.lower() and row.expires_at > _iso(_now()):
         role, level = _role_for(row.target_email, db)
+        real_level = _role_for(row.real_email, db)[1]
+    if row and role is not None and level < real_level:
         # real_level travels with the identity so auth.company_scope caps the
         # target's reach at the real actor's (Neil, 11/02/2026).
         result = {
             "email": row.target_email, "role": role, "level": level,
             "acting_as": True, "real_email": row.real_email,
-            "real_level": _role_for(row.real_email, db)[1],
+            "real_level": real_level,
         }
     _session_cache[cache_key] = (result, time.time(), row.expires_at if result else "")
-    return result
+    return dict(result) if result else None
 
 
 def _reporting_line(user: dict, db: Session):

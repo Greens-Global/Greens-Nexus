@@ -15,7 +15,7 @@
 // goes to everyone on the team, Neil, 12/14/2026) -
 // goes to the facility's store manager picked here; with none picked it waits
 // and is counted. Picked from the curated People list only.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { api } from '../api';
 import { ErrorBanner, SkeletonBlocks, Spinner } from '../components/AsyncState';
@@ -27,7 +27,8 @@ const note = { fontSize: 13, color: 'var(--muted)', lineHeight: 1.6 };
 
 export default function CubbyTasksSettings({ toastOk, toastErr }) {
   const [state, setState] = useState({ status: 'loading', data: null });
-  const [busy, setBusy] = useState('');          // 'on' | 'close' | 'sync' | a facility id
+  const [busy, setBusy] = useState([]);          // the controls saving now: 'on' | 'close' | 'edit' | 'sync' | a facility id
+  const queue = useRef(Promise.resolve());       // one save at a time, in order: each answer is the whole screen
   const [people, setPeople] = useState([]);
   const load = useCallback(async () => {
     try { setState({ status: 'ready', data: await api.getCubbyTaskSettings() }); } catch (err) {
@@ -54,16 +55,19 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
   const s = state.data;
   const canEdit = !!s.canEdit;
 
-  const save = async (key, patch, okText) => {
-    setBusy(key);
+  const working = (key, run) => {
+    setBusy((b) => [...b, key]);
+    queue.current = queue.current.then(run).finally(() => setBusy((b) => b.filter((k) => k !== key)));
+  };
+  const save = (key, patch, okText) => working(key, async () => {
     try {
       setState({ status: 'ready', data: await api.saveCubbyTaskSettings(patch) });
       toastOk?.(okText);
     } catch (err) {
       console.error('Cubby Tasks settings: could not save', err);
       toastErr?.(err?.message || 'That could not be saved.');
-    } finally { setBusy(''); }
-  };
+    }
+  });
   const flipOn = (next) => save('on', { on: next }, next ? 'Cubby Tasks is on' : 'Cubby Tasks is off');
   const flipClose = async (next) => {
     if (next && !(await dialog.confirm('Close tasks in Cubby from Nexus? When someone completes or reopens a Cubby task in Nexus, Nexus will do the same in Cubby.', { title: 'Close Tasks in Cubby?', confirmText: 'Turn On' }))) return;
@@ -73,22 +77,18 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     if (next && !(await dialog.confirm('Send edits to Cubby from Nexus? When someone changes the description or due date of a Cubby task in Nexus, Nexus will make the same change in Cubby. Earlier edits are not sent.', { title: 'Send Edits to Cubby?', confirmText: 'Turn On' }))) return;
     save('edit', { editInCubby: next }, next ? 'Send Edits to Cubby is on' : 'Send Edits to Cubby is off');
   };
+  // A pick sends its own facility only: two quick picks both stay.
   const pickProject = (facilityId, projectId) => {
-    const projects = { ...(s.projects || {}) };
-    if (projectId) projects[facilityId] = projectId; else delete projects[facilityId];
     const fac = s.facilities.find((f) => f.id === facilityId);
     const proj = s.projectOptions.find((p) => p.id === projectId);
-    save(facilityId, { projects }, proj ? `${facName(fac)} tasks go to ${proj.name}` : `${facName(fac)} tasks are skipped`);
+    save(facilityId, { projectsFor: { [facilityId]: projectId } }, proj ? `${facName(fac)} tasks go to ${proj.name}` : `${facName(fac)} tasks are skipped`);
   };
   const pickManager = (facilityId, email) => {
-    const managers = { ...(s.managers || {}) };
-    if (email) managers[facilityId] = email; else delete managers[facilityId];
     const fac = s.facilities.find((f) => f.id === facilityId);
     const who = people.find((p) => p.email === email);
-    save(`sm:${facilityId}`, { managers }, who ? `${facName(fac)} store manager is ${who.name}` : `${facName(fac)} has no store manager`);
+    save(`sm:${facilityId}`, { managersFor: { [facilityId]: email } }, who ? `${facName(fac)} store manager is ${who.name}` : `${facName(fac)} has no store manager`);
   };
-  const syncNow = async () => {
-    setBusy('sync');
+  const syncNow = () => working('sync', async () => {
     try {
       const r = await api.runCubbyTaskSync();
       setState({ status: 'ready', data: r });
@@ -97,8 +97,8 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     } catch (err) {
       console.error('Cubby Tasks: sync failed', err);
       toastErr?.(err?.message || 'The sync could not run.');
-    } finally { setBusy(''); }
-  };
+    }
+  });
 
   const run = s.lastRun || {};
   const unmapped = Object.entries(run.unmapped || {});
@@ -110,7 +110,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
     <div data-testid="cubby-tasks-settings" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <SettingCard>
         <SwitchRow id="cubby-tasks-on" title="Bring Cubby Tasks Into Nexus" checked={!!s.on} onChange={flipOn}
-          disabled={!canEdit || busy === 'on'}
+          disabled={!canEdit || busy.includes('on')}
           desc="After each Cubby sync (every 15 minutes), every open Cubby task becomes a task in the facility's project below, linked to Cubby. A task assigned to people in Cubby goes to those people; one assigned to a team goes to everyone on that team in Cubby, until somebody takes it; one assigned to nobody, or to someone with no Nexus account, goes to the facility's store manager. Each task names who made it in Cubby, or Cubby itself for a task Cubby raised. Notes typed on the task in Cubby arrive as comments. Tasks made in Nexus never go to Cubby.">
           {s.on && !s.warehouseConfigured && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
@@ -120,7 +120,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
           )}
         </SwitchRow>
         <SwitchRow id="cubby-tasks-close" title="Close Tasks in Cubby" checked={!!s.closeInCubby} onChange={flipClose}
-          disabled={!canEdit || busy === 'close'}
+          disabled={!canEdit || busy.includes('close')}
           desc="Off (the default): completing a Cubby task in Nexus changes nothing in Cubby - a manager closes it there too. On: a Cubby task completed or reopened in Nexus is completed or reopened in Cubby within a minute. Needs the Manager-role Cubby key.">
           {s.closeInCubby && s.writesHere === false && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
@@ -135,7 +135,7 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
           )}
         </SwitchRow>
         <SwitchRow id="cubby-tasks-edit" title="Send Edits to Cubby" checked={!!s.editInCubby} onChange={flipEdit}
-          disabled={!canEdit || busy === 'edit'}
+          disabled={!canEdit || busy.includes('edit')}
           desc="Off (the default): a description or due date changed in Nexus stays in Nexus. On: it is changed in Cubby within a minute, the description as plain text. Titles, comments and assignees are never sent. Cubby does not accept a due date in the past.">
           {s.editInCubby && s.writesHere === false && (
             <p className="ops-note" role="status" style={{ margin: 0, color: 'var(--warn-fg)' }}>
@@ -161,12 +161,12 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
               control={(
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   <select className="form-select" aria-label={`Project for ${facName(f)}`} value={(s.projects || {})[f.id] || ''}
-                    disabled={!canEdit || busy === f.id} onChange={(e) => pickProject(f.id, e.target.value)} style={{ minWidth: 220 }}>
+                    disabled={!canEdit || busy.includes(f.id)} onChange={(e) => pickProject(f.id, e.target.value)} style={{ minWidth: 220 }}>
                     <option value="">Skip this facility</option>
                     {(s.projectOptions || []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>
                   <select className="form-select" aria-label={`Store manager for ${facName(f)}`} value={(s.managers || {})[f.id] || ''}
-                    disabled={!canEdit || busy === `sm:${f.id}`} onChange={(e) => pickManager(f.id, e.target.value)} style={{ minWidth: 200 }}>
+                    disabled={!canEdit || busy.includes(`sm:${f.id}`)} onChange={(e) => pickManager(f.id, e.target.value)} style={{ minWidth: 200 }}>
                     <option value="">No store manager</option>
                     {(s.managers || {})[f.id] && !people.some((p) => p.email === s.managers[f.id]) && (
                       <option value={s.managers[f.id]}>{s.managers[f.id]}</option>
@@ -190,9 +190,9 @@ export default function CubbyTasksSettings({ toastOk, toastErr }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
           <div style={{ fontSize: 13, fontWeight: 700, flex: 1 }}>Last Run</div>
           {canEdit && (
-            <button type="button" className="secondary-btn" onClick={syncNow} disabled={!s.on || busy === 'sync'}
+            <button type="button" className="secondary-btn" onClick={syncNow} disabled={!s.on || busy.includes('sync')}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
-              {busy === 'sync' ? <Spinner size={13} /> : <RefreshCw size={13} />} Sync Now
+              {busy.includes('sync') ? <Spinner size={13} /> : <RefreshCw size={13} />} Sync Now
             </button>
           )}
         </div>

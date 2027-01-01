@@ -13,6 +13,13 @@ import SaveRow from '../components/SaveRow';
 import { useGroupDirty } from '../lib/groupDirty';
 import TeamsTargetPicker, { EMPTY_TEAMS_TARGET } from '../components/TeamsTargetPicker';
 
+// The three groups share one saved row: each says "its own" about its own
+// settings, sends only what changed and resets only its own (01/01/2027).
+const REMINDER_KEYS = ['checkinEveryDays', 'oneOnOneReminder'];
+const VALUES_KEYS = ['kudosValues'];
+const TEAMS_KEYS = ['kudosTeams', 'kudosTeamsChatId'];
+const ownsAny = (meta, keys) => (Array.isArray(meta?.overrideKeys) ? keys.some(k => meta.overrideKeys.includes(k)) : !!meta?.override);
+
 export function PerformanceReminderSettings({ company = '', onOverride, toastOk, toastErr }) {
   const [meta, setMeta] = useState(null);
   const [days, setDays] = useState('');
@@ -23,18 +30,21 @@ export function PerformanceReminderSettings({ company = '', onOverride, toastOk,
       .catch(e => setLoadErr(e?.message || 'Could not load the settings.'));
   }, [company]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (meta && company) onOverride?.(!!meta.override); }, [meta, company, onOverride]);
+  const own = ownsAny(meta, REMINDER_KEYS);
+  useEffect(() => { if (meta && company) onOverride?.(own); }, [meta, company, own, onOverride]);
   const saved = String(meta?.settings?.checkinEveryDays ?? 14);
   const dirty = !!meta && days !== saved;
   useGroupDirty(dirty);
 
-  async function save(next, reset = false) {
+  // `changed`: only what this press changed - the switch never sends the days.
+  async function save(changed, reset = false) {
     setBusy(true);
     try {
-      const m = await api.perfSettingsSave({ company, settings: next, reset });
-      setMeta(m); setDays(String(m.settings?.checkinEveryDays ?? 14));
+      const m = await api.perfSettingsSave(reset ? { company, settings: {}, reset, resetKeys: REMINDER_KEYS } : { company, settings: changed, reset });
+      setMeta(m);
+      if (reset || 'checkinEveryDays' in changed) setDays(String(m.settings?.checkinEveryDays ?? 14));
       toastOk?.(reset ? 'Back to the default for every company.' : 'Saved.');
-    } catch (e) { toastErr?.(e?.message || 'Could not save.'); load(); }
+    } catch (e) { toastErr?.(e?.message || 'Could not save.'); }
     finally { setBusy(false); }
   }
 
@@ -44,7 +54,7 @@ export function PerformanceReminderSettings({ company = '', onOverride, toastOk,
   const vals = meta.settings || {};
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{meta.override ? 'This company has its own reminders.' : 'This company uses the default.'}</span>}
+      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{own ? 'This company has its own reminders.' : 'This company uses the default.'}</span>}
       <SettingCard>
         <SettingRow title="Goal Update Reminder"
           desc="A goal kept by hand with no update for this many days reminds its owner, at most once in that time. Goals measured by Nexus need no updates. 0 turns it off."
@@ -53,7 +63,7 @@ export function PerformanceReminderSettings({ company = '', onOverride, toastOk,
         <SwitchRow id={`perf-1on1-reminder-${company || 'all'}`} title="1:1 Agenda Reminder"
           desc="The day before a 1:1, both people are told when its agenda is still empty - one notice a day, however many 1:1s it covers."
           checked={!!vals.oneOnOneReminder} disabled={!canEdit || busy}
-          onChange={(v) => save({ ...vals, oneOnOneReminder: v })} />
+          onChange={(v) => save({ oneOnOneReminder: v })} />
       </SettingCard>
       {!canEdit ? (
         <p className="nx-set-pad" style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
@@ -61,9 +71,9 @@ export function PerformanceReminderSettings({ company = '', onOverride, toastOk,
         </p>
       ) : (
         <div className="nx-set-pad">
-          <SaveRow dirty={dirty} busy={busy} onSave={() => save({ ...vals, checkinEveryDays: Number(days) || 0 })}
+          <SaveRow dirty={dirty} busy={busy} onSave={() => save({ checkinEveryDays: Number(days) || 0 })}
             onDiscard={() => setDays(saved)}
-            onUseDefault={company && meta.override ? () => save(vals, true) : undefined} />
+            onUseDefault={company && own ? () => save({}, true) : undefined} />
         </div>
       )}
     </div>
@@ -82,12 +92,13 @@ export function PerformanceKudosSettings({ company = '', onOverride, toastOk, to
     api.perfSettings(company).then(m => { setLoadErr(''); setMeta(m); }).catch(e => setLoadErr(e?.message || 'Could not load the settings.'));
   }, [company]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (meta && company) onOverride?.(!!meta.override); }, [meta, company, onOverride]);
+  const own = ownsAny(meta, VALUES_KEYS);
+  useEffect(() => { if (meta && company) onOverride?.(own); }, [meta, company, own, onOverride]);
 
   async function save(values, reset = false) {
     setBusy(true);
     try {
-      const m = await api.perfSettingsSave({ company, settings: { kudosValues: values }, reset });
+      const m = await api.perfSettingsSave(reset ? { company, settings: {}, reset, resetKeys: VALUES_KEYS } : { company, settings: { kudosValues: values }, reset });
       setMeta(m); setDraft('');
       toastOk?.(reset ? 'Back to the default for every company.' : 'Saved.');
     } catch (e) { toastErr?.(e?.message || 'Could not save.'); load(); }
@@ -101,7 +112,7 @@ export function PerformanceKudosSettings({ company = '', onOverride, toastOk, to
   const add = () => { const v = draft.trim(); if (v && !values.some(x => x.toLowerCase() === v.toLowerCase())) save([...values, v]); };
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{meta.override ? 'This company has settings of its own.' : 'This company uses the default.'}</span>}
+      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{own ? 'This company has values of its own.' : 'This company uses the default.'}</span>}
       <SettingCard>
         <SettingRow title="Company Values" desc="The values a kudos may be tagged with - the send form asks which one they lived. No values, no question.">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
@@ -121,7 +132,7 @@ export function PerformanceKudosSettings({ company = '', onOverride, toastOk, to
             )}
             {!values.length && !canEdit && <span style={{ fontSize: 12, color: 'var(--muted)' }}>None yet.</span>}
           </div>
-          {company && canEdit && meta.override && (
+          {company && canEdit && own && (
             <div style={{ marginTop: 8 }}><button type="button" className="secondary-btn" disabled={busy} onClick={() => save([], true)} style={{ fontSize: 12 }}>Use the Default</button></div>
           )}
         </SettingRow>
@@ -157,7 +168,8 @@ export function PerformanceKudosChatSettings({ company = '', onOverride, toastOk
       .catch(e => setLoadErr(e?.message || 'Could not load the settings.'));
   }, [company]);
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (meta && company) onOverride?.(!!meta.override); }, [meta, company, onOverride]);
+  const own = ownsAny(meta, TEAMS_KEYS);
+  useEffect(() => { if (meta && company) onOverride?.(own); }, [meta, company, own, onOverride]);
   const saved = targetOf(meta);
   const dirty = !!meta && !sameTarget(draft, saved);
   useGroupDirty(dirty);
@@ -165,7 +177,7 @@ export function PerformanceKudosChatSettings({ company = '', onOverride, toastOk
   async function save(reset = false) {
     setBusy(true);
     try {
-      const m = await api.perfSettingsSave({ company, settings: { kudosTeams: draft.id ? draft : {} }, reset });
+      const m = await api.perfSettingsSave(reset ? { company, settings: {}, reset, resetKeys: TEAMS_KEYS } : { company, settings: { kudosTeams: draft.id ? draft : {} }, reset });
       setMeta(m); setDraft(targetOf(m));
       toastOk?.(reset ? 'Back to the default for every company.' : 'Saved.');
     } catch (e) { toastErr?.(e?.message || 'Could not save.'); }
@@ -176,7 +188,7 @@ export function PerformanceKudosChatSettings({ company = '', onOverride, toastOk
   if (!meta) return <LoadingState />;
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{meta.override ? 'This company has settings of its own.' : 'This company uses the default.'}</span>}
+      {company && <span className="nx-set-pad" style={{ fontSize: 12, color: 'var(--muted)' }}>{own ? 'This company has a place of its own.' : 'This company uses the default.'}</span>}
       <SettingCard>
         <SettingRow title="Post Kudos To" desc="A channel in the company's all-staff team works best - each kudos gets its own thread. Kudos post as the sender, mentioning the recipient. Reactions and replies there come back to Nexus as thanks, and a thanks given in Nexus adds a clap there. Nothing picked = the send form offers no Teams switch for this company.">
           <div style={{ width: 'min(100%, 420px)' }}>
@@ -186,7 +198,7 @@ export function PerformanceKudosChatSettings({ company = '', onOverride, toastOk
       </SettingCard>
       <div className="nx-set-pad">
         <SaveRow dirty={dirty} busy={busy} onSave={() => save(false)} onDiscard={() => setDraft(saved)}
-          onUseDefault={company && meta.override ? () => save(true) : undefined} />
+          onUseDefault={company && own ? () => save(true) : undefined} />
       </div>
     </div>
   );

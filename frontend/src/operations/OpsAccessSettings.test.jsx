@@ -86,8 +86,8 @@ describe('Operations access rules', () => {
     expect(await screen.findByRole('button', { name: 'Facilities for Priya Shah: Temecula, Murrieta' })).toBeTruthy();
   });
 
-  it('adds a rule for a role from New, with Tenant Details off', async () => {
-    api.saveOpsAccess.mockResolvedValue({ id: 'r3', subjectType: 'group', subjectId: 'g2', subjectName: 'Facility Manager', facilityIds: [], tenantDetails: false });
+  it('adds a rule for a role only once its facilities are picked, with Tenant Details off', async () => {
+    api.saveOpsAccess.mockResolvedValue({ id: 'r3', subjectType: 'group', subjectId: 'g2', subjectName: 'Facility Manager', facilityIds: ['fac_b'], tenantDetails: false });
     render(<OpsAccessSettings />);
     await screen.findByText('Priya Shah');
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
@@ -96,10 +96,34 @@ describe('Operations access rules', () => {
     // A role that already has a rule is not offered twice.
     expect(within(pick).queryByRole('option', { name: 'Site Managers' })).toBeNull();
     fireEvent.change(pick, { target: { value: 'g2' } });
-    await waitFor(() => expect(api.saveOpsAccess).toHaveBeenCalledWith({ subjectType: 'group', subjectId: 'g2', facilityIds: [], tenantDetails: false }));
+    // Nothing is saved yet: a rule without facilities would open every one.
+    expect(screen.getByRole('button', { name: 'Add' }).disabled).toBe(true);
+    expect(api.saveOpsAccess).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Facilities for the new rule: Pick Facilities' }));
+    const list = await screen.findByRole('group', { name: 'Facilities for the new rule' });
+    expect(within(list).getByRole('checkbox', { name: 'Every Facility' }).checked).toBe(false);
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Murrieta' }));
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Murrieta' }));      // unticked again: back to nothing picked
+    expect(screen.getByRole('button', { name: 'Add' }).disabled).toBe(true);
+    fireEvent.click(within(list).getByRole('checkbox', { name: 'Murrieta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.saveOpsAccess).toHaveBeenCalledWith({ subjectType: 'group', subjectId: 'g2', facilityIds: ['fac_b'], tenantDetails: false }));
     expect(await screen.findByText('Facility Manager')).toBeTruthy();
     expect(details('Facility Manager').checked).toBe(false);
     expect(screen.getAllByTestId('ops-access-rule').length).toBe(3);
+  });
+
+  it('every facility for a new rule is its own explicit choice', async () => {
+    api.saveOpsAccess.mockResolvedValue({ id: 'r3', subjectType: 'group', subjectId: 'g2', subjectName: 'Facility Manager', facilityIds: [], tenantDetails: false });
+    render(<OpsAccessSettings />);
+    await screen.findByText('Priya Shah');
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Role\.\.\./ }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Role for the new rule' }), { target: { value: 'g2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Facilities for the new rule: Pick Facilities' }));
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Facilities for the new rule' })).getByRole('checkbox', { name: 'Every Facility' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(api.saveOpsAccess).toHaveBeenCalledWith({ subjectType: 'group', subjectId: 'g2', facilityIds: [], tenantDetails: false }));
   });
 
   it('says a failed load failed - never "No rules yet." - and tries again', async () => {

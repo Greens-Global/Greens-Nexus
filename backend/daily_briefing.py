@@ -2684,10 +2684,6 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     # and stands in for the separate one (weekly_digest.combine_into_daily).
     import weekly_digest
     week = weekly_digest.combine_into_daily(db, emp, date.fromisoformat(briefing_date), mode)
-    if week and mode == "test" and not weekly_digest._only_for(emp, list(cfg.get("test_recipients") or [])):
-        # A copy read by someone else carries no links that act as this person,
-        # the same rule as the separate Weekly Briefing's test mode.
-        week = {**week, "sections": weekly_digest._without_actions(week["sections"])}
     extra = {"today_line": today_line_for(db, emp.work_email, briefing_date),
              "since_label": since_label_for(since_iso if last and last.sent_at else "", briefing_date, local_now)}
     # The stores ride along with a briefing that is going out; they never make
@@ -2701,6 +2697,14 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     if week:
         sections, extra = weekly_digest.combined(built, week, briefing_date, extra)
     subject, html = render_email(first_name, briefing_date, sections, greeting=greeting, logo_url=logo_url, **extra)
+    own = emp.work_email.lower()
+    testers = list(cfg.get("test_recipients") or []) if mode == "test" else []
+    others = [e for e in testers if (e or "").strip().lower() != own]
+    # A test copy read by anyone else carries no link that acts as this person,
+    # in any section. Stripped after the week is merged in, which needs the
+    # task ids to list nothing twice.
+    others_html = render_email(first_name, briefing_date, weekly_digest._without_actions(sections),
+                               greeting=greeting, logo_url=logo_url, **extra)[1] if others else ""
 
     # Stopped from the email's own link or Profile (email_optout.py): no
     # live email for them; the page and the bell are unchanged.
@@ -2710,8 +2714,7 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
     # Outlook card: in live mode for everyone; in test mode only on the tester's
     # OWN briefing, since its buttons act for real and a tester must not be able
     # to approve other people's items from a preview copy.
-    test_own = mode == "test" and emp.work_email.lower() in {
-        (e or "").strip().lower() for e in (cfg.get("test_recipients") or [])}
+    test_own = len(testers) > len(others)
     style = card_style(cfg)
     if style != "off" and task_mail_actions.am_enabled() and sections and (mode == "live" or test_own):
         card = (quick_card(sections, briefing_date, since_iso, email=emp.work_email) if style == "quick" else
@@ -2721,13 +2724,15 @@ def _send_one(db: Session, emp: "models.NexusEmployee", cfg: dict, briefing_date
             html = with_card(html, card)
     sent_at = ""
     if mode in ("test", "live") and sections:
-        to = [emp.work_email] if mode == "live" else list(cfg.get("test_recipients") or [])
         if mode == "test":
             subject = f"[TEST -> {emp.work_email}] {subject}"
-        if to:
+        copies = [([emp.work_email], html)] if mode == "live" or test_own else []
+        if others:
+            copies.append((others, others_html))
+        for to, body in copies:
             try:
                 graph_mail.send_mail(from_email=graph_mail.DEFAULT_FROM_EMAIL, to=to, cc=None,
-                                      subject=subject, html=html)
+                                      subject=subject, html=body)
                 sent_at = _now_iso()
             except graph_mail.GraphMailError as e:
                 print(f"[daily-briefing] send failed for {emp.work_email}: {e}")
