@@ -31,7 +31,7 @@ import LabelsEditor from '../LabelsEditor';
 import { labelsInUse } from '../labels';
 import { ShowOnCardSelect } from '../CardPreview';
 import { repeatOption } from '../RecurrenceMenu';
-import { fmtDate, fmtHours, taskAssignees, teamInProject, taskTracksTime, fieldsForTask, requiredByProjectsOf, isBlankValue } from '../lib';
+import { fmtDate, fmtHours, taskAssignees, teamInProject, taskTracksTime, fieldsForTask, requiredByProjectsOf, isBlankValue, recurrencePatch } from '../lib';
 import {
   Pop, MenuItem, MenuSelect, FieldsLock, ProjectsField, CollaboratorMenuBody, RecurrencePicker,
   TaskSectionRow, TaskCustomFieldRows, LagBox, DependencyPickerBody, DEP_TYPES,
@@ -110,10 +110,7 @@ export default function TaskFields({
   const [more, toggleMore] = useMoreDetails(myEmail);
   const taskStatusOrder = statusOrderFor ? statusOrderFor(task.projectId) : statusOrder;
   const parent = task.parentTaskId ? taskById[task.parentTaskId] : null;
-  const setRecurrence = (rec) => patch({
-    recurrence: rec,
-    status: rec?.freq ? 'recurring' : (task.status === 'recurring' ? 'not_started' : task.status),
-  });
+  const setRecurrence = (rec) => patch(recurrencePatch(task, rec));
   const repeatCtx = { subtask: !!task.parentTaskId, mainRule: parent?.recurrence || null };
   const sm = statusMeta[task.status] || {};
   const pm = PRIORITY_META[task.priority] || {};
@@ -242,7 +239,7 @@ export default function TaskFields({
                 {blockedBy.map((b) => {
                   const dt = (task.dependencyTypes || {})[b.id] || 'FS';
                   return (
-                    <div key={b.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <div key={`${task.id}:${b.id}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, minWidth: 0 }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: NX.ink, minWidth: 0 }}>
                         <CheckCircle2 size={13} style={{ color: NX.faint, flexShrink: 0 }} />
                         <span style={{ overflowWrap: 'anywhere' }}>{b.title}{b.dueOn ? `, due ${fmtDate(b.dueOn)}` : ''}</span>
