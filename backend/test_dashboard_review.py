@@ -348,7 +348,7 @@ class Briefing(Case):
 class OverdueAlert(Case):
     def test_it_is_owed_until_the_item_is_back(self):
         from bell_checks.items import _overdue
-        self.add(M.ItemCheckout(id="co", item_id="i", item_name="Drill", requested_by="Ana", requested_by_email=ANA, status="allocated"),
+        self.add(M.ItemCheckout(id="co", item_id="i", item_name="Drill", requested_by="Ana", requested_by_email=ANA, raised_by="Ana", created_at="2026-12-01", status="allocated"),
                  M.HardwareAsset(id="hw", name="Laptop", category="IT", status="Available"))
         owed = lambda ref: _overdue(self.db, M.NexusNotification(ref_id=ref), {})  # noqa: E731
         self.assertTrue(owed("co"))
