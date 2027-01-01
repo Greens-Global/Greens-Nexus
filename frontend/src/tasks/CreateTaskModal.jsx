@@ -7,7 +7,7 @@ import { Plus, X, Paperclip, ListChecks, CircleCheck, Save, ScanText, Camera, Im
 import { api } from '../api';
 import { useTasks } from './TasksContext';
 import { Modal, PersonSelect, PersonMultiSelect, usePeople, DateField, useIsMobile, localTodayISO } from './components';
-import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays } from './recurrence';
+import { monthRuleOf, yearRuleOf, firstDueOnOrAfter, upcomingDates, clampDays, clampInterval, MAX_INTERVAL, ruleAfterEdit } from './recurrence';
 import { MonthDayControls, YearDayControls, PeriodicDaysControl } from './RecurrenceParts';
 import { fmtDate, isFieldRequiredIn, isBlankValue, fieldsForTask, requiredByProjectsOf, taskTracksTime } from './lib';
 import { ProjectCreateModal } from './ProjectsView';
@@ -75,7 +75,7 @@ function buildRecurrence(form) {
     r.daysAfterCompletion = clampDays(form.recurDaysAfter);
   } else if (form.recurFreq === 'custom') {
     r.unit = form.recurUnit;
-    r.interval = Math.max(1, Number(form.recurInterval) || 1);
+    r.interval = clampInterval(form.recurInterval);
     if (form.recurUnit === 'week') r.daysOfWeek = form.recurDaysOfWeek.length ? form.recurDaysOfWeek : [1];
     if (form.recurUnit === 'month') Object.assign(r, form.recurMonthRule);
     if (form.recurUnit === 'year') Object.assign(r, form.recurYearRule);
@@ -250,7 +250,7 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
     setForm(next);
   };
   const recurPreview = form.recurFreq !== 'none' && form.recurFreq !== 'periodic'
-    ? upcomingDates(recurrence(), form.dueOn || localTodayISO(), 3) : [];
+    ? upcomingDates(ruleAfterEdit(editing?.recurrence, editing?.dueOn, recurrence(), form.dueOn), form.dueOn || localTodayISO(), 3) : [];
 
   // Required on CREATE: Task Name, Assignee, Due Date. Editing is NOT gated -
   // the rule is about what a new task must carry, and gating Save would
@@ -548,8 +548,9 @@ export default function CreateTaskModal({ onClose, defaults = {}, taskId, locked
           <div style={field}>
             <label style={label}>Every</label>
             <div style={{ display: 'flex', gap: 8 }}>
-              <input type="number" min="1" step="1" value={form.recurInterval}
-                onChange={(e) => setRecur({ recurInterval: e.target.value })} style={{ ...input, width: 70 }} />
+              <input type="number" min="1" max={MAX_INTERVAL} step="1" value={form.recurInterval} aria-label="Repeat every"
+                onChange={(e) => setRecur({ recurInterval: e.target.value })}
+                onBlur={() => { if (String(form.recurInterval) !== String(clampInterval(form.recurInterval))) setRecur({ recurInterval: clampInterval(form.recurInterval) }); }} style={{ ...input, width: 70 }} />
               <select value={form.recurUnit} onChange={(e) => setRecur({ recurUnit: e.target.value })} style={sel}>
                 <option value="day">Day{Number(form.recurInterval) === 1 ? '' : 's'}</option>
                 <option value="week">Week{Number(form.recurInterval) === 1 ? '' : 's'}</option>

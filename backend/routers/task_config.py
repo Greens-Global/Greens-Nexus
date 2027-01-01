@@ -294,7 +294,7 @@ def delete_template(template_id: str, user: dict = Depends(get_current_user),
 # history); using builds the task, its subtasks and checklists in ONE commit.
 # seriesId too (Oct 21 2026): every task started from a template is a series of
 # its own, never a copy of the one the template was saved from.
-_RULE_MARKERS = ("nextOccurrenceId", "closedAsMissed", "count", "seriesId")
+_RULE_MARKERS = ("nextOccurrenceId", "closedAsMissed", "count", "seriesId", "scheduledOn", "anchorDay")
 TEMPLATE_PARTS = ("subtasks", "assignees", "followers", "fields", "recurrence", "description", "checklist")
 
 
@@ -468,7 +468,7 @@ def use_template(template_id: str, body: UseTemplateBody, background_tasks: Back
             sdue = ""
             if due and isinstance(off, int):
                 sdue = (datetime.strptime(due, "%Y-%m-%d") + timedelta(days=off)).date().isoformat()
-            srec = s.get("recurrence") if isinstance(s.get("recurrence"), dict) else None
+            srec = tasks_router._check_recurrence(s["recurrence"]) if isinstance(s.get("recurrence"), dict) else None
             row = models.Task(
                 id=gen_id(), company_id=parent.company_id or "", code=tasks_router._next_code(db),
                 title=s.get("title") or "Subtask", description=s.get("description") or "",

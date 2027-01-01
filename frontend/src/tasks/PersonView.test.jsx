@@ -278,6 +278,24 @@ describe('PersonView render-smoke', () => {
     expect(screen.getByText('No overdue tasks here.')).toBeInTheDocument();
   });
 
+  // 12/31/2026: an occurrence nobody did is closed as Missed, never done work.
+  it('does not count a Missed task as Completed', async () => {
+    const t = (id, status) => ({ id, code: '', title: id, completed: true, status, dueOn: '', assigneeId: 'ashley@greensglobal.com', projectId: '', projectName: '' });
+    getPersonProfile.mockResolvedValueOnce({ ...profile, tasks: {
+      assigned: [t('did it', 'completed'), t('nobody did', 'missed'), t('nor this', 'missed')], assignedByYou: [], created: [], collaboratingWithYou: [],
+    } });
+    render(<PersonView {...props} />);
+    const done = await screen.findByTitle('Show completed tasks');
+    expect(done.textContent).toContain('1');
+    const section = screen.getByRole('button', { expanded: false, name: /Missed/ });
+    expect(section.textContent.replace(/\s/g, '')).toBe('Completed1Missed2');
+    fireEvent.click(section);
+    expect(screen.getAllByLabelText('Missed')).toHaveLength(2);
+    fireEvent.click(done);
+    expect(screen.getByText('did it')).toBeInTheDocument();
+    expect(screen.queryByText('nobody did')).toBeNull();
+  });
+
   it('leaves the deadline record out for a peer', async () => {
     render(<PersonView {...props} />);
     await screen.findByText('Projects');

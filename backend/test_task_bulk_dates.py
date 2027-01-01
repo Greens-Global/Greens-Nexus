@@ -166,7 +166,8 @@ class ShiftTests(Base):
         self.dates([occ.id], op="shift", days=2)
         occ, later = self.fresh(occ), self.fresh(later)
         self.assertEqual(occ.due_on, "2026-10-28")
-        self.assertEqual(occ.recurrence, rule)
+        # Where the schedule had it is kept beside the rule (12/31/2026).
+        self.assertEqual(occ.recurrence, {**rule, "scheduledOn": "2026-10-26"})
         self.assertEqual(later.due_on, "2026-11-02")
         self.assertEqual(self.db.query(models.Task).count(), 2)   # nothing spawned
 

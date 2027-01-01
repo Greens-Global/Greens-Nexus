@@ -75,3 +75,26 @@ describe('New Task and a subtask still in the add box', () => {
     expect(await screen.findByRole('button', { name: 'Keep Editing' })).toBeTruthy();
   });
 });
+
+// Repeat (12/31/2026): the preview says what the server will do with a moved
+// date, and "Every N" has a top.
+describe('the repeat of a task', () => {
+  it('previews the schedule it keeps when its date is moved', () => {
+    store = makeStore([{ ...main, status: 'recurring', dueOn: '2026-10-22',
+      recurrence: { freq: 'weekly', daysOfWeek: [5], interval: 1, scheduledOn: '2026-10-23' } }]);
+    render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
+    expect(screen.getByTestId('recur-preview').textContent).toBe('After 10/22/2026, next due 10/30/2026, 11/06/2026, 11/13/2026');
+  });
+
+  it('never sends more than the server takes', async () => {
+    store = makeStore([{ ...main, status: 'recurring', dueOn: '2026-10-22', recurrence: { freq: 'custom', unit: 'day', interval: 2 } }]);
+    render(<CreateTaskModal onClose={() => {}} taskId="t9" />);
+    const box = screen.getByLabelText('Repeat every');
+    fireEvent.change(box, { target: { value: '100000' } });
+    fireEvent.blur(box);
+    expect(box.value).toBe('365');
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
+    await waitFor(() => expect(store.updateTask).toHaveBeenCalledWith('t9', expect.objectContaining({
+      recurrence: expect.objectContaining({ interval: 365 }) }), expect.anything()));
+  });
+});
