@@ -242,9 +242,12 @@ describe('Close tab drill-downs', () => {
   });
 
   it('an intercompany pair and its gap open both sides', () => {
-    IC = [{ id: 1, from_code: '12000', to_code: '99', description: 'Fees', due_from: 5000, due_to: 4200, matched: false, difference: 800 }];
+    IC = [{ id: 1, from_code: '12000', to_code: '99', to_name: 'Ninety', from_lines: [], to_lines: [], due_from: 5000, due_to: 4200, matched: false, difference: 800 },
+      { id: 2, from_code: '12000', to_code: '98', from_lines: [], to_lines: [], due_from: 10, due_to: 10, matched: true, difference: 0 }];
     render(<IcWidget />);
     expect(screen.getByText(/^Off/)).toBeTruthy();
+    expect(screen.getByText('1 of 2 out of balance')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'See All 2 Balances' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /difference: see how/ }));
     expect(screen.getByTestId('cash-explain').textContent).toMatch(/Due from 99, on Greens Global, Inc\.'s books/);
     expect(screen.getByTestId('cash-explain-result').textContent).toBe('$800.00');

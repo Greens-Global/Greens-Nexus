@@ -34,7 +34,7 @@ describe('DataTab', () => {
   // 12/06/2026 (Accounting UI pass, step 1 - One Page Frame): plain underlined
   // tabs, and the house "+ New" on the tab line instead of "Add Row" in the grid.
   it('has underlined tabs and starts a row from + New', () => {
-    render(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
+    render(<DataTab exclude={['loans', 'holdings']} />);
     const tabs = screen.getByRole('tablist', { name: 'Reference Data' });
     expect(tabs.className).toContain('acct-tabs');
     expect(screen.getByRole('tab', { name: 'Partner Capital' }).getAttribute('aria-selected')).toBe('true');
@@ -50,8 +50,8 @@ describe('DataTab', () => {
   // 12/17/2026 hotfix: the description and the grid shared the key def.id,
   // and every re-render left one more copy of the description on screen.
   it('keeps one description line however often the screen draws', async () => {
-    const { rerender } = render(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
-    for (let i = 0; i < 4; i += 1) rerender(<DataTab exclude={['loans', 'intercompany', 'holdings']} />);
+    const { rerender } = render(<DataTab exclude={['loans', 'holdings']} />);
+    for (let i = 0; i < 4; i += 1) rerender(<DataTab exclude={['loans', 'holdings']} />);
     fireEvent.click(screen.getByRole('button', { name: 'Seed Defaults' }));
     await waitFor(() => expect(act).toHaveBeenCalledWith('seed'));
     fireEvent.click(screen.getByRole('tab', { name: 'Cap Rates' }));
@@ -60,16 +60,16 @@ describe('DataTab', () => {
   });
 
   it('a screen of one grid shows its description beside + New, and no Seed Defaults', () => {
-    render(<DataTab only={['intercompany']} />);
+    render(<DataTab only={['holdings']} />);
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Seed Defaults' })).toBeNull();
-    expect(screen.getByText(/Due-from and due-to pairs/).closest('.acct-tabs-lead')).not.toBeNull();
+    expect(screen.getByText(/Brokerage and money-market holdings/).closest('.acct-tabs-lead')).not.toBeNull();
     expect(screen.getByText('Nothing here yet. Start a row with New.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'New Intercompany Row' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New Investments Row' })).toBeTruthy();
     // How it works is one link away, not a paragraph over the grid (step 3).
     expect(screen.queryByText(/Edits save when you leave a field/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'How This Table Works' }));
-    expect(screen.getByText(/Matched when both sides agree.*Edits save when you leave a field/)).toBeTruthy();
+    expect(screen.getByText(/dashboard shows market value.*Edits save when you leave a field/)).toBeTruthy();
   });
 
   it('says inline, not in an alert, when a schedule is not JSON', async () => {

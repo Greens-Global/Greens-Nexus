@@ -15,7 +15,7 @@ const LinesPanel = lazy(() => import('../LinesPanel'));
 
 
 // Accounting -> Data. The figures the ledger does not carry: loans and
-// covenants, intercompany balances, brokerage holdings, partner capital, cap
+// covenants, brokerage holdings, partner capital, cap
 // rates, the close checklist, the filing calendar and close history. One grid
 // per table; a row saves when you leave a field. Editors and up.
 //
@@ -33,15 +33,12 @@ const LinesPanel = lazy(() => import('../LinesPanel'));
 // plain underlined tabs (the Loans look, `.acct-tabs`), with Seed Defaults,
 // "+ New" (the house create button; it was "Add Row" inside the grid) and the
 // ledger search at the right end of the same line. A screen of one grid
-// (Intercompany, Investments) has its one-line description there instead.
+// (Investments) has its one-line description there instead.
 
 const GRIDS = [
   { id: 'loans', title: 'Loans', table: 'fin_loans', key: 'loans', desc: 'Every loan - external, intercompany, and loans given - set up once: loan number, lender, entity, and the GL account the principal sits on. With Balance from set to Ledger, the balance is read from Intacct as of the month shown; rate, fixed or variable, maturity, monthly principal and interest, DSCR and the covenant minimum are typed.',
     cols: [['loan_no', 'Loan #', 'text'], ['kind', 'Kind', 'select', ['external', 'intercompany', 'given'], { external: 'External', intercompany: 'Intercompany', given: 'Loan Given' }], ['lender', 'Lender', 'text'], ['entity_code', 'Entity / Property', 'entity'], ['gl_account', 'GL Account', 'text'], ['balance_source', 'Balance From', 'select', ['manual', 'ledger'], { manual: 'Kept by Hand', ledger: 'Ledger' }], ['balance', 'Balance', 'balance'], ['rate_pct', 'Rate %', 'number', '0.01'], ['rate_type', 'Rate', 'select', ['fixed', 'variable'], { fixed: 'Fixed', variable: 'Variable' }], ['maturity', 'Maturity', 'date'], ['monthly_pi', 'Monthly P&I', 'number'], ['dscr', 'DSCR', 'number', '0.01'], ['covenant_min', 'Covenant Min', 'number', '0.01'], ['is_active', 'Active', 'check']],
     blank: () => ({ loan_no: '', kind: 'external', lender: '', entity_code: '', gl_account: '', balance_source: 'ledger', balance: 0, rate_pct: 0, rate_type: 'fixed', maturity: null, monthly_pi: 0, dscr: null, covenant_min: null, is_active: true, notes: '' }) },
-  { id: 'intercompany', title: 'Intercompany', table: 'fin_intercompany', key: 'intercompany', desc: 'Due-from and due-to pairs. Matched when both sides agree; the dashboard flags any difference before consolidation.',
-    cols: [['from_code', 'Due From (Owed To)', 'entity'], ['to_code', 'Due To (Owes)', 'entity'], ['description', 'Description', 'text'], ['due_from', "On the From-Entity's Books", 'number'], ['due_to', "On the To-Entity's Books", 'number']],
-    blank: () => ({ from_code: '', to_code: '', description: '', due_from: 0, due_to: 0 }) },
   { id: 'holdings', title: 'Investments', table: 'fin_holdings', key: 'holdings', desc: 'Brokerage and money-market holdings at market value. The ledger carries book value; the dashboard shows market value and the unrealized gain.',
     cols: [['entity_code', 'Entity', 'entity'], ['account_label', 'Account', 'text'], ['symbol', 'Symbol', 'text'], ['name', 'Name', 'text'], ['asset_class', 'Class', 'select', ['Equity', 'Equity ETF', 'Treasuries', 'Money Market', 'Bonds']], ['quantity', 'Qty', 'number', '0.0001'], ['cost', 'Cost', 'number'], ['market_value', 'Market Value', 'number'], ['prior_value', 'Prior Month Value', 'number'], ['valued_at', 'Valued', 'date']],
     blank: () => ({ entity_code: '', account_label: '', symbol: '', name: '', asset_class: 'Equity', quantity: 0, cost: 0, market_value: 0, prior_value: 0, valued_at: null }) },
@@ -63,9 +60,9 @@ const GRIDS = [
 ];
 
 // Oct 14 (Charmi: "take them out under Tools and under Loan"): Tools > Data no
-// longer carries Loans (Loans & Financing is the loan screen), Intercompany or
-// Investments - those two open from the Loans & Financing menu, one grid each
-// (`only`). `exclude` drops grids from the full Data screen.
+// longer carries Loans (Loans & Financing is the loan screen) or Investments,
+// which opens from the Loans & Financing menu, one grid (`only`). Intercompany
+// is read from the ledger (IntercompanyTab.jsx, 12/31/2026). `exclude` drops grids from the full Data screen.
 // A grid's description: its first sentence says what the grid is, the rest how it works.
 const splitLead = (desc) => { const i = desc.indexOf('. '); return i < 0 ? [desc, ''] : [desc.slice(0, i + 1), desc.slice(i + 2)]; };
 

@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../../api';
 import { closeState } from '../../../accounting/dashboard/model/close';
 import { holdingsInScope, intercompanyRows, loansInScope, partnerSummary, upcomingDeadlines, valuation } from '../../../accounting/dashboard/model/capital';
 import { balancesAt, cashTrend, monthTotals } from '../../../accounting/dashboard/model/ledger';
@@ -8,7 +10,7 @@ import { fluxRows } from '../../../accounting/dashboard/model/flux';
 import { perfTiles, variances, ytdVariance } from '../../../accounting/dashboard/model/perf';
 import { attentionItems } from '../../../accounting/dashboard/model/attention';
 import { inScope } from '../../../accounting/dashboard/model/scope';
-import { monthsBetween } from '../../../accounting/dashboard/model/months';
+import { mEnd, monthsBetween } from '../../../accounting/dashboard/model/months';
 import { useDash } from './DashContext';
 import { applyLiabilityRecons } from './liabilityRecon';
 
@@ -49,11 +51,13 @@ export function useHoldings() {
   return { holdings, mv: holdings.reduce((t, h) => t + h.market_value, 0), cost: holdings.reduce((t, h) => t + h.cost, 0), prior: holdings.reduce((t, h) => t + h.prior_value, 0), ...st };
 }
 
+/** Both sides of every balance between entities through a day, from the ledger. */
+export const useIntercompanyLedger = (asof) => useQuery({ queryKey: ['acct-dash', 'intercompany', asof], queryFn: () => api.getAccountingIntercompany(asof), staleTime: 5 * 60_000 });
+
 export function useIntercompany() {
-  const { ix, scope } = useDash();
-  const st = useTableState();
-  const raw = useTable('intercompany');
-  return { rows: useMemo(() => intercompanyRows(raw.map((r) => ({ ...r, due_from: n(r.due_from), due_to: n(r.due_to) })), ix, scope), [raw, ix, scope]), ...st };
+  const { ix, scope, period } = useDash();
+  const { data, isLoading, isError } = useIntercompanyLedger(mEnd(period));
+  return { rows: useMemo(() => intercompanyRows(data?.pairs ?? EMPTY, ix, scope), [data, ix, scope]), isLoading: isLoading || isError, failed: isError };
 }
 
 export function useDeadlines(limit = 6) {

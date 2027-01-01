@@ -14,6 +14,7 @@ app has no signed-in user on this path.
 import asyncio
 import os
 import time
+from datetime import date
 from typing import Any
 
 import httpx
@@ -21,10 +22,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+import accounting_intercompany
 import acct_store
 import models
 from auth import get_current_user, require_module_grant
 from database import get_db
+from routers import accounting
 from routers.accounting import acct_get, require_unlimited
 
 router = APIRouter(
@@ -205,6 +208,21 @@ async def entities(fresh_by: str | None = Depends(fresh_caller)):
 async def tables(period: str = Query(...), fresh_by: str | None = Depends(fresh_caller)):
     """Reference and team tables for one month: loans, intercompany, holdings, close plan and ticks, marks, notes, views, packages, bank recs, feed lines."""
     return await _get("tables", {"period": period}, fresh_by)
+
+
+@router.get("/intercompany")
+async def intercompany(asof: str = Query(...)):
+    """What the entities owe each other through a day, both sides from the ledger (accounting_intercompany.py)."""
+    try:
+        asof = date.fromisoformat(asof).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="asof must be a date")
+    sums, places = await asyncio.gather(
+        accounting._acct_get("/api/internal/reports/buckets", {"to": asof, "by": "entity"}),
+        accounting._acct_get("/api/internal/reports/locations", {}),
+    )
+    names = {e["code"]: e.get("name") or e["code"] for e in places.get("entities") or [] if not e.get("parent_code")}
+    return {"ok": True, "asof": asof, **accounting_intercompany.pair_up(sums.get("rows") or [], names)}
 
 
 class Action(BaseModel):

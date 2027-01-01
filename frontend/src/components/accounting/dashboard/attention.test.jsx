@@ -7,6 +7,7 @@ vi.mock('./DashContext', () => ({ useDash: () => dash, RUNWAY_TARGET_MONTHS: 6 }
 vi.mock('../../../accounting/dashboard/model/recon', () => ({
   reconList: ({ glAccounts }) => [{ key: 'loan:1', status: 'Behind' }, ...glAccounts.map((g) => ({ key: g, status: 'Behind' }))],
 }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({}) }));
 vi.mock('./liabilityRecon', () => ({ applyLiabilityRecons: (rows) => rows }));
 vi.mock('../../../accounting/dashboard/model/attention', () => ({ attentionItems: (a) => a }));
 import { useAttention } from './hooks';
