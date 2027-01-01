@@ -329,9 +329,9 @@ def test_whats_new_lists_released_updates_only_with_people_as_builders():
     with database.SessionLocal() as db:           # the read published nothing
         assert db.get(m.TaskChangelogEntry, "scheduled").payload["status"] == "Scheduled"
         assert _count(m.NexusNotification) == 0
-    assert _run("whats_new", days=1, kind="improvement") == {
-        "days": 1, "total": 0, "updates": [], "summary": "0 updates in the last 1 day",
-        "source": _run("whats_new", days=1, kind="improvement")["source"]}
+    none = _run("whats_new", days=1, kind="improvement")     # read once: two reads can fall in two seconds
+    assert none == {"days": 1, "total": 0, "updates": [], "summary": "0 updates in the last 1 day", "source": none["source"]}
+    assert (none["source"]["nexus"], none["source"]["days"], none["source"]["kind"]) == ("What's New > Latest", 1, "improvement")
 
 
 # ── Announcements ────────────────────────────────────────────────────────────

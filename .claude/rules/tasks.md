@@ -145,6 +145,8 @@ paths:
   A TEMPLATE SAVED FROM A PRIVATE TASK (or holding a private subtask) IS ITS
   MAKER'S ALONE, a manager's neither, and the tasks made from it are private
   (`task_config.template_open_to`; the mark is never taken from a request).
+  A PROJECT template starts as private as its project: Only Me from a private
+  one, until the person picks Everyone (`create_project_template`).
   AN APPROVER WHO CANNOT OPEN A TASK may still answer its date question, in
   Approvals: who asks, the title and the two dates, nothing else
   (`respond_due`; 404 for everybody else). FINISHING TASKS IN BULK sends each

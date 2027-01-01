@@ -125,10 +125,14 @@ export function SaveTemplateModal({ projectId: fixedProjectId = '', onClose, onS
   // The name follows the picked project until somebody types their own.
   const [nameTouched, setNameTouched] = useState(false);
   const [form, setForm] = useState({
-    name: '', description: '', category: '', accessLevel: 'org',
+    name: '', description: '', category: '', accessLevel: '',
     includeTasks: true, includeSubtasks: true, includeCompleted: false,
     includeDates: true,
   });
+  // Until somebody picks, as private as the project it is saved from (Neil,
+  // 01/01/2027): the template holds its task names and descriptions.
+  const isPrivate = (project?.accessLevel || 'org') !== 'org';
+  const accessLevel = form.accessLevel || (isPrivate ? 'restricted' : 'org');
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -141,7 +145,7 @@ export function SaveTemplateModal({ projectId: fixedProjectId = '', onClose, onS
     if (!valid) return;
     setSaving(true); setErr('');
     try {
-      const t = await createProjectTemplate({ ...form, name, projectId: projectId || '' });
+      const t = await createProjectTemplate({ ...form, accessLevel, name, projectId: projectId || '' });
       onSaved?.(t);
       onClose();
     } catch (e) {
@@ -240,8 +244,8 @@ export function SaveTemplateModal({ projectId: fixedProjectId = '', onClose, onS
                 style={{
                   display: 'flex', alignItems: 'flex-start', gap: 10, textAlign: 'left', padding: 10,
                   borderRadius: 10, cursor: 'pointer', fontFamily: FONT,
-                  border: `1px solid ${form.accessLevel === o.key ? NX.blue : NX.border}`,
-                  background: form.accessLevel === o.key ? 'rgba(37,99,235,0.10)' : NX.surface,
+                  border: `1px solid ${accessLevel === o.key ? NX.blue : NX.border}`,
+                  background: accessLevel === o.key ? 'rgba(37,99,235,0.10)' : NX.surface,
                 }}>
                 <o.icon size={15} style={{ color: NX.dim, marginTop: 2, flexShrink: 0 }} />
                 <div style={{ flex: 1 }}>
@@ -251,6 +255,11 @@ export function SaveTemplateModal({ projectId: fixedProjectId = '', onClose, onS
               </button>
             ))}
           </div>
+          {isPrivate && (
+            <div style={{ fontSize: 12, color: NX.dim, marginTop: 6 }}>
+              This project is private. A template shows its task names and descriptions to whoever can use it.
+            </div>
+          )}
         </div>
 
         {err && <div style={{ fontSize: 13, color: NX.redInk }}>{err}</div>}
