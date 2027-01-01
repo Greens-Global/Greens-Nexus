@@ -3077,7 +3077,7 @@ export const DOCS = [
         'Writers are managers and above, and anyone with the Knowledge Base grant at Editor. Managers and above, and Full grant holders, also manage collections (Manage Collections on the Library).',
         'Every page has an owner and a review cycle (from its collection unless it sets its own). Pages past review show in Manage > Health until the owner clicks Still Accurate or revises them.',
         'A Small fix (typos, clearer wording, a photo) keeps signatures valid; a Real change asks people to sign again.',
-        'The Employee Handbook is a page of its own kind: only California employees, HR and Super Administrators can open it or find it in search. See People > Employee Handbook in Nexus.',
+        'The Employee Handbook is a page of its own kind: only California employees (those who sign in with a guest login included), HR and Super Administrators can open it or find it in search. See People > Employee Handbook in Nexus.',
         'Who signed a page, and who has not: Who Has Signed on the page, with Nudge and Nudge Everyone Unsigned.',
       ],
     },

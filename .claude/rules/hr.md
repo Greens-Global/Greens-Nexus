@@ -247,7 +247,9 @@ paths:
   every other document there (`employee_handbook.may_read`; Pranshu,
   12/02/2026 - no new tab, no line under the name); a share link is the
   fallback and opens Egnyte in a new tab. Never widen who sees it without
-  Neil.
+  Neil. (The handbook kept in Nexus also opens for a California employee who
+  signs in as a guest - Neil, 12/31/2026, `employee_handbook.sees`; this
+  folder, and bereavement leave, still read `applies`.)
 - **Corrective Action (Neil, 12/07/2026, `hr_incidents.py`,
   `hr_incidents_catalog.py`, `routers/hr_incidents.py`, `frontend/src/incidents/`,
   process https://claude.ai/artifact/2YCFFMizm7HVTo7X4kTAW8).** HR > Incidents.
