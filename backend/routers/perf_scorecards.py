@@ -1,7 +1,6 @@
 """KPI scorecards API (Oct 30 2026). Rules are perf_scorecards.py; this file is
 shapes and the HR check. Settings > Performance > KPI Scorecards, per company:
 a scorecard per job role, shared sets to copy from, the KPI library."""
-from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 import models
+import perf_metrics
 import perf_scorecards as sc
 import perf_scores as ps
 import performance as perf
@@ -112,17 +112,23 @@ def list_scorecards(company: str = "", user: dict = Depends(get_current_user), d
     if not _may_read(db, user, cid):
         raise HTTPException(404, "Company not found")
     lib = sc.library_map(db, cid)
-    today = date.today()
+    today = perf_metrics.local_today()
+    every = perf.hr_reach(db, user) is None
+    found, shared = sc.job_roles(db, cid), sc.shared_sets(db, cid)
+    by_role = sc.versions_by(db, [r["id"] for r in found])
+    picked = {r["id"]: (sc.in_force(by_role[r["id"]], today), sc.upcoming(by_role[r["id"]], today)) for r in found}
+    items = sc.items_by(db, shared + [v for pair in picked.values() for v in pair if v])
     roles = []
-    for r in sc.job_roles(db, cid):
-        cur, up = sc.active_for(db, r["id"], today), sc.upcoming_for(db, r["id"], today)
-        roles.append({**r, "current": sc.version_out(db, cur, lib) if cur else None,
-                      "upcoming": sc.version_out(db, up, lib) if up else None,
-                      "versions": len(sc.versions(db, r["id"])),
+    for r in found:
+        cur, up = picked[r["id"]]
+        roles.append({**r, "canEdit": bool(r["companyId"]) or every,
+                      "current": sc.version_out(db, cur, lib, items[cur.id]) if cur else None,
+                      "upcoming": sc.version_out(db, up, lib, items[up.id]) if up else None,
+                      "versions": len(by_role[r["id"]]),
                       "suggestion": sc.suggestion_for(r["department"], r["name"])})
-    return {"company": cid, "roles": roles, "shared": [sc.version_out(db, s, lib) for s in sc.shared_sets(db, cid)],
+    return {"company": cid, "roles": roles, "shared": [sc.version_out(db, s, lib, items[s.id]) for s in shared],
             "kpis": sc.library(db, cid), "manualMax": sc.MANUAL_MAX, "nextMonth": sc.next_month_start(today),
-            "canEdit": bool(perf.hr_for(db, user, cid)), "canEditEveryCompany": perf.hr_reach(db, user) is None}
+            "canEdit": bool(perf.hr_for(db, user, cid)), "canEditEveryCompany": every}
 
 
 @router.get("/scorecards/current")
@@ -202,6 +208,8 @@ def retire_scorecard(sid: str, user: dict = Depends(get_current_user), db: Sessi
         _require_hr(db, user, row.company_id)
     elif perf.hr_reach(db, user) is not None:
         raise HTTPException(403, "A set for every company is kept by HR with access to every company")
+    if row.role_id:
+        sc.require_shared_role(db, user, db.get(models.NexusGroup, row.role_id))
     sc.retire(db, row)
     db.commit()
     return {"ok": True}
@@ -211,10 +219,14 @@ def retire_scorecard(sid: str, user: dict = Depends(get_current_user), db: Sessi
 def scorecard_history(sid: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _me(user)
     row = db.get(models.PerfScorecard, sid)
-    if not row or row.kind != "role" or not _may_read(db, user, row.company_id):
+    role = db.get(models.NexusGroup, row.role_id) if row and row.kind == "role" else None
+    shared = role is not None and not role.company_id      # a role every company shares: list_scorecards shows it to all of them
+    if not row or row.kind != "role" or not (shared or _may_read(db, user, row.company_id)):
         raise HTTPException(404, "Scorecard not found")
     lib = sc.library_map(db, row.company_id)
-    return [sc.version_out(db, v, lib) for v in sc.versions(db, row.role_id)]
+    rows = sc.versions(db, row.role_id)
+    items = sc.items_by(db, rows)
+    return [sc.version_out(db, v, lib, items[v.id]) for v in rows]
 
 
 # ── the monthly score (perf_scores.py) ───────────────────────────────────────

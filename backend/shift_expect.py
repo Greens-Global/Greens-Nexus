@@ -288,40 +288,58 @@ def expected_shifts(db: Session, email: str, dates: Iterable[date]) -> dict:
     shift track draws (Neil, 11/02/2026); Late and the early clock-in hint
     stay on expected_start."""
     em = (email or "").strip().lower()
-    days = sorted(set(dates or []))
-    if not em or not days:
+    return expected_shifts_many(db, {em: dates}).get(em, {})
+
+
+def expected_shifts_many(db: Session, wanted: dict) -> dict:
+    """expected_shifts for many people at once: {email: dates} in, {email:
+    {date: [shift, ...]}} out, in the same few reads however many there are."""
+    ask = {(em or "").strip().lower(): sorted(set(dates or [])) for em, dates in (wanted or {}).items()}
+    ask = {em: days for em, days in ask.items() if em and days}
+    if not ask:
         return {}
-    if (db.query(models.NexusEmployee.id).filter(func.lower(models.NexusEmployee.work_email) == em,
-                                                models.NexusEmployee.on_schedule == 0).first()):
-        return {dd: [] for dd in days}   # off the schedule (11/03/2026): nothing expected
-    isos = [d.isoformat() for d in days]
-    rows = (db.query(models.ScheduledShift)
-            .filter(func.lower(models.ScheduledShift.employee_email) == em,
-                    models.ScheduledShift.work_date.in_(isos),
-                    models.ScheduledShift.published == 1).all())
-    a = (db.query(models.ShiftAssignment)
-         .filter(func.lower(models.ShiftAssignment.employee_email) == em)
-         .order_by(models.ShiftAssignment.assigned_at.desc(), models.ShiftAssignment.id).first())
-    assigned = (a.shift_id or "") if a is not None else ""
-    preset_ids = {r.shift_id for r in rows if r.shift_id} | ({assigned} if assigned else set())
+    emails = sorted(ask)
+    off = {(em or "").lower() for (em,) in db.query(models.NexusEmployee.work_email)
+           .filter(func.lower(models.NexusEmployee.work_email).in_(emails), models.NexusEmployee.on_schedule == 0).all()}
+    out = {em: {dd: [] for dd in ask[em]} for em in off & set(ask)}   # off the schedule (11/03/2026): nothing expected
+    emails = [em for em in emails if em not in off]
+    if not emails:
+        return out
+    all_days = sorted({d for em in emails for d in ask[em]})
+    rows: dict = {}
+    for r in (db.query(models.ScheduledShift)
+              .filter(func.lower(models.ScheduledShift.employee_email).in_(emails),
+                      models.ScheduledShift.work_date.in_([d.isoformat() for d in all_days]),
+                      models.ScheduledShift.published == 1).all()):
+        rows.setdefault((r.employee_email or "").lower(), []).append(r)
+    assigned: dict = {}
+    for a in (db.query(models.ShiftAssignment)
+              .filter(func.lower(models.ShiftAssignment.employee_email).in_(emails))
+              .order_by(models.ShiftAssignment.assigned_at.desc(), models.ShiftAssignment.id).all()):
+        assigned.setdefault((a.employee_email or "").lower(), a.shift_id or "")
+    preset_ids = {r.shift_id for rs in rows.values() for r in rs if r.shift_id} | (set(assigned.values()) - {""})
     presets = ({p.id: p for p in db.query(models.Shift).filter(models.Shift.id.in_(sorted(preset_ids))).all()}
                if preset_ids else {})
-    tz_default, grace_default = defaults_for(db, em)
-    ws = week_start_of(db, companies_of(db, [em]).get(em, ""))
-    weeks = _scheduled_weeks(db, [em], days, {em: ws})
-    out: dict = {}
-    for dd in days:
-        iso = dd.isoformat()
-        todays = [r for r in rows if (r.work_date or "") == iso]
-        if not todays:
-            first = pick_start([], presets, assigned, dd, tz_default, grace_default,
-                               week_scheduled=(em, week_bounds(dd, ws)[0]) in weeks)
-            out[dd] = [first] if first else []
-            continue
-        live = sorted((r for r in todays if _is_live(r)),
-                      key=lambda r: (_hhmm_minutes(r.start_hhmm) if _hhmm_minutes(r.start_hhmm) is not None
-                                     else _hhmm_minutes(_FALLBACK_START), r.id or ""))
-        out[dd] = [pick_start([r], presets, "", dd, tz_default, grace_default) for r in live]
+    company = companies_of(db, emails)
+    cos = {company.get(em, "") for em in emails}
+    defaults = defaults_by_company(db, cos)
+    week_start = {c: week_start_of(db, c) for c in cos}
+    weeks = _scheduled_weeks(db, emails, all_days, {em: week_start[company.get(em, "")] for em in emails})
+    for em in emails:
+        co = company.get(em, "")
+        tz_default, grace_default = defaults[co]
+        out[em] = {}
+        for dd in ask[em]:
+            todays = [r for r in rows.get(em, []) if (r.work_date or "") == dd.isoformat()]
+            if not todays:
+                first = pick_start([], presets, assigned.get(em, ""), dd, tz_default, grace_default,
+                                   week_scheduled=(em, week_bounds(dd, week_start[co])[0]) in weeks)
+                out[em][dd] = [first] if first else []
+                continue
+            live = sorted((r for r in todays if _is_live(r)),
+                          key=lambda r: (_hhmm_minutes(r.start_hhmm) if _hhmm_minutes(r.start_hhmm) is not None
+                                         else _hhmm_minutes(_FALLBACK_START), r.id or ""))
+            out[em][dd] = [pick_start([r], presets, "", dd, tz_default, grace_default) for r in live]
     return out
 
 

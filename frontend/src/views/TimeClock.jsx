@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import PaperworkNotice from '../components/PaperworkNotice';
+import { DID_NOT_SHOW } from '../components/MarkOutSheet';
 import { useRole } from '../contexts/RoleContext';
 import TimesheetsToReview from '../components/TimesheetsToReview';
 import { reasonLook, REQUEST_TIMEOFF_TYPES } from '../lib/timeOffReasons';
@@ -20,7 +21,7 @@ import PayrollTimecard from '../components/PayrollTimecard';
 import TimeSheetAdvances, { useTimeSheetAdvances } from '../components/TimeSheetAdvances';
 import BodModal from '../components/BodModal';
 import { useTimeStatus, patchTimeStatus } from '../lib/useTimeStatus';
-import { punchDurable, replayPending, readPending, utcStamp, holdPunch, signedIn } from '../lib/punchQueue';
+import { punchDurable, replayPending, replayNotice, readPending, utcStamp, holdPunch, signedIn } from '../lib/punchQueue';
 import PunchCostCode from '../construction/PunchCostCode';
 import { replayPendingBods, bodDurable } from '../lib/bodQueue';
 import { formatTime, formatDate, formatDateTime, formatWeekday, formatHHMM, formatMonthDay } from '../lib/datetime';
@@ -430,10 +431,11 @@ const TO_STATUS = { pending: '#b45309', approved: 'hsl(var(--color-green))', rej
 // first, soonest on top, then what has passed, newest first.
 // What has passed folds under one "Earlier" line, so the list opens on what
 // is still coming (real lists run to dozens of old rows).
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const leaveEnd = (r) => String(r.endDate || r.startDate || '');
 function requestsInOrder(list, showPast) {
-  const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const end = (r) => String(r.endDate || r.startDate || '');
+  const today = localDay();
+  const end = leaveEnd;
   const ahead = (list || []).filter(r => end(r) >= today).sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)));
   const past = (list || []).filter(r => end(r) < today).sort((a, b) => String(b.startDate).localeCompare(String(a.startDate)));
   return [...ahead, ...(past.length ? [{ id: '_earlier', earlier: past.length, none: !ahead.length }] : []), ...(showPast ? past : [])];
@@ -614,12 +616,18 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const t = tabFor(activeSub);
     if (TAB_META[t] && t !== tab) setTab(t);
     // An old 'clock' or 'shifts' address already shows Overview - rewrite it to say so.
-    else if ((activeSub === 'clock' || isReimbSub(activeSub) || activeSub === 'salary-advances' || activeSub === 'performance:1on1:new' || /^(shifts|purchase|ask-hr)(:|$)/.test(activeSub || '')) && activeSub !== tab && onSubChange) onSubChange(tab);
+    else if ((activeSub === 'clock' || isReimbSub(activeSub) || activeSub === 'salary-advances' || activeSub === 'performance:1on1:new' || /^(shifts|purchase|ask-hr|form|sign)(:|$)/.test(activeSub || '')) && activeSub !== tab && onSubChange) onSubChange(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSub]);
   useEffect(() => {
     if (onSubChange && activeSub !== tab) onSubChange(tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+  // A link opens its panel once: the Overview is mounted again on every tab
+  // switch and would read what it was opened for as a new arrival.
+  useEffect(() => {
+    if (tab === 'overview') return;
+    setOpenReimb(false); setAskFocus(null); setFormOpen(null); setFocusConfirm('');
   }, [tab]);
   // The shared read (lib/useTimeStatus): this screen, the floating timer and
   // the dashboard tiles are one request per poll (20s here - see the
@@ -668,9 +676,10 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     setMyReqs(rs => rs.map(r => (ids.includes(r.id) ? { ...r, dismissed: true } : r)));
     Promise.all(ids.map(x => api.timeDismissPunchRequest(x))).catch(() => loadMyRequests());
   };
-  const dismissAllReqs = () => {
-    setMyReqs(rs => rs.map(r => (r.status !== 'pending' ? { ...r, dismissed: true } : r)));
-    api.timeDismissDecidedPunchRequests().catch(() => loadMyRequests());
+  // Only the period on screen: a refusal on another period stays until it is seen.
+  const dismissAllReqs = (from, to, inPeriod) => {
+    setMyReqs(rs => rs.map(r => (r.status !== 'pending' && inPeriod(r) ? { ...r, dismissed: true } : r)));
+    api.timeDismissDecidedPunchRequests(from, to).catch(() => loadMyRequests());
   };
   const cancelReq = async (r) => {
     const what = r.fixText ? 'this change to your breaks' : r.action === 'add' ? `the ${(KIND_LABEL[r.punchKind] || r.punchKind).toLowerCase()} at ${localTime(r.at)}` : 'this punch removal';
@@ -712,20 +721,21 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const held = readPending();
     if (!held) { setParked(null); setLostModal(false); return { none: true }; }
     const r = await replayPending();
+    const told = r?.told;   // the floating timer shares this answer and may have said it
+    if (r) r.told = true;
     if (r?.restored) {
       setParked(null); setLostModal(false);
-      toast(true, `${KIND_DONE[r.entry.kind] || 'Punch recorded'} at ${localTime(r.punch.at)}`
+      if (!told) toast(true, `${KIND_DONE[r.entry.kind] || 'Punch recorded'} at ${localTime(r.punch.at)}`
         + `${r.backfilled ? ' - marked as recorded offline, and your manager was told.' : '.'}`);
       window.dispatchEvent(new CustomEvent('nexus:timeclock-changed'));
       load();
       return { done: true, ...r };
     }
-    if (r?.dropped) {
+    if (r) {
       setParked(null); setLostModal(false);
-      // A stale drop is NOT a quiet success. The punch they were waiting on is
-      // gone; say so, or they carry on believing it landed.
-      if (r.stale) toast(true, `Your ${(KIND_LABEL[held.kind] || 'punch').toLowerCase()} is already on your time sheet - nothing left to record.`);
-      else toast(false, r.error?.message || 'That punch could not be added - request it from your Time Sheet.');
+      // Not a quiet success: the punch they were waiting on is already there,
+      // went to their manager, or is missing - say which.
+      if (!told) toast(!!(r.stale || r.requested), replayNotice(r));
       load();
       return { done: true, ...r };
     }
@@ -893,14 +903,18 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
     const when = (r.startDate === r.endDate ? toDay(r.startDate) : `${toDay(r.startDate)} - ${toDay(r.endDate)}`)
       + (r.startTime && r.endTime ? `, ${hm12(r.startTime)} - ${hm12(r.endTime)}` : '');
     const what = `${timeOffLabel(r.type)} time off for ${when}`;
-    if (!await dialog.confirm(r.status === 'approved'
+    // Days already taken stay on the record; only today on comes off (the server's rule too).
+    const started = r.status === 'approved' && r.startDate < localDay();
+    if (!await dialog.confirm(started
+      ? `Cancel the rest of your approved ${what}? The days already taken stay as time off. Today and the days after come off the schedule, and you would have to ask again to get them back.`
+      : r.status === 'approved'
       ? `Cancel your approved ${what}? It comes off the schedule, and you would have to ask again to get it back.`
       : `Cancel your request for ${what}? Your approver will not be asked to decide it.`,
     { title: 'Cancel Request', confirmText: 'Cancel Request', cancelText: 'Keep It', danger: true })) return;
     setToCancelling(id);
     try {
       await api.timeOffCancel(id);
-      toast(true, 'Request cancelled.');
+      toast(true, started ? 'Canceled from today on. The days already taken stay.' : 'Request cancelled.');
       api.timeOffMine().then(setTimeoff).catch(() => {});
       reloadLeaveBal();
     } catch (e) { toast(false, e?.message || 'Could not cancel the request.'); }
@@ -1594,8 +1608,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
           time sheet calls this with the period on screen, under its approve
           and sign panel. A request with no date shows on the current period. */}
       <PayrollTimecard selfMode toastOk={t => toast(true, t)} toastErr={t => toast(false, t)} selfTop={(pStart, pEnd) => {
-        const now = new Date();
-        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const today = localDay();
         const day = (r) => r.localDate || today;
         const inPeriod = (r) => day(r) >= pStart && day(r) <= pEnd;
         const cleared = (r) => r.status !== 'pending' && (r.dismissed || dismissedReqs.has(r.id));
@@ -1619,7 +1632,7 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
               </button>
             )}
             {decidedCount > 1 && (
-              <button onClick={dismissAllReqs} title="Clear every approved and rejected request from this list"
+              <button onClick={() => dismissAllReqs(pStart, pEnd, inPeriod)} title="Clear every approved and rejected request from this list"
                 style={{ border: 'none', background: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 12, fontWeight: 700, padding: '2px 4px' }}>Clear All</button>
             )}
           </div>
@@ -1903,7 +1916,9 @@ export default function TimeClock({ initialTab = 'clock', activeSub, onSubChange
                   pending or before it's actually decided against, i.e. anything
                   not already rejected/cancelled (Pranshu, Sep 16 - there was no
                   way to take a request back once filed). */}
-              {(r.status === 'pending' || r.status === 'approved') && (
+              {/* Approved leave that is over was taken: nothing left to cancel. */}
+              {/* Did Not Show is the manager's or HR's to take back, never theirs. */}
+              {(r.status === 'pending' || (r.status === 'approved' && leaveEnd(r) >= localDay() && r.type !== DID_NOT_SHOW)) && (
                 <button onClick={() => cancelTimeoff(r)} disabled={toCancelling === r.id}
                   title="Cancel this request"
                   style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, background: 'none', border: 'none',

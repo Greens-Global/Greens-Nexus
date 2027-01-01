@@ -56,8 +56,10 @@ export const APPROVAL_ACTIONS = {
     reject: (r, note) => api.timeDecidePunchRequest(r.id, { status: 'rejected', note }),
   },
   punch_edit: {
-    approve: (r) => api.timePunchEditDecide(r.id, { status: 'approved', note: '' }),
-    reject: (r, note) => api.timePunchEditDecide(r.id, { status: 'rejected', note }),
+    // `pending_at`: the time this row showed - the server refuses (409) when the
+    // person has asked for another one since.
+    approve: (r) => api.timePunchEditDecide(r.id, { status: 'approved', note: '', pending_at: r.pendingAt }),
+    reject: (r, note) => api.timePunchEditDecide(r.id, { status: 'rejected', note, pending_at: r.pendingAt }),
   },
   // Workday > Reimbursements (routers/reimbursements.py decide) - a note is
   // required to send back or reject.

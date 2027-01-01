@@ -137,6 +137,8 @@ def _managed(db: Session, user: dict, in_id: str):
     its employee has asked for). Requests are locked before punches here, in
     the employee's own ask and in the decision, so no two wait on each other."""
     who = db.query(TimePunch.employee_email).filter(TimePunch.id == in_id).scalar()
+    if who:
+        T._lock_time_sheet(db, who)        # the person first, as every route that changes hours does
     asks = _asks(db, who) if who else []
     row = (db.query(TimePunch).filter(TimePunch.id == in_id, TimePunch.voided == 0).with_for_update()
            .populate_existing().first())

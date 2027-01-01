@@ -6,9 +6,10 @@ import BodModal from './BodModal';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useTimeStatus, applyPunch } from '../lib/useTimeStatus';
 import { useLocationTrail } from '../lib/useLocationTrail';
-import { punchDurable, replayPending, readPending, holdPunch, signedIn } from '../lib/punchQueue';
+import { punchDurable, replayPending, replayNotice, readPending, holdPunch, signedIn } from '../lib/punchQueue';
 import { punchPosition, keepPositionWarm } from '../lib/geoPosition';
 import { askPunchPosition } from '../lib/punchLocation';
+import { dialog } from '../ui/dialog';
 import { replayPendingBods, bodDurable } from '../lib/bodQueue';
 import { useRole } from '../contexts/RoleContext';
 import { rememberTimeExempt } from '../lib/timeTracking';
@@ -137,7 +138,16 @@ export default function TimeclockWidget() {
     // Same app-wide second chance for a day message parked by bodQueue.js.
     replayPendingBods().catch(() => {});
     if (!readPending()) return;
-    replayPending().then(r => { if (r?.restored || r?.dropped) load(); });
+    replayPending().then(r => {
+      if (!r) return;
+      load();
+      // Told here too: this runs on every screen, and the saved copy is gone by
+      // now. `told` - the Time Clock page shares this answer and says it once.
+      if (r.told) return;
+      r.told = true;
+      if (r.stale || (r.restored && !r.backfilled)) say(replayNotice(r));
+      else dialog.alert(replayNotice(r), { title: r.restored ? 'Saved Punch Recorded' : r.requested ? 'Saved Punch Sent for Approval' : 'Saved Punch Not Recorded' });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

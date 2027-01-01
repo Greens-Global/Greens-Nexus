@@ -795,6 +795,35 @@ Code: `backend/nexus_mcp_timeoff.py`. `my_time_off` (read) and
 - `my_time_off` is the person's own requests and the balances Workday shows
   them; it stays readable when requests are turned off.
 
+## Time Sheets and Who Is Out (Neil, 12/31/2026)
+
+"Mark this person as did not show today and it should show on their time card
+... Manager should be able to edit through the mcp easily too." In
+`backend/nexus_mcp_time.py`, for a Manager and up or an HR Editor, about their
+own people only and never themselves (`timeclock.require_team_write`,
+`_visible_emails`). Anyone may read their own card.
+
+| Tool | What it does |
+| --- | --- |
+| `time_sheet` | One person's days: punches with their ids, hours, breaks, what is missing, marked out. Never pay. |
+| `mark_out` | Did Not Show, Sick, Personal, Vacation, Medical Appointment or Other, for a day, some days or part of one. |
+| `undo_mark_out` | Takes a Mark Out back, a day that has passed included. Time off the employee asked for is changed in Nexus. |
+| `time_sheet_add` | A missed shift, or the one clock-in or clock-out that is missing; work, sick, vacation or personal. |
+| `time_sheet_fix` | Moves one punch to another time, or removes it. |
+| `time_sheet_breaks` | Sets all the breaks of one shift. |
+
+Every change is the screen's own route, so a finalized period, a card in
+review, sick hours left and the bells behave as they do there. Each is
+previewed and takes a one-use code, which stops when the card changed since.
+Times are on the employee's own clock. 60 changes a day, 31 days back; off with
+`NEXUS_MCP_AREAS_OFF=time`.
+
+Did Not Show (`time_off_marks.py`) shows on the Time Sheet and stops the
+alerts, but attendance still counts a no-show. Nobody can ask for it.
+
+Never from here: pay, approving, signing or unlocking a Time Sheet, deciding a
+punch fix, a manager's private note.
+
 ## Ready-Made Commands (Neil, 12/26/2026)
 
 Code: `backend/nexus_mcp_prompts.py` (MCP "prompts"): Morning Brief, Weekly

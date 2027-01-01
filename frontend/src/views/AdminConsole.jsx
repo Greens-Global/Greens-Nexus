@@ -2903,7 +2903,7 @@ function TimeClockPolicyPanel({ toastOk, toastErr, company = '', onOverride }) {
         <PolicyNumber label="Flag breaks over" min={15} max={600} value={breakPolicy.longBreakMin} onChange={v => edit('breakPolicy', { longBreakMin: v })} />
       </PolicyCard>
       <SaveRow dirty={dirty} busy={busy} saveDisabled={!!switching} onSave={save} onDiscard={reset} style={{ margin: 0, padding: '12px 18px' }}
-        note={`Switches save as you click them; Save writes the minutes${company ? ' as this company\'s own' : ''}. Hours are worked out with the current rules, so a change also shows on time sheets already finalized (they keep their pay rate and overtime rule) - change them between pay periods.`} />
+        note={`Switches save as you click them; Save writes the minutes${company ? ' as this company\'s own' : ''}. A Time Sheet keeps the rules it was finalized with (one finalized before 01/01/2027 follows the current rules). A change shows on every open one - change them between pay periods.`} />
     </div>
   );
 }

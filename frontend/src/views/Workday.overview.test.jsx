@@ -18,6 +18,7 @@ vi.mock('../api', () => {
   const api = new Proxy({}, {
     get: (_, key) => () => {
       const a = globalThis.__answers || {};
+      if (a[key] instanceof Error) return Promise.reject(a[key]);
       return key in a ? Promise.resolve(a[key]) : Promise.resolve(key === 'timesheetReviewWaiting' ? { reviews: [] } : []);
     },
   });
@@ -96,6 +97,17 @@ describe('Workday Overview with the Time Clock', () => {
     expect(screen.queryByText('My paystubs')).toBeNull();
     expect(screen.getByText('My Documents', { selector: '.dash-card-title' })).toBeTruthy();
     // The only section, so it lists flat.
+    expect(await screen.findByText('Paystub 09-30-2026.pdf')).toBeTruthy();
+  }, SLOW);
+
+  // Workday review, 12/31/2026: a failed read said "No documents yet."
+  it('My Documents says what could not be loaded, and Try Again asks for it', async () => {
+    globalThis.__answers.myPaystubs = new Error('down');
+    await renderWorkday('overview');
+    expect(await screen.findByText(/Paystubs could not be loaded\./)).toBeTruthy();
+    expect(screen.queryByText('No documents yet.')).toBeNull();
+    globalThis.__answers.myPaystubs = [{ id: 'p1', name: 'Paystub 09-30-2026.pdf', createdAt: '2026-09-30T10:00:00' }];
+    fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
     expect(await screen.findByText('Paystub 09-30-2026.pdf')).toBeTruthy();
   }, SLOW);
 

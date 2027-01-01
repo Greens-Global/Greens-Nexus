@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 
 // The one review form (Oct 29 2026): the person's numbers and goals beside
 // the three questions; the manager scores each goal and picks one of four
@@ -10,6 +10,7 @@ const m = { perfReview: vi.fn(), perfScorecard: vi.fn(), perfReviewManager: vi.f
   perfMe: vi.fn(), perfGoalCreate: vi.fn(),
   perfCycles: vi.fn(), perfCycle: vi.fn(), perfCycleShareAll: vi.fn(), perfCycleClose: vi.fn(), getPeopleDirectory: vi.fn() };
 vi.mock('../api', () => ({ api: new Proxy({}, { get: (_t, k) => m[k] || (() => Promise.resolve({})) }) }));
+vi.mock('./Feedback', async (orig) => ({ ...(await orig()), ReviewFeedback: ({ onAsked }) => <button type="button" onClick={onAsked}>Asked</button> }));
 vi.mock('../contexts/RoleContext', () => ({ useRole: () => ({ can: () => false, myGrantedModules: new Set(), canAccessModule: () => false }) }));
 
 const { ReviewModal } = await import('./Reviews');
@@ -54,6 +55,17 @@ describe('the review form', () => {
     await waitFor(() => expect(m.perfReviewManager).toHaveBeenCalledWith('r1', expect.objectContaining({
       rating: 'meets', goal_scores: { g1: 'partly' }, submit: true })));
     expect(screen.getByText(/Private Note for HR/)).toBeTruthy();
+  });
+
+  it('asking colleagues keeps goal scores not saved yet', async () => {
+    const r = { ...BASE, peerFeedback: [], can: { ...BASE.can, askFeedback: true } };
+    m.perfReview.mockResolvedValue(r);
+    render(<ReviewModal reviewId="r1" />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Partly Met' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Asked' }));
+    await waitFor(() => expect(m.perfReview).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByRole('tab', { name: 'Partly Met' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('the employee reads the shared review, adds comments and acknowledges', async () => {

@@ -46,6 +46,7 @@ import nexus_mcp_records as RC
 import nexus_mcp_partners as RP
 import nexus_mcp_requests as RQ
 import nexus_mcp_schedule as S
+import nexus_mcp_time as TM
 import nexus_mcp_timeoff as TO
 import ticket_confidential
 import underwriting_reading
@@ -203,7 +204,7 @@ TOOLS = [
     # Marketing (Neil, 12/22/2026): the caller needs the Marketing grant and sees their own locations only.
     *M.READ_TOOLS,
     # The schedule, approvals and Operations (Neil, 12/24/2026), each behind its own switch.
-    *S.READ_TOOLS, *A.READ_TOOLS, *TO.READ_TOOLS, *O.READ_TOOLS,
+    *S.READ_TOOLS, *A.READ_TOOLS, *TO.READ_TOOLS, *TM.READ_TOOLS, *O.READ_TOOLS,
     # Round three (Neil, 12/26/2026), each in its own file by its module's own rules: the files on a task or
     # a ticket, My Day / who is in / Nexus Status / notes, and Construction jobs.
     *F.READ_TOOLS, *E.READ_TOOLS, *CX.READ_TOOLS,
@@ -1112,7 +1113,7 @@ _RUN = {"whoami": _whoami, "my_work": _my_work, "my_updates": _my_updates, "sear
         "assistant_usage": _assistant_usage, "search_kb": _search_kb, "get_kb_page": _get_kb_page,
         "underwriting_deals": _uw_deals, "underwriting_deal": _uw_deal, "underwriting_packages": _uw_packages,
         "underwriting_package_file": _uw_package_file, "underwriting_reading_format": _uw_reading_format,
-        "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **TO.RUN, **O.RUN,
+        "underwriting_file_reading": _uw_file_reading, **M.RUN, **S.RUN, **A.RUN, **TO.RUN, **TM.RUN, **O.RUN,
         **F.RUN, **E.RUN, **CX.RUN, **PA.RUN, **{k: _accounting(v) for k, v in {**AC.RUN, **RP.RUN}.items()}, **C.RUN, **RQ.RUN, **R.RUN, **RC.RUN,
         **CG.RUN}
 

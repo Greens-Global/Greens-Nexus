@@ -43,6 +43,23 @@ describe('MarkOutSheet', () => {
     expect(apiMock.timeOffDecide).not.toHaveBeenCalled();
   });
 
+  it('Did Not Show is the whole day, says attendance counts it, and never a day ahead', async () => {
+    render(<MarkOutSheet person={{ email: 'tom@x.com', name: 'Tom Ortiz' }} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Did Not Show' }));
+    expect(screen.queryByText('How Long')).toBeNull();
+    expect(screen.getByText(/attendance counts a no-show/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark Out' }));
+    await waitFor(() => expect(apiMock.timeOffOnBehalf).toHaveBeenCalledTimes(1));
+    expect(apiMock.timeOffOnBehalf.mock.calls[0][0]).toMatchObject({ type: 'Did Not Show', mark_out: true, start_time: '' });
+  });
+  it('Did Not Show is refused for tomorrow', async () => {
+    render(<MarkOutSheet person={{ email: 'tom@x.com', name: 'Tom Ortiz' }} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Did Not Show' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Tomorrow' }));
+    expect(screen.getByText('Did Not Show is for today or a day that has passed.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Mark Out' }).disabled).toBe(true);
+  });
+
   it('asks who first when opened from the desk', async () => {
     render(<MarkOutSheet people={[{ email: 'a@x.com', name: 'Ana Cruz' }]} onClose={vi.fn()} />);
     expect(await screen.findByText('Pick who is out.')).toBeTruthy();

@@ -238,7 +238,7 @@ def for_review(db: Session, user: dict, r: models.PerfReview, cycle: models.Perf
     start, end = cycle.period_start or "", cycle.period_end or "9999"
     out = []
     for f in rows:
-        day = (f.submitted_at or "")[:10]
+        day = perf.local_day(f.submitted_at)
         if f.review_id != r.id and not (start <= day <= end):
             continue
         s = Seat(db, user, f)

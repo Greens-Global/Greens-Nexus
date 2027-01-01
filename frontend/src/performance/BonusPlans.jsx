@@ -142,7 +142,7 @@ export function BonusPlanSettings({ company = '', toastOk, toastErr }) {
         A role&apos;s bonus is a percentage of base pay, earned by the monthly KPI score: nothing under the threshold score, a share of the target at the threshold, the full target at 100. A run prices every person in the role from their pay rate; managers may adjust within the bound with a reason; HR approves and pays onto the Time Sheet.
       </p>
       {data.roles.length === 0 && <p className="nx-set-pad" style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>No job roles yet - add them under People &gt; Roles.</p>}
-      {data.roles.map((r) => <PlanCard key={r.id} role={r} canEdit onSave={save} busy={busy} onToggle={(role, v) => save(role, { ...EMPTY, ...role.plan, active: v })} />)}
+      {data.roles.map((r) => <PlanCard key={r.id} role={r} canEdit={r.canEdit !== false} onSave={save} busy={busy} onToggle={(role, v) => save(role, { ...EMPTY, ...role.plan, active: v })} />)}
     </div>
   );
 }
