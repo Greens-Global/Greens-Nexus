@@ -100,6 +100,17 @@ describe('BonusRunsAdmin', () => {
   });
 });
 
+describe('a run with your own bonus on it', () => {
+  it.each(['review', 'approved'])('is for someone else in HR to decide (%s)', async (status) => {
+    calls.perfBonusRun.mockResolvedValue({ ...RUN, status, ownBonus: true });
+    render(<BonusRunsAdmin company="co" />);
+    fireEvent.click(await screen.findByRole('row', { name: /October 2026/ }));
+    expect(await screen.findByText(/Your own bonus is on this run/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pay Onto Time Sheets' })).toBeNull();
+  });
+});
+
 describe('BonusReviewCard', () => {
   it('shows nothing without a run in review, and no money with one', async () => {
     calls.perfBonusReview.mockResolvedValue([]);

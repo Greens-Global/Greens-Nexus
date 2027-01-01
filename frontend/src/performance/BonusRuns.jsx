@@ -196,10 +196,13 @@ function RunDetail({ runId, onBack, onChanged, toastOk, toastErr }) {
         <Budget run={run} onSaved={setRun} toastErr={toastErr} />
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 8 }}>
           {run.status === 'review' && <button type="button" className="secondary-btn" disabled={busy} onClick={() => act('cancel')}>Cancel Run</button>}
-          {run.status === 'review' && <button type="button" className="primary-btn" disabled={busy} onClick={() => act('approve')}>Approve</button>}
-          {run.status === 'approved' && <button type="button" className="primary-btn" disabled={busy} onClick={() => act('pay')}>Pay Onto Time Sheets</button>}
+          {run.status === 'review' && !run.ownBonus && <button type="button" className="primary-btn" disabled={busy} onClick={() => act('approve')}>Approve</button>}
+          {run.status === 'approved' && !run.ownBonus && <button type="button" className="primary-btn" disabled={busy} onClick={() => act('pay')}>Pay Onto Time Sheets</button>}
         </span>
       </div>
+      {run.ownBonus && (run.status === 'review' || run.status === 'approved') && (
+        <div style={muted}>Your own bonus is on this run, so someone else in HR has to {run.status === 'review' ? 'approve and pay' : 'pay'} it.</div>
+      )}
       {run.lines.length > 0 && run.status === 'review' && (
         <div data-reviewed style={{ ...muted, display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <CheckCheck size={14} /> Reviewed by managers: <b>{run.reviewed} of {run.lines.filter((l) => !l.excluded).length}</b>

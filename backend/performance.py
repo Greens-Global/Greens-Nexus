@@ -22,7 +22,7 @@ WHO SEES WHAT
     of it - a bonus line and a bonus plan keep their own rule (perf_bonus).
   1:1s - the manager and the direct report, nobody else; the manager's
     private notes are the manager's alone and never leave the server for
-    anyone else.
+    anyone else, someone acting as the manager (Act As) included.
 
 WHO MAY CHANGE WHAT
   personal goal - created by the person for themselves, by anyone above them
