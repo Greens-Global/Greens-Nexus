@@ -1263,7 +1263,7 @@ def print_in_person(eid: str, user: dict = Depends(require_hr_write), db: Sessio
     for path in [req.pdf_storage_path] + [d.get("path") for d in (req.documents or []) if d.get("path")]:
         got = esign._storage_fetch(esign._DOC_BUCKET, path)
         if not got.is_success:
-            raise HTTPException(502, "Could not open the documents - try again in a minute.")
+            raise HTTPException(424, "Could not open the documents - try again in a minute.")
         for page in PdfReader(io.BytesIO(got.content)).pages:
             out.add_page(page)
     buf = io.BytesIO()

@@ -261,7 +261,8 @@ class ProvisionOnlyCreates(LinkBase):
     def test_a_free_address_is_still_created(self):
         self.found = []
         made = SimpleNamespace(is_success=True, json=lambda: {"id": "NEW-1"}, text="")
-        with mock.patch.object(hr.httpx, "post", return_value=made) as post:
+        with mock.patch.object(hr.httpx, "post", return_value=made) as post, \
+                mock.patch.object(hr, "_entra_writes_enabled", return_value=True):   # the live site
             r = self.client.post("/hr/employees/e-denise/provision", json={"work_email": DENISE})
         self.assertEqual(r.status_code, 200, r.text)
         self.assertEqual(self.asked, [DENISE])

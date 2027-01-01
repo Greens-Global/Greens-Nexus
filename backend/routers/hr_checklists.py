@@ -661,8 +661,9 @@ def start_audits(body: AuditIn, background: BackgroundTasks = None,
 def _csv(rows: list) -> str:
     import csv
     import io
+    from ticket_reports import _blank   # a note typed as a formula stays words in Excel
     buf = io.StringIO()
-    csv.writer(buf).writerows(rows)
+    csv.writer(buf).writerows([[_blank(v) for v in r] for r in rows])
     return buf.getvalue()
 
 
@@ -828,14 +829,29 @@ def reset_template(kind: str, entity_id: str = "", user: dict = Depends(require_
 # --- Where checklist tasks go (Neil, Oct 22; Pranshu: "what if I want to
 # change the task location for the checklist in future?") -------------------
 
-def _place_out(db: Session, entity_id: str, scope=None) -> dict:
+def _seen_projects(db: Session, user: dict, entity_id: str):
+    """The project ids the caller may pick, None = all of them - Tasks' own rule
+    (task_projects.list_projects), plus the ones this company's checklists
+    already go to or would by themselves (People review, 01/01/2027: this named every restricted
+    project to anyone who can open People)."""
+    from routers.task_util import is_manager, visible_project_ids
+    if is_manager(user):
+        return None
+    held, auto = hc._setting_json(db, hc.PLACE_KEY + entity_id) or {}, hc.auto_project(db, entity_id)
+    return (visible_project_ids(db, user) | {str(v.get("projectId") or "") for v in held.values() if isinstance(v, dict)}
+            | ({auto.id} if auto else set()))
+
+
+def _place_out(db: Session, entity_id: str, user: dict, scope=None) -> dict:
     import models
     from routers.task_util import row_company
+    seen = _seen_projects(db, user, entity_id)
     # Any project of a company HR covers - the group's HR project usually
     # belongs to the parent company, not the one hiring.
     projects = [p for p in db.query(models.TaskProject).filter(models.TaskProject.archived.isnot(True))
                 .order_by(models.TaskProject.name).all()
-                if scope is None or row_company(db, p) in ("", entity_id, *scope)]
+                if (seen is None or p.id in seen)
+                and (scope is None or row_company(db, p) in ("", entity_id, *scope))]
     secs = {}
     if projects:
         for s in (db.query(models.TaskSection).filter(models.TaskSection.project_id.in_([p.id for p in projects]))
@@ -873,7 +889,7 @@ def get_task_place(entity_id: str = "", user: dict = Depends(require_hr_read), d
     scope = hr_scope(user, db)
     if scope is not None and entity_id not in scope:
         raise HTTPException(404, "Company not found")
-    return _place_out(db, entity_id, scope)
+    return _place_out(db, entity_id, user, scope)
 
 
 class PlaceIn(BaseModel):
@@ -888,7 +904,7 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
     if not entity_id:
         raise HTTPException(400, "Pick a company")
     entity_id = _entity_for_settings(db, entity_id, user)
-    clean = {}
+    clean, seen = {}, _seen_projects(db, user, entity_id)
     for k, v in (body.place or {}).items():
         if k not in hc.PLACE_KINDS:
             raise HTTPException(400, f"{k} is not a checklist kind")
@@ -896,7 +912,8 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
         pid, sec = str(v.get("projectId") or "").strip(), str(v.get("sectionId") or "").strip()
         if not pid:
             continue
-        if db.query(models.TaskProject.id).filter(models.TaskProject.id == pid).first() is None:
+        if (seen is not None and pid not in seen
+                or db.query(models.TaskProject.id).filter(models.TaskProject.id == pid).first() is None):
             raise HTTPException(400, "That project does not exist")
         if sec and db.query(models.TaskSection.id).filter(models.TaskSection.id == sec,
                                                           models.TaskSection.project_id == pid).first() is None:
@@ -911,7 +928,7 @@ def save_task_place(body: PlaceIn, entity_id: str = "", user: dict = Depends(req
     db.flush()
     moved = hc.move_open_tasks(db, entity_id, user["email"].lower()) if body.move else 0
     db.commit()
-    return {**_place_out(db, entity_id, hr_scope(user, db)), "moved": moved}
+    return {**_place_out(db, entity_id, user, hr_scope(user, db)), "moved": moved}
 
 
 # --- Role owners -----------------------------------------------------------

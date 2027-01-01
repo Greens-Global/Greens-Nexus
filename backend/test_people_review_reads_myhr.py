@@ -240,7 +240,7 @@ class EgnyteFile(Base):
                          (429, "Egnyte is busy just now - try again in a minute."))
         self.assertEqual(self.refusal(svc.EgnyteError("no", 403))[0], 403)
         code, words = self.refusal(svc.EgnyteError("upstream body", 502))
-        self.assertEqual(code, 502)
+        self.assertEqual(code, 424)             # a 502's words never reach the screen
         self.assertNotIn("upstream body", words)
 
     def test_egnyte_turning_our_key_away_is_never_a_401(self):
@@ -250,7 +250,7 @@ class EgnyteFile(Base):
 
     def test_a_slow_or_unreachable_egnyte_says_so(self):
         self.assertEqual(self.refusal(httpx.ReadTimeout("slow"))[0], 504)
-        self.assertEqual(self.refusal(httpx.ConnectError("down"))[0], 502)
+        self.assertEqual(self.refusal(httpx.ConnectError("down"))[0], 424)
 
     def test_a_file_name_outside_latin_1_downloads(self):
         r = self.get("/Shared/HR/Ada T/Offer \u2013 \u201cFinal\u201d Se\u00f1or.pdf")

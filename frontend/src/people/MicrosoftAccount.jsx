@@ -97,7 +97,8 @@ export default function MicrosoftAccountButton({ e, canEdit, onProvision, onLink
   }
   if (info.state !== 'none') return null;
   return (
-    <button type="button" className="primary-btn is-midnight" title="Create their Microsoft 365 account" onClick={onProvision} style={style}>
+    <button type="button" className="primary-btn is-midnight" disabled={info.canProvision === false} onClick={onProvision} style={style}
+      title={info.canProvision === false ? 'Provision works only on the live site - from here it would create a real account' : 'Create their Microsoft 365 account'}>
       <CheckCircle size={13} /> Provision
     </button>
   );

@@ -4,8 +4,8 @@ import { formatDate } from '../lib/datetime';
 import { DateField } from '../tasks/components';
 import { PaperworkStatus } from '../components/HiringPacket';
 import { useTabDraft } from './useTabDraft';
-import { TabHead, Field, EditWords, TabSaveRow, ReadFacts } from './shared';
-import { BOX, DATE_BOX, GRID, HINT, maskId, daysUntil, changedKeys } from './lib';
+import { TabHead, Field, EditWords, TabSaveRow, ReadFacts, SecretValue } from './shared';
+import { BOX, DATE_BOX, GRID, HINT, maskId, maskLast4, daysUntil, changedKeys } from './lib';
 
 // ── Right-to-work & compliance (HR Section B - open to HR) ───────────────────
 // Edited in place (11/03/2026). The only editable home of the PAN (India):
@@ -21,7 +21,7 @@ function seedOf(e) {
   return {
     ...c0,
     pan: c0.pan || '',
-    workAuth: c0.workAuth || '', docType: c0.docType || 'passport', docNumber: c0.docNumber || '',
+    workAuth: c0.workAuth || '', docType: c0.docType || 'passport', docNumber: '', docNumberRemove: false,
     issueDate: c0.issueDate || '', expiryDate: c0.expiryDate || '', status: c0.status || 'unverified',
     consents: { bgCheck: false, dataProcessing: false, handbook: false, ...(c0.consents || {}) },
   };
@@ -39,6 +39,11 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
         // consents object replaced the stored one and dropped the other
         // consents (People review, 11/16/2026).
         const body = changedKeys({ compliance: saved }, { compliance: draft }).compliance || {};
+        // The document number goes only when a new one was typed or Remove was
+        // pressed ("" takes it off) - the national ID's rule on Overview.
+        delete body.docNumberRemove;
+        if (draft.docNumberRemove) body.docNumber = '';
+        else if (!String(body.docNumber || '').trim()) delete body.docNumber;
         if (!Object.keys(body).length) return true;
         const out = await api.updateEmployee(e.id, { compliance: body });
         onSaved?.(out);
@@ -52,6 +57,8 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
   // India only (Neil, 11/12/2026): a PAN means nothing for a US person; one already saved still shows.
   const india = e.workCountry === 'IN' || !!(e.compliance || {}).pan;
   const cur = e.compliance || {};
+  const docLast4 = cur.docNumberLast4 || '';
+  const docName = DOC_TYPES.find(([v]) => v === cur.docType)?.[1] || '';
   const vs = VERIFY_STATUS[cur.status || 'unverified'] || VERIFY_STATUS.unverified;
 
   return (
@@ -76,7 +83,13 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
               </select>
             </Field>
             <Field label="Document Number" htmlFor="cmp-docNumber">
-              <input id="cmp-docNumber" className="form-input" style={BOX} value={c.docNumber} onChange={ev => set('docNumber', ev.target.value)} />
+              <input id="cmp-docNumber" className="form-input" style={BOX} value={c.docNumber} disabled={c.docNumberRemove} autoComplete="off"
+                placeholder={c.docNumberRemove ? 'Will be removed on save' : docLast4 ? `Ending ${docLast4} - type to replace` : 'stored securely, shown masked'}
+                onChange={ev => set('docNumber', ev.target.value)} />
+              {docLast4 && (
+                <button type="button" className="pr-quiet" aria-label={c.docNumberRemove ? 'Undo Remove Document Number' : 'Remove Document Number'}
+                  onClick={() => t.patch({ docNumberRemove: !c.docNumberRemove, docNumber: '' })}>{c.docNumberRemove ? 'Undo' : 'Remove'}</button>
+              )}
             </Field>
             <Field label="Issue Date">
               <DateField value={c.issueDate} onChange={v => set('issueDate', v || '')} title="Issue Date" placeholder="Pick a date" style={DATE_BOX} />
@@ -107,7 +120,14 @@ export default function ComplianceTab({ e, canEdit = false, paperworkKey, onSave
           return (
             <ReadFacts items={[
               { label: 'Work Authorization', value: cur.workAuth ? `${WORK_AUTH.find(([v]) => v === cur.workAuth)?.[1] || cur.workAuth} - ${vs.label.toLowerCase()}` : '' },
-              { label: 'Document', value: [DOC_TYPES.find(([v]) => v === cur.docType)?.[1], cur.docNumber].filter(Boolean).join(' · ') },
+              /* The last four, with Show beside it, like the National ID: the document can be one (People review, 01/01/2027). */
+              { label: 'Document', value: [docName, maskLast4(docLast4)].filter(Boolean).join(' · '), node: docLast4 ? (
+                <span style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0 6px' }}>
+                  {docName && <span>{docName} ·</span>}
+                  {canEdit ? <SecretValue key={`${e.id}-${docLast4}`} last4={docLast4} name="Document Number" toastErr={toastErr}
+                    reveal={() => api.revealPersonSecret(e.id, { what: 'docNumber' })} /> : <span>{maskLast4(docLast4)}</span>}
+                </span>
+              ) : undefined },
               { label: 'Issued', value: formatDate(cur.issueDate, cur.issueDate || '') },
               india && { label: 'PAN (India)', value: cur.pan ? maskId(cur.pan) : '' },
               { label: 'Doc Expiry', value: cur.expiryDate || '', node: cur.expiryDate ? (
