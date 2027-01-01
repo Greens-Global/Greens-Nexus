@@ -44,6 +44,8 @@ tickets keep the rows they always returned). The rules:
   * Any other exception is isolated: the source is named in `errors`
     ("Couldn't Load Training") and every other source still shows. A list
     that could not load never looks like an empty one.
+    A source built from several parts puts the ones that failed in
+    `ctx["partial"]` ([{"label"}]) and returns the rest.
   * Scoped queries only - the tile polls this every minute for everyone.
   * `link` is a nexus:navigate target ({view, sub} plus the bell action keys
     lib/openTarget.js reads), so a row opens the screen that owns it. Nothing
@@ -118,6 +120,9 @@ def collect(db: Session, user: dict, me: str, tz_offset_min: int, today: str) ->
                 pass
             errors.append({"source": s.key, "label": s.label})
             continue
+        # A source made of several (Yours To Do) names the parts that failed
+        # beside the rows that did load.
+        errors += [{"source": s.key, "label": e["label"]} for e in ctx.pop("partial", [])]
         for it in got:
             it["source"] = s.key
         if got:
@@ -163,6 +168,7 @@ def _yours_to_do(db: Session, user: dict, me: str, ctx: dict) -> list:
     if got["errors"] and not out:
         # Nothing to show and a module failed: say so rather than look empty.
         raise RuntimeError("yours to do: " + ", ".join(e["source"] for e in got["errors"]))
+    ctx["partial"] = got["errors"]
     return out
 
 

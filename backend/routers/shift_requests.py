@@ -251,6 +251,34 @@ def _upcoming(row, presets: dict, cfg: dict) -> bool:
     return (row.work_date or "") >= _shift_local_now(shift_zone(row, presets, cfg)).date().isoformat()
 
 
+def earliest_today() -> str:
+    """_earliest_today for the screens that list requests from outside."""
+    return _earliest_today()
+
+
+def still_ahead(db: Session, rows: list) -> list:
+    """The requests in `rows` whose shift is today or later IN THE SHIFT'S OWN
+    ZONE (_upcoming's rule) - what Approvals, My Work and the Daily Briefing
+    may still ask someone to answer. Judged by the server's UTC date, an offer
+    for tonight left those lists at 4:00 PM Pacific. A request with no date
+    stays."""
+    ids = {r.shift_id for r in rows if r.shift_id}
+    shifts = {s.id: s for s in db.query(models.ScheduledShift).filter(models.ScheduledShift.id.in_(ids)).all()} if ids else {}
+    pids = {s.shift_id for s in shifts.values() if s.shift_id}
+    presets = {p.id: p for p in db.query(models.Shift).filter(models.Shift.id.in_(pids)).all()} if pids else {}
+    cfgs: dict = {}
+    out = []
+    for r in rows:
+        who = (r.requester_email or "").lower()
+        if who not in cfgs:
+            cfgs[who] = settings_for(db, who)
+        s = shifts.get(r.shift_id)
+        tz = shift_zone(s, presets, cfgs[who]) if s is not None else (cfgs[who].get("timeZone") or _DEFAULTS["timeZone"])
+        if not r.shift_date or r.shift_date >= _shift_local_now(tz).date().isoformat():
+            out.append(r)
+    return out
+
+
 def _started(row, presets: dict, cfg: dict) -> bool:
     """The shift's start has passed IN ITS OWN ZONE. A release (Phase 3b)
     must come before the shift begins: a slot for a shift already under way

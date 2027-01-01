@@ -204,7 +204,7 @@ export const MODULE_CAPABILITIES = {
     tiers:  { super: 'the organization-wide controls' },
   },
   bi: {
-    viewer: 'The Insights page and its drill-downs (read-only).',
+    viewer: 'The Insights page and its drill-downs (read-only). Accounting and Passwords figures show only to people who have those modules.',
     editor: 'Same as Viewer.',
     full:   'Same as Viewer.',
     tiers:  { supervisor: 'opens it without a grant' },

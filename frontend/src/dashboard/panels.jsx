@@ -15,7 +15,7 @@ import { navigate }         from './widgets.jsx';
 import { formatDateTime, formatDate, formatMonthDay } from '../lib/datetime';
 import { pollWhileVisible } from '../lib/pollWhileVisible';
 import { useIsMobile }      from '../lib/useIsMobile';
-import { Spinner } from '../components/AsyncState';
+import LoadingButton from '../ui/LoadingButton';
 import { WidgetSkeleton, MoreRow, WidgetError } from './listParts.jsx';
 import { AvatarName } from '../tasks/components';
 import PhoneAgenda from './PhoneAgenda.jsx';
@@ -51,6 +51,37 @@ const whwRow = { display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointe
 const approvalHead = { fontSize: 13, fontWeight: 700, color: 'var(--ink)', margin: '2px 0 6px' };
 const approvalNone = { fontSize: 13, color: 'var(--muted)', padding: '2px 0' };
 
+// Approving names the person who does the next step: who buys it, who hands it
+// over. `onConfirm(person)` returns the save's promise. `failed` is the panel's:
+// the row leaves the list while its save is out, and comes back when refused.
+function PickPerson({ question, what, people, state, value, failed, onPick, onCancel, onConfirm, btnStyle }) {
+  const chosen = people.find(p => p.email === value);
+  const problem = failed || (state === 'error' ? `Couldn't load the people who can ${what} - reload and try again.`
+    : state === 'ok' && people.length === 0 ? 'Nobody holds the allocator role yet - give it to someone in Roles & Access first.' : '');
+  return (
+    <>
+      <p style={{ fontSize: 13, marginBottom: 7, color: 'hsl(var(--color-green))', fontWeight: 600 }}>{question}</p>
+      <select className="form-input" aria-label={question} style={{ width: '100%', maxWidth: 280, fontSize: 13 }}
+        value={value} onChange={e => onPick(e.target.value)} autoFocus>
+        <option value="">Select a person…</option>
+        {people.map(a => <option key={a.email} value={a.email}>{a.name}</option>)}
+      </select>
+      {/* An empty list used to leave Confirm Approval disabled with nothing
+          saying why. */}
+      {problem && (
+        <div role="alert" style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'hsl(var(--color-red))' }}>
+          <AlertCircle size={12} style={{ flexShrink: 0 }} /> {problem}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+        <button type="button" className="secondary-btn" style={btnStyle} onClick={onCancel}>Cancel</button>
+        <LoadingButton style={{ ...btnStyle, background: 'hsl(var(--color-green-solid))' }} disabled={!chosen}
+          busyLabel="Approving…" doneLabel="Approved" onClick={() => (chosen ? onConfirm(chosen) : false)}>Confirm Approval</LoadingButton>
+      </div>
+    </>
+  );
+}
+
 export function ApprovalsPanel({ phone = false }) {
   const { accounts } = useMsal();
   const myName = accounts[0]?.name ?? 'Manager';
@@ -65,7 +96,9 @@ export function ApprovalsPanel({ phone = false }) {
   const [rejectInvReason, setRejectInvReason] = useState('');
   const [approvingInvId,  setApprovingInvId]  = useState(null);
   const [pickedAllocator, setPickedAllocator] = useState('');
-  const [approvingBusy,   setApprovingBusy]   = useState(false);
+  const [approvingReqId,  setApprovingReqId]  = useState(null);
+  const [pickedBuyer,     setPickedBuyer]     = useState('');
+  const [failed,          setFailed]          = useState(null);   // { id, text } of an approval the server refused
   const [allocators,      setAllocators]      = useState([]);
   const [allocatorsState, setAllocatorsState] = useState('loading');   // 'loading' | 'ok' | 'error'
 
@@ -81,20 +114,15 @@ export function ApprovalsPanel({ phone = false }) {
   const pendingReqs    = requisitions.filter(r => r.status === 'pending_manager' && !isOwnRequest(r, myEmail));
   const pendingInvReqs = invRequests.filter(r => r.status === 'pending');
 
-  function handleApproveInv(req) {
-    const chosen = allocators.find(a => a.email === pickedAllocator);
-    if (!chosen) return;
-    setApprovingBusy(true);
-    approveInvReq(req.id, myName, chosen.email, chosen.name)
-      .then(() => {
-        // The allocator's "Hand over" bell entry is written by the server
-        // (items.py update_checkout) - never post a second one from here.
-        setApprovingInvId(null);
-        setPickedAllocator('');
-      })
-      .catch(() => {})
-      .finally(() => setApprovingBusy(false));
-  }
+  // The allocator's "Hand over" bell entry is written by the server
+  // (items.py update_checkout) - never post a second one from here.
+  const refused = (id) => (e) => { setFailed({ id, text: e?.message || 'Could not approve. Try again.' }); throw e; };
+  const closeInv = () => { setApprovingInvId(null); setPickedAllocator(''); setFailed(null); };
+  const handleApproveInv = (req, who) => approveInvReq(req.id, myName, who.email, who.name).then(closeInv, refused(req.id));
+  // A purchase needs its buyer, as in Workday > Purchase Requests: approved
+  // with nobody picked, no "Purchase to Fulfill" notice goes to anyone.
+  const closeReq = () => { setApprovingReqId(null); setPickedBuyer(''); setFailed(null); };
+  const handleApproveReq = (req, who) => approveRequisition(req.id, myName, { email: who.email, name: who.name }).then(closeReq, refused(req.id));
 
   const total = pendingReqs.length + pendingInvReqs.length;
 
@@ -127,10 +155,10 @@ export function ApprovalsPanel({ phone = false }) {
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: 4, display: 'flex', alignItems: 'center', gap: 4, fontSize: 12 }}>
                   Reason <ChevronDown size={13} style={{ transform: expandedReq === req.id ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s' }} />
                 </button>
-                {rejectingId !== req.id && (
+                {rejectingId !== req.id && approvingReqId !== req.id && (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
-                      onClick={() => approveRequisition(req.id, myName)}>
+                      onClick={() => { closeReq(); setApprovingReqId(req.id); }}>
                       <CheckCircle size={13} /> Approve
                     </button>
                     <button className="secondary-btn" style={{ ...actBtn, color: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}
@@ -143,6 +171,13 @@ export function ApprovalsPanel({ phone = false }) {
               {expandedReq === req.id && (
                 <div style={{ borderTop: '1px solid var(--line)', padding: '9px 13px', background: 'var(--mist)', fontSize: 13, color: 'var(--muted)' }}>
                   <strong>Reason:</strong> {req.reason || '-'}
+                </div>
+              )}
+              {approvingReqId === req.id && (
+                <div style={{ borderTop: '1px solid var(--line)', padding: '10px 13px', background: 'hsla(var(--color-green),0.04)' }}>
+                  <PickPerson question="Who should purchase and fulfill this?" what="purchase items"
+                    people={allocators} state={allocatorsState} value={pickedBuyer} failed={failed?.id === req.id ? failed.text : ''} onPick={setPickedBuyer} btnStyle={actBtn}
+                    onCancel={closeReq} onConfirm={(who) => handleApproveReq(req, who)} />
                 </div>
               )}
               {rejectingId === req.id && (
@@ -192,7 +227,7 @@ export function ApprovalsPanel({ phone = false }) {
                 {rejectingInvId !== req.id && approvingInvId !== req.id && (
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
                     <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
-                      onClick={() => { setApprovingInvId(req.id); setPickedAllocator(''); }}>
+                      onClick={() => { closeInv(); setApprovingInvId(req.id); }}>
                       <CheckCircle size={13} /> Approve
                     </button>
                     <button className="secondary-btn" style={{ ...actBtn, color: 'hsl(var(--color-red))', borderColor: 'hsl(var(--color-red))' }}
@@ -204,30 +239,9 @@ export function ApprovalsPanel({ phone = false }) {
               </div>
               {approvingInvId === req.id && (
                 <div style={{ borderTop: '1px solid var(--line)', padding: '10px 13px', background: 'hsla(var(--color-green),0.04)' }}>
-                  <p style={{ fontSize: 13, marginBottom: 7, color: 'hsl(var(--color-green))', fontWeight: 600 }}>Who should hand this item over to {req.requestedBy}?</p>
-                  <select className="form-input" style={{ width: '100%', maxWidth: 280, fontSize: 13 }}
-                    value={pickedAllocator} onChange={e => setPickedAllocator(e.target.value)} autoFocus>
-                    <option value="">Select a person…</option>
-                    {allocators.map(a => <option key={a.email} value={a.email}>{a.name}</option>)}
-                  </select>
-                  {/* An empty list used to leave Confirm Approval disabled
-                      with nothing saying why. */}
-                  {allocatorsState !== 'loading' && allocators.length === 0 && (
-                    <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'hsl(var(--color-red))' }}>
-                      <AlertCircle size={12} style={{ flexShrink: 0 }} />
-                      {allocatorsState === 'error'
-                        ? "Couldn't load the people who can hand items over - reload and try again."
-                        : 'Nobody holds the allocator role yet - give it to someone in Roles & Access first.'}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
-                    <button className="secondary-btn" style={actBtn}
-                      onClick={() => { setApprovingInvId(null); setPickedAllocator(''); }} disabled={approvingBusy}>Cancel</button>
-                    <button className="primary-btn" style={{ ...actBtn, background: 'hsl(var(--color-green-solid))' }}
-                      onClick={() => handleApproveInv(req)} disabled={!pickedAllocator || approvingBusy}>
-                      {approvingBusy ? <><Spinner size={13} /> Approving…</> : 'Confirm Approval'}
-                    </button>
-                  </div>
+                  <PickPerson question={`Who should hand this item over to ${req.requestedBy}?`} what="hand items over"
+                    people={allocators} state={allocatorsState} value={pickedAllocator} failed={failed?.id === req.id ? failed.text : ''} onPick={setPickedAllocator} btnStyle={actBtn}
+                    onCancel={closeInv} onConfirm={(who) => handleApproveInv(req, who)} />
                 </div>
               )}
               {rejectingInvId === req.id && (
@@ -262,7 +276,7 @@ export function WhoHasWhatPanel({ phone = false }) {
   const { sendOverdueAlert } = useNotifications();
 
   const [dept,        setDept]        = useState('All');
-  const [alertSent,   setAlertSent]   = useState({});
+  const [alerts,      setAlerts]      = useState({});     // row key -> 'sending' | 'sent' | 'failed'
   const [handOver,    setHandOver]    = useState(null);   // the checkout id being handed over
 
   // The LOCAL day (Oct 14): toISOString() is UTC, so after ~5 PM Pacific
@@ -289,7 +303,7 @@ export function WhoHasWhatPanel({ phone = false }) {
       const startDate = r.handedOverAt ?? r.allocatedAt ?? r.createdAt;
       const due = r.dueDate || agendaDay(new Date(new Date(startDate).getTime() + (r.days || 1) * 86400000));
       return {
-        key: r.id, employee: r.requestedBy, raisedBy: r.raisedBy, item: r.itemName,
+        key: r.id, employee: r.requestedBy, email: r.requestedByEmail || '', raisedBy: r.raisedBy, item: r.itemName,
         dept: r.department, type: 'Temporary', since: startDate,
         dueDate: due, isOverdue: due < todayStr, reqId: r.id,
       };
@@ -301,7 +315,7 @@ export function WhoHasWhatPanel({ phone = false }) {
       const linkedReq = requisitions.find(r => r.assetId === a.id && r.status === 'asset_allocated');
       const isOverdue = linkedReq?.expectedReturnDate && linkedReq.expectedReturnDate < todayStr;
       return {
-        key: a.id, employee: a.assignedTo, item: a.name, dept: a.dept, type: 'Permanent',
+        key: a.id, employee: a.assignedTo, email: linkedReq?.employeeEmail || '', item: a.name, dept: a.dept, type: 'Permanent',
         since: a.lastUpdated, dueDate: linkedReq?.expectedReturnDate ?? '-', isOverdue: !!isOverdue, reqId: a.id,
       };
     });
@@ -315,6 +329,13 @@ export function WhoHasWhatPanel({ phone = false }) {
   // Hand Over opens the Items handover sheet: the photo is evidence, and the
   // server's answer (a refusal included) shows on the sheet, never swallowed.
   function handleAllocate(row) { setHandOver(row.reqId); }
+
+  // "Alert Sent" only once the server has it.
+  function sendAlert(row) {
+    const say = (v) => setAlerts(p => ({ ...p, [row.key]: v }));
+    say('sending');
+    sendOverdueAlert(row.reqId, row.email, row.item).then(() => say('sent'), () => say('failed'));
+  }
 
   return (
     <Card title={`Who Has What${overdueCount ? ` - ⚠ ${overdueCount} Overdue` : ''}`}
@@ -388,14 +409,14 @@ export function WhoHasWhatPanel({ phone = false }) {
                   )}
                 </div>
               </div>
-              {row.isOverdue && (alertSent[row.key] ? (
+              {row.isOverdue && row.email && (alerts[row.key] === 'sent' ? (
                 <span style={{ fontSize: 12, color: 'hsl(var(--color-green))', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                   <CheckCircle size={12} /> Alert Sent
                 </span>
               ) : (
-                <button type="button" className="secondary-btn" onClick={(e) => { e.stopPropagation(); sendOverdueAlert(row.reqId, row.employee, row.item); setAlertSent(p => ({ ...p, [row.key]: true })); }}
+                <button type="button" className="secondary-btn" disabled={alerts[row.key] === 'sending'} onClick={(e) => { e.stopPropagation(); sendAlert(row); }}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0, padding: phone ? '9px 13px' : '4px 10px', minHeight: phone ? 36 : undefined, fontSize: 12, fontWeight: 600 }}>
-                  <Mail size={12} /> Send Alert
+                  <Mail size={12} /> {alerts[row.key] === 'failed' ? 'Not Sent - Try Again' : 'Send Alert'}
                 </button>
               ))}
             </div>
@@ -566,7 +587,7 @@ export function CalendarPanel({ phone = false }) {
     const load = (showLoading) => {
       if (showLoading) setState((s) => ({ ...s, loading: true }));
       api.dashAgenda(`${agendaDay(start)}T00:00:00`, `${agendaDay(end)}T00:00:00`, tz)
-        .then((r) => { if (alive) setState({ loading: false, available: !!r.available, events: r.events || [] }); })
+        .then((r) => { if (alive) setState({ loading: false, available: !!r.available, reason: r.reason || '', events: r.events || [] }); })
         // The month's first read failing is said in the agenda ("Nothing
         // scheduled" was a false statement); a background refresh that fails
         // keeps what is on screen.
@@ -673,7 +694,9 @@ export function CalendarPanel({ phone = false }) {
     >
       {unavailable ? (
         <div data-widget-unavailable style={{ fontSize: 13, color: 'var(--muted)', padding: 'var(--dash-empty-pad, 24px 8px)', textAlign: 'center', lineHeight: 1.5 }}>
-          Your calendar isn't connected - this widget shows the Outlook calendar of Microsoft 365 accounts.
+          {state.reason === 'acting_as'
+            ? "A person's calendar is their own, so it is not shown while you act as them."
+            : "Your calendar isn't connected - this widget shows the Outlook calendar of Microsoft 365 accounts."}
         </div>
       ) : (
         <div ref={boxRef} style={{ display: 'flex', flexDirection: side ? 'row' : 'column', gap: side ? 17 : 10, height: '100%', minHeight: 0, boxSizing: 'border-box' }}>
