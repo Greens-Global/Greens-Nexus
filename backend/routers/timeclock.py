@@ -46,6 +46,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from database import get_db
 from notify_company import notification_company
 import payroll_staff
+import people_guard
 import scoped_settings
 from auth import (get_current_user, require_level_or_module, require_administrator,
                   require_module_grant, _module_level, _LEVELS,
@@ -2653,8 +2654,21 @@ def _refuse_own_time(user: dict, employee_email: str, message: str) -> None:
     is_hr is never true on your own card. Their own fixes go through a punch
     fix request, which reaches their manager / HR contact / the Global
     Admins (_notify_approvers) - one Global Admin decides another's."""
-    if (employee_email or "").strip().lower() == (user.get("email") or "").strip().lower():
+    if _is_own(user, employee_email):
         raise HTTPException(403, message)
+
+
+def _is_own(user: dict, employee_email: str) -> bool:
+    """Theirs as themselves or as the real person behind Act As - acting as
+    your manager is no way to decide your own time (own_pay.py's rule)."""
+    em = (employee_email or "").strip().lower()
+    return bool(em) and em in {(user.get(k) or "").strip().lower() for k in ("email", "real_email")}
+
+
+def _refuse_own_leave(user: dict, employee_email: str) -> None:
+    """Act As: the real person never decides their own leave as someone else."""
+    if user.get("acting_as") and (employee_email or "").strip().lower() == (user.get("real_email") or "").strip().lower():
+        raise HTTPException(403, "This is your own time off - you can't decide it while acting as someone.")
 
 
 @router.post("/approvals")
@@ -13921,6 +13935,7 @@ def add_timecard_bonus(body: TimecardBonusIn, user: dict = Depends(require_team_
         raise HTTPException(400, "Say what the bonus is for")
     if not math.isfinite(body.amount) or body.amount <= 0 or body.amount > 10_000_000:
         raise HTTPException(400, "Enter a bonus amount above zero")
+    people_guard.refuse_acting(user, "Pay")   # never through Act As, as in HR (Neil, 12/29/2026)
     _bonus_guard(db, user, em, day)
     row = TimecardBonus(id=str(uuid.uuid4()), employee_email=em, date=day, description=desc,
                         amount=round(body.amount, 2), created_by=user["email"], created_at=_now_iso())
@@ -13937,6 +13952,7 @@ def remove_timecard_bonus(bonus_id: str, user: dict = Depends(require_team_write
     row = db.query(TimecardBonus).filter(TimecardBonus.id == bonus_id, TimecardBonus.removed_at == "").first()
     if row is None:
         raise HTTPException(404, "Bonus not found")
+    people_guard.refuse_acting(user, "Pay")
     _bonus_guard(db, user, row.employee_email, row.date)
     row.removed_by, row.removed_at = user["email"], _now_iso()
     db.info.pop("_bonus_emails", None)
@@ -14131,6 +14147,7 @@ def get_payroll_rate(email: str, user: dict = Depends(require_team_read),
                      db: Session = Depends(get_db)):
     """The current compensation config for one employee, so the wage editor can
     pre-fill. Same visibility as the timecard (which already exposes the rate)."""
+    people_guard.refuse_acting(user, "Pay")
     _refuse_pay_export(db, user)
     em = email.strip().lower()
     scope = _visible_emails(db, user)
@@ -14142,6 +14159,7 @@ def get_payroll_rate(email: str, user: dict = Depends(require_team_read),
 @router.put("/payroll/rate")
 def set_payroll_rate(body: RateIn, user: dict = Depends(require_team_write),
                      _su: dict = Depends(require_stepup), db: Session = Depends(get_db)):
+    people_guard.refuse_acting(user, "Pay")
     _refuse_pay_export(db, user)
     em = body.email.strip().lower()
     scope = _visible_emails(db, user)
@@ -15338,6 +15356,7 @@ def request_timeoff(body: TimeOffIn, user: dict = Depends(get_current_user),
     if e < s:
         raise HTTPException(400, "End date is before the start date")
     st, et = _timeoff_times(body)
+    _lock_person(db, user["email"])   # a repeated send waits, then finds the first one
     _check_timeoff_overlap(db, user["email"], body.start_date, body.end_date, st, et)
     now = _now_iso()
     row = TimeOffRequest(id=str(uuid.uuid4()), employee_email=user["email"], type=body.type,
@@ -15451,9 +15470,10 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     scope = _visible_emails(db, user)
     if scope is not None and target not in scope:
         raise HTTPException(403, "You can only file requests for your own team.")
-    if body.mark_out and target == (user.get("email") or "").strip().lower():
+    if body.mark_out and _is_own(user, target):
         raise HTTPException(403, "You can't mark yourself out - your manager or HR does that.")
     st, et = _timeoff_times(body)
+    _lock_person(db, target)
     _check_timeoff_overlap(db, target, body.start_date, body.end_date, st, et)
     now = _now_iso()
     if body.mark_out:
@@ -15488,6 +15508,23 @@ def request_timeoff_on_behalf(body: TimeOffOnBehalfIn, user: dict = Depends(requ
     return _ser_timeoff(row, priv=_TimeoffPrivacy(db, user["email"]))
 
 
+def _guard_leave_pay(db: Session, row, since: str, actor: str, employee_request: bool = False) -> None:
+    """The review guard for leave that changes pay, called BEFORE the change.
+    Only an India contractor's approved Vacation / Sick request is paid with no
+    punch (india_contractor_pay.requested_leave), by the calendar month -
+    anyone else's leave moves no figure, so their review is left alone."""
+    if india_contractor_pay.request_class(row.type) not in india_contractor_pay.PAID_LEAVE:
+        return
+    em, end = (row.employee_email or "").strip().lower(), (row.end_date or row.start_date)
+    rate = db.query(PayrollRate).filter(PayrollRate.employee_email == em).first()
+    day = since
+    while day <= end:
+        first, last = _month_bounds(day)
+        if india_contractor_pay.scope(db, em, rate, first):
+            _guard_review(db, em, day, actor, employee_request=employee_request)
+        day = (date.fromisoformat(last) + timedelta(days=1)).isoformat()
+
+
 def _mark_out(db: Session, user: dict, body, emp, target: str, st: str, et: str, now: str) -> dict:
     """Mark Out (Neil, 12/13/2026): a manager or HR marks someone sick or
     away for a day, some days or a few hours, and it is final - one approved
@@ -15506,6 +15543,7 @@ def _mark_out(db: Session, user: dict, body, emp, target: str, st: str, et: str,
                          requested_by=me, confidential=1 if body.confidential else 0,
                          status="approved", approver=me, decided_at=now, decide_note="")
     _check_ca_vacation(db, row)
+    _guard_leave_pay(db, row, row.start_date, me)
     db.add(row)
     workflows.emit(db, "time_off.requested", subject=row, actor=me, extra={"onBehalf": True, "markOut": True})
     workflows.emit(db, "time_off.decided", subject=row, actor=me, changes={"status": ("pending", "approved")},
@@ -15696,6 +15734,7 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
     row = db.query(TimeOffRequest).filter(TimeOffRequest.id == req_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "Request not found")
+    _refuse_own_leave(user, row.employee_email)
     if _awaiting_hr(row):
         # The manager approved; HR decides now - whatever the caller's team.
         return _decide_hr_level(db, user, row, body)
@@ -15743,6 +15782,8 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
             and not bereavement.is_protected(row)
             and not hr_access.is_hr_for(db, user["email"], row.employee_email)):
         return _approve_first_level(db, user, row, body, priv)
+    if body.status == "approved":
+        _guard_leave_pay(db, row, row.start_date, user["email"], employee_request=True)
     row.status = body.status
     row.approver = user["email"]
     row.decided_at = _now_iso()
@@ -15778,13 +15819,37 @@ def decide_timeoff(req_id: str, body: TimeOffDecision,
     return out
 
 
+def _take_back_leave(db: Session, row, actor: str) -> SimpleNamespace:
+    """Cancel approved leave, whoever asks: nothing of a leave that is over;
+    one already started keeps the days taken and ends yesterday; else whole.
+    Answers what was canceled, shaped like the request."""
+    em = (row.employee_email or "").strip().lower()
+    today = _employee_today(db, em)
+    old_end = row.end_date or row.start_date
+    if old_end < today:
+        raise HTTPException(409, "This time off is already over." + (
+            " Ask your manager or HR if the days are wrong." if em == actor else ""))
+    started = bool(row.start_date) and row.start_date < today
+    cut_from = today if started else row.start_date
+    _guard_leave_pay(db, row, cut_from, actor)
+    if started:
+        row.end_date = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
+    else:
+        row.status = "cancelled"
+    row.decided_at = _now_iso()
+    return SimpleNamespace(id=row.id, employee_email=em, type=row.type, leave_kind=row.leave_kind, started=started,
+                           start_date=cut_from, end_date=old_end,
+                           start_time="" if started else row.start_time or "", end_time="" if started else row.end_time or "")
+
+
 @router.post("/timeoff/{req_id}/cancel")
 def cancel_timeoff(req_id: str, user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     """The requester withdraws their own request (Pranshu, Sep 16) - there was
     no way to take one back once filed. Self-service only: the requester, not
     a manager (that's still the approve/reject decision above). Pending or
-    already-approved can both be cancelled; rejected/cancelled cannot."""
-    row = db.query(TimeOffRequest).filter(TimeOffRequest.id == req_id).first()
+    already-approved can both be cancelled; rejected/cancelled cannot. Approved
+    days already taken stay (_take_back_leave)."""
+    row = db.query(TimeOffRequest).filter(TimeOffRequest.id == req_id).with_for_update().first()
     if not row:
         raise HTTPException(404, "Request not found")
     if row.employee_email != user["email"]:
@@ -15792,11 +15857,16 @@ def cancel_timeoff(req_id: str, user: dict = Depends(get_current_user), db: Sess
     if row.status not in ("pending", "approved"):
         raise HTTPException(409, f"Already {row.status}")
     was_approved = row.status == "approved"
-    row.status = "cancelled"
-    row.decided_at = _now_iso()
+    gone = row
+    if was_approved:
+        gone = _take_back_leave(db, row, user["email"])
+    else:
+        row.status = "cancelled"
+        row.decided_at = _now_iso()
     workflows.emit(db, "time_off.cancelled", subject=row, actor=user["email"],
-                   changes={"status": ("approved" if was_approved else "pending", "cancelled")},
-                   extra={"wasApproved": was_approved})
+                   changes={"end_date": (gone.end_date, row.end_date)} if was_approved and gone.started
+                   else {"status": ("approved" if was_approved else "pending", "cancelled")},
+                   extra={"wasApproved": was_approved, **({"canceledFrom": gone.start_date} if was_approved else {})})
     if not was_approved:
         _close_approver_notices(db, [row.id], row.employee_email)   # nothing left to decide
         # Their own "Awaiting HR Approval" notice has nothing left to wait for.
@@ -15808,10 +15878,9 @@ def cancel_timeoff(req_id: str, user: dict = Depends(get_current_user), db: Sess
         _notify_team_alert(db, employee_email=user["email"], actor_email=user["email"],
                            title="Time Off Canceled",
                            body=f"{_display_name(db, user['email'])} canceled their {_bell_kind(row)} request "
-                                f"{_us_span(row.start_date, row.end_date)}"
-                                f"{_timeoff_window(getattr(row, 'start_time', '') or '', getattr(row, 'end_time', '') or '')}.",
+                                f"{_when_of(gone)}.",
                            ref_id=row.id, action={"view": "hr", "sub": "hr-time"})
-        _tell_reports_manager_off(db, row, "Your Manager's Time Off Is Canceled", "is no longer off")
+        _tell_reports_manager_off(db, gone, "Your Manager's Time Off Is Canceled", "is no longer off")
     db.commit()
     return _ser_timeoff(row, priv=_TimeoffPrivacy(db, user["email"]))
 
@@ -15865,7 +15934,7 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
         raise HTTPException(404, "Request not found")
     em = (row.employee_email or "").strip().lower()
     me = (user.get("email") or "").strip().lower()
-    if em == me:
+    if _is_own(user, em):
         raise HTTPException(403, "This is your own time off - cancel it from My Time Off.")
     scope = _visible_emails(db, user)
     if scope is not None and em not in scope:
@@ -15880,30 +15949,17 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
         # Taking acknowledged Bereavement / Reproductive Loss leave away is
         # refusing it (bereavement.py): HR's, or the employee's own Cancel.
         raise HTTPException(403, "Only HR or the employee can cancel Bereavement or Reproductive Loss leave.")
-    today = _employee_today(db, em)
-    if (row.end_date or row.start_date) < today:
-        raise HTTPException(409, "This time off is already over.")
     if row.leave_kind == bereavement.FAMILY_MEDICAL and not (body.reason or "").strip():
         raise HTTPException(400, "Say why - the employee and HR read it.")
-    started = bool(row.start_date) and row.start_date < today
-    cut_from = today if started else row.start_date
-    _guard_review(db, em, cut_from, me)
+    gone = _take_back_leave(db, row, me)
+    started, cut_from, old_end = gone.started, gone.start_date, gone.end_date
     reason = (body.reason or "").strip()[:400]
     manager = _display_name(db, me)
     kind = _bell_kind(row)
-    old_end = row.end_date or row.start_date
-    canceled_span = _us_span(cut_from, old_end)
-    when = canceled_span + ("" if started else _timeoff_window(row.start_time or "", row.end_time or ""))
-    if started:
-        # The days before today were taken; the leave now ends yesterday.
-        row.end_date = (date.fromisoformat(today) - timedelta(days=1)).isoformat()
-        kept = f"The days already taken ({_us_span(row.start_date, row.end_date)}) stay as time off."
-    else:
-        row.status = "cancelled"
-        kept = ""
+    canceled_span, when = _us_span(cut_from, old_end), _when_of(gone)
+    kept = f"The days already taken ({_us_span(row.start_date, row.end_date)}) stay as time off." if started else ""
     _tell_hr_medical(db, SimpleNamespace(id=row.id, employee_email=em, leave_kind=row.leave_kind, start_date=cut_from,
                                          end_date=old_end, start_time=row.start_time, end_time=row.end_time), me, "canceled", reason)
-    row.decided_at = _now_iso()
     row.decide_note = (f"Canceled by {manager}" + (f" ({canceled_span})" if started else "")
                        + (f": {reason}" if reason else ""))[:500]
     workflows.emit(db, "time_off.cancelled", subject=row, actor=me,
@@ -15919,10 +15975,7 @@ def manager_cancel_timeoff(req_id: str, body: ManagerCancelIn, bt: BackgroundTas
                        ref_id=row.id, action={"view": "hr", "sub": "hr-time"})
     # Their own reports hear about the canceled days only (a started leave's
     # row now ends yesterday).
-    _tell_reports_manager_off(db, SimpleNamespace(id=row.id, employee_email=em, start_date=cut_from, end_date=old_end,
-                                                  start_time="" if started else row.start_time,
-                                                  end_time="" if started else row.end_time),
-                              "Your Manager's Time Off Is Canceled", "is no longer off")
+    _tell_reports_manager_off(db, gone, "Your Manager's Time Off Is Canceled", "is no longer off")
     emp = db.query(NexusEmployee).filter(func.lower(NexusEmployee.work_email) == em).first()
     import timeoff_cancel_mail
     mail = timeoff_cancel_mail.build(db, employee_email=em, employee_first=(emp.first_name if emp else "") or "",
@@ -16106,6 +16159,7 @@ def _decide_hr_level(db: Session, user: dict, row, body) -> dict:
         raise HTTPException(400, "status must be approved or rejected")
     me = (user.get("email") or "").strip().lower()
     priv = _TimeoffPrivacy(db, me)
+    _refuse_own_leave(user, row.employee_email)
     if (row.employee_email or "").strip().lower() == me:
         raise HTTPException(403, "You can't approve or reject your own time off - your manager or HR decides it.")
     if not priv.can_decide(row):
@@ -16114,6 +16168,8 @@ def _decide_hr_level(db: Session, user: dict, row, body) -> dict:
         raise HTTPException(403, "This request waits for HR approval - HR decides it.")
     _guard_protected_refusal(db, row, body, me)
     _ca_vacation_decision(db, row, body, me)
+    if body.status == "approved":
+        _guard_leave_pay(db, row, row.start_date, me, employee_request=True)
     row.status = body.status
     row.approver = me
     row.decided_at = _now_iso()
@@ -16497,6 +16553,7 @@ def add_time_days(email: str, start: str, end: str, user: dict = Depends(require
 def _add_time_plan(db: Session, em: str, body: AddTimeIn, actor: str) -> list:
     """Judge every requested day: what will be written, or why it is skipped."""
     seen, plan, extra = set(), [], []
+    now = datetime.now(timezone.utc)
     for day in sorted(body.days, key=lambda x: x.date or ""):
         ds = (day.date or "")[:10]
         try:
@@ -16598,6 +16655,10 @@ def _add_time_plan(db: Session, em: str, body: AddTimeIn, actor: str) -> list:
         if later:
             row.update(action="skip", reason=later, minutes=0)
             continue
+        if any((_parse_iso(at) or now) > now + timedelta(minutes=5) for _, at, _ in writes):
+            # It would be their "last punch" and jam the clock until then (manager_add_punch).
+            row.update(action="skip", reason="The shift would end in the future.", minutes=0)
+            continue
         mine = []
         try:
             for kind, at, ld in writes:
@@ -16625,6 +16686,8 @@ def add_time(body: AddTimeIn, user: dict = Depends(require_team_write), db: Sess
         raise HTTPException(400, "Pick at least one day.")
     if len(body.days) > _ADD_TIME_MAX_DAYS:
         raise HTTPException(400, f"Add at most {_ADD_TIME_MAX_DAYS} days at a time.")
+    if not body.dry_run:
+        _lock_person(db, em)   # judge and write against committed punches only
     plan = _add_time_plan(db, em, body, user["email"])
     doing = [r for r in plan if r["action"] != "skip"]
     total = sum(r["minutes"] for r in doing)
@@ -16636,6 +16699,9 @@ def add_time(body: AddTimeIn, user: dict = Depends(require_team_write), db: Sess
     batch_id = str(uuid.uuid4())
     now = _now_iso()
     cat = (body.category or "").strip()[:80]
+    # For real this time (the plan only asked): an approved or signing card reopens.
+    for ld in sorted({ld for r in doing for _, _, ld in r["writes"]}):
+        _guard_review(db, em, ld, user["email"])
     _sick = {r["date"][:4]: (r["date"], _open_sick(db, em, r["date"])) for r in doing}
     for r in doing:
         for kind, at, ld in r["writes"]:

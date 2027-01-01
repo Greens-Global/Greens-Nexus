@@ -508,6 +508,27 @@ class CardTests(Base):
         d = self.day(self.card(), "2026-09-09")
         self.assertEqual((d["credit"], d["deduct"], d["leaveBucket"]), ("full", 0.0, "vacation"))
 
+    def test_leave_that_changes_pay_reopens_the_approved_time_sheet(self):
+        from unittest import mock
+        self.db.query(models.TimeOffRequest).delete()
+        self.db.add(models.TimesheetReview(id="rv", employee_email=CON, period_start=MS, period_end="2026-09-30",
+                                           pay_type="fixed", status="approved", manager_email="boss@greensglobal.com", rounds=[]))
+        self._request("r-vac", "vacation", "2026-09-09")
+        self._request("r-per", "personal", "2026-09-10")
+        self._request("r-us", "vacation", "2026-09-09")
+        self.db.query(models.TimeOffRequest).filter_by(id="r-us").update({"employee_email": CON_US})
+        self.db.query(models.TimeOffRequest).update({"status": "pending"})
+        self.db.commit()
+        boss = {"email": "boss@greensglobal.com", "level": 4}
+        status = lambda: self.db.query(models.TimesheetReview.status).filter_by(id="rv").scalar()   # noqa: E731
+        with mock.patch.object(tc, "_visible_emails", return_value=None):
+            for rid, want in (("r-per", "approved"), ("r-vac", "with_manager")):
+                tc.decide_timeoff(rid, tc.TimeOffDecision(status="approved"), user=boss, db=self.db)
+                self.assertEqual(status(), want)
+            with mock.patch.object(tc, "_guard_review") as guard:      # a US contractor's leave pays nothing
+                tc.decide_timeoff("r-us", tc.TimeOffDecision(status="approved"), user=boss, db=self.db)
+                guard.assert_not_called()
+
     def test_requests_change_nothing_outside_the_policy(self):
         # Out of scope (a full-time India employee): requests are not paid leave here.
         self.db.query(models.TimeOffRequest).delete()

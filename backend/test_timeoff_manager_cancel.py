@@ -177,5 +177,47 @@ class ManagerCancelTests(unittest.TestCase):
         self.assertEqual(len(self.sent), 1)
 
 
+    def _own_cancel(self, rid="to-1", who=EMP):
+        os.environ["NEXUS_DEV_EMAIL"] = who
+        return self.client.post(f"/timeclock/timeoff/{rid}/cancel")
+
+    def test_their_own_cancel_keeps_the_days_taken_and_never_undoes_leave_that_is_over(self):
+        self._leave(TODAY - timedelta(days=2), TODAY + timedelta(days=2))
+        self.assertEqual(self._own_cancel().status_code, 200)
+        self.assertEqual((self._row().status, self._row().end_date), ("approved", iso(TODAY - timedelta(days=1))))
+        told = [b.body for b in self._bells(MGR) if b.title == "Time Off Canceled"]
+        self.assertIn(TODAY.strftime("%m/%d/%Y"), told[0])
+        self.assertNotIn((TODAY - timedelta(days=2)).strftime("%m/%d/%Y"), told[0])   # only the canceled days
+        over = self._own_cancel()                                   # what is left is in the past now
+        self.assertEqual(over.status_code, 409)
+        self.assertIn("manager or HR", over.json()["detail"])
+        self._leave(TODAY - timedelta(days=9), TODAY - timedelta(days=8), status="pending", rid="to-2")
+        self.assertEqual(self._own_cancel("to-2").status_code, 200)   # still waiting: any date
+        self._leave(TODAY + timedelta(days=9), TODAY + timedelta(days=9), rid="to-3")
+        self.assertEqual(self._own_cancel("to-3").status_code, 200)
+        self.assertEqual(self._row("to-3").status, "cancelled")
+
+    def test_acting_as_the_manager_is_no_way_to_decide_your_own(self):
+        from fastapi import BackgroundTasks, HTTPException
+        from routers import timeclock as T
+        me = {"email": MGR, "level": 3, "acting_as": True, "real_email": EMP, "real_level": 4}
+        start = TODAY + timedelta(days=5)
+        self._leave(start, start, status="pending")
+        self._leave(start, start, rid="to-2")
+        db = database.SessionLocal()
+        try:
+            for call in (lambda: T.decide_timeoff("to-1", T.TimeOffDecision(status="approved"), user=me, db=db),
+                         lambda: T.manager_cancel_timeoff("to-2", T.ManagerCancelIn(), BackgroundTasks(), user=me, db=db),
+                         lambda: T._decide_hr_level(db, me, db.get(models.TimeOffRequest, "to-1"), T.TimeOffDecision(status="approved")),
+                         lambda: T._refuse_own_time(me, EMP, "no"),
+                         lambda: T.get_payroll_rate(OTHER, user=me, db=db)):
+                with self.assertRaises(HTTPException) as e:
+                    call()
+                self.assertEqual(e.exception.status_code, 403)
+        finally:
+            db.close()
+        self.assertEqual(self._row().status, "pending")
+
+
 if __name__ == "__main__":
     unittest.main()
