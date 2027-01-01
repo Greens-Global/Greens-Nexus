@@ -50,6 +50,8 @@ import { api } from '../../api';
 import { resetAccountingPrefs } from './prefs';
 import { setUserBooks } from './reportModel';
 
+// The figures here are 2026's: the day is fixed, so a new year changes nothing.
+beforeEach(() => { vi.setSystemTime(new Date('2026-12-17T12:00:00')); });
 beforeEach(() => { localStorage.clear(); resetAccountingPrefs(); setUserBooks([]); vi.clearAllMocks(); window.scrollTo = vi.fn(); });
 
 async function openLedger() {

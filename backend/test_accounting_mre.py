@@ -310,7 +310,7 @@ class EndpointTests(unittest.TestCase):
 
     def _line(self, **kw):
         body = {"entityCode": "15000", "entityName": "Greens Escondido, LLC.", "vendorId": "V-SDGE", "vendorName": "San Diego Gas & Electric",
-                "expenseAccounts": ["62100"], "category": "utilities", "frequency": "monthly", "expectedAmount": 410, "startDate": f"{date.today().year}-01-01"}
+                "expenseAccounts": ["62100"], "category": "utilities", "frequency": "monthly", "expectedAmount": 410, "startDate": f"{LAST[:4]}-01-01"}
         body.update(kw)
         return self.client.post("/accounting/mre/lines", json=body)
 
