@@ -290,7 +290,8 @@ def test_delegate_may_decide_for_approver(client, db):
     _wf(db, _approval([{"kind": "manager"}]))
     _run(db)
     ap = _ask(db)
-    today = datetime.now(timezone.utc).date().isoformat()   # the server's day, not the machine's
+    import approval_delegation
+    today = approval_delegation._today_for(db, MAX)         # the day the rule itself goes by
     db.add(models.ApprovalDelegation(id="d1", delegator_email=MAX, delegate_email=DEE, start_date=today,
                                      end_date=today, created_by=MAX, created_at=today))
     db.commit()

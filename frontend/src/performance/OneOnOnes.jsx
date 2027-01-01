@@ -343,6 +343,15 @@ function Actions({ meeting, series, onChange, toastOk, toastErr }) {
 
 function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
   const [shared, setShared] = useState(meeting.sharedNotes);
+  // The saved notes the box started from. When the other person's save comes
+  // in, it goes in the box unless something was typed here - and then the save
+  // still carries the older stamp, so the server refuses it instead of
+  // replacing theirs.
+  const [base, setBase] = useState({ text: meeting.sharedNotes, at: meeting.notesAt || '' });
+  if ((meeting.sharedNotes !== base.text || (meeting.notesAt || '') !== base.at) && (shared === base.text || shared === meeting.sharedNotes)) {
+    setBase({ text: meeting.sharedNotes, at: meeting.notesAt || '' });
+    setShared(meeting.sharedNotes);
+  }
   const sharedRef = useRef(null);
   const privRef = useRef(null);
   const [priv, setPriv] = useState(meeting.privateNotes || '');
@@ -350,10 +359,12 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
   const [moving, setMoving] = useState(false);
   const isManager = series.side === 'manager';
   const live = !!series.current;
-  const dirty = shared !== meeting.sharedNotes || (isManager && priv !== (meeting.privateNotes || ''));
+  const sharedDirty = shared !== base.text;
+  const dirty = sharedDirty || (isManager && priv !== (meeting.privateNotes || ''));
+  const notes = () => ({ ...(sharedDirty ? { shared_notes: shared } : {}), ...(isManager ? { private_notes: priv } : {}) });
   async function patch(data, ok) {
     setBusy(true);
-    try { onChange(await api.perfMeetingUpdate(meeting.id, { ...data, ...('shared_notes' in data ? { notes_at: meeting.notesAt || '' } : {}) })); if (ok) toastOk?.(ok); }
+    try { onChange(await api.perfMeetingUpdate(meeting.id, { ...data, ...('shared_notes' in data ? { notes_at: base.at } : {}) })); if (ok) toastOk?.(ok); }
     catch (e) { toastErr?.(e?.message || 'Could not save.'); }
     finally { setBusy(false); }
   }
@@ -388,10 +399,10 @@ function MeetingPane({ meeting, series, onChange, toastOk, toastErr }) {
       )}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {live && dirty && <button type="button" className="primary-btn" disabled={busy}
-          onClick={() => patch({ shared_notes: shared, ...(isManager ? { private_notes: priv } : {}) }, 'Notes saved.')}>Save Notes</button>}
+          onClick={() => patch(notes(), 'Notes saved.')}>Save Notes</button>}
         {live && meeting.status === 'scheduled' && (
           <button type="button" className="secondary-btn" disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            onClick={() => patch({ status: 'done', ...(dirty ? { shared_notes: shared, ...(isManager ? { private_notes: priv } : {}) } : {}) }, 'Marked as done.')}>
+            onClick={() => patch({ status: 'done', ...(dirty ? notes() : {}) }, 'Marked as done.')}>
             <Check size={14} /> Mark as Done
           </button>
         )}

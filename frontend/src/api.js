@@ -1821,7 +1821,7 @@ export const api = {
   timeDecidePunchRequest: (id, data) => req(`/timeclock/punch-requests/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   timeCancelPunchRequest:  (id) => req(`/timeclock/punch-requests/${id}/cancel`, { method: 'POST' }),
   timeDismissPunchRequest: (id) => req(`/timeclock/punch-requests/${id}/dismiss`, { method: 'POST' }),
-  timeDismissDecidedPunchRequests: () => req('/timeclock/punch-requests/dismiss-decided', { method: 'POST' }),
+  timeDismissDecidedPunchRequests: (from, to) => req(`/timeclock/punch-requests/dismiss-decided?from=${from}&to=${to}`, { method: 'POST' }),
   // Employee's own bi-weekly pay-period timecard (payroll rows + composition)
   timeMyPayroll:          (start) => req(`/timeclock/my-payroll?start=${start || ''}`),
   timeOffPayOptions: (params)    => req(`/timeclock/timeoff/pay-options?${new URLSearchParams(params)}`),

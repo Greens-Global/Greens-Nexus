@@ -12,6 +12,7 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
 import { ClipboardList, CheckCircle, XCircle, Send, Package, Plus, FileText, Link2, X, ShoppingCart, ArrowRight, ChevronDown } from 'lucide-react';
 import { useMsal } from '@azure/msal-react';
+import { isOwnRequest } from '../lib/ownRequest';
 import { useRequisitions } from '../contexts/RequisitionContext';
 import { useInventory } from '../contexts/InventoryContext';
 import { useRole } from '../contexts/RoleContext';
@@ -184,7 +185,7 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
     (isManager || (!!userEmail && (r.allocatorEmail || '').toLowerCase() === userEmail));
   // Someone who is not an approver but was picked to purchase something.
   const toFulfillForMe = isManager ? [] : requisitions.filter(r => canFulfill(r) && !isMine(r));
-  const pendingCount = isManager ? requisitions.filter(r => r.status === 'pending_manager').length : 0;
+  const pendingCount = isManager ? requisitions.filter(r => r.status === 'pending_manager' && !isOwnRequest(r, userEmail)).length : 0;
 
   function submitApprove(r) {
     const chosen = allocators.find(a => a.email === pickedFulfiller);
@@ -309,7 +310,10 @@ export default function PurchaseRequests({ toast, openNewKey = 0 }) {
             )}
           </div>
         )}
-        {isManager && r.status === 'pending_manager' && (
+        {isManager && r.status === 'pending_manager' && isOwnRequest(r, userEmail) && (
+          <div style={{ marginTop:12, fontSize:12, color:'var(--muted)', textAlign:'right' }}>Your own request - another approver decides it.</div>
+        )}
+        {isManager && r.status === 'pending_manager' && !isOwnRequest(r, userEmail) && (
           isRej ? (
             <div style={{ marginTop:12, display:'flex', flexDirection:'column', gap:8 }}>
               <input className="form-input" autoFocus placeholder="Reason for rejection…" value={rejectReason}
@@ -572,7 +576,7 @@ export function PurchaseRequestTile({ onOpen }) {
   const { userName, userEmail } = useMe();
   const isManager = useIsPurchaseApprover();
   const isMine = isMineFor(userEmail, userName);
-  const toApprove = isManager ? requisitions.filter(r => r.status === 'pending_manager').length : 0;
+  const toApprove = isManager ? requisitions.filter(r => r.status === 'pending_manager' && !isOwnRequest(r, userEmail)).length : 0;
   const toFulfill = requisitions.filter(r => ['manager_approved', 'ordered'].includes(r.status)
     && !!userEmail && (r.allocatorEmail || '').toLowerCase() === userEmail).length;
   const myOpen = requisitions.filter(r => OPEN.includes(r.status) && isMine(r)).length;

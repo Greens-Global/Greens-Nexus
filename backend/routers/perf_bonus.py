@@ -42,7 +42,8 @@ def list_plans(company: str = "", user: dict = Depends(get_current_user), db: Se
     _me(user)
     cid = _company(db, company)
     _require_hr(db, user, cid)
-    roles = [{**r, "plan": pb.plan_out(pb.plan_for(db, r["id"])), "hasScorecard": sc.active_for(db, r["id"]) is not None}
+    every = perf.hr_reach(db, user) is None
+    roles = [{**r, "canEdit": bool(r["companyId"]) or every, "plan": pb.plan_out(pb.plan_for(db, r["id"])), "hasScorecard": sc.active_for(db, r["id"]) is not None}
              for r in sc.job_roles(db, cid)]
     return {"company": cid, "roles": roles, "adjustMaxDefault": pb.ADJUST_MAX_DEFAULT}
 
@@ -66,7 +67,12 @@ def plan_history(pid: str, user: dict = Depends(get_current_user), db: Session =
     p = db.get(models.PerfBonusPlan, pid)
     if not p:
         raise HTTPException(404, "Plan not found")
-    _require_hr(db, user, p.company_id)
+    role = db.get(models.NexusGroup, p.role_id)
+    if role is not None and not role.company_id:      # a role every company shares: any company's HR reads what it is paid by
+        if perf.hr_reach(db, user) is False:
+            raise HTTPException(403, "Bonus plans and runs are HR's for the company")
+    else:
+        _require_hr(db, user, p.company_id)
     return pb.plan_history(db, pid)
 
 

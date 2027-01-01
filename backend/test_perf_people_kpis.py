@@ -306,7 +306,7 @@ class KpiTests(Case):
         self.give(U(LEAD), kpi="training", target=80, people=[EMP])
         self.assertEqual([(r["target"], r["kind"]) for r in perf_kpis.for_people(self.db, [EMP])[EMP]], [(80, "person")])
         import perf_scorecards as sc
-        sc.save(self.db, U(P1), CO, "role-sm", [{"kpi": "training", "weight": 100, "target": 95, "threshold": 50, "cap": 100}])
+        sc.save(self.db, U(P1, 5), CO, "role-sm", [{"kpi": "training", "weight": 100, "target": 95, "threshold": 50, "cap": 100}])
         self.db.commit()
         self.fresh()
         self.assertEqual([(r["target"], r["kind"]) for r in perf_kpis.for_people(self.db, [EMP])[EMP]], [(95, "scorecard")])
@@ -336,6 +336,32 @@ class KpiTests(Case):
         api.end_kpi(row["targetId"], U(LEAD), self.db)
         self.fresh()
         self.assertEqual(api.person_kpis(EMP, U(EMP), self.db)["kpis"], [])
+
+    def test_nobody_enters_ends_or_gives_their_own(self):
+        """HR is HR for themself too, and Act As is no way round it."""
+        self.give(U(P2), name="Judgment", unit="%", target=90, people=[HR])
+        t = self.db.query(models.PerfKpiTarget).filter_by(email=HR).one()
+        month = self.today.strftime("%Y-%m")
+        rate = lambda u: score_api.rate_kpi(score_api.RatingIn(person=HR, kpi=t.kpi_key, month=month, value=90, reason="ok"), u, self.db)  # noqa: E731
+        for who in (U(HR), U(P2, real_email=HR)):
+            self.refused(lambda: rate(who))
+            self.refused(lambda: api.end_kpi(t.id, who, self.db))
+            self.refused(lambda: self.give(who, kpi="training", target=1, people=[HR]))
+        rate(U(P2))
+
+    def test_two_companies_with_the_same_kpi_name_read_their_own(self):
+        for cid, cos, unit, good in (("k1", CO, "%", "high"), ("k2", CO2, "count", "low")):      # kept from before keys were unique everywhere
+            self.db.add(models.PerfKpi(id=cid, company_id=cos, key="manual:safety", name=f"Safety {cos}", unit=unit, direction=good, active=True))
+        self.db.commit()
+        self.give(U(P1), kpi="manual:safety", target=90, people=[EMP])
+        self.give(U(P1), kpi="manual:safety", target=200, people=[FAR])                          # a count: no 100% ceiling
+        got = perf_kpis.for_people(self.db, [EMP, FAR])
+        self.assertEqual([(r["name"], r["good"]) for r in got[EMP] + got[FAR]], [("Safety co-a", "high"), ("Safety co-b", "low")])
+        self.assertTrue(any("Safety co-b, target 200 or less" in b.body for b in self.bells(FAR)))
+        month = self.today.strftime("%Y-%m")
+        self.assertEqual([m["kpiName"] for m in perf_kpis.missing_entries(self.db, [EMP, FAR], month)], ["Safety co-a", "Safety co-b"])
+        import perf_scorecards as sc
+        self.assertEqual(sc.create_manual_kpi(self.db, U(P1), "co-c", "Safety", "", "%", "high").key, "manual:safety-2")
 
     def test_nobody_leaves_a_kpi_behind_they_could_not_give(self):
         self.refused(lambda: self.give(U(LEAD), name="Mine", target=1, people=[OUT]))

@@ -167,6 +167,24 @@ class ScorecardTests(unittest.TestCase):
         self.assertEqual([s["name"] for s in api.list_scorecards(CO, U(HR), self.db)["shared"]], ["Everyone"])
 
     # ── who ─────────────────────────────────────────────────────
+    def test_a_role_every_company_shares_is_set_by_hr_for_every_company(self):
+        import perf_bonus as pb
+        rows = [{"kpi": "training", "weight": 100, "target": 100, "threshold": 50, "cap": 100}]
+        plan = {"targetPct": 10, "period": "monthly"}
+        for fn in (lambda: sc.save(self.db, U(HR), CO, EVERY, rows), lambda: pb.save_plan(self.db, U(HR), CO, EVERY, plan)):
+            with self.assertRaises(HTTPException) as cm:
+                fn()
+            self.assertEqual(cm.exception.status_code, 403)
+        row = sc.save(self.db, U(ADMIN, 5), CO, EVERY, rows)
+        pb.save_plan(self.db, U(ADMIN, 5), CO, EVERY, plan)
+        self.db.commit()
+        with self.assertRaises(HTTPException) as cm:
+            api.retire_scorecard(row.id, U(HR), self.db)
+        self.assertEqual(cm.exception.status_code, 403)
+        edit = {r["id"]: r["canEdit"] for r in api.list_scorecards(CO, U(HR), self.db)["roles"]}
+        self.assertEqual((edit[EVERY], edit[ANALYST]), (False, True))
+        self.assertEqual(len(api.scorecard_history(row.id, U(FAR), self.db)), 1)      # shared: the other company reads it
+
     def test_hr_edits_a_role_holder_reads_their_own_outsiders_404(self):
         out = api.save_scorecard(api.ScorecardIn(company=CO, roleId=ANALYST, items=ACCT), U(HR), self.db)
         self.assertEqual((out["version"], out["items"][0]["name"]), (1, "Tasks On Time"))

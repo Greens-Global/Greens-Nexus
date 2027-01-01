@@ -21,6 +21,8 @@ _tmp_db.close()
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
 os.environ.setdefault("NEXUS_SKIP_AUTH", "true")
 
+from fastapi import HTTPException  # noqa: E402
+
 import database  # noqa: E402
 import main  # noqa: E402,F401 - app import wires the DB
 import models  # noqa: E402
@@ -146,10 +148,12 @@ class RoutePathTests(Base):
         self.assertEqual(n.priority, 1)
         self.assertNotIn(HR_EMAIL, (n.closed_by or "").split(","))
 
-    def test_revoking_the_final_row_settles_it(self):
+    def test_the_final_row_is_taken_back_only_by_unlock(self):
         nid = self.ready_all()
-        tc.revoke_approval(self.final_row(A).id, user=ADMIN, db=self.db)
-        self.assert_settled(nid)
+        with self.assertRaises(HTTPException) as e:      # 12/31/2026: no way around Unlock
+            tc.revoke_approval(self.final_row(A).id, user=ADMIN, db=self.db)
+        self.assertEqual(e.exception.status_code, 403)
+        self.assertTrue(self.is_open(nid))
 
     def test_revoking_a_manager_approval_does_not(self):
         nid = self.ready_all()

@@ -31,6 +31,7 @@ from statistics import mean
 from fastapi import HTTPException
 
 import models
+import perf_metrics
 import perf_scorecards as sc
 import perf_scores as ps
 import performance as perf
@@ -99,7 +100,7 @@ def _pct(v, field: str, lo: float, hi: float) -> float:
 
 
 def save_plan(db, user: dict, company_id: str, role_id: str, body: dict):
-    role = sc._role(db, company_id, role_id)
+    role = sc._role(db, company_id, role_id, user)
     period = (body.get("period") or "monthly").strip()
     if period not in PERIODS:
         raise HTTPException(400, "The period is monthly or quarterly")
@@ -193,20 +194,38 @@ def _base_pay(db, email: str, n_months: int, start: str = "", end: str = "") -> 
         return 0.0, "USD", "no_pay_rate"
     cur = (rr.currency or "USD")
     if (rr.pay_type or "hourly") == "fixed":
-        return round((rr.monthly_salary or 0) * n_months, 2), cur, ""
+        return _salary_pay(db, email, rr, start, end), cur, ""
     paid = period_pay(db, email, start, end)
     if paid is not None and paid > 0:
         return round(paid, 2), cur, "hourly_paid"
     return round((rr.hourly_rate or 0) * HOURS_PER_MONTH * n_months, 2), cur, "hourly_standard_month"
 
 
+def _salary_pay(db, email: str, rate_row, start: str, end: str) -> float:
+    """A salaried person's pay over the period, day by day as the Time Sheet
+    prices it: the salary in effect that day, and nothing before they started."""
+    from routers.timeclock import _rate_history, _rate_on
+    emp = perf.employee(db, email)
+    began = (emp.start_date or "")[:10] if emp is not None else ""
+    hist = _rate_history(db, email)
+    total, day, last = 0.0, date.fromisoformat(start), date.fromisoformat(end)
+    while day <= last:
+        if day.isoformat() >= began:
+            r = _rate_on(db, email, day.isoformat(), hist=hist, rate_row=rate_row)
+            month = r["monthlySalary"] if r["payType"] == "fixed" else r["hourlyRate"] * HOURS_PER_MONTH
+            total += month / int(sc.month_end(day)[8:])
+        day += timedelta(days=1)
+    return round(total, 2)
+
+
 def period_pay(db, email: str, start: str, end: str):
     """What the Time Sheet paid an hourly person over the period (regular, OT,
-    holiday and leave pay - the totals the Time Sheet prints); None when the
-    card cannot be read."""
+    holiday and leave pay - never a bonus, which would earn a bonus on itself);
+    None when the card cannot be read."""
     try:
         from routers.timeclock import _compute_timecard
-        return float((_compute_timecard(db, email, start, end).get("totals") or {}).get("totalPay") or 0)
+        t = _compute_timecard(db, email, start, end).get("totals") or {}
+        return float(t.get("totalPay") or 0) - float(t.get("bonusPay") or 0)
     except Exception:   # noqa: BLE001 - a card that cannot be built falls back to the standard month
         return None
 
@@ -216,14 +235,24 @@ def _line_amounts(line) -> None:
     line.final_amount = 0.0 if line.excluded else round(line.computed_amount * (1 + (line.adjust_pct or 0) / 100), 2)
 
 
+def _hold(db, run):
+    """The run as the database has it now, locked until this request commits:
+    two people pressing Pay (or a request sent twice) are served one after the
+    other, and the second reads what the first did."""
+    db.flush()
+    return (db.query(models.PerfBonusRun).filter(models.PerfBonusRun.id == run.id)
+            .with_for_update().populate_existing().one())
+
+
 def start_run(db, user: dict, company_id: str, period: str, today: date | None = None):
     """HR starts the run for a period that has ended; one per company and period."""
-    today = today or date.today()
+    today = today or perf_metrics.local_today()
     months = period_months(period)
     start, end = period_bounds(period)
     if end >= today.isoformat():
         raise HTTPException(400, "The period has not ended yet - start the run after its last day")
     key = period.strip().upper()
+    db.query(models.HrEntity).filter(models.HrEntity.id == company_id).with_for_update().first()   # one start at a time, or both find no run
     if db.query(models.PerfBonusRun).filter(models.PerfBonusRun.company_id == company_id, models.PerfBonusRun.period == key,
                                             models.PerfBonusRun.status != "cancelled").first():
         raise HTTPException(409, "A run for this period already exists")
@@ -342,8 +371,9 @@ def line_out(db, ln, money: bool) -> dict:
 def run_out(db, run, money: bool, with_lines: bool = True) -> dict:
     out = {"id": run.id, "companyId": run.company_id, "period": run.period, "label": _label(run.period), "periodStart": run.period_start,
            "periodEnd": run.period_end, "status": run.status, "lineCount": run.line_count, "createdBy": run.created_by, "createdAt": run.created_at,
-           "approvedBy": run.approved_by or "", "approvedAt": run.approved_at or "", "paidAt": run.paid_at or "", "notes": run.notes or "",
-           "budget": run.budget}
+           "approvedBy": run.approved_by or "", "approvedAt": run.approved_at or "", "paidAt": run.paid_at or ""}
+    if money:
+        out.update({"notes": run.notes or "", "budget": run.budget})      # HR's pool and HR's words
     if with_lines:
         rows = lines_of(db, run)
         out["lines"] = [line_out(db, ln, money) for ln in rows]
@@ -360,6 +390,7 @@ def run_out(db, run, money: bool, with_lines: bool = True) -> dict:
 
 def set_budget(db, run, budget, notes=None) -> None:
     """HR's pool for the run - the total over it is flagged, never blocked."""
+    run = _hold(db, run)
     if run.status in ("paid", "cancelled"):
         raise HTTPException(409, "This run is closed")
     if budget is not None:
@@ -371,6 +402,7 @@ def set_budget(db, run, budget, notes=None) -> None:
 def mark_reviewed(db, user: dict, run, emails=None) -> int:
     """A manager says their people's lines look right (all of their people on
     the run, or the emails given); the line keeps who and when."""
+    run = _hold(db, run)
     if run.status != "review":
         raise HTTPException(409, "This run is no longer in review")
     me = (user.get("email") or "").lower()
@@ -402,7 +434,8 @@ def adjust(db, user: dict, line, adjust_pct, reason: str, excluded=None):
     """A manager in the person's chain (within the plan's bound) or HR for the
     company (any) adjusts a line while the run is in review; a reason is
     required for any change. HR may also exclude a line."""
-    run = db.get(models.PerfBonusRun, line.run_id)
+    run = _hold(db, db.get(models.PerfBonusRun, line.run_id))
+    db.refresh(line)                                                    # as it stands now that the run is held
     if run.status != "review":
         raise HTTPException(409, "This run is no longer in review")
     me = (user.get("email") or "").lower()
@@ -437,6 +470,7 @@ def adjust(db, user: dict, line, adjust_pct, reason: str, excluded=None):
 
 
 def approve(db, user: dict, run) -> None:
+    run = _hold(db, run)
     if run.status != "review":
         raise HTTPException(409, "Only a run in review is approved")
     run.status, run.approved_by, run.approved_at = "approved", (user.get("email") or "").lower(), _now()
@@ -444,6 +478,7 @@ def approve(db, user: dict, run) -> None:
 
 
 def cancel(db, run) -> None:
+    run = _hold(db, run)
     if run.status == "paid":
         raise HTTPException(409, "A paid run cannot be cancelled - remove the bonuses on the Time Sheets instead")
     run.status = "cancelled"
@@ -456,7 +491,8 @@ def pay(db, user: dict, run, today: date | None = None) -> int:
     as a real bonus does) and never on a period already signed and paid; the
     description names the period it was earned in. The person is told the way
     every bonus tells them."""
-    pay_day = (today or date.today()).isoformat()
+    pay_day = (today or perf_metrics.local_today()).isoformat()
+    run = _hold(db, run)
     if run.status != "approved":
         raise HTTPException(409, "Approve the run before paying it")
     from routers.timeclock import _bonus_told
@@ -570,7 +606,7 @@ def rating_reminders(db, today: date | None = None) -> int:
     KPIs of their direct reports still unrated this month, rewritten in place
     daily until they are. Only people on a role with an active bonus plan."""
     import notify_rollup
-    today = today or date.today()
+    today = today or perf_metrics.local_today()
     if today.day < REMIND_FROM_DAY:
         return 0
     period = today.strftime("%Y-%m")

@@ -167,7 +167,7 @@ def test_each_person_is_shown_what_their_own_access_has():
     assert not _names(_connect(MIA, can_write=False)) & (S.WRITES | A.WRITES)
     assert SCHEDULE_READS <= _names(_connect(MIA, can_write=False))
     assert N.areas({"email": SEJ, "role": "employee", "level": 1}, database.SessionLocal()) == {
-        "schedule": 1, "approvals": True, "timeOff": False, "operations": False}
+        "schedule": 1, "approvals": True, "timeOff": False, "operations": False, "timeSheets": 1}
 
 
 def test_a_tool_someone_is_not_shown_still_refuses_them():

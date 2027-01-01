@@ -53,7 +53,7 @@ export function patchTimeStatus(updater) {
 }
 
 // What the clock accepts after each punch - the server's state machine.
-const NEXT_ALLOWED = { in: ['out', 'break_start'], break_start: ['break_end', 'out'], break_end: ['out', 'break_start'], out: ['in'] };
+export const NEXT_ALLOWED = { in: ['out', 'break_start'], break_start: ['break_end', 'out'], break_end: ['out', 'break_start'], out: ['in'] };
 
 /** The answer with a punch the server just accepted folded in: the last
  *  punch, the next allowed ones, and the punch on its day so the live hours
