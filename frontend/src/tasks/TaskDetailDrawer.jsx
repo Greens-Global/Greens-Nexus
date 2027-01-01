@@ -909,6 +909,9 @@ function SaveTemplateModal({ task, subtasks, onClose }) {
   // of is greyed out and says why.
   const nothing = { subtasks: !subtasks.length && 'this task has none', recurrence: !task.recurrence?.freq && 'this task does not repeat' };
   const shown = TEMPLATE_PARTS.filter(([k]) => !nothing[k]);
+  // Neil, 01/01/2027: a template saved from a private task is its maker's alone.
+  const isPrivate = (t) => (t.accessLevel || 'org') !== 'org';
+  const privateStep = !isPrivate(task) && !!parts.subtasks && subtasks.some(isPrivate);
   const save = async () => {
     if (!name.trim() || busy) return;
     setBusy(true); setError('');
@@ -956,6 +959,13 @@ function SaveTemplateModal({ task, subtasks, onClose }) {
             Dates are kept relative to the due date, so a template starts on whatever date you pick. Comments, files and history are never copied.
           </span>
         </div>
+        {(isPrivate(task) || privateStep) && (
+          <div style={{ fontSize: 13, color: NX.dim }}>
+            {isPrivate(task)
+              ? 'This task is private, so only you will see this template, and tasks made from it are private too.'
+              : 'A subtask is private, so only you will see this template.'}
+          </div>
+        )}
         {error && <div role="alert" style={{ fontSize: 13, color: NX.redInk }}>{error}</div>}
       </div>
     </Modal>

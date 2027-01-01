@@ -982,6 +982,10 @@ export function TasksProvider({ children }) {
   const actions = useMemo(() => ({
     createProject: mk(api.createTaskProject, setProjects),
     updateProject: mkUpd(api.updateTaskProject, setProjects),
+    // The Share panel, one person at a time: two people sharing at once both
+    // land, and nobody's role is dropped by a screen that had not heard of it.
+    setProjectMember: async (id, email, role) => { const r = await api.setTaskProjectMember(id, email, role); setProjects((p) => p.map((x) => (x.id === id ? r : x))); return r; },
+    removeProjectMember: async (id, email) => { const r = await api.removeTaskProjectMember(id, email); setProjects((p) => p.map((x) => (x.id === id ? r : x))); return r; },
     // One shared chart at a time (upsert / remove by id). The server merges
     // under a row lock, so two editors sharing at once both land. Not through
     // toBody: a chart is data, its keys stay as the Dashboard wrote them.
@@ -1265,7 +1269,7 @@ export function TasksProvider({ children }) {
     // where its members' project access comes from, which is more than one
     // row's worth of change.
     requestTeamApproval: async (id) => { const r = await api.requestTeamApproval(id); await loadCore(); return r; },
-    decideTeamApproval: async (id, decision) => { const r = await api.decideTeamApproval(id, decision); await loadCore(); return r; },
+    decideTeamApproval: async (id, decision) => { try { return await api.decideTeamApproval(id, decision); } finally { await loadCore(); } },   // refused = somebody answered first: show that
     ...actions,
   };
   return (

@@ -560,7 +560,8 @@ export function TeamModal({ team, onClose, onDelete, personal = false }) {
     // Manage makes real teams. The server forces it on for a non-manager
     // whatever we send, so this is the intent, not the enforcement.
     const payload = { name: name.trim(), project_ids: projectIds, color, icon, memberIds: members,
-      ...(team ? {} : { personal }) };
+      // The lists this form opened with: what somebody else added since stays.
+      ...(team ? { base_project_ids: initial.projectIds, base_member_emails: initial.members } : { personal }) };
     try {
       if (team) await updateTeam(team.id, payload);
       else await createTeam(payload);
@@ -826,7 +827,7 @@ function AddMemberInline({ team, people, onDone, addButton = false }) {
   const { updateTeam } = useTasks();
   const add = (email) => {
     if (!email) return;
-    updateTeam(team.id, { memberIds: [...(team.memberIds || []), email] }).catch(sayRefused);
+    updateTeam(team.id, { memberIds: [...(team.memberIds || []), email], base_member_emails: team.memberIds || [] }).catch(sayRefused);
     onDone();
   };
   return addButton
@@ -838,7 +839,7 @@ function TeamMembersTab({ team }) {
   const { nameOf, updateTeam } = useTasks();
   const people = usePeople();
   const members = team.memberIds || [];
-  const remove = async (email) => { if (await dialog.confirm(`Remove ${nameOf(email)} from ${team.name}?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) updateTeam(team.id, { memberIds: members.filter((e) => e !== email) }).catch(sayRefused); };
+  const remove = async (email) => { if (await dialog.confirm(`Remove ${nameOf(email)} from ${team.name}?`, { title: 'Remove Member', confirmText: 'Remove', danger: true })) updateTeam(team.id, { memberIds: members.filter((e) => e !== email), base_member_emails: members }).catch(sayRefused); };
 
   return (
     <div style={{ maxWidth: 640, margin: '0 auto' }}>

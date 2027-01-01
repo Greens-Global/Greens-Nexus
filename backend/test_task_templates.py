@@ -22,6 +22,7 @@ import database
 import models
 from routers.task_util import now_iso, gen_id
 from routers import task_config as C
+from routers import task_projects as P
 
 MANAGER = {"email": "neil@greensglobal.com", "level": 3}
 EMPLOYEE = {"email": "sai@greensglobal.com", "level": 1}
@@ -155,6 +156,59 @@ class TaskTemplateTests(unittest.TestCase):
         self.db.expire_all()
         self.assertTrue(self.db.query(models.TaskTemplate).execution_options(include_deleted=True)
                         .filter(models.TaskTemplate.id == tpl["id"]).one().deleted_at)
+
+    # -- saved from a private task (Neil, 01/01/2027: private to its maker) --
+    def _seen(self, user):
+        return [t["name"] for t in C.list_templates(user=user, db=self.db)]
+
+    def _gone(self, fn, *a, user):
+        with self.assertRaises(HTTPException) as e:
+            fn(*a, user=user, db=self.db)
+        self.assertEqual(e.exception.status_code, 404)
+
+    def test_a_private_tasks_template_is_its_makers_alone(self):
+        viral = {"email": "viral@greensglobal.com", "level": 1}
+        main = self._add(title="Let Bob go", description="why", access_level="restricted", due_on="2026-04-15",
+                         assignee_email=viral["email"], assignee_emails=[viral["email"]], follower_emails=["neil@greensglobal.com"])
+        self._add(title="Call HR", parent_task_id=main.id, position=0.0, access_level="restricted", narrowed_by=main.id)
+        tpl = C.save_task_as_template(main.id, C.SaveAsTemplateBody(), user=viral, db=self.db)
+        self.assertEqual(self._seen(viral), ["Let Bob go"])
+        for other in (EMPLOYEE, MANAGER, {**MANAGER, "level": 5}):
+            self.assertEqual(self._seen(other), [])
+            self._gone(C.use_template, tpl["id"], C.UseTemplateBody(), BackgroundTasks(), user=other)
+            self._gone(C.delete_template, tpl["id"], user=other)
+        out = C.use_template(tpl["id"], C.UseTemplateBody(title="Let Sue go"), BackgroundTasks(), user=viral, db=self.db)
+        self.db.expire_all()
+        new = self.db.get(models.Task, out["id"])
+        kid = self.db.query(models.Task).filter(models.Task.parent_task_id == new.id).one()
+        self.assertEqual((new.access_level, kid.access_level, kid.narrowed_by), ("restricted", "restricted", new.id))
+        # In the Recycle Bin it is still theirs, and still goes when its time is up.
+        C.delete_template(tpl["id"], user=viral, db=self.db)
+        names = lambda u, scope: [r["name"] for r in P.list_recycle_bin(scope=scope, user=u, db=self.db)   # noqa: E731
+                                  if r["kind"] == "task_template"]
+        self.assertEqual((names(MANAGER, ""), names(viral, "mine")), ([], ["Let Bob go"]))
+        self._gone(P.restore_from_recycle_bin, "task_template", tpl["id"], user=MANAGER)
+        self._gone(P.purge_from_recycle_bin, "task_template", tpl["id"], user=MANAGER)
+        P.restore_from_recycle_bin("task_template", tpl["id"], user=viral, db=self.db)
+        C.delete_template(tpl["id"], user=viral, db=self.db)
+        P.purge_from_recycle_bin("task_template", tpl["id"], user={"email": "", "level": 5}, db=self.db)   # the sweep
+
+    def test_a_private_subtask_makes_the_template_private_too(self):
+        main = self._add(title="Open", access_level="org")
+        self._add(title="Salary step", parent_task_id=main.id, position=0.0, access_level="restricted")
+        tpl = self._save(main)
+        self.assertEqual((self._seen(MANAGER), self._seen(EMPLOYEE)), (["Open"], []))
+        new = self._use(tpl["id"])
+        kid = self.db.query(models.Task).filter(models.Task.parent_task_id == new.id).one()
+        self.assertEqual((new.access_level, kid.access_level, kid.narrowed_by or ""), ("org", "restricted", ""))
+        self._save(main, name="No steps", parts=["assignees"])
+        self.assertEqual(self._seen(EMPLOYEE), ["No steps"])
+
+    def test_private_is_never_sent_in(self):
+        out = C.create_template(C.TemplateBody(name="Forged", patch={"private": True, "accessLevel": "restricted", "priority": "low"}),
+                                user=MANAGER, db=self.db)
+        self.assertEqual(out["patch"], {"priority": "low"})
+        self.assertEqual(self._seen(EMPLOYEE), ["Forged"])
 
 
 if __name__ == "__main__":

@@ -1020,7 +1020,7 @@ function TeamPicker({ teams, value, onChange, placeholder = 'Add a team…' }) {
 // not cosmetic - a non-owner's edits here will 403; PermissionError below
 // surfaces that inline instead of failing silently.
 function ShareProjectModal({ project, teams, people, onClose }) {
-  const { updateProject, updateTeam } = useTasks();
+  const { updateProject, updateTeam, setProjectMember, removeProjectMember } = useTasks();
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('editor');
   const [inviteTeam, setInviteTeam] = useState('');
@@ -1044,17 +1044,8 @@ function ShareProjectModal({ project, teams, people, onClose }) {
     finally { setBusy(false); }
   };
 
-  const setMemberRole = (email, role) => run(() =>
-    updateProject(project.id, { member_roles: { ...memberRoles, [email]: role } }));
-
-  const removeMember = (email) => run(() => {
-    const nextRoles = { ...memberRoles };
-    delete nextRoles[email];
-    return updateProject(project.id, {
-      member_roles: nextRoles,
-      member_emails: (project.memberIds || []).filter((em) => em !== email),
-    });
-  });
+  const setMemberRole = (email, role) => run(() => setProjectMember(project.id, email, role));
+  const removeMember = (email) => run(() => removeProjectMember(project.id, email));
 
   const setTeamRoleFor = (team, role) => run(async () => {
     await updateTeam(team.id, { access_role: role });
@@ -1074,7 +1065,7 @@ function ShareProjectModal({ project, teams, people, onClose }) {
     if (!team) return;
     run(async () => {
       await updateTeam(team.id, {
-        project_ids: [...teamProjectIds(team), project.id],
+        project_ids: [...teamProjectIds(team), project.id], base_project_ids: teamProjectIds(team),
         ...(newRole ? { access_role: newRole } : {}),
       });
       setInviteTeam(''); setTeamRole('');
@@ -1084,14 +1075,14 @@ function ShareProjectModal({ project, teams, people, onClose }) {
   // project list, so removing IT from one project would silently revoke it from
   // every other project it serves.
   const removeTeam = (team) => run(() => updateTeam(team.id, {
-    project_ids: teamProjectIds(team).filter((id) => id !== project.id),
+    project_ids: teamProjectIds(team).filter((id) => id !== project.id), base_project_ids: teamProjectIds(team),
   }));
 
   const invite = () => {
     const email = (inviteEmail || '').trim().toLowerCase();
     if (!email) return;
     run(async () => {
-      await updateProject(project.id, { member_roles: { ...memberRoles, [email]: inviteRole } });
+      await setProjectMember(project.id, email, inviteRole);
       setInviteEmail('');
     });
   };
