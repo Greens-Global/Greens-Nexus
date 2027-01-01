@@ -6519,6 +6519,9 @@ class PropertyMaintenanceService(Base):
     # "reading:<value>" = a meter jump to confirm before it files, "reset:<value>"
     # = the reading went down and the schedule was rebased on it.
     attention          = Column(String, default="")
+    # The day of the month the schedule was set for (1-31; 0 = next_due's own):
+    # month-end work on the 31st falls on 02/28 and returns to 03/31.
+    due_day            = Column(Integer, default=0)
 
 
 # ── Marketing: Google Ads (Oct 2026, read-only) ──────────────────────────────

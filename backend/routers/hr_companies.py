@@ -195,6 +195,18 @@ def _serialize_entity(e: HrEntity) -> dict:
     }
 
 
+# What a manager's People list needs of a company: its name, and the badge beside it.
+_TEAM_ENTITY = ("id", "name", "legalName", "country", "region", "logoUrl")
+
+
+def _team_entity(e: HrEntity) -> dict:
+    """A company as a manager gets it (People review, 01/01/2027): the tax ID,
+    HR's notes, the contacts and who gets the invoices were sent to them and
+    never shown. The same keys, blank, so no screen has to ask which it got."""
+    return {k: v if k in _TEAM_ENTITY else type(v)() if v is not None else ""
+            for k, v in _serialize_entity(e).items()}
+
+
 @router.get("/entities")
 def list_entities(user: dict = Depends(hr.require_hr_read), db: Session = Depends(get_db)):
     scope = hr.hr_scope(user, db)
@@ -206,7 +218,7 @@ def list_entities(user: dict = Depends(hr.require_hr_read), db: Session = Depend
     elif scope is not None:
         q = q.filter(HrEntity.id.in_(scope))
     rows = q.order_by(HrEntity.name).all()
-    return [_serialize_entity(e) for e in rows]
+    return [_team_entity(e) if is_team_scope(scope) else _serialize_entity(e) for e in rows]
 
 
 @router.post("/entities")
@@ -867,20 +879,26 @@ def department_team(entity_id: str, dept_id: str, user: dict = Depends(hr.requir
             **department_teams.people_of(db, row)}
 
 
-def _rename_department_records(db: Session, entity_id: str, old_key: str, new_name: str) -> None:
-    """A department is carried by NAME, not an id: the company's people, its
-    own job roles, candidates, openings and headcount requests follow a
-    rename - else nobody finds its head, and a role's next holder brings the
-    old name back. A role every company shares keeps its own."""
-    for model, company in ((NexusEmployee, NexusEmployee.company), (NexusGroup, NexusGroup.company_id),
-                           (HrCandidate, HrCandidate.company), (HrJobOpening, HrJobOpening.company),
-                           (HrHeadcountRequest, HrHeadcountRequest.company)):
-        q = db.query(model).filter(company == entity_id)
-        if model is NexusGroup:
-            q = q.filter(NexusGroup.is_job_role == 1)
-        for row in q.all():
-            if _dept_key(row.department or "") == old_key:
-                row.department = new_name
+def _carry_department(db: Session, entity_id: str, old: str, new: str) -> None:
+    """A department's name is TEXT on everything in it, so a rename or a delete
+    goes to all of it in the same commit: the company's people (removed ones
+    too - they can be restored), its candidates, its job openings, its headcount
+    requests and the job roles. A role left on the old name put the next hire in it, and
+    _ensure_departments then made the old department again (People review,
+    01/01/2027). A job role shared by every company follows only when no other
+    company has a department of that name."""
+    key = _dept_key(old)
+    for model in (NexusEmployee, HrCandidate, HrJobOpening, HrHeadcountRequest):
+        for r in (db.query(model).execution_options(include_deleted=True)
+                  .filter(model.company == entity_id, func.coalesce(model.department, "") != "").all()):
+            if _dept_key(r.department) == key:
+                r.department = new
+    elsewhere = any(_dept_key(n) == key for (n,) in
+                    db.query(HrDepartment.name).filter(HrDepartment.company_id != entity_id).all())
+    for g in db.query(NexusGroup).filter(NexusGroup.is_job_role == 1).all():
+        mine = (g.company_id or "") == entity_id or (not (g.company_id or "") and not elsewhere)
+        if mine and _dept_key(g.department or "") == key:
+            g.department = new
 
 
 @router.patch("/entities/{entity_id}/departments/{dept_id}")
@@ -908,7 +926,9 @@ def update_department(entity_id: str, dept_id: str, body: DepartmentUpdate,
         if any(_dept_key(s.name) == _dept_key(new_name) for s in siblings):
             raise HTTPException(409, f"“{new_name}” already exists for this company")
         if new_name != row.name:
-            _rename_department_records(db, entity_id, _dept_key(row.name), new_name)
+            # Employees carry the department as a NAME string, not an id - follow
+            # the rename so nobody is left in a no-longer-pickable department.
+            _carry_department(db, entity_id, row.name, new_name)
             row.name = new_name
     for field in ("lead_email", "backup_email"):
         val = getattr(body, field)
@@ -964,11 +984,7 @@ def delete_department(entity_id: str, dept_id: str, reassign_to: Optional[str] =
         # on the next load, which is why a deleted department "came back on refresh".
         # reassign_to = another department name to merge people into, else blank
         # leaves them with no department.
-        target = (reassign_to or "").strip()
-        dept_key = _dept_key(row.name)
-        for e in db.query(NexusEmployee).filter(NexusEmployee.company == entity_id).all():
-            if _dept_key(e.department or "") == dept_key:
-                e.department = target
+        _carry_department(db, entity_id, row.name, (reassign_to or "").strip())
         db.delete(row)
         db.flush()
         import hr_checklists                 # its open checklist steps go back to HR

@@ -34,7 +34,7 @@ function saveBlob(blob, name) {
  * only, through the asset-scoped routes (routers/property_assets: the server
  * reads with its own Egnyte connection and refuses any path outside the
  * folder). Connecting is one time: an editor connects an asset that has no
- * folder; once connected only an Asset Management Owner changes it (the
+ * folder; once connected only someone with Full access to Asset Management changes it (the
  * server says so in `mayChange` and refuses anyone else on the row save).
  */
 export function AssetEgnyteDocs({ asset, canConnect, onConnect, hideUnconnected = false }) {
@@ -94,7 +94,7 @@ export function AssetEgnyteDocs({ asset, canConnect, onConnect, hideUnconnected 
       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 10, padding: '6px 0' }}>
         <div style={note}>
           {canConnect
-            ? 'Connect this asset to its Egnyte folder and everyone who can open the asset sees its plans and documents here - no need to look for them in Egnyte. You connect it once; after that only an Asset Management Owner can change it.'
+            ? 'Connect this asset to its Egnyte folder and everyone who can open the asset sees its plans and documents here - no need to look for them in Egnyte. You connect it once; after that only someone with Full access to Asset Management can change it.'
             : 'This asset is not connected to an Egnyte folder yet. Someone who edits this asset can connect it.'}
         </div>
         {canConnect && (
@@ -105,7 +105,7 @@ export function AssetEgnyteDocs({ asset, canConnect, onConnect, hideUnconnected 
       </div>
     );
   } else if (state.configured === false) body = <div style={note}>Egnyte is not connected on this server - the files cannot be listed right now.</div>;
-  else if (state.missing) body = <div style={note}>The connected folder is no longer in Egnyte ({folder}). {mayChange ? 'Change it to the folder where the files live now.' : 'Ask an Asset Management Owner to connect the folder where the files live now.'}</div>;
+  else if (state.missing) body = <div style={note}>The connected folder is no longer in Egnyte ({folder}). {mayChange ? 'Change it to the folder where the files live now.' : 'Ask someone with Full access to Asset Management to connect the folder where the files live now.'}</div>;
   else if (state.error) body = <div style={note}>{state.error} <button type="button" className="secondary-btn" style={{ ...btn, padding: '3px 10px', marginLeft: 6 }} onClick={() => load(path)}>Try Again</button></div>;
   else {
     body = (
@@ -162,7 +162,7 @@ export function AssetEgnyteDocs({ asset, canConnect, onConnect, hideUnconnected 
           ))}
           {!mayChange && (
             <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 5, ...note, fontSize: 12 }}>
-              <Lock size={12} aria-hidden="true" /> Connected - only an Asset Management Owner can change it
+              <Lock size={12} aria-hidden="true" /> Connected - only someone with Full access to Asset Management can change it
             </span>
           )}
         </div>
@@ -197,7 +197,7 @@ export function ConnectFolder({ asset, current, onClose, onConnect }) {
   return (
     <FolderPickModal showTree startPath={current || ''}
       title={current ? 'Change Egnyte Folder' : 'Connect Egnyte Folder'}
-      hint={`Browse to the folder that holds ${asset.name}'s plans and documents (or paste its path or Egnyte link), then press "Use This Folder". Once connected, only an Asset Management Owner can change it.`}
+      hint={`Browse to the folder that holds ${asset.name}'s plans and documents (or paste its path or Egnyte link), then press "Use This Folder". Once connected, only someone with Full access to Asset Management can change it.`}
       onPick={pick} onClose={onClose} />
   );
 }
@@ -212,7 +212,7 @@ export function ConnectEgnyteEmpty({ asset, canConnect, onConnect }) {
         action={canConnect ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Link2 size={14} aria-hidden="true" /> Connect Egnyte Folder</span> : undefined}
         onAction={() => setConnecting(true)}>
         {canConnect
-          ? 'Connect this asset to its Egnyte folder and everyone who can open the asset sees its plans and documents here. You connect it once; after that only an Asset Management Owner can change it.'
+          ? 'Connect this asset to its Egnyte folder and everyone who can open the asset sees its plans and documents here. You connect it once; after that only someone with Full access to Asset Management can change it.'
           : 'This asset is not connected to an Egnyte folder yet. Someone who edits this asset can connect it.'}
       </EmptyState>
       {connecting && (

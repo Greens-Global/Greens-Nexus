@@ -195,6 +195,7 @@ class ReviewTests(unittest.TestCase):
     # ── departments and locations ───────────────────────────────────────────
     def test_a_renamed_department_keeps_its_records(self):
         self.db.add(models.HrDepartment(id="d-it", company_id=A, name="IT", lead_email=HEAD, sort_order=0))
+        self.db.add(models.HrDepartment(id="d-it-b", company_id=B, name="IT", sort_order=0))     # so a shared role's "IT" is theirs too
         for rid, co, job in (("r-own", A, 1), ("r-shared", "", 1), ("r-b", B, 1)):
             self.db.add(models.NexusGroup(id=rid, name=rid, department="IT", is_job_role=job, company_id=co))
         for cid, rid in (("c-own", "r-own"), ("c-none", "")):

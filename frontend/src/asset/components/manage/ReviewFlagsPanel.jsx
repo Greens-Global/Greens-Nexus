@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import { normLabel } from '../../lib/format.js';
+import { flaggedValue } from '../../lib/detailSave.js';
 
 /**
  * One flagged field: shows the reason chip, which asset/group/field it's on, an editable input
@@ -63,8 +63,8 @@ function FlagRow({ flag, onOpen, onClearFlag, onPushFix }) {
 /**
  * "Flagged for Review" tab - every field flagged across the whole portfolio, flattened into one
  * list. Each asset carries its own `reviewFlags` array ({ g: group, f: field label, user, reason }
- * per flag); this panel joins each flag back to its field's CURRENT value (looked up by matching
- * normLabel(flag.f) against the asset's snapshot) so the row can show an editable, pre-filled
+ * per flag); this panel joins each flag back to its field's CURRENT value (flaggedValue: wherever
+ * the field is kept, whatever section it was flagged under) so the row can show an editable, pre-filled
  * input rather than a blank one.
  *
  * props: { props (all live assets), onClearFlag(id, group, field), onOpen(id), onPushFix(id, group, field, value) }
@@ -73,8 +73,6 @@ export function ReviewFlagsPanel({ props: assets, onClearFlag, onOpen, onPushFix
   const flags = [];
   (assets || []).forEach((asset) => {
     (asset.reviewFlags || []).forEach((flag) => {
-      const group = (asset.snapshot || []).find((g) => g.group === flag.g);
-      const field = group && (group.fields || []).find((f) => normLabel(f.label) === normLabel(flag.f));
       flags.push({
         pid: asset.id,
         name: asset.name || asset.id,
@@ -82,7 +80,7 @@ export function ReviewFlagsPanel({ props: assets, onClearFlag, onOpen, onPushFix
         f: flag.f,
         user: flag.user,
         reason: flag.reason,
-        curVal: field ? field.value : '',
+        curVal: flaggedValue(asset, flag.f),
       });
     });
   });

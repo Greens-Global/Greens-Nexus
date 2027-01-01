@@ -123,7 +123,7 @@ def _claude(prompt: str, max_tokens: int = 3000) -> str:
                          "messages": [{"role": "user", "content": prompt}]},
                    timeout=120)
     if not r.is_success:
-        raise HTTPException(502, f"AI call failed: {r.text[:200]}")
+        raise HTTPException(424, f"AI call failed: {r.text[:200]}")
     data = r.json()
     return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text").strip()
 
@@ -132,7 +132,7 @@ def _json_block(text: str):
     """Parse the first JSON object/array out of a model reply (tolerates fences)."""
     m = re.search(r"```(?:json)?\s*([\[{].*?[\]}])\s*```", text, re.S) or re.search(r"([\[{].*[\]}])", text, re.S)
     if not m:
-        raise HTTPException(502, "AI returned no JSON")
+        raise HTTPException(424, "AI returned no JSON")
     return json.loads(m.group(1))
 
 
@@ -337,10 +337,10 @@ def _graph_create_meeting(organizer: str, subject: str, body_text: str,
                        **({"isOnlineMeeting": True, "onlineMeetingProvider": "teamsForBusiness"} if online else {}),
                    }, timeout=30)
     if r.status_code == 403:
-        raise HTTPException(502, "Microsoft Graph denied creating the meeting - grant the app "
+        raise HTTPException(424, "Microsoft Graph denied creating the meeting - grant the app "
                                  "'Calendars.ReadWrite' (application) in Entra and consent, then retry.")
     if not r.is_success:
-        raise HTTPException(502, f"Could not create the Teams meeting: {r.text[:200]}")
+        raise HTTPException(424, f"Could not create the Teams meeting: {r.text[:200]}")
     ev = r.json()
     return {"eventId": ev.get("id", ""),
             "joinUrl": ((ev.get("onlineMeeting") or {}).get("joinUrl", ""))}
@@ -349,13 +349,13 @@ def _graph_create_meeting(organizer: str, subject: str, body_text: str,
 def _graph_meeting_ids(h: dict, iv: HrInterview, db: Optional[Session] = None) -> tuple:
     """(organizer object id, onlineMeeting id) for this interview's Teams
     meeting, remembered on the row once found. Raises HTTPException: 404 =
-    not found (yet), 502 = a permission or setup problem."""
+    not found (yet), 424 = a permission or setup problem."""
     org = iv.organizer_email
     # /onlineMeetings rejects UPNs ("userId is not a GUID") - resolve the
     # organizer's directory object id first.
     u = httpx.get(f"{_GRAPH}/users/{org}", params={"$select": "id"}, headers=h, timeout=20)
     if not u.is_success:
-        raise HTTPException(502, f"Could not resolve the organizer account: {u.text[:150]}")
+        raise HTTPException(424, f"Could not resolve the organizer account: {u.text[:150]}")
     oid = u.json().get("id", "")
     if iv.online_meeting_id:
         return oid, iv.online_meeting_id
@@ -366,13 +366,13 @@ def _graph_meeting_ids(h: dict, iv: HrInterview, db: Optional[Session] = None) -
         rr = httpx.get(f"{_GRAPH}/users/{oid}/onlineMeetings",
                        params={"$filter": f"JoinWebUrl eq '{join_url}'"}, headers=h, timeout=30)
         if rr.status_code == 403:
-            raise HTTPException(502, "Graph denied reading the meeting - this needs "
+            raise HTTPException(424, "Graph denied reading the meeting - this needs "
                                      "'OnlineMeetings.ReadWrite.All' (+ 'OnlineMeetingTranscript.Read.All' and "
                                      "'OnlineMeetingRecording.Read.All') AND a Teams application access policy for "
                                      "the organizer (New-CsApplicationAccessPolicy / Grant-CsApplicationAccessPolicy "
                                      "- takes ~30 min to apply).")
         if not rr.is_success:
-            raise HTTPException(502, f"Meeting lookup failed ({rr.status_code}): {rr.text[:200]}")
+            raise HTTPException(424, f"Meeting lookup failed ({rr.status_code}): {rr.text[:200]}")
         return rr.json().get("value", [])
 
     meetings = _find(iv.join_url)
@@ -624,7 +624,7 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
     if replaced and graph_error:
         # Withdrawing the old invite now would leave the candidate with a
         # cancellation and nothing in its place (12/28/2026).
-        raise HTTPException(502, f"The new invite could not be sent, so nothing changed - the interview stays as it was. {graph_error}")
+        raise HTTPException(424, f"The new invite could not be sent, so nothing changed - the interview stays as it was. {graph_error}")
     record_note = ""
     if iv.join_url:
         # Record + transcribe from the first second, so nobody has to press
@@ -645,8 +645,9 @@ def schedule_interview(cid: str, body: ScheduleIn, user: dict = Depends(require_
     _advance_to_interview(db, cand, user["email"],
                           f"Interview {'rescheduled' if replaced else 'scheduled'} with {with_whom}{where}"
                           + sent + record_note, pull_back=True)
-    see = ("see the Teams invite" if mode == "virtual" and body.send_invite
-           else f"in person at {location}" if mode == "in_person" else "booked outside Nexus")
+    see = (f"in person at {location}" if mode == "in_person" else "booked outside Nexus" if not body.send_invite
+           else "see the Teams invite" if iv.event_id
+           else "the Teams invite could not be sent, so ask HR for the link")
     for e in who:
         if e != me:
             _hr_notify(db, e, f"{INTERVIEW_ASK}{cand_name}",
@@ -740,7 +741,7 @@ def pull_transcript(iid: str, user: dict = Depends(require_hr_write), db: Sessio
 
 def _fetch_transcript(db: Session, iv: HrInterview) -> None:
     """Download the Teams transcript onto the interview (not committed).
-    Raises HTTPException: 404 = not there YET (retry later), 400/502 = a
+    Raises HTTPException: 404 = not there YET (retry later), 400/424 = a
     setup problem a retry will not fix."""
     if not iv.join_url:
         raise HTTPException(400, "No Teams meeting on this interview - paste the transcript instead")
@@ -749,11 +750,11 @@ def _fetch_transcript(db: Session, iv: HrInterview) -> None:
     r = httpx.get(f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/transcripts", headers=h, timeout=30)
     if r.status_code in (401, 403):
         # Was reported as "no transcript yet" and retried for two hours.
-        raise HTTPException(502, "Graph denied reading the transcript - grant 'OnlineMeetingTranscript.Read.All' "
+        raise HTTPException(424, "Graph denied reading the transcript - grant 'OnlineMeetingTranscript.Read.All' "
                                  "(application) with admin consent, and make sure the organizer is in the Teams "
                                  "application access policy.")
     if not r.is_success and r.status_code != 404:
-        raise HTTPException(502, f"Transcript lookup failed ({r.status_code}): {r.text[:200]}")
+        raise HTTPException(424, f"Transcript lookup failed ({r.status_code}): {r.text[:200]}")
     if not r.is_success or not r.json().get("value"):
         raise HTTPException(404, "No transcript yet - make sure transcription was started in the meeting "
                                  "and the call has ended (Teams takes a few minutes to publish it).")
@@ -761,7 +762,7 @@ def _fetch_transcript(db: Session, iv: HrInterview) -> None:
     r = httpx.get(f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/transcripts/{tid}/content",
                   params={"$format": "text/vtt"}, headers=h, timeout=60)
     if not r.is_success:
-        raise HTTPException(502, f"Could not download the transcript: {r.text[:200]}")
+        raise HTTPException(424, f"Could not download the transcript: {r.text[:200]}")
     iv.transcript = r.text[:200000]
     iv.updated_at = _now()
     _save_transcript_file(db, iv)
@@ -787,7 +788,7 @@ def _put_file(path: str, content, content_type: str) -> None:
                        headers={**_storage_headers(), "Content-Type": content_type, "x-upsert": "true"},
                        content=content, timeout=900)
         if not r.is_success:
-            raise HTTPException(502, f"Storage refused the file ({r.status_code}): {r.text[:160]}")
+            raise HTTPException(424, f"Storage refused the file ({r.status_code}): {r.text[:160]}")
         return
     esign._storage_put(_DOC_BUCKET, path, content if isinstance(content, bytes) else content.read(), content_type, upsert=True)
 
@@ -808,7 +809,7 @@ def _save_transcript_file(db: Session, iv: HrInterview) -> None:
 
 def _fetch_recording(db: Session, iv: HrInterview) -> None:
     """Copy the Teams recording onto the interview (not committed). Raises
-    HTTPException: 404 = not published YET (retry later), 400/502 = a setup
+    HTTPException: 404 = not published YET (retry later), 400/424 = a setup
     problem a retry will not fix."""
     if not iv.join_url:
         raise HTTPException(400, "No Teams meeting on this interview")
@@ -816,10 +817,10 @@ def _fetch_recording(db: Session, iv: HrInterview) -> None:
     oid, mid = _graph_meeting_ids(h, iv, db)
     r = httpx.get(f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings", headers=h, timeout=30)
     if r.status_code == 403:
-        raise HTTPException(502, "Graph denied reading the recording - grant 'OnlineMeetingRecording.Read.All' "
+        raise HTTPException(424, "Graph denied reading the recording - grant 'OnlineMeetingRecording.Read.All' "
                                  "(application) and consent.")
     if not r.is_success:
-        raise HTTPException(502, f"Recording lookup failed ({r.status_code}): {r.text[:200]}")
+        raise HTTPException(424, f"Recording lookup failed ({r.status_code}): {r.text[:200]}")
     rows = r.json().get("value", [])
     if not rows:
         raise HTTPException(404, "No recording yet - Teams publishes it a few minutes after the call ends.")
@@ -832,11 +833,11 @@ def _fetch_recording(db: Session, iv: HrInterview) -> None:
         with httpx.stream("GET", f"{_GRAPH}/users/{oid}/onlineMeetings/{mid}/recordings/{rid}/content",
                           headers=h, timeout=600, follow_redirects=True) as resp:
             if not resp.is_success:
-                raise HTTPException(502, f"Could not download the recording ({resp.status_code})")
+                raise HTTPException(424, f"Could not download the recording ({resp.status_code})")
             for chunk in resp.iter_bytes(1024 * 1024):
                 size += len(chunk)
                 if size > _MAX_RECORDING_BYTES:
-                    raise HTTPException(502, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
+                    raise HTTPException(424, "The recording is larger than 2 GB - keep it in Teams/OneDrive instead.")
                 fh.write(chunk)
         if not size:
             raise HTTPException(404, "The recording is still being processed - trying again later.")
@@ -898,7 +899,7 @@ def interview_file(iid: str, kind: str = "recording", user: dict = Depends(requi
         raise HTTPException(404, "Not on this interview yet")
     got = esign._storage_signed_url(_DOC_BUCKET, path, expires_in=600)
     if not got.is_success:
-        raise HTTPException(502, f"Could not sign the link: {got.text[:160]}")
+        raise HTTPException(424, f"Could not sign the link: {got.text[:160]}")
     return {"url": got.json()["url"], "expiresIn": 600, "size": iv.recording_size if kind == "recording" else 0}
 
 

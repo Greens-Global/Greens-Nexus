@@ -16,11 +16,11 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 import models
 import person_holds
+from person_lookup import own_record
 from auth import get_current_user
 from database import get_db
 
@@ -53,8 +53,7 @@ def away(emails: str = "", on: str = "", user: dict = Depends(get_current_user),
 @router.get("/me")
 def mine(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
     _staff(user)
-    E = models.NexusEmployee
-    emp = db.query(E).filter(func.lower(E.work_email) == (user.get("email") or "").lower()).first()
+    emp = own_record(db, user.get("email"))
     if emp is None:
         return {"name": "", "left": False, "rows": [], "errors": [], "canLeaveGroups": False}
     return person_holds.for_person(db, user, emp)

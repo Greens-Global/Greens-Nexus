@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { ChevronDown, ChevronUp, Plus, Download, CornerDownRight, FileSpreadsheet, FileText, ListPlus } from 'lucide-react';
 import AnchoredMenu from '../../../components/AnchoredMenu';
 import { RECORD_TYPES, pairsSentence } from '../../lib/recordTypes.jsx';
+import { nexusCsvEsc } from '../../lib/csvExport.js';
 import { EmptyState } from './EmptyState.jsx';
 import { MenuRow } from './MenuRow.jsx';
 import { SummarySentence, ToolbarSearch, QuickAddLine, SR_ONLY } from './Toolbar.jsx';
@@ -28,11 +29,6 @@ function humanizeKey(key) {
   return key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
 }
 
-function csvEscape(v) {
-  v = v == null ? '' : String(v);
-  return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-}
-
 function htmlEscape(v) {
   return String(v == null ? '' : v).replace(/[&<>]/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : '&gt;'));
 }
@@ -42,7 +38,7 @@ function htmlEscape(v) {
 function exportCsv(rows, recordType, assetName) {
   const keys = [...new Set(rows.flatMap((r) => Object.keys(r)))].filter((k) => !['id', 'propertyId'].includes(k));
   const head = keys.map(humanizeKey).join(',');
-  const body = rows.map((r) => keys.map((k) => csvEscape(r[k])).join(',')).join('\n');
+  const body = rows.map((r) => keys.map((k) => nexusCsvEsc(r[k])).join(',')).join('\n');
   const blob = new Blob([head + '\n' + body], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
