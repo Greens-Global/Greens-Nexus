@@ -9395,8 +9395,12 @@ body:has(.notif-drawer:not([inert])) .nx-toasts { display: none !important; }
    with a line back. It scrolls when the screen is short. On a phone it is a
    full-width sheet under the header with finger-sized rows. */
 .qc-wrap { position: relative; }
-/* + Journal Entry (Neil, 12/30/2026; accounting/NewEntryShortcut.jsx): the same plain
-   tile as its neighbors, with its words; a book with a + where the bar is short. */
+/* + Entry (Neil, 12/30/2026; accounting/NewEntryShortcut.jsx): white on the
+   midnight of the Dashboard's My Open Tasks (Neil, 12/31/2026); a book with a + where the bar is short. */
+.top-header .icon-btn.je-short { color: #fff; background: linear-gradient(135deg, var(--wk-midnight-deep) 0%, var(--wk-midnight) 60%, var(--wk-midnight-light) 100%); }
+.top-header .icon-btn.je-short:hover { background: var(--wk-midnight-deep); }
+[data-theme="dark"] .top-header .icon-btn.je-short { background: linear-gradient(135deg, #22467f 0%, var(--wk-midnight) 100%); }
+[data-theme="dark"] .top-header .icon-btn.je-short:hover { background: var(--wk-midnight-light); }
 .top-header .je-short { width: auto; padding: 0 13px 0 10px; gap: 6px; font: inherit; font-size: var(--fs-body); font-weight: 600; white-space: nowrap; }
 .je-short .je-book { display: none; }
 @media (max-width: 1240px) { .top-header .je-short { width: 40px; padding: 0; } .je-short :is(span, .je-plus) { display: none; } .je-short .je-book { display: block; } }

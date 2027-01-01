@@ -53,12 +53,13 @@ describe('Reconciliations', () => {
 
 describe('Intercompany', () => {
   it('the two sides make the difference', () => {
-    const [r] = intercompanyRows([{ id: 1, from_code: 'A', to_code: 'B', description: 'Mgmt fee', due_from: 5000, due_to: 4200 }], { rootOf: (c) => c }, 'ALL');
+    const [r] = intercompanyRows([{ id: 1, from_code: 'A', to_code: 'B', due_from: 5000, due_to: 4200, difference: 800, from_lines: [{ account_no: '13001', title: 'Beta (AR)', balance: 5000 }], to_lines: [] }], { rootOf: (c) => c }, 'ALL');
     const ex = icExplain(ctx, r, (c) => ({ A: 'Alpha', B: 'Beta' })[c]);
     close(sum(ex.sections[0].rows), r.difference);
     expect(ex.result.amount).toBe(800);
     expect(ex.sections[0].rows[0].label).toBe('Due from Beta, on Alpha\'s books');
-    expect(ex.sections[0].rows[0].open).toMatchObject({ kind: 'go', sub: 'intercompany' });
+    expect(ex.sections[0].rows[0].open).toMatchObject({ kind: 'lines', gls: ['13001'], from: '', entities: ['A'], figure: 5000 });
+    expect(ex.sections[0].rows[1].open).toBeNull();
   });
 });
 

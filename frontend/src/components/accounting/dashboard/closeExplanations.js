@@ -1,5 +1,6 @@
 import { fmtMDY, mEnd, mShort, mStart, shiftKey } from '../../../accounting/dashboard/model/months';
 import { pctTxt } from '../../../accounting/dashboard/model/money';
+import { icState } from '../../../accounting/dashboard/model/capital';
 
 // How the Close tab's figures are worked out (Neil, 12/10/2026: "It's critical
 // we can drill down everything and see how these numbers are calculated"): a
@@ -115,14 +116,15 @@ export const reconHasDiff = hasDiff;
 export function icExplain(ctx, r, nameOf) {
   const from = nameOf(r.from_code);
   const to = nameOf(r.to_code);
-  const go = { kind: 'go', sub: 'intercompany', label: 'Financing > Intercompany' };
+  const lines = (code, accounts, figure, title) => (accounts?.length
+    ? { kind: 'lines', title, gls: accounts.map((a) => a.account_no), from: '', to: mEnd(ctx.period), entities: [code], book: 'accrual', figure } : null);
   const rows = [
-    { key: 'from', label: `Due from ${to}, on ${from}'s books`, amount: r.due_from, open: go },
-    { key: 'to', label: `Less due to ${from}, on ${to}'s books`, amount: -r.due_to, open: go },
+    { key: 'from', label: `Due from ${to}, on ${from}'s books`, amount: r.due_from, open: lines(r.from_code, r.from_lines, r.due_from, `${to}, on ${from}'s books`) },
+    { key: 'to', label: `Less due to ${from}, on ${to}'s books`, amount: -r.due_to, open: lines(r.to_code, r.to_lines, -r.due_to, `${from}, on ${to}'s books`) },
   ];
   return {
-    key: `ic:${r.id}`, title: `Intercompany - ${from} to ${to}`, caption: r.description || '',
-    lead: 'Both sides of the balance as kept by hand under Financing > Intercompany. The pair is matched when the two agree; anything left is the difference to settle before consolidation.',
+    key: `ic:${r.id}`, title: `Intercompany - ${from} to ${to}`, caption: icState(r),
+    lead: 'Both sides of the balance as posted in the ledger. The pair is matched when the two agree; anything left is the difference to settle before consolidation.',
     sections: [{ rows }],
     result: { label: r.matched ? 'Difference (matched)' : 'Difference', amount: sumOf(rows) },
     notes: [],

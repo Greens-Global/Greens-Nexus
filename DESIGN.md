@@ -67,9 +67,10 @@ and neutrals for about 90% of every screen.
 - **Midnight is the weight.** `--wk-midnight #16305c` (deep `#0f1f3d`, light
   `#1d3d72`), the N's own blue: Home's summary card (`.dk-stat--hero`, a 135deg
   gradient deep -> midnight -> light) and the initials avatar in the header. One
-  heavy thing per page, never text color, and never a button but one: Provision on a
+  heavy thing per page, never text color, and never a button but two: Provision on a
   person's record (`.primary-btn.is-midnight`; Neil, 12/23/2026), so Actions beside
-  it is the only green one.
+  it is the only green one, and + Entry at the top of Accounting (the summary
+  card's own gradient; Neil, 12/31/2026).
 - **The phone header's tiles** are one size: every button a 44 x 44 square with
   10px corners, 8px apart (6px at 340px and under), darker than the header
   (`rgba(0,30,12,.22)`) with a fine light edge and a white 20px icon. The bolt

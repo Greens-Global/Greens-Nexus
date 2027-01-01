@@ -78,8 +78,23 @@ export function partnerSummary(rows, period) {
 export function intercompanyRows(pairs, ix, scope) {
     return pairs
         .filter((p) => inScope(ix, p.from_code, scope) || inScope(ix, p.to_code, scope))
-        .map((p) => ({ ...p, matched: Math.abs(p.due_from - p.due_to) < 0.005, difference: p.due_from - p.due_to }));
+        .map((p) => ({ ...p, matched: !p.difference }));
 }
+/** Where a pair stands, in words: what the two sets of books say about each other. */
+export function icState(p) {
+    if (!p.difference)
+        return "Matches";
+    if (!p.due_to)
+        return `Not posted by ${p.to_name}`;
+    if (!p.due_from)
+        return `Not posted by ${p.from_name}`;
+    if (p.due_from < 0)
+        return "Each side says it owes the other";
+    if (p.due_to < 0)
+        return "Each side says it is owed";
+    return p.difference > 0 ? `${p.to_name} shows less` : `${p.to_name} shows more`;
+}
+export const icAccounts = (lines) => (lines ?? []).map((l) => `${l.account_no} ${l.title}`).join(", ");
 /** Next occurrence of every active deadline on or after `today`, soonest first. */
 export function upcomingDeadlines(deadlines, today = new Date(), limit = 6) {
     const t0 = new Date(today.getFullYear(), today.getMonth(), today.getDate());

@@ -64,6 +64,7 @@ vi.mock('../components/accounting/entities/EntityPage', () => ({ default: ({ cod
 vi.mock('../components/accounting/ManualJournalEntries', () => stub('manual-je'));
 vi.mock('../components/accounting/PayrollSummary', () => stub('payroll-summary'));
 vi.mock('../components/accounting/JournalTab', () => ({ default: ({ symbol }) => <div data-testid="tab-journal" data-symbol={symbol} /> }));
+vi.mock('../components/accounting/IntercompanyTab', () => stub('intercompany'));
 vi.mock('../components/accounting/dashboard/OverviewTab', () => stub('overview'));
 vi.mock('../components/accounting/dashboard/CashTab', () => stub('cash'));
 vi.mock('../components/accounting/dashboard/PerformanceTab', () => stub('performance'));
@@ -362,10 +363,10 @@ describe('Accounting navigation', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Financing/ }));
     for (const item of ['Loans', 'Intercompany', 'Investments']) expect(screen.getByRole('menuitem', { name: item })).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Intercompany' }));
-    expect((await screen.findByTestId('tab-data')).getAttribute('data-only')).toBe('intercompany');
+    expect(await screen.findByTestId('tab-intercompany')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /^Tools/ }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Reference Data' }));
-    await waitFor(() => expect(screen.getByTestId('tab-data').getAttribute('data-exclude')).toBe('loans,intercompany,holdings'));
+    await waitFor(() => expect(screen.getByTestId('tab-data').getAttribute('data-exclude')).toBe('loans,holdings'));
   });
 
   it('has Reclassify Transactions first under Tools and not under Trackers (Neil, 12/24/2026)', async () => {
